@@ -19,6 +19,7 @@ impl MediaPort for Files {
     async fn fetch(&self, plan: &FetchPlan, meta: MediaMeta, p: Progress, c: &CancellationToken) -> crate::Result<Fetched> { self.fake.fetch(plan, meta, p, c).await }
     async fn check(&self, f: &Path, k: FileKind, c: &CancellationToken) -> crate::Result<()> { self.fake.check(f, k, c).await }
     async fn samples(&self, f: &Path, r: u32, c: &CancellationToken) -> crate::Result<Vec<f32>> { self.fake.samples(f, r, c).await }
+    async fn move_to_lead(&self, l: &Path, b: &Path, s: &[(u32, u32)], out: [&Path; 2], c: &CancellationToken) -> crate::Result<()> { self.fake.move_to_lead(l, b, s, out, c).await }
 }
 async fn rig() -> Option<Rig> {
     let mut r = Rig::new();
@@ -153,7 +154,7 @@ async fn f_nobody_sings() {
     nothing_found(&r);
     *r.engine.heard.lock().unwrap() = String::new();
     let (id, q) = import(&r, &file(&r, "xyz.flac", &["title=Song", "artist=Singer"])).await;
-    assert!(q.lyrics.is_none() && !q.heard && q.first_voice_ms.is_none() && q.doubts.contains(&Doubt::NoLyrics), "{:?}", q.doubts);
+    assert!(q.lyrics.is_none() && !q.heard && q.first_voice_ms.is_none() && q.doubts == [Doubt::NoVoice], "{:?}", q.doubts);
     r.p.confirm(&id, ConfirmRequest::default()).unwrap();
     let s = only_song(&r);
     assert!(s.readiness.playable && s.readiness.stems && !s.readiness.lyrics && r.p.list().len() == 1);

@@ -265,7 +265,7 @@ mod tests {
             for k in 0..4 {
                 let start = curve.level_db.len() as u32 * STEP_MS;
                 let text: String = if words.is_empty() { format!("words number {} {k}", lines.len()) } else { format!("{words} {k}") };
-                lines.push(Line { id: lines.len().to_string(), start_ms: start + 200, end_ms: start + 4600, part: Part::A, background: false, tokens: vec![Token { text, start_ms: start + 200, end_ms: start + 4600, ruby: None, roman: None, confidence: 0.9 }], translations: Default::default(), origin: Default::default(), confidence: 1.0 });
+                lines.push(Line { id: lines.len().to_string(), start_ms: start + 200, end_ms: start + 4600, part: Part::A, background: false, spoken: None, tokens: vec![Token { text, start_ms: start + 200, end_ms: start + 4600, ruby: None, roman: None, confidence: 0.9 }], translations: Default::default(), origin: Default::default(), confidence: 1.0 });
                 for s in 0..20usize {
                     let root = [0, 5, 7, 9, 2, 4, 11, 1][(tune * 3 + k + s / 10) % 8];
                     let mut c = [-0.25f32; 12];

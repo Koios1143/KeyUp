@@ -30,7 +30,7 @@ fn full(lib: &Library, id: &str, title: &str) -> Arc<Song> {
     let t = |s: &str, a, b| Token { text: s.into(), start_ms: a, end_ms: b, ruby: Some("よ".into()), roman: None, confidence: 1.0 };
     lib.save_chart(&Chart {
         version: 1, song_id: id.into(), offset_ms: -80, beats_ms: vec![0, 500], downbeats_ms: vec![0],
-        lines: vec![Line { id: "l0".into(), start_ms: 0, end_ms: 900, part: Part::A, background: false, tokens: vec![t("夜", 0, 400), t("に", 400, 900)], translations: Default::default(), origin: LyricOrigin::Lrclib, confidence: 1.0 }],
+        lines: vec![Line { id: "l0".into(), start_ms: 0, end_ms: 900, part: Part::A, background: false, spoken: None, tokens: vec![t("夜", 0, 400), t("に", 400, 900)], translations: Default::default(), origin: LyricOrigin::Lrclib, confidence: 1.0 }],
         notes: vec![Note { start_ms: 0, end_ms: 400, midi: 60.5, part: Part::A, line: Some(0), token: Some(0), confidence: 1.0 }],
     }).unwrap();
     lib.save_f0(id, &F0Track { hop_ms: 10.0, cents: vec![6000; 3000], rms_db: vec![-20; 3000] }).unwrap();

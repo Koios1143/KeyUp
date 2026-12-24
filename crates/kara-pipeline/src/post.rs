@@ -36,6 +36,42 @@ pub fn map_notes(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
     out
 }
 
+/// Marks the lines that are said or rapped instead of sung, and takes away notes on talking without words. `talk` is
+/// where the voice model hears speech. That alone is not enough: a rap on a tune has a pitch that can be sung, so the
+/// pitch has to move all the time as well. What is not clear counts as sung.
+pub fn mark_talk(chart: &mut Chart, f0: &F0Track, talk: &[(u32, u32)], again: bool, lone: bool) {
+    if !(f0.hop_ms.is_finite() && f0.hop_ms > 0.0) { return }
+    let frames = |a: u32, b: u32| ((a as f32 / f0.hop_ms) as usize..((b as f32 / f0.hop_ms) as usize).min(f0.cents.len())).map(|i| ((i as f32 * f0.hop_ms) as u32, f0.cents[i]));
+    let said = |t: u32| { let i = talk.partition_point(|x| x.0 <= t); i > 0 && t < talk[i - 1].1 };
+    // Share of the voiced part, or of everything where the voice has no pitch.
+    let share = |a: u32, b: u32| {
+        let (mut all, mut hit, mut voiced, mut both) = (0u32, 0u32, 0u32, 0u32);
+        for (t, c) in frames(a, b) { let s = u32::from(said(t)); all += 1; hit += s; if c > 0 { voiced += 1; both += s } }
+        if all == 0 { 0.0 } else if voiced as f32 * f0.hop_ms >= 100.0 { both as f32 / voiced as f32 } else { hit as f32 / all as f32 }
+    };
+    // Share of the notes that stay on a pitch for a tenth of a second at a time.
+    let steady = |notes: &mut dyn Iterator<Item = &Note>| {
+        let w = (100.0 / f0.hop_ms).round().max(2.0) as usize;
+        let (mut flat, mut all) = (0.0f32, 0.0f32);
+        for n in notes {
+            let ms = (n.end_ms - n.start_ms) as f32;
+            all += ms;
+            let c: Vec<u16> = frames(n.start_ms, n.end_ms).map(|x| x.1).filter(|c| *c > 0).collect();
+            if c.len() < w + 2 { continue }
+            let still = c.windows(w).filter(|x| x.iter().max().unwrap() - x.iter().min().unwrap() < 60).count();
+            flat += ms * still as f32 / (c.len() + 1 - w) as f32;
+        }
+        if all > 0.0 { flat / all } else { 0.0 }
+    };
+    const SAID: f32 = 0.9;
+    const STEADY: f32 = 0.3;
+    let spoken: Vec<bool> = chart.lines.iter().enumerate().map(|(i, l)| !l.background && l.end_ms > l.start_ms && share(l.start_ms, l.end_ms) >= SAID
+        && steady(&mut chart.notes.iter().filter(|n| n.line == Some(i as u32))) < STEADY).collect();
+    if lone { chart.notes.retain(|n| n.line.is_some() || share(n.start_ms, n.end_ms) < SAID || steady(&mut std::iter::once(n)) >= STEADY) }
+    // What a person chose in the editor stays.
+    for (l, s) in chart.lines.iter_mut().zip(spoken) { if again || l.spoken.is_none() { l.spoken = Some(s) } }
+}
+
 /// Undoes cuts that left a piece too short to sing, unless it is the only note of its word.
 fn join_slivers(pieces: &mut Vec<(usize, Note)>) {
     // As far as word and note starts usually lie apart.
@@ -135,6 +171,122 @@ pub fn prefer_source(source: &[Line], aligned: &mut [Line]) -> Option<SourceTimi
     Some(out)
 }
 
+/// Moves lines that the aligner lost, mostly choirs over the lead, to where the source has them. The source is
+/// right about a line if it is right about the lines on both sides of it, whatever it says about single words. At
+/// either end there is only one side, so there most of the nearest lines have to agree, and the line has to follow soon.
+/// Returns the lines that were moved.
+pub fn rescue(source: &[Line], aligned: &mut [Line]) -> Vec<String> {
+    const CLOSE: f32 = 300.0;
+    const SOON_MS: u32 = 15_000;
+    let by_id: std::collections::HashMap<&str, &Line> = source.iter().filter(|l| l.end_ms > l.start_ms).map(|l| (l.id.as_str(), l)).collect();
+    let sure = |l: &Line| l.tokens.iter().map(|t| t.confidence).sum::<f32>() / l.tokens.len().max(1) as f32;
+    let diffs: Vec<Option<f32>> = aligned.iter().map(|l| by_id.get(l.id.as_str()).map(|s| l.start_ms as f32 - s.start_ms as f32)).collect();
+    let mut known: Vec<f32> = diffs.iter().flatten().copied().collect();
+    if known.len() < 8 { return vec![] }
+    known.sort_by(f32::total_cmp);
+    let offset = known[known.len() / 2];
+    let good: Vec<bool> = diffs.iter().map(|d| d.is_some_and(|d| (d - offset).abs() <= CLOSE)).collect();
+    if (good.iter().filter(|g| **g).count() as f32) < 0.6 * known.len() as f32 { return vec![] }
+    let (Some(mut first), Some(mut last)) = (good.iter().position(|g| *g), good.iter().rposition(|g| *g)) else { return vec![] };
+    let start = |l: &Line| by_id.get(l.id.as_str()).map(|s| s.start_ms);
+    let soon = |a: usize, b: usize| start(&aligned[a]).zip(start(&aligned[b])).is_some_and(|(a, b)| b >= a && b - a <= SOON_MS);
+    let vouched = |near: &[bool]| near.len() == 4 && near.iter().filter(|g| **g).count() >= 3;
+    if vouched(&good[last.saturating_sub(3)..=last]) { while last + 1 < aligned.len() && soon(last, last + 1) { last += 1 } }
+    if vouched(&good[first..(first + 4).min(good.len())]) { while first > 0 && soon(first - 1, first) { first -= 1 } }
+    let mut moved = vec![];
+    for i in first..=last {
+        let l = &mut aligned[i];
+        let (Some(d), Some(s)) = (diffs[i], by_id.get(l.id.as_str())) else { continue };
+        let n = l.tokens.len() as u32;
+        // Sources give lines that they have no time for a few milliseconds.
+        let long = s.end_ms - s.start_ms;
+        if (d - offset).abs() <= 500.0 || sure(l) >= 0.6 || n == 0 || long < n * 60 { continue }
+        let at = |ms: u32| (ms as f32 + offset).max(0.0).round() as u32;
+        let words = s.tokens.len() == l.tokens.len() && s.tokens.windows(2).all(|w| w[1].start_ms >= w[0].start_ms) && s.tokens.last().is_some_and(|t| t.start_ms > s.start_ms);
+        // A line often "ends" where the next one starts, long after the last word.
+        let each = (long / n).min(350);
+        for (k, t) in l.tokens.iter_mut().enumerate() {
+            let (a, b) = if words { (s.tokens[k].start_ms, s.tokens[k].end_ms.max(s.tokens[k].start_ms)) } else { (s.start_ms + each * k as u32, s.start_ms + each * (k as u32 + 1)) };
+            (t.start_ms, t.end_ms, t.confidence) = (at(a), at(b), t.confidence.max(0.4));
+        }
+        (l.start_ms, l.end_ms, l.confidence) = (at(s.start_ms), l.tokens.iter().map(|t| t.end_ms).max().unwrap_or(0), l.confidence.max(0.4));
+        moved.push(l.id.clone());
+    }
+    moved
+}
+
+/// Where in time lyrics belong if the pattern of singing and rests alone has to tell: what to add to their times.
+/// `db` is the level of the voice every 10 ms. Many songs share a pattern somewhere, so this proves nothing about which
+/// song it is. For the right one, the best of all places being the beginning can hardly be chance.
+pub fn same_start(db: &[f32], lines: &[Line]) -> Option<i32> {
+    const COARSE: usize = 10;
+    let lines: Vec<&Line> = lines.iter().filter(|l| l.end_ms > l.start_ms && l.tokens.iter().any(|t| !t.text.trim().is_empty())).collect();
+    if lines.len() < 8 || db.len() < 3000 { return None }
+    let mut sorted = db.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let loud = sorted[sorted.len() * 95 / 100];
+    let voice: Vec<f32> = db.iter().map(|d| ((d - loud + 30.0) / 20.0).clamp(0.0, 1.0)).collect();
+    let mut sung = vec![0.0f32; lines.iter().map(|l| l.end_ms as usize / 10 + 1).max()?.max(lines.last()?.start_ms as usize / 10 + 800)];
+    for (i, l) in lines.iter().enumerate() {
+        // A line often "ends" where the next one starts, long after the last word.
+        let chars = l.tokens.iter().map(|t| t.text.chars().count()).sum::<usize>() as u32;
+        let next = lines.get(i + 1).map_or(u32::MAX, |n| n.start_ms.max(l.start_ms));
+        let end = l.end_ms.max(l.start_ms + 500).min(l.start_ms + (chars * 300).max(1500)).min(next) as usize / 10;
+        let last = sung.len();
+        sung[(l.start_ms as usize / 10).min(last)..end.min(last)].fill(1.0);
+    }
+    let thin = |v: &[f32]| v.chunks(COARSE).map(|c| c.iter().sum::<f32>() / c.len() as f32).collect::<Vec<_>>();
+    // Correlation of the two where they overlap with `sung` moved by `by`.
+    let fit = |voice: &[f32], sung: &[f32], by: i64| -> Option<f32> {
+        let (a, b) = (by.max(0), (voice.len() as i64).min(by + sung.len() as i64));
+        if (b - a) * 10 < voice.len().min(sung.len()) as i64 * 6 { return None }
+        let (v, s) = (&voice[a as usize..b as usize], &sung[(a - by) as usize..(b - by) as usize]);
+        let n = v.len() as f32;
+        let (mv, ms) = (v.iter().sum::<f32>() / n, s.iter().sum::<f32>() / n);
+        let (mut vs, mut vv, mut ss) = (0.0, 0.0, 0.0);
+        for (x, y) in v.iter().zip(s) { let (x, y) = (x - mv, y - ms); vs += x * y; vv += x * x; ss += y * y }
+        // Without rests, or without sound, everything fits.
+        (ss / n > 0.0225 && vv / n > 0.0025).then(|| vs / (vv * ss).sqrt())
+    };
+    let (v, s) = (thin(&voice), thin(&sung));
+    let all: Vec<(i64, f32)> = (-(s.len() as i64)..v.len() as i64).filter_map(|by| Some((by, fit(&v, &s, by)?))).collect();
+    let best = all.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let other = all.iter().filter(|x| (x.0 - best.0).abs() > 30).map(|x| x.1).fold(0.0, f32::max);
+    if best.1 < 0.5 || best.1 - other < 0.08 || best.0.abs() > 15 { return None }
+    let fine = |by: &i64| fit(&voice, &sung, *by).unwrap_or(-1.0);
+    (best.0 * 10 - 25..=best.0 * 10 + 25).max_by(|a, b| fine(a).total_cmp(&fine(b))).map(|by| by as i32 * 10)
+}
+
+/// One source leaves out lines that another one has. Takes those of `other` that fall where `lines` has nothing and the
+/// recording has a voice. Both are in the time of the recording; `db` is as in [`same_start`]. Returns how many were added.
+pub fn fill_holes(db: &[f32], lines: &mut Vec<Line>, other: Vec<Line>) -> usize {
+    /// In steps of 10 ms.
+    const REST: usize = 150;
+    let mut sorted = db.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let Some(loud) = sorted.get(sorted.len() * 95 / 100).copied() else { return 0 };
+    let taken: Vec<(u32, u32)> = lines.iter().map(|l| (l.start_ms, l.end_ms)).collect();
+    let had = lines.len();
+    for mut l in other {
+        if l.end_ms <= l.start_ms || !l.tokens.iter().any(|t| t.text.chars().any(char::is_alphanumeric)) { continue }
+        let (from, long) = (l.start_ms, l.end_ms - l.start_ms);
+        let voice: Vec<bool> = db.get(from as usize / 10..(l.end_ms as usize / 10).min(db.len())).unwrap_or_default().iter().map(|d| *d > loud - 20.0).collect();
+        // A line often "ends" where the next one starts, long after the last word: it is over once the voice rests.
+        let (mut last, mut heard) = (0, 0);
+        for (i, on) in voice.iter().enumerate() { if *on { if i - last > REST { break } (last, heard) = (i + 1, heard + 1) } }
+        if heard < 30 || heard * 5 < last * 2 { continue }
+        let sung = (last as u32 * 10).min(long);
+        l.end_ms = from + sung;
+        if taken.iter().any(|t| l.start_ms + 200 < t.1 && t.0 + 200 < l.end_ms) { continue }
+        let at = |ms: u32| from + (u64::from(ms.saturating_sub(from)) * u64::from(sung) / u64::from(long)) as u32;
+        for t in &mut l.tokens { (t.start_ms, t.end_ms) = (at(t.start_ms), at(t.end_ms).min(l.end_ms)) }
+        l.id = format!("{}-{}", l.id, lines.len());
+        lines.push(l);
+    }
+    lines.sort_by_key(|l| l.start_ms);
+    lines.len() - had
+}
+
 /// Number of parts in use, 1 for a solo song.
 pub fn count_parts(lines: &[Line]) -> u8 {
     let has = |p| lines.iter().any(|l| l.part == p && !l.background);
@@ -150,6 +302,8 @@ pub struct Evidence {
     pub trusted: bool,
     /// Lyrics had to be taken from the model or contradict it.
     pub doubtful: bool,
+    /// Nobody sings, so there is nothing to look after.
+    pub wordless: bool,
     pub conflicts: u32,
 }
 
@@ -162,7 +316,7 @@ pub fn quality(chart: &Chart, origin: LyricOrigin, e: Evidence) -> ChartQuality 
     let timing = (mean(&mut sung().flat_map(|l| l.tokens.iter().filter(|t| t.text.chars().any(char::is_alphanumeric)).map(|t| (t.confidence, 1.0)))) / 0.6).min(1.0);
     let melody = mean(&mut chart.notes.iter().map(|n| (n.confidence, (n.end_ms - n.start_ms) as f32)));
     // Single words that the recogniser hears differently are normal; many point to other lyrics.
-    let needs_review = empty || e.doubtful || e.conflicts as usize * 8 > chart.lines.len() || lyrics < 0.6 || timing < 0.5;
+    let needs_review = !(empty && e.wordless) && (empty || e.doubtful || e.conflicts as usize * 8 > chart.lines.len() || lyrics < 0.6 || timing < 0.5);
     ChartQuality { lyrics: round(lyrics), timing: round(timing), melody: round(melody), origin, needs_review, conflicts: e.conflicts }
 }
 fn round(v: f32) -> f32 { (v * 1000.0).round() / 1000.0 }
@@ -203,9 +357,33 @@ mod tests {
     use kara_core::Token;
     pub(crate) fn line(id: &str, start: u32, words: &[&str], each: u32) -> Line {
         let tokens: Vec<Token> = words.iter().enumerate().map(|(i, w)| Token { text: w.to_string(), start_ms: start + i as u32 * each, end_ms: start + (i as u32 + 1) * each, ruby: None, roman: None, confidence: 0.8 }).collect();
-        Line { id: id.into(), start_ms: start, end_ms: start + words.len() as u32 * each, part: Part::A, background: false, tokens, translations: Default::default(), origin: LyricOrigin::Lrclib, confidence: 1.0 }
+        Line { id: id.into(), start_ms: start, end_ms: start + words.len() as u32 * each, part: Part::A, background: false, spoken: None, tokens, translations: Default::default(), origin: LyricOrigin::Lrclib, confidence: 1.0 }
     }
     fn note(a: u32, b: u32) -> Note { Note { start_ms: a, end_ms: b, midi: 60.0, part: Part::A, line: None, token: None, confidence: 0.9 } }
+
+    #[test]
+    fn talking_is_not_sung() {
+        // Three lines of 2 s: talk, a rap on a tune, and singing. Then talk without words, and a hummed tune.
+        let lines = || vec![line("said", 0, &["a", "b"], 1000), line("rap", 2000, &["c", "d"], 1000), line("sung", 4000, &["e", "f"], 1000)];
+        let cents: Vec<u16> = (0..1000u32).map(|i| if i < 200 || (600..800).contains(&i) { 6000 + (i % 40) as u16 * 12 } else { 6000 }).collect();
+        let f0 = F0Track { hop_ms: 10.0, rms_db: vec![-20; cents.len()], cents };
+        let talk = [(0, 4000), (6000, 8000)];
+        let notes = || vec![note(0, 900), note(1000, 1900), note(2000, 3000), note(3000, 3900), note(4000, 5900), note(6300, 7000), note(8300, 9500)];
+        let mut c = Chart { version: 1, song_id: "s".into(), notes: map_notes(&lines(), notes()), lines: lines(), offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] };
+        let kept = c.notes.len() - 1;
+        mark_talk(&mut c, &f0, &talk, true, true);
+        assert_eq!(c.lines.iter().map(|l| l.spoken).collect::<Vec<_>>(), [Some(true), Some(false), Some(false)]);
+        assert_eq!(c.notes.len(), kept);
+        assert!(c.notes.iter().all(|n| n.start_ms != 6300) && c.notes.iter().any(|n| n.start_ms == 8300));
+        // The notes of the line stay, so that it can be turned back into singing.
+        assert!(c.notes.iter().any(|n| n.line == Some(0)) && c.sung_notes().all(|n| n.line != Some(0)));
+        c.lines[0].spoken = Some(false);
+        mark_talk(&mut c, &f0, &talk, false, true);
+        assert_eq!(c.lines[0].spoken, Some(false));
+        // Nobody talks here.
+        mark_talk(&mut c, &f0, &[], true, true);
+        assert!(c.lines.iter().all(|l| l.spoken == Some(false)));
+    }
 
     #[test]
     fn notes_attach_to_words_and_split_at_borders() {
@@ -215,6 +393,37 @@ mod tests {
         let v: Vec<_> = n.iter().map(|n| (n.start_ms, n.end_ms, n.line, n.token)).collect();
         assert_eq!(v, [(1000, 1500, Some(0), Some(0)), (1500, 1900, Some(0), Some(1)), (2040, 2700, Some(0), Some(2)), (4900, 5700, Some(1), Some(0)), (9000, 9500, None, None)]);
         assert_eq!(n[3].part, Part::B);
+    }
+    #[test]
+    fn the_pattern_of_singing_tells_where_lyrics_start() {
+        // Uneven rests, as in a song.
+        let song = |seed: u32| { let (mut at, mut r) = (1200, seed); (0..30).map(|i| { r = r.wrapping_mul(1_103_515_245).wrapping_add(12_345); let l = line(&format!("l{i}"), at, &["a"; 6], 250 + r / 65_536 % 200); at = l.end_ms + if i % 4 == 3 { 2500 + r / 65_536 % 6000 } else { 150 + r / 65_536 % 500 }; l }).collect::<Vec<_>>() };
+        // The voice of a recording that has the first 90 seconds, `by` later, with breaths and holes in the words.
+        let voice = |ls: &[Line], by: i32| { let mut db = vec![-70.0f32; 9000]; for l in ls { for t in (l.start_ms..l.end_ms).step_by(10) { let k = (t as i32 + by) / 10; if (0..9000).contains(&k) && t / 90 % 5 != 0 { db[k as usize] = -20.0 } } } db };
+        for seed in 1..12 {
+            let s = song(seed);
+            for by in [0, -240, 610] { let got = same_start(&voice(&s, by), &s); assert!(got.is_some_and(|g| (g - by).abs() <= 60), "{seed} {by} {got:?}") }
+            // From the middle of the song there is no telling whether it is that song at all.
+            assert_eq!(same_start(&voice(&s, -40_000), &s), None);
+        }
+        let wrong = (1..40).filter(|n| same_start(&voice(&song(*n), 0), &song(n + 100)).is_some()).count();
+        assert!(wrong <= 1, "{wrong} of 39 other songs");
+        assert_eq!(same_start(&[-20.0; 9000], &song(1)), None);
+    }
+    #[test]
+    fn lines_that_one_source_leaves_out_come_from_another() {
+        let mut db = vec![-70.0f32; 3000];
+        for (a, b) in [(100, 300), (1000, 1300), (2000, 2100)] { db[a..b].fill(-20.0) }
+        let mut have = vec![line("a", 1000, &["x"; 4], 500)];
+        // Sung again, sung where nothing is written, far too long, and written where nobody sings.
+        let mut long = line("c", 20_000, &["x"; 2], 500);
+        (long.end_ms, long.tokens[1].end_ms) = (29_000, 29_000);
+        let more = vec![line("a", 1040, &["x"; 4], 500), line("b", 10_000, &["y"; 6], 500), long, line("d", 25_000, &["z"; 4], 500)];
+        assert_eq!(fill_holes(&db, &mut have, more), 2);
+        assert_eq!(have.iter().map(|l| (l.start_ms, l.end_ms, l.tokens.len())).collect::<Vec<_>>(), [(1000, 3000, 4), (10_000, 13_000, 6), (20_000, 21_000, 2)]);
+        assert!(have.iter().all(|l| l.tokens.iter().all(|t| t.start_ms <= t.end_ms && t.end_ms <= l.end_ms)));
+        assert_eq!(have.iter().map(|l| &l.id).collect::<std::collections::HashSet<_>>().len(), 3);
+        assert_eq!(fill_holes(&[], &mut have, vec![line("e", 0, &["x"], 500)]), 0);
     }
     #[test]
     fn a_word_that_starts_just_after_its_note_leaves_no_sliver() {
@@ -244,6 +453,31 @@ mod tests {
         tidy(&mut c, 10_000);
         crate::library::validate_chart(&c).unwrap();
         assert_eq!((c.lines[0].start_ms, c.notes[0].line, c.notes.len()), (1000, Some(0), 1));
+    }
+    #[test]
+    fn lost_lines_go_where_the_source_has_them() {
+        // The source times whole lines; the aligner is 200 ms early and lost lines 4, 5, 6 and 11.
+        let source: Vec<Line> = (0..12).map(|i| line(&format!("l{i}"), 1000 + i * 4000, &["a", "b", "c", "d"], 0)).map(|mut l| { l.end_ms = l.start_ms + 4000; for t in &mut l.tokens { t.end_ms = t.start_ms } l }).collect();
+        let make = |conf: f32| -> Vec<Line> { (0..12u32).map(|i| { let mut l = line(&format!("l{i}"), 800 + i * 4000, &["a", "b", "c", "d"], 500); if [4, 5, 6, 11].contains(&i) { l.start_ms += 3000; for t in &mut l.tokens { t.start_ms += 3000; t.end_ms += 3000; t.confidence = conf } } l }).collect() };
+        let mut a = make(0.3);
+        let mut s = source.clone();
+        s[5].end_ms = s[5].start_ms + 20;
+        // The source has no real time for line 5.
+        assert_eq!(rescue(&s, &mut a), ["l4", "l6", "l11"]);
+        assert_eq!((a[4].start_ms, a[4].tokens[1].start_ms, a[4].end_ms, a[5].start_ms, a[3].start_ms), (16_800, 17_150, 18_200, 23_800, 12_800));
+        assert_eq!(a[11].start_ms, 44_800);
+        // Nothing vouches for a last line that comes much later, or after others that are wrong too.
+        let (mut a, mut s) = (make(0.3), source.clone());
+        (s[11].start_ms, s[11].end_ms, a[11].start_ms) = (70_000, 74_000, 75_000);
+        assert_eq!(rescue(&s, &mut a), ["l4", "l5", "l6"]);
+        let mut a = make(0.3);
+        for i in [8, 9] { a[i].start_ms += 2000 }
+        assert!(!rescue(&source, &mut a).contains(&"l11".to_string()));
+        let mut a = make(0.8);
+        assert!(rescue(&source, &mut a).is_empty(), "the aligner was sure");
+        // Another recording.
+        let mut a: Vec<Line> = make(0.3).into_iter().enumerate().map(|(i, mut l)| { l.start_ms += i as u32 * 900; l }).collect();
+        assert!(rescue(&source, &mut a).is_empty());
     }
     #[test]
     fn source_times_win_where_both_agree() {
@@ -276,6 +510,8 @@ mod tests {
         let q = quality(&c, LyricOrigin::Lrclib, Evidence { match_score: Some(0.95), ..Default::default() });
         assert!(!q.needs_review && q.timing == 1.0 && q.melody == 0.9);
         assert!(quality(&c, LyricOrigin::Model, Evidence { doubtful: true, match_score: Some(0.9), ..Default::default() }).needs_review);
-        assert!(quality(&Chart { lines: vec![], ..c }, LyricOrigin::None, Evidence::default()).needs_review);
+        let none = Chart { lines: vec![], ..c };
+        assert!(quality(&none, LyricOrigin::None, Evidence::default()).needs_review);
+        assert!(!quality(&none, LyricOrigin::None, Evidence { wordless: true, ..Default::default() }).needs_review);
     }
 }

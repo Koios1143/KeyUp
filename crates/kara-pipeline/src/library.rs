@@ -20,7 +20,7 @@ const OLD: &str = ".old-";
 /// New lyrics for a song in the library are prepared in `<root>/.drafts/<id>`, a copy without the media files, so
 /// that the song can be sung as it was until they are finished. The copy is a song with the id `<id>~fix`.
 const DRAFTS: &str = ".drafts";
-const DRAFT: &str = "~fix";
+pub(crate) const DRAFT: &str = "~fix";
 pub(crate) fn draft_of(id: &str) -> String { format!("{id}{DRAFT}") }
 pub(crate) fn is_draft(id: &str) -> bool { id.ends_with(DRAFT) }
 
@@ -479,7 +479,7 @@ mod tests {
 
     pub(crate) fn chart(id: &str) -> Chart {
         let t = |s: &str, a, b| Token { text: s.into(), start_ms: a, end_ms: b, ruby: None, roman: None, confidence: 1.0 };
-        Chart { version: 1, song_id: id.into(), lines: vec![Line { id: "l0".into(), start_ms: 0, end_ms: 900, part: Part::A, background: false, tokens: vec![t("你", 0, 400), t("好", 400, 900)], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 }],
+        Chart { version: 1, song_id: id.into(), lines: vec![Line { id: "l0".into(), start_ms: 0, end_ms: 900, part: Part::A, background: false, spoken: None, tokens: vec![t("你", 0, 400), t("好", 400, 900)], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 }],
             notes: vec![Note { start_ms: 0, end_ms: 400, midi: 60.0, part: Part::A, line: Some(0), token: Some(0), confidence: 1.0 }], offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] }
     }
 

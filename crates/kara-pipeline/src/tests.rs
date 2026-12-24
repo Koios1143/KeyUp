@@ -45,6 +45,20 @@ async fn full_import() {
     for e in &ev { if let PipelineEvent::JobUpdated(j) = e { assert!(j.progress >= last, "progress went back"); last = j.progress } }
 }
 
+/// Two singers: the model followed one of them, and the second line went to the backing.
+#[tokio::test]
+async fn lines_taken_for_backing_return_to_the_lead() {
+    let r = Rig::new();
+    { let mut v = r.script.voices.lock().unwrap(); v.insert("vocals.flac".into(), vec![(2000, 5000), (8000, 11000), (14000, 17000)]); v.insert("lead.flac".into(), vec![(2000, 5000), (14000, 17000)]); }
+    let j = r.import();
+    r.end(&j.id).await;
+    let s = only_song(&r);
+    let moved = r.script.moved.lock().unwrap().clone();
+    assert!(moved.len() == 1 && (7800..=8000).contains(&moved[0].0) && (10800..=11300).contains(&moved[0].1), "{moved:?}");
+    for k in ["lead", "backing"] { assert_eq!(std::fs::read_to_string(r.p.library().dir(&s.id).unwrap().join(&s.stems[k].path)).unwrap(), "restored"); assert_eq!((s.stems[k].bytes, s.stems[k].gain_db), (8.0, -3.0)); }
+    assert!(s.readiness.melody && r.p.library().check(&[]).is_empty());
+}
+
 #[tokio::test]
 async fn playable_after_fetch_and_cancel_keeps_it() {
     let r = Rig::new();
@@ -1398,6 +1412,26 @@ async fn lyrics_nobody_could_hear_are_marked() {
         let s = only_song(&r);
         assert_eq!((s.readiness.lyrics, s.quality.needs_review), (true, review), "{file} {heard}");
     }
+}
+
+/// Instead of lyrics of another song with the same title, a language taken from those, and a few stray notes.
+#[tokio::test]
+async fn a_song_without_a_voice_is_left_alone() {
+    let r = Rig::new();
+    let mut other = sheet(LyricOrigin::Lrclib, "other", LYRICS);
+    (other.same_artist, other.duration_ms, other.lang) = (false, Some(DURATION + 60_000), Lang::En);
+    *r.lyrics.sheets.lock().unwrap() = vec![other];
+    *r.engine.heard.lock().unwrap() = String::new();
+    r.end(&r.import().id).await;
+    let s = only_song(&r);
+    assert_eq!((s.lang, s.readiness.lyrics, s.quality.needs_review, s.quality.origin), (Lang::Unknown, false, false, LyricOrigin::None));
+}
+
+#[test]
+fn a_voice_actor_named_in_the_text_is_the_singer() {
+    let q = kara_ml::TitleQuestion { title: "Anime ED「Song」".into(), uploader: Some("Studio".into()), description: Some("歌:くるみ(CV:鈴木愛奈) 編曲：Crew".into()), ..Default::default() };
+    let named = |a| crate::naming::names_artist(Some(&q), a);
+    assert!(named("鈴木愛奈 / Crew") && named("鈴木愛奈") && !named("Studio") && !named("Someone") && !named(""));
 }
 
 #[tokio::test]

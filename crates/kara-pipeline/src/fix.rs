@@ -57,7 +57,7 @@ impl Library {
         let (from, to) = (self.dir(&song.id)?, self.dir(&id)?);
         copy_words(&from, &to)?;
         copy_part(&from.join(crate::library::F0), &to.join(crate::library::F0))?;
-        for f in [NOTES, FOUND] { copy_part(&from.join(WORK).join(f), &to.join(WORK).join(f))? }
+        for f in [NOTES, TALK, FOUND] { copy_part(&from.join(WORK).join(f), &to.join(WORK).join(f))? }
         if let Some(c) = read_json::<Chart>(&from.join(CHART))? { write_json(&to.join(CHART), &Chart { song_id: id.clone(), ..c.clone() })?; write_json(&to.join(WORK).join(BASE), &c)? }
         // Nobody is asked about a draft.
         State { answered: true, ..Default::default() }.save(self, &id)?;

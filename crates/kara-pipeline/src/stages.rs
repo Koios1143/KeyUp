@@ -12,13 +12,15 @@ use futures_util::{StreamExt, stream};
 pub(crate) mod review;
 use crate::jobs::BY_NAME;
 use kara_core::{Chart, ErrorCode, F0Track, GuessSource, ImportMode, ImportRequest, InfoRequest, JobNote, JobState, Lang, Line, LyricCandidate, LyricOrigin, ModelAnswer, ModelRequest, NeededItem, Note, PACKAGE_VERSION, Readiness, Song, SongGuess, SourceRef, Stage, StageState, StemKind};
-use kara_ml::{AlignLine, AlignRequest, HeardSegment, MelodyRequest, Quality, SeparateRequest, TaskCtx, TitleQuestion, TranscribeRequest, Work, native::energy};
+use kara_ml::{AlignLine, AlignRequest, AlignedLine, HeardSegment, MelodyRequest, Quality, SeparateRequest, TaskCtx, TitleQuestion, TranscribeRequest, Work, native::energy};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::{Arc, atomic::Ordering::Relaxed}, time::Duration};
 
 const HEARD: &str = "heard.json";
 const SHEETS: &str = "sheets.json";
 const NOTES: &str = "notes.json";
+/// Where the melody model heard talking.
+const TALK: &str = "talk.json";
 const EVIDENCE: &str = "evidence.json";
 const SOURCE: &str = "source.json";
 /// Lines whose times come from people, see `post::prefer_source`.
@@ -33,10 +35,12 @@ const COMPARE: usize = 6;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Heard { lang: Lang, quality: Quality, segments: Vec<HeardSegment> }
 impl Heard {
+    /// A recogniser that can tell heard no words at all.
+    pub(crate) fn nobody_sings(&self) -> bool { self.quality == Quality::High && self.chars() == 0 }
     fn chars(&self) -> usize { self.segments.iter().map(|s| s.text.chars().filter(|c| c.is_alphanumeric()).count()).sum() }
 }
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-struct Evidence { origin: LyricOrigin, match_score: Option<f32>, trusted: bool, doubtful: bool, /** See [`crate::ports::Verified::cut`]. */ #[serde(default)] cut: bool, #[serde(default)] bpm: Option<f32>, #[serde(default)] beats_ms: Vec<u32>, #[serde(default)] downbeats_ms: Vec<u32>, /** The words have times of their own in the source. */ #[serde(default)] word_sync: bool, /** Which candidate the lyrics come from. */ #[serde(default)] external_id: Option<String>, #[serde(default)] duration_ms: Option<u32>, /** Result of the comparison with the recording, if there was one. */ #[serde(default)] verdict: Option<Verdict>, /** How the language was decided. */ #[serde(default)] lang: Option<SongLanguage> }
+struct Evidence { origin: LyricOrigin, match_score: Option<f32>, trusted: bool, doubtful: bool, /** See [`crate::ports::Verified::cut`]. */ #[serde(default)] cut: bool, #[serde(default)] bpm: Option<f32>, #[serde(default)] beats_ms: Vec<u32>, #[serde(default)] downbeats_ms: Vec<u32>, /** The words have times of their own in the source. */ #[serde(default)] word_sync: bool, /** Which candidate the lyrics come from. */ #[serde(default)] external_id: Option<String>, #[serde(default)] duration_ms: Option<u32>, /** Nobody sings in it. */ #[serde(default)] wordless: bool, /** Recognition was of no use, see [`by_pattern`]. */ #[serde(default)] by_pattern: bool, /** Result of the comparison with the recording, if there was one. */ #[serde(default)] verdict: Option<Verdict>, /** How the language was decided. */ #[serde(default)] lang: Option<SongLanguage> }
 impl Evidence {
     fn of(s: &Sheet) -> Self { Self { origin: s.origin, word_sync: s.has_word_sync, external_id: Some(s.external_id.clone()).filter(|x| !x.is_empty()), duration_ms: s.duration_ms, ..Default::default() } }
 }
@@ -426,7 +430,7 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
         let video = got.video.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
         let cover = got.cover.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
         lib.insert(Song {
-            mode, temporary, confirmed: temporary || !ask,
+            mode, temporary, confirmed: temporary || !ask, away: false,
             id: id.clone(), title, title_reading: None, artist, artist_reading: None, album, year, lang: req.lang.unwrap_or_default(), duration_ms: got.duration_ms, bpm: None, musical_key: None, tags: vec![],
             source: SourceRef { platform, url, external_id, uploader }, stems, readiness: Readiness { playable: true, video: video.is_some(), ..Default::default() }, video, cover, color: got.color,
             preview_ms: got.duration_ms / 4, sections: vec![], range: None, difficulty: None, difficulty_parts: None, contour: None, parts: 1, quality: Default::default(), added_at: now(), added_by: requested_by, play_count: 0, last_played_at: None,
@@ -709,7 +713,7 @@ async fn search(p: &Arc<Pipeline>, song: &Song, info: &SourceInfo, ctx: &TaskCtx
     let found = naming::look_up(&*p.lyrics, &q, info.about.as_ref().filter(|_| !info.by_user), &ctx.cancel).await?;
     ctx.progress(0.5);
     let got = stream::iter(found.candidates.iter().take(found.promising.min(COMPARE)).cloned())
-        .map(|c| async move { p.lyrics.fetch(&c, &ctx.cancel).await.inspect_err(|e| tracing::debug!(error = %e, origin = ?c.origin, "lyrics not fetched")).map(|s| Sheet { same_artist: p.lyrics.same_artist(&song.artist, &c.artist), ..s }) }).buffered(3).collect::<Vec<_>>().await;
+        .map(|c| async move { p.lyrics.fetch(&c, &ctx.cancel).await.inspect_err(|e| tracing::debug!(error = %e, origin = ?c.origin, "lyrics not fetched")).map(|s| Sheet { same_artist: p.lyrics.same_artist(&song.artist, &c.artist) || !info.by_user && naming::names_artist(info.about.as_ref(), &c.artist), ..s }) }).buffered(3).collect::<Vec<_>>().await;
     let (mut sheets, mut failure) = (vec![], None);
     for r in got { match r { Ok(s) => sheets.push(s), Err(e) if e.is_cancelled() => return Err(e), Err(e) if matches!(e.code, ErrorCode::Offline | ErrorCode::RateLimited) => failure = Some(e), Err(_) => {} } }
     // A source that did not answer the search may be the only one that has the song.
@@ -878,7 +882,7 @@ async fn set_lines(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, lines: Vec<Line
             s.readiness.lyrics = !chart.lines.is_empty();
             s.readiness.timing = false;
             s.parts = post::count_parts(&chart.lines);
-            s.quality = post::quality(&chart, ev.origin, post::Evidence { match_score: ev.match_score, trusted: ev.trusted, doubtful: ev.doubtful, conflicts: open });
+            s.quality = post::quality(&chart, ev.origin, post::Evidence { match_score: ev.match_score, trusted: ev.trusted, doubtful: ev.doubtful, wordless: ev.wordless, conflicts: open });
         })
     }).await?;
     publish(p, song);
@@ -935,11 +939,7 @@ async fn transcribe(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx)
         p.change(&j, true, |r| r.lang = Some(k));
         return Ok(Outcome::Ask(a));
     }
-    // The recogniser would try to hear "audio" or "track 01".
-    let info = SourceInfo::read(&p.library, &id)?;
-    let named = info.name(&song) != Name::Unknown;
-    let hint = Some(format!("{} {}", song.title, info.as_read(&song).artist).trim().to_string()).filter(|h| named && !h.is_empty());
-    let t = p.engine.transcribe(TranscribeRequest { input, lang, hint }, &ctx).await?;
+    let t = p.engine.transcribe(TranscribeRequest { input, lang }, &ctx).await?;
     // Told a language, the recogniser has no say in it.
     let known = known.unwrap_or(SongLanguage { lang: t.lang, by: LangBy::Recognizer, certain: false, lyrics: None, title: None, model: None });
     let lang = known.lang;
@@ -993,9 +993,11 @@ async fn verify(p: Arc<Pipeline>, j: Arc<Job>, id: String, what: JobKind, ctx: T
     let own = sheets.first().filter(|s| (chosen || s.origin == LyricOrigin::User) && matches!(s.lang, Lang::Ja | Lang::Ko));
     let lang = match (&mut decided, own) { (Some(d), Some(s)) if !d.certain => { (d.lang, d.by, d.certain, d.lyrics) = (s.lang, LangBy::Lyrics, true, Some(s.lang)); s.lang } _ => lang };
     let lang = info.lang.unwrap_or(lang);
+    let silent = heard.as_ref().is_some_and(Heard::nobody_sings);
     let usable = heard.filter(|h| h.chars() >= 8);
 
     let mut picked = if only_heard { as_heard(&p, usable.clone(), lang).await? } else { pick(&p, &song, sheets.clone(), usable.clone(), lang, chosen, &ctx).await? };
+    if !chosen && !only_heard && picked.2.origin == LyricOrigin::Model && let Some(x) = by_pattern(&p, &song, &sheets, lang, &picked.3, &ctx).await? { picked = x }
     score(&p, &id, &picked.3)?;
     let asked = name_heard(&p, &song, &p.library.candidates(&id)?, &picked.2)?;
     song = p.library.require(&id)?;
@@ -1013,11 +1015,14 @@ async fn verify(p: Arc<Pipeline>, j: Arc<Job>, id: String, what: JobKind, ctx: T
         p.library.save_work(&id, SHEETS, &sheets)?;
         picked = pick(&p, &song, sheets, usable, lang, chosen, &ctx).await?;
     }
-    let (lines, conflicts, mut ev, scores, lang) = picked;
+    let (lines, conflicts, mut ev, scores, mut lang) = picked;
+    ev.wordless = silent && lines.is_empty();
     // Lyrics that fit what was heard confirm the language it was heard in. Chinese characters fit several.
     let fits = matches!(ev.verdict, Some(Verdict::Accept | Verdict::Patch)) && !ev.doubtful && matches!(lang, Lang::Ja | Lang::Ko | Lang::En);
     if let Some(d) = decided.as_mut().filter(|d| fits && d.lang == lang) { d.certain = true }
     ev.lang = decided;
+    // The language came from lyrics of other songs with that title.
+    if ev.wordless && info.lang.is_none() { lang = Lang::Unknown; ev.lang = None; song = p.library.update(&id, |s| s.lang = Lang::Unknown)? }
     let c = score(&p, &id, &scores)?;
     set_lines(&p, &j, &song, lines, lang, &ev, conflicts).await?;
     if !unknown && !asked && info.as_read(&song).artist.trim().is_empty() && !ev.trusted && !ev.doubtful { find_artist(&p, &song, &c, &ev, lang)? }
@@ -1043,8 +1048,9 @@ fn find_artist(p: &Arc<Pipeline>, song: &Song, all: &[LyricCandidate], ev: &Evid
     let Some(first) = fit.first() else { return Ok(()) };
     let about = SourceInfo::read(&p.library, &song.id)?.about;
     let sings = |a: &str| naming::performer(&*p.lyrics, about.as_ref(), a.trim());
-    // The words of a short version do not tell whether this is the original or a cover, and its length neither.
-    let sure = !ev.cut && fit.iter().all(|c| p.lyrics.same_artist(&first.artist, &c.artist)) && fit.iter().any(|c| p.lyrics.title_fit(&song.title, &c.title) >= 0.75);
+    // The words of a short version do not tell whether this is the original or a cover, and its length neither. The
+    // text of the video may.
+    let sure = (!ev.cut || naming::names_artist(about.as_ref(), &first.artist)) && fit.iter().all(|c| p.lyrics.same_artist(&first.artist, &c.artist)) && fit.iter().any(|c| p.lyrics.title_fit(&song.title, &c.title) >= 0.75);
     let mut guesses: Vec<SongGuess> = vec![];
     for c in &fit {
         let title = names::without_translation(&c.title, lang);
@@ -1094,7 +1100,7 @@ async fn pick(p: &Arc<Pipeline>, song: &Song, sheets: Vec<Sheet>, usable: Option
         // Nothing to compare with: take the best search result and ask for a check.
         let by_name = |scores| -> Result<Picked> {
             let likely = |s: &&Sheet| s.same_artist || s.origin == LyricOrigin::Embedded || s.duration_ms.is_some_and(|d| d.abs_diff(dur) <= SAME_LENGTH_MS);
-            let best = sheets.iter().filter(likely).min_by_key(|s| (s.duration_ms.map_or(5000, |d| d.abs_diff(dur)) / 3000, !s.has_word_sync, !s.has_line_sync));
+            let best = sheets.iter().filter(likely).filter(|s| !s.text.trim().is_empty()).min_by_key(|s| (s.duration_ms.map_or(5000, |d| d.abs_diff(dur)) / 3000, !s.has_word_sync, !s.has_line_sync));
             Ok(match best {
                 // Nobody sings in an instrumental, so silence is no reason for doubt. A name and a length are still no proof.
                 Some(s) if silent => { let l = pick_lang(lang, s); (port.lines(s, l)?, vec![], Evidence { match_score: Some(0.7), ..Evidence::of(s) }, scores, l) }
@@ -1126,6 +1132,46 @@ async fn pick(p: &Arc<Pipeline>, song: &Song, sheets: Vec<Sheet>, usable: Option
             Some((s, _)) if h.chars() * 8 < s.text.chars().filter(|c| c.is_alphanumeric()).count() && (h.chars() as f32) < 40.0 * dur as f32 / 60_000.0 => by_name(scores),
             _ => from_model(scores),
         }
+    }).await
+}
+
+/// Voices that are cut up, distorted or sped up mean nothing to a recogniser, but the video may say what song it is. If its
+/// lyrics have the singing and the rests where the recording has them, they are the right ones, in the source's own times.
+async fn by_pattern(p: &Arc<Pipeline>, song: &Song, sheets: &[Sheet], lang: Lang, scores: &Scores, ctx: &TaskCtx) -> Result<Option<Picked>> {
+    let about = SourceInfo::read(&p.library, &song.id)?.about;
+    let found = p.library.candidates(&song.id)?;
+    let named = |s: &&Sheet| s.has_line_sync && found.iter().any(|c| c.origin == s.origin && c.external_id == s.external_id && p.lyrics.title_fit(&song.title, &c.title) >= 0.95 && naming::names_artist(about.as_ref(), &c.artist));
+    let mut sheets: Vec<Sheet> = sheets.iter().filter(named).cloned().collect();
+    let Some(path) = p.library.stem(song, StemKind::Vocals).filter(|_| !sheets.is_empty()) else { return Ok(None) };
+    sheets.sort_by_key(|s| !s.has_word_sync);
+    let x = p.media.samples(&path, 16_000, &ctx.cancel).await?;
+    let (port, dur, mut scores) = (p.lyrics.clone(), song.duration_ms, scores.clone());
+    let id = song.id.clone();
+    blocking(move || {
+        let db = energy::rms_db(&x, 160);
+        let mut found: Vec<(&Sheet, Vec<Line>, i32)> = vec![];
+        for s in &sheets {
+            let mut lines = port.lines(s, pick_lang(lang, s))?;
+            let Some(by) = post::same_start(&db, &lines) else { continue };
+            for x in scores.iter_mut().filter(|x| x.0 == s.origin && x.1 == s.external_id) { x.2 = Some(0.8) }
+            let at = |ms: u32| (i64::from(ms) + i64::from(by)).max(0) as u32;
+            lines.retain(|l| at(l.start_ms) + 500 < dur);
+            for l in &mut lines {
+                (l.start_ms, l.end_ms, l.confidence) = (at(l.start_ms), at(l.end_ms).min(dur), 0.5);
+                for t in &mut l.tokens { (t.start_ms, t.end_ms, t.confidence) = (at(t.start_ms).min(dur), at(t.end_ms).min(dur), 0.5) }
+            }
+            found.push((s, lines, by));
+        }
+        let mut found = found.into_iter();
+        let Some((s, mut lines, by)) = found.next() else { return Ok(None) };
+        tracing::info!(song = %id, origin = ?s.origin, offset_ms = by, "the words were not understood, but the lyrics are sung where the recording has a voice");
+        for (o, more, _) in found {
+            let n = post::fill_holes(&db, &mut lines, more);
+            if n > 0 { tracing::info!(song = %id, origin = ?o.origin, lines = n, "lines that were missing came from another source") }
+        }
+        let cut = s.duration_ms.is_some_and(|d| d > dur + SAME_LENGTH_MS);
+        let l = pick_lang(lang, s);
+        Ok(Some((lines, vec![], Evidence { match_score: Some(0.8), verdict: Some(Verdict::Accept), cut, by_pattern: true, ..Evidence::of(s) }, scores, l)))
     }).await
 }
 
@@ -1206,7 +1252,9 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
     let input = vocals(&p.library, &song);
     let mut failure = None;
     let mut found = None;
-    let mut can = input.is_some() && p.engine.capabilities().await.align != Quality::None;
+    // An aligner looks for the same sounds that the recogniser could not make out.
+    let by_pattern = p.library.work::<Evidence>(&id, EVIDENCE)?.is_some_and(|e| e.by_pattern) && chart.lines.iter().all(timed);
+    let mut can = !by_pattern && input.is_some() && p.engine.capabilities().await.align != Quality::None;
     if can { match gate(&p, &j, Stage::Align, Work::Align(song.lang), None, &mut ctx).await { Gate::Go { .. } => {} Gate::Leave => can = false, Gate::Ask(a) => return Ok(Outcome::Ask(a)) } }
     if let Some(i) = input.clone().filter(|_| can) {
         match p.engine.align(AlignRequest { input: i, lang: song.lang, lines: req.clone() }, &ctx).await {
@@ -1216,10 +1264,22 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
         }
     }
     let aligner = found.is_some();
+    // Choirs are missing from the lead, so lines that it leaves open are looked for in the whole voice as well.
+    let whole = p.library.stem(&song, StemKind::Vocals).filter(|v| Some(v) != input.as_ref());
+    let sure = |l: &AlignedLine| l.tokens.iter().map(|t| t.confidence).sum::<f32>() / l.tokens.len().max(1) as f32;
+    if let (Some(found), Some(i)) = (&mut found, whole) && found.iter().any(|l| sure(l) < 0.5) {
+        match p.engine.align(AlignRequest { input: i, lang: song.lang, lines: req.clone() }, &ctx).await {
+            Ok(a) => for l in a.lines {
+                if let Some(f) = found.iter_mut().find(|f| f.id == l.id) && f.tokens.len() == l.tokens.len() && sure(&l) > sure(f) + 0.05 { *f = l }
+            },
+            Err(e) if e.allows_fallback() => tracing::warn!(song = %id, error = %e, "lines were looked for in the lead only"),
+            Err(e) => return Err(e.into()),
+        }
+    }
     let words_timed = |l: &Line| l.tokens.len() > 1 && l.tokens.windows(2).any(|w| w[1].start_ms > w[0].start_ms);
     if found.is_none() {
         // Without an aligner: words from the source if it has them, otherwise by loudness.
-        if !chart.lines.iter().any(words_timed) {
+        if !by_pattern && !chart.lines.iter().any(words_timed) {
             let path = input.or_else(|| p.library.stem(&song, StemKind::Original)).ok_or_else(|| PipelineError::not_found("audio"))?;
             let x = p.media.samples(&path, 16_000, &ctx.cancel).await?;
             found = blocking(move || Ok(energy::align(&req, &energy::phrases(&energy::rms_db(&x, 160), 10.0, 350.0)))).await?;
@@ -1227,7 +1287,8 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
         if found.is_none() && !chart.lines.iter().any(timed) { return Err(failure.unwrap_or_else(|| PipelineError::new(ErrorCode::ModelMissing, "no timing for these lyrics"))) }
     }
     // Only from the aligner; guessing by loudness is no judge of anything.
-    let source = (aligner && p.library.work::<Evidence>(&id, EVIDENCE)?.unwrap_or_default().word_sync).then(|| chart.lines.clone());
+    let source = aligner.then(|| chart.lines.clone());
+    let word_sync = p.library.work::<Evidence>(&id, EVIDENCE)?.unwrap_or_default().word_sync;
     for a in found.into_iter().flatten() {
         let Some(l) = chart.lines.iter_mut().find(|l| l.id == a.id && l.tokens.len() == a.tokens.len()) else { continue };
         let sure = a.tokens.iter().map(|t| t.confidence).sum::<f32>() / a.tokens.len().max(1) as f32;
@@ -1239,7 +1300,17 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
         l.end_ms = a.tokens.iter().map(|t| t.end_ms).max().unwrap_or(start);
         l.confidence = sure;
     }
-    let times = source.and_then(|s| post::prefer_source(&s, &mut chart.lines));
+    let mut times = source.as_ref().filter(|_| word_sync).and_then(|s| post::prefer_source(s, &mut chart.lines));
+    if let Some(s) = &source {
+        let moved = post::rescue(s, &mut chart.lines);
+        if !moved.is_empty() {
+            tracing::info!(song = %id, lines = moved.len(), "lines the aligner lost are where the source has them");
+            let t = times.get_or_insert_with(Default::default);
+            t.differ.retain(|l| !moved.contains(l));
+            t.lines.extend(moved);
+        }
+    }
+    if by_pattern { times = Some(post::SourceTiming { lines: chart.lines.iter().map(|l| l.id.clone()).collect(), ..Default::default() }) }
     if let Some(t) = &times { tracing::info!(song = %id, offset_ms = t.offset_ms, spread_ms = t.spread_ms, lines = t.lines.len(), differ = t.differ.len(), "using the word times of the source") }
     p.library.save_work(&id, TIMING, &times.unwrap_or_default())?;
     let p2 = p.clone();
@@ -1254,12 +1325,22 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
 /// Joins words, pitch curve and notes into the final chart and stores it. `chart` was made from `seen`.
 fn compose(p: &Pipeline, j: &Job, song: &Song, seen: &Chart, mut chart: Chart) -> Result<Chart> {
     let lib = &p.library;
-    if let Ok(f0) = lib.f0(&song.id) { let t: post::SourceTiming = lib.work(&song.id, TIMING)?.unwrap_or_default(); post::hold_words(&mut chart.lines, &f0, &t.lines) }
+    let f0 = lib.f0(&song.id).ok();
+    if let Some(f0) = &f0 { let t: post::SourceTiming = lib.work(&song.id, TIMING)?.unwrap_or_default(); post::hold_words(&mut chart.lines, f0, &t.lines) }
     let notes = lib.work::<Vec<Note>>(&song.id, NOTES)?;
+    let talk = lib.work::<Option<Vec<(u32, u32)>>>(&song.id, TALK)?.flatten().zip(f0.as_ref());
+    let by_hand = lib.work::<bool>(&song.id, EDITED)?.unwrap_or(false);
+    if let Some((talk, f0)) = &talk {
+        if let Some(n) = &notes { chart.notes = post::map_notes(&chart.lines, n.clone()) }
+        post::mark_talk(&mut chart, f0, talk, !by_hand, false);
+    }
     revise(p, j, &song.id, |now| {
         let edited = now.as_ref().is_some_and(|n| n.notes != seen.notes);
         let mut c = match now { Some(now) => keep_edits(seen, chart.clone(), now), None => chart.clone() };
-        if let Some(n) = notes.as_ref().filter(|_| !edited) { c.notes = post::map_notes(&c.lines, n.clone()) }
+        if let Some(n) = notes.as_ref().filter(|_| !edited) {
+            c.notes = post::map_notes(&c.lines, n.clone());
+            if let Some((talk, f0)) = &talk { post::mark_talk(&mut c, f0, talk, false, true) }
+        }
         post::tidy(&mut c, song.duration_ms);
         Ok(c)
     })
@@ -1267,8 +1348,80 @@ fn compose(p: &Pipeline, j: &Job, song: &Song, seen: &Chart, mut chart: Chart) -
 
 // ---- melody ----
 
+/// Words that the karaoke model gave to the backing. With two singers it follows one of them, and a verse of the
+/// other is then missing from the lead: no pitch there, and it plays along with the backing. The lyrics tell which
+/// lines are the main ones.
+fn stolen(lines: &[Line], vocals: &[f32], lead: &[f32]) -> Vec<(u32, u32)> {
+    const HOP: u32 = 50;
+    let level = |x: &[f32]| energy::rms_db(x, (LEVEL_RATE / 1000 * HOP) as usize);
+    let (v, l) = (level(vocals), level(lead));
+    let mut order = v.clone();
+    order.sort_by(f32::total_cmp);
+    let floor = order.get(order.len() * 95 / 100).map_or(-55.0, |p| (p - 25.0).max(-55.0));
+    // Frames with a voice, and how many of them the lead has.
+    let count = |a: u32, b: u32| (a / HOP..b.div_ceil(HOP)).filter_map(|i| Some((*v.get(i as usize)?, *l.get(i as usize)?))).filter(|x| x.0 > floor).fold((0u32, 0u32), |n, (v, l)| (n.0 + 1, n.1 + u32::from(l > v - 15.0)));
+    let gone = |a: u32, b: u32| { let (sung, there) = count(a, b); sung * HOP >= 100 && there * 2 < sung };
+    let mut out: Vec<(u32, u32)> = vec![];
+    let main: Vec<&Line> = lines.iter().filter(|l| !l.background && l.end_ms > l.start_ms).collect();
+    for l in &main {
+        if gone(l.start_ms, l.end_ms) { out.push((l.start_ms, l.end_ms)); continue }
+        // Part of a line, if it is more than a word or an echo.
+        let words: Vec<_> = l.tokens.iter().filter(|t| t.end_ms > t.start_ms && !t.text.trim().is_empty()).collect();
+        for run in words.chunk_by(|a, b| gone(a.start_ms, a.end_ms) == gone(b.start_ms, b.end_ms)) {
+            let (a, b) = (run[0].start_ms, run[run.len() - 1].end_ms);
+            if b.saturating_sub(a) >= 800 && gone(a, b) { out.push((a, b)) }
+        }
+    }
+    out.sort_unstable();
+    // A little room for breath and release, but not into what the lead sings before and after.
+    let ends = |t: u32| main.iter().map(|l| l.end_ms).filter(|e| *e <= t).max().unwrap_or(0);
+    let starts = |t: u32| main.iter().map(|l| l.start_ms).filter(|s| *s >= t).min().unwrap_or(u32::MAX);
+    let mut joined: Vec<(u32, u32)> = vec![];
+    for (a, b) in out {
+        let (a, b) = (a.saturating_sub(120).max(ends(a)), (b + 200).min(starts(b)));
+        match joined.last_mut() { Some(x) if a <= x.1 + 60 => x.1 = x.1.max(b), _ => joined.push((a, b)) }
+    }
+    joined
+}
+const LEVEL_RATE: u32 = 16_000;
+/// Puts lines of the lyrics that ended up in the backing back into the lead.
+async fn restore_lead(p: &Arc<Pipeline>, song: Arc<Song>, ctx: &TaskCtx) -> Result<Arc<Song>> {
+    let [Some(lead), Some(backing), Some(vocals)] = [StemKind::Lead, StemKind::Backing, StemKind::Vocals].map(|k| p.library.stem(&song, k)) else { return Ok(song) };
+    let Ok(chart) = p.library.chart(&song.id) else { return Ok(song) };
+    if !song.readiness.timing || lead == vocals { return Ok(song) }
+    let (v, l) = (p.media.samples(&vocals, LEVEL_RATE, &ctx.cancel).await?, p.media.samples(&lead, LEVEL_RATE, &ctx.cancel).await?);
+    let spans = blocking(move || Ok(stolen(&chart.lines, &v, &l))).await?;
+    if spans.is_empty() { return Ok(song) }
+    tracing::info!(song = %song.id, parts = spans.len(), ms = spans.iter().map(|s| s.1 - s.0).sum::<u32>(), "the lead was taken for backing here");
+    let dir = p.library.dir(&song.id)?.join(crate::library::WORK);
+    tokio::fs::create_dir_all(&dir).await?;
+    let new = [dir.join("lead.flac"), dir.join("backing.flac")];
+    p.media.move_to_lead(&lead, &backing, &spans, [&new[0], &new[1]], &ctx.cancel).await?;
+    let lib = p.library.clone();
+    let song = blocking(move || {
+        // The lead first. If the program ends in between, these lines are heard twice, but none is lost.
+        for (k, n) in [StemKind::Lead, StemKind::Backing].into_iter().zip(&new) {
+            let (Some(old), Some(to)) = (song.stems.get(k.key()), lib.stem(&song, k)) else { continue };
+            crate::library::rename_retry(n, &to)?;
+            let a = lib.asset(&song.id, &old.path, old.gain_db)?;
+            lib.update(&song.id, |s| { s.stems.insert(k.key().into(), a); })?;
+        }
+        lib.require(&song.id)
+    }).await?;
+    publish(p, song.clone());
+    Ok(song)
+}
+
 async fn melody(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> Result<Outcome> {
-    let song = p.library.require(&id)?;
+    let mut song = p.library.require(&id)?;
+    // Only makes the result better, so a failure must not stop the song. A draft has the recordings of its song.
+    if !id.ends_with(crate::library::DRAFT) {
+        match restore_lead(&p, song.clone(), &ctx).await {
+            Ok(s) => song = s,
+            Err(e) if e.is_cancelled() => return Err(e),
+            Err(e) => tracing::warn!(song = %id, error = %e, "lines in the backing stay there"),
+        }
+    }
     if p.engine.capabilities().await.melody == Quality::None { return Ok(Skipped) }
     let Some(input) = vocals(&p.library, &song) else { return Ok(Skipped) };
     match gate(&p, &j, Stage::Melody, Work::Melody, None, &mut ctx).await { Gate::Go { .. } => {} Gate::Leave => return Ok(Skipped), Gate::Ask(a) => return Ok(Outcome::Ask(a)) }
@@ -1285,8 +1438,12 @@ async fn melody(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> 
         f0.cents.resize(frames, 0);
         f0.rms_db.resize(frames, -120);
         lib.save_f0(&song.id, &f0)?;
-        let notes = m.notes;
+        let mut notes = m.notes;
+        // Without words, a few notes are what is left of the instruments. Long humming would be worth singing.
+        let sung = notes.iter().map(|n| u64::from(n.end_ms.saturating_sub(n.start_ms))).sum::<u64>();
+        if lib.work::<Heard>(&song.id, HEARD)?.is_some_and(|h| h.nobody_sings()) && sung * 10 < u64::from(song.duration_ms) { notes.clear() }
         lib.save_work(&song.id, NOTES, &notes)?;
+        lib.save_work(&song.id, TALK, &m.talk)?;
         let mut ev: Evidence = lib.work(&song.id, EVIDENCE)?.unwrap_or_default();
         ev.bpm = m.bpm;
         ev.beats_ms = m.beats_ms;
@@ -1301,8 +1458,8 @@ async fn melody(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> 
 
 /// Fields of `Song` that follow from the chart alone.
 pub(crate) fn derive(s: &mut Song, chart: &Chart) {
-    s.range = kara_dsp::analyze_range(&chart.notes);
-    s.difficulty = (!chart.notes.is_empty()).then(|| kara_dsp::estimate_difficulty(chart));
+    s.range = kara_dsp::analyze_range(&chart.sung_notes().cloned().collect::<Vec<_>>());
+    s.difficulty = chart.sung_notes().next().is_some().then(|| kara_dsp::estimate_difficulty(chart));
     s.difficulty_parts = kara_dsp::difficulty_parts(chart);
     s.contour = kara_dsp::contour(chart, s.duration_ms);
     s.parts = post::count_parts(&chart.lines);
@@ -1335,7 +1492,7 @@ async fn package(p: Arc<Pipeline>, j: Arc<Job>, id: String, ctx: TaskCtx) -> Res
             let times = s.readiness.timing;
             let bars = if chart.downbeats_ms.is_empty() { &chart.beats_ms } else { &chart.downbeats_ms };
             (s.sections, s.preview_ms) = sections::sections(if times { &chart.lines } else { &[] }, s.duration_ms, &a.curve, f0.as_ref(), bars, a.highlight_ms);
-            s.quality = post::quality(&chart, ev.origin, post::Evidence { match_score: ev.match_score, trusted: ev.trusted, doubtful: ev.doubtful, conflicts: open });
+            s.quality = post::quality(&chart, ev.origin, post::Evidence { match_score: ev.match_score, trusted: ev.trusted, doubtful: ev.doubtful, wordless: ev.wordless, conflicts: open });
             if drop_original { s.stems.remove(StemKind::Original.key()); }
         })?;
         if drop_original { let _ = std::fs::remove_file(lib.dir(&id)?.join("original.flac")); }
@@ -1343,4 +1500,31 @@ async fn package(p: Arc<Pipeline>, j: Arc<Job>, id: String, ctx: TaskCtx) -> Res
     }).await?;
     publish(&p, song);
     Ok(Done)
+}
+
+#[cfg(test)]
+mod lead_check {
+    use super::*;
+    /// `KARA_SONGS=<library> KARA_OUT=<folder>`: what would be moved in real songs. Nothing in the library changes.
+    #[tokio::test]
+    #[ignore = "needs a library"]
+    async fn real_songs() {
+        let (lib, out) = (PathBuf::from(std::env::var("KARA_SONGS").unwrap()), PathBuf::from(std::env::var("KARA_OUT").unwrap()));
+        let ctx = TaskCtx::new(Default::default(), |_| {});
+        let ff = std::path::Path::new("ffmpeg");
+        for d in std::fs::read_dir(lib).unwrap().flatten().map(|d| d.path()) {
+            let read = |n: &str| std::fs::read(d.join(n)).ok();
+            let (Some(s), Some(c)) = (read("song.json"), read("chart.json")) else { continue };
+            let (s, c): (Song, Chart) = (serde_json::from_slice(&s).unwrap(), serde_json::from_slice(&c).unwrap());
+            let [Some(v), Some(l), Some(b)] = ["vocals", "lead", "backing"].map(|k| s.stems.get(k).map(|a| d.join(&a.path))) else { continue };
+            let t = std::time::Instant::now();
+            let level = async |p: &std::path::Path| kara_ml::native::ffmpeg::decode(ff, p, LEVEL_RATE, 1, &ctx).await.unwrap();
+            let spans = stolen(&c.lines, &level(&v).await, &level(&l).await);
+            let to = out.join(&s.id);
+            std::fs::create_dir_all(&to).unwrap();
+            if !spans.is_empty() { kara_ml::native::ffmpeg::shift(ff, &l, &b, &spans, [&to.join("lead.flac"), &to.join("backing.flac")], &ctx).await.unwrap(); }
+            std::fs::write(to.join("spans.json"), serde_json::to_vec(&spans).unwrap()).unwrap();
+            println!("{} | {} parts, {} ms | {:?} | {spans:?}", s.title, spans.len(), spans.iter().map(|s| s.1 - s.0).sum::<u32>(), t.elapsed());
+        }
+    }
 }

@@ -153,8 +153,10 @@ fn build(p: &Pipeline, song: &Song, st: &State, asked: Option<InfoRequest>, list
     doubt(Doubt::ArtistUnsure, !info.by_user && (read.artist.trim().is_empty() || name != Name::Sure && !agreed));
     // Until something has listened, it is only not known yet.
     let last_word = listened || song.mode == ImportMode::Simple || !can_transcribe;
-    doubt(Doubt::LangUnsure, info.lang.is_none() && if let Some(d) = &ev.lang { !d.certain } else { last_word && song.lang == Lang::Unknown });
-    doubt(Doubt::NoLyrics, lyrics.as_ref().is_none_or(|l| l.origin == LyricOrigin::Model));
+    let wordless = ev.wordless && lyrics.is_none();
+    doubt(Doubt::NoVoice, wordless);
+    doubt(Doubt::LangUnsure, !wordless && info.lang.is_none() && if let Some(d) = &ev.lang { !d.certain } else { last_word && song.lang == Lang::Unknown });
+    doubt(Doubt::NoLyrics, !wordless && lyrics.as_ref().is_none_or(|l| l.origin == LyricOrigin::Model));
     if let Some(l) = lyrics.as_ref().filter(|l| !fits && !matches!(l.origin, LyricOrigin::Model | LyricOrigin::User)) {
         // A song that is much shorter than its lyrics was cut, such as a TV size. That is normal.
         let differs = l.duration_ms.is_some_and(|d| song.duration_ms > d + 10_000 || song.duration_ms + 5000 < d && u64::from(song.duration_ms) * 10 >= u64::from(d) * 7);

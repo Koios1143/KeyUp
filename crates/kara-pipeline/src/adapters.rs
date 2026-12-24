@@ -198,6 +198,10 @@ impl MediaPort for Media {
         let ff = self.tools.ffmpeg().await?;
         Ok(kara_ml::native::ffmpeg::decode(&ff.ffmpeg, path, rate, 1, &TaskCtx::new(cancel.clone(), |_| {})).await?)
     }
+    async fn move_to_lead(&self, lead: &Path, backing: &Path, spans: &[(u32, u32)], out: [&Path; 2], cancel: &CancellationToken) -> Result<()> {
+        let ff = self.tools.ffmpeg().await?;
+        Ok(kara_ml::native::ffmpeg::shift(&ff.ffmpeg, lead, backing, spans, out, &TaskCtx::new(cancel.clone(), |_| {})).await?)
+    }
 }
 impl Media {
     /// Cover from the site or the file, otherwise a frame of the video.

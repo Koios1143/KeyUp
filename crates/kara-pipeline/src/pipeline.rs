@@ -142,6 +142,7 @@ impl Pipeline {
             ImportSource::Url { url } => { if !(url.starts_with("https://") || url.starts_with("http://")) { return Err(PipelineError::invalid("not a web address")) } MediaInput::Url(url.trim().into()) }
             ImportSource::File { path } => { let p = PathBuf::from(path); if !p.is_file() { return Err(PipelineError::not_found("file")) } MediaInput::File(p) }
             ImportSource::Upload { upload_id } => MediaInput::File(self.upload(upload_id)?),
+            ImportSource::Library { .. } => return Err(PipelineError::invalid("this song is on another computer")),
         };
         // The same link twice at the same moment is a double click.
         if let MediaInput::Url(_) = &input {

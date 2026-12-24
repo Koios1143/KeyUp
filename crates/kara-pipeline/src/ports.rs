@@ -79,6 +79,8 @@ pub trait MediaPort: Send + Sync {
     async fn check(&self, path: &Path, kind: FileKind, cancel: &CancellationToken) -> Result<()>;
     /// Mono samples for analysis.
     async fn samples(&self, path: &Path, rate: u32, cancel: &CancellationToken) -> Result<Vec<f32>>;
+    /// Moves these stretches (ms) from `backing` to `lead` and writes both to new files.
+    async fn move_to_lead(&self, lead: &Path, backing: &Path, spans: &[(u32, u32)], out: [&Path; 2], cancel: &CancellationToken) -> Result<()>;
 }
 
 /// Lyrics from one source, opaque to the pipeline except for these fields.

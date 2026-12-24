@@ -43,6 +43,11 @@ pub fn performer(port: &dyn LyricsPort, about: Option<&TitleQuestion>, artist: &
     if q.uploader.as_deref().is_some_and(|u| port.same_artist(u, artist)) { return artist.into() }
     g.performer.unwrap_or_default()
 }
+/// Whether the text of the video or file names the artist of a database entry, or one of several, like the voice actor
+/// behind a character: "Character(CV:Singer)". The name of the channel does not count.
+pub fn names_artist(about: Option<&TitleQuestion>, artist: &str) -> bool {
+    about.is_some_and(|q| artist.split([',', '/', '、', '，', '&', ';']).map(str::trim).any(|a| a.chars().count() > 1 && in_text(q, a)))
+}
 fn in_text(about: &TitleQuestion, artist: &str) -> bool { ground(&TitleQuestion { uploader: None, ..about.clone() }.texts(), artist).is_some() }
 
 /// Searches for lyrics by name. Only if nothing usable turns up, the title goes in as it was written.

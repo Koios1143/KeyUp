@@ -13,7 +13,7 @@ pub const LYRICS: &str = "2000|hello my world\n8000|sing with me now\n14000|hell
 
 pub fn song(id: &str) -> Song {
     Song {
-            mode: Default::default(), temporary: false, confirmed: true,
+            mode: Default::default(), temporary: false, confirmed: true, away: false,
         id: id.into(), title: "Title".into(), title_reading: None, artist: "Artist".into(), artist_reading: None, album: None, year: None, lang: Lang::En, duration_ms: DURATION, bpm: None, musical_key: None, tags: vec![],
         source: SourceRef { platform: Platform::Youtube, url: None, external_id: Some(format!("ext-{id}")), uploader: None }, stems: BTreeMap::new(), video: None, cover: None, color: None, preview_ms: 0, sections: vec![],
         range: None, difficulty: None, difficulty_parts: None, contour: None, parts: 1, readiness: Readiness::default(), quality: ChartQuality::default(), added_at: 1.0, added_by: None, play_count: 0, last_played_at: None,
@@ -34,7 +34,8 @@ pub enum Act {
 }
 /// What the next calls do, per task name. Calls without an entry succeed.
 #[derive(Default)]
-pub struct Script { acts: Mutex<HashMap<&'static str, VecDeque<Act>>>, calls: Mutex<Vec<&'static str>>, go: Notify, /** Description of all videos. */ pub about: Mutex<String> }
+pub struct Script { acts: Mutex<HashMap<&'static str, VecDeque<Act>>>, calls: Mutex<Vec<&'static str>>, go: Notify, /** Description of all videos. */ pub about: Mutex<String>,
+    /** Where there is sound in a file, by name. Engines with a backing split are scripted by `lead.flac`. */ pub voices: Mutex<HashMap<String, Vec<(u32, u32)>>>, /** Where the melody model hears talking. */ pub talk: Mutex<Option<Vec<(u32, u32)>>>, /** Stretches moved from backing to lead. */ pub moved: Mutex<Vec<(u32, u32)>> }
 impl Script {
     pub fn on(&self, task: &'static str, a: Act) { self.acts.lock().unwrap().entry(task).or_default().push_back(a) }
     pub fn count(&self, task: &str) -> usize { self.calls.lock().unwrap().iter().filter(|c| **c == task).count() }
@@ -90,8 +91,14 @@ impl MediaPort for FakeMedia {
     async fn check(&self, _: &Path, _: FileKind, cancel: &CancellationToken) -> Result<()> { self.script.media("check", cancel).await }
     async fn samples(&self, path: &Path, rate: u32, _: &CancellationToken) -> Result<Vec<f32>> {
         assert!(path.is_file(), "{} is missing", path.display());
+        if let Some(x) = path.file_name().and_then(|n| self.script.voices.lock().unwrap().get(n.to_str()?).cloned()) { return Ok((0..DURATION as usize * rate as usize / 1000).map(|i| { let ms = i as u32 * 1000 / rate; if x.iter().any(|s| (s.0..s.1).contains(&ms)) { (i as f32 * 0.1).sin() * 0.3 } else { 0.0 } }).collect()) }
         // Voice in the three places where the lyrics are.
         Ok((0..DURATION as usize * rate as usize / 1000).map(|i| { let ms = i as u32 * 1000 / rate; let on = [2000, 8000, 14000].iter().any(|s| (*s..s + 3000).contains(&ms)); if on { (i as f32 * 0.1).sin() * 0.3 } else { 0.0 } }).collect())
+    }
+    async fn move_to_lead(&self, _: &Path, _: &Path, spans: &[(u32, u32)], out: [&Path; 2], _: &CancellationToken) -> Result<()> {
+        self.script.moved.lock().unwrap().extend_from_slice(spans);
+        for f in out { std::fs::write(f, "restored")?; }
+        Ok(())
     }
 }
 
@@ -115,7 +122,7 @@ fn make_line(id: String, start: u32, text: &str, origin: LyricOrigin) -> Line {
     let w = words(text);
     let end = if start > 0 { start + 3000 } else { 0 };
     let tokens = w.into_iter().map(|t| Token { text: t, start_ms: start, end_ms: end, ruby: None, roman: None, confidence: 0.0 }).collect();
-    Line { id, start_ms: start, end_ms: end, part: Part::A, background: false, tokens, translations: BTreeMap::new(), origin, confidence: 0.3 }
+    Line { id, start_ms: start, end_ms: end, part: Part::A, background: false, spoken: None, tokens, translations: BTreeMap::new(), origin, confidence: 0.3 }
 }
 fn bag(t: &str) -> Vec<String> { t.split(|c: char| !c.is_alphabetic()).filter(|w| !w.is_empty()).map(str::to_lowercase).collect() }
 #[async_trait]
@@ -176,10 +183,11 @@ impl MlEngine for FakeEngine {
         for k in [StemKind::Instrumental, StemKind::Vocals] { let f = r.out_dir.join(format!("{}.flac", k.key())); std::fs::write(&f, k.key()).map_err(|e| MlError::Internal(e.to_string()))?; files.insert(k.key(), f); }
         // Engines without a backing split point `lead` to the vocals.
         files.insert(StemKind::Lead.key(), files[StemKind::Vocals.key()].clone());
+        if self.script.voices.lock().unwrap().contains_key("lead.flac") { for k in [StemKind::Lead, StemKind::Backing] { let f = r.out_dir.join(format!("{}.flac", k.key())); std::fs::write(&f, k.key()).map_err(|e| MlError::Internal(e.to_string()))?; files.insert(k.key(), f); } }
         Ok(SeparateOutput { files, quality: Quality::High })
     }
     async fn transcribe(&self, r: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript, MlError> {
-        assert!(r.input.ends_with("vocals.flac"));
+        assert!(r.input.ends_with("vocals.flac") || r.input.ends_with("lead.flac"));
         self.langs.lock().unwrap().push(r.lang);
         self.note("transcribe", ctx);
         self.script.ml("transcribe", ctx).await?;
@@ -193,14 +201,14 @@ impl MlEngine for FakeEngine {
         Ok(Alignment { lines, quality: Quality::High })
     }
     async fn melody(&self, r: MelodyRequest, ctx: &TaskCtx) -> Result<Melody, MlError> {
-        assert!(r.input.ends_with("vocals.flac"));
+        assert!(r.input.ends_with("vocals.flac") || r.input.ends_with("lead.flac"));
         self.script.ml("melody", ctx).await?;
         let note = |a: u32, m: f32| Note { start_ms: a, end_ms: a + 500, midi: m, part: Part::A, line: None, token: None, confidence: 0.9 };
         let notes = [2000, 8000, 14000].iter().flat_map(|s| [note(*s, 60.0), note(s + 700, 62.0), note(s + 1400, 64.0)]).collect();
         let mut f0 = F0Track { hop_ms: 10.0, cents: vec![0; 100], rms_db: vec![-60; 100] };
         f0.cents.resize(3100, 0);
         for s in [200, 800, 1400] { f0.cents[s..s + 260].fill(6000) }
-        Ok(Melody { f0, notes, bpm: Some(120.0), beats_ms: vec![0, 500, 1000], downbeats_ms: vec![0], quality: Quality::High })
+        Ok(Melody { f0, notes, bpm: Some(120.0), beats_ms: vec![0, 500, 1000], downbeats_ms: vec![0], talk: self.script.talk.lock().unwrap().clone(), quality: Quality::High })
     }
     async fn detect_language(&self, f: PathBuf, ctx: &TaskCtx) -> Result<(Lang, f32), MlError> { assert!(f.ends_with("vocals.flac")); self.script.ml("lid", ctx).await?; Ok(*self.lid.lock().unwrap()) }
     async fn read_title(&self, q: &TitleQuestion, ctx: &TaskCtx) -> Result<TitleAnswer, MlError> {
