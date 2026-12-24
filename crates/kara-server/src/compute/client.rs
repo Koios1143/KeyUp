@@ -1,0 +1,160 @@
+//! 呼叫運算主機的 HTTP 用戶端。
+use super::{PairRequest, Paired};
+use crate::{security::is_private, services::SvcResult};
+use kara_core::*;
+use reqwest::{Client, Method, RequestBuilder, Response, header};
+use serde::de::DeserializeOwned;
+use std::{net::SocketAddr, path::Path, time::Duration};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
+
+/// 進度串流每 15 秒會有保持連線的訊息，超過這個時間沒有資料就當作斷線。
+const SILENCE: Duration = Duration::from_secs(45);
+
+#[derive(Clone)]
+pub struct Host { base: String, token: String, http: Client }
+fn offline(m: impl std::fmt::Display) -> ApiError { ApiError::new(ErrorCode::Offline, m.to_string()) }
+fn network(e: reqwest::Error) -> ApiError { offline(e.without_url()) }
+fn unreadable(e: std::io::Error) -> ApiError { ApiError::new(ErrorCode::NotFound, format!("the file cannot be read: {e}")) }
+#[derive(serde::Deserialize)]
+pub struct Upload { pub upload_id: String, offset: u64, done: bool }
+/// 之後可能自己恢復，值得等一下再試。
+pub fn temporary(e: &ApiError) -> bool { matches!(e.code, ErrorCode::Offline | ErrorCode::RateLimited | ErrorCode::FeatureDisabled | ErrorCode::WorkerUnavailable) }
+
+/// 只留下網站本身：`100.64.0.2:7800`、`https://home.example.ts.net` 都可以。
+pub fn origin(input: &str) -> SvcResult<String> {
+    let bad = |m: &str| ApiError::new(ErrorCode::InvalidInput, m);
+    let s = input.trim();
+    let u = url::Url::parse(&if s.contains("://") { s.to_string() } else { format!("http://{s}") }).map_err(|_| bad("not a valid address"))?;
+    if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() || !u.username().is_empty() || u.password().is_some() { return Err(bad("not a valid address")); }
+    Ok(u.origin().ascii_serialization())
+}
+impl Host {
+    /// http 只能連到私人網段或 Tailscale，而且連線固定在檢查過的位址，不會再查一次 DNS。
+    pub async fn open(url: &str, token: &str) -> SvcResult<Self> {
+        let base = origin(url)?;
+        let u = url::Url::parse(&base).map_err(offline)?;
+        let mut b = Client::builder().user_agent("karaoke/0.1").redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(8)).read_timeout(SILENCE);
+        if u.scheme() == "http" {
+            let host = u.host_str().unwrap_or_default().trim_matches(['[', ']']).to_string();
+            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), u.port_or_known_default().unwrap_or(80))).await.map_err(offline)?.collect();
+            if found.is_empty() { return Err(offline("address not found")); }
+            if !found.iter().all(|a| is_private(a.ip())) { return Err(ApiError::new(ErrorCode::InvalidInput, "use https outside of a private network")); }
+            b = b.no_proxy().resolve_to_addrs(&host, &found);
+        }
+        Ok(Self { base, token: token.into(), http: b.build().map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))? })
+    }
+    pub fn of(h: &ComputeHost) -> impl Future<Output = SvcResult<Self>> { let (u, t) = (h.url.clone(), h.token.clone()); async move { Self::open(&u, &t).await } }
+    fn req(&self, m: Method, path: &str) -> RequestBuilder {
+        let r = self.http.request(m, format!("{}/api/v1/compute{path}", self.base));
+        if self.token.is_empty() { r } else { r.bearer_auth(&self.token) }
+    }
+    async fn send(r: RequestBuilder) -> SvcResult<Response> {
+        let r = r.send().await.map_err(network)?;
+        if r.status().is_success() || r.status().as_u16() == 416 { return Ok(r); }
+        let status = r.status();
+        let e = r.json::<ApiError>().await.unwrap_or_else(|_| if status.is_server_error() { offline(status) } else { ApiError::new(ErrorCode::Internal, format!("unexpected answer {status}")) });
+        Err(e)
+    }
+    async fn json<T: DeserializeOwned>(r: RequestBuilder) -> SvcResult<T> { Self::send(r.timeout(Duration::from_secs(60))).await?.json().await.map_err(network) }
+
+    pub async fn pair(url: &str, code: &str, name: &str) -> SvcResult<(String, String)> {
+        let h = Self::open(url, "").await?;
+        let p: Paired = Self::json(h.req(Method::POST, "/pair").json(&PairRequest { code: code.into(), name: name.into() })).await?;
+        Ok((h.base, p.token))
+    }
+    pub async fn unpair(&self) -> SvcResult<()> { Self::send(self.req(Method::DELETE, "/pair").timeout(Duration::from_secs(10))).await.map(drop) }
+    pub async fn get<T: DeserializeOwned>(&self, path: &str) -> SvcResult<T> { Self::json(self.req(Method::GET, path)).await }
+    pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &impl serde::Serialize) -> SvcResult<T> { Self::json(self.req(Method::POST, path).json(body)).await }
+    pub async fn delete(&self, path: &str) -> SvcResult<()> { Self::send(self.req(Method::DELETE, path).timeout(Duration::from_secs(20))).await.map(drop) }
+
+    /// 開始上傳，或找回之前沒傳完的。編號要先存起來，斷線後才能接續。
+    pub async fn begin_upload(&self, file: &Path, have: Option<String>) -> SvcResult<Upload> {
+        if let Some(id) = have { match self.get(&format!("/uploads/{id}")).await { Err(e) if e.code == ErrorCode::NotFound => {} r => return r } }
+        let bytes = tokio::fs::metadata(file).await.map_err(unreadable)?.len();
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("audio.flac");
+        let u: Upload = self.post("/uploads", &serde_json::json!({ "name": name, "bytes": bytes })).await?;
+        if crate::util::is_id(&u.upload_id) { Ok(u) } else { Err(offline("unexpected answer")) }
+    }
+    /// 從對方已收到的位置送到完。
+    pub async fn finish_upload(&self, file: &Path, mut u: Upload, progress: impl Fn(f32)) -> SvcResult<()> {
+        let mut f = tokio::fs::File::open(file).await.map_err(unreadable)?;
+        let bytes = f.metadata().await.map_err(unreadable)?.len();
+        while !u.done {
+            if u.offset >= bytes { return Err(offline("unexpected answer")); }
+            f.seek(std::io::SeekFrom::Start(u.offset)).await.map_err(unreadable)?;
+            let mut b = vec![0u8; (bytes - u.offset).min(8 << 20) as usize];
+            f.read_exact(&mut b).await.map_err(unreadable)?;
+            u = Self::send(self.req(Method::PUT, &format!("/uploads/{}?offset={}", u.upload_id, u.offset)).body(b)).await?.json().await.map_err(network)?;
+            progress(u.offset as f32 / bytes.max(1) as f32);
+        }
+        Ok(())
+    }
+    /// 工作的進度，直到工作結束。
+    pub async fn watch(&self, job: &str, mut on: impl FnMut(ImportJob)) -> SvcResult<ImportJob> {
+        let mut r = Self::send(self.req(Method::GET, &format!("/jobs/{job}/events"))).await?;
+        let mut buf: Vec<u8> = vec![];
+        while let Some(c) = r.chunk().await.map_err(network)? {
+            buf.extend_from_slice(&c);
+            if buf.len() > 1 << 20 { return Err(offline("unexpected answer")); }
+            while let Some(n) = buf.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = buf.drain(..=n).collect();
+                let Some(d) = line.strip_prefix(b"data:") else { continue };
+                let j: ImportJob = serde_json::from_slice(d).map_err(offline)?;
+                if !crate::services::active(&j) { return Ok(j); }
+                on(j);
+            }
+        }
+        Err(offline("connection closed"))
+    }
+    /// 下載到 `to`，已有的部分不重抓。內容換過時（ETag 不同）從頭開始。`to` 旁邊的 `.etag` 記錄是哪一份。
+    pub async fn download(&self, path: &str, to: &Path, progress: impl Fn(u64, u64)) -> SvcResult<()> {
+        let io = |e: std::io::Error| ApiError::new(if kara_ml::is_disk_full(&e) { ErrorCode::DiskFull } else { ErrorCode::Internal }, e.to_string());
+        let tag = to.with_extension("etag");
+        if let Some(d) = to.parent() { tokio::fs::create_dir_all(d).await.map_err(io)?; }
+        let have = tokio::fs::metadata(to).await.map_or(0, |m| m.len());
+        let etag = tokio::fs::read_to_string(&tag).await.ok().filter(|_| have > 0);
+        let mut r = self.req(Method::GET, path);
+        if let Some(e) = &etag { r = r.header(header::RANGE, format!("bytes={have}-")).header(header::IF_RANGE, e); }
+        let mut r = Self::send(r).await?;
+        let head = |k| r.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
+        let all = |v: Option<String>| v.and_then(|v| v.rsplit('/').next()?.parse::<u64>().ok());
+        // 已經抓完，只差最後的處理。
+        if r.status().as_u16() == 416 {
+            if all(head(header::CONTENT_RANGE)) == Some(have) { return Ok(()); }
+            let _ = tokio::fs::remove_file(&tag).await;
+            return Err(offline("the file has changed"));
+        }
+        let (mut at, total) = if r.status().as_u16() == 206 { (have, all(head(header::CONTENT_RANGE))) } else { (0, r.content_length()) };
+        let total = total.ok_or_else(|| offline("unexpected answer"))?;
+        if kara_ml::disk_free_bytes(to.parent().unwrap_or(to)).is_some_and(|f| f < (total - at.min(total)) * 2 + (1 << 30)) { return Err(ApiError::new(ErrorCode::DiskFull, "not enough disk space")); }
+        let etag = head(header::ETAG);
+        let mut f = tokio::fs::OpenOptions::new().create(true).write(true).truncate(at == 0).open(to).await.map_err(io)?;
+        if at == 0 { match etag { Some(e) => tokio::fs::write(&tag, e).await.map_err(io)?, None => { let _ = tokio::fs::remove_file(&tag).await; } } }
+        f.seek(std::io::SeekFrom::Start(at)).await.map_err(io)?;
+        let done: SvcResult<()> = async {
+            while let Some(c) = r.chunk().await.map_err(network)? { f.write_all(&c).await.map_err(io)?; at += c.len() as u64; progress(at, total); }
+            Ok(())
+        }.await;
+        // 斷線時已收到的部分要留著。
+        f.flush().await.map_err(io)?;
+        done?;
+        if at == total { Ok(()) } else { Err(offline("connection closed")) }
+    }
+}
+/// 刪除下載用的暫存檔。
+pub async fn discard(to: &Path) { for p in [to.to_path_buf(), to.with_extension("etag")] { let _ = tokio::fs::remove_file(p).await; } }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn addresses() {
+        for (a, b) in [("100.64.0.2:7800", "http://100.64.0.2:7800"), (" https://home.ts.net/x?y ", "https://home.ts.net"), ("http://[fd7a::1]:7800/", "http://[fd7a::1]:7800")] { assert_eq!(origin(a).unwrap(), b); }
+        for a in ["", "ftp://a", "http://u:p@10.0.0.1", "file:///c:/x"] { assert!(origin(a).is_err(), "{a}"); }
+    }
+    #[tokio::test]
+    async fn plain_http_needs_a_private_address() {
+        assert_eq!(Host::open("http://8.8.8.8:7800", "t").await.err().unwrap().code, ErrorCode::InvalidInput);
+        assert!(Host::open("http://192.168.1.5:7800", "t").await.is_ok() && Host::open("https://8.8.8.8", "t").await.is_ok());
+    }
+}

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>API 文件</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0 auto;max-width:960px;padding:32px 20px;background:#0c0c0d;color:#e8e8ea;font:15px/1.6 system-ui,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:36px 0 8px;color:#b9b9bf}
+a{color:#9ccaff}p{color:#b9b9bf}
+details{border-top:1px solid #242427}summary{display:flex;gap:12px;align-items:baseline;padding:10px 0;cursor:pointer;list-style:none;flex-wrap:wrap}
+summary::-webkit-details-marker{display:none}summary:focus-visible{outline:2px solid #9ccaff;outline-offset:2px}
+b{width:58px;font:600 12px ui-monospace,Consolas,monospace;text-transform:uppercase}code,pre{font:13px/1.55 ui-monospace,Consolas,monospace}
+summary span{color:#b9b9bf}pre{overflow:auto;background:#151517;padding:12px;border-radius:8px}
+.get{color:#9ccaff}.post{color:#b8e0c8}.put,.patch{color:#ffd99c}.delete{color:#ffb3b3}
+</style>
+<h1>API 文件</h1>
+<p id="d"></p><p><a href="openapi.json">openapi.json</a></p><main></main>
+<script>
+const el=(t,p={},...c)=>{const e=Object.assign(document.createElement(t),p);e.append(...c);return e};
+fetch('openapi.json').then(r=>r.json()).then(doc=>{
+  d.textContent=doc.info.description+'　基底路徑 '+doc.servers[0].url;
+  const main=document.querySelector('main'),groups={};
+  const show=(s,depth=0)=>{ // 展開型別，最多三層
+    if(!s)return '';if(s.$ref){const n=s.$ref.split('/').pop();return depth>2?n:show({...doc.components.schemas[n],_:n},depth+1)}
+    const pad='  '.repeat(depth);
+    if(s.oneOf)return s.oneOf.map(o=>show(o,depth)).join('\n| ');
+    if(s.anyOf)return s.anyOf.map(o=>show(o,depth)).join(' | ');
+    if(s.enum)return s.enum.map(x=>JSON.stringify(x)).join(' | ');if(s.const)return JSON.stringify(s.const);
+    if(s.type==='array')return s.prefixItems?'['+s.prefixItems.map(x=>show(x,depth)).join(', ')+']':show(s.items,depth)+'[]';
+    if(s.properties)return '{\n'+Object.entries(s.properties).map(([k,v])=>`${pad}  ${k}${(s.required||[]).includes(k)?'':'?'}: ${show(v,depth+1)}${v.description?'  // '+v.description.replace(/\n/g,' '):''}`).join('\n')+`\n${pad}}`;
+    return [].concat(s.type||'any').join(' | ')};
+  const body=c=>{const [m,v]=Object.entries(c)[0];return m==='application/json'?show(v.schema):m};
+  for(const [path,ops] of Object.entries(doc.paths))for(const [m,o] of Object.entries(ops)){
+    const box=el('details',{},el('summary',{},el('b',{className:m,textContent:m}),el('code',{textContent:path}),el('span',{textContent:o.summary})));
+    box.addEventListener('toggle',()=>{if(box.children.length>1)return;box.append(el('p',{textContent:o.description}));
+      const q=o.parameters.filter(p=>p.in==='query').map(p=>p.name);if(q.length)box.append(el('p',{textContent:'查詢參數：'+q.join('、')}));
+      if(o.requestBody)box.append(el('p',{textContent:'內容'}),el('pre',{textContent:body(o.requestBody.content)}));
+      const ok=o.responses['200'];if(ok)box.append(el('p',{textContent:'回應'}),el('pre',{textContent:body(ok.content)}))});
+    (groups[o.tags[0]]??=[]).push(box)}
+  for(const [g,l] of Object.entries(groups))main.append(el('h2',{textContent:'/'+g}),...l);
+  main.append(el('h2',{textContent:'WebSocket /ws'}),el('p',{textContent:'用戶端送出 ClientMessage'}),el('pre',{textContent:show({$ref:'#/ClientMessage'})}),el('p',{textContent:'伺服器送出 ServerMessage'}),el('pre',{textContent:show({$ref:'#/ServerMessage'},1)}));
+});
+</script>
