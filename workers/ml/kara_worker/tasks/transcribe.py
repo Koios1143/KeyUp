@@ -86,6 +86,7 @@ def transcribe(rt: Runtime, p: dict, ctx: Ctx) -> dict:
                     result.append((c, d, g))
                     kept += 1
         log.info("phrase at %d ms: %s; kept %d of %d on retry", a, why, kept, len(pieces))
+    del asr  # or its memory stays in use while the aligner loads
     for _, _, h in result:
         h.text = " ".join(shorten_loops(h.text).split())
     ctx.progress(0.75)

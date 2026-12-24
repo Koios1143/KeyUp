@@ -365,6 +365,7 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     ctx.progress(0.03)
     net = rt.get(f0_id, rt.device(f0_id, p, ctx), lambda d: F0(f0_id, d), ctx)
     raw = net(x16, ctx.sub(0.05, 0.3))
+    del net  # else unloading does not free it
     n = min(len(raw), len(act.on))
     grown = np.convolve(act.on[:n], np.ones(11), "same") > 0
     midi = clean_f0(raw[:n], grown)

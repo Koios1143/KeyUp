@@ -230,6 +230,7 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     device = rt.device(vocal_id, p, ctx)
     net = rt.get(vocal_id, device, lambda d: _separator(vocal_id, d), ctx)
     vocals44 = net(x, ctx.sub(0.03, 0.6 if split else 0.93))
+    del net  # else unloading does not free it
     if other := _second_choice(rt, vocal_id, x, vocals44):
         log.info("%s found no vocals; trying %s", vocal_id, other)
         vocal_id = other

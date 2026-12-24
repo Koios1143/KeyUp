@@ -51,11 +51,11 @@ MODELS = [
     m("firered-asr2-aed", "FireRedASR2-AED", ["asr.zh", "asr.nan", "asr.yue"], "max", "firered", "FireRedTeam/FireRedASR2-AED",
       ["cmvn.ark", "dict.txt", "model.pth.tar"], 4100, 6000, "Apache-2.0", True, "https://github.com/FireRedTeam/FireRedASR2S"),
     m("qwen3-asr-1.7b", "Qwen3-ASR 1.7B", ["asr.yue", "asr.ja", "asr.ko", "asr.zh", "asr.nan", "asr.en", "asr.other", "lid"], "max", "qwen", "Qwen/Qwen3-ASR-1.7B-hf",
-      QWEN, 6100, 5000, "Apache-2.0", True),
+      QWEN, 6100, 5000, "Apache-2.0", True, vram_min_mb=4300),
     m("qwen3-asr-0.6b", "Qwen3-ASR 0.6B", [*ALL_ASR, "lid"], "light", "qwen", "Qwen/Qwen3-ASR-0.6B-hf",
       QWEN, 2500, 3000, "Apache-2.0", True),
     m("cohere-transcribe-2", "Cohere Transcribe 2", ["asr.en", "asr.ja", "asr.ko", "asr.zh"], "max", "cohere", "CohereLabs/cohere-transcribe-2.0",
-      COHERE, 5900, 5000, "Apache-2.0", True),
+      COHERE, 5900, 5000, "Apache-2.0", True, vram_min_mb=4800),
     m("cohere-transcribe-2-nano", "Cohere Transcribe 2 Nano", ["asr.en", "asr.ja", "asr.ko", "asr.zh"], "standard", "cohere", "CohereLabs/cohere-transcribe-2.0-nano",
       COHERE, 1800, 2000, "Apache-2.0", True),
     m("whisper-large-v3", "Whisper large-v3", [*ALL_ASR, "lid"], "max", "whisper", "openai/whisper-large-v3",
@@ -117,7 +117,8 @@ ABOUT = [
     "A model lives in <models>/<id>/. Each file goes to <models>/<id>/<path>.",
     "files[].sha256 and bytes describe the download. If files[].extract is 'zip', unpack it into <models>/<id>/ (drop a single top-level folder), check that every file in 'provides' exists, then delete the archive.",
     "A model is ready when every file (or every 'provides' file) exists with the listed size.",
-    "vram_mb is the free VRAM needed at the smallest chunk size, including working memory. 0 means it runs on the CPU. ram_mb is the same for CPU use.",
+    "vram_mb is the VRAM used at full speed, including working memory. 0 means it runs on the CPU. ram_mb is the same for CPU use.",
+    "vram_min_mb, where given, is measured with the smallest batches. A task starts when this much is free and sizes its batches to fit.",
     "Only one family is kept in memory at a time.",
     "A mirror replaces the 'https://huggingface.co' prefix of a URL.",
 ]
@@ -162,7 +163,7 @@ def main():
             f = old.get(url)
             digest, n = (f["sha256"], f["bytes"]) if f else sha(url)
             files.append(dict(path=url.rsplit("/", 1)[1], url=url, bytes=n, sha256=digest, **({"extract": "zip", "provides": provides} if provides else {})))
-        order = ["id", "name", "tasks", "tier", "family", "bytes", "vram_mb", "ram_mb", "license", "commercial_use", "notice", "homepage", "repo", "revision", "files"]
+        order = ["id", "name", "tasks", "tier", "family", "bytes", "vram_mb", "vram_min_mb", "ram_mb", "license", "commercial_use", "notice", "homepage", "repo", "revision", "files"]
         x |= dict(files=files, bytes=sum(f["bytes"] for f in files))
         out.append({k: x[k] for k in order if k in x})
         print(x["id"], x["bytes"], file=sys.stderr)

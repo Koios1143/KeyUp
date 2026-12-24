@@ -18,6 +18,7 @@ from typing import Any, Callable
 from .context import Ctx
 from .errors import EnvironmentBroken, GpuOutOfMemory, InvalidInput, ModelFailed, WorkerError, is_broken_install, is_oom
 from .manifest import entry
+from .nvml import free_bytes
 
 log = logging.getLogger("kara.runtime")
 RESERVE_MB = int(os.environ.get("KARAOKE_VRAM_RESERVE_MB") or 768)  # left free for the desktop and playback
@@ -71,15 +72,20 @@ class Runtime:
         """(free, total) in MB. Memory this process has cached but not used counts as free."""
         t = torch()
         free, total = t.cuda.mem_get_info()
+        uuid = getattr(t.cuda.get_device_properties(t.cuda.current_device()), "uuid", None)
+        seen = free_bytes(f"GPU-{uuid}") if uuid else None
+        if seen is not None:
+            free = min(free, seen)
         idle = t.cuda.memory_reserved() - t.cuda.memory_allocated()
         return (free + idle) >> 20, total >> 20
 
     def device(self, model_id: str, params: dict, ctx: Ctx) -> str:
-        """`cuda` or `cpu`. params: device = auto|cuda|cpu, wait_vram_s = how long to wait for memory."""
+        """`cuda` or `cpu`. params: device = auto|cuda|cpu, wait_vram_s = how long to wait for memory,
+        force_vram = start however little is free."""
         want = params.get("device") or "auto"
         if want not in ("auto", "cuda", "cpu"):
             raise InvalidInput(f"unknown device: {want}")
-        need = entry(model_id)["vram_mb"]
+        need, least = entry(model_id)["vram_mb"], entry(model_id).get("vram_min_mb")
         if want == "cpu" or need == 0:
             return "cpu"
         if not self.cuda():
@@ -87,22 +93,37 @@ class Runtime:
                 raise GpuOutOfMemory("no CUDA device")
             return "cpu"
         loaded = self._models.get(model_id)
+        least, force = least or need, bool(params.get("force_vram"))
         if loaded is not None and loaded.device == "cuda":
+            self._limit(0, least)  # other programs may have come or gone since it was loaded
             return "cuda"
         if self._family and self._family != entry(model_id)["family"]:
             self.unload()
         limit = time.monotonic() + float(params.get("wait_vram_s") or 0)
         while True:
             free, total = self.vram()
-            free = max(0, free - RESERVE_MB)
-            if free >= need:
-                # A hard limit: running out here is recoverable, a full card upsets other programs.
-                torch().cuda.set_per_process_memory_fraction(min(1.0, (free + (torch().cuda.memory_allocated() >> 20)) / total))
+            if free < least and self._models:
+                self.unload()  # smaller models of the same family
+                continue
+            if free >= least or force:
+                self._limit(least)
                 return "cuda"
-            if time.monotonic() >= limit or need > total:
-                raise GpuOutOfMemory(f"{model_id} needs {need} MB of free VRAM, {free} MB is free ({RESERVE_MB} MB is kept for other programs)", needed_mb=need, free_mb=free)
-            ctx.event("waiting_for_gpu", needed_mb=need, free_mb=free)
+            if time.monotonic() >= limit or least > total:
+                raise GpuOutOfMemory(f"{model_id} needs {least} MB of free VRAM, {free} MB is free", needed_mb=least, free_mb=free)
+            ctx.event("waiting_for_gpu", needed_mb=least, free_mb=free)
             ctx.sleep(2)
+
+    def _limit(self, more: int, least: int = 0) -> None:
+        """A hard limit from what is free now: running out below it is recoverable, a full card upsets other programs.
+
+        Work that comes in batches shrinks them to fit. The reserve is left alone unless the model then does not fit.
+        If the user wants to start with too little, Windows moves memory of other programs out of the way.
+        `more` is what the next model needs besides those that are loaded, `least` what a loaded one needs in all.
+        """
+        t = torch()
+        free, total = self.vram()
+        held = t.cuda.memory_allocated() >> 20
+        t.cuda.set_per_process_memory_fraction(min(1.0, max(free - RESERVE_MB + held, more + held, least) / total))
 
     # -- models ----------------------------------------------------------
     def get(self, model_id: str, device: str, load: Callable[[str], Any], ctx: Ctx) -> Any:
