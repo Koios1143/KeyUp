@@ -63,9 +63,16 @@ async fn owner_can_look_after_the_server() {
     let s = start(Opts::default()).await;
     let (o, _) = s.owner().await;
     let (m, _) = s.account("M", Role::Member).await;
-    for (k, p) in [(Method::GET, "/tools"), (Method::GET, "/storage"), (Method::POST, "/library/rescan"), (Method::POST, "/tools/yt-dlp/update"), (Method::DELETE, "/models/demo-align/download")] {
+    for (k, p) in [(Method::GET, "/tools"), (Method::GET, "/storage"), (Method::GET, "/import/cookies"), (Method::PUT, "/import/cookies/youtube"), (Method::DELETE, "/import/cookies/youtube"), (Method::POST, "/library/rescan"), (Method::POST, "/tools/yt-dlp/update"), (Method::DELETE, "/models/demo-align/download")] {
         assert_eq!(s.req(k, p).bearer_auth(&m).header(LAN.0, LAN.1).send().await.unwrap().status(), 403, "{p}");
     }
+    // Cookies：只回報狀態，不回傳內容
+    let put = async |site: &str, body: &'static str| { let r = s.req(Method::PUT, &format!("/import/cookies/{site}")).bearer_auth(&o).body(body).send().await.unwrap(); (r.status().as_u16(), r.text().await.unwrap()) };
+    let (st, text) = put("youtube", ".youtube.com\tTRUE\t/\tTRUE\t2000000000\tLOGIN_INFO\tnot-a-real-one\n").await;
+    assert!(st == 200 && !text.contains("not-a-real-one"), "{text}");
+    assert_eq!((put("bilibili", "nothing here").await.0, put("elsewhere", "x").await.0), (400, 404));
+    let l = s.get("/import/cookies", Some(&o)).await.1;
+    assert!(l[0]["signed_in"] == true && l[0]["expires_at"] == 2e12 && l[1]["added_at"].is_null(), "{l}");
     // 工具：查詢後才有新版本
     let t = s.get("/tools", Some(&o)).await.1;
     assert_eq!((&t[0]["id"], &t[0]["latest"]), (&json!("yt-dlp"), &Value::Null));

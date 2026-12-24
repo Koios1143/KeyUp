@@ -3,4 +3,4 @@
 /**
  * 這台主機不能執行的原因。
  */
-export type ModelBlock = { "type": "no_gpu" } | { "type": "vram", need_mb: number, have_mb: number, } | { "type": "ram", need_mb: number, have_mb: number, } | { "type": "cores", need: number, have: number, } | { "type": "platform" };
+export type ModelBlock = { "type": "no_gpu" } | { "type": "vram", need_mb: number, have_mb: number, } | { "type": "ram", need_mb: number, have_mb: number, } | { "type": "threads", need: number, have: number, } | { "type": "platform" };

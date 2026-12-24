@@ -2,4 +2,12 @@
 import type { GpuInfo } from "./GpuInfo";
 import type { ModelTier } from "./ModelTier";
 
-export type HardwareInfo = { os: string, cpu: string, cores: number, ram_mb: number, gpus: Array<GpuInfo>, disk_free_gb: number, recommended_tier: ModelTier, };
+export type HardwareInfo = { os: string, cpu: string, 
+/**
+ * 實體核心 
+ */
+cores: number, 
+/**
+ * 執行緒（邏輯處理器） 
+ */
+threads: number, ram_mb: number, gpus: Array<GpuInfo>, disk_free_gb: number, recommended_tier: ModelTier, };

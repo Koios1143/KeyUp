@@ -1,10 +1,11 @@
 /** 維護端點的示範資料。網址可加 ?toolfail（更新失敗）、?tooluser（自行指定的 yt-dlp）、?busy（Python 環境正在使用）、?hardware、?software、?silent（主機的監聽方式）、?nocopies、?same、?noyou、?badfile、?newer（備份）。 */
-import { ApiFail, type ApiToken, type BackupCopy, type BackupEffect, type BackupPreview, type AudioStatus, type ErrorCode, type StorageUse, type ToolInfo } from '@/lib/api';
+import { ApiFail, type ApiToken, type BackupCopy, type BackupEffect, type BackupPreview, type AudioStatus, type Cookies, type ErrorCode, type StorageUse, type ToolInfo } from '@/lib/api';
 import { UNHANDLED } from './mock-profile';
 
 const flag = (k: string) => new URLSearchParams(location.search).has(k), GB = 1e9, DAY = 864e5;
 const fail = (code: ErrorCode, status = 400) => new ApiFail({ code, message: 'mock', retryable: false }, status);
 const yt: ToolInfo = { id: 'yt-dlp', state: 'ready', version: '2026.11.12', origin: flag('tooluser') ? 'custom' : 'managed', path: null, previous: '2026.10.22', latest: null, updating: null, error: null };
+const cookies: Cookies[] = [{ platform: 'youtube', added_at: Date.now() - 3 * DAY, signed_in: true, expires_at: Date.now() + 200 * DAY }, { platform: 'bilibili', added_at: null, signed_in: false, expires_at: null }];
 let tokens: ApiToken[] = [
   { id: 'k1', name: '直播控制台', scope: 'control', created_at: Date.now() - 40 * DAY, last_used_at: Date.now() - 3 * 36e5, expires_at: Date.now() + 50 * DAY },
   { id: 'k2', name: '客廳平板上的歌詞顯示程式，名稱特別長的那一個', scope: 'read', created_at: Date.now() - 90 * DAY, last_used_at: null, expires_at: Date.now() - 2 * DAY },
@@ -22,6 +23,12 @@ export async function mockUpkeep(method: string, p: string, body: unknown, on: b
   if (p === '/backup/preview') { await new Promise((r) => setTimeout(r, 500)); if (flag('badfile')) throw fail('invalid_input'); if (flag('newer')) throw fail('unsupported_format', 415); return preview('file'); }
   if (p.startsWith('/backup/preview/')) return preview(p.split('/')[3]);
   if (p === '/backup/restore' || p === '/backup/undo') { await new Promise((r) => setTimeout(r, 600)); if ((body as { pin?: string }).pin !== '1234') throw fail('forbidden', 403); const undo: BackupCopy = { id: `u${copies.length}`, kind: 'before_restore', created_at: Date.now(), bytes: 3.2e6 }; copies = [undo, ...copies]; return { effect: none, settings: [], undo }; }
+  if (p.startsWith('/import/cookies')) {
+    const x = cookies.find((c) => c.platform === p.split('/')[3]);
+    if (x && method === 'PUT') { const text = await (body as Blob).text(); if (!text.includes(x.platform)) throw fail('invalid_input'); Object.assign(x, { added_at: Date.now(), signed_in: /LOGIN_INFO|SESSDATA/.test(text), expires_at: Date.now() + 180 * DAY }); }
+    if (x && method === 'DELETE') Object.assign(x, { added_at: null, signed_in: false, expires_at: null });
+    return structuredClone(cookies);
+  }
   if (p === '/tools') return [structuredClone(yt)];
   if (p === '/tools/yt-dlp/update') {
     if (yt.updating) throw fail('conflict', 409); Object.assign(yt, { error: null, updating: { phase: 'resolving', bytes_done: 0, bytes_total: null } }); let n = 0;

@@ -32,6 +32,9 @@ pub const OPS: &[Op] = ops! {
     post "/tools/{id}/update" owner "在背景更新工具" [] "" => "object";
     post "/tools/{id}/rollback" owner "換回上一個版本" [] "" => "object";
     post "/library/rescan" owner "重新讀取曲庫資料夾" [] "" => "{songs}";
+    get "/import/cookies" owner "各網站登入用的 cookies 是否已匯入，不含內容" [] "" => "{platform,added_at,signed_in,expires_at}[]";
+    put "/import/cookies/{platform}" owner "匯入 cookies.txt，只保留該網站的部分；platform 是 youtube 或 bilibili" [] "application/octet-stream" => "{platform,added_at,signed_in,expires_at}[]";
+    delete "/import/cookies/{platform}" owner "移除已匯入的 cookies" [] "" => "{platform,added_at,signed_in,expires_at}[]";
     get "/storage" owner "各類檔案佔用的空間" [] "" => "{categories,total,library_free,data_free}";
     get "/backup" owner "下載帳號、圖片、成績、最愛、歌單與設定的備份。不含歌曲、錄音、PIN、憑證與密碼" [] "" => "application/octet-stream";
     get "/backup/copies" owner "留在這台電腦上的備份：每天一份與每次還原前的狀態" [] "" => "object";
@@ -196,8 +199,8 @@ fn schema(t: &str) -> Value {
                 "scenario" => schema("Scenario"), "tier" => schema("ModelTier"), "settings" => schema("AppSettings"), "me" => schema("Me"), "role" => schema("Role"), "mode" => schema("RoomMode"), "origin" => schema("LyricOrigin"), "singer" => schema("SingerPrefs"), "ui" => schema("UiPrefs"),
                 "stages" => json!({ "type": "array", "items": schema("Stage") }), "owner" => schema("{name,pin?}"), "profile" => json!({ "type": "object" }),
                 "items" => json!({ "type": "array", "items": schema("ImportRequest") }), "order" => json!({ "type": "array", "items": { "type": "string" } }), "indexes" => json!({ "type": "array", "items": { "type": "integer" } }), "on_duplicate" => schema("OnDuplicate"), "skipped" => json!({ "type": "array", "items": { "type": "object", "properties": { "song_id": { "type": "string" }, "error": schema("ApiError") } } }),
-                "key" => json!({ "type": ["integer", "null"] }), "bytes" | "offset" | "chunk" | "expires_at" => json!({ "type": "number" }),
-                "use_heard" | "reset_pin" | "approve" | "failed_logins_seen" | "setup_done" | "allowed" | "shared" | "collaborative" | "done" | "dismiss" | "local" => json!({ "type": "boolean" }), "round_trip_ms" | "confidence" => json!({ "type": "number" }), "channel" => json!({ "type": "integer" }),
+                "key" => json!({ "type": ["integer", "null"] }), "added_at" | "bytes" | "offset" | "chunk" | "expires_at" => json!({ "type": "number" }),
+                "signed_in" | "use_heard" | "reset_pin" | "approve" | "failed_logins_seen" | "setup_done" | "allowed" | "shared" | "collaborative" | "done" | "dismiss" | "local" => json!({ "type": "boolean" }), "round_trip_ms" | "confidence" => json!({ "type": "number" }), "channel" => json!({ "type": "integer" }),
                 _ => json!({ "type": "string" }),
             });
         }

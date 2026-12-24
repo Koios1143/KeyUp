@@ -64,6 +64,9 @@ pub struct ModelSpec {
     /// Free VRAM needed. 0 runs on the CPU.
     #[serde(default)]
     pub vram_mb: u32,
+    /// Measured with the smallest batches, for models that run with less than `vram_mb`. 0 if they do not.
+    #[serde(default)]
+    pub vram_min_mb: u32,
     #[serde(default)]
     pub ram_mb: u32,
     #[serde(default)]
@@ -83,6 +86,8 @@ pub struct ModelSpec {
 impl ModelSpec {
     pub fn dir(&self, root: &Path) -> PathBuf { root.join(&self.id) }
     pub fn bytes(&self) -> u64 { self.files.iter().filter_map(|f| f.bytes).sum() }
+    /// Free VRAM it can start with.
+    pub fn vram_to_start(&self) -> u32 { if self.vram_min_mb > 0 { self.vram_min_mb.min(self.vram_mb) } else { self.vram_mb } }
     /// Tells the language and does nothing else.
     pub fn only_lid(&self) -> bool { self.tasks.iter().all(|t| t == "lid") }
     pub fn engine(&self) -> EngineKind { self.engine.unwrap_or_default() }

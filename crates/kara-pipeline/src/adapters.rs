@@ -42,14 +42,16 @@ impl ToolProvider for MediaTools {
 
 type SourceKey = (Option<String>, Option<String>);
 /// Sites and local files through kara-media.
-pub struct Media { tools: Tools, cache: MediaCache, sources: RwLock<Option<(SourceKey, Arc<Sources>)>> }
+pub struct Media { tools: Tools, cache: MediaCache, cookies: Option<PathBuf>, sources: RwLock<Option<(SourceKey, Arc<Sources>)>> }
 impl Media {
-    pub fn new(tools: Tools, cache: MediaCache) -> Self { Self { tools, cache, sources: RwLock::new(None) } }
+    pub fn new(tools: Tools, cache: MediaCache) -> Self { Self { tools, cache, cookies: None, sources: RwLock::new(None) } }
+    /// See [`SourceConfig::cookies_dir`].
+    pub fn cookies(self, dir: PathBuf) -> Self { Self { cookies: Some(dir), ..self } }
     /// Rebuilt when cookies or proxy change.
     pub fn sources(&self, s: &ImportSettings) -> Result<Arc<Sources>> {
         let key = (s.cookies_file.clone(), s.proxy.clone());
         if let Some((k, v)) = &*self.sources.read().unwrap_or_else(|e| e.into_inner()) && *k == key { return Ok(v.clone()) }
-        let v = Arc::new(Sources::new(self.tools.clone(), self.cache.clone(), SourceConfig::from(s))?);
+        let v = Arc::new(Sources::new(self.tools.clone(), self.cache.clone(), SourceConfig { cookies_dir: self.cookies.clone(), ..SourceConfig::from(s) })?);
         *self.sources.write().unwrap_or_else(|e| e.into_inner()) = Some((key, v.clone()));
         Ok(v)
     }
@@ -325,7 +327,7 @@ impl Stack {
         let models = ModelStore::open(models_dir)?;
         let native = Self::native(&models, &provider);
         let engine = Arc::new(Router::new(&settings.models, hw, WorkerPaths::new(data_dir, models_dir), models.clone(), GpuGate::new(GateConfig::default()), provider, native));
-        let media = Arc::new(Media::new(tools.clone(), MediaCache::open(data_dir.join("cache"))?));
+        let media = Arc::new(Media::new(tools.clone(), MediaCache::open(data_dir.join("cache"))?).cookies(data_dir.join("cookies")));
         let cfg = PipelineConfig { data_dir: data_dir.into(), import: settings.import_plan(), parallel: settings.models.parallel_jobs, uploads: crate::uploads_in(data_dir.join("uploads")) };
         let pipeline = Pipeline::open(cfg, library, media.clone(), Arc::new(Lyrics::new(data_dir.join("cache/lyrics"))), engine.clone())?;
         Ok(Self { tools, media, models, engine, pipeline })

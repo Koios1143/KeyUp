@@ -99,6 +99,8 @@ pub fn router() -> Router<AppState> {
         .route("/imports/{id}/search", post(reviews::search))
         .route("/imports/confirm", post(reviews::confirm_many))
         .route("/imports/batch", post(imports::batch).layer(big()))
+        .route("/import/cookies", get(upkeep::cookies))
+        .route("/import/cookies/{platform}", put(upkeep::put_cookies).delete(upkeep::delete_cookies))
         .route("/import/resolve", post(imports::resolve))
         .route("/uploads", post(imports::upload).layer(DefaultBodyLimit::disable()))
         .route("/uploads/resumable", post(uploads::create))

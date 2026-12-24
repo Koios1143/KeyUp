@@ -177,13 +177,22 @@ pub trait MediaSource: Send + Sync {
 pub struct SourceConfig {
     /// Netscape cookies.txt exported by the user. A copy is used; the original is never changed.
     pub cookies_file: Option<PathBuf>,
+    /// Folder with one such file per site, `youtube.txt` and `bilibili.txt`. These come before `cookies_file`.
+    pub cookies_dir: Option<PathBuf>,
     pub proxy: Option<String>,
 }
 
 impl From<&ImportSettings> for SourceConfig {
     fn from(s: &ImportSettings) -> Self {
         let set = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
-        Self { cookies_file: set(&s.cookies_file).map(PathBuf::from), proxy: set(&s.proxy) }
+        Self { cookies_file: set(&s.cookies_file).map(PathBuf::from), cookies_dir: None, proxy: set(&s.proxy) }
+    }
+}
+impl SourceConfig {
+    /// Read for every call, so a new file counts at once.
+    pub(crate) fn cookies(&self, site: Platform) -> Option<PathBuf> {
+        let name = match site { Platform::Youtube => "youtube.txt", Platform::Bilibili => "bilibili.txt", _ => "" };
+        self.cookies_dir.as_ref().filter(|_| !name.is_empty()).map(|d| d.join(name)).filter(|f| f.is_file()).or_else(|| self.cookies_file.clone())
     }
 }
 

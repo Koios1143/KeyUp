@@ -3,7 +3,7 @@ import { t } from '@/lib/i18n';
 
 const gb = (mb: number) => { const n = mb / 1024; return n < 10 ? n.toFixed(1) : String(Math.round(n)); };
 /** 不能選的原因。 */
-export const blockText = (b: ModelBlock): string => (b.type === 'vram' || b.type === 'ram' ? t(`settings.models.block.${b.type}`, { need: gb(b.need_mb), have: gb(b.have_mb) }) : b.type === 'cores' ? t('settings.models.block.cores', { need: b.need, have: b.have }) : t(`settings.models.block.${b.type}`));
+export const blockText = (b: ModelBlock): string => (b.type === 'vram' || b.type === 'ram' ? t(`settings.models.block.${b.type}`, { need: gb(b.need_mb), have: gb(b.have_mb) }) : b.type === 'threads' ? t('settings.models.block.threads', { need: b.need, have: b.have }) : t(`settings.models.block.${b.type}`));
 /** 預設的說明。只用處理器時沒有拆開主唱與和聲的模型。 */
 export const presetHint = (p: ModelPreset) => t(`settings.models.${p.id}.h`) + (p.split_backing ? '' : t('settings.models.no_split')) + (p.tier === 'light' ? t('settings.models.on_cpu') : '');
 type Picks = Pick<AppSettings['models'], 'tier' | 'overrides' | 'split_backing'>;

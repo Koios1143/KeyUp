@@ -1,4 +1,4 @@
-import { del, get, post } from './client';
+import { del, get, post, upload } from './client';
 import type { ApiError, DownloadPlan, MonitorMode } from './types';
 
 /** 設定頁的維護端點（docs/CONTRACTS.md「設定頁的維護端點」）。這些型別只有伺服器有定義，在這裡手動對應。 */
@@ -10,7 +10,14 @@ export type ApiToken = { id: string; name: string; scope: TokenScope; created_at
 /** `monitor` 可能不存在：較舊的伺服器只有 `voice_change_audible`。 */
 export type AudioStatus = { voice_change_audible: boolean; monitor?: MonitorMode; /** 每支麥克風目前的音量 */ levels?: { mic_id: string; rms_db: number }[] };
 
+export type CookieSite = 'youtube' | 'bilibili';
+/** 只有狀態，沒有內容。`signed_in` 為 false 表示檔案裡沒有登入資訊。 */
+export type Cookies = { platform: CookieSite; added_at: number | null; signed_in: boolean; expires_at: number | null };
+
 export const upkeep = {
+  cookies: () => get<Cookies[]>('/import/cookies'),
+  putCookies: (p: CookieSite, file: Blob) => upload<Cookies[]>('PUT', `/import/cookies/${p}`, file, 'text/plain'),
+  deleteCookies: (p: CookieSite) => del<Cookies[]>(`/import/cookies/${p}`),
   tools: (check = false) => get<ToolInfo[]>('/tools', check ? { check: true } : undefined),
   updateTool: (id: ToolId) => post<ToolInfo[]>(`/tools/${id}/update`),
   rollbackTool: (id: ToolId) => post<ToolInfo[]>(`/tools/${id}/rollback`),

@@ -286,6 +286,8 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - 工具：`GET /tools?check=true`（帶 `check` 才上網查新版）、`POST /tools/{id}/update`（背景執行，進度在 `updating`）、`POST /tools/{id}/rollback`。`id` 為 `GET /tools` 列出的代號。
 - 處理方式：`GET /models/options`（成員；首次設定時依設定碼規則）回傳 `ModelOptions`：三個預設（`fast`、`balanced`、`best`）各自代表的 `tier`、`overrides`、`split_backing`，每項工作可選的模型，以及不能選的原因 `blocked`。內容依硬體而不同。選用預設就是把這三個欄位存進 `PATCH /settings`。設定更新或首次設定時，這台不能執行的組合、不認得的模型、做不了那項工作的模型都回 `invalid_input`，不會儲存。
 - 模型：`GET /models/tiers`（成員）列出各等級用到的模型、總大小與最大 VRAM；`DELETE /models/{id}/download` 停止下載，已下載的部分保留。
+- Cookies：`GET /import/cookies` 回 `[{platform, added_at, signed_in, expires_at}]`（`youtube`、`bilibili`），`PUT /import/cookies/{platform}` 的內容是 Netscape 格式的 cookies.txt，只留下該網站的部分，沒有就回 `invalid_input`；`DELETE` 移除。檔案在資料夾的 `cookies/`，任何端點都不回傳內容，也不進備份。舊的 `import.cookies_file` 仍有效，沒有匯入時才使用。
+- 等待顯示卡記憶體：`models.start_vram_mb` 為 `null` 時依模型的最低需求（`models.json` 的 `vram_min_mb`，沒有就用 `vram_mb`）加上保留給其他程式的 768 MB；有值時達到就開始，即使低於需求。開始後依當下可用的記憶體決定一次處理的份量。取代舊的 `min_free_vram_mb`，讀取設定檔時會轉換。
 - 空間：`GET /storage` 回 `{categories:[{id,bytes}], total, library_free, data_free}`。網頁把 `id` 合併成歌曲、模型與工具、錄音、輪播背景、暫存、其他；不認識的 `id` 算入其他。
 - 曲庫：`POST /library/rescan` 重新讀取資料夾，回 `{songs}`。只移除確定已經刪掉的歌曲，並一併從各房間的清單拿掉。曲庫資料夾有一個記號檔 `.kara-library`：資料夾讀不到、變空，或同一個位置換成別的資料夾（例如外接硬碟沒接上）時保留全部歌曲。從設定更換 `library_path` 時以新的資料夾為準。
 - 設定檔損壞時改用 `settings.json.bak`（上次儲存的內容），原檔留為 `settings.damaged.json`。啟動時不合理的值改用預設值；自訂憑證讀不到時設定不變，只有 HTTPS 不開啟。

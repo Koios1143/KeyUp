@@ -4,6 +4,7 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Stepper from '@/lib/ui/Stepper.svelte';
   import Choice from './Choice.svelte';
+  import Cookies from './Cookies.svelte';
   import { langNames } from './downloads';
   import { lacking, modeOf, remember, remembered, SOURCES } from './lyricMode';
   import { models } from './modelStore.svelte';
@@ -20,7 +21,6 @@
   $effect(() => { if (mode === 'listen' && !away) return untrack(() => { void models.refresh(); return models.use(); }); });
   function setMode(v: 'search' | 'listen') { if (v === mode) return; if (v === 'listen') remember(i.lyric_providers); store.save({ import: { lyric_providers: v === 'listen' ? [] : remembered() } }); }
   function source(p: string, on: boolean) { remember(i.lyric_providers); store.save({ import: { lyric_providers: SOURCES.filter((x) => (x === p ? on : i.lyric_providers.includes(x))) } }); }
-  const path = (v: string) => (v && !/^([a-z]:[\\/]|\/|\\\\)/i.test(v) ? t('settings.path_invalid') : null);
 </script>
 
 <Row id="confirm"><Segmented label={label('confirm')} value={i.confirm} options={(['always', 'unsure', 'never'] as const).map((v) => ({ value: v, label: t(`settings.import.confirm_${v}`) }))} onchange={(v) => store.save({ import: { confirm: v } })} /></Row>
@@ -48,7 +48,7 @@
 {/if}
 
 <h3>{t('settings.import.connection')}</h3>
-<TextRow id="cookies" value={i.cookies_file ?? ''} placeholder={t('settings.import.cookies_ph')} note={i.cookies_file ? t('settings.import.cookies_warn') : null} check={path} onsave={(v) => store.save({ import: { cookies_file: v || null } }, { errors: { invalid_input: t('settings.path_invalid') } })} />
+<Cookies />
 <TextRow id="proxy" value={i.proxy ?? ''} placeholder={t('settings.import.proxy_ph')} inputmode="url" note={i.proxy ? t('settings.import.proxy_note') + (limited(i.proxy) ? t('settings.import.proxy_limited') : '') : null} check={(v) => (proxyOk(v) ? null : t('settings.import.proxy_bad'))} onsave={(v) => store.save({ import: { proxy: v || null } })} />
 <YtDlp />
 

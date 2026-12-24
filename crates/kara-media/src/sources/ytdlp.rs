@@ -90,7 +90,7 @@ impl<'a> YtDlp<'a> {
             // Exceptions from the proxy would be ways around it.
             c.env_remove("NO_PROXY").env_remove("no_proxy");
         }
-        if let Some(src) = &self.shared.config.cookies_file {
+        if let Some(src) = self.shared.config.cookies(self.site.platform) {
             // yt-dlp writes refreshed cookies back, so it gets a copy.
             let copy = dir.join("cookies.txt");
             std::fs::copy(src, &copy).map_err(|e| MediaError::new(ErrorCode::InvalidInput, format!("cookies file: {e}")))?;

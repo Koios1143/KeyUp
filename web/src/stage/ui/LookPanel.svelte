@@ -5,6 +5,7 @@
   import { prefs, THEMES } from '@/lib/state/prefs.svelte';
   import { room } from '@/lib/state/room.svelte';
   import Button from '@/lib/ui/Button.svelte';
+  import ReadingLangs from '@/lib/ui/ReadingLangs.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Stepper from '@/lib/ui/Stepper.svelte';
@@ -26,7 +27,7 @@
 <Slider label={t('stage.look.size')} min={0.6} max={1.6} step={0.05} value={ui.lyrics.scale} format={pct} onchange={(v) => { ui.lyrics.scale = v; save(); }} />
 {#if stage.scored}<Slider label={t('stage.look.ahead')} min={3} max={12} step={0.5} value={ui.pitch.seconds_ahead} format={(v) => t('stage.seconds', { n: v })} oninput={(v) => { ui.pitch.seconds_ahead = v; save(); }} />{/if}
 <Slider label={t('stage.look.dim')} min={0} max={0.85} value={ui.stage.dim} format={pct} oninput={(v) => { ui.stage.dim = v; save(); }} />
-<Toggle label={t('stage.look.ruby')} checked={ui.lyrics.ruby !== 'off'} onchange={(on) => { ui.lyrics.ruby = on ? 'auto' : 'off'; save(); }} />
+<div class="g"><b>{t('stage.look.ruby')}</b><ReadingLangs label={t('stage.look.ruby')} /></div>
 <Toggle label={t('stage.look.roman')} checked={ui.lyrics.roman} onchange={(on) => { ui.lyrics.roman = on; save(); }} />
 <Toggle label={t('stage.look.translation')} checked={!!ui.lyrics.translation} onchange={(on) => { ui.lyrics.translation = on ? 'zh-Hant' : null; save(); }} />
 <Toggle label={t('stage.look.clean')} hint={t('stage.look.clean_hint')} checked={ui.stage.clean_video} onchange={(on) => { ui.stage.clean_video = on; save(); }} />

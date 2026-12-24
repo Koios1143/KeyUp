@@ -150,13 +150,13 @@ fn rig(script: impl Fn(usize, &str, &Value) -> Do + Send + Sync + 'static) -> Ri
         { "id": "sep", "tasks": ["separation"], "tier": "max", "family": "separation", "vram_mb": 5000, "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
         { "id": "sep2", "tasks": ["separation"], "tier": "standard", "family": "separation", "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
         { "id": "kar", "tasks": ["separation.karaoke"], "tier": "max", "family": "separation", "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
-        { "id": "qwen", "tasks": ["asr.zh", "asr.other", "lid"], "tier": "max", "family": "qwen", "vram_mb": 5500, "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
+        { "id": "qwen", "tasks": ["asr.zh", "asr.other", "lid"], "tier": "max", "family": "qwen", "vram_mb": 7000, "vram_min_mb": 5500, "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
         { "id": "ears", "tasks": ["lid"], "tier": "max", "family": "ears", "vram_mb": 2000, "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] } ],
         "defaults": { "max": { "lid": "ears", "asr.zh": "qwen" } } }"#, EngineKind::Worker).unwrap();
     for id in ["sep", "kar", "qwen"] { std::fs::create_dir_all(dir.path().join(id)).unwrap(); std::fs::write(dir.path().join(id).join("m"), "x").unwrap() }
     let store = ModelStore::with_manifest(dir.path(), manifest);
     let vram = Arc::new(Vram(AtomicU32::new(12000)));
-    let gate = GpuGate::with_probe(GateConfig { min_free_mb: 1000, wait: true, poll: Duration::from_millis(5), max_wait: None }, vram.clone());
+    let gate = GpuGate::with_probe(GateConfig { start_mb: None, wait: true, poll: Duration::from_millis(5), max_wait: None }, vram.clone());
     let mut settings = AppSettings::for_scenario(Scenario::Personal, String::new()).models;
     settings.tier = ModelTier::Max;
     let mut paths = WorkerPaths::new(dir.path().join("data"), dir.path());

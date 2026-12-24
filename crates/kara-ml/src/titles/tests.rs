@@ -46,7 +46,7 @@ fn rig(free: u32, reply: &str, gpu_ok: bool, installed: bool, delay_ms: u64) -> 
     let manifest = Manifest { models: vec![m("llm", TASK, "m.gguf"), m("run", RUNTIME_TASK, &exe)], ..Default::default() };
     assert_eq!(manifest.models[0].engine(), EngineKind::Worker);
     if installed { for (d, f) in [("llm", "m.gguf"), ("run", exe.as_str())] { std::fs::create_dir_all(dir.path().join(d)).unwrap(); std::fs::write(dir.path().join(d).join(f), "x").unwrap(); } }
-    let gate = GpuGate::with_probe(GateConfig { min_free_mb: 3000, ..Default::default() }, Arc::new(Card(free)));
+    let gate = GpuGate::with_probe(GateConfig { start_mb: Some(3000), ..Default::default() }, Arc::new(Card(free)));
     let log = Arc::new(Mutex::new(Log::default()));
     let reader = TitleReader::new(ModelStore::with_manifest(dir.path(), manifest), gate.clone(), Arc::new(Fake { log: log.clone(), reply: reply.into(), gpu_ok, delay: Duration::from_millis(delay_ms) }));
     reader.configure(&settings(ModelTier::Max, true));

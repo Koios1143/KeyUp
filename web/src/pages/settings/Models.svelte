@@ -74,6 +74,8 @@
   async function repair() { fixing = true; try { await upkeep.repairPython(); toast(t('settings.models.py_started')); } catch (e) { toast(errorText(e, { conflict: t('settings.models.py_busy') }), 'bad'); } await models.refresh(); fixing = false; }
   // 先顯示新的設定，伺服器存好之後才重新計算。
   $effect(() => { void wanted; untrack(() => store.settled().then(() => models.refresh(true))); });
+  /** 顯示卡的總量，捨去到 500 MB。 */
+  const card = $derived(Math.floor((Math.max(0, ...(models.hw?.gpus ?? []).filter((g) => g.cuda).map((g) => g.vram_total_mb)) || 24000) / 500) * 500);
 </script>
 
 <Row id="hardware" stack><Hardware /></Row>
@@ -130,7 +132,7 @@
   <Switch id="split_backing" checked={m.split_backing} onchange={(v) => change({ split_backing: v }, { split_backing: v })} />
   <Switch id="read_titles" checked={m.read_titles} onchange={(v) => change({ read_titles: v }, { read_titles: v })} />
   <Switch id="wait_vram" checked={m.wait_for_vram} onchange={(v) => store.save({ models: { wait_for_vram: v } })} />
-  {#if m.wait_for_vram}<Row id="min_vram"><div class="s"><Slider label={label('min_vram')} hideLabel min={1000} max={24000} step={500} value={m.min_free_vram_mb} format={(v) => t('settings.models.free_gb', { n: (v / 1000).toFixed(1) })} onchange={(v) => store.save({ models: { min_free_vram_mb: v } })} /></div></Row>{/if}
+  {#if m.wait_for_vram}<Row id="min_vram"><div class="s"><Slider label={label('min_vram')} hideLabel min={0} max={card} step={500} value={m.start_vram_mb ?? 0} format={(v) => (v ? t('settings.models.free_gb', { n: (v / 1000).toFixed(1) }) : t('settings.models.free_auto'))} onchange={(v) => store.save({ models: { start_vram_mb: v || null } })} /></div></Row>{/if}
   {#if python && python.state !== 'missing'}<Row id="python" note={why(python) ?? (python.state === 'failed' ? t('settings.models.py_failed') : null)}><Button busy={fixing || python.state === 'downloading'} onclick={() => (redo = true)}>{held(python) ? t('settings.models.checking') : python.state === 'downloading' ? t('settings.models.downloading', { n: Math.round(python.progress * 100) }) : t('settings.models.py_do')}</Button></Row>{/if}
   <TextRow id="mirror" value={m.mirror ?? ''} placeholder="https://hf-mirror.com" inputmode="url" check={(v) => (v && !URL.canParse(v) ? t('error.invalid_input') : null)} onsave={(v) => store.save({ models: { mirror: v || null } })} />
 </details>

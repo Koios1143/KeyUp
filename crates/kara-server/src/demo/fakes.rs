@@ -373,7 +373,7 @@ fn pretend(list: &Arc<Mutex<Vec<ModelInfo>>>, id: &str) -> SvcResult<ModelInfo> 
 }
 #[async_trait]
 impl ModelService for DemoModels {
-    async fn hardware(&self) -> SvcResult<HardwareInfo> { Ok(HardwareInfo { os: "示範系統".into(), cpu: "示範處理器".into(), cores: 16, ram_mb: 65_536, gpus: vec![GpuInfo { name: "示範顯示卡 12GB".into(), vram_total_mb: 12_282, vram_free_mb: 9_100, cuda: true }], disk_free_gb: 220.0, recommended_tier: ModelTier::Max }) }
+    async fn hardware(&self) -> SvcResult<HardwareInfo> { Ok(HardwareInfo { os: "示範系統".into(), cpu: "示範處理器".into(), cores: 8, threads: 16, ram_mb: 65_536, gpus: vec![GpuInfo { name: "示範顯示卡 12GB".into(), vram_total_mb: 12_282, vram_free_mb: 9_100, cuda: true }], disk_free_gb: 220.0, recommended_tier: ModelTier::Max }) }
     async fn list(&self) -> SvcResult<Vec<ModelInfo>> { Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()) }
     async fn download(&self, id: &str) -> SvcResult<ModelInfo> { pretend(&self.0, id) }
     async fn remove(&self, id: &str) -> SvcResult<()> {

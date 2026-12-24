@@ -21,7 +21,7 @@ export class LineArt {
   readonly whole: boolean; readonly rows: Row[] = []; readonly width: number; readonly height: number; private idle: HTMLCanvasElement | null = null; private sung: HTMLCanvasElement | null = null; private trans: { text: string; y: number; x: number }[] = []; private readonly bleed: number; private tf = 0;
   constructor(readonly line: Line, readonly style: Style) {
     const s = style, g = measure(), size = s.size, tk = line.tokens, lang = lineLang(line, s.lang), up = readings(line, s.lang, { ruby: s.ruby, chinese_reading: s.chinese }); this.whole = tk.length > 0 && tk.every((x) => x.start_ms === tk[0].start_ms && x.end_ms <= x.start_ms); this.bleed = Math.ceil(size * 0.34);
-    const showRuby = up.some(Boolean), showRoman = s.roman && tk.some((t) => t.roman), fr = size * 0.32, fo = Math.max(size * 0.27, 1);
+    const showRuby = up.some(Boolean), showRoman = s.roman && !(lang === 'ko' && showRuby) && tk.some((t) => t.roman), fr = size * 0.32, fo = Math.max(size * 0.27, 1);
     const main = `900 ${size}px ${s.stack}`, small = `700 ${fr}px ${s.stack}`, rom = `500 ${fo}px ${s.stack}`; g.font = main; const tw = tk.map((t) => g.measureText(t.text).width);
     g.font = small; const rw = up.map((r) => (r ? g.measureText(r).width : 0)); g.font = rom; const ow = tk.map((t) => (showRoman && t.roman ? g.measureText(t.roman).width : 0));
     const w = tk.map((_, i) => Math.max(tw[i], rw[i] ? rw[i] + size * (lang === 'zh' ? 0.16 : 0.05) : 0, ow[i] ? ow[i] + size * 0.12 : 0)), fit = wrap(tk.map((t, i) => ({ width: w[i], breakable: canBreak(t.text, tk[i + 1]?.text) })), s.max, 0.8, s.minRows), k = fit.scale;

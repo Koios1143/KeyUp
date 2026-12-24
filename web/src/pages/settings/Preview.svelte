@@ -22,7 +22,7 @@
   const trail = $derived.by(() => { let d = '', pen = false; for (let s = now - (p.show_tail ? 1.8 : 0.05); s <= now; s += 0.02) { const v = voice(s); if (v === null) { pen = false; continue; } d += `${pen ? 'L' : 'M'}${x(s).toFixed(1)} ${y(v).toFixed(1)}`; pen = true; } return d; });
   const dot = $derived(voice(now)), cur = $derived(now < 5.2 ? 0 : now < 9.4 ? 1 : 2);
   const bg = $derived(st.backdrop !== 'black' && st.backdrop !== 'color' && song?.cover ? `url("${fileUrl(song.id, song.cover.path)}")` : 'none'), solid = $derived(st.backdrop === 'black' ? '#000' : `color-mix(in srgb, ${song?.color ?? '#5b6b8c'} 55%, #101014)`);
-  const ruby = $derived(l.ruby !== 'off'), wipe = (a: number, b: number, on: boolean) => (on ? Math.min(1, Math.max(0, (now - a) / (b - a))) : 0);
+  const ruby = $derived(l.ruby.includes('ja')), wipe = (a: number, b: number, on: boolean) => (on ? Math.min(1, Math.max(0, (now - a) / (b - a))) : 0);
 </script>
 
 <figure aria-label={t('settings.look.preview')}>

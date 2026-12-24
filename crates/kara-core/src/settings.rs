@@ -121,8 +121,9 @@ model! {
         pub languages: Vec<Lang>,
         /// 工作代號 → 模型 id，覆寫該級距的預設，例如 "asr.zh"。
         pub overrides: BTreeMap<String, String>,
-        /// 可用 VRAM 低於此值就等待。
-        pub min_free_vram_mb: u32,
+        /// 可用 VRAM 達到此值就開始，即使低於模型的需求。null 依模型自動判斷。
+        #[serde(default)]
+        pub start_vram_mb: Option<u32>,
         pub wait_for_vram: bool,
         pub parallel_jobs: u8,
         /// Hugging Face 鏡像網址。
@@ -334,7 +335,15 @@ impl Default for PartySettings {
 // ---- 介面自訂。跟著使用者帳號走 ----
 model! { pub enum PitchStyle { Line, Curve, Dots, Bars, Off } }
 model! { pub enum LyricLayout { Karaoke, Scroll, OnPitch } }
-model! { pub enum RubyMode { Off, Auto, Always } }
+/// 沒選過時只有日文顯示讀音。
+fn ruby() -> Vec<Lang> { vec![Lang::Ja] }
+/// 舊版是「關閉、只有日文、所有語言」三選一。
+fn ruby_langs<'d, D: serde::Deserializer<'d>>(d: D) -> Result<Vec<Lang>, D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Any { New(Vec<Lang>), Old(String) }
+    Ok(match <Any as serde::Deserialize>::deserialize(d)? { Any::New(l) => l, Any::Old(s) => match &s[..] { "off" => vec![], "always" => vec![Lang::Ja, Lang::Zh, Lang::Yue, Lang::Nan, Lang::Ko], _ => ruby() } })
+}
 model! { #[derive(Default)] pub enum ChineseReading { #[default] Zhuyin, Pinyin } }
 model! { pub enum Density { Compact, Normal, Large } }
 model! { pub enum Backdrop { Video, Cover, Color, Black } }
@@ -369,7 +378,7 @@ model! {
     pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, pub show_judge: bool, pub seconds_ahead: f32 }
 }
 model! {
-    pub struct LyricPrefs { pub layout: LyricLayout, pub scale: f32, pub ruby: RubyMode, pub roman: bool, pub translation: Option<String>, pub outline: f32, pub idle_opacity: f32,
+    pub struct LyricPrefs { pub layout: LyricLayout, pub scale: f32, /** 顯示讀音的語言 */ #[serde(default = "ruby", deserialize_with = "ruby_langs")] pub ruby: Vec<Lang>, pub roman: bool, pub translation: Option<String>, pub outline: f32, pub idle_opacity: f32,
         /// 中文讀音的寫法：注音或漢語拼音。譜面存的是拼音，由網頁轉換。
         #[serde(default)]
         pub chinese_reading: ChineseReading,
@@ -401,7 +410,7 @@ impl Default for UiPrefs {
         Self {
             theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full) },
             pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6.0 },
-            lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: RubyMode::Auto, roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
+            lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: ruby(), roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
             confirm_add: true,
             language: None,
@@ -421,7 +430,7 @@ impl AppSettings {
             setup_done: false, scenario: s, library_path, locale: "zh-Hant".into(),
             features: Features { microphone: !server, phone_mic: true, scoring: true, video: true, phone_remote: s != Scenario::Personal, online_rooms: server, online_import: true, accounts: true, guests: s != Scenario::Personal, recording: false, public_api: server, approve_accounts: s != Scenario::Personal },
             audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: !server, master: 0.9, feedback_guard: None, mic_wiring: None },
-            models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), min_free_vram_mb: 6500, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_host: None },
+            models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), start_vram_mb: None, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_host: None },
             library_host: None,
             network: NetworkSettings { port: 7800, lan: s != Scenario::Personal, https: if s == Scenario::Personal { HttpsMode::Off } else { HttpsMode::SelfSigned }, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
             import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always },
@@ -435,7 +444,7 @@ impl AppSettings {
 
 model! { pub struct GpuInfo { pub name: String, pub vram_total_mb: u32, pub vram_free_mb: u32, pub cuda: bool } }
 model! {
-    pub struct HardwareInfo { pub os: String, pub cpu: String, pub cores: u32, pub ram_mb: u32, pub gpus: Vec<GpuInfo>, pub disk_free_gb: f32, pub recommended_tier: ModelTier }
+    pub struct HardwareInfo { pub os: String, pub cpu: String, /** 實體核心 */ pub cores: u32, /** 執行緒（邏輯處理器） */ #[serde(default)] pub threads: u32, pub ram_mb: u32, pub gpus: Vec<GpuInfo>, pub disk_free_gb: f32, pub recommended_tier: ModelTier }
 }
 model! {
     /// 處理方式的預設組合。
@@ -448,7 +457,7 @@ model! {
         NoGpu,
         Vram { need_mb: u32, have_mb: u32 },
         Ram { need_mb: u32, have_mb: u32 },
-        Cores { need: u32, have: u32 },
+        Threads { need: u32, have: u32 },
         /// 沒有這個作業系統的版本。
         Platform,
     }

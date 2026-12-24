@@ -19,8 +19,9 @@ impl VramProbe for SystemVram {
 
 #[derive(Debug, Clone)]
 pub struct GateConfig {
-    /// Tasks wait below this even if the model is smaller. From `ModelSettings::min_free_vram_mb`.
-    pub min_free_mb: u32,
+    /// Start as soon as this much is free, whatever the model asks for. `None` follows the model. From
+    /// `ModelSettings::start_vram_mb`.
+    pub start_mb: Option<u32>,
     /// `false`: fail at once with `OutOfMemory` so that a CPU engine can take over.
     pub wait: bool,
     pub poll: Duration,
@@ -28,7 +29,7 @@ pub struct GateConfig {
     pub max_wait: Option<Duration>,
 }
 impl Default for GateConfig {
-    fn default() -> Self { Self { min_free_mb: 6500, wait: true, poll: Duration::from_secs(4), max_wait: None } }
+    fn default() -> Self { Self { start_mb: None, wait: true, poll: Duration::from_secs(4), max_wait: None } }
 }
 
 #[derive(Clone)]
@@ -48,11 +49,12 @@ impl GpuGate {
     pub fn config(&self) -> GateConfig { self.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone() }
     pub async fn vram(&self) -> Option<(u32, u32)> { let v = self.probe.vram().await; if v.is_some() { self.seen.store(true, Relaxed) } v }
 
-    /// The GPU if it is free right now. For small work that can use the CPU instead of waiting.
+    /// The GPU if it is free right now. For small work that can use the CPU instead of waiting, so a low limit set by
+    /// the user does not squeeze it in.
     pub async fn try_acquire(&self, model_mb: u32) -> Option<GpuPermit> {
         let permit = self.sem.clone().try_acquire_owned().ok()?;
         let (total, free) = self.vram().await?;
-        (free >= needed(model_mb, &self.config(), total)).then_some(GpuPermit { _permit: permit })
+        (free >= model_mb.max(needed(model_mb, &self.config(), total))).then_some(GpuPermit { _permit: permit })
     }
 
     /// Returns when a task waits for the GPU. Whoever keeps a model there just in case should then leave.
@@ -116,7 +118,7 @@ impl GpuTurn {
 }
 
 /// A threshold above what the desktop leaves free on this card would wait forever.
-fn needed(model_mb: u32, cfg: &GateConfig, total: u32) -> u32 { model_mb.max(cfg.min_free_mb.min(total * 85 / 100)) }
+fn needed(model_mb: u32, cfg: &GateConfig, total: u32) -> u32 { cfg.start_mb.map_or(model_mb, |mb| mb.min(total * 85 / 100)) }
 
 #[cfg(test)]
 mod tests {
@@ -131,7 +133,7 @@ mod tests {
     #[async_trait]
     impl VramProbe for NoGpu { async fn vram(&self) -> Option<(u32, u32)> { None } }
 
-    fn cfg(wait: bool) -> GateConfig { GateConfig { min_free_mb: 6500, wait, poll: Duration::from_millis(5), max_wait: None } }
+    fn cfg(wait: bool) -> GateConfig { GateConfig { start_mb: Some(6500), wait, poll: Duration::from_millis(5), max_wait: None } }
     fn recording() -> (TaskCtx, Arc<Mutex<Vec<TaskEvent>>>) {
         let ev = Arc::new(Mutex::new(vec![]));
         let e = ev.clone();
@@ -172,6 +174,19 @@ mod tests {
         // A card that is gone for good is an error in the end.
         let gate = GpuGate::with_probe(cfg(true), Arc::new(Flaky(AtomicU32::new(0), u32::MAX)));
         assert!(matches!(gate.acquire(4000, 0, &TaskCtx::detached()).await, Err(MlError::OutOfMemory(_))));
+    }
+    /// A limit below what the model asks for used to be ignored, so an 8 GB card could wait forever.
+    #[tokio::test]
+    async fn the_user_decides_when_to_start() {
+        let at = |start_mb, free| GpuGate::with_probe(GateConfig { start_mb, max_wait: Some(Duration::ZERO), ..cfg(true) }, Arc::new(Fake(AtomicU32::new(free))));
+        let ctx = TaskCtx::detached();
+        assert!(at(None, 4000).acquire(5000, 0, &ctx).await.is_err());
+        assert!(at(None, 5000).acquire(5000, 0, &ctx).await.is_ok());
+        assert!(at(Some(1000), 1000).acquire(5000, 0, &ctx).await.is_ok());
+        assert!(at(Some(1000), 900).acquire(5000, 0, &ctx).await.is_err());
+        assert!(at(Some(8000), 7000).acquire(5000, 0, &ctx).await.is_err());
+        // Work that can use the CPU is not pressed into a full card.
+        assert!(at(Some(1000), 1500).try_acquire(2000).await.is_none());
     }
     #[tokio::test]
     async fn small_work_does_not_wait() {

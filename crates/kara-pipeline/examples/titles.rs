@@ -154,7 +154,7 @@ async fn main() -> anyhow::Result<()> {
     }
     let store = ModelStore::open(std::env::var_os("KARAOKE_MODELS").unwrap_or("models".into()))?;
     for id in ["qwen3.5-2b", "llama-server"] { ensure!(store.is_ready(id), "{id} is not installed") }
-    let gate = GpuGate::new(GateConfig { min_free_mb: 1500, ..Default::default() });
+    let gate = GpuGate::new(GateConfig { start_mb: Some(1500), ..Default::default() });
     // Holding the GPU sends the model to the CPU.
     let held = if has("--cpu") { gate.try_acquire(0).await } else { None };
     ensure!(held.is_some() == has("--cpu"), "the GPU is in use");

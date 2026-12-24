@@ -8,7 +8,7 @@
 {#if hw}
   <dl>
     <dt>{t('settings.models.gpu')}</dt><dd>{#each hw.gpus as g (g.name)}<span>{g.name}<small class="num">{t('settings.models.vram', { total: gb(g.vram_total_mb), free: gb(g.vram_free_mb) })}</small></span>{:else}{t('settings.models.no_gpu')}{/each}</dd>
-    <dt>{t('settings.models.cpu')}</dt><dd>{hw.cpu}<small class="num">{t('settings.models.cores', { n: hw.cores })}</small></dd>
+    <dt>{t('settings.models.cpu')}</dt><dd>{hw.cpu}<small class="num">{t('settings.models.cores', { n: hw.cores, t: hw.threads || hw.cores })}</small></dd>
     <dt>{t('settings.models.ram')}</dt><dd class="num">{gb(hw.ram_mb)} GB</dd>
     <dt>{t('settings.models.disk')}</dt><dd class="num">{Math.round(hw.disk_free_gb * 1.073741824)} GB</dd>
   </dl>

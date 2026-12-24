@@ -13,8 +13,10 @@ impl Paths {
     pub fn ca(&self) -> PathBuf { self.dir.join("ca.crt") }
     fn ca_key(&self) -> PathBuf { self.dir.join("ca.key") }
 }
-fn write_secret(p: &Path, s: &str) -> std::io::Result<()> {
-    write_atomic(p, s.as_bytes())?;
+fn write_secret(p: &Path, s: &str) -> std::io::Result<()> { write_private(p, s.as_bytes()) }
+/// 只有執行伺服器的使用者可以讀取。
+pub fn write_private(p: &Path, b: &[u8]) -> std::io::Result<()> {
+    write_atomic(p, b)?;
     #[cfg(unix)]
     { use std::os::unix::fs::PermissionsExt; std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o600))?; }
     Ok(())

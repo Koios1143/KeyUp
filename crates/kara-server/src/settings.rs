@@ -73,6 +73,8 @@ pub fn repair(cfg: &ServerConfig, s: &mut AppSettings) -> anyhow::Result<()> {
 
 /// 把舊版的欄位名稱換成現在的，用在設定檔與 `PATCH /settings`。值的轉換由 `PartySettings` 處理。
 pub fn upgrade(v: &mut Value) {
+    // 舊版的數值只能往上加，低於模型需求時沒有作用。6500 是當時的預設值，不是使用者選的。
+    if let Some(m) = v.get_mut("models").and_then(Value::as_object_mut) && let Some(old) = m.remove("min_free_vram_mb") && old != 6500 { m.entry("start_vram_mb").or_insert(old); }
     let Some(p) = v.get_mut("party").and_then(Value::as_object_mut) else { return };
     for k in ["skip", "import", "insert", "reorder", "control"] {
         if let Some(old) = p.remove(&format!("guests_can_{k}")) { p.entry(format!("can_{k}")).or_insert(old); }
@@ -229,6 +231,17 @@ mod tests {
         a.network.public_url = Some("https://a.example".into());
         let b = patch(&a, &json!({"network": {"public_url": null, "port": 9000}}), &[]).unwrap();
         assert_eq!((b.network.public_url, b.network.port, b.party), (None, 9000, a.party));
+    }
+    #[test]
+    fn older_files_get_the_current_fields() {
+        // 舊的預設值換成自動，自己選過的數值保留。
+        for (old, new) in [(6500, json!(null)), (1000, json!(1000))] {
+            let mut v = json!({"models": {"min_free_vram_mb": old}});
+            upgrade(&mut v);
+            assert_eq!((v["models"].get("min_free_vram_mb"), &v["models"]["start_vram_mb"]), (None, &new));
+        }
+        let ruby = |v: Value| { let mut u = serde_json::to_value(UiPrefs::default()).unwrap(); u["lyrics"]["ruby"] = v; serde_json::from_value::<UiPrefs>(u).unwrap().lyrics.ruby };
+        assert_eq!((ruby(json!("off")), ruby(json!("auto")), ruby(json!("always")).len(), ruby(json!(["ko"]))), (vec![], vec![Lang::Ja], 5, vec![Lang::Ko]));
     }
     #[test]
     fn patch_rejects_typos_and_bad_types() {

@@ -1,7 +1,7 @@
 //! 設定頁的維護功能：工具、儲存空間、重新掃描曲庫、API 憑證。
 use super::{Body, Q};
-use crate::{db::{enum_parse, enum_str}, error::{ApiResult, AppError}, profiles::{API_PREFIX, Scope}, security::Auth, services::ToolInfo, state::AppState, util::{clean_text, hex, new_id, now_ms, random_bytes, sha256_hex}};
-use axum::{Json, extract::{Path, State}, http::StatusCode};
+use crate::{cookies::{self, Cookies}, db::{enum_parse, enum_str}, error::{ApiResult, AppError}, profiles::{API_PREFIX, Scope}, security::Auth, services::ToolInfo, state::AppState, util::{clean_text, hex, new_id, now_ms, random_bytes, sha256_hex}};
+use axum::{Json, body::Bytes, extract::{Path, State}, http::StatusCode};
 use kara_core::*;
 use rusqlite::{OptionalExtension, params};
 use std::path::Path as FsPath;
@@ -15,6 +15,10 @@ pub async fn tools(State(app): State<AppState>, auth: Auth, Q(q): Q<Check>) -> A
 }
 pub async fn update_tool(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<(StatusCode, Json<Vec<ToolInfo>>)> { auth.owner()?; app.services.models.update_tool(&id).await?; Ok((StatusCode::ACCEPTED, Json(app.services.models.tools(false).await?))) }
 pub async fn rollback_tool(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Json<Vec<ToolInfo>>> { auth.owner()?; app.services.models.rollback_tool(&id).await?; Ok(Json(app.services.models.tools(false).await?)) }
+
+pub async fn cookies(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Cookies>>> { auth.owner()?; Ok(Json(cookies::list(&app.cfg.data_dir))) }
+pub async fn put_cookies(State(app): State<AppState>, auth: Auth, Path(site): Path<String>, body: Bytes) -> ApiResult<Json<Vec<Cookies>>> { auth.owner()?; cookies::save(&app.cfg.data_dir, &site, &body)?; Ok(Json(cookies::list(&app.cfg.data_dir))) }
+pub async fn delete_cookies(State(app): State<AppState>, auth: Auth, Path(site): Path<String>) -> ApiResult<Json<Vec<Cookies>>> { auth.owner()?; cookies::remove(&app.cfg.data_dir, &site)?; Ok(Json(cookies::list(&app.cfg.data_dir))) }
 
 #[derive(serde::Serialize)]
 pub struct Scanned { songs: usize }

@@ -7,6 +7,7 @@
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { LYRIC_FONTS } from '@/lib/ui/lyricFont';
+  import ReadingLangs from '@/lib/ui/ReadingLangs.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Backgrounds from './Backgrounds.svelte';
@@ -69,8 +70,8 @@
 {@render pick('lyric_layout', ui.lyrics.layout, (['karaoke', 'scroll', 'on_pitch'] as const).map((v) => ({ value: v, label: t(`settings.look.layout.${v}`) })), (v) => (prefs.ui.lyrics.layout = v as UiPrefs['lyrics']['layout']))}
 {@render range('lyric_scale', ui.lyrics.scale, LIMITS.scale, 0.05, pct, (v) => (prefs.ui.lyrics.scale = v))}
 {@render pick('lyric_font', (LYRIC_FONTS as readonly string[]).includes(ui.theme.font) ? ui.theme.font : 'noto-sans', LYRIC_FONTS.map((v) => ({ value: v, label: t(`settings.look.font.${v}`) })), (v) => (prefs.ui.theme.font = v))}
-{@render pick('ruby', ui.lyrics.ruby, (['off', 'auto', 'always'] as const).map((v) => ({ value: v, label: t(`settings.look.ruby.${v}`) })), (v) => (prefs.ui.lyrics.ruby = v as UiPrefs['lyrics']['ruby']))}
-{#if ui.lyrics.ruby !== 'off'}{@render pick('chinese_reading', ui.lyrics.chinese_reading, (['zhuyin', 'pinyin'] as const).map((v) => ({ value: v, label: t(`settings.look.chinese.${v}`) })), (v) => (prefs.ui.lyrics.chinese_reading = v as UiPrefs['lyrics']['chinese_reading']))}{/if}
+<Row id="ruby" stack><ReadingLangs label={label('ruby')} /></Row>
+{#if ui.lyrics.ruby.includes('zh')}{@render pick('chinese_reading', ui.lyrics.chinese_reading, (['zhuyin', 'pinyin'] as const).map((v) => ({ value: v, label: t(`settings.look.chinese.${v}`) })), (v) => (prefs.ui.lyrics.chinese_reading = v as UiPrefs['lyrics']['chinese_reading']))}{/if}
 <Switch id="roman" checked={ui.lyrics.roman} onchange={(v) => { prefs.ui.lyrics.roman = v; prefs.save(); }} />
 <Switch id="translation" checked={!!ui.lyrics.translation} onchange={(v) => { prefs.ui.lyrics.translation = v ? 'zh-Hant' : null; prefs.save(); }} />
 {@render range('outline', ui.lyrics.outline, LIMITS.outline, 0.5, (v) => (v ? t('settings.look.px', { n: v }) : t('settings.none')), (v) => (prefs.ui.lyrics.outline = v))}

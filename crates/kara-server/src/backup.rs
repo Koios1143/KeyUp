@@ -205,7 +205,7 @@ fn picture(data: &Path, id: &str, kind: Kind) -> PathBuf { data.join("avatars").
 /// 換一台電腦也適用的設定。
 const PORTABLE: [&str; 13] = ["/locale", "/features", "/party", "/backgrounds", "/difficulty", "/ui", "/models/languages", "/models/split_backing", "/models/read_titles", "/import/max_video_height", "/import/keep_original_audio", "/import/lyric_providers", "/import/confirm"];
 /// 屬於這台電腦與它的接線、磁碟、網路，預設不還原。
-const MACHINE: [&str; 11] = ["/scenario", "/audio", "/library_path", "/models/tier", "/models/overrides", "/models/min_free_vram_mb", "/models/wait_for_vram", "/models/parallel_jobs", "/models/mirror", "/import/proxy", "/import/storage_limit_gb"];
+const MACHINE: [&str; 11] = ["/scenario", "/audio", "/library_path", "/models/tier", "/models/overrides", "/models/start_vram_mb", "/models/wait_for_vram", "/models/parallel_jobs", "/models/mirror", "/import/proxy", "/import/storage_limit_gb"];
 const NETWORK: [&str; 1] = ["/network"];
 
 /// 可以寫進檔案的設定：沒有密碼、憑證與指向憑證的路徑。

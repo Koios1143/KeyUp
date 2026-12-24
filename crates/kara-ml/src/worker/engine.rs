@@ -113,7 +113,7 @@ impl WorkerEngine {
         Ok(true)
     }
 
-    async fn run(&self, method: &str, params: Value, models: &[&ModelSpec], ctx: &TaskCtx) -> Result<Value> {
+    async fn run(&self, method: &str, mut params: Value, models: &[&ModelSpec], ctx: &TaskCtx) -> Result<Value> {
         if !self.env.is_ready() { return Err(MlError::ModelMissing(PYTHON_ENV.into())) }
         self.env.ensure(ctx).await?;
         for m in models { self.store.installed(&m.id)?; }
@@ -121,6 +121,7 @@ impl WorkerEngine {
         let (family, vram) = heaviest.map(|m| (m.family.clone(), m.vram_mb)).unwrap_or_default();
         if vram == 0 || self.env.accelerator() == Accelerator::Cpu { return self.call(method, params, ctx).await }
 
+        let start = models.iter().map(|m| m.vram_to_start()).max().unwrap_or(0);
         const OOM_RETRIES: u32 = 2;
         let mut attempt = 0;
         loop {
@@ -134,7 +135,9 @@ impl WorkerEngine {
             }
             // A model that is not loaded yet also has to leave room for other programs, or the worker refuses.
             let reserve = if own.is_none() { reserve_mb() } else { 0 };
-            let _gpu = turn.room(vram + reserve, own.map_or(0, |(_, mb)| mb), ctx).await?;
+            let _gpu = turn.room(start + reserve, own.map_or(0, |(_, mb)| mb), ctx).await?;
+            // The user said how much is enough: the worker then does not refuse either.
+            if let Some(p) = params.as_object_mut() { p.insert("force_vram".into(), self.gate.config().start_mb.is_some().into()); }
             let r = self.call(method, params.clone(), ctx).await;
             if self.sup.is_running() { self.set_resident(Some((family.clone(), vram))) }
             match r {

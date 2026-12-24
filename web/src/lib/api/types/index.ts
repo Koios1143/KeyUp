@@ -126,7 +126,6 @@ export type { Role } from './Role';
 export type { Room } from './Room';
 export type { RoomMode } from './RoomMode';
 export type { RoomPhase } from './RoomPhase';
-export type { RubyMode } from './RubyMode';
 export type { Scenario } from './Scenario';
 export type { ScoreBreakdown } from './ScoreBreakdown';
 export type { ScoreResult } from './ScoreResult';

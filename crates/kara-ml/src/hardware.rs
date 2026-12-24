@@ -66,12 +66,12 @@ fn starts_with_ci(p: &Path, root: &Path) -> bool {
 }
 
 /// By total rather than free VRAM: other programs come and go, and [`crate::GpuGate`] handles waiting.
-pub fn recommend_tier(gpus: &[GpuInfo], ram_mb: u32, cores: u32) -> ModelTier {
+pub fn recommend_tier(gpus: &[GpuInfo], ram_mb: u32, threads: u32) -> ModelTier {
     let vram = gpus.iter().filter(|g| g.cuda).map(|g| g.vram_total_mb).max().unwrap_or(0);
     match vram {
         v if v >= 7600 && ram_mb >= 15_000 => ModelTier::Max,
         v if v >= 3800 => ModelTier::Standard,
-        _ if ram_mb >= 6_000 && cores >= 4 => ModelTier::Light,
+        _ if ram_mb >= 6_000 && threads >= 4 => ModelTier::Light,
         _ => ModelTier::Off,
     }
 }
@@ -80,15 +80,16 @@ pub fn recommend_tier(gpus: &[GpuInfo], ram_mb: u32, cores: u32) -> ModelTier {
 pub async fn detect_hardware(data_dir: &Path) -> HardwareInfo {
     let gpus = query_gpus().await;
     let dir = data_dir.to_path_buf();
-    let (cpu, cores, ram_mb, disk) = tokio::task::spawn_blocking(move || {
+    let (cpu, cores, threads, ram_mb, disk) = tokio::task::spawn_blocking(move || {
         use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
         let s = System::new_with_specifics(RefreshKind::nothing().with_cpu(CpuRefreshKind::nothing()).with_memory(MemoryRefreshKind::nothing().with_ram()));
         let cpu = s.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_default();
-        (cpu, s.cpus().len() as u32, (s.total_memory() >> 20) as u32, disk_free_bytes(&dir).unwrap_or(0))
+        let threads = s.cpus().len() as u32;
+        (cpu, System::physical_core_count().map_or(threads, |n| n as u32), threads, (s.total_memory() >> 20) as u32, disk_free_bytes(&dir).unwrap_or(0))
     }).await.unwrap_or_default();
     let os = format!("{} {}", sysinfo::System::name().unwrap_or_else(|| std::env::consts::OS.into()), sysinfo::System::os_version().unwrap_or_default()).trim().to_string();
-    let recommended_tier = recommend_tier(&gpus, ram_mb, cores);
-    HardwareInfo { os, cpu, cores, ram_mb, gpus, disk_free_gb: (disk as f64 / (1u64 << 30) as f64) as f32, recommended_tier }
+    let recommended_tier = recommend_tier(&gpus, ram_mb, threads);
+    HardwareInfo { os, cpu, cores, threads, ram_mb, gpus, disk_free_gb: (disk as f64 / (1u64 << 30) as f64) as f32, recommended_tier }
 }
 
 #[cfg(test)]
@@ -117,6 +118,6 @@ mod tests {
     #[tokio::test]
     async fn detects_this_machine() {
         let h = detect_hardware(&std::env::temp_dir().join("does/not/exist")).await;
-        assert!(h.cores > 0 && h.ram_mb > 0 && h.disk_free_gb > 0.0, "{h:?}");
+        assert!(h.cores > 0 && h.threads >= h.cores && h.ram_mb > 0 && h.disk_free_gb > 0.0, "{h:?}");
     }
 }

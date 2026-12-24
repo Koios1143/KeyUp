@@ -44,7 +44,7 @@ impl Manifest {
         let all: Vec<&ModelSpec> = self.plan(s).iter().filter_map(|p| self.get(&p.id)).collect();
         // The title model moves to the processor when the card is full.
         let must = || all.iter().filter(|m| m.engine() != EngineKind::Llama);
-        let slow = (s.tier == ModelTier::Light && (1..4).contains(&hw.cores)).then_some(ModelBlock::Cores { need: 4, have: hw.cores });
+        let slow = (s.tier == ModelTier::Light && (1..4).contains(&hw.threads)).then_some(ModelBlock::Threads { need: 4, have: hw.threads });
         (must().find_map(|m| self.block(m, hw)).or(slow), must().map(|m| m.vram_mb).max().unwrap_or(0), all)
     }
     /// The models that can do `task` with the engine of this tier.
@@ -96,9 +96,9 @@ mod tests {
     use super::*;
     use kara_core::{AppSettings, GpuInfo, Lang, Scenario};
 
-    fn pc(vram: Option<u32>, ram_mb: u32, cores: u32) -> HardwareInfo {
+    fn pc(vram: Option<u32>, ram_mb: u32, threads: u32) -> HardwareInfo {
         let gpus: Vec<GpuInfo> = vram.into_iter().map(|v| GpuInfo { name: "g".into(), vram_total_mb: v, vram_free_mb: v, cuda: true }).collect();
-        HardwareInfo { os: String::new(), cpu: String::new(), cores, ram_mb, recommended_tier: crate::recommend_tier(&gpus, ram_mb, cores), gpus, disk_free_gb: 100.0 }
+        HardwareInfo { os: String::new(), cpu: String::new(), cores: threads / 2, threads, ram_mb, recommended_tier: crate::recommend_tier(&gpus, ram_mb, threads), gpus, disk_free_gb: 100.0 }
     }
     fn settings() -> ModelSettings { AppSettings::for_scenario(Scenario::Personal, String::new()).models }
     fn show(hw: &HardwareInfo) -> Vec<(PresetId, bool, bool)> { Manifest::embedded().options(&settings(), hw).presets.iter().map(|p| (p.id, p.blocked.is_none(), p.recommended)).collect() }

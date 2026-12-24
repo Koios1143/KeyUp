@@ -33,14 +33,14 @@ impl Router {
     }
     /// For tests and custom set-ups: engines in order of preference.
     pub fn fixed(order: Vec<Arc<dyn MlEngine>>, store: Arc<ModelStore>) -> Self {
-        let hw = HardwareInfo { os: String::new(), cpu: String::new(), cores: 0, ram_mb: 0, gpus: vec![], disk_free_gb: 0.0, recommended_tier: ModelTier::Off };
+        let hw = HardwareInfo { os: String::new(), cpu: String::new(), cores: 0, threads: 0, ram_mb: 0, gpus: vec![], disk_free_gb: 0.0, recommended_tier: ModelTier::Off };
         Self { titles: None, store, gate: GpuGate::new(GateConfig::default()), tools: Arc::new(crate::StaticTools::default()), paths: WorkerPaths::new("", ""), hw, native: None, now: RwLock::new(Arc::new(Choice { tier: ModelTier::Max, order, worker: None })) }
     }
 
     /// Applies changed settings. Running tasks finish on the engine they started on.
     pub fn configure(&self, s: &ModelSettings) {
         self.store.set_mirror(s.mirror.clone());
-        self.gate.configure(GateConfig { min_free_mb: s.min_free_vram_mb, wait: s.wait_for_vram, ..self.gate.config() });
+        self.gate.configure(GateConfig { start_mb: s.start_vram_mb, wait: s.wait_for_vram, ..self.gate.config() });
         let tier = if s.tier == ModelTier::Auto { self.hw.recommended_tier } else { s.tier };
         let old = self.current();
         let settings = ModelSettings { tier, ..s.clone() };

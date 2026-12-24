@@ -209,7 +209,7 @@ async fn cookies_are_copied_and_removed() {
     let b = Bench::new();
     let jar = b.dir.path().join("my cookies.txt");
     std::fs::write(&jar, "# Netscape HTTP Cookie File\n").unwrap();
-    let conf = SourceConfig { cookies_file: Some(jar.clone()), proxy: Some("socks5://127.0.0.1:9".into()) };
+    let conf = SourceConfig { cookies_file: Some(jar.clone()), proxy: Some("socks5://127.0.0.1:9".into()), ..Default::default() };
     let yt = YoutubeSource::new(b.tools.clone(), b.cache.clone(), conf.clone()).unwrap();
     yt.probe(&watch("okokokokok1")).await.unwrap();
     let call = b.calls().remove(0);
@@ -218,8 +218,16 @@ async fn cookies_are_copied_and_removed() {
     assert!(!Path::new(given).exists() && jar.exists());
     assert!(call.contains(&"socks5://127.0.0.1:9".to_owned()));
     std::fs::remove_file(&jar).unwrap();
-    let yt = YoutubeSource::new(b.tools.clone(), b.cache.clone(), conf).unwrap();
+    let yt = YoutubeSource::new(b.tools.clone(), b.cache.clone(), conf.clone()).unwrap();
     assert_eq!(yt.probe(&watch("okokokokok1")).await.unwrap_err().code, ErrorCode::InvalidInput);
+    // A file for this site takes the place of the common one, that of another site does not. It counts at once.
+    let dir = b.dir.path().join("cookies");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("bilibili.txt"), "# Netscape HTTP Cookie File\n").unwrap();
+    let yt = YoutubeSource::new(b.tools.clone(), b.cache.clone(), SourceConfig { cookies_dir: Some(dir.clone()), ..conf }).unwrap();
+    assert_eq!(yt.probe(&watch("okokokokok1")).await.unwrap_err().code, ErrorCode::InvalidInput);
+    std::fs::write(dir.join("youtube.txt"), "# Netscape HTTP Cookie File\n").unwrap();
+    yt.probe(&watch("okokokokok1")).await.unwrap();
 }
 
 #[tokio::test]

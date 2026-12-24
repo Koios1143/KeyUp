@@ -7,6 +7,7 @@ pub mod badges;
 pub mod compute;
 pub mod config;
 pub mod containers;
+pub mod cookies;
 pub mod db;
 pub mod demo;
 pub mod error;

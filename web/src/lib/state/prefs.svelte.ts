@@ -1,6 +1,7 @@
 import { api, getToken } from '../api';
 import type { UiPrefs } from '../api/types';
 import { guess, words } from '../i18n/state.svelte';
+import { rubyLangs } from '../ui/reading';
 import type { Motion } from '../ui/motion';
 
 export const THEMES: Record<string, { colors: string[] }> = {
@@ -13,7 +14,7 @@ export const THEMES: Record<string, { colors: string[] }> = {
 export const DEFAULT_PREFS: UiPrefs = {
   theme: { preset: 'mono', colors: THEMES.mono.colors, glass_opacity: 0.54, glass_blur_px: 34, radius_px: 10, font: 'noto-sans', density: 'normal', reduce_motion: false },
   pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6 },
-  lyrics: { layout: 'karaoke', scale: 1, ruby: 'auto', chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
+  lyrics: { layout: 'karaoke', scale: 1, ruby: ['ja'], chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
   stage: { backdrop: 'video', dim: 0.35, items: [], clean_video: true, subtitles: 'keep' },
   confirm_add: true, language: null,
 };
@@ -50,6 +51,6 @@ class Prefs {
 /** 從沒選過語言、裝置又是簡體中文時，讀音用拼音。 */
 function local(ui: UiPrefs): UiPrefs { if (!ui.language && ui.lyrics.chinese_reading === 'zhuyin' && guess(globalThis.navigator?.languages ?? []) === 'zh-Hans') ui.lyrics.chinese_reading = 'pinyin'; return ui; }
 function merge(base: UiPrefs, over: Partial<UiPrefs>): UiPrefs {
-  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics }, stage: { ...base.stage, ...over.stage }, confirm_add: over.confirm_add ?? base.confirm_add, language: over.language ?? base.language };
+  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics, ruby: rubyLangs(over.lyrics?.ruby) ?? [...base.lyrics.ruby] }, stage: { ...base.stage, ...over.stage }, confirm_add: over.confirm_add ?? base.confirm_add, language: over.language ?? base.language };
 }
 export const prefs = new Prefs();

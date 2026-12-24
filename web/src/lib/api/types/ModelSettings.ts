@@ -13,9 +13,9 @@ languages: Array<Lang>,
  */
 overrides: { [key in string]: string }, 
 /**
- * 可用 VRAM 低於此值就等待。
+ * 可用 VRAM 達到此值就開始，即使低於模型的需求。null 依模型自動判斷。
  */
-min_free_vram_mb: number, wait_for_vram: boolean, parallel_jobs: number, 
+start_vram_mb?: number | null, wait_for_vram: boolean, parallel_jobs: number, 
 /**
  * Hugging Face 鏡像網址。
  */
