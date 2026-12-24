@@ -1,0 +1,38 @@
+[package]
+name = "kara-pipeline"
+description = "Import pipeline and song library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kara-core.workspace = true
+kara-dsp.workspace = true
+kara-lyrics.workspace = true
+kara-media.workspace = true
+kara-ml.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["rt"] }
+tracing.workspace = true
+uuid.workspace = true
+futures-util = "0.3"
+realfft = "3"
+# .kara files
+crc32fast = "1"
+flate2 = "1"
+sha2 = "0.11"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+
+[features]
+default = ["native"]
+# Models without Python, see kara-ml.
+native = ["kara-ml/native"]
+
+[dev-dependencies]
+anyhow.workspace = true
+tempfile = "3"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
