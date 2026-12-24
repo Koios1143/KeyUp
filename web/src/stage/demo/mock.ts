@@ -1,0 +1,61 @@
+/** 舞台的示範模式：在瀏覽器內模擬伺服器的流程（準備、演唱、成績、下一首）。由 src/dev/mock.ts 呼叫。 */
+import type { ClientMessage, Performance, Profile, QueueItem, Song } from '@/lib/api/types';
+import { room } from '@/lib/state/room.svelte';
+import { socket } from '@/lib/state/socket';
+import { simulated } from './sim';
+import { realSong } from './real';
+import { demoChart, demoSong, demoStems } from './song';
+
+const Q = new URLSearchParams(location.search), here = location.pathname.startsWith('/stage');
+/**
+ * 網址參數：`phase=idle|ready|singing|result`、`t=秒`（從哪裡開始）、`solo`、`four`、`empty`、`long`、`nochart`、`broken`、`hold`（不自動開始）、`mic`（用真的麥克風評分）、`simple`（簡易模式，逐句時間）、`plain`（簡易模式，純文字歌詞）、`unscored`（這次不評分）、`noart`（沒有封面與影片，會用輪播背景）、`badart`（封面與影片都載不出來）、`clip=網址`（歌曲自己的影片）、`mirror`（這裡是第二個舞台，只顯示歌詞）、`real=資料夾網址`（用真歌，歌詞換成自編的，見 real.ts）。
+ */
+export function stageMock({ songs, profiles, performances }: { songs: Song[]; profiles: Profile[]; performances: Performance[] }) {
+  const real = here && Q.get('real') ? realSong(Q.get('real')!) : null, chart = real?.chart ?? demoChart(), song = real?.song ?? demoSong(songs[0]); let stems: Promise<void> | null = real ? Promise.resolve() : null;
+  const load = () => (stems ??= demoStems(chart).then((b) => { for (const [k, v] of Object.entries(b).filter(([k]) => !simple || k === 'instrumental')) song.stems[simple ? 'original' : k] = { path: URL.createObjectURL(v), mime: 'audio/wav', bytes: v.size, gain_db: 0 }; }));
+  if (here && Q.has('long')) { song.title = '一百零八層樓之間仍然亮著的那一盞走廊燈'; song.artist = '林曉東與小島樂團合唱並由許多朋友協力演出'; }
+  if (here && Q.has('solo')) song.parts = 1;
+  if (here && Q.has('noart')) song.cover = null;
+  if (here && Q.get('clip')) song.video = { path: Q.get('clip')!, mime: 'video/mp4', bytes: 3, gain_db: 0 };
+  if (here && Q.has('badart')) { song.cover = { path: 'data:image/jpeg;base64,AAAA', mime: 'image/jpeg', bytes: 3, gain_db: 0 }; song.video = { path: 'data:video/mp4;base64,AAAA', mime: 'video/mp4', bytes: 3, gain_db: 0 }; }
+  const simple = here && (Q.has('simple') || Q.has('plain')), sheet = simple ? { ...chart, notes: [], lines: chart.lines.filter((l) => !l.background).map((l) => { const [a, b] = Q.has('plain') ? [0, 0] : [l.start_ms, l.start_ms]; return { ...l, start_ms: a, end_ms: b, tokens: [{ text: l.tokens.map((k) => k.text).join(''), start_ms: a, end_ms: b, confidence: 1 }] }; }) } : chart;
+  if (simple) song.mode = 'simple';
+  const api = async (p: string): Promise<unknown> => {
+    if (p === '/songs/demo') return song; if (p === '/songs/demo/chart') { await load(); return Q.has('nochart') ? { ...chart, lines: [], notes: [] } : sheet; }
+    if (p === '/songs/demo/leaderboard') return room.room?.phase === 'result' || Q.has('phase') ? [91.24, 88.6, 79.31, 71.8].map((total, i) => ({ ...performances[i], id: `lb${i}`, song_id: 'demo', profile_id: profiles[(i + 1) % 3].id, score: { ...performances[i].score!, total } })) : [];
+    if (/^\/songs\/[^/]+\/f0$/.test(p)) return p === '/songs/demo/f0' ? (real?.f0 ?? null) : null; return undefined;
+  };
+  /** 回傳是否由示範伺服器接手。 */
+  const start = () => {
+    if (!here) return false; const r = room.room!, now = () => socket.now(), who = Q.has('four') ? profiles : profiles.slice(0, Q.has('solo') ? 1 : 2);
+    const item: QueueItem = { id: 'demo', song, requested_by: profiles[1], singers: who.map((p, i) => ({ part: (['a', 'b', 'a', 'b'] as const)[i], profile: Q.has('long') ? { ...p, name: '名字特別長的一位歌手朋友' } : p })), key: 0, rate: 1, chorus_only: false, scoring: !Q.has('unscored') && !simple, added_at: Date.now() };
+    let timer: ReturnType<typeof setTimeout> | undefined; const mix = { instrumental: 0.9, lead: 0.15, backing: 0.5, mic: 1 }, pos = () => room.position(), at = (p: number) => { r.transport.position_ms = Math.max(0, p); r.transport.at = now(); }, live = () => room.room!;
+    const ready = () => { const x = live(); x.phase = 'ready'; x.transport = { playing: false, position_ms: 0, at: now(), rate: x.current?.rate ?? 1, key: x.current?.key ?? 0, mix, loop_ms: null, fill_in: false, chorus_only: false }; clearTimeout(timer); if (!Q.has('hold')) timer = setTimeout(sing, 4000); }, sing = () => { clearTimeout(timer); const x = live(); x.phase = 'singing'; x.transport = { ...x.transport, playing: true, position_ms: 0, at: now() }; };
+    const next = () => { clearTimeout(timer); const x = live(); x.current = x.queue.shift() ?? null; if (x.current) { x.current = { ...x.current, song }; ready(); } else { x.phase = 'idle'; x.transport = { ...x.transport, playing: false, position_ms: 0 }; } };
+    const result = (list: Performance[]) => { clearTimeout(timer); const x = live(); if (!list.length) return next(); x.phase = 'result'; x.transport = { ...x.transport, playing: false }; const emit = (type: string, m: object) => { for (const f of (socket as unknown as { handlers: Map<string, Set<(m: unknown) => void>> }).handlers.get(type) ?? []) f({ type, ...m }); }; emit('result', { performances: list }); emit('badge_earned', { profile: who[0], badge: { id: 'combo_50', name: 'combo_50', description: '', earned_at: Date.now(), progress: 1 } }); if (!Q.has('hold')) timer = setTimeout(next, 12000); };
+    r.members = r.members.map((m, i) => ({ ...m, kind: i ? 'remote' : 'stage' })); r.host = Q.has('mirror') ? 'm2' : room.memberId; r.current = item; if (!r.queue.length) r.queue = songs.slice(1, 5).map((x, i) => ({ ...item, id: `d${i}`, song: x, requested_by: profiles[i % profiles.length] })); if (Q.has('empty')) r.queue = []; if (Q.has('broken')) song.readiness.playable = false;
+    r.transport = { playing: false, position_ms: 0, at: now(), rate: 1, key: 0, mix, loop_ms: null, fill_in: false, chorus_only: false }; const phase = Q.get('phase') ?? 'ready', t = Number(Q.get('t') ?? 0) * 1000;
+    if (phase === 'idle') { r.phase = 'idle'; r.current = null; } else if (phase === 'singing') { r.phase = 'singing'; r.transport.playing = true; at(t); void load().then(() => at(t)); } else if (phase === 'result') { r.phase = 'result'; setTimeout(() => result(simulated(chart, item)), 300); } else ready();
+    room.send = (m: ClientMessage) => {
+      const x = live(), tr = x.transport;
+      switch (m.type) {
+        case 'play': if (x.phase === 'ready') sing(); else if (x.phase === 'singing') { at(pos()); tr.playing = true; } else next(); break;
+        case 'pause': clearTimeout(timer); if (x.phase === 'singing') { at(pos()); tr.playing = false; } break;
+        case 'restart': clearTimeout(timer); tr.loop_ms = null; sing(); break;
+        case 'skip': case 'dismiss_result': next(); break;
+        case 'seek': at(m.position_ms); break;
+        case 'position': if (x.phase === 'singing' && Math.abs(m.position_ms - pos()) > 60) { tr.position_ms = m.position_ms; tr.at = now(); } break;
+        case 'set_key': tr.key = m.key; if (x.current) x.current.key = m.key; break;
+        case 'set_rate': at(pos()); tr.rate = m.rate; if (x.current) x.current.rate = m.rate; break;
+        case 'set_mix': tr.mix = m.mix; break; case 'set_loop': tr.loop_ms = m.loop_ms; break; case 'set_fill_in': tr.fill_in = m.on; break; case 'set_chorus_only': tr.chorus_only = m.on; break;
+        case 'finished': if (x.phase === 'singing') result(m.result.length ? m.result : Q.has('mic') || !x.current?.scoring ? [] : simulated(chart, x.current)); break;
+        case 'update_item': if (x.current?.id === m.item_id) { if (m.singers) x.current.singers = m.singers; if (m.scoring !== null) x.current.scoring = m.scoring; } break;
+        case 'make_main_stage': x.host = room.memberId; break;
+        case 'enqueue': { const s = songs.find((y) => y.id === m.song_id); if (s) x.queue.push({ ...item, id: `q${Date.now()}`, song: s }); break; }
+        case 'dequeue': x.queue = x.queue.filter((q) => q.id !== m.item_id); break;
+      }
+    };
+    return true;
+  };
+  return { api, start };
+}

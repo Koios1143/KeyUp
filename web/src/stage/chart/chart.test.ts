@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import type { Chart, Line, Note, Part } from '@/lib/api/types';
+import { canBreak, countdown, fillX, karaokeSlots, wrap } from './lyrics';
+import { OctaveFold, Track } from './hits';
+import { above, interlude, lineTimed, prepare, visibleNotes } from './prepare';
+
+const line = (id: string, a: number, b: number, part: Part = 'a', background = false): Line => ({ id, start_ms: a, end_ms: b, part, background, tokens: [{ text: id, start_ms: a, end_ms: b, confidence: 1 }], translations: {}, origin: 'user', confidence: 1 });
+const note = (a: number, b: number, midi = 60, part: Part = 'a'): Note => ({ start_ms: a, end_ms: b, midi, part, confidence: 1 });
+const chart = (lines: Line[], notes: Note[] = [], offset_ms = 0): Chart => ({ version: 1, song_id: 's', lines, notes, offset_ms, beats_ms: [], downbeats_ms: [] });
+
+describe('chart windowing', () => {
+  it('returns every note that touches the window, including long ones that started earlier', () => {
+    const p = prepare(chart([], [note(0, 9000), note(1000, 1200), note(5000, 5200), note(8000, 8100), note(12000, 12500)]));
+    const [i, j] = visibleNotes(p, 7000, 9000), got = p.notes.slice(i, j).filter((n) => n.end_ms > 7000).map((n) => n.start_ms); expect(got).toEqual([0, 8000]);
+    expect(visibleNotes(p, 13000, 20000)).toEqual([5, 5]);
+  });
+  it('matches a brute force search on random charts', () => {
+    let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    for (let k = 0; k < 40; k++) {
+      const notes = Array.from({ length: 80 }, () => { const a = Math.round(r() * 60000); return note(a, a + 50 + Math.round(r() * 4000)); }), p = prepare(chart([], notes)), from = r() * 60000, to = from + r() * 8000, [i, j] = visibleNotes(p, from, to);
+      const want = p.notes.filter((n) => n.end_ms > from && n.start_ms <= to); expect(p.notes.slice(i, j).filter((n) => n.end_ms > from)).toEqual(want);
+    }
+  });
+  it('binary search', () => { expect(above([1, 2, 2, 5], 2)).toBe(3); expect(above([], 2)).toBe(0); });
+  it('applies the user offset once', () => { const p = prepare(chart([line('x', 1000, 2000)], [note(1000, 2000)], 250)); expect(p.lines[0].start_ms).toBe(1250); expect(p.lines[0].tokens[0].end_ms).toBe(2250); expect(p.notes[0].start_ms).toBe(1250); expect(p.chart.offset_ms).toBe(0); });
+});
+
+describe('two line layout', () => {
+  const p = prepare(chart([line('a', 10000, 13000), line('b', 13200, 16000), line('c', 16200, 19000), line('d', 30000, 33000), line('e', 33100, 35000)]));
+  const at = (t: number) => karaokeSlots(p, t).filter((s) => s.alpha > 0.5).map((s) => `${s.line.id}${s.slot}`).sort();
+  it('hides lyrics until shortly before the first line', () => { expect(at(5000)).toEqual([]); expect(at(7500)).toEqual(['a0', 'b1']); });
+  it('replaces the finished line while the other one is sung', () => { expect(at(12000)).toEqual(['a0', 'b1']); expect(at(14500)).toEqual(['b1', 'c0']); });
+  it('clears the screen in an interlude and restarts at the top', () => { expect(at(22000)).toEqual([]); expect(at(29000)).toEqual(['d0', 'e1']); });
+  it('never shows two lines in the same slot', () => { for (let t = 0; t < 40000; t += 50) { const s = karaokeSlots(p, t).map((x) => x.slot); expect(new Set(s).size).toBe(s.length); } });
+  it('always shows the line being sung', () => { for (const l of p.lines) for (let t = l.start_ms; t < l.end_ms; t += 100) expect(karaokeSlots(p, t).some((s) => s.line === l && s.alpha === 1)).toBe(true); });
+  it('gives overlapping duet lines their own rows', () => { const q = prepare(chart([line('a', 0, 4000), line('b', 1000, 5000, 'b'), line('c', 2000, 6000, 'c'), line('d', 6100, 8000)])); expect(q.lines.map((l) => l.slot)).toEqual([0, 1, 2, 0]); });
+  it('attaches background vocals to the line they accompany', () => { const q = prepare(chart([line('a', 0, 4000), line('ooh', 3500, 5000, 'a', true), line('b', 4500, 7000)])); expect(q.lines.map((l) => l.id)).toEqual(['a', 'b']); expect(q.lines[0].under.map((l) => l.id)).toEqual(['ooh']); });
+  it('reports intro and interlude', () => { expect(interlude(p, 100)).toEqual({ start: 0, end: 10000, intro: true }); expect(interlude(p, 25000)).toEqual({ start: 19000, end: 30000, intro: false }); expect(interlude(p, 12000)).toBeNull(); expect(interlude(p, 36000)).toBeNull(); });
+});
+
+describe('fill', () => {
+  const cells = [{ a: 100, b: 200, x0: 0, x1: 10 }, { a: 300, b: 500, x0: 10, x1: 40 }];
+  it('follows tokens and waits in gaps', () => { expect([0, 100, 150, 250, 400, 900].map((t) => fillX(cells, t))).toEqual([0, 0, 5, 10, 25, 40]); });
+  it('never moves backwards', () => { let last = 0; for (let t = 0; t < 700; t += 3) { const x = fillX(cells, t); expect(x).toBeGreaterThanOrEqual(last); last = x; } });
+  it('counts down only after a real gap', () => { expect(countdown(10000, 8500, 8000).dots).toBe(2); expect(countdown(10000, 9900, 8000).dots).toBe(1); expect(countdown(10000, 8500, 900).dots).toBe(0); expect(countdown(10000, 5000, 8000).dots).toBe(0); expect(countdown(10000, 7000, 8000, 0.5).dots).toBe(0); });
+});
+
+describe('wrapping', () => {
+  const px = (n: number, w = 10, breakable = true) => Array.from({ length: n }, () => ({ width: w, breakable }));
+  it('keeps short lines on one row', () => { expect(wrap(px(5), 100)).toEqual({ rows: [[0, 5]], scale: 1 }); });
+  it('shrinks slightly before wrapping', () => { const r = wrap(px(12), 100); expect(r.rows.length).toBe(1); expect(r.scale).toBeCloseTo(100 / 120); });
+  it('splits evenly', () => { expect(wrap(px(16), 100)).toEqual({ rows: [[0, 8], [8, 16]], scale: 1 }); });
+  it('only breaks where allowed and shrinks when it must', () => { const p = px(16).map((x, i) => ({ ...x, breakable: i === 3 })), r = wrap(p, 100); expect(r.rows).toEqual([[0, 4], [4, 16]]); expect(r.scale).toBeCloseTo(100 / 120); });
+  it('fits whatever happens', () => { for (let n = 1; n < 60; n += 3) for (const max of [40, 90, 200]) { const p = px(n, 7 + (n % 5)), r = wrap(p, max, 0.8, 2); expect(r.rows[0][0]).toBe(0); expect(r.rows[r.rows.length - 1][1]).toBe(n); for (const [a, b] of r.rows) expect((b - a) * (7 + (n % 5)) * r.scale).toBeLessThanOrEqual(max + 0.01); } });
+  it('respects words and Japanese line-start rules', () => { expect(canBreak('riv', 'er ')).toBe(false); expect(canBreak('river ', 'runs')).toBe(true); expect(canBreak('走', '以')).toBe(true); expect(canBreak('か', 'っ')).toBe(false); expect(canBreak('夜', '。')).toBe(false); expect(canBreak('。', '明')).toBe(true); });
+});
+
+describe('singer track', () => {
+  const p = prepare(chart([], [note(0, 1000, 60), note(1000, 2000, 67)])), frames = (from: number, to: number, midi: number | null) => Array.from({ length: (to - from) / 10 }, (_, i) => ({ t_ms: from + i * 10, midi, confidence: 0.9, rms_db: -20 }));
+  it('colours notes sung an octave lower', () => { const k = new Track('a', 'a', p); k.push(frames(0, 1000, 48), 0); const h = k.hits.get(p.notes[0])!; expect(h[0].b - h[0].a).toBeGreaterThan(950); expect(h[0].c).toBe(1); });
+  it('takes the key change out before drawing', () => { const k = new Track('a', 'a', p); k.push(frames(0, 500, 63), 3); expect(k.trail[k.trail.length - 1].m).toBe(60); });
+  it('ignores wrong notes and silence', () => { const k = new Track('a', 'a', p); k.push(frames(0, 500, 63), 0); k.push(frames(500, 1000, null), 0); expect(k.hits.size).toBe(0); });
+  it('keeps earlier hits when a loop starts again', () => { const k = new Track('a', 'a', p); k.push(frames(0, 1000, 60), 0); k.push(frames(1000, 2000, 67), 0); expect(k.hits.size).toBe(2); k.push(frames(1000, 1050, null), 0); expect([...k.hits.keys()]).toEqual([p.notes[0]]); });
+  it('does not flip octaves on a single stray frame', () => { const f = new OctaveFold(); f.push(48, 60, 10); expect(f.octave).toBe(1); f.push(72, 60, 10); expect(f.octave).toBe(1); for (let i = 0; i < 15; i++) f.push(72, 60, 10); expect(f.octave).toBe(-1); });
+});
+
+describe('lyrics without word timing', () => {
+  const line = (id: string, start_ms: number, end_ms: number, text: string): Line => ({ id, start_ms, end_ms, part: 'all', background: false, translations: {}, origin: 'lrclib', confidence: 1, tokens: [{ text, start_ms, end_ms, confidence: 1 }] });
+  const chart = (lines: Line[], offset_ms = 0): Chart => ({ version: 1, song_id: 's', lines, notes: [], offset_ms, beats_ms: [], downbeats_ms: [] });
+  it('lights a whole line at its start and fills in the missing end', () => {
+    const p = prepare(chart([line('1', 1000, 1000, '今天的風很大'), line('2', 5000, 5000, 'Paper lights along'), line('3', 60000, 60000, '結束')], 200));
+    expect(p.text).toBeNull(); expect(p.lines.map((l) => [l.start_ms, l.end_ms])).toEqual([[1200, 5150], [5200, 13200], [60200, 65150]]);
+    expect(p.lines[0].tokens.map((k) => k.text)).toEqual([...'今天的風很大']); expect(p.lines[1].tokens.map((k) => k.text)).toEqual(['Paper ', 'lights ', 'along']); expect(p.lines[0].tokens.every((k) => k.start_ms === 1200 && k.end_ms === 1200)).toBe(true);
+  });
+  it('keeps word timing where it exists', () => { const l = line('1', 0, 1000, '好'); expect(lineTimed(l)).toBe(false); expect(lineTimed({ ...l, tokens: [{ ...l.tokens[0], end_ms: 400 }, { ...l.tokens[0], start_ms: 400 }] })).toBe(false); });
+  it('returns plain lyrics as text, without timed lines', () => { const p = prepare(chart([line('1', 0, 0, '第一句'), line('2', 0, 0, '第二句')])); expect(p.lines).toEqual([]); expect(p.text).toHaveLength(2); expect(interlude(p, 1000)).toBeNull(); });
+});

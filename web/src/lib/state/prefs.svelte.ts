@@ -1,0 +1,46 @@
+import { api, getToken } from '../api';
+import type { UiPrefs } from '../api/types';
+import type { Motion } from '../ui/motion';
+
+export const THEMES: Record<string, { name: string; colors: string[] }> = {
+  mono: { name: '單色', colors: ['#ffffff', '#9ccaff', '#ffc9d6', '#ffd99c', '#ffffff'] },
+  ice: { name: '冰藍', colors: ['#8fd0ff', '#ffb8cb', '#b9f0d8', '#ffe0a3', '#dfe6ff'] },
+  rose: { name: '玫瑰', colors: ['#ff9db0', '#a9d8ff', '#ffe0a3', '#c6f0c8', '#ffdcc0'] },
+  amber: { name: '琥珀', colors: ['#ffcb7d', '#a8e3d8', '#ffb3b3', '#b9ccff', '#fff0d2'] },
+  mint: { name: '薄荷', colors: ['#8fe8c6', '#ffc3a0', '#a9c8ff', '#ffe08f', '#e2fff3'] },
+};
+export const DEFAULT_PREFS: UiPrefs = {
+  theme: { preset: 'mono', colors: THEMES.mono.colors, glass_opacity: 0.54, glass_blur_px: 34, radius_px: 10, font: 'noto-sans', density: 'normal', reduce_motion: false },
+  pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6 },
+  lyrics: { layout: 'karaoke', scale: 1, ruby: 'auto', chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
+  stage: { backdrop: 'video', dim: 0.35, items: [], clean_video: true, subtitles: 'keep' },
+};
+const dark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 120; };
+
+/** 介面自訂。改 `prefs.ui` 後呼叫 `prefs.save()`；未登入存在本機。 */
+class Prefs {
+  ui = $state<UiPrefs>(structuredClone(DEFAULT_PREFS));
+  private timer?: ReturnType<typeof setTimeout>;
+  constructor() { try { const s = localStorage.getItem('kara_ui'); if (s) this.ui = merge(DEFAULT_PREFS, JSON.parse(s)); } catch { /* 用預設 */ } }
+  replace(ui: UiPrefs) { this.ui = merge(DEFAULT_PREFS, ui); this.apply(); }
+  apply() {
+    const r = document.documentElement, s = r.style, th = this.ui.theme;
+    ['--a', '--b', '--c', '--d', '--all'].forEach((k, i) => s.setProperty(k, th.colors[i] ?? '#fff'));
+    s.setProperty('--on-accent', dark(th.colors[0] ?? '#ffffff') ? '#fff' : '#0b0b0d');
+    s.setProperty('--glass-alpha', String(th.glass_opacity)); s.setProperty('--glass-blur', `${th.glass_blur_px}px`); s.setProperty('--radius', `${th.radius_px}px`);
+    s.setProperty('--scale', { compact: '.92', normal: '1', large: '1.35' }[th.density]);
+    r.classList.toggle('reduce-motion', this.motion === 'off'); r.classList.toggle('calm-motion', this.motion === 'calm');
+  }
+  /** 動態效果。舊資料只有 reduce_motion。 */
+  get motion(): Motion { const th = this.ui.theme; return th.reduce_motion ? 'off' : (th.motion ?? 'full'); }
+  setMotion(v: Motion) { this.ui.theme.motion = v; this.ui.theme.reduce_motion = v === 'off'; this.save(); }
+  save() {
+    this.apply(); clearTimeout(this.timer);
+    this.timer = setTimeout(() => { const ui = $state.snapshot(this.ui); try { localStorage.setItem('kara_ui', JSON.stringify(ui)); } catch { /* 略 */ } if (getToken()) api.patchMe({ ui }).catch(() => {}); }, 400);
+  }
+  reset() { this.ui = structuredClone(DEFAULT_PREFS); this.save(); }
+}
+function merge(base: UiPrefs, over: Partial<UiPrefs>): UiPrefs {
+  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics }, stage: { ...base.stage, ...over.stage } };
+}
+export const prefs = new Prefs();

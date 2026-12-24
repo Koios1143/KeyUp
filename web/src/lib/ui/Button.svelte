@@ -1,0 +1,20 @@
+<script lang="ts">
+  import type { Snippet } from 'svelte';
+  import type { HTMLButtonAttributes } from 'svelte/elements';
+  type Props = Omit<HTMLButtonAttributes, 'class'> & { variant?: 'primary' | 'soft' | 'ghost' | 'danger'; href?: string; pressed?: boolean; busy?: boolean; wide?: boolean; children: Snippet };
+  let { variant = 'soft', href, pressed, busy = false, wide = false, disabled, children, ...rest }: Props = $props();
+</script>
+
+{#if href}<a class={["b", variant, { wide }]} {href}>{@render children()}</a>
+{:else}<button type="button" class={["b", variant, { wide, busy }]} disabled={disabled || busy} aria-pressed={pressed} aria-busy={busy || undefined} {...rest}>{@render children()}</button>{/if}
+
+<style>
+  .b { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--ctl); padding: 0 calc(20px * var(--scale)); border-radius: 99px; font-weight: 700; white-space: nowrap; transition: background .18s, color .18s, transform .18s var(--ease); }
+  .b:active { transform: scale(.97); } .b:focus-visible { border-radius: 99px; } .wide { width: 100%; }
+  .primary { background: var(--accent); color: var(--on-accent); } .primary:hover { background: color-mix(in srgb, var(--accent) 85%, #000); }
+  .soft { background: var(--fill-2); } .soft:hover { background: var(--fill-3); }
+  .ghost { color: var(--ink-2); } .ghost:hover { color: var(--ink); background: var(--fill); }
+  .danger { background: rgb(255 110 95 / .18); color: #ffb4a8; } .danger:hover { background: rgb(255 110 95 / .3); }
+  .b[aria-pressed='true'] { background: var(--fill-3); color: var(--ink); }
+  .b:disabled { opacity: .45; cursor: default; transform: none; } .busy { opacity: .7 !important; }
+</style>

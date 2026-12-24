@@ -1,0 +1,47 @@
+<script lang="ts">
+  import type { Component } from 'svelte';
+  import { t } from '@/lib/i18n';
+  import { prefs } from '@/lib/state/prefs.svelte';
+  import { room } from '@/lib/state/room.svelte';
+  import { session } from '@/lib/state/session.svelte';
+  import Button from '@/lib/ui/Button.svelte';
+  import Empty from '@/lib/ui/Empty.svelte';
+  import Toasts from '@/lib/ui/Toasts.svelte';
+  import { watchBadges } from '@/pages/profile/badge-toast';
+  import { watchAccount } from './account.svelte';
+  import { watchSwitches } from './switches.svelte';
+  import { go, router } from './router.svelte';
+  import Shell from './Shell.svelte';
+
+  let Page = $state.raw<Component<{ params: Record<string, string> }> | null>(null);
+  let params = $state.raw<Record<string, string>>({});
+  let chrome = $state<'full' | 'bare'>('bare');
+  /** 頁面檔案下載失敗（斷線，或伺服器更新後舊檔案不在了） */ let failed = $state(false), tries = $state(0);
+
+  prefs.apply();
+  const boot = () => session.load().then(() => {
+    if (session.failed) return;
+    if (session.info && !session.info.setup_done && router.path !== '/setup') go('/setup', true);
+    if (import.meta.env.MODE !== 'mock') room.start();
+  });
+  boot();
+  $effect(watchBadges); watchAccount(); watchSwitches();
+
+  $effect(() => {
+    const m = router.match; void tries; let live = true; failed = false;
+    if (!m) { Page = null; chrome = 'full'; return; }
+    m.route.load().then((mod) => { if (live) { Page = mod.default as never; params = m.params; chrome = m.route.chrome; } }).catch((e: unknown) => { if (!live) return; console.error('[app] page', e); Page = null; chrome = 'full'; failed = true; });
+    return () => { live = false; };
+  });
+  /** 瀏覽器會記住失敗的模組，同一頁再試一次可能仍然失敗，第二次改為重新載入整頁。 */
+  const again = () => { if (tries++) location.reload(); };
+</script>
+
+{#if session.failed}
+  <Empty title={t('common.cannot_connect')} hint={t('common.cannot_connect_hint')}><Button onclick={boot}>{t('common.retry')}</Button></Empty>
+{:else if session.ready}
+  <Shell bare={chrome === 'bare'}>
+    {#if failed}<Empty title={t('common.page_failed')} hint={t('common.page_failed_hint')}><Button variant="primary" onclick={again}>{t('common.retry')}</Button></Empty>{:else if Page}<Page {params} />{:else if !router.match}<Empty title={t('common.not_found')}><Button href="/">{t('common.go_songs')}</Button></Empty>{/if}
+  </Shell>
+{/if}
+<Toasts />

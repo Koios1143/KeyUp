@@ -1,0 +1,79 @@
+<script lang="ts">
+  import { Download, ListVideo, MicVocal, Music2, Settings, SlidersHorizontal, User, Users } from '@lucide/svelte';
+  import type { Snippet } from 'svelte';
+  import { scrollY } from 'svelte/reactivity/window';
+  import { t } from '@/lib/i18n';
+  import { room } from '@/lib/state/room.svelte';
+  import { session } from '@/lib/state/session.svelte';
+  import Avatar from '@/lib/ui/Avatar.svelte';
+  import Button from '@/lib/ui/Button.svelte';
+  import Logo from '@/lib/ui/Logo.svelte';
+  import { canImport } from '@/pages/import/allowed';
+  import { reviews } from '@/pages/import/reviews.svelte';
+  import NowBar from './NowBar.svelte';
+  import { go, router } from './router.svelte';
+
+  let { bare = false, children }: { bare?: boolean; children: Snippet } = $props();
+  /** 等這個人核對的匯入。 */
+  const ask = $derived(reviews.mine.length); $effect(() => reviews.watch({ path: () => router.path, go }));
+  type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number };
+  const links = $derived<Link[]>([
+    { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || router.path.startsWith('/songs') },
+    { href: '/playlists', label: t('playlists.title'), icon: ListVideo, on: router.path.startsWith('/playlists') },
+    ...(canImport() ? [{ href: '/import', label: t('common.import'), icon: Download, on: router.path.startsWith('/import'), n: ask }] : []),
+    // 有歌在播放或排隊時才需要遙控。
+    ...(room.current || room.queue.length || router.path === '/remote' ? [{ href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' }] : []),
+    { href: '/room', label: t('common.room'), icon: Users, on: router.path.startsWith('/room') },
+    ...(session.isOwner || !session.me ? [{ href: '/settings', label: t('common.settings'), icon: Settings, on: router.path.startsWith('/settings') }] : []),
+  ]);
+  const tabs = $derived<Link[]>([
+    { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || ['/songs', '/import'].some((p) => router.path.startsWith(p)), n: ask },
+    { href: '/playlists', label: t('playlists.title'), icon: ListVideo, on: router.path.startsWith('/playlists') },
+    { href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' },
+    { href: '/room', label: t('common.room'), icon: Users, on: router.path.startsWith('/room') },
+    { href: session.me ? '/me' : '/login', label: t('common.me'), icon: User, on: ['/me', '/login', '/settings'].some((p) => router.path.startsWith(p)) },
+  ]);
+</script>
+
+{#snippet count(n?: number)}{#if n}<i class="num" aria-hidden="true">{n > 99 ? '99+' : n}</i><span class="sr">{t('import.review.count', { n })}</span>{/if}{/snippet}
+{#if bare}
+  {@render children()}
+{:else}
+  <header class={{ over: (scrollY.current ?? 0) > 8 }}>
+    <nav aria-label={t('common.nav')}>
+      <span class="logo"><Logo size={22} /></span>
+      {#each links as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><span>{l.label}{@render count(l.n)}</span></a>{/each}
+    </nav>
+    <div class="right">
+      {#if !room.online && import.meta.env.MODE !== 'mock'}<span class="dim" role="status">{room.refused ? room.why : t('common.offline')}</span>{/if}
+      <Button href="/stage" variant="soft"><MicVocal size={20} />{t('common.open_stage')}</Button>
+      {#if session.me}<a class="who" href="/me"><Avatar profile={session.me.profile} size={36} /><span class="cut">{session.me.profile.name}</span></a>
+      {:else}<Button href="/login" variant="ghost">{t('common.sign_in')}</Button>{/if}
+    </div>
+  </header>
+  {@render children()}
+  {#if router.path !== '/remote'}<NowBar />{/if}
+  <nav class="tabs" aria-label={t('common.nav')}>
+    {#each tabs as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><l.icon size={24} /><span>{l.label}{@render count(l.n)}</span></a>{/each}
+  </nav>
+{/if}
+
+<style>
+  header { position: fixed; z-index: 20; inset: 0 0 auto; height: var(--nav-h); display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 var(--gut); background: linear-gradient(rgb(6 6 7 / .82), transparent); }
+  /* 內容捲到導覽列下面時才鋪玻璃，文字才不會疊在一起。 */
+  header::before { content: ''; position: absolute; z-index: -1; inset: 0; background: rgb(9 9 11 / max(var(--glass-alpha), .72)); -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); border-bottom: 1px solid rgb(255 255 255 / .08); opacity: 0; transition: opacity .18s; }
+  header.over::before { opacity: 1; }
+  header nav { display: flex; margin-left: -14px; }
+  header nav a { display: grid; place-items: center; min-height: 44px; padding: 0 14px; font-weight: 700; color: var(--ink-2); background: linear-gradient(var(--accent), var(--accent)) center calc(100% - 4px) / 0 2px no-repeat; transition: color .18s; }
+  header nav a:hover { color: var(--ink); } header nav a[aria-current] { color: var(--ink); background-size: calc(100% - 28px) 2px; }
+  i { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 7px; padding: 0 6px; border-radius: 10px; background: var(--fill-3); color: var(--ink); font-size: 13px; font-style: normal; font-weight: 700; line-height: 1; vertical-align: 2px; }
+  .right { display: flex; align-items: center; gap: 16px; }
+  .who { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; max-width: 200px; }
+  .logo { display: none; } @media (min-width: 1024px) { .logo { display: grid; place-items: center; margin: 0 14px; } }
+  .tabs { display: none; }
+  @media (max-width: 759px) {
+    header { display: none; }
+    .tabs { position: fixed; z-index: 21; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: #0b0b0d; }
+    .tabs a { display: grid; justify-items: center; gap: 2px; font-size: 14px; color: var(--ink-3); padding: 4px; } .tabs a { position: relative; } .tabs i { position: absolute; top: 0; left: calc(50% + 8px); margin: 0; } .tabs a[aria-current] { color: var(--ink); font-weight: 700; }
+  }
+</style>

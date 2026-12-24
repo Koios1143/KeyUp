@@ -1,0 +1,124 @@
+import { del, get, patch, post, put, request, tagged, type Page } from './client';
+import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricCandidate, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelTier, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
+
+export * from './client';
+export * from './compute';
+export * from './upkeep';
+export * from './backup';
+export type * from './types';
+
+export type SongQuery = { q?: string; lang?: string; sort?: 'recent' | 'title' | 'artist' | 'played' | 'added' | 'difficulty'; filter?: 'favorites' | 'review' | 'unsung'; limit?: number; cursor?: string | null };
+export type Auth = { token: string; me: Me };
+
+export const api = {
+  info: () => get<ServerInfo>('/info'),
+  hardware: () => get<HardwareInfo>('/hardware'),
+  settings: () => get<AppSettings>('/settings'),
+  patchSettings: (p: unknown) => patch<AppSettings>('/settings', p),
+  setup: (b: { scenario: Scenario; owner: { name: string; pin?: string }; library_path?: string; tier: string; languages?: Lang[]; setup_code?: string }) => post<{ token: string; settings: AppSettings }>('/setup', b),
+
+  songs: (q: SongQuery = {}, signal?: AbortSignal) => get<Page<Song>>('/songs', q, signal),
+  song: (id: string) => get<Song>(`/songs/${id}`),
+  patchSong: (id: string, p: Partial<Song>) => patch<Song>(`/songs/${id}`, p),
+  deleteSong: (id: string) => del(`/songs/${id}`),
+  chart: (id: string) => get<Chart>(`/songs/${id}/chart`),
+  /** 連同版本，供編輯器使用。以下的 `tag` 是讀到的版本；別人已改過時收到 `conflict`，不會覆寫。 */
+  chartAt: (id: string) => tagged<Chart>('GET', `/songs/${id}/chart`),
+  putChart: (id: string, c: Chart) => put<Chart>(`/songs/${id}/chart`, c),
+  saveChart: (id: string, c: Chart, tag: string | null) => tagged<Chart>('PUT', `/songs/${id}/chart`, { body: c, ifMatch: tag }),
+  f0: (id: string) => get<F0Track>(`/songs/${id}/f0`),
+  conflicts: (id: string) => get<LyricConflict[]>(`/songs/${id}/conflicts`),
+  resolveConflict: (id: string, cid: string, use_heard: boolean, tag: string | null) => tagged<LyricConflict[]>('POST', `/songs/${id}/conflicts/${cid}`, { body: { use_heard }, ifMatch: tag }),
+  lyricCandidates: (id: string) => get<LyricCandidate[]>(`/songs/${id}/lyrics/candidates`),
+  applyLyrics: (id: string, b: { origin: string; external_id: string } | { text: string }, tag: string | null) => request<ImportJob>('POST', `/songs/${id}/lyrics/apply`, { body: b, ifMatch: tag }),
+  reprocess: (id: string, stages: Stage[]) => post<ImportJob>(`/songs/${id}/reprocess`, { stages }),
+  leaderboard: (id: string) => get<Performance[]>(`/songs/${id}/leaderboard`),
+
+  search: (q: string, platform?: string, signal?: AbortSignal) => get<SearchHit[]>('/search', { q, platform }, signal),
+  imports: () => get<ImportJob[]>('/imports'),
+  importSong: (r: ImportRequest) => post<ImportJob>('/imports', r),
+  cancelImport: (id: string) => del(`/imports/${id}`),
+  /** mode：改用另一種模式重做；local：不等運算主機，改在這台處理。 */
+  retryImport: (id: string, b: { mode?: ImportMode; local?: boolean } = {}) => post<ImportJob>(`/imports/${id}/retry`, b),
+
+  /** 一段文字中的多個連結，或播放清單網址，展開成可勾選的影片（最多 200 首）。 */
+  /** 核對後加入歌曲庫。只送改過的欄位；空的代表全部正確。 */
+  confirmImport: (id: string, b: ConfirmRequest = {}) => post<ImportJob>(`/imports/${id}/confirm`, b),
+  confirmImports: (ids: string[]) => post<ConfirmResult[]>('/imports/confirm', { ids }),
+  /** 只回傳結果；選定後用 confirmImport 套用。 */
+  searchLyrics: (id: string, b: LyricSearch) => post<LyricSearchResult>(`/imports/${id}/search`, b),
+  /** 回答 `needs_models`。下載只限擁有者，而且只包含這個工作列出的項目。 */
+  answerModels: (id: string, answer: ModelAnswer, all = false) => post<ImportJob>(`/imports/${id}/models`, { answer, all }),
+  resolveLinks: (text: string, signal?: AbortSignal) => request<SearchHit[]>('POST', '/import/resolve', { body: { text }, signal }),
+  /** 一次匯入多首；個別失敗會反映在各自的工作上。 */
+  importBatch: (items: ImportRequest[], playlist_id?: string | null) => post<ImportJob[]>('/imports/batch', { items, playlist_id: playlist_id ?? null }),
+
+  /** 列表不含 items，只有 count 與 ready。 */
+  playlists: () => get<Playlist[]>('/playlists'),
+  playlist: (id: string) => get<Playlist>(`/playlists/${id}`),
+  createPlaylist: (b: { name: string; shared?: boolean; collaborative?: boolean }) => post<Playlist>('/playlists', b),
+  patchPlaylist: (id: string, p: Partial<Pick<Playlist, 'name' | 'shared' | 'collaborative'>>) => patch<Playlist>(`/playlists/${id}`, p),
+  deletePlaylist: (id: string) => del(`/playlists/${id}`),
+  addToPlaylist: (id: string, song_id: string, key?: number | null) => post<Playlist>(`/playlists/${id}/items`, { song_id, key: key ?? null }),
+  /** order：全部項目的 id，依新的順序。 */
+  orderPlaylist: (id: string, order: string[]) => patch<Playlist>(`/playlists/${id}/items`, { order }),
+  patchPlaylistItem: (id: string, item: string, p: Partial<Pick<PlaylistItem, 'key'>>) => patch<Playlist>(`/playlists/${id}/items/${item}`, p),
+  removePlaylistItem: (id: string, item: string) => del(`/playlists/${id}/items/${item}`),
+
+  /** 匯出成 .kara。回傳的網址可直接下載。 */
+  exportSongs: (o: ExportOptions) => post<{ download_url: string; name: string; bytes: number; skipped: { song_id: string; error: ApiError }[]; expires_at: number }>('/songs/export', o),
+  /** 上傳 .kara 之後讀取內容；確認後才用 importArchive 匯入。 */
+  archive: (upload_id: string) => get<ArchiveInfo>(`/archives/${upload_id}`),
+  importArchive: (upload_id: string, b: { indexes: number[]; on_duplicate: OnDuplicate; playlist_name?: string | null }) => post<Song[]>(`/archives/${upload_id}/import`, b),
+
+  models: () => get<ModelInfo[]>('/models'),
+  downloadModel: (id: string) => post<ModelInfo>(`/models/${id}/download`),
+  /** 某個等級與語言需要下載的全部內容。沒給的欄位用目前的設定。 */
+  modelPlan: (b: PlanRequest = {}) => post<DownloadPlan>('/models/plan', b),
+  /** 各等級的模型總大小，依目前的語言與指定的模型計算。 */
+  modelTiers: () => get<{ tier: ModelTier; bytes: number }[]>('/models/tiers'),
+  /** 只下載列出的項目。 */
+  installModels: (ids: string[]) => post<DownloadPlan>('/models/install', { ids }),
+  stopDownload: (id: string) => del(`/models/${id}/download`),
+  deleteModel: (id: string) => del(`/models/${id}`),
+  audioDevices: () => get<AudioDevice[]>('/audio/devices'),
+  calibrate: () => post<{ round_trip_ms: number; confidence: number }>('/audio/calibrate'),
+
+  profiles: () => get<Profile[]>('/profiles'),
+  createProfile: (b: { name: string; pin?: string }) => post<Auth>('/profiles', b),
+  login: (profile_id: string, pin?: string) => post<Auth>('/auth/login', { profile_id, pin }),
+  /** 從外部網路加入時，room 必須是正確的房號。 */
+  guest: (name: string, room?: string) => post<Auth>('/auth/guest', { name, ...(room ? { room } : {}) }),
+  logout: () => post<void>('/auth/logout'),
+  me: () => get<Me>('/me'),
+  patchMe: (p: unknown) => patch<Me>('/me', p),
+  putAvatar: (b: Blob) => request<Profile>('PUT', '/me/avatar', { raw: b, type: b.type }),
+  putBanner: (b: Blob) => request<Profile>('PUT', '/me/banner', { raw: b, type: b.type }),
+  favorite: (id: string, on: boolean) => (on ? put<void>(`/me/favorites/${id}`, {}) : del(`/me/favorites/${id}`)),
+  profile: (id: string) => get<Profile>(`/profiles/${id}`),
+  stats: (id: string) => get<ProfileStats>(`/profiles/${id}/stats`),
+  /** 由新到舊。伺服器分頁回傳，一頁最多 200 筆。 */
+  performances: (id: string) => get<Page<Performance> | Performance[]>(`/profiles/${id}/performances`, { limit: 200 }).then((r) => (Array.isArray(r) ? r : r.items)),
+  badges: (id: string) => get<Badge[]>(`/profiles/${id}/badges`),
+  performance: (id: string) => get<Performance>(`/performances/${id}`),
+  /** 本人或擁有者。錄音一起刪除。 */
+  deletePerformance: (id: string) => del(`/performances/${id}`),
+  /** 只刪除錄音。合唱共用一個檔案，會從每個人的成績移除。 */
+  deleteRecording: (id: string) => del(`/performances/${id}/recording`),
+  /** 本人要開啟「儲存錄音」，否則收到 `forbidden`。剛唱完的成績可能還沒寫入，會收到 `not_found`。 */
+  /** `others`：共用同一支麥克風的其他成績，用同一個檔案。 */
+  putRecording: (id: string, wav: Blob, others: string[] = []) => request<Performance>('PUT', `/performances/${id}/recording`, { raw: wav, type: 'audio/wav', query: others.length ? { also: others.join() } : undefined }),
+
+  /** 輪播背景的設定與清單。之後的改變由 WebSocket 的 `backgrounds_changed` 送來，內容相同。 */
+  backgrounds: () => get<Backgrounds>('/backgrounds'),
+  /** order：全部檔案的 id。清單已被別人改過時收到 `conflict`。 */
+  orderBackgrounds: (order: string[]) => patch<Backgrounds>('/backgrounds', { order }),
+  deleteBackground: (id: string) => del(`/backgrounds/${id}`),
+
+  room: (code: string) => get<Room>(`/rooms/${code}`),
+  /** 目前的歌手中同意錄音的人（profile id）。沒列出的人不能錄。 */
+  recorded: (code: string) => get<string[]>(`/rooms/${code}/recorded`),
+  /** 換掉本機房間的房號。裡面的人不受影響，會從 room_state 收到新的。 */
+  renewRoomCode: (code: string) => post<Room>(`/rooms/${code}/code`),
+  createRoom: (name: string, mode: RoomMode) => post<Room>('/rooms', { name, mode }),
+};

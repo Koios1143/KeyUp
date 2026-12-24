@@ -1,0 +1,35 @@
+import type { Motion } from '../api/types/Motion';
+export type { Motion };
+const quiet = typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
+/** 目前的動態效果。full 全部；calm 只留短淡入，沒有節拍與視差；off 沒有動態。系統要求減少動態時一律是 off。 */
+export const motion = (): Motion => { const c = document.documentElement.classList; return quiet?.matches || c.contains('reduce-motion') ? 'off' : c.contains('calm-motion') ? 'calm' : 'full'; };
+/** 捲動方式：系統或外觀設定要求減少動態時直接跳到位置（CSS 管不到 JS 指定的平滑捲動）。 */
+export const glide = (): ScrollBehavior => (motion() === 'off' ? 'instant' : 'smooth');
+
+const EASE = 'cubic-bezier(.22, 1, .36, 1)';
+/**
+ * 換頁時帶著封面與歌名走：`go` 立刻換頁，複製的畫面留在最上層蓋住載入的過程，下一頁送出 `event` 後移到同名的位置再消失。
+ * 目的地用 CSS 的 `view-transition-name` 標示（`within` 底下）。不接收點按，最多等 `wait` 毫秒；不是「完整」動態時直接換頁。
+ */
+export function carry(marks: Record<string, HTMLElement | null | undefined>, backdrop: Element | null | undefined, go: () => void, event: string, within: string, wait = 2500) {
+  if (motion() !== 'full') return go();
+  const root = document.createElement('div'), shade = document.createElement('div'), full = 'position:absolute;inset:0;'; root.setAttribute('aria-hidden', 'true'); root.style.cssText = 'position:fixed;inset:0;z-index:70;overflow:hidden;pointer-events:none';
+  if (backdrop) { const b = backdrop.cloneNode(true) as HTMLElement; for (const x of [b, ...b.querySelectorAll<HTMLElement>('*')]) x.style.animation = 'none'; root.append(b); } shade.style.cssText = `${full}background:rgb(6 6 7 / .8)`; root.append(shade);
+  const items = Object.entries(marks).flatMap(([name, el]) => {
+    if (!el) return []; const r = el.getBoundingClientRect(), c = el.cloneNode(true) as HTMLElement, size = parseFloat(getComputedStyle(el).fontSize);
+    c.style.cssText += `;position:absolute;box-sizing:border-box;margin:0;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;transform-origin:0 0`; root.append(c); return [{ name, el: c, r, size }];
+  });
+  document.body.append(root); shade.animate([{ opacity: 0.4 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' }); go();
+  const land = () => {
+    clearTimeout(id); removeEventListener(event, land); const to = [...document.querySelectorAll<HTMLElement>(`${within} *`)], ms = 420;
+    for (const i of items) {
+      const target = to.find((x) => getComputedStyle(x).getPropertyValue('view-transition-name') === i.name); if (!target) { i.el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }); continue; }
+      const end = () => { const b = target.getBoundingClientRect(), k = i.name.endsWith('cover') ? b.width / i.r.width : parseFloat(getComputedStyle(target).fontSize) / i.size; return `translate(${b.left - i.r.left}px, ${b.top - i.r.top}px) scale(${k})`; };
+      let at = end(); const move = i.el.animate([{ transform: 'none' }, { transform: at }], { duration: ms, easing: EASE, fill: 'forwards' });
+      // 目的地的版面可能還在變動，移動途中跟著修正。
+      const follow = () => { if (!root.isConnected) return; const x = end(); if (x !== at) { at = x; (move.effect as KeyframeEffect).setKeyframes([{ transform: 'none' }, { transform: x }]); } requestAnimationFrame(follow); }; requestAnimationFrame(follow);
+      i.el.animate([{ opacity: 1 }, { opacity: 1, offset: 0.75 }, { opacity: 0 }], { duration: ms, fill: 'forwards' }); target.animate([{ opacity: 0 }, { opacity: 0, offset: 0.7 }, { opacity: 1, offset: 0.8 }, { opacity: 1 }], { duration: ms });
+    }
+    for (const x of root.children) if (!items.some((i) => i.el === x)) x.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, easing: 'ease-out', fill: 'forwards' }); setTimeout(() => root.remove(), ms);
+  }, id = setTimeout(land, wait); addEventListener(event, land);
+}

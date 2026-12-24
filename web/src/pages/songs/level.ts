@@ -1,0 +1,10 @@
+/** 難度的顏色：越難越深也越紅。明度一路遞減，分不出色相的人仍然看得出順序；數字永遠寫在旁邊。 */
+const STOPS: [number, number, number, number][] = [[1, 190, 245, 208], [3, 118, 222, 212], [5, 96, 178, 245], [7, 166, 134, 244], [8.5, 216, 62, 140], [10, 172, 22, 66]];
+const lin = (c: number) => (c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+export const luminance = ([r, g, b]: number[]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+export function levelRgb(d: number): number[] {
+  const x = Math.min(10, Math.max(1, d)), i = Math.max(1, STOPS.findIndex((s) => s[0] >= x)), a = STOPS[i - 1], b = STOPS[i], k = (x - a[0]) / (b[0] - a[0]); return [1, 2, 3].map((n) => Math.round(a[n] + (b[n] - a[n]) * k));
+}
+/** 底色與看得清楚的數字顏色。 */
+export function levelColor(d: number) { const c = levelRgb(d), l = luminance(c), dark = contrast(l, 0), light = contrast(l, 1); return { bg: `rgb(${c.join(' ')})`, ink: dark >= light ? '#000' : '#fff', ratio: Math.max(dark, light) }; }
