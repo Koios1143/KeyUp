@@ -3,7 +3,7 @@
 [English](README.md)
 
 <p align="center">
-  <img src="docs/assets/songs.webp" width="100%" alt="選歌畫面：選中的歌鋪滿整個畫面，右側是歌曲清單、難度與最佳成績。">
+  <img src="docs/assets/showcase.webp" width="100%" alt="KeyUp 的舞台、選歌與手機畫面。舞台上是附假名與羅馬音的大字歌詞和音高線，背景是歌曲影片。">
 </p>
 
 可以自己架設的卡拉OK系統。貼上 YouTube、Bilibili 網址或放入自己的音檔，就會自動去除人聲、尋找並核對歌詞、逐字對時、產生音高譜，唱的時候即時顯示音高並評分。
@@ -12,14 +12,6 @@
 - 電腦、電視、手機都用同一套介面。手機掃描 QR 碼就能點歌與遙控，不需要安裝 App。
 - 支援華語、粵語、台語、日文、英文、韓文。台語的自動辨識較弱，可能需要自己提供歌詞。
 - 所有資料都在你的電腦上。只有搜尋歌曲、抓取歌詞、下載歌曲和模型時會連線到外部。
-
-<p align="center">
-  <img src="docs/assets/stage.webp" width="49%" alt="舞台：音高線疊在影片上，有 GREAT 判定、分數與下一句的倒數。">
-  <img src="docs/assets/profile.webp" width="49%" alt="個人頁：名片、等級、徽章、最近演唱與最佳成績。">
-</p>
-<p align="center">
-  <img src="docs/assets/phone.webp" width="70%" alt="手機上的歌曲清單與個人頁。">
-</p>
 
 ## 目前的狀態
 
@@ -148,7 +140,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/
 - 有顯示卡，選快速或均衡：在設定 →「模型」→「進階」關閉「分開主唱與和聲」，並在「各項工作的模型」把每種語言的歌詞對時都改成 w2v-BERT lyrics。已經下載過 MMS 時要刪除，因為對時會使用所有已安裝的對時模型。
 - 最佳：英文對時會加上 MMS，只改設定無法避開，請改用快速或均衡。
 
-下載前的清單會列出每個模型的授權，請以清單為準。另外要自行取得歌曲、歌詞與公開演出的授權。YouTube 的服務條款不允許下載影片，部分歌詞來源也沒有公開的官方 API，請自行判斷是否使用。截圖中的歌名、封面與影片畫面屬於各自的權利人，只用來展示程式。
+下載前的清單會列出每個模型的授權，請以清單為準。另外要自行取得歌曲、歌詞與公開演出的授權。YouTube 的服務條款不允許下載影片，部分歌詞來源也沒有公開的官方 API，請自行判斷是否使用。截圖中的歌名、歌詞、封面與影片畫面屬於各自的權利人，只用來展示程式。
 
 yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，macOS 為 GPL）、Deno（MIT）、uv（Apache-2.0 或 MIT）是獨立的程式，在使用時從各自的發布頁下載，不包含在安裝檔裡。第三方套件的完整清單與授權全文在 `web/public/licenses.txt`，執行中的程式可以在 `/licenses.txt` 看到。
 

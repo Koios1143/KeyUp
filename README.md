@@ -2,7 +2,7 @@
 > **Early stage.** KeyUp has only been sung with on one Windows PC. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
 
 <p align="center">
-  <img src="docs/assets/songs.webp" width="100%" alt="KeyUp song select: the chosen song fills the screen, with a slanted list of songs, difficulty and best scores on the right.">
+  <img src="docs/assets/showcase.webp" width="100%" alt="KeyUp on the stage, in song select and on a phone. The stage shows large lyrics with furigana and romaji below a pitch guide, over the song's video.">
 </p>
 
 KeyUp Karaoke
@@ -40,14 +40,6 @@ The first start asks how you will use it, creates the owner account, and lists e
 The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.md](docs/INSTALL.md) (Traditional Chinese).
 
 ## What it does
-
-<p align="center">
-  <img src="docs/assets/stage.webp" width="49%" alt="The stage: a pitch guide over the song's video, a GREAT judgment, the score and a countdown to the next line.">
-  <img src="docs/assets/profile.webp" width="49%" alt="Profile: a card with avatar, banner, level and badges, with recent songs and best scores.">
-</p>
-<p align="center">
-  <img src="docs/assets/phone.webp" width="70%" alt="The song list and the profile page on a phone.">
-</p>
 
 | Area | What it does |
 | --- | --- |
@@ -142,4 +134,4 @@ FFmpeg, yt-dlp, Deno and uv are separate programs, also downloaded when needed. 
 
 You need the rights to the songs and lyrics you use, and to any public performance. YouTube's terms of service do not allow downloading videos, and some lyrics sources have no official public API; whether to use them is your decision. KeyUp is not affiliated with any of the services, artists or karaoke companies it mentions.
 
-Song titles, covers and video frames in the screenshots belong to their owners and only show what the program looks like.
+Song titles, lyrics, covers and video frames in the screenshots belong to their owners and only show what the program looks like.
