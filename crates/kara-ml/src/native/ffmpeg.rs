@@ -66,9 +66,47 @@ pub async fn encode_flac(ffmpeg: &Path, interleaved: &[f32], rate: u32, frames: 
     Ok(())
 }
 
+/// Moves stretches (ms, in order, not overlapping) from `from` to `to`, with short fades. Together they sound as before.
+pub async fn shift(ffmpeg: &Path, to: &Path, from: &Path, spans: &[(u32, u32)], out: [&Path; 2], ctx: &TaskCtx) -> Result<()> {
+    const FADE: f64 = 0.03;
+    // 1 inside the stretches and 0 outside. Stepping every 64 samples is too fine to hear.
+    let gain = spans.iter().map(|(a, b)| format!("clip((t-{:.3})/{FADE}\\,0\\,1)*clip(({:.3}-t)/{FADE}\\,0\\,1)", f64::from(*a) / 1000.0, f64::from(*b) / 1000.0)).collect::<Vec<_>>().join("+");
+    let graph = format!("[1:a]aformat=sample_fmts=fltp,asetnsamples=n=64:p=0,asplit[x][y];[x]volume=volume={gain}:eval=frame:precision=float[m];[y]volume=volume=1-({gain}):eval=frame:precision=float[b];[0:a]aformat=sample_fmts=fltp,asetnsamples=n=64:p=0[a];[a][m]amix=inputs=2:normalize=0:duration=first[l]");
+    let tmp = out.map(|o| o.with_extension("part.flac"));
+    let mut cmd = Command::new(ffmpeg);
+    quiet(&mut cmd).args(["-v", "error", "-y", "-i"]).arg(to).arg("-i").arg(from).args(["-filter_complex", &graph]);
+    for (pad, f) in ["[l]", "[b]"].iter().zip(&tmp) { cmd.args(["-map", pad, "-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24"]).arg(f); }
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    let child = spawn(&mut cmd, &ctx.cancel).await?;
+    let done = tokio::select! { r = finish(child, "encode") => r, _ = ctx.cancel.cancelled() => Err(MlError::Cancelled) };
+    if let Err(e) = done { for f in &tmp { let _ = tokio::fs::remove_file(f).await; } return Err(e) }
+    for (f, o) in tmp.iter().zip(out) { tokio::fs::rename(f, o).await?; }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn moves_a_stretch_to_the_other_track() {
+        let ff = Path::new("ffmpeg");
+        if !std::process::Command::new(ff).arg("-version").output().is_ok_and(|o| o.status.success()) { eprintln!("skipped: ffmpeg is not available"); return }
+        let d = tempfile::tempdir().unwrap();
+        let ctx = TaskCtx::new(Default::default(), |_| {});
+        let tone = |hz: f32| (0..48_000 * 3).flat_map(|i| [(i as f32 * hz * std::f32::consts::TAU / 48_000.0).sin() * 0.25; 2]).collect::<Vec<f32>>();
+        let p = |n: &str| d.path().join(n);
+        for (n, hz) in [("a.flac", 220.0), ("b.flac", 330.0)] { encode_flac(ff, &tone(hz), 48_000, 144_000, &p(n)).await.unwrap(); }
+        shift(ff, &p("a.flac"), &p("b.flac"), &[(500, 1000), (2000, 2500)], [&p("c.flac"), &p("d.flac")], &ctx).await.unwrap();
+        let read = async |n: &str| decode(ff, &p(n), 48_000, 1, &ctx).await.unwrap();
+        let (a, b, c, e) = (read("a.flac").await, read("b.flac").await, read("c.flac").await, read("d.flac").await);
+        assert_eq!((c.len(), e.len()), (144_000, 144_000));
+        // Nothing is lost or added, and each stretch is only in one of them.
+        assert!((0..a.len()).all(|i| (a[i] + b[i] - c[i] - e[i]).abs() < 1e-3));
+        let peak = |x: &[f32], s: f32, t: f32| x[(s * 48e3) as usize..(t * 48e3) as usize].iter().fold(0f32, |m, v| m.max(v.abs()));
+        assert!(peak(&e, 0.55, 0.95) < 1e-4 && peak(&e, 2.05, 2.45) < 1e-4 && peak(&e, 1.1, 1.9) > 0.2);
+        assert!((0..a.len()).filter(|i| !(20_000..52_000).contains(i) && !(92_000..124_000).contains(i)).all(|i| (a[i] - c[i]).abs() < 1e-4));
+    }
 
     /// Needs ffmpeg on PATH, like the tests of kara-media.
     #[tokio::test]

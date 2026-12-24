@@ -62,7 +62,6 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("input")
     c.add_argument("--lang")
     c.add_argument("--model")
-    c.add_argument("--hint")
     c = sub.add_parser("align", help="time lyrics (.lrc, .txt or .json) against separated vocals")
     c.add_argument("input")
     c.add_argument("lyrics")
@@ -102,7 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "align":
             p |= {"lang": a.lang, "lines": _read_lines(a.lyrics)}
         elif a.cmd == "transcribe":
-            p |= {"lang": a.lang, "hint": a.hint}
+            p |= {"lang": a.lang}
         elif a.cmd == "melody":
             p |= {"mix": a.mix, "note_model": a.note_model}
     t0 = time.monotonic()

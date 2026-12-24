@@ -24,9 +24,10 @@ impl Manifest {
         let titles = |add: &mut dyn FnMut(&ModelSpec, &str, Option<Lang>)| if s.read_titles { for t in ["titles", "titles.runtime"] { if let Some(m) = of(t) { add(m, t, None) } } };
         match s.tier {
             ModelTier::Off => return out,
-            // The native engine chooses by itself; the same files serve all languages.
+            // The same files serve all languages.
             ModelTier::Light if self.models.iter().any(|m| m.engine() == EngineKind::Native && !m.files.is_empty()) => {
-                for m in self.models.iter().filter(|m| m.engine() == EngineKind::Native) { for t in &m.tasks { add(m, t, None) } }
+                let separator = self.native_separator(&s.overrides).map(|m| &m.id);
+                for m in self.models.iter().filter(|m| m.engine() == EngineKind::Native && (Some(&m.id) == separator || !m.tasks.iter().any(|t| t == "separation" || (t == "separation.karaoke" && !s.split_backing)))) { for t in &m.tasks { add(m, t, None) } }
                 titles(&mut add);
                 return out;
             }
@@ -85,6 +86,13 @@ mod tests {
     fn switches_and_other_tiers() {
         assert!(ids(ModelTier::Off, &[Lang::Zh]).is_empty());
         let light = ids(ModelTier::Light, &[Lang::Zh]);
+        assert!(light.contains(&"htdemucs-ft-vocals-onnx".into()) && !light.contains(&"melband-roformer-kim-onnx".into()), "one model separates: {light:?}");
+        let kim = ModelSettings { overrides: [("separation".to_string(), "melband-roformer-kim-onnx".to_string())].into(), ..settings(ModelTier::Light, &[Lang::Zh]) };
+        let kim: Vec<_> = Manifest::embedded().plan(&kim).into_iter().map(|p| p.id).filter(|i| i.contains("former") || i.contains("demucs")).collect();
+        assert_eq!(kim, ["melband-roformer-kim-onnx", "bs-roformer-karaoke-anvuew-cpu"]);
+        assert!(light.contains(&"bs-roformer-karaoke-anvuew-cpu".into()));
+        let whole = Manifest::embedded().plan(&ModelSettings { split_backing: false, ..settings(ModelTier::Light, &[Lang::Zh]) });
+        assert!(whole.iter().all(|p| p.id != "bs-roformer-karaoke-anvuew-cpu"));
         assert!(light.contains(&"swift-f0-onnx".into()) && !light.iter().any(|m| m.starts_with("qwen3-")), "{light:?}");
         // Titles are read by the same small model everywhere; it runs on the CPU as well.
         assert!(["titles", "titles.runtime"].iter().all(|t| Manifest::embedded().plan(&settings(ModelTier::Light, &[Lang::Zh])).iter().any(|p| p.tasks.iter().any(|x| x == t))));

@@ -91,9 +91,8 @@ class Qwen:
         self.net = _tidy(tf.Qwen3ASRForConditionalGeneration.from_pretrained(path, dtype=self.dtype, local_files_only=True).eval().to(device))
         self.stops = _stops(self.net, self.proc.tokenizer)
 
-    def __call__(self, clips, lang, hint, ctx) -> list[Heard]:
-        kw = {"prompt": hint[:1500]} if hint else {}
-        inp = self.proc.apply_transcription_request(audio=list(clips), language=self.LANG.get(lang), **kw).to(self.device, self.dtype)
+    def __call__(self, clips, lang, ctx) -> list[Heard]:
+        inp = self.proc.apply_transcription_request(audio=list(clips), language=self.LANG.get(lang)).to(self.device, self.dtype)
         w = _Watch(ctx, inp["input_ids"].shape[1])
         with torch().inference_mode():
             ids = self.net.generate(**inp, max_new_tokens=_limit(clips, 12), **w.kwargs)[:, inp["input_ids"].shape[1] :]
@@ -145,7 +144,7 @@ class Cohere:
         self.net = _tidy(tf.AutoModelForSpeechSeq2Seq.from_pretrained(path, dtype=self.dtype, local_files_only=True).eval().to(device))
         self.stops = _stops(self.net, self.proc.tokenizer)
 
-    def __call__(self, clips, lang, hint, ctx) -> list[Heard]:
+    def __call__(self, clips, lang, ctx) -> list[Heard]:
         inp = self.proc.apply_transcription_request(list(clips), language=lang if lang in self.LANGS else None).to(self.device, self.dtype)
         inp.pop("audio_chunk_index", None)  # clips are shorter than the model's window
         skip = inp["decoder_input_ids"].shape[1]
@@ -189,7 +188,7 @@ class FireRed:
         self.ids = [line.rsplit(None, 1)[0] for line in (path / "dict.txt").read_text("utf-8").splitlines() if line.strip()]
         self.index = {s: i for i, s in enumerate(self.ids)}
 
-    def __call__(self, clips, lang, hint, ctx) -> list[Heard]:
+    def __call__(self, clips, lang, ctx) -> list[Heard]:
         t = torch()
         f = [kaldi_fbank(c, self.path / "cmvn.ark") for c in clips]
         size = t.tensor([len(a) for a in f])
@@ -244,7 +243,7 @@ class Whisper:
         self.net = _tidy(tf.WhisperForConditionalGeneration.from_pretrained(path, dtype=self.dtype, local_files_only=True).eval().to(device))
         self.stops = _stops(self.net, self.proc.tokenizer)
 
-    def __call__(self, clips, lang, hint, ctx) -> list[Heard]:
+    def __call__(self, clips, lang, ctx) -> list[Heard]:
         f = self.proc.feature_extractor(list(clips), sampling_rate=SR, return_tensors="pt", return_attention_mask=True)
         w = _Watch(ctx, 0)
         with torch().inference_mode():

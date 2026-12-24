@@ -24,10 +24,24 @@ class Activity:
     db: np.ndarray  # level per 10 ms
     on: np.ndarray  # bool per 10 ms
     voice: np.ndarray | None  # model probability per 10 ms
+    kind: np.ndarray | None = None  # (n, 2): speech and singing, smoothed over 0.3 s
 
     def spans(self) -> list[tuple[int, int]]:
         """Sung regions in ms."""
         return [(a * HOP, b * HOP) for a, b in runs(self.on)]
+
+    def talk(self) -> list[tuple[int, int]] | None:
+        """Where somebody talks or raps instead of singing, in ms. None if the model is not installed.
+
+        Only what is clearly not sung: a line wrongly taken for talking would lose its melody."""
+        if self.kind is None:
+            return None
+        speech, singing = self.kind[:, 0], self.kind[:, 1]
+        on = (speech >= 0.5) & (singing <= 0.35) & (speech >= singing + 0.3)
+        for a, b in runs(~on):  # pauses between words, but not singing
+            if b - a <= 40 and a > 0 and b < len(on) and singing[a:b].max() <= 0.35:
+                on[a:b] = True
+        return [(a * HOP, b * HOP) for a, b in runs(on) if b - a >= 20]
 
 
 def kaldi_fbank(x: np.ndarray, cmvn_path) -> np.ndarray:
@@ -77,6 +91,7 @@ def _load_vad():
 
 
 def voice_probability(rt: Runtime, x: np.ndarray) -> np.ndarray | None:
+    """(n, 2): speech and singing. The third class of the model is music."""
     if not installed("firered-vad"):
         return None
     net, t = rt.helper("firered-vad", _load_vad), torch()
@@ -85,7 +100,7 @@ def voice_probability(rt: Runtime, x: np.ndarray) -> np.ndarray | None:
         return None
     with t.inference_mode():
         p = [net(t.from_numpy(feats[i : i + 30000])[None])[0].numpy() for i in range(0, len(feats), 30000)]
-    return np.concatenate(p)[:, :2].max(axis=1)  # speech or singing; the third class is music
+    return np.concatenate(p)[:, :2]
 
 
 def activity(rt: Runtime | None, x: np.ndarray, sr: int = 16000) -> Activity:
@@ -101,9 +116,11 @@ def activity(rt: Runtime | None, x: np.ndarray, sr: int = 16000) -> Activity:
     for a, b in runs(on):  # hysteresis: a region must reach the upper threshold
         if db[a:b].max() < high:
             on[a:b] = False
-    voice = voice_probability(rt, x) if rt else None
+    voice, kind = voice_probability(rt, x) if rt else None, None
     if voice is not None:
-        voice = np.pad(voice, (0, max(0, len(db) - len(voice))), mode="edge")[: len(db)]
+        both = np.pad(voice, ((0, max(0, len(db) - len(voice))), (0, 0)), mode="edge")[: len(db)]
+        kind = np.stack([np.convolve(both[:, i], np.ones(31) / 31, "same") for i in range(2)], axis=1)
+        voice = both.max(axis=1)
         smooth = np.convolve(voice, np.ones(31) / 31, "same")
         for a, b in runs(on):
             if smooth[a:b].max() < 0.35:
@@ -114,7 +131,7 @@ def activity(rt: Runtime | None, x: np.ndarray, sr: int = 16000) -> Activity:
     for a, b in runs(on):
         if b - a < 10:
             on[a:b] = False
-    return Activity(db, on, voice)
+    return Activity(db, on, voice, kind)
 
 
 def phrases(act: Activity, max_ms: int = 28000, join_ms: int = 700, min_ms: int = 2500, pad_ms: int = 200) -> list[tuple[int, int]]:

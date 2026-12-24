@@ -333,6 +333,25 @@ def _confidence(midi: np.ndarray, note: tuple[float, float, float], strong: bool
     return float(np.clip(0.35 + 0.65 * share * min(1.0, len(v) / max(1, b - a) * 1.5), 0, 1)), pitch
 
 
+PAD = 20  # frames of context on both sides
+
+
+def overlooked(found: list[tuple[float, float, float]], midi: np.ndarray) -> list[tuple[int, int]]:
+    """Frames where a voice has a clear pitch for most of a second or more, but no note."""
+    bare = midi > 0
+    for s, e, _ in found:
+        bare[int(s * 1000 / HOP_MS) : int(np.ceil(e * 1000 / HOP_MS))] = False
+    spans: list[list[int]] = []
+    for a, b in runs(bare):
+        if b - a < 8:  # the edges of notes
+            continue
+        if spans and a - spans[-1][1] <= 40 and not any(s * 1000 / HOP_MS < a and e * 1000 / HOP_MS > spans[-1][1] for s, e, _ in found):
+            spans[-1][1] = b
+        else:
+            spans.append([a, b])
+    return [(a, b) for a, b in spans if bare[a:b].sum() >= 60]
+
+
 def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     """params: input (vocals or lead), f0_model?, note_model? ("none" = from f0), beat_model? ("none" = skip), mix?, bpm?, lang?, device?, wait_vram_s?"""
     src, sr = audio.read(p["input"])
@@ -390,6 +409,18 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
                 got = game(clip, sub, p.get("lang"))
             found += [(s + off, e + off, m) for s, e, m in got]
             sub.progress((k + 1) / len(parts))
+        # Next to a much louder voice the model leaves out whole lines. On their own it hears them.
+        for a, b in overlooked(found, midi):
+            lo, hi = max(0, a - PAD), min(n, b + PAD)
+            try:
+                got = game(x44[lo * HOP_MS * rate // 1000 : hi * HOP_MS * rate // 1000], sub, p.get("lang"))
+            except Exception as e:
+                if not is_oom(e):
+                    raise
+                break  # what was found so far is still good
+            t0, t1, off = a * HOP_MS / 1000, b * HOP_MS / 1000, lo * HOP_MS / 1000
+            found += [(max(s + off, t0), min(e + off, t1), m) for s, e, m in got if min(e + off, t1) - max(s + off, t0) >= 0.03]
+        found.sort()
     if note_id != "none":
         found = refine(found, midi, second_opinion(x16, n))
     notes = []
@@ -417,5 +448,5 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     ctx.progress(1.0)
     return {
         "f0": {"hop_ms": HOP_MS, "cents": np.clip(np.round(midi * 100), 0, 12800).astype(int).tolist(), "rms_db": np.clip(np.round(act.db[:n]), -120, 0).astype(int).tolist()},
-        "notes": notes, "bpm": bpm, "beats_ms": beats, "downbeats_ms": down, "note_model": note_id,
+        "notes": notes, "bpm": bpm, "beats_ms": beats, "downbeats_ms": down, "talk_ms": act.talk(), "note_model": note_id,
     }

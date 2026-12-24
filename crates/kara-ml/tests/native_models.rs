@@ -9,10 +9,15 @@ use kara_core::{Lang, StemKind};
 use kara_ml::{AlignLine, AlignRequest, MelodyRequest, MlEngine, ModelStore, SeparateRequest, StaticTools, TaskCtx, TaskEvent, ToolProvider, TranscribeRequest, native::{NativeEngine, ffmpeg}};
 use std::{path::PathBuf, sync::Arc, time::Instant};
 
+/// `KARA_SEPARATOR` names the separation model.
 fn engine() -> (NativeEngine, TaskCtx) {
     let dir = std::env::var_os("KARAOKE_MODELS").map(PathBuf::from).expect("set KARAOKE_MODELS");
     let ctx = TaskCtx::new(Default::default(), |e| if let TaskEvent::Preparing { step, value } = e && ((value * 100.0) as u32).is_multiple_of(25) { println!("{step} {:.0}%", value * 100.0) });
-    (NativeEngine::new(ModelStore::open(dir).unwrap(), Arc::new(StaticTools::default())), ctx)
+    let e = NativeEngine::new(ModelStore::open(dir).unwrap(), Arc::new(StaticTools::default()));
+    let mut s = kara_core::AppSettings::for_scenario(kara_core::Scenario::Personal, String::new()).models;
+    if let Ok(m) = std::env::var("KARA_SEPARATOR") { s.overrides.insert("separation".into(), m); }
+    e.configure(&s);
+    (e, ctx)
 }
 const SR: u32 = 48_000;
 /// A sung-like tone per note: harmonics with a vowel-shaped spectrum and a little vibrato.
@@ -90,10 +95,12 @@ async fn real_song() {
     let t = Instant::now();
     let o = e.separate(SeparateRequest { input: song, out_dir: d.path().into(), lang: Lang::Unknown }, &ctx).await.unwrap();
     println!("separated in {:.1} s", t.elapsed().as_secs_f32());
+    // `KARA_KEEP` takes the result to listen to, or to compare.
+    if let Some(to) = std::env::var_os("KARA_KEEP").map(PathBuf::from) { for p in o.files.values() { std::fs::copy(p, to.join(p.file_name().unwrap())).unwrap(); } return }
     let v = o.get(StemKind::Lead).unwrap().clone();
     let t = Instant::now();
     println!("language {:?}", e.detect_language(v.clone(), &ctx).await.unwrap());
-    let h = e.transcribe(TranscribeRequest { input: v.clone(), lang: Lang::Unknown, hint: None }, &ctx).await.unwrap();
+    let h = e.transcribe(TranscribeRequest { input: v.clone(), lang: Lang::Unknown }, &ctx).await.unwrap();
     println!("transcribed in {:.1} s", t.elapsed().as_secs_f32());
     for s in &h.segments { println!("{:>6}–{:<6} {}", s.start_ms, s.end_ms, s.text) }
     let lines: Vec<AlignLine> = h.segments.iter().take(6).enumerate().map(|(i, s)| AlignLine { id: i.to_string(), text: s.text.clone(), tokens: s.tokens.iter().map(|t| t.text.clone()).collect(), start_ms: None, end_ms: None }).collect();

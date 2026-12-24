@@ -8,6 +8,7 @@ the original, phase included, and content above 22 kHz is kept.
 from __future__ import annotations
 
 import logging
+import os
 from pathlib import Path
 
 import numpy as np
@@ -101,17 +102,78 @@ class Separator:
         return out / np.maximum(weight, 1e-9)
 
 
+class Demucs:
+    """HT-Demucs with ONNX Runtime: several times as fast as the RoFormers, with more of the
+    instruments left in the voice. The file is the vocals expert of the fine-tuned set."""
+
+    CHUNK, VOCALS = 343980, 3
+    LIMIT_MB = 3072
+
+    def __init__(self, model_id: str, device: str):
+        torch()  # brings the CUDA libraries that ONNX Runtime needs
+        import onnxruntime as ort
+
+        o = ort.SessionOptions()
+        o.log_severity_level = 3
+        o.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
+        cuda = ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested", "gpu_mem_limit": self.LIMIT_MB << 20, "cudnn_conv_algo_search": "HEURISTIC"})
+        self.net = ort.InferenceSession(str(require(model_id) / "model.onnx"), o, providers=[cuda, "CPUExecutionProvider"] if device == "cuda" else ["CPUExecutionProvider"])
+        self.id, self.device = model_id, device
+        if device == "cuda" and self.net.get_providers()[0] != cuda[0]:
+            log.warning("ONNX Runtime cannot use the GPU; separation runs on the CPU")
+
+    def __call__(self, x: np.ndarray, ctx: Ctx) -> np.ndarray:
+        """x: (2, n) at 44.1 kHz -> the vocals, same shape."""
+        n, c = x.shape[1], self.CHUNK
+        out, weight = np.zeros_like(x), np.zeros(n, np.float32)
+        win = np.minimum(np.arange(1, c + 1), np.arange(c, 0, -1)).astype(np.float32)
+        starts = range(0, max(n - c // 4, 1), c * 3 // 4)
+        for i, a in enumerate(starts):
+            ctx.progress(i / len(starts))
+            piece = x[:, a : a + c]
+            m = piece.shape[1]
+            if np.abs(piece).max(initial=0) > 1e-5:  # it divides by the level, which silence does not have
+                y = self.net.run(None, {"mix": np.pad(piece, ((0, 0), (0, c - m)))[None].astype(np.float32)})[0][0, self.VOCALS]
+                if not np.isfinite(y).all():
+                    raise ModelFailed("separation produced invalid samples")
+                out[:, a : a + m] += y[:, :m] * win[:m]
+            weight[a : a + m] += win[:m]
+        ctx.progress(1.0)
+        return out / np.maximum(weight, 1e-9)
+
+
+DEMUCS = "htdemucs-ft-vocals"
+SEPARATORS = {**dict.fromkeys(ARCH, Separator), DEMUCS: Demucs}
+
+
+def _separator(model_id: str, device: str):
+    return SEPARATORS[model_id](model_id, device)
+
+
 def _second_choice(rt: Runtime, used: str, mix: np.ndarray, vocals: np.ndarray) -> str | None:
     """Very old or narrow-band recordings can defeat a model completely: silence although the
     mix clearly holds a voice. Another installed model gets a try then."""
     if float(np.percentile(rms_db(vocals.mean(axis=0), SR, 50, 100), 95)) > -55:
         return None
-    others = [m["id"] for m in manifest()["models"] if "separation" in m["tasks"] and m["id"] != used and m["id"] in ARCH and installed(m["id"])]
+    others = [m["id"] for m in manifest()["models"] if "separation" in m["tasks"] and m["id"] != used and m["id"] in SEPARATORS and installed(m["id"])]
     voice = voice_probability(rt, resample(mix.mean(axis=0), SR, 16000)) if others else None
+    voice = None if voice is None else voice.max(axis=1)
     return others[0] if voice is not None and float((voice > 0.6).mean()) > 0.2 else None
 
 
 SPLIT_WAIT_S = 120.0
+
+# With rough vocals the karaoke model takes parts of the lead for backing. Some of the
+# instruments in its input prevent that; `_within` then removes them from the lead.
+HINT = {DEMUCS: 0.5}
+
+
+def _within(vocals: np.ndarray, lead: np.ndarray) -> np.ndarray:
+    """The vocals, in each time and frequency at most as loud as `lead`."""
+    t = torch()
+    win = t.hann_window(2048)
+    v, l = (t.stft(t.from_numpy(x), 2048, 512, window=win, return_complex=True) for x in (vocals, lead))
+    return t.istft(v * (l.abs() / (v.abs() + 1e-8)).clamp(max=1), 2048, 512, window=win, length=vocals.shape[1]).numpy()
 
 
 def _split(rt: Runtime, model_id: str, vocals: np.ndarray, p: dict, ctx: Ctx) -> np.ndarray | None:
@@ -120,7 +182,7 @@ def _split(rt: Runtime, model_id: str, vocals: np.ndarray, p: dict, ctx: Ctx) ->
     for wait in (p.get("wait_vram_s"), SPLIT_WAIT_S):
         try:
             device = rt.device(model_id, {**p, "wait_vram_s": wait}, ctx)
-            return rt.get(model_id, device, lambda d: Separator(model_id, d), ctx)(vocals, ctx)
+            return rt.get(model_id, device, lambda d: _separator(model_id, d), ctx)(vocals, ctx)
         except GpuOutOfMemory as e:
             log.warning("lead and backing: %s", e)
             rt.unload()
@@ -152,7 +214,7 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     if split_id:
         split_id = resolve("separation.karaoke", split_id, p.get("tier") or "max")
     for i in filter(None, (vocal_id, split_id)):
-        if i not in ARCH:
+        if i not in SEPARATORS:
             raise InvalidInput(f"{i} is not a separation model")
     split = bool(split_id) and bool({"lead", "backing"} & set(stems))
     out_dir = Path(p["out_dir"])
@@ -166,13 +228,13 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     ctx.progress(0.02)
 
     device = rt.device(vocal_id, p, ctx)
-    net = rt.get(vocal_id, device, lambda d: Separator(vocal_id, d), ctx)
+    net = rt.get(vocal_id, device, lambda d: _separator(vocal_id, d), ctx)
     vocals44 = net(x, ctx.sub(0.03, 0.6 if split else 0.93))
     if other := _second_choice(rt, vocal_id, x, vocals44):
         log.info("%s found no vocals; trying %s", vocal_id, other)
         vocal_id = other
         device = rt.device(other, p, ctx)
-        vocals44 = rt.get(other, device, lambda d: Separator(other, d), ctx)(x, ctx.sub(0.6, 0.63) if split else ctx.sub(0.93, 0.95))
+        vocals44 = rt.get(other, device, lambda d: _separator(other, d), ctx)(x, ctx.sub(0.6, 0.63) if split else ctx.sub(0.93, 0.95))
     vocals = fit_length(resample(vocals44, SR, audio.OUT_SR), n)
     files: dict[str, str | None] = dict.fromkeys(stems)
     whole = False
@@ -186,7 +248,12 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
 
     save("instrumental", lambda: mix - vocals)
     save("vocals", lambda: vocals)
-    lead44 = _split(rt, split_id, vocals44, p, ctx.sub(0.63, 0.96)) if split else None
+    lead44 = None
+    if split:
+        hint = HINT.get(vocal_id, 0.0) if vocals44.shape[1] >= 2048 else 0.0
+        lead44 = _split(rt, split_id, vocals44 + hint * (x - vocals44) if hint else vocals44, p, ctx.sub(0.63, 0.96))
+        if hint and lead44 is not None:
+            lead44 = _within(vocals44, lead44)
     if lead44 is not None:
         lead = fit_length(resample(lead44, SR, audio.OUT_SR), n)
         if no_lead(vocals, lead):

@@ -46,6 +46,7 @@ impl Router {
         let settings = ModelSettings { tier, ..s.clone() };
         if let Some(t) = &self.titles { t.configure(&settings) }
         let native = self.native.clone();
+        if let Some(n) = &native { n.configure(&settings) }
         let (order, worker): (Vec<Arc<dyn MlEngine>>, _) = match tier {
             ModelTier::Off => (vec![], None),
             _ if old.tier == tier && old.worker.is_some() => { if let Some(w) = &old.worker { w.configure(settings) } return }

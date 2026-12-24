@@ -99,11 +99,10 @@ impl SeparateOutput {
 
 #[derive(Debug, Clone)]
 pub struct TranscribeRequest {
+    /// There is no way to pass the title along: told one, recognisers write it down wherever they hear nothing else.
     pub input: PathBuf,
     /// `Lang::Unknown` lets the model decide.
     pub lang: Lang,
-    /// Title, artist or likely words. Engines may ignore it.
-    pub hint: Option<String>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct Transcript { pub lang: Lang, pub segments: Vec<HeardSegment>, pub quality: Quality }
@@ -137,11 +136,13 @@ pub struct MelodyRequest {
     pub bpm: Option<f32>,
 }
 #[derive(Debug, Clone)]
-pub struct Melody { pub f0: F0Track, pub notes: Vec<Note>, pub bpm: Option<f32>, pub beats_ms: Vec<u32>, pub downbeats_ms: Vec<u32>, pub quality: Quality }
+pub struct Melody { pub f0: F0Track, pub notes: Vec<Note>, pub bpm: Option<f32>, pub beats_ms: Vec<u32>, pub downbeats_ms: Vec<u32>, /** Where somebody talks or raps instead of singing (ms). `None` if the engine cannot tell. */ pub talk: Option<Vec<(u32, u32)>>, pub quality: Quality }
 
 #[async_trait]
 pub trait MlEngine: Send + Sync {
     fn name(&self) -> &'static str;
+    /// Changed settings. An engine without choices ignores them.
+    fn configure(&self, _: &kara_core::ModelSettings) {}
     async fn capabilities(&self) -> Capabilities;
     async fn separate(&self, req: SeparateRequest, ctx: &TaskCtx) -> Result<SeparateOutput>;
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript>;

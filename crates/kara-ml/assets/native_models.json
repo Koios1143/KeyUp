@@ -13,9 +13,19 @@
       }
     },
     {
+      "id": "htdemucs-ft-vocals-onnx", "name": "HT-Demucs FT 人聲 ONNX", "engine": "native", "tasks": ["separation"], "tier": "light", "vram_mb": 0, "ram_mb": 6000,
+      "license": "MIT", "commercial_use": true, "homepage": "https://github.com/facebookresearch/demucs",
+      "files": [{ "url": "https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/2ef0d757d3e226d0da85fb8c71514f464fcabdd0/htdemucs_ft_vocals_fp16weights.onnx", "bytes": 165612636, "sha256": "0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce", "path": "model.onnx" }]
+    },
+    {
       "id": "melband-roformer-kim-onnx", "name": "Mel-Band RoFormer (Kim) ONNX", "engine": "native", "tasks": ["separation"], "tier": "light", "vram_mb": 0,
       "license": "MIT", "commercial_use": true, "homepage": "https://huggingface.co/chibifire/mel-band-roformer-onnx",
       "files": [{ "url": "https://huggingface.co/chibifire/mel-band-roformer-onnx/resolve/7a0bb93ff706dd626fdb0e8e416f78b3efc1a7a8/mel_band_roformer_vocals.onnx", "bytes": 930965662, "sha256": "4802f129d8c685c6d523378f79189b99536444d8aea222ddf18b6df4cd8139bb", "path": "model.onnx" }]
+    },
+    {
+      "id": "bs-roformer-karaoke-anvuew-cpu", "name": "BS-RoFormer Karaoke (lead / backing)", "engine": "native", "tasks": ["separation.karaoke"], "tier": "light", "vram_mb": 0, "ram_mb": 4600,
+      "license": "GPL-3.0", "commercial_use": false, "notice": "Weights are GPL-3.0 and are only loaded as data. Do not bundle them with the application.", "homepage": "https://huggingface.co/anvuew/karaoke_bs_roformer",
+      "files": [{ "url": "https://huggingface.co/anvuew/karaoke_bs_roformer/resolve/0d4423d42e12cf2ba39ae09171028507b8a2a7be/karaoke_bs_roformer_anvuew.ckpt", "bytes": 204486925, "sha256": "206d04757cb5f75ca3b55f8a0a48f5c26aa2351d4ff3c7adbfc9affa30ea3ae4", "path": "karaoke_bs_roformer_anvuew.ckpt" }]
     },
     {
       "id": "swift-f0-onnx", "name": "SwiftF0", "engine": "native", "tasks": ["f0", "notes"], "tier": "light", "vram_mb": 0,

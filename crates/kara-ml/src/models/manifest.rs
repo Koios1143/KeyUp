@@ -166,6 +166,12 @@ impl Manifest {
 }
 
 impl Manifest {
+    /// What the native engine separates with: the model that the settings name, or the first one, which is the fastest.
+    /// An override may name a model of the worker, which is not for this engine.
+    pub fn native_separator(&self, overrides: &BTreeMap<String, String>) -> Option<&ModelSpec> {
+        let all = || self.models.iter().filter(|m| m.engine() == EngineKind::Native && !m.files.is_empty() && m.tasks.iter().any(|t| t == "separation"));
+        overrides.get("separation").and_then(|id| all().find(|m| &m.id == id)).or_else(|| all().next())
+    }
     /// Models that align lyrics in the language of `task` (`align.ja`): the one for the tier, then second opinions
     /// for `Max`. Recognition needs them too, for the times of the words.
     pub fn aligners(&self, task: &str, tier: ModelTier, overrides: &BTreeMap<String, String>) -> Vec<String> {

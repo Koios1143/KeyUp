@@ -182,7 +182,7 @@ struct WireF0 { hop_ms: f32, cents: Vec<Option<f64>>, #[serde(default)] rms_db: 
 #[derive(Deserialize)]
 struct WireNote { start_ms: f64, end_ms: f64, midi: f32, #[serde(default)] confidence: Option<f32> }
 #[derive(Deserialize)]
-struct WireMelody { f0: WireF0, #[serde(default)] notes: Vec<WireNote>, #[serde(default)] bpm: Option<f32>, #[serde(default)] beats_ms: Option<Vec<f64>>, #[serde(default)] downbeats_ms: Option<Vec<f64>> }
+struct WireMelody { f0: WireF0, #[serde(default)] notes: Vec<WireNote>, #[serde(default)] bpm: Option<f32>, #[serde(default)] beats_ms: Option<Vec<f64>>, #[serde(default)] downbeats_ms: Option<Vec<f64>>, #[serde(default)] talk_ms: Option<Vec<(f64, f64)>> }
 #[derive(Deserialize)]
 struct WireSeparated { files: std::collections::BTreeMap<String, Option<PathBuf>>, #[serde(default)] no_lead: bool }
 #[derive(Deserialize)]
@@ -253,7 +253,6 @@ impl MlEngine for WorkerEngine {
         let [m] = many(self.ready(Work::Transcribe(req.lang), ctx)?)?;
         let mut p = json!({ "input": path(&req.input), "model": m.id });
         if let Some(l) = lang_code(req.lang) { p["lang"] = l }
-        if let Some(h) = req.hint.filter(|h| !h.trim().is_empty()) { p["hint"] = h.into() }
         let w: WireTranscript = parse("transcribe", self.run("transcribe", p, &[&m], ctx).await?)?;
         let lang = w.lang.as_deref().map_or(req.lang, parse_lang);
         let segments = w.segments.into_iter().map(|s| HeardSegment {
@@ -287,7 +286,8 @@ impl MlEngine for WorkerEngine {
         let mut rms_db: Vec<i8> = w.f0.rms_db.into_iter().map(|c| num(c).clamp(-120.0, 0.0) as i8).collect();
         rms_db.resize(cents.len(), -120);
         let notes = w.notes.into_iter().filter(|n| n.midi.is_finite() && n.end_ms > n.start_ms).map(|n| Note { start_ms: ms(n.start_ms), end_ms: ms(n.end_ms), midi: n.midi, part: Part::A, line: None, token: None, confidence: conf(n.confidence, 0.8) }).collect();
-        Ok(Melody { f0: F0Track { hop_ms: w.f0.hop_ms, cents, rms_db }, notes, bpm: w.bpm.filter(|b| b.is_finite() && *b > 0.0), beats_ms: w.beats_ms.unwrap_or_default().into_iter().map(ms).collect(), downbeats_ms: w.downbeats_ms.unwrap_or_default().into_iter().map(ms).collect(), quality: Quality::High })
+        let talk = w.talk_ms.map(|t| t.into_iter().map(|(a, b)| (ms(a), ms(b))).filter(|t| t.1 > t.0).collect());
+        Ok(Melody { f0: F0Track { hop_ms: w.f0.hop_ms, cents, rms_db }, notes, bpm: w.bpm.filter(|b| b.is_finite() && *b > 0.0), beats_ms: w.beats_ms.unwrap_or_default().into_iter().map(ms).collect(), downbeats_ms: w.downbeats_ms.unwrap_or_default().into_iter().map(ms).collect(), talk, quality: Quality::High })
     }
 
     async fn detect_language(&self, input: PathBuf, ctx: &TaskCtx) -> Result<(Lang, f32)> {

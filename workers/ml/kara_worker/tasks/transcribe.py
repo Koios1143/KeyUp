@@ -55,7 +55,7 @@ def shorten_loops(s: str, keep: int = 4, limit: int = 12) -> str:
 
 
 def transcribe(rt: Runtime, p: dict, ctx: Ctx) -> dict:
-    """params: input, lang?, model?, hint?, device?, wait_vram_s?, tier?"""
+    """params: input, lang?, model?, device?, wait_vram_s?, tier?"""
     x = audio.load_mono(p["input"], SR)
     act = activity(rt, x)
     parts = phrases(act)
@@ -66,12 +66,11 @@ def transcribe(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         return {"lang": lang or "other", "segments": [], "model": mid}
     asr = load_asr(rt, mid, p, ctx)
     ctx.progress(0.12)
-    hint = p.get("hint")
     clips = [x[a * SR // 1000 : b * SR // 1000] for a, b in parts]
     voiced = [int(act.on[a // 10 : b // 10].sum()) * 10 for a, b in parts]
-    heard = _batches(asr, mid, clips, lang, hint, ctx.sub(0.12, 0.7))
+    heard = _batches(asr, mid, clips, lang, ctx.sub(0.12, 0.7))
 
-    # Second chance for suspicious phrases: alone, in halves, without the hint.
+    # Second chance for suspicious phrases: alone and in halves.
     result: list[tuple[int, int, Heard]] = []
     for i, ((a, b), h) in enumerate(zip(parts, heard)):
         why = implausible(h, voiced[i])
@@ -81,7 +80,7 @@ def transcribe(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         pieces = _halves(act, a, b) if b - a > 6000 else [(a, b)]
         kept = 0
         if why != "empty" or voiced[i] > 1500:
-            again = _batches(asr, mid, [x[c * SR // 1000 : d * SR // 1000] for c, d in pieces], lang, None, ctx.sub(0.7, 0.7))
+            again = _batches(asr, mid, [x[c * SR // 1000 : d * SR // 1000] for c, d in pieces], lang, ctx.sub(0.7, 0.7))
             for (c, d), g in zip(pieces, again):
                 if implausible(g, int(act.on[c // 10 : d // 10].sum()) * 10) is None:
                     result.append((c, d, g))
@@ -103,14 +102,14 @@ def _halves(act: Activity, a: int, b: int) -> list[tuple[int, int]]:
     return [(a, mid), (mid, b)]
 
 
-def _batches(asr, mid: str, clips: list[np.ndarray], lang, hint, ctx: Ctx) -> list[Heard]:
+def _batches(asr, mid: str, clips: list[np.ndarray], lang, ctx: Ctx) -> list[Heard]:
     order = sorted(range(len(clips)), key=lambda i: -len(clips[i]))  # similar lengths together
     ladder, out, at = Adaptive(list(asr.BATCH), mid), [None] * len(clips), 0
     while at < len(order):
         ctx.check()
         ids = order[at : at + ladder.size]
         try:
-            for i, h in zip(ids, asr([clips[i] for i in ids], lang, hint, ctx)):
+            for i, h in zip(ids, asr([clips[i] for i in ids], lang, ctx)):
                 out[i] = h
         except Exception as e:
             ladder.shrink(e)

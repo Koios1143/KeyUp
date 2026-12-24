@@ -149,6 +149,31 @@
       ]
     },
     {
+      "id": "htdemucs-ft-vocals",
+      "name": "HT-Demucs FT 人聲",
+      "tasks": [
+        "separation"
+      ],
+      "tier": "light",
+      "family": "separation",
+      "bytes": 165612636,
+      "vram_mb": 3500,
+      "ram_mb": 3000,
+      "license": "MIT",
+      "commercial_use": true,
+      "homepage": "https://github.com/facebookresearch/demucs",
+      "repo": "StemSplitio/htdemucs-ft-vocals-onnx",
+      "revision": "2ef0d757d3e226d0da85fb8c71514f464fcabdd0",
+      "files": [
+        {
+          "path": "model.onnx",
+          "bytes": 165612636,
+          "sha256": "0cbe651f535415c9d26a7bb614f7d322dd5a080fa0298f2e50f478030a994dce",
+          "url": "https://huggingface.co/StemSplitio/htdemucs-ft-vocals-onnx/resolve/2ef0d757d3e226d0da85fb8c71514f464fcabdd0/htdemucs_ft_vocals_fp16weights.onnx"
+        }
+      ]
+    },
+    {
       "id": "mel-roformer-kim",
       "name": "Mel-Band RoFormer (Kim)",
       "tasks": [

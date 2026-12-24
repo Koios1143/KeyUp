@@ -287,3 +287,13 @@ def test_confidence_marks_notes_that_nothing_confirms():
     assert _confidence(m, (0.4, 0.6, 62.0), True)[0] == UNSURE
     assert _confidence(m, (0.0, 0.4, 74.0), True) == (1.0, 62.0)
     assert 0.3 <= _confidence(m, (0.6, 0.8, 62.0), True)[0] < 1
+
+
+def test_lines_without_notes_are_looked_at_again():
+    midi = np.zeros(1000)
+    midi[100:300] = 60
+    midi[320:500] = 62  # a short breath in between
+    midi[700:740] = 64  # too short to be a line
+    midi[800:950] = 65
+    assert mel.overlooked([(8.0, 9.5, 65.0)], midi) == [(100, 500)]
+    assert mel.overlooked([(1.0, 5.0, 60.0), (8.03, 9.46, 65.0)], midi) == []

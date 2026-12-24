@@ -200,14 +200,14 @@ async fn out_of_memory_unloads_waits_and_retries() {
         "transcribe" => Do::Reply(json!({"lang": "cmn", "segments": [{"start_ms": 10.4, "end_ms": 900, "text": "你好", "tokens": [{"text": "你", "start_ms": 10, "end_ms": 400}]}]})),
         _ => Do::Reply(json!({})),
     });
-    let out = r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh, hint: None }, &TaskCtx::detached()).await.unwrap();
+    let out = r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh }, &TaskCtx::detached()).await.unwrap();
     assert_eq!((out.lang, out.segments[0].start_ms), (Lang::Zh, 10));
     assert_eq!(*r.fake.log.lock().unwrap(), ["transcribe", "unload", "transcribe"]);
 }
 #[tokio::test]
 async fn waits_for_vram_and_counts_what_the_worker_holds() {
     let r = rig(|_, _, _| Do::Reply(json!({"lang": "zh", "segments": []})));
-    let req = TranscribeRequest { input: "x".into(), lang: Lang::Zh, hint: None };
+    let req = TranscribeRequest { input: "x".into(), lang: Lang::Zh };
     r.engine.transcribe(req.clone(), &TaskCtx::detached()).await.unwrap();
     // The model is loaded now, so little is free, but the same family needs no more.
     r.vram.0.store(500, Ordering::SeqCst);
@@ -227,7 +227,7 @@ async fn waits_for_as_much_as_the_worker_wants() {
     let (ctx, ev) = collecting();
     let v = r.vram.clone();
     tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(40)).await; v.0.store(9000, Ordering::SeqCst) });
-    r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh, hint: None }, &ctx).await.unwrap();
+    r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh }, &ctx).await.unwrap();
     assert!(matches!(ev.lock().unwrap()[0], TaskEvent::WaitingForGpu { free_mb: 5900, .. }), "{:?}", ev.lock().unwrap());
 }
 #[tokio::test]
@@ -242,7 +242,7 @@ async fn a_task_waits_for_its_turn_before_it_unloads_the_model_of_another() {
     // Leaves "qwen" in VRAM.
     r.engine.detect_language("x".into(), &TaskCtx::detached()).await.unwrap();
     let first = TaskCtx::new(CancellationToken::new(), |_| {});
-    let (long, other) = (r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh, hint: None }, &first), async {
+    let (long, other) = (r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh }, &first), async {
         while !log().contains(&"transcribe".to_string()) { tokio::time::sleep(Duration::from_millis(1)).await }
         let second = TaskCtx::detached();
         let (sep, ()) = tokio::join!(r.engine.separate(SeparateRequest { input: "in".into(), out_dir: r.dir.path().into(), lang: Lang::Zh }, &second), async {
@@ -331,7 +331,7 @@ async fn a_worker_that_waits_for_the_gpu_says_so() {
 #[tokio::test]
 async fn damaged_packages_are_told_apart_from_failed_tasks() {
     let r = rig(|_, m, _| if m == "transcribe" { Do::Fail("environment_broken") } else { Do::Block });
-    let e = r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh, hint: None }, &TaskCtx::detached()).await.unwrap_err();
+    let e = r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh }, &TaskCtx::detached()).await.unwrap_err();
     assert!(matches!(e, MlError::Environment(_)) && e.code() == kara_core::ErrorCode::WorkerUnavailable);
     // Not installed by us, so there is nothing to repair.
     assert!(matches!(r.engine.begin_repair().await, Err(MlError::Unsupported(_))));
@@ -343,5 +343,5 @@ async fn damaged_packages_are_told_apart_from_failed_tasks() {
 #[tokio::test]
 async fn garbage_results_are_errors_not_panics() {
     let r = rig(|_, _, _| Do::Reply(json!({"segments": "?"})));
-    assert!(matches!(r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh, hint: None }, &TaskCtx::detached()).await, Err(MlError::Worker(_))));
+    assert!(matches!(r.engine.transcribe(TranscribeRequest { input: "x".into(), lang: Lang::Zh }, &TaskCtx::detached()).await, Err(MlError::Worker(_))));
 }

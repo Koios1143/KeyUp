@@ -2,6 +2,7 @@
 
 pub mod download;
 mod manifest;
+pub mod options;
 pub mod plan;
 
 pub use manifest::{EngineKind, Extract, FileSpec, Manifest, ModelSpec, lang_task};

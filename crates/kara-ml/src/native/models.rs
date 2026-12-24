@@ -57,8 +57,17 @@ fn checked(status: ort::sys::OrtStatusPtr) -> Result<()> {
 /// A model in memory. The order of the fields matters: the session goes first.
 pub(super) struct Loaded { pub session: Session, _arena: Option<Arena> }
 
-/// `parts`: see [`graph::in_parts`].
-pub(super) fn load(dylib: &Path, model: &Path, threads: usize, parts: bool) -> Result<Loaded> {
+/// How a model gets into memory.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum From {
+    File,
+    /// See [`graph::in_parts`].
+    Parts,
+    /// This graph, whose weights are in the file.
+    Graph(&'static [u8]),
+}
+
+pub(super) fn load(dylib: &Path, model: &Path, threads: usize, from: From) -> Result<Loaded> {
     let env = environment(dylib)?;
     // Another engine in this process may have one already, which only tests do.
     let arena = Arena::new(env).inspect_err(|e| tracing::debug!(error = %e, "default arena")).ok();
@@ -77,9 +86,11 @@ pub(super) fn load(dylib: &Path, model: &Path, threads: usize, parts: bool) -> R
             .with_memory_pattern(false).map_err(failed)?;
         if arena.is_some() { b.with_env_allocators().map_err(failed) } else { Ok(b) }
     };
-    if parts && let Some(folder) = model.parent().and_then(Path::to_str) {
-        let r = graph::in_parts(model).map_err(failed).and_then(|g| g.ok_or_else(|| failed("not built as expected")))
-            .and_then(|g| builder()?.with_config_entry("session.model_external_initializers_file_folder_path", folder).map_err(failed)?.commit_from_memory(&g).map_err(failed));
+    let folder = model.parent().and_then(Path::to_str);
+    let beside = |g: &[u8], folder: &str| builder()?.with_config_entry("session.model_external_initializers_file_folder_path", folder).map_err(failed)?.commit_from_memory(g).map_err(failed);
+    if let From::Graph(g) = from { return Ok(Loaded { session: beside(g, folder.ok_or_else(|| failed("the folder of the models has a name that is not text"))?)?, _arena: arena }) }
+    if from == From::Parts && let Some(folder) = folder {
+        let r = graph::in_parts(model).map_err(failed).and_then(|g| g.ok_or_else(|| failed("not built as expected"))).and_then(|g| beside(&g, folder));
         match r {
             Ok(session) => return Ok(Loaded { session, _arena: arena }),
             Err(e @ MlError::OutOfMemory(_)) => return Err(e),
@@ -108,18 +119,65 @@ const SEGMENT: usize = 352_800;
 const FRAMES: usize = 801;
 const BINS: usize = 1025;
 
+/// Adds overlapping segments of one stereo signal. Raised cosine at both ends; the first and last segment keep their
+/// outer edge.
+struct Joined { out: Vec<f32>, weight: Vec<f32>, fade: usize, segment: usize, count: usize }
+impl Joined {
+    fn new(len: usize, segment: usize, overlap: f32) -> Self {
+        let fade = ((segment as f32 * overlap.clamp(0.02, 0.5)) as usize).max(1);
+        let count = if len <= segment { 1 } else { (len - segment).div_ceil(segment - fade) + 1 };
+        Self { out: vec![0.0; len * 2], weight: vec![0.0; len], fade, segment, count }
+    }
+    fn start(&self, i: usize) -> usize { i * (self.segment - self.fade) }
+    fn add(&mut self, i: usize, ch: usize, y: &[f32]) {
+        let (start, fade) = (self.start(i), self.fade);
+        let ramp = |d: usize| if d >= fade { 1.0 } else { 0.5 - 0.5 * (std::f32::consts::PI * (d as f32 + 0.5) / fade as f32).cos() };
+        for (j, v) in y.iter().enumerate().take(self.weight.len().saturating_sub(start)) {
+            let w = (if i == 0 { 1.0 } else { ramp(j) }) * (if i + 1 == self.count { 1.0 } else { ramp(self.segment - 1 - j) });
+            self.out[(start + j) * 2 + ch] += v * w;
+            if ch == 0 { self.weight[start + j] += w }
+        }
+    }
+    fn finish(mut self) -> Result<Vec<f32>> {
+        for (f, w) in self.out.chunks_exact_mut(2).zip(&self.weight) { let g = 1.0 / w.max(1e-6); f[0] *= g; f[1] *= g }
+        if self.out.iter().any(|v| !v.is_finite()) { return Err(MlError::ModelFailed("separation produced invalid samples".into())) }
+        Ok(self.out)
+    }
+}
+
+/// HT-Demucs takes the waveform: 7.8 s of both channels, one after the other.
+const DEMUCS: usize = 343_980;
+/// Vocals of an interleaved stereo mix by HT-Demucs, about three times as fast as [`separate`] and less clean.
+pub(super) fn separate_fast(s: &mut Session, mix: &[f32], overlap: f32, rt: &tokio::runtime::Handle, cancel: &CancellationToken, progress: &dyn Fn(usize, usize)) -> Result<Vec<f32>> {
+    let mut all = Joined::new(mix.len() / 2, DEMUCS, overlap);
+    for i in 0..all.count {
+        progress(i, all.count);
+        let start = all.start(i);
+        let input: Vec<f32> = (0..2 * DEMUCS).map(|p| mix.get((start + p % DEMUCS) * 2 + p / DEMUCS).copied().unwrap_or(0.0)).collect();
+        // The network normalises by the level, which silence does not have.
+        if input.iter().all(|v| v.abs() < 1e-5) { for ch in 0..2 { all.add(i, ch, &input[ch * DEMUCS..][..DEMUCS]) } continue }
+        let tensor = Tensor::from_array(([1i64, 2, DEMUCS as i64], input)).map_err(failed)?;
+        let voice = cancellable(rt, cancel, |o| {
+            let r = s.run_with_options(ort::inputs!["mix" => tensor], o).map_err(failed)?;
+            let (shape, data) = r["stems"].try_extract_tensor::<f32>().map_err(failed)?;
+            // Drums, bass, other, vocals.
+            if data.len() != 4 * 2 * DEMUCS { return Err(failed(format!("unexpected output shape {shape:?}"))) }
+            Ok(data[3 * 2 * DEMUCS..].to_vec())
+        })?;
+        for ch in 0..2 { all.add(i, ch, &voice[ch * DEMUCS..][..DEMUCS]) }
+    }
+    progress(all.count, all.count);
+    all.finish()
+}
+
 /// Vocals of an interleaved stereo mix. `overlap` is the shared part of neighbouring segments, 0–0.5.
-pub(super) fn separate(s: &mut Session, mix: &[f32], overlap: f32, rt: &tokio::runtime::Handle, cancel: &CancellationToken, progress: impl Fn(usize, usize)) -> Result<Vec<f32>> {
+pub(super) fn separate(s: &mut Session, mix: &[f32], overlap: f32, rt: &tokio::runtime::Handle, cancel: &CancellationToken, progress: &dyn Fn(usize, usize)) -> Result<Vec<f32>> {
     let stft = Stft::new(2048, 441);
     let len = mix.len() / 2;
-    let fade = ((SEGMENT as f32 * overlap.clamp(0.02, 0.5)) as usize).max(1);
-    let step = SEGMENT - fade;
-    let count = if len <= SEGMENT { 1 } else { (len - SEGMENT).div_ceil(step) + 1 };
-    let mut out = vec![0.0f32; mix.len()];
-    let mut weight = vec![0.0f32; len];
-    for i in 0..count {
-        progress(i, count);
-        let start = i * step;
+    let mut all = Joined::new(len, SEGMENT, overlap);
+    for i in 0..all.count {
+        progress(i, all.count);
+        let start = all.start(i);
         let mut input = vec![0.0f32; 2 * BINS * FRAMES * 2];
         for ch in 0..2 {
             let x: Vec<f32> = (0..SEGMENT).map(|j| mix.get((start + j) * 2 + ch).copied().unwrap_or(0.0)).collect();
@@ -134,19 +192,54 @@ pub(super) fn separate(s: &mut Session, mix: &[f32], overlap: f32, rt: &tokio::r
         })?;
         for ch in 0..2 {
             let y = stft.inverse(SEGMENT, |k, t| { let p = ((ch * BINS + k) * FRAMES + t) * 2; Complex32::new(spec[p], spec[p + 1]) });
-            for (j, v) in y.iter().enumerate().take(len.saturating_sub(start)) {
-                // Raised cosine at both ends; the first and last segment keep their outer edge.
-                let ramp = |d: usize| if d >= fade { 1.0 } else { 0.5 - 0.5 * (std::f32::consts::PI * (d as f32 + 0.5) / fade as f32).cos() };
-                let w = (if i == 0 { 1.0 } else { ramp(j) }) * (if i + 1 == count { 1.0 } else { ramp(SEGMENT - 1 - j) });
-                out[(start + j) * 2 + ch] += v * w;
-                if ch == 0 { weight[start + j] += w }
-            }
+            all.add(i, ch, &y);
         }
     }
-    for (f, w) in out.chunks_exact_mut(2).zip(&weight) { let g = 1.0 / w.max(1e-6); f[0] *= g; f[1] *= g }
-    progress(count, count);
-    if out.iter().any(|v| !v.is_finite()) { return Err(MlError::ModelFailed("separation produced invalid samples".into())) }
-    Ok(out)
+    progress(all.count, all.count);
+    all.finish()
+}
+
+/// The lead voice out of all vocals, by the network of `karaoke_split.onnx`: per frame and bin left and right, each as
+/// a complex number, to a mask of the same shape.
+///
+/// `rest` is the instruments, for rough vocals: with those alone it takes parts of the lead for backing. Half of the
+/// instruments in the input prevents that, and the lead is then at most what the vocals have.
+pub(super) fn lead(s: &mut Session, vocals: &[f32], rest: Option<&[f32]>, overlap: f32, rt: &tokio::runtime::Handle, cancel: &CancellationToken, progress: &dyn Fn(usize, usize)) -> Result<Vec<f32>> {
+    // 11.6 s. With eight seconds it loses the lead more often.
+    const FRAMES: usize = 1001;
+    const SEGMENT: usize = 512_000;
+    let stft = Stft::new(2048, 512);
+    let mut all = Joined::new(vocals.len() / 2, SEGMENT, overlap);
+    for i in 0..all.count {
+        progress(i, all.count);
+        let start = all.start(i);
+        let mut parts: [Vec<f32>; 2] = std::array::from_fn(|ch| (0..SEGMENT).map(|j| vocals.get((start + j) * 2 + ch).copied().unwrap_or(0.0)).collect());
+        // Nobody sings.
+        if parts.iter().flatten().all(|v| v.abs() < 1e-4) { for (ch, p) in parts.iter().enumerate() { all.add(i, ch, p) } continue }
+        let mut spec = vec![0.0f32; FRAMES * BINS * 4];
+        let fill = |spec: &mut [f32], parts: &[Vec<f32>; 2]| for (ch, p) in parts.iter().enumerate() { stft.forward(p, |k, t, v| { let p = (t * BINS + k) * 4 + ch * 2; spec[p] = v.re; spec[p + 1] = v.im }) };
+        let voice = rest.map(|_| { let mut v = spec.clone(); fill(&mut v, &parts); v });
+        if let Some(rest) = rest { for (ch, p) in parts.iter_mut().enumerate() { for (j, x) in p.iter_mut().enumerate() { *x += 0.5 * rest.get((start + j) * 2 + ch).copied().unwrap_or(0.0) } } }
+        fill(&mut spec, &parts);
+        let tensor = Tensor::from_array(([1i64, FRAMES as i64, BINS as i64 * 4], spec.clone())).map_err(failed)?;
+        let mask = cancellable(rt, cancel, |o| {
+            let r = s.run_with_options(ort::inputs!["spectrum" => tensor], o).map_err(failed)?;
+            let (shape, data) = r["mask"].try_extract_tensor::<f32>().map_err(failed)?;
+            if data.len() != spec.len() { return Err(failed(format!("unexpected output shape {shape:?}"))) }
+            Ok(data.to_vec())
+        })?;
+        for ch in 0..2 {
+            let y = stft.inverse(SEGMENT, |k, t| {
+                if k == 0 { return Complex32::default() }
+                let p = (t * BINS + k) * 4 + ch * 2;
+                let y = Complex32::new(spec[p], spec[p + 1]) * Complex32::new(mask[p], mask[p + 1]);
+                voice.as_ref().map_or(y, |v| { let v = Complex32::new(v[p], v[p + 1]); v * (y.norm() / (v.norm() + 1e-8)).min(1.0) })
+            });
+            all.add(i, ch, &y);
+        }
+    }
+    progress(all.count, all.count);
+    all.finish()
 }
 
 // ---- f0 ----
