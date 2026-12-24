@@ -11,6 +11,8 @@
   - `WorkerEngine`：以 uv 安裝 Python 環境到 `<data>/worker-env`（CPU 版 PyTorch 依 `workers/ml/torch-cpu.txt` 核對雜湊），用 JSON-lines 與 worker 溝通；
     當掉會重啟（間隔遞增），閒置會結束以釋放顯示記憶體。
   - `NativeEngine`（feature `native`）：不需要 Python。分離、音高、音符、對齊；辨識品質標為 `Basic`，不分和聲。
+    四分鐘的歌最多用約 2.4 GB 記憶體，閒置一分鐘後放掉模型。`native/graph.rs` 在載入時把分離模型的注意力拆成十份依序算，
+    結果相同；`native/models.rs` 的 `load` 說明其餘設定為什麼不能用 ONNX Runtime 的預設值（會用到 17 GB）。
 - 執行工作時不下載任何東西。`needs(工作)` 回傳缺少的必要項目、只會改善結果的項目，以及已安裝的模型能否代替；
   缺少必要項目時工作回 `ModelMissing`。`permit(ids)` 記下使用者同意的項目（`<models>/permitted.json`），`install(ids)` 下載。
 - `TaskCtx::installed_only`：缺少慣用模型時，改用任何做得到的已安裝模型。

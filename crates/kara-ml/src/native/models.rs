@@ -1,8 +1,8 @@
 //! The three ONNX models of the native engine. Everything here blocks; call it on a blocking thread.
 
-use super::{ctc::Emissions, stft::Stft};
+use super::{ctc::Emissions, graph, stft::Stft};
 use crate::{MlError, Result};
-use ort::{environment::Environment, session::{RunOptions, Session}, value::Tensor};
+use ort::{AsPointer, environment::Environment, memory::{AllocationDevice, AllocatorType, MemoryInfo, MemoryType}, session::{RunOptions, Session}, value::Tensor};
 use realfft::num_complex::Complex32;
 use std::{collections::HashMap, path::Path, sync::{Arc, OnceLock}};
 use tokio_util::sync::CancellationToken;
@@ -22,13 +22,72 @@ fn environment(dylib: &Path) -> Result<&'static Environment> {
     Ok(ENV.get_or_init(|| env))
 }
 
-pub(super) fn session(dylib: &Path, model: &Path, threads: usize) -> Result<Session> {
-    environment(dylib)?;
-    Session::builder(environment(dylib)?).map_err(failed)?
-        .with_intra_threads(threads.max(1)).map_err(failed)?
-        // Spinning threads would keep every core busy between chunks.
-        .with_intra_op_spinning(false).map_err(failed)?
-        .commit_from_file(model).map_err(failed)
+/// Where sessions get their memory from. The arena that ONNX Runtime uses by default doubles whenever it is too
+/// small; this one grows by what is needed. Everything goes back when it and its session are dropped.
+struct Arena { env: &'static Environment, info: MemoryInfo<'static> }
+impl Arena {
+    fn new(env: &'static Environment) -> Result<Self> {
+        let info = MemoryInfo::new(AllocationDevice::CPU, 0, AllocatorType::Arena, MemoryType::Default).map_err(failed)?;
+        let (keys, values, mut cfg) = ([c"arena_extend_strategy".as_ptr()], [1usize], std::ptr::null_mut());
+        // SAFETY: one key and one value, which live until the call returns; `cfg` is written on success only.
+        checked(unsafe { (ort::api().CreateArenaCfgV2)(keys.as_ptr(), values.as_ptr(), keys.len(), &mut cfg) })?;
+        // SAFETY: all three pointers are valid. The environment copies both descriptions and has a lock of its own.
+        let r = checked(unsafe { (ort::api().CreateAndRegisterAllocator)(env.ptr().cast_mut(), info.ptr(), cfg) });
+        // SAFETY: made above, and used by nothing any more.
+        unsafe { (ort::api().ReleaseArenaCfg)(cfg) };
+        r.map(|_| Self { env, info })
+    }
+}
+impl Drop for Arena {
+    fn drop(&mut self) {
+        // SAFETY: the environment lives as long as the process. A session that still uses the arena shares it.
+        if let Err(e) = checked(unsafe { (ort::api().UnregisterAllocator)(self.env.ptr().cast_mut(), self.info.ptr()) }) { tracing::warn!(error = %e, "ONNX Runtime keeps its memory") }
+    }
+}
+fn checked(status: ort::sys::OrtStatusPtr) -> Result<()> {
+    if status.0.is_null() { return Ok(()) }
+    // SAFETY: a status that is not null is a valid one; its text is copied before it is released, once.
+    unsafe {
+        let text = std::ffi::CStr::from_ptr((ort::api().GetErrorMessage)(status.0)).to_string_lossy().into_owned();
+        (ort::api().ReleaseStatus)(status.0);
+        Err(failed(text))
+    }
+}
+
+/// A model in memory. The order of the fields matters: the session goes first.
+pub(super) struct Loaded { pub session: Session, _arena: Option<Arena> }
+
+/// `parts`: see [`graph::in_parts`].
+pub(super) fn load(dylib: &Path, model: &Path, threads: usize, parts: bool) -> Result<Loaded> {
+    let env = environment(dylib)?;
+    // Another engine in this process may have one already, which only tests do.
+    let arena = Arena::new(env).inspect_err(|e| tracing::debug!(error = %e, "default arena")).ok();
+    let builder = || {
+        let b = Session::builder(env).map_err(failed)?
+            .with_intra_threads(threads.max(1)).map_err(failed)?
+            // Spinning threads would keep every core busy between chunks.
+            .with_intra_op_spinning(false).map_err(failed)?
+            .with_inter_op_spinning(false).map_err(failed)?
+            // The plan for sequential execution reserves a buffer from its first use to its last, often from the first
+            // layer to the last: 4.5 GB for separation, of which 0.7 GB are in use. There is no switch for that, but the
+            // plan for parallel execution has no such buffers. With one thread it would fall back to the other.
+            .with_parallel_execution(true).map_err(failed)?
+            .with_inter_threads(2).map_err(failed)?
+            // One more block of memory for the whole run, next to all others.
+            .with_memory_pattern(false).map_err(failed)?;
+        if arena.is_some() { b.with_env_allocators().map_err(failed) } else { Ok(b) }
+    };
+    if parts && let Some(folder) = model.parent().and_then(Path::to_str) {
+        let r = graph::in_parts(model).map_err(failed).and_then(|g| g.ok_or_else(|| failed("not built as expected")))
+            .and_then(|g| builder()?.with_config_entry("session.model_external_initializers_file_folder_path", folder).map_err(failed)?.commit_from_memory(&g).map_err(failed));
+        match r {
+            Ok(session) => return Ok(Loaded { session, _arena: arena }),
+            Err(e @ MlError::OutOfMemory(_)) => return Err(e),
+            Err(e) => tracing::warn!(error = %e, "this model needs more memory than it should"),
+        }
+    }
+    let session = builder()?.commit_from_file(model).map_err(failed)?;
+    Ok(Loaded { session, _arena: arena })
 }
 
 /// Runs `f` with options that `cancel` terminates in the middle of an inference.

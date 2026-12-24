@@ -3,9 +3,11 @@ use crate::{engine::*, error::{MlError, Result}, heard::{HeardSegment, HeardToke
 use async_trait::async_trait;
 use kara_core::{F0Track, Lang, StemKind};
 use ort::session::Session;
-use std::{path::PathBuf, sync::{Arc, Mutex}};
+use std::{path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}}, time::Duration};
 use tokio::runtime::Handle;
 
+/// How long a model stays in memory without work.
+const KEEP: Duration = Duration::from_secs(60);
 const RUNTIME: &str = "onnxruntime";
 const SEPARATION: &str = "melband-roformer-kim-onnx";
 const F0: &str = "swift-f0-onnx";
@@ -25,7 +27,9 @@ pub struct NativeEngine {
     overlap: f32,
     variant: CharVariant,
     /// Only the last used model stays in memory.
-    loaded: Arc<Mutex<Option<(&'static str, Session)>>>,
+    loaded: Arc<Mutex<Option<(&'static str, models::Loaded)>>>,
+    /// Counts inferences. If it stays the same for a while, the model is dropped.
+    used: Arc<AtomicU64>,
     /// One inference at a time; it already uses all threads.
     turn: tokio::sync::Mutex<()>,
 }
@@ -34,7 +38,7 @@ impl NativeEngine {
     pub fn new(store: Arc<ModelStore>, tools: Arc<dyn ToolProvider>) -> Self {
         // Half of the logical processors: usually all physical cores, and the machine stays usable.
         let threads = std::thread::available_parallelism().map_or(4, |n| (n.get() / 2).max(1));
-        Self { store, tools, threads, overlap: 0.25, variant: Arc::new(|c| c), loaded: Default::default(), turn: Default::default() }
+        Self { store, tools, threads, overlap: 0.25, variant: Arc::new(|c| c), loaded: Default::default(), used: Default::default(), turn: Default::default() }
     }
     pub fn with_char_variant(mut self, v: CharVariant) -> Self { self.variant = v; self }
     pub fn with_threads(mut self, n: usize) -> Self { self.threads = n.max(1); self }
@@ -51,14 +55,15 @@ impl NativeEngine {
         let path = self.store.installed(model)?.join(file);
         let _turn = tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), t = self.turn.lock() => t };
         let (loaded, threads) = (self.loaded.clone(), self.threads);
+        let _idle = Idle { loaded: self.loaded.clone(), used: self.used.clone() };
         tokio::task::spawn_blocking(move || {
             let mut slot = loaded.lock().unwrap_or_else(|e| e.into_inner());
             if slot.as_ref().is_none_or(|(id, _)| *id != model) {
                 *slot = None;
-                *slot = Some((model, models::session(&dylib, &path, threads)?));
+                *slot = Some((model, models::load(&dylib, &path, threads, model == SEPARATION)?));
             }
             let Some((_, s)) = slot.as_mut() else { return Err(MlError::Internal("session missing".into())) };
-            f(s, &Handle::current())
+            f(&mut s.session, &Handle::current())
         }).await.map_err(|e| MlError::ModelFailed(format!("inference task: {e}")))?
     }
 
@@ -74,6 +79,21 @@ impl NativeEngine {
             models::emissions(s, &vocab, &x, symbols.into_iter(), &*variant, rt, &c.cancel, |i, n| c.emit(TaskEvent::Progress { value: i as f32 / n.max(1) as f32 * 0.95, done: Some(i as u32), total: Some(n as u32) }))
         }).await?;
         Ok((em, db))
+    }
+}
+
+/// Drops the model some time after the last use, however that ended: a gigabyte is a lot for a small computer.
+struct Idle { loaded: Arc<Mutex<Option<(&'static str, models::Loaded)>>>, used: Arc<AtomicU64> }
+impl Drop for Idle {
+    fn drop(&mut self) {
+        let Ok(rt) = Handle::try_current() else { return };
+        let (loaded, used) = (self.loaded.clone(), self.used.clone());
+        let mine = used.fetch_add(1, Ordering::Relaxed) + 1;
+        rt.spawn(async move {
+            tokio::time::sleep(KEEP).await;
+            // If something is running now, it asks again later.
+            let _ = tokio::task::spawn_blocking(move || if used.load(Ordering::Relaxed) == mine && let Ok(mut s) = loaded.try_lock() { *s = None }).await;
+        });
     }
 }
 
@@ -143,8 +163,8 @@ impl MlEngine for NativeEngine {
         let frames = ffmpeg::frames_48k(&ff, &req.input, ctx).await?;
         let (c, m, overlap) = (ctx.clone(), mix.clone(), self.overlap);
         let vocals = self.with(SEPARATION, "model.onnx", ctx, move |s, rt| models::separate(s, &m, overlap, rt, &c.cancel, |i, n| c.emit(TaskEvent::Progress { value: i as f32 / n as f32 * 0.95, done: Some(i as u32), total: Some(n as u32) }))).await?;
-        let inst: Vec<f32> = mix.iter().zip(&vocals).map(|(m, v)| m - v).collect();
-        drop(mix);
+        let mut inst = Arc::try_unwrap(mix).unwrap_or_else(|m| m.to_vec());
+        for (m, v) in inst.iter_mut().zip(&vocals) { *m -= v }
         tokio::fs::create_dir_all(&req.out_dir).await?;
         let mut out = SeparateOutput { quality: Quality::High, ..Default::default() };
         for (k, data) in [(StemKind::Instrumental, &inst), (StemKind::Vocals, &vocals)] {
