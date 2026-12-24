@@ -12,6 +12,6 @@
 <button aria-pressed={lib.picking ? yes : undefined} {onclick}><SongLine song={s} size={72} {over} /></button>
 
 <style>
-  button { flex: 1; min-width: 0; display: flex; padding: 7px 0; }
+  button { flex: 1; min-width: 0; display: flex; padding: 7px 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   .ck { position: absolute; left: 6px; top: 6px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; background: rgb(7 7 9 / .7); } .ck.yes { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 </style>

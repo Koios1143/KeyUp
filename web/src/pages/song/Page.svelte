@@ -37,7 +37,7 @@
 
   async function load(id: string) {
     error = null; try { const s = await api.song(id); if (params.id !== id) return; if (!s) { error = 'not_found'; return; } song = s; } catch (e) { error = e instanceof ApiFail ? e.code : 'internal'; return; }
-    const me = session.me?.profile.id; if (me) { api.performances(me).then((l) => { if (params.id === id) mine = l.filter((p) => p.song_id === id).sort((a, b) => b.sung_at - a.sung_at); }).catch(() => {}); api.stats(me).then((s) => { range = s.range ?? null; if (session.me?.singer.auto_key) key = suggestKey(song?.range, range) ?? 0; }).catch(() => {}); }
+    const me = session.me?.profile.id; if (me) { api.performances(me).then((l) => { if (params.id === id) mine = l.filter((p) => p.song_id === id).sort((a, b) => b.sung_at - a.sung_at); }).catch(() => {}); api.stats(me).then((s) => { range = s.range ?? null; }).catch(() => {}); }
     api.imports().then((l) => { if (params.id !== id) return; const own = l.filter((j) => j.song_id === id); job = own.find((j) => ACTIVE.includes(j.state)) ?? null; }).catch(() => {});
   }
   $effect(() => { const id = params.id; song = null; mine = []; job = null; editing = false; key = 0; void load(id); });
@@ -46,7 +46,7 @@
 
   function add(next = false) { const s = song, opts = { next, key }; if (s && canQueue(s)) askAdd.want(s, opts, () => addSong(s, opts)); }
   function practice() { if (!song) return; room.enqueue(song, { next: true, key }); go(`/stage?song=${encodeURIComponent(song.id)}&practice=1`); }
-  function edit() { if (!song) return; form = { title: song.title, artist: song.artist, tags: song.tags.join('、') }; editing = true; more = false; requestAnimationFrame(() => document.getElementById('f-title')?.focus()); }
+  function edit() { if (!song) return; form = { title: song.title, artist: song.artist, tags: song.tags.join(t('common.sep.and')) }; editing = true; more = false; requestAnimationFrame(() => document.getElementById('f-title')?.focus()); }
   async function save() {
     if (!song || !form.title.trim()) return; busy = true;
     try { song = await api.patchSong(song.id, { title: form.title.trim(), artist: form.artist.trim(), tags: [...new Set(form.tags.split(/[,，、]/).map((x) => x.trim()).filter(Boolean))] }); editing = false; } catch (x) { fail(x); } busy = false;
@@ -91,7 +91,7 @@
       {#if !simple}<section>
         <h2>{t('editor.info.scores')}</h2>
         {#if best?.score}<a class="best" href="/results/{best.id}"><Rank rank={best.score.rank} size={44} /><span class="num"><b>{best.score.total.toFixed(2)}</b><small>{t('editor.info.best')}</small></span></a>
-          {#if mine.length > 1}<h3>{t('editor.info.recent')}</h3><ol>{#each mine.slice(0, 5) as p (p.id)}<li><a href="/results/{p.id}"><span>{ago(p.sung_at)}</span><small class="num">{keyText(p.key)}{p.key ? ' Key' : ''}</small>{#if p.score}<b class="num">{p.score.total.toFixed(2)}</b><Rank rank={p.score.rank} size={18} />{:else}<b>—</b><span></span>{/if}</a></li>{/each}</ol>{/if}
+          {#if mine.length > 1}<h3>{t('editor.info.recent')}</h3><ol>{#each mine.slice(0, 5) as p (p.id)}<li><a href="/results/{p.id}"><span>{ago(p.sung_at)}</span><small class="num">{p.key ? t('queue.key_tag', { k: keyText(p.key) }) : keyText(0)}</small>{#if p.score}<b class="num">{p.score.total.toFixed(2)}</b><Rank rank={p.score.rank} size={18} />{:else}<b>—</b><span></span>{/if}</a></li>{/each}</ol>{/if}
         {:else}<p class="dim">{t('editor.info.no_scores')}</p>{/if}
         <p class="more"><a href="/songs/{song.id}/ranking">{t('editor.info.ranking')}</a></p>
       </section>{/if}
@@ -116,7 +116,7 @@
       {/if}
       <section><h2>{t('editor.info.about')}</h2>
         <dl>{#if song.album}<div><dt>{t('editor.info.album')}</dt><dd>{song.album}</dd></div>{/if}{#if song.year}<div><dt>{t('editor.info.year')}</dt><dd class="num">{song.year}</dd></div>{/if}
-          <div><dt>{t('editor.info.source')}</dt><dd>{#if link}<a href={link} target="_blank" rel="noreferrer noopener" aria-label="{t('editor.info.open_source')}：{t(`editor.info.platform.${song.source.platform}`)}">{t(`editor.info.platform.${song.source.platform}`)}<ExternalLink size={16} /></a>{:else}{t(`editor.info.platform.${song.source.platform}`)}{/if}</dd></div>
+          <div><dt>{t('editor.info.source')}</dt><dd>{#if link}<a href={link} target="_blank" rel="noreferrer noopener" aria-label="{t('editor.info.open_source')}{t('common.sep.colon')}{t(`editor.info.platform.${song.source.platform}`)}">{t(`editor.info.platform.${song.source.platform}`)}<ExternalLink size={16} /></a>{:else}{t(`editor.info.platform.${song.source.platform}`)}{/if}</dd></div>
           {#if song.source.uploader}<div><dt>{t('editor.info.uploader')}</dt><dd>{song.source.uploader}</dd></div>{/if}<div><dt>{t('editor.info.added')}</dt><dd>{ago(song.added_at)}</dd></div><div><dt>{t('songs.sort.played')}</dt><dd class="num">{song.play_count ? t('profile.page.times', { n: song.play_count }) : t('songs.never')}</dd></div></dl></section>
     </div>
   </main>

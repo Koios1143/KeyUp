@@ -54,12 +54,12 @@
   }
   const here = $derived(place(lib.index)), settled = $derived(Math.abs(lib.index - foc) < 0.3);
   function onwheel(e: WheelEvent) { e.preventDefault(); if (e.ctrlKey) return; free = true; aim = clampPos(aim + (e.deltaY * (e.deltaMode ? 33 : 1) * 1.4) / ROW); wakeUp(); }
-  let y0 = 0, p0 = 0, moved = false, vy = 0, ly = 0;
+  let y0 = 0, p0 = 0, moved = false, vy = 0, ly = 0, y1 = 0, /** 右鍵拖曳過，放開時不開選單 */ swept = false;
   /** 按住右鍵拖曳：整份清單對應到畫面高度，歌多時一下就能到想去的地方。 */
   function jump(e: PointerEvent) { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), k = Math.max(0, Math.min(1, (e.clientY - r.top - r.height * 0.2) / (r.height * 0.6))); free = true; aim = clampPos(k * (lib.items.length - 1)); wakeUp(); }
-  function down(e: PointerEvent) { if (e.button === 2) { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); jump(e); return; } if (e.button) return; y0 = ly = e.clientY; p0 = pos; moved = false; vy = 0; }
+  function down(e: PointerEvent) { if (e.button === 2) { y1 = e.clientY; swept = false; return; } if (e.button) return; y0 = ly = e.clientY; p0 = pos; moved = false; vy = 0; }
   function moveP(e: PointerEvent) {
-    if (e.buttons === 2) { jump(e); return; } if (e.buttons !== 1) return; if (!moved && Math.abs(e.clientY - y0) < 6) return;
+    if (e.buttons === 2) { if (!swept && Math.abs(e.clientY - y1) < 6) return; if (!swept) { swept = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } jump(e); return; } if (e.buttons !== 1) return; if (!moved && Math.abs(e.clientY - y0) < 6) return;
     if (!moved) { moved = true; drag = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); }
     vy = vy * 0.6 + (e.clientY - ly) * 0.4; ly = e.clientY; pos = aim = clampPos(p0 - (e.clientY - y0) / ROW);
   }
@@ -69,7 +69,7 @@
 
 <div class={['w', { leaving }]} {onwheel} bind:clientWidth={w}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <ul bind:clientHeight={h} role="listbox" aria-label={t('common.songs')} aria-multiselectable={lib.picking} tabindex="0" aria-activedescendant={lib.song ? `opt-${lib.song.id}` : undefined} onpointerdown={down} onpointermove={moveP} onpointerup={up} onpointercancel={up} oncontextmenu={(e) => e.preventDefault()}>
+  <ul bind:clientHeight={h} role="listbox" aria-label={t('common.songs')} aria-multiselectable={lib.picking} tabindex="0" aria-activedescendant={lib.song ? `opt-${lib.song.id}` : undefined} onpointerdown={down} onpointermove={moveP} onpointerup={up} onpointercancel={up} oncontextmenu={(e) => { if (swept) e.preventDefault(); }}>
     {#each lib.items.slice(from, to) as s, k (s.id)}{const i = $derived(from + k)}
       <Row song={s} on={i === lib.index} {open} narrow={w / rem < 540} place={place(i)} {rem} at={queued.get(s.id)} {today} onclick={() => pick(i)} bind:cover />
     {/each}

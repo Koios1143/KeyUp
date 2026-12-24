@@ -27,7 +27,7 @@
   const mine = $derived(lib.stats?.range), fav = $derived(session.isFavorite(song.id));
   const LO = 40, HI = 84, pct = (m: number) => `${Math.max(0, Math.min(100, ((m - LO) / (HI - LO)) * 100))}%`;
   const diff = $derived(difficulty(song));
-  const facts = $derived([t(`common.lang.${song.lang}`), clock(song.duration_ms), song.bpm ? `${Math.round(song.bpm)} BPM` : '', diff && (main || diff.estimated) ? `${t('songs.difficulty')} ${diff.text}${diff.estimated ? `（${t('songs.estimated')}）` : ''}` : '', why(song).map((k) => t(`songs.reason.${k}`)).join('、')].filter(Boolean));
+  const facts = $derived([t(`common.lang.${song.lang}`), clock(song.duration_ms), song.bpm ? `${Math.round(song.bpm)} BPM` : '', diff && (main || diff.estimated) ? `${t('songs.difficulty')} ${diff.text}${diff.estimated ? `${t('common.sep.open')}${t('songs.estimated')}${t('common.sep.close')}` : ''}` : '', why(song).map((k) => t(`songs.reason.${k}`)).join(t('common.sep.and'))].filter(Boolean));
 </script>
 
 <article bind:this={box}>

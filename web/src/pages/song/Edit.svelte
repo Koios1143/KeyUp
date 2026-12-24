@@ -2,7 +2,7 @@
   import { ArrowLeft, CircleQuestionMark, Magnet, MousePointer2, Music, Pencil, Redo2, RulerDimensionLine, Undo2, ZoomIn, ZoomOut } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { go } from '@/app/router.svelte';
-  import { t } from '@/lib/i18n';
+  import { lang, t } from '@/lib/i18n';
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
@@ -60,7 +60,7 @@
 </script>
 
 <svelte:window {onkeydown} {onkeyup} onbeforeunload={(e) => { if (ed?.dirty) { ed.keep(); e.preventDefault(); } }} onpagehide={() => ed?.keep()} />
-<svelte:head><title>{t('editor.title')}{ed?.song ? `：${ed.song.title}` : ''}</title></svelte:head>
+<svelte:head><title>{t('editor.title')}{ed?.song ? `${t('common.sep.colon')}${ed.song.title}` : ''}</title></svelte:head>
 
 {#snippet panel(e: Editor)}
   {#if e.panel === 'lyrics'}<Lines ed={e} bind:this={lines} bind:input onwrong={() => leave(wrong)} />{:else if e.panel === 'conflicts'}<Conflicts ed={e} />{:else}<Offset ed={e} />{/if}
@@ -97,7 +97,7 @@
   </main>
   <Shortcuts bind:open={help} simple={ed.simple} />
   <Sheet bind:open={leaving} title={t('editor.leave.title')} center><p>{t('editor.leave.text')}</p>{#snippet footer()}<Button variant="danger" onclick={() => { ed?.discard(); go(dest ?? back); }}>{t('editor.leave.discard')}</Button><Button onclick={() => go(dest ?? back)}>{t('editor.leave.keep')}</Button><Button variant="primary" busy={ed?.saving} onclick={saveAndLeave}>{t('editor.leave.save')}</Button>{/snippet}</Sheet>
-  <Sheet bind:open={() => !!ed?.stale, (v) => { if (!v && ed?.stale) ed.useStale(true); }} title={t('editor.stale.title')} center><p>{t('editor.stale.text', { time: ed.stale ? new Date(ed.stale.at).toLocaleString('zh-Hant', { dateStyle: 'medium', timeStyle: 'short' }) : '' })}</p>{#snippet footer()}<Button variant="danger" onclick={() => ed?.useStale(false)}>{t('editor.stale.drop')}</Button><Button variant="primary" onclick={() => ed?.useStale(true)}>{t('editor.stale.use')}</Button>{/snippet}</Sheet>
+  <Sheet bind:open={() => !!ed?.stale, (v) => { if (!v && ed?.stale) ed.useStale(true); }} title={t('editor.stale.title')} center><p>{t('editor.stale.text', { time: ed.stale ? new Date(ed.stale.at).toLocaleString(lang(), { dateStyle: 'medium', timeStyle: 'short' }) : '' })}</p>{#snippet footer()}<Button variant="danger" onclick={() => ed?.useStale(false)}>{t('editor.stale.drop')}</Button><Button variant="primary" onclick={() => ed?.useStale(true)}>{t('editor.stale.use')}</Button>{/snippet}</Sheet>
 {/if}
 {#if ed}<Sheet bind:open={() => !!ed?.clash, (v) => { if (!v && ed) ed.clash = null; }} title={t('editor.clash.title')} center><p>{t('editor.clash.text')}</p><p class="num diff">{t('editor.clash.diff', { lines: ed.clash?.lines ?? 0, notes: ed.clash?.notes ?? 0 })}</p>{#snippet footer()}<Button variant="ghost" onclick={() => { if (ed) ed.clash = null; }}>{t('common.cancel')}</Button><Button onclick={() => ed?.takeTheirs()}>{t('editor.clash.theirs')}</Button><Button variant="primary" busy={ed?.saving} onclick={() => ed?.takeMine()}>{t('editor.clash.mine')}</Button>{/snippet}</Sheet>{/if}
 

@@ -45,7 +45,7 @@
   const status = $derived(!job ? '' : job.notes.includes('after_song') ? t('editor.wrong.after_song') : job.needs_models ? t('editor.wrong.models') : job.state === 'waiting_for_gpu' ? t('editor.source.gpu') : job.state === 'downloading_model' || job.state === 'waiting_for_models' ? t('import.model_dl') : job.state === 'queued' ? t('import.queued') : t('editor.wrong.working', { n: Math.round(job.progress * 100) }));
 </script>
 
-<svelte:head><title>{t('editor.wrong.title')}{song ? `：${song.title}` : ''}</title></svelte:head>
+<svelte:head><title>{t('editor.wrong.title')}{song ? `${t('common.sep.colon')}${song.title}` : ''}</title></svelte:head>
 {#snippet again()}<Button {busy} onclick={() => (info?.edited && !job ? (ask = true) : undo())}><Undo2 size={20} />{t('editor.wrong.undo')}</Button>{/snippet}
 <main class="page">
   <header><IconButton label={t('common.back')} onclick={() => go(back)}><ArrowLeft /></IconButton><h1>{t('editor.wrong.title')}</h1></header>

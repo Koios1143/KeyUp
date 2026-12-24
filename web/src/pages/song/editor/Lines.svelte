@@ -32,7 +32,7 @@
       <button class={['row', { plain: ed.untimed }]} aria-expanded={on} onclick={() => (on && !ed.untimed ? ed.playLine(l) : pick(l.id))}>
         {#if !ed.untimed}<span class="num time">{clock(l.start_ms + o)}</span>{/if}
         <span class={["txt", { back: l.background }]} style:color={l.part === 'a' ? undefined : `var(--${l.part})`}>{#if on || l.id === live}{#each l.tokens as k (k.id)}<span class={{ sung: playing && k.start_ms <= at, sel: ed.toks.has(k.id) }}>{#if k.ruby}<ruby>{k.text}<rt>{k.ruby}</rt></ruby>{:else}{k.text}{/if}</span>{/each}{:else}{lineText(l)}{/if}</span>
-        <span class="tag">{#if conflicts.has(l.id)}<em>{t('editor.tag.conflict')}</em>{:else if l.confidence < 0.6}<em>{t('editor.tag.check')}</em>{/if}{[l.part !== 'a' ? t(`editor.part.${l.part}`) : '', l.background ? t('editor.background') : '', l.spoken ? t('editor.spoken') : ''].filter(Boolean).join('，')}</span>
+        <span class="tag">{#if conflicts.has(l.id)}<em>{t('editor.tag.conflict')}</em>{:else if l.confidence < 0.6}<em>{t('editor.tag.check')}</em>{/if}{[l.part !== 'a' ? t(`editor.part.${l.part}`) : '', l.background ? t('editor.background') : '', l.spoken ? t('editor.spoken') : ''].filter(Boolean).join(t('common.sep.comma'))}</span>
       </button>
       {#if on}<LineEdit {ed} line={l} bind:input onnext={step} />{/if}
     </li>

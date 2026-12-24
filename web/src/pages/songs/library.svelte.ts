@@ -40,6 +40,11 @@ class Library {
     if (s.temporary || this.q || this.lang || this.filter !== 'all' || this.cursor) return;
     clearTimeout(this.later); this.later = setTimeout(() => void this.refill(), 800);
   }
+  /** 歌曲被刪除。選取的歌不變；刪掉的正是它時選下一首。 */
+  removed(id: string) {
+    this.picked.delete(id); const i = this.items.findIndex((x) => x.id === id); if (i < 0) return;
+    this.items = this.items.toSpliced(i, 1); this.total = Math.max(0, this.total - 1); if (i < this.index || this.index >= this.items.length) this.index = Math.max(0, this.index - 1);
+  }
   private async refill() {
     if (this.loading || this.q || this.lang || this.filter !== 'all') return; const at = this.stamp;
     try { const r = await api.songs({ q: '', lang: '', sort: this.sort, limit: 200 }); if (at !== this.stamp || this.loading || this.q || this.lang || this.filter !== 'all') return; const keep = this.song?.id; this.items = r.items; this.total = r.total; this.cursor = r.next_cursor ?? null; this.index = Math.max(0, r.items.findIndex((x) => x.id === keep)); } catch { /* 下次載入時會補上 */ }

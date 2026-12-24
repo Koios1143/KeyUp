@@ -6,7 +6,6 @@
   import { fileUrl, type Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { canQueue } from '@/lib/playlists';
-  import { suggestKey } from '@/lib/state/keyfit';
   import { Governor } from '@/stage/render/quality';
   import { room } from '@/lib/state/room.svelte';
   import { socket } from '@/lib/state/socket';
@@ -25,6 +24,8 @@
   import Info from './Info.svelte';
   import { lib } from './library.svelte';
   import PhoneRow from './PhoneRow.svelte';
+  import Side from './Side.svelte';
+  import SongMenu from './SongMenu.svelte';
   import { canImport } from '../import/allowed';
   import { reviews } from '../import/reviews.svelte';
   import { addSong } from '../remote/add';
@@ -43,13 +44,12 @@
 
   onMount(() => {
     const q = router.query.get('q'); if (q) lib.q = q; lib.load();
-    const m = matchMedia('(max-width: 759px)'), f = () => (phone = m.matches); f(); m.addEventListener('change', f); const off = socket.on('song_updated', (x) => { lib.changed(x.song); if (sheet?.id === x.song.id) sheet = x.song; }); return () => { off(); m.removeEventListener('change', f); previewer.stop(); chrome(false); };
+    const m = matchMedia('(max-width: 759px)'), f = () => (phone = m.matches); f(); m.addEventListener('change', f); const off = socket.on('song_updated', (x) => { lib.changed(x.song); if (sheet?.id === x.song.id) sheet = x.song; }), gone = socket.on('song_removed', (x) => { lib.removed(x.song_id); if (sheet?.id === x.song_id) sheet = null; }); return () => { off(); gone(); m.removeEventListener('change', f); previewer.stop(); chrome(false); };
   });
-  // 換歌時套用建議 Key，並在停留後試聽副歌。
-  const fits = (s: Song | null) => (s && session.me?.singer.auto_key ? (suggestKey(s.range, lib.stats?.range) ?? 0) : 0);
-  let set: string | undefined; $effect(() => { const s = song, ready = !!lib.stats, at = `${s?.id}:${ready}`; if (at === set) return; set = at; key = untrack(() => fits(s)); });
+  // 換歌時回到原 Key，並在停留後試聽副歌。建議的 Key 只在使用者按下時套用。
+  let set: string | undefined; $effect(() => { const id = song?.id; if (id === set) return; set = id; key = 0; });
   /** 還沒停穩就要用到選中的歌時，馬上換過去。 */
-  function flush() { const s = target; if (s && shown?.id !== s.id) { shown = s; set = `${s.id}:${!!lib.stats}`; key = fits(s); } }
+  function flush() { const s = target; if (s && shown?.id !== s.id) { shown = s; set = s.id; key = 0; } }
   /** 主機正在播放或即將開始時，這裡保持安靜。 */
   const busy = $derived(!!room.current && (!!room.transport?.playing || room.room?.phase === 'ready'));
   $effect(() => { if (leaving) return; if (song && lib.preview && !busy) previewer.play(song); else if (!busy && lib.preview && lib.q && previewer.heard) previewer.muffle(true, 250); else { previewer.release(260); previewer.stop(); } });
@@ -125,8 +125,8 @@
       <ul>
         {#each lib.items as s, i (s.id)}
           {#if titles[i]}<li class="grp">{nameOf(titles[i]!)}</li>{/if}
-          <li><PhoneRow song={s} onclick={() => { if (lib.picking) lib.toggle(s); else sheet = s; }} />
-            {#if !lib.picking}<span class="plus"><IconButton label="{t('songs.add')}：{s.title}" disabled={!canQueue(s)} onclick={() => askAdd.want(s, {}, () => room.enqueue(s))}><Plus /></IconButton></span>{/if}</li>
+          <li data-song={s.id}><PhoneRow song={s} onclick={() => { if (lib.picking) lib.toggle(s); else sheet = s; }} />
+            {#if !lib.picking}<span class="plus"><IconButton label="{t('songs.add')}{t('common.sep.colon')}{s.title}" disabled={!canQueue(s)} onclick={() => askAdd.want(s, {}, () => room.enqueue(s))}><Plus /></IconButton></span>{/if}</li>
         {/each}
       </ul>
       <span bind:this={end}></span>
@@ -147,22 +147,25 @@
       <section class="list"><Wheel bind:this={wheel} song={lib.song} {leaving} bind:key bind:roomy bind:cover onconfirm={(s) => add(s)} /></section>
     {:else if !lib.loading}<div class="none">{@render empty()}</div>{/if}
     <div class="top"><Filters bind:input /></div>
+    <div class="side"><Side /></div>
     {#if lib.items.length}<p class="keys num"><span><kbd>↑</kbd><kbd>↓</kbd>{t('songs.keys.move')}</span><span><kbd>←</kbd><kbd>→</kbd>{t('common.key')}</span>{#if lib.picking}<span><kbd>Space</kbd>{t('songs.pick.toggle')}</span>{:else}<span><kbd>Enter</kbd>{t('songs.keys.add')}</span>{/if}{#if mayInsert() && !lib.picking}<span><kbd>Shift</kbd><kbd>Enter</kbd>{t('songs.keys.next')}</span>{/if}<span>{lib.index + 1} / {lib.total}</span></p>{/if}
   </main>
   {#if target && !lib.picking}<div class={['main', { leaving, peek }]}><Action disc later={target.away} disabled={!canQueue(target)} onclick={() => add(target)} /></div>{/if}
 {/if}
 
+{#if !leaving}<SongMenu {phone} onadd={add} />{/if}
+
 <style>
-  .wide { position: fixed; inset: 0 0 0; overflow: hidden; }
+  .wide { position: fixed; inset: 0 0 0; overflow: clip; }
   .bg { position: absolute; background-size: cover; background-position: center; } .main { position: fixed; z-index: 21; right: calc(var(--gut) - 14px); bottom: 12px; } .first { display: grid; justify-items: center; gap: 20px; }
   .shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(6 6 7 / .66), rgb(6 6 7 / .14) 44%, rgb(6 6 7 / .56) 72%), linear-gradient(0deg, rgb(6 6 7 / .9), rgb(6 6 7 / .5) 30%, transparent 58%); }
   /* 進場與退場：資訊從左邊、清單從右邊、篩選從上面。退場比進場快 */
-  .info, .list, .top, .keys, .main { transition: translate .6s var(--ease), scale .5s var(--ease), opacity .2s; } .shade { transition: opacity .4s; }
+  .side { transition: opacity .2s; } .info, .list, .top, .keys, .main { transition: translate .6s var(--ease), scale .5s var(--ease), opacity .2s; } .shade { transition: opacity .4s; }
   .info { animation: from-left .6s var(--ease); } .list { animation: from-right .6s var(--ease); } .top { animation: from-top .6s var(--ease); } .main { animation: pop .4s var(--ease); }
   @keyframes from-left { from { translate: -150px 0; opacity: 0; } 50% { opacity: 1; } } @keyframes from-right { from { translate: 160px 0; opacity: 0; } 50% { opacity: 1; } } @keyframes from-top { from { translate: 0 -48px; opacity: 0; } } @keyframes pop { from { scale: .2; opacity: 0; } }
   :global(.calm-motion) :is(.info, .list, .top, .main) { animation-name: calm; } @keyframes calm { from { opacity: 0; } }
-  .info :global(article > *) { transition: translate .6s var(--ease), opacity .2s; } .leaving .info :global(article > :not(h1)) { translate: -150px 0; opacity: 0; } .leaving .top { translate: 0 -48px; opacity: 0; } .leaving .keys { opacity: 0; } .main.leaving { scale: .5; opacity: 0; pointer-events: none; }
-  .peek :is(.info, .list, .top, .keys, .shade) { opacity: 0; } .peek .info { translate: -60px 0; } .peek .list { translate: 60px 0; } .main.peek { opacity: 0; }
+  .info :global(article > *) { transition: translate .6s var(--ease), opacity .2s; } .leaving .info :global(article > :not(h1)) { translate: -150px 0; opacity: 0; } .leaving .top { translate: 0 -48px; opacity: 0; } .leaving :is(.keys, .side) { opacity: 0; } .main.leaving { scale: .5; opacity: 0; pointer-events: none; }
+  .peek :is(.info, .list, .top, .keys, .side, .shade) { opacity: 0; } .peek .info { translate: -60px 0; } .peek .list { translate: 60px 0; } .main.peek { opacity: 0; }
   .info { position: absolute; left: var(--gut); bottom: calc(var(--bar-h) + 56px); width: min(46vw, 760px); max-height: calc(100dvh - var(--nav-h) - var(--bar-h) - 72px); display: grid; align-content: end; }
   .list { --foot: calc(var(--bar-h) - 10px); }
   .list { position: absolute; right: 0; top: 0; bottom: 0; width: 48vw; -webkit-mask: linear-gradient(transparent calc(var(--nav-h) + 100px * var(--scale)), #000 calc(var(--nav-h) + 150px * var(--scale)), #000 calc(100% - var(--foot) - 50px), transparent calc(100% - var(--foot))); mask: linear-gradient(transparent calc(var(--nav-h) + 100px * var(--scale)), #000 calc(var(--nav-h) + 150px * var(--scale)), #000 calc(100% - var(--foot) - 50px), transparent calc(100% - var(--foot))); }

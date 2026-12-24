@@ -24,7 +24,7 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<li id="opt-{s.id}" role="option" aria-selected={lib.picking ? yes : on} class={{ on: big, mid: p.near > 0, open, narrow }} style:height="{h}px" style:clip-path="path('{edge}')" style:--h="{h}px" style:--s="{slant}px" style:--l="{block}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)" style:--x="{p.x}px" style:--far={p.far} style:--n={Math.round(p.near * 200) / 200} {onclick}>
+<li id="opt-{s.id}" data-song={s.id} role="option" aria-selected={lib.picking ? yes : on} class={{ on: big, mid: p.near > 0, open, narrow }} style:height="{h}px" style:clip-path="path('{edge}')" style:--h="{h}px" style:--s="{slant}px" style:--l="{block}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)" style:--x="{p.x}px" style:--far={p.far} style:--n={Math.round(p.near * 200) / 200} {onclick}>
   <span class="art" bind:this={box}>{#if s.cover}<img src={fileUrl(s.id, s.cover.path)} alt="" decoding="async" draggable="false" />{:else}<i style:background={s.color ?? '#2a2a30'}></i>{/if}</span><span class="side"></span>
   {#if !s.readiness.stems}<span class="lv wait">{t('songs.not_ready')}</span>{:else if diff}<span class="lv num" style:background={tone.bg} style:color={tone.ink} title={t('songs.difficulty')}><span class="sr">{t('songs.difficulty')} </span>{diff.text}</span>{:else}<span class="lv wait" title={t('songs.difficulty')}>–</span>{/if}
   <div class="txt"><b class="cut">{s.title}</b>
