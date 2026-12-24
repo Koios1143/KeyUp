@@ -1,3 +1,4 @@
+import { words } from '../i18n/state.svelte';
 import type { ApiError, ErrorCode, NeededItem } from './types';
 
 export class ApiFail extends Error {
@@ -35,7 +36,7 @@ export async function tagged<T>(method: string, path: string, opts: Opts = {}): 
   for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== null && v !== undefined && v !== '') q.set(k, String(v));
   const url = `${path}${q.size ? `?${q}` : ''}`;
   if (mock) { const io: MockIo = { tag: opts.ifMatch ?? null }; return { data: (await mock(method, url, opts.body ?? opts.raw, io)) as T, tag: io.tag }; }
-  const headers: Record<string, string> = { ...extraHeaders };
+  const headers: Record<string, string> = { 'accept-language': words.id, ...extraHeaders };
   if (token) headers.authorization = `Bearer ${token}`;
   if (opts.body !== undefined) headers['content-type'] = 'application/json';
   else if (opts.type) headers['content-type'] = opts.type;

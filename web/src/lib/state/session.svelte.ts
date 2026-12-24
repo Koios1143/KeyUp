@@ -14,6 +14,8 @@ class Session {
   failed = $state(false);
   get isOwner() { return this.me?.profile.role === 'owner'; }
   get isGuest() { return this.me?.profile.role === 'guest'; }
+  /** 主機允許把手機當麥克風。 */
+  get phoneMic() { const f = this.info?.features; return f?.microphone !== false && f?.phone_mic !== false; }
   /** 自己註冊、還在等擁有者核准的帳號。權限和訪客相同，但資料會保留。 */
   get isPending() { return !!this.me?.profile.pending; }
   async load() {

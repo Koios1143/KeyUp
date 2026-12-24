@@ -1,6 +1,6 @@
 import { askAdd } from '@/app/queue/ask.svelte';
 import { api, ApiFail, type ErrorCode, type ImportJob, type ArchiveInfo, type ImportSource, type Lang, type ModelAnswer, type NeededItem, type OnDuplicate, type Playlist, type SearchHit, type Song } from '@/lib/api';
-import { t } from '@/lib/i18n';
+import { lang, t } from '@/lib/i18n';
 import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
 import { socket } from '@/lib/state/socket';
@@ -145,7 +145,7 @@ class Imports {
   async resolve(urls: string[]) {
     this.searchFirst = false;
     this.reading?.abort(); const a = (this.reading = new AbortController()), old = this.batch?.hits ?? [], ask = this.batch?.phase === 'loading' ? [...new Set([...this.batch.urls, ...urls])] : urls;
-    this.batch = { urls: ask, phase: 'loading', error: null, hits: old, missing: 0 }; if (!this.listName) this.listName = t('import.batch.default_name', { d: new Date().toLocaleDateString('zh-Hant', { month: 'long', day: 'numeric' }) }); this.loadLists();
+    this.batch = { urls: ask, phase: 'loading', error: null, hits: old, missing: 0 }; if (!this.listName) this.listName = t('import.batch.default_name', { d: new Date().toLocaleDateString(lang(), { month: 'long', day: 'numeric' }) }); this.loadLists();
     try {
       const r = await api.resolveLinks(ask.join('\n'), a.signal); if (a.signal.aborted) return; const seen = new Set(old.map((h) => h.url)), add = [...new Map(r.filter((h) => !seen.has(h.url)).map((h) => [h.url, h])).values()];
       const single = ask.every((u) => !isList(u)); this.batch = { urls: ask, phase: 'ready', error: r.length ? null : t('import.batch.nothing'), hits: [...old, ...add], missing: single ? Math.max(0, ask.length - r.length) : 0 };

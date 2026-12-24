@@ -39,7 +39,7 @@
 </script>
 
 <div class="top" bind:this={head}><IconButton label={t('common.back')} onclick={onback}><ArrowLeft /></IconButton><h3>{t('queue.settings')}</h3></div>
-<div class="song"><Cover song={q.song} size={72} /><div><b>{q.song.title}</b><small>{q.song.artist}</small><small class="num">{[start ? t('queue.at_label', { t: hhmm(start) }) : '', q.requested_by ? t('queue.requested', { name: q.requested_by.name }) : ''].filter(Boolean).join('，')}</small></div></div>
+<div class="song"><Cover song={q.song} size={72} /><div><b>{q.song.title}</b><small>{q.song.artist}</small><small class="num">{[start ? t('queue.at_label', { t: hhmm(start) }) : '', q.requested_by ? t('queue.requested', { name: q.requested_by.name }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small></div></div>
 
 <div class="act">
   <Button disabled={!!can.playNow} onclick={() => { queue.playNow(q.id); onback(); }}><Play size={20} />{t('queue.play_now')}</Button>

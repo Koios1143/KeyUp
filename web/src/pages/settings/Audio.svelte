@@ -31,7 +31,7 @@
     api.profiles().then((p) => { people = p; }, () => {});
     const again = () => devices.load(native); navigator.mediaDevices?.addEventListener('devicechange', again); return () => navigator.mediaDevices?.removeEventListener('devicechange', again);
   });
-  const outs = $derived([{ value: '', label: t('settings.audio.device_default') }, ...devices.outputs.filter((d) => d.id !== 'default').map((d) => ({ value: d.id, label: d.host ? `${d.name}（${d.host}）` : d.name })), ...(a.output_device && !devices.outputs.some((d) => d.id === a.output_device) ? [{ value: a.output_device, label: `${label('output')}${t('settings.audio.missing')}` }] : [])]);
+  const outs = $derived([{ value: '', label: t('settings.audio.device_default') }, ...devices.outputs.filter((d) => d.id !== 'default').map((d) => ({ value: d.id, label: d.host ? `${d.name}${t('common.sep.open')}${d.host}${t('common.sep.close')}` : d.name })), ...(a.output_device && !devices.outputs.some((d) => d.id === a.output_device) ? [{ value: a.output_device, label: `${label('output')}${t('settings.audio.missing')}` }] : [])]);
   const rate = $derived(devices.outputs.find((d) => d.id === a.output_device)?.rates[0] ?? 48000), mode = (m: MonitorMode) => ({ value: m, label: t(`settings.audio.monitor_${m}.l`), hint: t(`settings.audio.monitor_${m}.h`) });
   /** 和遙控頁的防嘯叫是同一個設定。在本機房間裡以房間的狀態為準，其他人更改時這裡也會更新。 */
   const guard = $derived((room.room?.is_local && room.room.feedback ? room.room.feedback.setting : a.feedback_guard) ?? null);

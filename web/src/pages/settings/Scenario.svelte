@@ -16,7 +16,7 @@
   const s = $derived(store.s!), all: Scenario[] = ['console', 'personal', 'server'];
   let ask = $state(false), wanted = $state<Scenario>('personal');
   const custom = $derived(presetItems(s.scenario, s).filter((x) => x.on !== x.now));
-  const names = (v: Scenario, on: boolean) => presetItems(v).filter((x) => x.on === on).map((x) => (x.id === 'fair_queue' ? t('settings.scenario.fair') : label(x.id))).join('、');
+  const names = (v: Scenario, on: boolean) => presetItems(v).filter((x) => x.on === on).map((x) => (x.id === 'fair_queue' ? t('settings.scenario.fair') : label(x.id))).join(t('common.sep.and'));
   function use(v: Scenario) {
     const p = preset(v); if (!changes(s, p).length) return; wanted = v;
     if (p.network!.lan && !s.network.lan && (!session.me?.profile.has_pin || session.me.pin_weak)) { ask = true; return; }
@@ -28,7 +28,7 @@
   <Choice label={label('scenario')} value={s.scenario} options={all.map((v) => ({ value: v, label: t(`settings.scenario.${v}.l`), hint: t(`settings.scenario.${v}.h`) }))} onchange={use}>
     {#snippet extra(v)}<dl><dt>{t('settings.scenario.turns_on')}</dt><dd>{names(v, true)}</dd><dt>{t('settings.scenario.turns_off')}</dt><dd>{names(v, false)}</dd></dl>{/snippet}
   </Choice>
-  {#if custom.length}<p class="diff"><span>{t('settings.scenario.changed', { n: custom.length, list: custom.map((x) => label(x.id)).join('、') })}</span><Button onclick={() => use(s.scenario)}>{t('settings.scenario.reapply')}</Button></p>{/if}
+  {#if custom.length}<p class="diff"><span>{t('settings.scenario.changed', { n: custom.length, list: custom.map((x) => label(x.id)).join(t('common.sep.and')) })}</span><Button onclick={() => use(s.scenario)}>{t('settings.scenario.reapply')}</Button></p>{/if}
 </Row>
 <TextRow id="host_name" value={s.party.host_name} placeholder={t('settings.scenario.host_ph')} check={(v) => (v.length > 40 ? t('settings.scenario.host_long') : null)} onsave={(v) => store.save({ party: { host_name: v } })} />
 

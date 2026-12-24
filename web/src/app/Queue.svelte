@@ -75,15 +75,15 @@
       {#if locked}<p class="note"><Lock size={18} /><span><b>{t('queue.locked')}</b>{can.add ? t('queue.locked_guest') : t(levelOf(room.room, 'can_lock') === 'owner' ? 'queue.locked_owner' : 'queue.locked_member')}</span>{#if !can.lock}<Button variant="ghost" onclick={() => room.send({ type: 'lock_queue', on: false })}>{t('queue.unlock')}</Button>{/if}</p>{/if}
       {#if can.view}<p class="note">{whyText(can.view, room.room)}</p>{/if}
 
-      {#if cur}<div class="now"><SongLine song={cur.song} rank={rankOf(cur)} length={false} note={[room.room?.phase === 'ready' ? t('queue.ready') : room.transport?.playing ? t('queue.now') : t('queue.paused'), singerNames(cur), t('queue.left', { t: clock(left) })].filter(Boolean).join('，')} /></div>{/if}
+      {#if cur}<div class="now"><SongLine song={cur.song} rank={rankOf(cur)} length={false} note={[room.room?.phase === 'ready' ? t('queue.ready') : room.transport?.playing ? t('queue.now') : t('queue.paused'), singerNames(cur), t('queue.left', { t: clock(left) })].filter(Boolean).join(t('common.sep.comma'))} /></div>{/if}
       {#if list.length}
         <Sortable items={list} label={(q) => t('remote.move', { title: q.song.title })} canMove={() => !can.reorder && list.length > 1} onmove={(q, to) => queue.move(q.id, to)} canRemove={(q) => !can.remove(q)} onremove={remove}>
           {#snippet row(q, i)}{const job = $derived(queue.jobOf(q.song.id))}
-            <button type="button" class="open" data-item={q.id} aria-label="{t('queue.open_item', { title: q.song.title })}，{tags(q).join('，')}" onclick={() => (open = q.id)}>
-              <SongLine song={q.song} rank={rankOf(q)} note={tags(q).join('，')} length={false}>{#if job || !q.song.readiness.playable}<small class="job num">{job ? jobText(job) : t('queue.processing')}{#if job}<i style:--p={job.progress}></i>{/if}</small>{/if}</SongLine>
+            <button type="button" class="open" data-item={q.id} aria-label="{t('queue.open_item', { title: q.song.title })}{t('common.sep.comma')}{tags(q).join(t('common.sep.comma'))}" onclick={() => (open = q.id)}>
+              <SongLine song={q.song} rank={rankOf(q)} note={tags(q).join(t('common.sep.comma'))} length={false}>{#if job || !q.song.readiness.playable}<small class="job num">{job ? jobText(job) : t('queue.processing')}{#if job}<i style:--p={job.progress}></i>{/if}</small>{/if}</SongLine>
             </button>
-            {#if !can.reorder && i > 0}<span class="wide"><IconButton label="{t('queue.play_next')}：{q.song.title}" onclick={() => queue.move(q.id, 0)}><ArrowUpToLine size={20} /></IconButton></span>{:else if !can.reorder && list.length > 1}<span class="wide hold"></span>{/if}
-            {#if !can.remove(q)}<span class="wide"><IconButton label="{t('queue.remove')}：{q.song.title}" onclick={() => remove(q)}><X size={20} /></IconButton></span>{/if}
+            {#if !can.reorder && i > 0}<span class="wide"><IconButton label="{t('queue.play_next')}{t('common.sep.colon')}{q.song.title}" onclick={() => queue.move(q.id, 0)}><ArrowUpToLine size={20} /></IconButton></span>{:else if !can.reorder && list.length > 1}<span class="wide hold"></span>{/if}
+            {#if !can.remove(q)}<span class="wide"><IconButton label="{t('queue.remove')}{t('common.sep.colon')}{q.song.title}" onclick={() => remove(q)}><X size={20} /></IconButton></span>{/if}
             <span class="slim"><IconButton label={t('queue.open_item', { title: q.song.title })} onclick={() => (open = q.id)}><Ellipsis size={20} /></IconButton></span>
           {/snippet}
         </Sortable>

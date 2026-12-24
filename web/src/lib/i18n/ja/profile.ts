@@ -1,0 +1,62 @@
+import type zh from '../zh-Hant/profile';
+import type { Same } from '../index';
+export default {
+  pending: { title: 'オーナーの承認待ち', text: 'ゲストと同じ権限で、予約と歌唱ができます。承認されると自動でほかの機能も使えるようになり、再ログインは不要です。', done: 'アカウントが承認されました', created: 'アカウントを作成しました。オーナーの承認待ちですが、予約と歌唱はすぐにできます。', tag: '承認待ち' },
+  safety: { failed: '誤ったPINが入力されました', failed_text: 'このアカウントで、誤ったPINが{n}回入力されました（最終：{t}）。心当たりがない場合は、PINを変更してください。', weak: 'オーナーのPINが短すぎます', weak_text: 'ほかの端末からこのホストに接続できるため、PINは6桁以上にする必要があります。', seen: 'OK', view: '確認' },
+  title: 'プロフィール', lv: 'Lv', guest: 'ゲスト', level: 'レベル{n}', xp: '次のレベルまで{n} XP', load_failed: '読み込めません', not_found: 'ユーザーが見つかりません', private: 'このユーザーは成績を公開していません',
+  pattern: { plain: '斜面', waves: '声紋', grooves: 'レコード', notes: '音程バー', beams: 'ライト', tiles: 'タイル', scales: '青海波', facets: '折り紙', discs: '重ね円' },
+  layout: { banner: '横長', portrait: '縦長', compact: 'コンパクト' },
+  badge: {
+    first_song: { name: '初めての1曲', desc: '最初の1曲を歌い切る' }, songs_10: { name: '通算10曲', desc: '通算10曲を歌う' }, songs_50: { name: '通算50曲', desc: '通算50曲を歌う' }, songs_200: { name: '通算200曲', desc: '通算200曲を歌う' }, songs_1000: { name: '通算1000曲', desc: '通算1000曲を歌う' },
+    unique_25: { name: 'レパートリー25', desc: '25種類の曲を歌う' }, unique_100: { name: 'レパートリー100', desc: '100種類の曲を歌う' }, hours_10: { name: '歌唱10時間', desc: '歌った時間が通算10時間に到達' }, hours_50: { name: '歌唱50時間', desc: '歌った時間が通算50時間に到達' },
+    score_90: { name: '90点', desc: 'いずれかの曲で90点を獲得' }, score_95: { name: '95点', desc: 'いずれかの曲で95点を獲得' }, score_98: { name: '最高ランク', desc: 'いずれかの曲でSSS+ランクを獲得' }, pitch_95: { name: '音程95', desc: '1曲で音程が95に到達' }, stability_95: { name: '安定性95', desc: '1曲で安定性が95に到達' }, expression_90: { name: '抑揚90', desc: '1曲で抑揚が90に到達' }, rhythm_95: { name: 'リズム95', desc: '1曲でリズムが95に到達' }, all_85: { name: '全項目85', desc: '1曲で6つの採点項目がすべて85に到達' },
+    no_miss: { name: 'ノーミス', desc: 'MISSなしで1曲を歌い切る' }, combo_50: { name: '50フレーズ連続', desc: '1曲で50フレーズ連続MISSなし' }, vibrato_20: { name: 'ビブラート20回', desc: '1曲でビブラートを20回検出' }, hard_85: { name: 'きびしい採点で85点', desc: '採点の難易度「きびしい」で85点を獲得' }, level_8: { name: '難曲に挑戦', desc: '難易度8以上の曲で80点を獲得' },
+    languages_3: { name: '3つの言語', desc: '3つの言語の曲を歌う' }, languages_5: { name: '5つの言語', desc: '5つの言語の曲を歌う' }, range_24: { name: '2オクターブ', desc: '歌った音域が2オクターブに到達' }, duet_1: { name: '初デュエット', desc: 'ほかの人と一緒に1曲を歌う' }, duet_20: { name: 'デュエット20曲', desc: 'ほかの人と一緒に通算20曲を歌う' },
+    streak_7: { name: '7日連続', desc: '7日続けて歌う' }, streak_30: { name: '30日連続', desc: '30日続けて歌う' }, day_20: { name: '1日20曲', desc: '1日に20曲を歌う' }, repeat_10: { name: '歌い込み', desc: '同じ曲を10回歌う' }, improve_10: { name: '10点アップ', desc: '同じ曲で初回より10点高い得点を獲得' }, import_10: { name: '10曲追加', desc: 'ライブラリに10曲を追加' },
+  },
+  crop: { title: '画像を調整', hint: 'ドラッグで移動、ホイールか2本指で拡大・縮小', zoom: '拡大・縮小', left: '左に90度回転', right: '右に90度回転', use: 'この画像を使う', bad: '画像を読み込めません。JPG、PNG、WebPのファイルを使用してください。' },
+  login: {
+    title: 'ユーザーを選択', create: 'アカウントを作成', guest: 'ゲストとして使う', back: '戻る', has_pin: 'PINが必要', empty: 'このホストにはアカウントがありません', load_failed: 'ユーザーを読み込めません', scroll: 'ユーザー',
+    pin_title: 'PINを入力', pin_wrong: 'PINが正しくありません', pin_clear: '1文字削除', pin_ok: 'ログイン', pin_count: '{n}桁入力済み', pin_text: 'PIN', pin_letters: '通常のキーボードを使う', pin_digits: 'テンキーを使う', locked: '試行回数が多すぎます。時間をおいて再試行してください。', host_only: 'このアカウントはPINが未設定のため、ホストでのみログインできます。',
+    name: '名前', name_hint: '24文字まで', name_need: '名前を入力してください', name_taken: 'この名前はすでに使われています', color: '色', custom: 'カスタムの色', optional: 'アイコンとPIN（任意）', avatar: 'アイコンを選択', avatar_change: 'アイコンを変更', avatar_remove: 'アイコンを削除', pin: 'PIN', pin_hint: '4桁以上の数字。ほかの端末からログインするときに入力します。', pin_bad: 'PINは{n}桁以上の数字で入力してください', code: 'ルーム番号', code_hint: '外部ネットワークから参加するときに必要です。番号はステージに表示されます。', code_bad: 'ルーム番号が正しくありません', submit: '作成', part_failed: 'アカウントを作成しましたが、アイコンか色を保存できませんでした。マイページでもう一度設定してください。', disabled: 'このホストではアカウントを作成できません。オーナーに問い合わせてください。', outside: '外部ネットワークからはアカウントを作成できません。ホストと同じネットワークに接続して作成するか、オーナーに依頼してください。',
+    create_off: 'ホストがアカウントの作成をオフにしています',
+    guest_name: 'ゲストの名前（任意）', guest_hint: 'ゲストは予約、歌唱、採点ができます。24時間以上使わないと、成績とお気に入りは削除されます。', convert_title: 'アカウントに移行', convert_hint: '今回の成績、お気に入り、バッジはすべて引き継がれます。', convert_submit: 'アカウントに移行',
+  },
+  page: {
+    badge_got: 'バッジを獲得：{names}', badge_many: 'バッジを{n}個獲得', badge_open: '見る',
+    songs: '{n}曲歌唱', unique: '{n}種類の曲', hours: '{n}時間', minutes: '{n}分', streak: '{n}日連続', average: '平均{n}点', favorite: '好きな曲', edit: 'カードを編集', settings: '歌唱設定', need_login: 'ログインが必要です', need_login_hint: 'ログインすると、成績、バッジ、カードを表示できます。',
+    recent: '最近の歌唱', best: 'ベスト成績', artists: 'よく歌う歌手', range: '音域', ability: '採点項目', weekly: '週ごとの歌唱', badges: 'バッジ', favorites: 'お気に入り', more: 'もっと見る', less: '折りたたむ', all: '{n}個すべて表示',
+    empty: '歌唱履歴がありません', empty_hint: '1曲歌うと、成績、音域、バッジが表示されます。', no_score: '採点なし', no_favorites: 'お気に入りの曲がありません。曲のページでハートを押すと追加できます。', song_gone: '削除済みの曲', times: '{n}回',
+    range_ok: '楽に歌える音域 {a}–{b}', range_full: '最低 {a}、最高 {b}', range_semi: '{n}半音', range_none: '約20秒歌うと音域を推定します。', range_key: '予約時に、楽に歌える音域に合わせてキーを提案します。', range_alt: '鍵盤図：楽に歌える音域 {a}～{b}、全音域 {c}～{d}',
+    avg: '平均', last: '直近{n}曲', weight: '配点{n}%', gain: '配点をふまえて最も点を落としているのは{name}です。ここを伸ばすと、総合得点が最も上がります。', week_of: '{d}からの週', week_this: '今週', week_total: '直近12週で{n}曲', col_week: '週', col_count: '曲数',
+    earned: '{all}個中{n}個を獲得', next: '挑戦中', earned_at: '{d}に獲得', guest_title: 'ゲストのデータは一時的に保存されます', guest_text: '24時間以上使わないと、成績、お気に入り、バッジ、カードは削除されます。アカウントに移行するとすべて引き継がれ、ほかの端末からもログインできます。', guest_do: 'アカウントに移行',
+  },
+  part: { pitch: '音程', stability: '安定性', expression: '抑揚', rhythm: 'リズム', long_tone: 'ロングトーン', technique: 'テクニック' },
+  edit: {
+    title: 'カードを編集', name: '名前', bio: '自己紹介', bio_hint: '300文字まで', color: '色', pattern: '模様', pattern_off: 'バナー画像を使っている間、模様は表示されません。', layout: 'レイアウト', title_badge: '称号', no_title: '表示しない', badges: '飾るバッジ', badges_hint: '3個まで', badges_none: 'バッジを獲得すると、ここで選べます。', song: '好きな曲', song_find: 'ライブラリを検索', song_clear: '外す',
+    avatar: 'アイコンを変更', avatar_off: 'アイコンを削除', banner: 'バナーを変更', banner_off: 'バナーを削除', save: '保存', saved: 'カードを更新しました', image_saved: '画像を更新しました', name_taken: 'この名前はすでに使われています',
+  },
+  singer: {
+    confirm_add: '予約前に確認', confirm_add_hint: '押し間違いを防ぎます。オフにすると、押した時点で予約または割り込み予約します。',
+    fx: '自分のマイクエフェクトを使う', fx_hint: 'ログイン中、自分が歌う番になると自動で適用します。オフのときは、マイク側の設定を使います。', fx_mine: '自分のエフェクト', fx_edit: '調整', fx_title: '自分のマイクエフェクト', fx_custom: 'カスタム', fx_where: '変更は自動で保存されます。音程補正とボイスチェンジは、ホストが歌声を出力しているときのみ機能します。',
+    guide: 'ガイドボーカルの音量', guide_hint: '歌唱中に流れるガイドボーカルの音量です。0にすると聞こえません。', fill_in: '自動ガイドボーカル', fill_in_hint: '歌が途切れると、ガイドボーカルが続きを歌います。', record: '録音を保存', record_hint: '歌声をホストに保存します。聴けるのは自分、一緒に歌った人、ホストのオーナーのみです。マイクを共用する場合は、全員がオンのときのみ録音します。', record_off: 'オーナーが録音をオフにしています。', record_off_mine: 'このホストの録音はオフになっています。', record_open: '設定でオンにする', public: '成績を公開', public_hint: '同じホストの人に成績、音域、バッジを公開し、ランキングにも載ります。',
+    sign_out_failed: 'ログアウトできませんでした。まだログイン中です。ホストに接続できることを確認して、もう一度お試しください。',
+    pin: 'PIN', pin_set: 'PINを設定', pin_change: 'PINを変更', pin_on: '設定済みです。ほかの端末からログインするときに入力します。', pin_off: '未設定です。このホストでは、誰でもこのアカウントを選べます。', pin_new: '新しいPIN', pin_again: 'もう一度入力', pin_differ: 'PINが一致しません', pin_note: '変更すると、ほかの端末では再ログインが必要になります。', pin_remove: 'PINを削除', pin_saved: 'PINを更新しました', pin_removed: 'PINを削除しました', pin_owner: 'LAN接続を許可する場合、オーナーのPINは必須です。', appearance: '外観の設定', appearance_hint: 'テーマの色、文字の大きさ、歌詞と音程バーの表示', switch: 'ユーザーを切り替え', host_hint: '利用シーン、オーディオ、モデル、ネットワーク、ユーザー',
+  },
+  result: {
+    title: '採点結果', total: '総合得点', gone: '成績が見つかりません', private: 'このユーザーは成績を公開していません', no_score: '採点なし', no_score_hint: 'この曲に音程データがないか、歌唱時に採点がオフになっていました。', simple_hint: 'この曲は音楽、動画、歌詞のみで、採点に対応していません。', song_gone: 'この曲はライブラリから削除されています。', best: '自己ベスト', bonus: 'テクニック加点 {n}', combo: '最長{n}フレーズ連続', coverage: '歌った割合 {n}%', partial: '曲の一部しか歌っていないため、ランキングの対象外です。', difficulty: { easy: 'やさしい', normal: '標準', hard: 'きびしい' }, scoring: '採点：{d}', rate: 'テンポ{n}倍', with: '一緒に歌った人：{names}', singer_gone: '削除済みのユーザー',
+    again: 'もう一度歌う', share: '共有', ranking: 'ランキング', play: '録音を再生', pause: '録音を一時停止', play_line: 'このフレーズを再生', practice: 'このフレーズを練習', record_failed: '録音を再生できません',
+    remove: '成績を削除', remove_ask: '「{title}」のこの成績を削除しますか？', remove_hint: '得点、経験値、録音も削除されます。元に戻せません。', removed: '成績を削除しました', record_remove: '録音を削除', record_ask: 'この録音を削除しますか？', record_remove_hint: '成績は残ります。一緒に歌った録音は、全員の成績から削除されます。元に戻せません。', record_removed: '録音を削除しました',
+    breakdown: '採点項目', explain: { pitch: '各音と目標の音との差', stability: 'ロングトーンの安定度（ビブラートを除く）', expression: '声の強弱が原曲に近いか', rhythm: '各音の出だしのタイミング', long_tone: '長い音を最後まで伸ばせているか', technique: 'ビブラート、しゃくり、こぶしなど' },
+    map: '音程', map_hint: 'ドラッグで移動、フレーズを押すと詳細を表示', map_label: '曲全体の音程グラフ。左右の方向キーで移動', target: '目標の音', voice: '自分の歌声', voice_of: '{name}の歌声', off: '半音以上のずれ', zoom: '拡大・縮小', prev: '前のフレーズ', next: '次のフレーズ', no_chart: 'この曲には音程データがありません', no_trace: '歌声の音程データが残っていません', octave: '目標と同じオクターブに換算済み',
+    lines: 'フレーズ別', all: 'すべて', weak: '要練習', no_weak: '練習が必要なフレーズはありません', cents_high: '平均{n}セント高め', cents_low: '平均{n}セント低め', cents_ok: '音程のずれ{n}セント以内', late: '{n} ms遅れ', early: '{n} ms早め', on_time: 'タイミング良好', line_n: 'フレーズ{n}',
+    judge: { perfect: 'PERFECT', great: 'GREAT', good: 'GOOD', miss: 'MISS' },
+    tip: { accurate: '音程もリズムも正確', flat: '音が低め。もう少し高く', sharp: '音が高め。もう少し低く', late_start: '入りが遅め。早めに息継ぎを', early_start: '入りが早め。文字の色が変わってから', slow_slide: '音の移りが遅め。まっすぐ目標の音へ', dropped_tail: '語尾が下がるか、早く切れている', unstable: '音が不安定。テンポを落として練習', short_note: '音の長さが足りない', too_quiet: '声が小さめ。マイクを近づけて', not_sung: '歌っていない' }, tip_said: 'リズムに合っている', tip_said_short: '抜けている言葉がある', said: '語り：リズムのみ採点',
+    techniques: 'テクニック', no_techniques: 'テクニックは検出されませんでした', technique: { vibrato: 'ビブラート', scoop: 'しゃくり', fall: 'フォール', kobushi: 'こぶし', hold: 'ロングトーン' }, technique_go: '次の箇所を表示',
+    compare: '成績の推移', first: '初めて歌った曲です。次回から、ここで成績を比較できます。', attempt: '{n}回目', now: '今回', before: '前回', best_col: 'ベスト', change: '前回との差', chart_label: '総合得点の推移', open: '見る',
+    share_title: '成績を共有', wide: '横長', tall: '縦長', download: '画像を保存', send: '共有', making: '画像を作成中', share_failed: '画像を作成できません。再試行してください。', file: '{title} 採点結果',
+  },
+  ranking: {
+    title: 'ランキング', all: '全期間', month: '今月', you: '自分', simple: 'この曲は採点に対応していません', simple_hint: '音楽、動画、歌詞のみの曲には、成績とランキングがありません。', empty: 'この曲の成績はまだありません', empty_month: '今月の成績はまだありません', empty_hint: '最後まで歌うとランキングに載ります。', mine: '自分の順位', mine_n: '{n}位', mine_gap: '{n}位まであと{gap}点', mine_top: '現在1位', not_yet: 'この曲の成績がまだありません', count: '{n}人', best_note: '各自の最高得点で集計します。成績を公開していない人は表示されません。', month_failed: '今月の成績を読み込めません',
+  },
+} satisfies Same<typeof zh>;

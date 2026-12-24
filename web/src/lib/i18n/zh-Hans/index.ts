@@ -1,0 +1,15 @@
+import common from './common';
+import editor from './editor';
+import error from './error';
+import importing from './import';
+import playlists from './playlists';
+import profile from './profile';
+import queue from './queue';
+import remote from './remote';
+import room from './room';
+import settings from './settings';
+import setup from './setup';
+import songs from './songs';
+import stage from './stage';
+import wiring from './wiring';
+export default { common, editor, error, import: importing, playlists, profile, queue, remote, room, settings, setup, songs, stage, wiring };

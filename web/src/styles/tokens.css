@@ -22,10 +22,18 @@
   --ease: cubic-bezier(.16, 1, .3, 1);
   --nav-h: calc(64px * var(--scale));
   --bar-h: calc(72px * var(--scale));
-  --font: "Noto Sans TC Variable", "Noto Sans JP Variable", "Noto Sans KR Variable", "Microsoft JhengHei UI", "PingFang TC", system-ui, sans-serif;
+  --font: "Noto Sans TC Variable", "Noto Sans SC Variable", "Noto Sans JP Variable", "Noto Sans KR Variable", "Microsoft JhengHei UI", "PingFang TC", system-ui, sans-serif;
 }
 /* 手機橫放：導覽列變矮，把高度留給內容 */
 @media (max-height: 520px) { :root { --nav-h: 52px; --bar-h: 56px; } }
 /* 頁面自己留白時用 --top：手機直放沒有上方導覽列 */
 :root { --top: var(--nav-h); }
 @media (max-width: 759px) { :root { --top: env(safe-area-inset-top, 0px); } }
+/* 同一個漢字在各地寫法不同，依介面語言決定先用哪套字型。 */
+:root:lang(zh-Hans) { --font: "Noto Sans SC Variable", "Noto Sans TC Variable", "Noto Sans JP Variable", "Noto Sans KR Variable", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }
+:root:lang(ja) { --font: "Noto Sans JP Variable", "Noto Sans TC Variable", "Noto Sans SC Variable", "Noto Sans KR Variable", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif; }
+/* 中文與日文字型把彎引號畫成全形，英文的 ’ 會多出一格空白。這幾個字改用韓文字型裡的半形版本。 */
+@font-face { font-family: "Latin Quotes"; font-weight: 100 900; font-display: swap; src: url("@fontsource-variable/noto-sans-kr/files/noto-sans-kr-latin-wght-normal.woff2") format("woff2-variations"); unicode-range: U+2018-201F; }
+:root:lang(en) { --font: "Latin Quotes", "Noto Sans TC Variable", "Noto Sans SC Variable", "Noto Sans JP Variable", "Noto Sans KR Variable", "Segoe UI", system-ui, sans-serif; }
+/* 日文在詞組之間換行，不留下只有一兩個字的最後一行。 */
+:root:lang(ja) :is(p, small, h1, h2, h3, li) { word-break: auto-phrase; }

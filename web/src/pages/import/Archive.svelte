@@ -15,12 +15,12 @@
   const songs = $derived(p.info?.songs ?? []), dups = $derived(songs.filter((s) => s.duplicate_of && !s.problem)), broken = $derived(songs.filter((s) => s.problem).length), busy = $derived(p.phase === 'import');
   /** 選「略過」時，曲庫已有的歌不會匯入。 */
   const real = $derived(songs.filter((s) => p.picked.has(s.index) && !s.problem && !(p.dup === 'skip' && s.duplicate_of))), size = $derived(real.reduce((n, s) => n + s.bytes, 0)), time = $derived(real.reduce((n, s) => n + s.duration_ms, 0));
-  const rows = $derived(songs.map((s) => ({ key: s.index, title: s.title, sub: [s.artist, s.has_video ? t('import.ar.video') : '', bytes(s.bytes)].filter(Boolean).join('，'), time: s.duration_ms, bad: s.problem ?? undefined, tag: s.duplicate_of && !s.problem ? t('import.in_library') : undefined, disabled: !!s.problem || (p.dup === 'skip' && !!s.duplicate_of) })));
+  const rows = $derived(songs.map((s) => ({ key: s.index, title: s.title, sub: [s.artist, s.has_video ? t('import.ar.video') : '', bytes(s.bytes)].filter(Boolean).join(t('common.sep.comma')), time: s.duration_ms, bad: s.problem ?? undefined, tag: s.duplicate_of && !s.problem ? t('import.in_library') : undefined, disabled: !!s.problem || (p.dup === 'skip' && !!s.duplicate_of) })));
   const left = $derived.by(() => { if (!p.eta) return ''; const e = eta(p.eta); return t('import.eta', { t: t(`import.eta_${e.unit}`, { n: e.n }) }); });
 </script>
 
 <section aria-busy={p.phase === 'upload' || p.phase === 'read' || busy}>
-  <header><h2 class="cut" title={p.name}>{p.info?.playlist_name || p.name}</h2><IconButton label="{p.phase === 'upload' ? t('import.ar.stop') : t('import.remove')}：{p.name}" disabled={busy} onclick={() => im.dropPack(p.key)}><X size={20} /></IconButton></header>
+  <header><h2 class="cut" title={p.name}>{p.info?.playlist_name || p.name}</h2><IconButton label="{p.phase === 'upload' ? t('import.ar.stop') : t('import.remove')}{t('common.sep.colon')}{p.name}" disabled={busy} onclick={() => im.dropPack(p.key)}><X size={20} /></IconButton></header>
   {#if p.phase === 'upload'}
     <p class="num" role="status">{p.sent ? t('import.ar.uploading', { a: bytes(p.sent * p.file.size), b: bytes(p.file.size) }) : t('import.ar.wait')}{#if left}　{left}{/if}</p>
     <i class="bar" role="progressbar" aria-label={p.name} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(p.sent * 100)}><u style:transform="scaleX({p.sent})"></u></i><p class="dim">{t('import.ar.keep_open')}</p>
@@ -31,7 +31,7 @@
     <div class="act">{#if p.songs.length === 1}<Button variant="primary" onclick={() => enqueue(p.songs[0].id, p.songs[0].title)}><ListPlus size={20} />{t('import.add')}</Button><Button href="/songs/{p.songs[0].id}">{t('import.view')}</Button>{:else}<Button variant="primary" href="/?sort=added">{t('import.ar.go')}</Button>{/if}</div>
   {:else}
     {#if broken}<p class="warn">{t('import.ar.broken', { n: broken })}</p>{/if}
-    <Check {rows} picked={p.picked} onpick={(s) => (p.picked = s)} disabled={busy} label={p.name}>{#snippet summary()}{t('import.batch.count', { n: real.length, all: songs.length })}{#if time}，{span(time)}，{bytes(size)}{/if}{/snippet}</Check>
+    <Check {rows} picked={p.picked} onpick={(s) => (p.picked = s)} disabled={busy} label={p.name}>{#snippet summary()}{t('import.batch.count', { n: real.length, all: songs.length })}{#if time}{t('common.sep.comma')}{span(time)}{t('common.sep.comma')}{bytes(size)}{/if}{/snippet}</Check>
     {#if dups.length}<div class="dup"><b>{t('import.ar.dup', { n: dups.length })}</b><Choice label={t('import.ar.dup', { n: dups.length })} value={p.dup} onchange={(v) => (p.dup = v)} options={(['skip', 'replace', 'keep_both'] as const).map((v) => ({ value: v, label: t(`import.ar.${v}`), hint: t(`import.ar.${v}_h`) }))} /></div>{/if}
     {#if p.info?.playlist_name}<div><Toggle bind:checked={p.list} disabled={busy} label={t('import.ar.make_list')} hint={t('import.ar.make_list_h')} />{#if p.list}<Field label={t('import.batch.list_name')} maxlength={80} bind:value={p.listName} />{/if}</div>{/if}
     {#if p.error}<p class="err" role="alert">{p.error}</p>{/if}

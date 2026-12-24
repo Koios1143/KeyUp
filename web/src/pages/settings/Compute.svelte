@@ -35,8 +35,8 @@
 <Row id="compute" stack>
   {#if host}
     <div class="host"><div><b>{host.name || host.url}</b><small class="num">{host.url}</small>
-        {#if st?.online}<small class="ok">{t('settings.compute.online')}</small><small class="num">{[st.gpu ?? t('settings.compute.no_gpu'), st.queued ? t('settings.compute.queued', { n: st.queued }) : t('settings.compute.free'), t('settings.compute.version', { v: st.version })].join('，')}</small>{#if st.path.length > 1}<small>{t('settings.compute.via', { path: st.path.map((h) => h.name).join(' → ') })}</small>{/if}{#if !st.process}<small class="bad">{t('settings.compute.closed_process')}</small>{/if}
-        {:else if st || stError}<small class="bad" role="alert">{t('settings.compute.offline')}{#if stError}：{stError}{/if}</small>{:else}<small>{t('settings.compute.testing')}</small>{/if}</div>
+        {#if st?.online}<small class="ok">{t('settings.compute.online')}</small><small class="num">{[st.gpu ?? t('settings.compute.no_gpu'), st.queued ? t('settings.compute.queued', { n: st.queued }) : t('settings.compute.free'), t('settings.compute.version', { v: st.version })].join(t('common.sep.comma'))}</small>{#if st.path.length > 1}<small>{t('settings.compute.via', { path: st.path.map((h) => h.name).join(' → ') })}</small>{/if}{#if !st.process}<small class="bad">{t('settings.compute.closed_process')}</small>{/if}
+        {:else if st || stError}<small class="bad" role="alert">{t('settings.compute.offline')}{#if stError}{t('common.sep.colon')}{stError}{/if}</small>{:else}<small>{t('settings.compute.testing')}</small>{/if}</div>
       <div class="act"><Button busy={testing} onclick={check}>{t('settings.compute.test')}</Button><Button variant="ghost" onclick={() => (ask = true)}>{t('settings.compute.disconnect')}</Button></div></div>
   {:else}
     <Pair job="process" known={other} onpaired={(x) => { st = x; stError = null; loadLists(); }} />
@@ -52,7 +52,7 @@
         {#if sync.error && sync.state === 'failed'}<p class="bad" role="alert">{t(`error.${sync.error.code}`)}</p>{/if}
         <div>{#if active}<Button onclick={stop}>{t('settings.compute.stop')}</Button>{:else}<Button variant="primary" busy={starting} onclick={() => start(sync!.playlist_ids)}>{t('settings.compute.resume')}</Button>{/if}</div></div>
     {/if}
-    {#if listError}<p>{t('settings.compute.lists_failed')}：{listError} <Button onclick={loadLists}>{t('common.retry')}</Button></p>
+    {#if listError}<p>{t('settings.compute.lists_failed')}{t('common.sep.colon')}{listError} <Button onclick={loadLists}>{t('common.retry')}</Button></p>
     {:else if !lists}<p class="dim">{t('common.loading')}</p>
     {:else if !lists.length}<p class="dim">{t('settings.compute.no_lists')}</p>
     {:else}<ul>{#each lists as l (l.id)}<li><label class={{ off: !l.missing }}><input type="checkbox" checked={picked.has(l.id) && l.missing > 0} disabled={!l.missing || active} onchange={() => toggle(l.id)} /><span class="cut">{l.name}</span><small class="num">{l.missing ? t('settings.compute.missing', { n: l.count, m: l.missing, size: bytes(l.missing_bytes) }) : t('settings.compute.have', { n: l.count })}</small></label></li>{/each}</ul>

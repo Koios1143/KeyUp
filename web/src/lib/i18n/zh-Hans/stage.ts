@@ -1,0 +1,35 @@
+import type zh from '../zh-Hant/stage';
+import type { Same } from '../index';
+
+export default {
+  title: '舞台', singer_n: '歌手 {n}', leave: '离开舞台', by: '{name} 点歌', mirror: '这个页面只显示歌词，声音由另一个舞台播放。',
+  leave_ask: '离开舞台会暂停播放', leave_go: '离开', no_lyrics: '这首歌没有歌词',
+  changed: { key: '音调 {k}', rate: '速度 {n}%' },
+  subs: { ask: '视频自带字幕？', dim: '压暗字幕', raise: '歌词上移', no: '没有字幕' },
+  unlock: '点一下开始播放声音', unlock_hint: '浏览器需要先点一下，才能播放声音和使用麦克风。', unlock_go: '开始',
+  idle: { empty: '尚未点歌', empty_hint: '用手机扫描二维码，或在这台设备上选歌。', empty_here: '在这台设备上选歌。', again: '再唱一次', sung: '刚刚播放：{title}', queue: '待唱 {n} 首', next: '下一首', start: '开始播放', choose: '选歌', code: '房号 {code}', scan: '手机扫码点歌', only_here: '主机当前没有局域网地址，手机无法连接。' },
+  ready: { start: '开始', wait: '取消倒数', starting: '{n} 秒后开始', loading: '加载中 {n}%', suggest: '按音域建议 {key}', mic_on: '打开麦克风', mic_none: '没有麦克风', mic_phone: '自己的手机', recast: '换人', mic_denied: '麦克风未授权', mic_blocked: '请点击地址栏左侧的图标，允许使用麦克风', scoring: '评分', no_lyrics: '这首歌没有歌词，只播放伴奏和画面。', simple: '简易模式：只有音乐、视频和歌词，不评分。', unscored: '这次不评分。', shared: '所有人共用同一路收音，分不出是谁在唱，得分相同。', and: '、', no_melody: '这首歌没有音高数据，不会评分。', no_score: '评分模块无法加载，本次不评分。', waiting: '等待开始' },
+  problem: { title: '无法播放这首歌', hint: '音频文件不存在或无法读取。', engine: '这个浏览器无法启动音频引擎，请改用最新版 Chrome、Edge、Firefox 或 Safari。' }, buffering: '缓冲中',
+  interlude: '间奏', intro: '前奏', seconds: '{n} 秒', queued: '{name} 点了“{title}”', queued_anon: '已加入“{title}”', howl: '检测到啸叫，已自动抑制',
+  dock: { label: '播放控制', seek: '播放位置', mix: '混音', look: '外观', mic: '麦克风与效果', key: '音调与速度', lead_on: '打开原唱', lead_off: '关闭原唱', music: '音乐', simple_hint: '这首歌是简易模式，没有分离人声。原唱、伴奏与和声不能分开调整，也不提供自动补原唱和逐句练习。', no_stems: '这首歌没有分离人声，原唱和伴奏不能分开调整。', male: '女歌男唱', female: '男歌女唱', original: '原调', full: '全屏', full_exit: '退出全屏', practice: '练习这句', hide: '隐藏控制栏', fill: '自动补原唱', fill_hint: '停止演唱时由原唱接上', loop: '循环段落', loop_a: '设置起点', loop_b: '设置终点', loop_off: '清除', not_yours: '这首歌是其他人点的，暂时不能调整。', loop_from: '起点 {a}，请设置终点', key_down: '降半音', key_up: '升半音', slower: '放慢', faster: '加快' },
+  section: { intro: '前奏', verse: '主歌', pre_chorus: '导歌', chorus: '副歌', bridge: '桥段', solo: '间奏', outro: '尾奏', other: '段落' },
+  look: { layout: '歌词布局', layouts: { karaoke: '两行', scroll: '滚动', on_pitch: '跟随音高' }, pitch: '音高样式', styles: { line: '细线', curve: '曲线', dots: '圆点', bars: '长条', off: '隐藏' }, theme: '主题', themes: { mono: '单色', ice: '冰蓝', rose: '玫瑰', amber: '琥珀', mint: '薄荷' }, backdrop: '背景', backdrops: { video: '视频', cover: '封面', color: '单色', black: '黑色' }, size: '歌词大小', dim: '背景变暗', subtitles: '视频字幕', subtitle: { keep: '不处理', dim: '压暗', raise: '歌词上移' }, subtitles_hint: '视频自带字幕时使用。“压暗”遮住歌词后方原有的字幕，“歌词上移”避开屏幕底部。', clean: '自动隐藏歌名', clean_hint: '开始 9 秒后淡出，呼出控制栏时再显示。', offset: '歌词时间', offset_hint: '正值会让歌词晚一点出现。', ahead: '预览秒数', ruby: '注音', roman: '罗马音', translation: '翻译', arrange: '调整布局' },
+  practice: { listen: '听示范', sing: '换你唱', line: '第 {n} 句，共 {total} 句', guided: '先示范再演唱', prev: '上一句', next: '下一句', stop: '结束练习', score: '这一遍 {n} 分', free: '重复这一句' },
+  judge: { perfect: 'PERFECT', great: 'GREAT', good: 'GOOD', miss: 'MISS' }, technique: { vibrato: '颤音', scoop: '滑音', fall: '下滑', kobushi: '转音', hold: '长音' },
+  result: { title: '成绩', badges: '新徽章', badge: '获得徽章“{name}”', none: '这次没有成绩', best: '唱得最好', improve: '可以练习', practise: '练习', best_new: '个人最佳', best_diff: '比个人最佳低 {n}', first: '第一次演唱', board: '这首歌第 {n} 名', bonus: '技巧加分 {n}', combo: '最长连续 {n} 句', coverage: '只唱了 {n}%，不计入排行。', again: '再唱一次', next: '下一首', next_in: '{n} 秒后播放', stay: '取消倒数', end: '待唱列表没有歌曲', saving: '成绩计算中', breakdown: { pitch: '音准', stability: '稳定性', expression: '强弱', rhythm: '节奏', long_tone: '长音', technique: '技巧' } },
+  phone: { open: '用手机当麦克风', step_scan: '手机连接与这台电脑相同的 Wi-Fi，用相机扫码。', step_cert: '浏览器显示“连接不是私密连接”时，点“高级”，再点“继续前往”。只需操作一次。', step_on: '点“打开麦克风”，并允许使用麦克风。', linked: '已连接：{names}', none: '还没有手机连接', early: '手机可以先打开麦克风，打开舞台后会自动连接。', about: '手机的声音只用来评分和录音，不会从音箱播出。每部手机算一位歌手。', native: '手机的声音用来评分和录音。可以在手机上选择是否也从音箱播出。', off: '手机暂时连不上这台电脑。需要打开局域网、HTTPS 和手机点歌。', settings: '打开网络设置', ask_owner: '请主机的所有者到设置的“网络与手机”中打开。' },
+  mic: { title: '麦克风', none: '尚未添加麦克风', add: '添加麦克风', remove: '移除这支麦克风', device: '设备', fallback: '系统默认', gain: '音量', channel: '通道', singer_n: '麦克风 {n}', on: '收音中', starting: '启动中', denied: '没有权限', missing: '找不到设备', failed: '无法打开', off: '未打开', monitor: '监听自己的声音', monitors: { off: '关闭', software: '软件', hardware: '硬件' }, monitor_hints: { off: '音箱不会播放你的声音。', software: '由本程序播放歌声和效果，会有一点延迟。', hardware: '歌声由声卡直接播放，本程序只添加混响和回声。' }, capture: '收音选项', monitor_level: '监听音量', bleed: '消除音箱漏音', guard_hint: '自动：由这台设备播放人声时打开。使用耳机时可以关闭。', bleed_hint: '用音箱播放时打开，评分更准确。戴耳机时可以关闭。', echo: '浏览器回声消除', noise: '浏览器降噪', agc: '自动增益', process_hint: '会改变歌声，通常保持关闭。', latency: '延迟', latency_auto: '当前使用估计值 {n} 毫秒。', latency_set: '已校准为 {n} 毫秒。', calibrate: '自动校准', calibrating: '正在播放测试音', calibrate_hint: '把麦克风靠近音箱并保持安静，约 6 秒。', calibrate_bad: '没有收到清晰的测试音。请调高音箱音量或靠近麦克风后重试。', adjust: '手动调整', reset: '改回估计值', insecure: '浏览器只允许 HTTPS 网页或主机本机使用麦克风。', denied_hint: '没有麦克风权限。请点击地址栏左侧的图标，允许使用麦克风，再点“打开麦克风”。', native: '麦克风由主机的音频引擎处理，请到“设置”更换设备。', elsewhere: '声音和麦克风由另一个舞台处理，这里可以调整音量和效果。', elsewhere_none: '声音和麦克风由另一个舞台处理。请到那个舞台打开麦克风，或把这里设为播放声音的舞台。', take: '把这里设为播放声音的舞台', take_hint: '另一个舞台会改为只显示歌词。' },
+  fx: {
+    title: '麦克风效果', presets: '效果组合', custom: '当前是自定效果', advanced: '高级', reset: '重置为卡拉OK', semitones: '{n} 半音', ms: '{n} 毫秒',
+    preset: { off: '关闭', karaoke: '卡拉OK', natural: '自然', ballad: '抒情', rock: '摇滚', concert: '演唱会', studio: '录音棚', vintage: '复古', tune: '电音', robot: '机器人' },
+    echo: '回声', echo_ms: '间隔', echo_feedback: '重复次数', echo_sync: '跟随歌曲节拍', echo_sync_hint: '间隔由歌曲速度决定。',
+    reverb: '混响', reverb_kind: '混响类型', reverbs: { plate: '板式', room: '房间', hall: '音乐厅', spring: '弹簧' },
+    eq: '均衡', bass_db: '低音', mid_db: '中音', treble_db: '高音', dynamics: '动态', compressor: '压缩', deesser: '消齿音',
+    pitch: '音准与变声', tune: '音准修正', voice_shift: '变声音高', voice_formant: '共鸣', harmony: '和声', harmony_level: '和声音量', harmonies: { off: '关闭', double: '叠唱', upper: '高音', lower: '低音', both: '高低音' },
+    off_hint: '当前没有打开麦克风监听，听不到效果。打开监听后才能调整。', hardware_hint: '使用硬件监听时会直接听到原声，无法修正音准或变声。改用软件监听才能使用。',
+  },
+  layout: { title: '调整布局', hint: '拖动可移动，拖右下角可调整大小。方向键微调，按住 Shift 调整大小。', presets: '预设布局', preset: { standard: '标准', minimal: '精简', lower: '歌词靠下' }, reset: '重置', done: '完成', show: '显示', hide: '隐藏', items: { song: '歌名', singers: '歌手与分数', lane: '音高', lyrics: '歌词', next: '下一首', code: '房号', progress: '进度' } },
+  record_unsaved: '录音没有保存到主机，成绩已保留。',
+  static_label: '歌词，可以滚动', offset_unsaved: '歌词时间没有保存，只在本次演唱生效。',
+  up_next: '下一首：{title}', room: '点歌 {url}，房号 {code}',
+} satisfies Same<typeof zh>;

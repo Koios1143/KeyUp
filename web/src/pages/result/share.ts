@@ -1,7 +1,7 @@
 /** 成績分享圖。版面計算（shareLayout）是純函式，可測；繪圖只照著版面畫。 */
 import type { Performance, Profile, Song } from '@/lib/api/types';
 import { fileUrl } from '@/lib/api/client';
-import { t } from '@/lib/i18n';
+import { lang, t } from '@/lib/i18n';
 import { badgeLook, badgeName, GLYPH, SHAPE } from '@/lib/ui/card/badges';
 import { tones } from '@/lib/ui/card/color';
 import { fitName } from '@/lib/ui/card/name';
@@ -42,7 +42,7 @@ export function shareLayout(kind: ShareKind, d: { title: string; artist: string;
   return { w, h, art: { x: 0, y: 0, w, h: 760 }, title, artist, card, rank: { x: m, y: top, w: rw, h: 176, size: 150, lead: 150, lines: [d.rank] }, total: { x: m + rw + 36, y: top, w: room, h: 176, size, lead: size, lines: [d.total] }, parts: PARTS.map((_, i) => ({ x: m, y: py + i * ph, w: cw, h: ph })), foot: { x: m, y: h - 92, w: cw, h: 32 } };
 }
 
-const FAMILY = '"Noto Sans TC Variable","Noto Sans JP Variable","Noto Sans KR Variable",sans-serif', fnt = (weight: number, size: number) => `${weight} ${size}px ${FAMILY}`;
+const FAMILY = '"Noto Sans TC Variable","Noto Sans SC Variable","Noto Sans JP Variable","Noto Sans KR Variable",sans-serif', fnt = (weight: number, size: number) => `${weight} ${size}px ${FAMILY}`;
 export const rankText = (r: string) => (r === 'sss_plus' ? 'SSS+' : r.toUpperCase());
 const rankColor = (r: string) => (r.startsWith('sss') ? '#ffe08a' : r.startsWith('s') ? '#ffc48a' : r.startsWith('a') ? '#a9d4ff' : '#c9c9d0');
 const image = (src: string | null | undefined) => new Promise<HTMLImageElement | null>((ok) => { if (!src) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
@@ -62,7 +62,7 @@ function drawCard(g: CanvasRenderingContext2D, p: Profile, b: Box, img: { art: H
   g.restore();
 }
 export async function renderShare(kind: ShareKind, perf: Performance, song: Song | null, profile: Profile | null, el: HTMLCanvasElement): Promise<void> {
-  const s = perf.score!, rank = rankText(s.rank), total = s.total.toFixed(2), date = new Date(perf.sung_at).toLocaleDateString('zh-Hant'), names = PARTS.map((k) => t(`profile.part.${k}`));
+  const s = perf.score!, rank = rankText(s.rank), total = s.total.toFixed(2), date = new Date(perf.sung_at).toLocaleDateString(lang()), names = PARTS.map((k) => t(`profile.part.${k}`));
   const all = [perf.song_title, perf.song_artist, rank, total, profile?.name, badgeName(profile?.title), date, ...names, t('profile.guest'), 'Lv0123456789h'].join('');
   const [art, pat, avatar] = await Promise.all([image(song?.cover ? fileUrl(song.id, song.cover.path) : null), image(profile ? (profile.banner ?? patternUrl(profile.card.pattern, profile.card.color, profile.id)) : null), image(profile?.avatar), ...[500, 700, 900].map((w) => document.fonts.load(fnt(w, 40), all).catch(() => []))]) as [HTMLImageElement | null, HTMLImageElement | null, HTMLImageElement | null];
   const [w, h] = SHARE_SIZE[kind]; el.width = w; el.height = h; const g = el.getContext('2d')!, m: Measure = (x, size) => { g.font = fnt(900, size); return g.measureText(x).width; }, L = shareLayout(kind, { title: perf.song_title, artist: perf.song_artist, rank, total }, m);

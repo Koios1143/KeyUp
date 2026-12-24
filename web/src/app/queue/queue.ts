@@ -19,7 +19,7 @@ export function leftMs(room: Room | null, position: number) {
   const c = room?.current; if (!c || room.phase === 'result' || room.phase === 'idle') return 0;
   return Math.max(0, c.song.duration_ms - position) / (c.rate || 1);
 }
-export const singerNames = (q: QueueItem) => q.singers.map((s) => s.profile?.name).filter(Boolean).join('、') || q.requested_by?.name || '';
+export const singerNames = (q: QueueItem) => q.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || q.requested_by?.name || '';
 
 const PARTS: Part[] = ['a', 'b', 'c', 'd'];
 /** 加入或移除一位演唱者；至少保留一位，最多四位。沒有變化時回傳 null。 */
@@ -32,6 +32,23 @@ export function toggleSinger(list: SingerSlot[], p: Profile, member: string | nu
   }
   if (now.length >= PARTS.length) return null;
   return [...now, { part: PARTS.find((x) => !now.some((s) => s.part === x)) ?? 'a', profile: p, mic_id: sharesMic(now) ? now[0].mic_id : null, member_id: member }];
+}
+/** 第 `at` 位換成另一個人，分部與麥克風不變；`at` 等於人數時是加一個人。對方已經在唱就兩人對調。沒有變化時回傳 null。 */
+export function putSinger(list: SingerSlot[], at: number, p: Profile, member: string | null, mics: MicConfig[]): SingerSlot[] | null {
+  const now = list.filter((s) => s.profile), from = now.findIndex((s) => s.profile?.id === p.id);
+  if (from === at || (at >= now.length && (from >= 0 || now.length >= PARTS.length))) return null;
+  if (at >= now.length) return toggleSinger(now, p, member);
+  const phone = (id?: string | null) => mics.some((m) => m.id === id && m.device_id === 'external');
+  if (from >= 0 && (phone(now[at].mic_id) || phone(now[from].mic_id))) return now.map((s, i) => (i === at ? { ...s, profile: p, member_id: member, mic_id: null } : i === from ? { ...s, profile: now[at].profile, member_id: now[at].member_id, mic_id: null } : s));
+  if (from >= 0) return now.map((s, i) => (i === at ? { ...s, profile: p, member_id: member } : i === from ? { ...s, profile: now[at].profile, member_id: now[at].member_id } : s));
+  // 手機只屬於本人；換上來的人自己有麥克風時用他的，由伺服器分配
+  const keep = sharesMic(now) || (!phone(now[at].mic_id) && !mics.some((m) => m.enabled && m.profile_id === p.id));
+  return now.map((s, i) => (i === at ? { ...s, profile: p, member_id: member, mic_id: keep ? s.mic_id : null } : s));
+}
+/** 兩個人各拿一支時對調麥克風。手機是本人的，不能對調。 */
+export function swapMics(l: SingerSlot[], mics: MicConfig[]): SingerSlot[] | null {
+  const [a, b] = l; if (l.length !== 2 || !a.mic_id || !b.mic_id || a.mic_id === b.mic_id || l.some((s) => mics.find((m) => m.id === s.mic_id)?.device_id === 'external')) return null;
+  return [{ ...a, mic_id: b.mic_id }, { ...b, mic_id: a.mic_id }];
 }
 /** 兩位以上的演唱者指定同一支麥克風：只收一份歌聲，所有人得到同一個分數。條件與舞台相同。 */
 export const sharesMic = (l: SingerSlot[]) => l.length > 1 && !!l[0].mic_id && l.every((s) => s.mic_id === l[0].mic_id);

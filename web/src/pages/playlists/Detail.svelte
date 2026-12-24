@@ -79,7 +79,7 @@
 
   function toggle(id: string) { const s = new Set(sel); if (!s.delete(id)) s.add(id); sel = s; }
   const songsOf = (l: PlaylistItem[]): Song[] => l.flatMap((i) => (i.song ? [i.song] : []));
-  const line = (s: Song, i: PlaylistItem) => [s.artist || t('songs.no_artist'), i.key != null ? t('queue.key_tag', { k: keyText(i.key) }) : ''].filter(Boolean).join('，');
+  const line = (s: Song, i: PlaylistItem) => [s.artist || t('songs.no_artist'), i.key != null ? (i.key ? t('queue.key_tag', { k: keyText(i.key) }) : t('common.key_original')) : ''].filter(Boolean).join(t('common.sep.comma'));
   const move = spatial(() => root);
   function onkeydown(e: KeyboardEvent) { if (e.key === 'Escape' && picking && !document.querySelector('dialog[open]')) { e.preventDefault(); picking = false; sel = new Set(); return; } move(e); }
 </script>
@@ -95,7 +95,7 @@
       <a class="back" href="/playlists"><ArrowLeft size={20} />{t('playlists.back')}</a>
       <div class="hero"><div class="cover"><Mosaic {covers} /></div>
         <div class="about"><h1>{list.name}</h1>
-          <p class="num">{[items.length ? t('playlists.summary', { n: items.length, t: span(total) }) : t('common.songs_count', { n: 0 }), ready.length < items.length ? t('playlists.ready', { ready: ready.length, n: items.length }) : '', list.owner && list.owner.id !== me?.id ? t('playlists.by', { name: list.owner.name }) : '', t(`playlists.vis.${visibility(list)}`)].filter(Boolean).join('，')}</p>
+          <p class="num">{[items.length ? t('playlists.summary', { n: items.length, t: span(total) }) : t('common.songs_count', { n: 0 }), ready.length < items.length ? t('playlists.ready', { ready: ready.length, n: items.length }) : '', list.owner && list.owner.id !== me?.id ? t('playlists.by', { name: list.owner.name }) : '', t(`playlists.vis.${visibility(list)}`)].filter(Boolean).join(t('common.sep.comma'))}</p>
           <div class="act">
             <Button variant="primary" disabled={!ready.length || !!can.add} {busy} onclick={() => enqueueAll(false)}><ListPlus size={20} />{t('playlists.play')}</Button>
             <Button disabled={ready.length < 2 || !!can.add || busy} onclick={() => enqueueAll(true)}><Shuffle size={20} />{t('playlists.shuffle')}</Button>
@@ -136,7 +136,7 @@
             {:else}<span class="ph">{#if i.job?.thumbnail}<img src={i.job.thumbnail} alt="" referrerpolicy="no-referrer" />{/if}</span><span class="txt"><b class="cut">{title}</b><small class="cut num">{i.job?.artist}</small>{@render state()}</span>{/if}
           </button>
           {#if !picking}
-            {#if i.song}<IconButton label="{t('songs.add')}：{title}" disabled={!isReady(i) || !!can.add} onclick={() => one(i)}><Plus size={22} /></IconButton>{/if}
+            {#if i.song}<IconButton label="{t('songs.add')}{t('common.sep.colon')}{title}" disabled={!isReady(i) || !!can.add} onclick={() => one(i)}><Plus size={22} /></IconButton>{/if}
             <span class="more"><IconButton label={t('playlists.more', { title })} onclick={() => (menu = i.id)}><Ellipsis size={20} /></IconButton></span>
           {/if}
         {/snippet}

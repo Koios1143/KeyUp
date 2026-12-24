@@ -46,7 +46,7 @@
   $effect(() => { if (asked?.href) go(asked.href, true); });
 </script>
 
-<svelte:head><title>{cur ? `${t(`settings.section.${cur.id}`)}：${t('settings.title')}` : t('settings.title')}</title></svelte:head>
+<svelte:head><title>{cur ? `${t(`settings.section.${cur.id}`)}${t('common.sep.colon')}${t('settings.title')}` : t('settings.title')}</title></svelte:head>
 <svelte:window {onkeydown} />
 
 {#snippet search()}
@@ -91,7 +91,7 @@
   .wide { display: grid; grid-template-columns: calc(232px * var(--scale)) minmax(0, 1fr); gap: calc(64px * var(--scale)); max-width: calc(1280px * var(--scale) + var(--gut) * 2); margin: 0 auto; padding: calc(var(--nav-h) + 24px) var(--gut) calc(var(--bar-h) + 80px); }
   nav { position: sticky; top: calc(var(--nav-h) + 24px); align-self: start; max-height: calc(100dvh - var(--nav-h) - var(--bar-h) - 40px); overflow-y: auto; scrollbar-width: none; display: grid; gap: 14px; padding: 3px 3px 3px 17px; margin: -3px -3px -3px -17px; }
   nav a { display: flex; align-items: center; gap: 14px; min-height: var(--ctl); padding: 0 14px; margin: 0 -14px 0 0; border-radius: 12px; font-weight: 700; color: var(--ink-2); transition: background .18s, color .18s; } nav a:hover { color: var(--ink); background: var(--fill); } nav a[aria-current] { color: var(--ink); background: var(--fill-2); } nav ul { margin-left: -14px; padding-right: 14px; }
-  .search { display: flex; align-items: center; gap: 10px; height: calc(48px * var(--scale)); padding: 0 2px 0 14px; border-radius: 12px; background: var(--fill); } .search:focus-within { background: var(--fill-2); outline: 2px solid rgb(255 255 255 / .6); } .search input { flex: 1; border: 0; background: none; outline: 0; appearance: none; caret-color: var(--accent); } .search input::placeholder { color: var(--ink-2); } .search input::-webkit-search-cancel-button { display: none; }
+  .search { display: flex; align-items: center; gap: 10px; height: calc(48px * var(--scale)); padding: 0 2px 0 14px; border-radius: 12px; background: var(--fill); } .search:focus-within { background: var(--fill-2); outline: 2px solid rgb(255 255 255 / .6); } nav .search { margin: 0 0 0 -14px; } .search input { flex: 1; border: 0; background: none; outline: 0; appearance: none; caret-color: var(--accent); } .search input::placeholder { color: var(--ink-2); } .search input::-webkit-search-cancel-button { display: none; }
   .col { max-width: calc(720px * var(--scale)); } h2 { font-size: var(--t-xl); font-weight: 900; } .lead { margin: 4px 0 18px; }
   .two { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 48px; } .two aside { position: sticky; top: calc(var(--nav-h) + 8px); z-index: 3; order: -1; justify-self: start; width: min(100%, 520px); align-self: start; box-shadow: 0 0 0 12px var(--bg); }
   @media (min-width: 1240px) { .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .two aside { order: 1; width: 100%; box-shadow: none; } }

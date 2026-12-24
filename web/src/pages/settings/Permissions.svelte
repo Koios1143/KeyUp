@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export const RULES = ['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_clear', 'can_lock', 'can_import'] as const;
+  export const RULES = ['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_sing', 'can_clear', 'can_lock', 'can_import'] as const;
 </script>
 
 <script lang="ts">
@@ -16,7 +16,7 @@
   <tbody>
     {#each RULES as r (r)}
       <tr id="s-{r}"><th scope="row"><b id="l-{r}">{label(r)}</b><small>{hint(r)}</small></th>
-        {#each LEVELS as l (l)}<td><label><input type="radio" name="rule-{r}" aria-label="{label(r)}：{t(`settings.party.level.${l}`)}" checked={party[r] === l} onchange={() => onchange(r, l)} /></label></td>{/each}</tr>
+        {#each LEVELS as l (l)}<td><label><input type="radio" name="rule-{r}" aria-label="{label(r)}{t('common.sep.colon')}{t(`settings.party.level.${l}`)}" checked={party[r] === l} onchange={() => onchange(r, l)} /></label></td>{/each}</tr>
     {/each}
   </tbody>
 </table>

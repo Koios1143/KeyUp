@@ -13,7 +13,7 @@
 </script>
 
 <li><a href="/results/{p.id}">{#if song}<SongLine {song} size={52} rank={p.score?.rank ?? null} note={p.song_artist} length={false} />{:else}<span class="none" aria-hidden="true">{[...p.song_title][0]}</span><span class="t"><b class="cut">{p.song_title}</b><small class="cut">{#if p.score}<Rank rank={p.score.rank} size={15} />　{/if}{p.song_artist}</small></span>{/if}
-  <span class="s num">{#if p.score}<b>{p.score.total.toFixed(2)}</b>{:else}<span class="dim">{t('profile.page.no_score')}</span>{/if}<small>{ago(p.sung_at)}{p.key ? `　Key ${keyText(p.key)}` : ''}</small></span></a>{#if ondelete}<IconButton label="{t('profile.result.remove')}：{p.song_title}" onclick={ondelete}><Trash2 size={18} /></IconButton>{/if}</li>
+  <span class="s num">{#if p.score}<b>{p.score.total.toFixed(2)}</b>{:else}<span class="dim">{t('profile.page.no_score')}</span>{/if}<small>{ago(p.sung_at)}{p.key ? `　${t('queue.key_tag', { k: keyText(p.key) })}` : ''}</small></span></a>{#if ondelete}<IconButton label="{t('profile.result.remove')}{t('common.sep.colon')}{p.song_title}" onclick={ondelete}><Trash2 size={18} /></IconButton>{/if}</li>
 
 <style>
   li { display: flex; align-items: center; gap: 4px; } a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 8px 10px; margin: 0 0 0 -10px; border-radius: 10px; transition: background .15s; } a:hover { background: var(--fill); }

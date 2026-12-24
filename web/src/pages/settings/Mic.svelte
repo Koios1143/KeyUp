@@ -14,7 +14,7 @@
   import { label } from './sections';
   let { mic, people, monitor, first = false, onsave, onremove }: { mic: MicConfig; people: Profile[]; monitor: MonitorMode; /** 搜尋「麥克風效果」時捲到第一支 */ first?: boolean; onsave: (p: Partial<MicConfig>) => void; onremove: () => void } = $props();
   const dev = $derived(devices.inputs.find((d) => d.id === mic.device_id)), web = $derived(mic.enabled && devices.access === 'granted' ? devices.webId(mic.device_id) : null);
-  const opts = $derived([...devices.inputs.map((d) => ({ value: d.id, label: d.host ? `${d.name}（${d.host}）` : d.name })), ...(dev ? [] : [{ value: mic.device_id, label: `${mic.label}${t('settings.audio.missing')}` }])]);
+  const opts = $derived([...devices.inputs.map((d) => ({ value: d.id, label: d.host ? `${d.name}${t('common.sep.open')}${d.host}${t('common.sep.close')}` : d.name })), ...(dev ? [] : [{ value: mic.device_id, label: `${mic.label}${t('settings.audio.missing')}` }])]);
   // 面板拖曳時每秒送十多次，停下 0.3 秒才寫入設定。
   let next: VoiceFx | null = null, timer: ReturnType<typeof setTimeout> | undefined;
   const flush = () => { clearTimeout(timer); if (next) onsave({ fx: next }); next = null; };
@@ -24,7 +24,7 @@
 
 <article class={{ off: !mic.enabled }}>
   <header><input class="name" value={mic.label} maxlength={24} aria-label={t('settings.audio.name')} onchange={(e) => { const v = e.currentTarget.value.trim(); if (v) onsave({ label: v }); else e.currentTarget.value = mic.label; }} />
-    <label class="en"><input type="checkbox" checked={mic.enabled} onchange={(e) => onsave({ enabled: e.currentTarget.checked })} />{t('settings.audio.enabled')}</label><IconButton label="{t('settings.audio.remove')}：{mic.label}" onclick={onremove}><Trash2 size={20} /></IconButton></header>
+    <label class="en"><input type="checkbox" checked={mic.enabled} onchange={(e) => onsave({ enabled: e.currentTarget.checked })} />{t('settings.audio.enabled')}</label><IconButton label="{t('settings.audio.remove')}{t('common.sep.colon')}{mic.label}" onclick={onremove}><Trash2 size={20} /></IconButton></header>
   {#if web}{#key web}<Meter device={web} gain={mic.gain_db} />{/key}{:else if mic.enabled && devices.native}<p class="dim">{t('settings.audio.no_level')}</p>{/if}
   <div class="grid">
     <div><span>{t('settings.audio.device')}</span><Pick label={t('settings.audio.device')} value={mic.device_id} options={opts} onchange={(v) => onsave({ device_id: v, channel: 0 })} />{#if (dev?.channels ?? 1) > 1}<Pick label={t('settings.audio.channel')} value={String(mic.channel)} options={Array.from({ length: dev!.channels }, (_, i) => ({ value: String(i), label: t('settings.audio.channel_n', { n: i + 1 }) }))} onchange={(v) => onsave({ channel: Number(v) })} />{/if}</div>

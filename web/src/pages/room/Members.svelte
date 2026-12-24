@@ -33,7 +33,7 @@
     <li class={{ away: !m.connected }}>
       <Avatar profile={m.profile} size={44} />
       <span class="who"><b><span class="cut">{name(m)}</span>{#if m.id === joined.memberId}<em>{t('room.you')}</em>{/if}{#if m.id === room.host && online}<Crown size={16} aria-label={t('room.host')} />{/if}</b>
-        <small class="num">{#if m.profile?.pending}{t('settings.users.waiting')}，{/if}{#if !m.connected}{t('room.away')}{:else}{t(`room.kind.${m.kind}`)}{#if ms(m) !== null}，{t('room.latency', { ms: Math.round(ms(m)!) })}{/if}{#if p?.relay}，{t('room.relay')}{/if}{/if}</small></span>
+        <small class="num">{#if m.profile?.pending}{t('settings.users.waiting')}{t('common.sep.comma')}{/if}{#if !m.connected}{t('room.away')}{:else}{t(`room.kind.${m.kind}`)}{#if ms(m) !== null}{t('common.sep.comma')}{t('room.latency', { ms: Math.round(ms(m)!) })}{/if}{#if p?.relay}{t('common.sep.comma')}{t('room.relay')}{/if}{/if}</small></span>
       {#if m.connected && qual}<span class={['sig', qual]} title={t(`room.quality.${qual}`)}>{#if qual === 'poor'}<SignalLow size={20} />{:else if qual === 'good'}<Signal size={20} />{:else}<SignalMedium size={20} />{/if}<span class="sr">{t(`room.quality.${qual}`)}</span></span>{/if}
       {#if m.connected && (online || m.mic || phone(m))}
         {#if admin && m.id !== joined.memberId && m.kind !== 'viewer' && (online || live(m) || phone(m))}<IconButton label={t(live(m) ? 'room.ask_mute' : phone(m) ? 'room.undo_mute' : 'room.ask_unmute', { name: name(m) })} onclick={() => mic(m)}>{#if live(m)}<Mic size={20} />{:else}<MicOff size={20} />{/if}</IconButton>

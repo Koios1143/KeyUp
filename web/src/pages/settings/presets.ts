@@ -6,13 +6,13 @@ export function preset(s: Scenario): SettingsPatch & { features: Features } {
   const console = s === 'console', server = s === 'server', shared = s !== 'personal';
   return {
     scenario: s,
-    features: { microphone: !server, scoring: true, video: true, phone_remote: shared, online_rooms: server, online_import: true, accounts: true, approve_accounts: shared, guests: shared, recording: false, public_api: server },
+    features: { microphone: !server, phone_mic: true, scoring: true, video: true, phone_remote: shared, online_rooms: server, online_import: true, accounts: true, approve_accounts: shared, guests: shared, recording: false, public_api: server },
     audio: { cancel_bleed: !server },
     network: { lan: shared, https: shared ? 'self_signed' : 'off' },
     party: { fair_queue: console },
   };
 }
-export const FEATURES: (keyof Features)[] = ['microphone', 'scoring', 'video', 'phone_remote', 'online_rooms', 'online_import', 'accounts', 'approve_accounts', 'guests', 'recording', 'public_api'];
+export const FEATURES: (keyof Features)[] = ['microphone', 'phone_mic', 'scoring', 'video', 'phone_remote', 'online_rooms', 'online_import', 'accounts', 'approve_accounts', 'guests', 'recording', 'public_api'];
 /** 情境會影響的項目，依畫面順序。 */
 export const presetItems = (s: Scenario, now?: AppSettings) => {
   const p = preset(s);

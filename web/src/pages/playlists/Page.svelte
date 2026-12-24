@@ -19,7 +19,7 @@
   const groups = $derived([{ title: t('playlists.mine'), list: (lists ?? []).filter((l) => me && l.owner?.id === me.id) }, { title: t('playlists.shared'), list: (lists ?? []).filter((l) => !me || l.owner?.id !== me.id) }].filter((g) => g.list.length));
   async function load() { try { lists = await api.playlists(); failed = null; } catch (e) { if (!lists) failed = e instanceof ApiFail ? e.code : 'internal'; } }
   onMount(() => { void load(); const off = socket.on('playlist_changed', () => { clearTimeout(timer); timer = setTimeout(load, 250); }); return () => { off(); clearTimeout(timer); }; });
-  const facts = (l: Playlist) => [l.count ? t('playlists.summary', { n: l.count, t: span(l.duration_ms) }) : t('common.songs_count', { n: 0 }), l.ready < l.count ? t('playlists.ready', { ready: l.ready, n: l.count }) : ''].filter(Boolean).join('，');
+  const facts = (l: Playlist) => [l.count ? t('playlists.summary', { n: l.count, t: span(l.duration_ms) }) : t('common.songs_count', { n: 0 }), l.ready < l.count ? t('playlists.ready', { ready: l.ready, n: l.count }) : ''].filter(Boolean).join(t('common.sep.comma'));
   const move = spatial(() => root);
 </script>
 
@@ -37,7 +37,7 @@
     {#each groups as g (g.title)}
       <section>
         {#if groups.length > 1 || g.title !== t('playlists.mine')}<h2>{g.title}</h2>{/if}
-        <ul>{#each g.list as l (l.id)}<li><a href="/playlists/{l.id}"><span class="cover"><Mosaic covers={coversOf(l)} /></span><span class="txt"><b class="cut">{l.name}</b><small class="cut num">{facts(l)}</small>{#if l.owner && l.owner.id !== me?.id}<small class="cut">{[t('playlists.by', { name: l.owner.name }), l.collaborative ? t('playlists.vis.open') : ''].filter(Boolean).join('，')}</small>{:else if l.shared}<small class="vis"><Users size={14} />{t(l.collaborative ? 'playlists.vis.open' : 'playlists.vis.shared')}</small>{/if}</span></a></li>{/each}</ul>
+        <ul>{#each g.list as l (l.id)}<li><a href="/playlists/{l.id}"><span class="cover"><Mosaic covers={coversOf(l)} /></span><span class="txt"><b class="cut">{l.name}</b><small class="cut num">{facts(l)}</small>{#if l.owner && l.owner.id !== me?.id}<small class="cut">{[t('playlists.by', { name: l.owner.name }), l.collaborative ? t('playlists.vis.open') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{:else if l.shared}<small class="vis"><Users size={14} />{t(l.collaborative ? 'playlists.vis.open' : 'playlists.vis.shared')}</small>{/if}</span></a></li>{/each}</ul>
       </section>
     {/each}
   {:else}<p class="dim" role="status">{t('common.loading')}</p>{/if}

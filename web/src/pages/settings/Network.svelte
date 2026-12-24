@@ -2,7 +2,7 @@
   import { Copy, Download } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { api, get, type HttpsMode } from '@/lib/api';
-  import { t } from '@/lib/i18n';
+  import { t, type Key } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
@@ -26,7 +26,8 @@
   type Tls = { mode: HttpsMode; active: boolean; secure_urls: string[]; ca_url: string | null; instructions: { platform: Platform; steps: string[] }[]; error: string | null; tailscale_name: string | null; connected_securely: boolean };
   const n = $derived(store.s!.network), urls = $derived([...(session.info?.secure_urls ?? []), ...(session.info?.urls ?? [])].filter((u) => !u.includes('//localhost')));
   let tls = $state.raw<Tls | null>(null), pick = $state(''), ask = $state(false), custom = $state(false), cert = $state(''), key = $state(''), code = $state<string | null>(null), os = $state<Platform>('ios');
-  const url = $derived(urls.includes(pick) ? pick : (session.info?.urls.find((u) => !u.includes('//localhost')) ?? urls[0] ?? '')), mode = $derived<HttpsMode>(custom ? 'custom' : n.https), steps = $derived(tls?.instructions.find((i) => i.platform === os)?.steps ?? []);
+  const url = $derived(urls.includes(pick) ? pick : (session.info?.urls.find((u) => !u.includes('//localhost')) ?? urls[0] ?? '')), mode = $derived<HttpsMode>(custom ? 'custom' : n.https), steps = $derived(t(`settings.net.steps.${os}`).split('\n'));
+  /** 已知的原因有翻譯，其他直接顯示系統的訊息。 */ const why = (e: string) => { const k = `settings.net.errs.${e}`, s = t(k as Key); return s === k ? e : s; };
   const readTls = () => get<Tls>('/tls').then((r) => { tls = r; }, () => { tls = null; });
   onMount(() => { cert = n.cert_path ?? ''; key = n.key_path ?? ''; readTls(); });
   // 人在本機房間時直接用房間狀態，別人換了房號也會更新；在線上房間時另外查。
@@ -45,14 +46,14 @@
 {#key `${n.lan}${ask}`}<Switch id="lan" checked={n.lan} onchange={lan} />{/key}
 <Row id="urls" stack>
   {#if urls.length}
-    <div class="join"><Qr text={url} size={176} /><ul>{#each urls as u (u)}<li><label class={{ on: u === url }}><input class="sr" type="radio" name="url" checked={u === url} onchange={() => (pick = u)} /><span class="cut num">{u}</span></label><IconButton label="{t('settings.copy')}：{u}" onclick={() => copy(u)}><Copy size={18} /></IconButton></li>{/each}</ul></div>
+    <div class="join"><Qr text={url} size={176} /><ul>{#each urls as u (u)}<li><label class={{ on: u === url }}><input class="sr" type="radio" name="url" checked={u === url} onchange={() => (pick = u)} /><span class="cut num">{u}</span></label><IconButton label="{t('settings.copy')}{t('common.sep.colon')}{u}" onclick={() => copy(u)}><Copy size={18} /></IconButton></li>{/each}</ul></div>
   {:else}<p class="dim">{t('settings.net.lan_off')}</p>{/if}
 </Row>
 
 <Row id="room_code">{#if here ?? code}<b class="num code">{here ?? code}</b>{/if}<Renew code="local" ondone={(c) => (code = c)} /></Row>
 
 <h3>{t('settings.net.https_title')}</h3>
-<Row id="https" stack note={tls?.error ? t('settings.net.err', { e: tls.error }) : null}>
+<Row id="https" stack note={tls?.error ? t('settings.net.err', { e: why(tls.error) }) : null}>
   <Choice label={label('https')} value={mode} options={(['off', 'self_signed', 'tailscale', 'custom'] as HttpsMode[]).map((v) => ({ value: v, label: t(`settings.net.${v}.l`), hint: t(`settings.net.${v}.h`), tag: tls?.active && v === n.https && v !== 'off' ? t('settings.net.active') : undefined }))} onchange={https} />
   {#if mode === 'custom'}
     <form onsubmit={(e) => { e.preventDefault(); useCert(); }}><Field label={t('settings.net.cert')} placeholder={t('settings.net.cert_ph')} spellcheck="false" bind:value={cert} /><Field label={t('settings.net.key')} placeholder={t('settings.net.key_ph')} spellcheck="false" bind:value={key} />

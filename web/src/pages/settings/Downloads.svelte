@@ -26,7 +26,7 @@
   {#each groups as g (g.title)}
     <h3 class="g">{g.title}</h3>
     <ul>{#each g.list as i (i.id)}<li class={{ have: i.state === 'ready' }}>
-      <div>{#if i.homepage}<a href={i.homepage} target="_blank" rel="noreferrer">{i.name}</a>{:else}<b>{i.name}</b>{/if}<p>{purpose(i)}{#if i.languages.length}（{langNames(i.languages)}）{/if}</p><p>{t('settings.dl.licence', { name: i.license === 'unspecified' ? t('settings.models.licence_none') : i.license })}{#if !i.commercial_use}<span class="nc">{t('settings.models.noncommercial')}</span>{/if}</p>{#if why(i)}<p class={{ bad: i.state === 'failed' }}>{why(i)}</p>{/if}</div>
+      <div>{#if i.homepage}<a href={i.homepage} target="_blank" rel="noreferrer">{i.name}</a>{:else}<b>{i.name}</b>{/if}<p>{purpose(i)}{#if i.languages.length}{t('common.sep.open')}{langNames(i.languages)}{t('common.sep.close')}{/if}</p><p>{t('settings.dl.licence', { name: i.license === 'unspecified' ? t('settings.models.licence_none') : i.license })}{#if !i.commercial_use}<span class="nc">{t('settings.models.noncommercial')}</span>{/if}</p>{#if why(i)}<p class={{ bad: i.state === 'failed' }}>{why(i)}</p>{/if}</div>
       <div class="num r">{about(i)}{#if i.state === 'ready'}<small class="ok"><Check size={16} />{t('settings.dl.have')}</small>{:else if i.state === 'downloading'}<small>{held(i) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(i.progress * 100) })}</small>{:else}<small>{i.state === 'failed' ? t('settings.models.failed') : t('settings.dl.not_yet')}</small>{/if}</div>
     </li>{/each}</ul>
   {/each}

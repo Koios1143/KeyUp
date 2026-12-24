@@ -4,7 +4,8 @@
   import { go } from '@/app/router.svelte';
   import { api, ApiFail, compute, extraHeaders, get, post, setToken, type AppSettings, type ComputeJob, type DownloadPlan, type HardwareInfo, type Lang, type ModelOptions, type PresetId, type Scenario } from '@/lib/api';
   import { monitorFor, uses, wiringPatch, type EffectsBy, type Wiring } from '@/lib/audio/wiring';
-  import { t } from '@/lib/i18n';
+  import { lang as language, LANGUAGES, t } from '@/lib/i18n';
+  import { prefs } from '@/lib/state/prefs.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
@@ -166,7 +167,7 @@
     {#if at >= 0}<header><IconButton label={t('setup.back')} disabled={at === 0 || busy} onclick={back}><ArrowLeft /></IconButton><ol aria-label={t('setup.step', { n: at + 1, total: steps.length })}>{#each steps as s, i (s)}<li class={{ on: i <= at }}></li>{/each}</ol><span class="num dim">{at + 1} / {steps.length}</span></header>{/if}
 
     {#key d.step}<div class="body" bind:this={view}>
-      {#if at === 0 || d.step === 'code'}<div class="logo"><Logo size={30} word /></div>{/if}
+      {#if at === 0 || d.step === 'code'}<div class="logo"><Logo size={30} word /><Pick label={t('settings.items.language.l')} value={language()} options={LANGUAGES.map((x) => ({ value: x.id, label: x.name }))} onchange={(v) => prefs.setLanguage(v)} /></div>{/if}
       {#if d.step === 'code'}
         {@render title(t('setup.code.title'), t('setup.code.hint'))}
         <div class="narrow code"><Field label={t('setup.code.label')} bind:value={d.setupCode} error={wrong} maxlength={12} autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" /><Button variant="primary" {busy} disabled={!d.setupCode.trim()} onclick={enter}>{t('setup.code.go')}</Button></div>
@@ -201,8 +202,8 @@
           {#if uses(d.wiring).effects}<div class="f"><b>{t('settings.items.wiring_fx.l')}</b><Segmented label={t('settings.items.wiring_fx.l')} value={d.effects} options={(['amp', 'keyup'] as EffectsBy[]).map((v) => ({ value: v, label: t(`wiring.effects.${v}`) }))} onchange={(v) => (d.effects = v)} /><small class="dim">{t('settings.items.wiring_fx.h')}</small></div>{/if}
           {#if d.wiring === 'room'}<p class="dim">{t('wiring.phone')}</p>{/if}
           {#if uses(d.wiring).mic}<MicAccess />
-          <div class="f"><b>{t('setup.audio.mic')}</b><Pick label={t('setup.audio.mic')} value={d.mic} options={[{ value: '', label: t('setup.audio.no_mic') }, ...devices.inputs.map((x) => ({ value: x.id, label: x.host ? `${x.name}（${x.host}）` : x.name }))]} onchange={(v) => { picked = true; d.mic = v; }} />{#if d.mic && web}{#key web}<Meter device={web} />{/key}{:else if d.mic && devices.native}<small class="dim">{t('settings.audio.no_level')}</small>{/if}</div>{/if}
-          <div class="f"><b>{t('setup.audio.output')}</b><Pick label={t('setup.audio.output')} value={d.output} options={[{ value: '', label: t('settings.audio.device_default') }, ...devices.outputs.filter((x) => x.id !== 'default').map((x) => ({ value: x.id, label: x.host ? `${x.name}（${x.host}）` : x.name }))]} onchange={(v) => (d.output = v)} /></div>
+          <div class="f"><b>{t('setup.audio.mic')}</b><Pick label={t('setup.audio.mic')} value={d.mic} options={[{ value: '', label: t('setup.audio.no_mic') }, ...devices.inputs.map((x) => ({ value: x.id, label: x.host ? `${x.name}${t('common.sep.open')}${x.host}${t('common.sep.close')}` : x.name }))]} onchange={(v) => { picked = true; d.mic = v; }} />{#if d.mic && web}{#key web}<Meter device={web} />{/key}{:else if d.mic && devices.native}<small class="dim">{t('settings.audio.no_level')}</small>{/if}</div>{/if}
+          <div class="f"><b>{t('setup.audio.output')}</b><Pick label={t('setup.audio.output')} value={d.output} options={[{ value: '', label: t('settings.audio.device_default') }, ...devices.outputs.filter((x) => x.id !== 'default').map((x) => ({ value: x.id, label: x.host ? `${x.name}${t('common.sep.open')}${x.host}${t('common.sep.close')}` : x.name }))]} onchange={(v) => (d.output = v)} /></div>
         </div>
       {:else}
         {@render title(t('setup.done.title'), songs === null ? t('setup.done.hint_local') : songs ? t('setup.done.hint_songs', { n: songs }) : t('setup.done.hint_first'))}
@@ -213,7 +214,7 @@
       {/if}
     </div>{/key}
 
-    {#if at >= 0}<footer>{#if more}<span class="more"><Button variant="ghost" onclick={() => scrollBy({ top: innerHeight * 0.6, behavior: glide() })}><ArrowDown size={20} />{t('setup.more')}</Button></span>{/if}{#if error}<p class="err" role="alert">{t('setup.failed')}：{error}</p>{/if}
+    {#if at >= 0}<footer>{#if more}<span class="more"><Button variant="ghost" onclick={() => scrollBy({ top: innerHeight * 0.6, behavior: glide() })}><ArrowDown size={20} />{t('setup.more')}</Button></span>{/if}{#if error}<p class="err" role="alert">{t('setup.failed')}{t('common.sep.colon')}{error}</p>{/if}
         {#if d.step === 'audio'}<Button variant="ghost" disabled={busy} onclick={() => finish(false)}>{t('setup.skip')}</Button>{/if}
         <Button variant="primary" {busy} onclick={next}>{busy ? t('setup.busy') : steps[at + 1] ? t('setup.next') : t('setup.finish')}</Button></footer>{/if}
   {/if}
@@ -223,7 +224,7 @@
 <style>
   main { min-height: 100dvh; max-width: 760px; margin: 0 auto; padding: calc(28px + env(safe-area-inset-top)) 20px 0; display: flex; flex-direction: column; } .body { flex: 1; padding: clamp(20px, 6vh, 64px) 0 40px; display: grid; gap: 14px; align-content: start; animation: in .28s var(--ease); } @keyframes in { from { transform: translateX(14px); } }
   header { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px; margin-left: -10px; } ol { display: flex; gap: 6px; } ol li { flex: 1; height: 4px; border-radius: 2px; background: var(--fill-2); transition: background .25s; } ol .on { background: var(--accent); }
-  .logo { margin-bottom: 14px; } .more { margin-right: auto; }
+  .logo { display: flex; align-items: center; gap: 14px; justify-content: space-between; margin-bottom: 14px; } .more { margin-right: auto; }
   h1 { font-size: clamp(28px, 4.4vw, 40px); outline: 0; } h2 { font-size: var(--t-lg); } .hint, .warn { text-wrap: pretty; } .hint { color: var(--ink-2); max-width: 56ch; margin-bottom: 10px; } .small { font-size: var(--t-xs); margin: 2px 0 8px; }
   .big { font-size: 18px; } .big :global(b) { font-size: 20px; } .big :global(small) { font-size: 16px; } .big :global(label) { padding-block: 18px; } .need { color: var(--ink) !important; margin-top: 6px; } .need span { color: var(--ink-2); margin-right: 10px; }
   .wire { display: grid; gap: 6px; margin-bottom: 10px; } .wire > :global([role='radiogroup']) { margin: 0; } .narrow { display: grid; gap: 24px; max-width: 460px; } .code { justify-items: start; } .code > :global(div) { width: 100%; } .code :global(input) { font-size: 24px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; } .f { display: grid; gap: 10px; justify-items: start; } .f > :global(.m) { width: 100%; } .f b { font-weight: 700; } details p { padding: 8px 0; } summary { cursor: pointer; color: var(--ink-2); min-height: 44px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 4px; }

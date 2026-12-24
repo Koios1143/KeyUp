@@ -8,7 +8,7 @@ import { collect } from './notice';
 
 /** 取得徽章時在任何頁面顯示通知（舞台除外）。由 App 啟動一次。 */
 export function watchBadges() {
-  const c = collect((names) => toast(names.length > 3 ? t('profile.page.badge_many', { n: names.length }) : t('profile.page.badge_got', { names: names.join('、') }), 'info', { label: t('profile.page.badge_open'), run: () => go('/me') }));
+  const c = collect((names) => toast(names.length > 3 ? t('profile.page.badge_many', { n: names.length }) : t('profile.page.badge_got', { names: names.join(t('common.sep.and')) }), 'info', { label: t('profile.page.badge_open'), run: () => go('/me') }));
   const off = socket.on('badge_earned', (m) => { c.add(m, session.me?.profile.id, router.path.startsWith('/stage'), (b) => badgeText(b).name); if (session.me?.profile.id === m.profile.id) session.me.profile = m.profile; });
   return () => { off(); c.stop(); };
 }

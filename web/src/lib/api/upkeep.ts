@@ -8,7 +8,7 @@ export type StorageUse = { categories: { id: string; bytes: number }[]; total: n
 export type TokenScope = 'read' | 'control';
 export type ApiToken = { id: string; name: string; scope: TokenScope; created_at: number; last_used_at: number | null; expires_at: number | null };
 /** `monitor` 可能不存在：較舊的伺服器只有 `voice_change_audible`。 */
-export type AudioStatus = { voice_change_audible: boolean; monitor?: MonitorMode };
+export type AudioStatus = { voice_change_audible: boolean; monitor?: MonitorMode; /** 每支麥克風目前的音量 */ levels?: { mic_id: string; rms_db: number }[] };
 
 export const upkeep = {
   tools: (check = false) => get<ToolInfo[]>('/tools', check ? { check: true } : undefined),

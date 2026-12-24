@@ -1,7 +1,7 @@
 import type { BackupEffect, BackupMode, ErrorCode } from '@/lib/api';
 import { t } from '@/lib/i18n';
 
-const some = (names: string[]) => (names.length > 5 ? t('settings.backup.more', { names: names.slice(0, 5).join('、'), n: names.length }) : names.join('、'));
+const some = (names: string[]) => (names.length > 5 ? t('settings.backup.more', { names: names.slice(0, 5).join(t('common.sep.and')), n: names.length }) : names.join(t('common.sep.and')));
 /** 還原會造成的改變，一行一件；`bad` 是會失去資料或需要處理的。沒有改變時為空陣列。 */
 export function lines(e: BackupEffect): { text: string; bad: boolean }[] {
   const out: { text: string; bad: boolean }[] = [], add = (yes: unknown, text: string, bad = false) => { if (yes) out.push({ text, bad }); };
@@ -17,9 +17,9 @@ export function lines(e: BackupEffect): { text: string; bad: boolean }[] {
   return out;
 }
 export const counts = (performances: number, favorites: number, playlists: number) =>
-  [performances && t('settings.backup.n_performances', { n: performances }), favorites && t('settings.backup.n_favorites', { n: favorites }), playlists && t('settings.backup.n_playlists', { n: playlists })].filter(Boolean).join('、');
+  [performances && t('settings.backup.n_performances', { n: performances }), favorites && t('settings.backup.n_favorites', { n: favorites }), playlists && t('settings.backup.n_playlists', { n: playlists })].filter(Boolean).join(t('common.sep.and'));
 /** 換成備份的內容會動到現有資料，預設只在這台還沒有別的帳號與成績時選它。 */
 export const suggest = (e: BackupEffect): BackupMode => (e.accounts_removed.length || e.performances_removed || e.playlists_removed || e.favorites_removed ? 'merge' : 'replace');
 
-export const READ_ERRORS: Partial<Record<ErrorCode, string>> = { invalid_input: t('settings.backup.bad_file'), unsupported_format: t('settings.backup.newer'), not_found: t('settings.backup.gone') };
-export const RESTORE_ERRORS: Partial<Record<ErrorCode, string>> = { invalid_input: t('settings.backup.pin_need'), forbidden: t('settings.backup.pin_wrong'), rate_limited: t('profile.login.locked'), not_found: t('settings.backup.expired'), conflict: t('settings.backup.busy') };
+export const READ_ERRORS = (): Partial<Record<ErrorCode, string>> => ({ invalid_input: t('settings.backup.bad_file'), unsupported_format: t('settings.backup.newer'), not_found: t('settings.backup.gone') });
+export const RESTORE_ERRORS = (): Partial<Record<ErrorCode, string>> => ({ invalid_input: t('settings.backup.pin_need'), forbidden: t('settings.backup.pin_wrong'), rate_limited: t('profile.login.locked'), not_found: t('settings.backup.expired'), conflict: t('settings.backup.busy') });

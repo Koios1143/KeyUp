@@ -67,7 +67,7 @@
   function lang(l: Lang) { const has = m.languages.includes(l), next = LANGS.filter((x) => (x === l ? !has : m.languages.includes(x))); if (next.length) change({ languages: next }, { languages: next }); }
   let spare = $state.raw<PlanItem[]>([]), drop = $state(false);
   const get = (list: PlanItem[]) => show(list, [], plan?.free_bytes ?? 0);
-  async function remove(...x: { id: string; name: string }[]) { try { await models.remove(...x.map((i) => i.id)); toast(t('settings.models.deleted', { name: x.map((i) => i.name).join('、') })); } catch (e) { toast(errorText(e), 'bad'); } }
+  async function remove(...x: { id: string; name: string }[]) { try { await models.remove(...x.map((i) => i.id)); toast(t('settings.models.deleted', { name: x.map((i) => i.name).join(t('common.sep.and')) })); } catch (e) { toast(errorText(e), 'bad'); } }
   async function stop(id: string) { try { await models.stop(id); } catch (e) { toast(errorText(e), 'bad'); } }
   /** 目前的設定需要、而且已經安裝過的 Python 環境才能修復；還沒安裝時由上方的清單下載。 */
   const python = $derived(items.find((x) => x.id === 'python-env')); let redo = $state(false), fixing = $state(false);
@@ -92,7 +92,7 @@
 <h3>{t('settings.compute.local')}</h3>
 <p class="dim small">{t('settings.compute.elsewhere')} <a class="u" href="/settings/share">{t('settings.section.share')}</a></p>
 <Row id="models" stack>
-  {#if models.listError}<p class="err">{t('settings.models.list_failed')}：{models.listError} <Button onclick={() => models.refresh(true)}>{t('common.retry')}</Button></p>
+  {#if models.listError}<p class="err">{t('settings.models.list_failed')}{t('common.sep.colon')}{models.listError} <Button onclick={() => models.refresh(true)}>{t('common.retry')}</Button></p>
   {:else if models.list}
     <div class="sum"><p>{!plan ? '' : plan.tier === 'off' && !missing.length ? t('settings.models.off.h') : missing.length ? t('settings.models.missing', { n: missing.length, size: bytes(sum(missing)) }) : models.busy ? '' : t('settings.models.all_ready')}</p>
       {#if missing.length}<Button variant="primary" {busy} onclick={() => show(items, plan!.languages, plan!.free_bytes)}><Download size={20} />{t('settings.models.get_missing')}</Button>{/if}<Button variant="ghost" onclick={() => (all = !all)}>{all ? t('settings.models.show_needed') : t('settings.models.show_all')}</Button></div>
@@ -101,10 +101,10 @@
         <li>
           <div class="what"><b>{x.name}</b><p>{tasks(x)}</p><p class="facts num"><span>{bytes(x.bytes)}</span><span>{x.vram_mb ? t('settings.models.vram_need', { n: (x.vram_mb / 1000).toFixed(1) }) : t('settings.models.cpu_ok')}</span><span>{x.license === 'unspecified' ? t('settings.models.licence_none') : x.license}</span>{#if !x.commercial_use}<span class="nc">{t('settings.models.noncommercial')}</span>{/if}</p>{#if why(x)}<p class={{ bad: x.state === 'failed' }}>{why(x)}</p>{/if}</div>
           <div class="do">
-            {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div><IconButton label="{t('settings.models.stop')}：{x.name}" onclick={() => stop(x.id)}><X size={20} /></IconButton>
-            {:else if x.state === 'ready'}<span class="st">{want.has(x.id) ? t('settings.models.in_use') : t('settings.models.ready')}</span><IconButton label="{t('common.delete')}：{x.name}" onclick={() => { gone = x; ask = true; }}><Trash2 size={20} /></IconButton>
+            {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div><IconButton label="{t('settings.models.stop')}{t('common.sep.colon')}{x.name}" onclick={() => stop(x.id)}><X size={20} /></IconButton>
+            {:else if x.state === 'ready'}<span class="st">{want.has(x.id) ? t('settings.models.in_use') : t('settings.models.ready')}</span><IconButton label="{t('common.delete')}{t('common.sep.colon')}{x.name}" onclick={() => { gone = x; ask = true; }}><Trash2 size={20} /></IconButton>
             {:else}{#if x.state === 'failed'}<span class="st bad">{t('settings.models.failed')}</span>{/if}<Button onclick={() => get([fromModel(x)])}>{x.state === 'failed' ? t('common.retry') : t('settings.download')}</Button>{/if}
-            <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}：{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
+            <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}{t('common.sep.colon')}{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
           </div>
         </li>
       {/each}
@@ -114,7 +114,7 @@
           <div class="do">
             {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div>
             {:else}{#if x.state === 'failed'}<span class="st bad">{t('settings.models.failed')}</span>{/if}<Button onclick={() => get([x])}>{x.state === 'failed' ? t('common.retry') : t('settings.download')}</Button>{/if}
-            <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}：{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
+            <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}{t('common.sep.colon')}{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
           </div>
         </li>
       {/each}
@@ -125,7 +125,7 @@
 
 <details class="adv"><summary><b>{t('settings.models.advanced')}</b><small>{t('settings.models.advanced_h')}</small></summary>
   {#if choices.length}
-    <Row id="overrides" stack><div class="over">{#each choices as [k, of] (k)}{const def = $derived(plan?.defaults[k])}<div><span>{taskName(k)}</span><Pick label={taskName(k)} value={m.overrides[k] ?? ''} options={[{ value: '', label: t('settings.models.default', { name: of.find((x) => x.id === def)?.name ?? def ?? '' }) }, ...of.filter((x) => x.id !== def || m.overrides[k] === x.id).map((x) => ({ value: x.id, label: x.blocked ? `${x.name}（${blockText(x.blocked)}）` : x.name, disabled: !!x.blocked }))]} onchange={(v) => { const { [k]: _, ...rest } = m.overrides; change({ overrides: v ? { ...rest, [k]: v } : rest }, { overrides: { [k]: v || null } as Record<string, string> }); }} /></div>{/each}</div></Row>
+    <Row id="overrides" stack><div class="over">{#each choices as [k, of] (k)}{const def = $derived(plan?.defaults[k])}<div><span>{taskName(k)}</span><Pick label={taskName(k)} value={m.overrides[k] ?? ''} options={[{ value: '', label: t('settings.models.default', { name: of.find((x) => x.id === def)?.name ?? def ?? '' }) }, ...of.filter((x) => x.id !== def || m.overrides[k] === x.id).map((x) => ({ value: x.id, label: x.blocked ? `${x.name}${t('common.sep.open')}${blockText(x.blocked)}${t('common.sep.close')}` : x.name, disabled: !!x.blocked }))]} onchange={(v) => { const { [k]: _, ...rest } = m.overrides; change({ overrides: v ? { ...rest, [k]: v } : rest }, { overrides: { [k]: v || null } as Record<string, string> }); }} /></div>{/each}</div></Row>
   {/if}
   <Switch id="split_backing" checked={m.split_backing} onchange={(v) => change({ split_backing: v }, { split_backing: v })} />
   <Switch id="read_titles" checked={m.read_titles} onchange={(v) => change({ read_titles: v }, { read_titles: v })} />
@@ -135,7 +135,7 @@
   <TextRow id="mirror" value={m.mirror ?? ''} placeholder="https://hf-mirror.com" inputmode="url" check={(v) => (v && !URL.canParse(v) ? t('error.invalid_input') : null)} onsave={(v) => store.save({ models: { mirror: v || null } })} />
 </details>
 <Downloads bind:open={sheet} items={rows} languages={langs} {free} onyes={start} />
-<Confirm bind:open={drop} title={t('settings.models.drop')} hint={t('settings.models.drop_hint', { names: spare.map((x) => x.name).join('、'), size: bytes(sum(spare)) })} cancel={t('settings.models.keep')} action={t('settings.models.drop_do', { n: spare.length })} onyes={() => remove(...spare)} />
+<Confirm bind:open={drop} title={t('settings.models.drop')} hint={t('settings.models.drop_hint', { names: spare.map((x) => x.name).join(t('common.sep.and')), size: bytes(sum(spare)) })} cancel={t('settings.models.keep')} action={t('settings.models.drop_do', { n: spare.length })} onyes={() => remove(...spare)} />
 <Confirm bind:open={ask} title={t('settings.models.delete_ask', { name: gone?.name ?? '' })} hint={t('settings.models.delete_hint', { size: bytes(gone?.bytes ?? 0) })} action={t('common.delete')} onyes={() => gone && remove(gone)} />
 <Confirm bind:open={redo} title={t('settings.models.py_ask')} hint={t('settings.models.py_hint', { size: bytes(python?.bytes ?? 0) })} action={t('settings.models.py_do')} onyes={repair} />
 

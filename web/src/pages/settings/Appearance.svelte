@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Download, Upload } from '@lucide/svelte';
   import type { UiPrefs } from '@/lib/api';
-  import { t, type Key } from '@/lib/i18n';
+  import { LANGUAGES, t, type Key } from '@/lib/i18n';
   import { prefs, THEMES } from '@/lib/state/prefs.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
@@ -10,6 +10,7 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Backgrounds from './Backgrounds.svelte';
+  import Pick from './Pick.svelte';
   import Row from './Row.svelte';
   import type { Motion } from '@/lib/ui/motion';
   import { label, type ItemId } from './sections';
@@ -39,6 +40,7 @@
 {#snippet pick(id: ItemId, value: string, options: { value: string; label: string }[], set: (v: string) => void)}<Row {id} stack><Segmented label={label(id)} {value} {options} onchange={(v) => { set(v); prefs.save(); }} /></Row>{/snippet}
 
 <p class="dim where">{session.me && (!session.isGuest || session.isPending) ? t('settings.look.synced') : t('settings.look.local')}</p>
+<Row id="language"><Pick label={label('language')} value={ui.language ?? ''} options={[{ value: '', label: t('settings.look.auto_language') }, ...LANGUAGES.map((x) => ({ value: x.id, label: x.name }))]} onchange={(v) => prefs.setLanguage((v || null) as UiPrefs['language'])} /></Row>
 <h3>{t('settings.look.theme_title')}</h3>
 <Row id="preset" stack>
   <div class="themes" role="radiogroup" aria-label={label('preset')}>

@@ -1,20 +1,21 @@
 import { api, getToken } from '../api';
 import type { UiPrefs } from '../api/types';
+import { guess, words } from '../i18n/state.svelte';
 import type { Motion } from '../ui/motion';
 
-export const THEMES: Record<string, { name: string; colors: string[] }> = {
-  mono: { name: '單色', colors: ['#ffffff', '#9ccaff', '#ffc9d6', '#ffd99c', '#ffffff'] },
-  ice: { name: '冰藍', colors: ['#8fd0ff', '#ffb8cb', '#b9f0d8', '#ffe0a3', '#dfe6ff'] },
-  rose: { name: '玫瑰', colors: ['#ff9db0', '#a9d8ff', '#ffe0a3', '#c6f0c8', '#ffdcc0'] },
-  amber: { name: '琥珀', colors: ['#ffcb7d', '#a8e3d8', '#ffb3b3', '#b9ccff', '#fff0d2'] },
-  mint: { name: '薄荷', colors: ['#8fe8c6', '#ffc3a0', '#a9c8ff', '#ffe08f', '#e2fff3'] },
+export const THEMES: Record<string, { colors: string[] }> = {
+  mono: { colors: ['#ffffff', '#9ccaff', '#ffc9d6', '#ffd99c', '#ffffff'] },
+  ice: { colors: ['#8fd0ff', '#ffb8cb', '#b9f0d8', '#ffe0a3', '#dfe6ff'] },
+  rose: { colors: ['#ff9db0', '#a9d8ff', '#ffe0a3', '#c6f0c8', '#ffdcc0'] },
+  amber: { colors: ['#ffcb7d', '#a8e3d8', '#ffb3b3', '#b9ccff', '#fff0d2'] },
+  mint: { colors: ['#8fe8c6', '#ffc3a0', '#a9c8ff', '#ffe08f', '#e2fff3'] },
 };
 export const DEFAULT_PREFS: UiPrefs = {
   theme: { preset: 'mono', colors: THEMES.mono.colors, glass_opacity: 0.54, glass_blur_px: 34, radius_px: 10, font: 'noto-sans', density: 'normal', reduce_motion: false },
   pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6 },
   lyrics: { layout: 'karaoke', scale: 1, ruby: 'auto', chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
   stage: { backdrop: 'video', dim: 0.35, items: [], clean_video: true, subtitles: 'keep' },
-  confirm_add: true,
+  confirm_add: true, language: null,
 };
 const dark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 120; };
 
@@ -22,9 +23,13 @@ const dark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.
 class Prefs {
   ui = $state<UiPrefs>(structuredClone(DEFAULT_PREFS));
   private timer?: ReturnType<typeof setTimeout>;
-  constructor() { try { const s = localStorage.getItem('kara_ui'); if (s) this.ui = merge(DEFAULT_PREFS, JSON.parse(s)); } catch { /* 用預設 */ } }
-  replace(ui: UiPrefs) { this.ui = merge(DEFAULT_PREFS, ui); this.apply(); }
+  constructor() { try { const s = localStorage.getItem('kara_ui'); this.ui = local(merge(DEFAULT_PREFS, s ? JSON.parse(s) : {})); } catch { /* 用預設 */ } }
+  /** 換成帳號的設定。帳號沒選過語言時，保留這台裝置選的。 */
+  replace(ui: UiPrefs) { this.ui = local(merge(DEFAULT_PREFS, { ...ui, language: ui.language ?? this.ui.language })); this.apply(); }
+  /** 選介面語言。簡體中文的讀音用拼音，繁體用注音，之後仍可各自更改。 */
+  setLanguage(v: UiPrefs['language']) { this.ui.language = v; const l = v ?? guess(navigator.languages); if (l.startsWith('zh')) this.ui.lyrics.chinese_reading = l === 'zh-Hans' ? 'pinyin' : 'zhuyin'; this.save(); }
   apply() {
+    void words.use(this.ui.language);
     const r = document.documentElement, s = r.style, th = this.ui.theme;
     ['--a', '--b', '--c', '--d', '--all'].forEach((k, i) => s.setProperty(k, th.colors[i] ?? '#fff'));
     s.setProperty('--on-accent', dark(th.colors[0] ?? '#ffffff') ? '#fff' : '#0b0b0d');
@@ -39,10 +44,12 @@ class Prefs {
     this.apply(); clearTimeout(this.timer);
     this.timer = setTimeout(() => { const ui = $state.snapshot(this.ui); try { localStorage.setItem('kara_ui', JSON.stringify(ui)); } catch { /* 略 */ } if (getToken()) api.patchMe({ ui }).catch(() => {}); }, 400);
   }
-  /** 還原外觀。點歌確認不屬於外觀，維持原樣。 */
-  reset() { this.ui = { ...structuredClone(DEFAULT_PREFS), confirm_add: this.ui.confirm_add }; this.save(); }
+  /** 還原外觀。點歌確認與語言不屬於外觀，維持原樣。 */
+  reset() { this.ui = { ...structuredClone(DEFAULT_PREFS), confirm_add: this.ui.confirm_add, language: this.ui.language }; this.save(); }
 }
+/** 從沒選過語言、裝置又是簡體中文時，讀音用拼音。 */
+function local(ui: UiPrefs): UiPrefs { if (!ui.language && ui.lyrics.chinese_reading === 'zhuyin' && guess(globalThis.navigator?.languages ?? []) === 'zh-Hans') ui.lyrics.chinese_reading = 'pinyin'; return ui; }
 function merge(base: UiPrefs, over: Partial<UiPrefs>): UiPrefs {
-  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics }, stage: { ...base.stage, ...over.stage }, confirm_add: over.confirm_add ?? base.confirm_add };
+  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics }, stage: { ...base.stage, ...over.stage }, confirm_add: over.confirm_add ?? base.confirm_add, language: over.language ?? base.language };
 }
 export const prefs = new Prefs();

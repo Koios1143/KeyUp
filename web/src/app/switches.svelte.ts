@@ -8,7 +8,7 @@ import { toast } from '@/lib/state/toast.svelte';
 export function watchSwitches() {
   // 關閉麥克風：手機麥克風用到這首歌結束。
   $effect(() => {
-    if (session.info?.features.microphone !== false || !rtc.use.phoneMic || room.room?.phase === 'singing') return;
+    if (session.phoneMic || !rtc.use.phoneMic || room.room?.phase === 'singing') return;
     rtc.stopPhoneMic(); toast(t('remote.mic.off_by_host'));
   });
   // 手機遙控關閉後沒有連線，收不到重新開啟的通知：回到這個頁面時再問一次。

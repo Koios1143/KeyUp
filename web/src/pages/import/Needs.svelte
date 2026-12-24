@@ -10,7 +10,7 @@
   /** 缺少模型時的選擇。下載前先列出這首歌需要的項目。 */
   let { job, q }: { job: ImportJob; q: ModelRequest } = $props();
   let busy = $state(false), sheet = $state(false), items = $state.raw<PlanItem[]>([]), free = $state(0);
-  const away = $derived(!!job.host), names = $derived(q.items.map((i) => i.name).join('、'));
+  const away = $derived(!!job.host), names = $derived(q.items.map((i) => i.name).join(t('common.sep.and')));
   async function say(a: ModelAnswer) { if (busy) return; busy = true; await imports.answerModels(job, a); busy = false; }
   async function show() {
     if (busy) return; busy = true;

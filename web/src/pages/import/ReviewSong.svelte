@@ -28,7 +28,7 @@
   const sync = (c: Shown) => t(c.has_word_sync ? 'editor.sync.word' : c.has_line_sync ? 'editor.sync.line' : 'editor.sync.none');
   /** 差 2 秒以上才說明。 */
   const gap = (c: Shown) => { const s = c.duration_ms && r.duration_ms ? Math.round((c.duration_ms - r.duration_ms) / 1000) : 0; return Math.abs(s) < 2 ? '' : t(s > 0 ? 'editor.source.longer' : 'editor.source.shorter', { n: Math.abs(s) }); };
-  const about = (c: Shown) => [t(`editor.origin.${c.origin}`), sync(c), c.duration_ms ? clock(c.duration_ms) : ''].filter(Boolean).join('，');
+  const about = (c: Shown) => [t(`editor.origin.${c.origin}`), sync(c), c.duration_ms ? clock(c.duration_ms) : ''].filter(Boolean).join(t('common.sep.comma'));
   /** 還沒搜尋時列出目前的與其他找到的；搜尋後只列結果。 */
   const options = $derived<Shown[]>([...new Map((e.found ? e.found.candidates : [...(r.lyrics?.external_id ? [r.lyrics] : []), ...r.others]).map((c: Shown) => [key(c), c])).values()]);
   const guesses = $derived(r.doubts.includes('title_unsure') || r.doubts.includes('artist_unsure') ? [...new Map(r.guesses.filter((g) => g.title && (g.title !== title || g.artist !== artist)).map((g) => [`${g.title}\n${g.artist}`, g])).values()].slice(0, 3) : []);
@@ -59,7 +59,7 @@
   onDestroy(stop);
 </script>
 
-{#snippet warn(f: 'title' | 'artist' | 'lyrics')}{const l = $derived(doubtsOn(r, e, f))}{#if l.length}<p class="warn" id="{id}-{f}">{l.map((d) => t(`import.review.doubt.${d}`)).join('，')}</p>{/if}{/snippet}
+{#snippet warn(f: 'title' | 'artist' | 'lyrics')}{const l = $derived(doubtsOn(r, e, f))}{#if l.length}<p class="warn" id="{id}-{f}">{l.map((d) => t(`import.review.doubt.${d}`)).join(t('common.sep.comma'))}</p>{/if}{/snippet}
 <div class="song" bind:this={box} aria-busy={e.busy}>
   <div class="pic">{#if job.thumbnail && !bad}<img src={job.thumbnail} alt="" referrerpolicy="no-referrer" onerror={() => (bad = true)} />{:else}<b aria-hidden="true">{[...title][0] ?? ''}</b>{/if}</div>
   <div class="main">
@@ -68,7 +68,7 @@
       <label><span>{t('import.form.artist')}</span><input name="artist" onkeydown={once} value={artist} oninput={(x) => { e.artist = x.currentTarget.value; e.unknown = false; }} disabled={e.busy} maxlength={300} autocomplete="off" placeholder={e.unknown ? t('import.review.artist_unknown') : ''} aria-describedby="{id}-artist" /></label>
       {#if !artist.trim()}<div class="none">{#if needsArtist(r, e)}<p class="warn" id="{id}-artist">{t('import.review.need_artist')}</p>{/if}<Button pressed={e.unknown} onclick={() => (e.unknown = !e.unknown)}>{t('import.review.artist_unknown')}</Button></div>{:else}{@render warn('artist')}{/if}
     </form>
-    {#if guesses.length}<div class="or"><span>{t('import.review.maybe')}</span>{#each guesses as g (`${g.title}\n${g.artist}`)}<button onclick={() => { e.title = g.title; e.artist = g.artist; e.unknown = false; }}>{[g.title, g.artist].filter(Boolean).join('，')}</button>{/each}</div>{/if}
+    {#if guesses.length}<div class="or"><span>{t('import.review.maybe')}</span>{#each guesses as g (`${g.title}\n${g.artist}`)}<button onclick={() => { e.title = g.title; e.artist = g.artist; e.unknown = false; }}>{[g.title, g.artist].filter(Boolean).join(t('common.sep.comma'))}</button>{/each}</div>{/if}
     {#if again}<div class="in"><Button busy={e.searching} onclick={() => search(job, true)}><Search size={18} />{t('import.review.search_names')}</Button></div>{/if}
     <div>
       <div class="num fact mid"><span>{t('import.review.length')}</span><div class="len">{r.duration_ms ? clock(r.duration_ms) : ''}<Choose label={t('import.form.lang')} value={e.lang ?? r.lang} options={[...(r.lang === 'unknown' ? [{ value: 'unknown' as Lang, label: t('import.review.pick_lang'), disabled: true }] : []), ...LANGS.map((l) => ({ value: l, label: t(`common.lang.${l}`) }))]} disabled={e.busy} onchange={(l) => (e.lang = l)} /></div></div>
@@ -76,7 +76,7 @@
     </div>
 
     <div class="ly">
-      <p class="fact"><span>{t('import.form.lyrics')}</span><span class="num">{e.text.trim() ? t('import.review.pasted') : heard ? t('import.review.by_model') : now ? [about(now), gap(now)].filter(Boolean).join('，') : t('import.review.no_lyrics')}</span></p>
+      <p class="fact"><span>{t('import.form.lyrics')}</span><span class="num">{e.text.trim() ? t('import.review.pasted') : heard ? t('import.review.by_model') : now ? [about(now), gap(now)].filter(Boolean).join(t('common.sep.comma')) : t('import.review.no_lyrics')}</span></p>
       <div class="in">{@render warn('lyrics')}
         {#if heard}<p class="dim">{t(fix ? 'editor.wrong.model_hint' : 'import.review.model_hint')}</p>{:else if e.text.trim() && !lines.length}<p class="dim">{t('editor.source.format', { name: t(`editor.format.${kind}`) })}</p>{:else if lines.length}<p class="pre">{lines.join('\n')}</p>{/if}
         {#if job.song_id && r.original}<Button pressed={playing} onclick={play}>{#if playing}<Square size={18} />{t('import.review.stop')}{:else}<Play size={18} />{t(from === null ? 'import.review.play' : 'import.review.play_first')}{/if}</Button>{/if}</div>
@@ -87,11 +87,11 @@
 
     {#if panel === 'search'}
       <form class="find" role="search" onsubmit={(x) => { x.preventDefault(); void search(job); }}><input type="search" value={e.query ?? r.query} oninput={(x) => (e.query = x.currentTarget.value)} maxlength={200} enterkeyhint="search" autocomplete="off" spellcheck="false" aria-label={t('import.review.query')} placeholder={t('import.review.query')} /><Button type="submit" busy={e.searching} disabled={!(e.query ?? r.query).trim()}>{t('import.go')}</Button></form>
-      <div role="status">{#if e.searching}<p class="dim">{t('import.review.searching')}</p>{:else if !options.length}<p>{t('import.review.none')}</p>{/if}{#if e.found?.failed.length && !e.searching}<p class="dim">{t('import.review.failed', { names: e.found.failed.map((f) => t(`editor.origin.${f.origin}`)).join('、') })}</p>{/if}</div>
+      <div role="status">{#if e.searching}<p class="dim">{t('import.review.searching')}</p>{:else if !options.length}<p>{t('import.review.none')}</p>{/if}{#if e.found?.failed.length && !e.searching}<p class="dim">{t('import.review.failed', { names: e.found.failed.map((f) => t(`editor.origin.${f.origin}`)).join(t('common.sep.and')) })}</p>{/if}</div>
       {#if listens || (options.length && !e.searching)}<ul>{#if listens}
-            <li><button aria-pressed={byModel} disabled={!r.can_transcribe} onclick={model}><span class="hd"><b>{t('import.review.transcribe')}</b>{#if byModel}<small class="sel">{t('import.review.using')}</small>{/if}</span><small>{t('import.review.transcribe_h')}</small>{#if need.length}<small class="need">{t('import.review.transcribe_need', { names: need.map((i) => i.name).join('、'), size: bytes(need.reduce((n, i) => n + i.bytes, 0)) })}</small>{/if}</button>{#if !r.can_transcribe && session.isOwner}<div class="get"><Button href="/settings/models?f=models">{t('import.fix.models')}</Button></div>{/if}</li>{/if}
+            <li><button aria-pressed={byModel} disabled={!r.can_transcribe} onclick={model}><span class="hd"><b>{t('import.review.transcribe')}</b>{#if byModel}<small class="sel">{t('import.review.using')}</small>{/if}</span><small>{t('import.review.transcribe_h')}</small>{#if need.length}<small class="need">{t('import.review.transcribe_need', { names: need.map((i) => i.name).join(t('common.sep.and')), size: bytes(need.reduce((n, i) => n + i.bytes, 0)) })}</small>{/if}</button>{#if !r.can_transcribe && session.isOwner}<div class="get"><Button href="/settings/models?f=models">{t('import.fix.models')}</Button></div>{/if}</li>{/if}
           {#each e.searching ? [] : options as c (key(c))}{const sel = $derived(!!now && key(c) === key(now))}
-            <li><button aria-pressed={sel} onclick={() => use(c)}><span class="hd"><b>{c.title}</b>{#if sel}<small class="sel">{t('import.review.using')}</small>{/if}</span><small>{c.artist}</small><small class="num">{[about(c), gap(c)].filter(Boolean).join('，')}</small><span class="pre">{firstLines(c.preview, 3).join('\n')}</span></button></li>{/each}</ul>{/if}
+            <li><button aria-pressed={sel} onclick={() => use(c)}><span class="hd"><b>{c.title}</b>{#if sel}<small class="sel">{t('import.review.using')}</small>{/if}</span><small>{c.artist}</small><small class="num">{[about(c), gap(c)].filter(Boolean).join(t('common.sep.comma'))}</small><span class="pre">{firstLines(c.preview, 3).join('\n')}</span></button></li>{/each}</ul>{/if}
     {:else if panel === 'paste'}
       <textarea rows="7" bind:value={e.text} disabled={e.busy} placeholder={t(fix ? 'editor.source.paste_hint' : 'import.review.paste_hint')} aria-label={t('import.review.paste')} spellcheck="false"></textarea>
       {#if tooBig || lyricsTooBig(e.text)}<p class="warn" role="alert">{t('editor.source.too_big')}</p>{/if}

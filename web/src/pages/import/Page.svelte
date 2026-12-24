@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { go, router } from '@/app/router.svelte';
   import type { ErrorCode, SearchHit } from '@/lib/api';
-  import { t } from '@/lib/i18n';
+  import { lang, t } from '@/lib/i18n';
   import { mine } from '@/lib/songs/best.svelte';
   import Level from '@/lib/songs/Level.svelte';
   import { session } from '@/lib/state/session.svelte';
@@ -28,7 +28,7 @@
   import { enqueue, imports as im, isLive, type Draft, type Site } from './store.svelte';
 
   let input = $state<HTMLInputElement>(), files = $state<HTMLInputElement>(), folder = $state<HTMLInputElement>(), over = $state(0), draft = $state<Draft | null>(null), edit = $state(false), local = $state(false), path = $state(''), asking = $state('');
-  const online = $derived(session.info?.features.online_import !== false), views = new Intl.NumberFormat('zh-Hant', { notation: 'compact' });
+  const online = $derived(session.info?.features.online_import !== false), views = new Intl.NumberFormat(lang(), { notation: 'compact' });
   const codes = $derived(Object.values(im.errors) as ErrorCode[]), runnable = $derived(im.drafts.filter((d) => !d.blocked)), blank = $derived(im.drafts.filter((d) => d.nameless).length), siteErrors = $derived((Object.entries(im.errors) as [Site, ErrorCode][]).filter(([p]) => im.site === 'all' || im.site === p)), denied = $derived(codes.includes('forbidden') || codes.includes('unauthorized'));
 
   // 曲庫裡已有的歌顯示難度與自己的評級。
@@ -81,7 +81,7 @@
     {#if im.into}<p class="into"><ListMusic size={20} aria-hidden="true" /><span>{t('import.into', { name: im.into.name })}</span><IconButton label={t('import.into_off')} onclick={() => im.setInto(null)}><X size={20} /></IconButton></p>{/if}
     <div class="opts"><label><input type="checkbox" role="switch" checked={im.simple} onchange={(e) => im.setSimple(e.currentTarget.checked)} /><span><b>{t('import.simple')}</b><small>{t('import.simple_hint')}</small></span></label><label><input type="checkbox" role="switch" checked={im.autoQueue} onchange={(e) => im.setAuto(e.currentTarget.checked)} /><span><b>{t('import.auto_queue')}</b><small>{t('import.auto_queue_hint')}</small></span></label></div>
     {#if local}<form class="path" onsubmit={(e) => { e.preventDefault(); addPath(); }}><input bind:value={path} aria-label={t('import.path_label')} placeholder={t('import.path_ph')} spellcheck="false" autocomplete="off" {@attach (el: HTMLElement) => el.focus()} /><Button type="submit" disabled={!path.trim()}>{t('import.path_add')}</Button></form>{/if}
-    {#if !online}<p class="warn">{t('import.online_off')}。{t('import.online_off_hint')}</p>{/if}
+    {#if !online}<p class="warn">{t('import.online_off')}{t('common.sep.stop')}{t('import.online_off_hint')}</p>{/if}
 
     <div class="cols">
       <div class="left">
@@ -92,8 +92,8 @@
           <section class="ready"><header><h2>{t('import.ready')}</h2>{#if runnable.length > 1}<Button variant="primary" onclick={() => im.startAll()}>{t('import.start_all', { n: runnable.length })}</Button>{/if}</header>
             {#if blank}<p class="how">{t('import.blank', { n: blank })}</p>{/if}
             <ul>{#each im.drafts as d (d.key)}
-                <li><div class="tx"><b class="cut">{(!d.nameless && d.title) || d.name}</b>{#if d.nameless}<span class="fill"><input bind:value={d.title} disabled={d.busy} maxlength={300} placeholder={t('import.form.title')} aria-label="{t('import.form.title')}：{d.name}" autocomplete="off" {onkeydown} /><input bind:value={d.artist} disabled={d.busy} maxlength={300} placeholder={t('import.form.artist')} aria-label="{t('import.form.artist')}：{d.name}" autocomplete="off" {onkeydown} /></span>{/if}<small class="cut">{[d.nameless ? '' : d.artist, d.nameless ? '' : siteName(d.kind), d.simple ? t('import.simple') : '', d.lyrics ? t('import.has_lyrics') : ''].filter(Boolean).join('，')}</small>{#if d.busy && d.file}<small class="num" role="status">{t('import.uploading', { n: Math.round(d.sent * 100) })}</small>{/if}{#if d.list}<small>{t('import.one_of_list')}<button class="exp" onclick={() => { im.drop(d.key); im.resolve([d.list!]); }}>{t('import.expand')}</button></small>{/if}{#if d.error}<small class="err" role="alert">{d.error}</small>{/if}</div>
-                  {#if !d.blocked}<IconButton label="{t('import.edit')}：{d.title || d.name}" disabled={d.busy} onclick={() => open(d)}><Pencil size={20} /></IconButton>{/if}<IconButton label="{t('import.remove')}：{d.title || d.name}" onclick={() => im.drop(d.key)}><X size={20} /></IconButton>{#if !d.blocked}<Button variant={runnable.length > 1 ? 'soft' : 'primary'} busy={d.busy} onclick={() => start(d)}>{t('import.start')}</Button>{/if}</li>{/each}</ul></section>
+                <li><div class="tx"><b class="cut">{(!d.nameless && d.title) || d.name}</b>{#if d.nameless}<span class="fill"><input bind:value={d.title} disabled={d.busy} maxlength={300} placeholder={t('import.form.title')} aria-label="{t('import.form.title')}{t('common.sep.colon')}{d.name}" autocomplete="off" {onkeydown} /><input bind:value={d.artist} disabled={d.busy} maxlength={300} placeholder={t('import.form.artist')} aria-label="{t('import.form.artist')}{t('common.sep.colon')}{d.name}" autocomplete="off" {onkeydown} /></span>{/if}<small class="cut">{[d.nameless ? '' : d.artist, d.nameless ? '' : siteName(d.kind), d.simple ? t('import.simple') : '', d.lyrics ? t('import.has_lyrics') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{#if d.busy && d.file}<small class="num" role="status">{t('import.uploading', { n: Math.round(d.sent * 100) })}</small>{/if}{#if d.list}<small>{t('import.one_of_list')}<button class="exp" onclick={() => { im.drop(d.key); im.resolve([d.list!]); }}>{t('import.expand')}</button></small>{/if}{#if d.error}<small class="err" role="alert">{d.error}</small>{/if}</div>
+                  {#if !d.blocked}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{d.title || d.name}" disabled={d.busy} onclick={() => open(d)}><Pencil size={20} /></IconButton>{/if}<IconButton label="{t('import.remove')}{t('common.sep.colon')}{d.title || d.name}" onclick={() => im.drop(d.key)}><X size={20} /></IconButton>{#if !d.blocked}<Button variant={runnable.length > 1 ? 'soft' : 'primary'} busy={d.busy} onclick={() => start(d)}>{t('import.start')}</Button>{/if}</li>{/each}</ul></section>
         {/if}
 
         {#if denied}<Empty title={t('import.forbidden')} hint={t('import.forbidden_hint')} />
@@ -104,10 +104,10 @@
             {#if im.shown.length}<p class="how">{t('import.how')}</p><ul class="hits">
                 {#each im.shown as h (h.url)}{const job = $derived(im.jobOf(h.url))}{const s = $derived(h.song_id ? songOf(h.song_id) : null)}{const rank = $derived(h.song_id ? mine.rank(h.song_id) : undefined)}
                   <li><a class="pic" href={h.url} target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">{#if h.thumbnail}<img src={h.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).style.visibility = 'hidden')} />{/if}{#if h.duration_ms}<span class="num">{clock(h.duration_ms)}</span>{/if}</a>
-                    <div class="tx"><b title={h.title}>{h.title}</b><small class="num">{#if rank}<span class="sr">{t('songs.best')} </span><Rank {rank} size={15} />{' '}{/if}{[siteName(h.platform), h.uploader, h.views ? t('import.views', { n: views.format(h.views) }) : ''].filter(Boolean).join('，')}</small></div>
+                    <div class="tx"><b title={h.title}>{h.title}</b><small class="num">{#if rank}<span class="sr">{t('songs.best')} </span><Rank {rank} size={15} />{' '}{/if}{[siteName(h.platform), h.uploader, h.views ? t('import.views', { n: views.format(h.views) }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small></div>
                     <div class="go">{#if h.song_id}{#if s}<span class="lv"><Level song={s} /></span>{/if}<span class="ok">{t('import.in_library')}</span><Button onclick={() => enqueue(h.song_id!, h.title)}><ListPlus size={20} />{t('import.add')}</Button>
                       {:else if job && isLive(job)}<span class="dim num">{job.temporary ? t('import.preparing') : t('import.importing')} {Math.round(job.progress * 100)}%</span>
-                      {:else}<IconButton label="{t('import.edit')}：{h.title}" onclick={() => editHit(h)}><Pencil size={20} /></IconButton><Button busy={asking === h.url} onclick={() => playOnce(h)}>{t('import.once')}</Button><Button onclick={() => startHit(h)}>{t('import.keep_new')}</Button>{/if}</div></li>
+                      {:else}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{h.title}" onclick={() => editHit(h)}><Pencil size={20} /></IconButton><Button busy={asking === h.url} onclick={() => playOnce(h)}>{t('import.once')}</Button><Button onclick={() => startHit(h)}>{t('import.keep_new')}</Button>{/if}</div></li>
                 {/each}</ul>
             {:else if im.waiting.length}<ul class="hits skel" aria-label={t('common.loading')}>{#each { length: 5 }, i (i)}<li><span class="pic"></span><div class="tx"><i></i><i></i></div></li>{/each}</ul>
             {:else if !siteErrors.length}<Empty title={t('import.none', { q: im.searched })} hint={t('import.none_hint')} />{/if}</section>

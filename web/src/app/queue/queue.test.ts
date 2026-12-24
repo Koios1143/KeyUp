@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { HistoryItem, Member, MicConfig, PartySettings, Profile, QueueItem, Room, SingerSlot } from '@/lib/api/types';
-import { againKey, countAdded, leftMs, playMs, queueCan, schedule, shareMic, sharesMic, toggleSinger, whyText } from './queue';
+import { againKey, countAdded, leftMs, playMs, queueCan, putSinger, schedule, shareMic, sharesMic, swapMics, toggleSinger, whyText } from './queue';
 
 const who = (id: string, role = 'member') => ({ id, name: id, role }) as Profile;
 const item = (id: string, o: Partial<QueueItem> = {}, ms = 200000) => ({ id, song: { id: `s-${id}`, duration_ms: ms }, requested_by: who('p1'), singers: [], key: 0, rate: 1, ...o }) as unknown as QueueItem;
-const party = (o: Partial<PartySettings> = {}) => ({ can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_clear: 'members', can_lock: 'members', can_import: 'everyone', ...o }) as PartySettings;
+const party = (o: Partial<PartySettings> = {}) => ({ can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_sing: 'everyone', can_clear: 'members', can_lock: 'members', can_import: 'everyone', ...o }) as PartySettings;
 const mem = (id: string, role: string, kind = 'remote') => ({ id, kind, order: 0, mic: false, connected: true, profile: who(`p-${id}`, role) }) as unknown as Member;
 const mk = (o: Partial<Room> = {}) => ({ code: '4827', is_local: true, mode: 'local', phase: 'singing', host: 'm', members: [mem('m', 'member'), mem('g', 'guest'), mem('v', 'member', 'viewer')], queue: [], current: item('now'), queue_locked: false, party: party(), ...o }) as unknown as Room;
 
@@ -21,6 +21,15 @@ describe('singers', () => {
     expect(toggleSinger([s('x', 'a'), s('y', 'b')], who('x'), null)?.map((v) => v.profile?.id)).toEqual(['y']); expect(toggleSinger([s('x', 'a')], who('x'), null)).toBeNull();
     expect(toggleSinger([s('x', 'a'), s('z', 'c'), s('y', 'b')], who('x'), null)?.map((v) => [v.profile?.id, v.part])).toEqual([['z', 'b'], ['y', 'a']]);
     expect(toggleSinger(['a', 'b', 'c', 'd'].map((p) => s(p, p)), who('z'), null)).toBeNull(); expect(toggleSinger([{ part: 'a' } as SingerSlot], who('y'), null)?.length).toBe(1);
+  });
+  it('hands a microphone to somebody else', () => {
+    const mics = [{ id: 'm1', device_id: 'usb', enabled: true }, { id: 'm2', device_id: 'usb', enabled: true }, { id: 'ph', device_id: 'external', enabled: true, profile_id: 'z' }] as MicConfig[], on = (id: string, part: string, mic_id: string) => ({ ...s(id, part), mic_id }), show = (l: SingerSlot[] | null) => l?.map((v) => `${v.profile?.id}-${v.part}-${v.mic_id ?? ''}`);
+    expect(show(putSinger([on('x', 'a', 'm1')], 0, who('y'), null, mics))).toEqual(['y-a-m1']); expect(putSinger([on('x', 'a', 'm1')], 0, who('x'), null, mics)).toBeNull();
+    const two = [on('x', 'a', 'm1'), on('y', 'b', 'm2')];
+    expect(show(putSinger(two, 1, who('w'), null, mics))).toEqual(['x-a-m1', 'w-b-m2']); expect(show(putSinger(two, 0, who('y'), null, mics))).toEqual(['y-a-m1', 'x-b-m2']);
+    expect(show(putSinger(two, 0, who('z'), null, mics))).toEqual(['z-a-', 'y-b-m2']); expect(show(putSinger([on('z', 'a', 'ph'), two[1]], 0, who('x'), null, mics))).toEqual(['x-a-', 'y-b-m2']);
+    expect(show(putSinger([on('x', 'a', 'm1')], 1, who('y'), null, mics))).toEqual(['x-a-m1', 'y-b-']); expect(putSinger(two, 2, who('x'), null, mics)).toBeNull(); expect(show(putSinger([], 0, who('x'), null, mics))).toEqual(['x-a-']);
+    expect(show(swapMics(two, mics))).toEqual(['x-a-m2', 'y-b-m1']); expect(swapMics([on('z', 'a', 'ph'), two[1]], mics)).toBeNull(); expect(swapMics([two[0]], mics)).toBeNull();
   });
   it('one microphone for everyone', () => {
     const mics = [{ id: 'm0', enabled: false }, { id: 'm1', enabled: true }, { id: 'm2', enabled: true, profile_id: 'y' }] as MicConfig[], two = [s('x', 'a'), s('y', 'b')], ids = (l: SingerSlot[] | null) => l?.map((v) => v.mic_id ?? null);

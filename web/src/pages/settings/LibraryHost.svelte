@@ -26,10 +26,10 @@
   {#if host}
     <div class="host"><div><b>{host.name || host.url}</b><small class="num">{host.url}</small>
         {#if v?.online}<small class="ok">{t('settings.compute.online')}</small><small class="num">{t('settings.library_host.have', { total: v.total, here: v.here })}</small>
-        {:else if v?.error}<small class="bad" role="alert">{t('settings.compute.offline')}{#if v.error.code !== 'offline'}：{t(`error.${v.error.code}`)}{/if}</small><small>{t('settings.library_host.still')}</small>{:else}<small>{t('settings.compute.testing')}</small>{/if}</div>
+        {:else if v?.error}<small class="bad" role="alert">{t('settings.compute.offline')}{#if v.error.code !== 'offline'}{t('common.sep.colon')}{t(`error.${v.error.code}`)}{/if}</small><small>{t('settings.library_host.still')}</small>{:else}<small>{t('settings.compute.testing')}</small>{/if}</div>
       <div class="act"><Button {busy} onclick={() => sync()}>{t('settings.library_host.sync')}</Button><Button variant="ghost" onclick={() => (ask = true)}>{t('settings.compute.disconnect')}</Button></div></div>
     {#if v?.now}<p class="now num" role="status"><span class="cut">{t(v.now.upload ? 'settings.library_host.sending' : 'settings.library_host.getting', { title: v.now.title })}</span><i style:--p={v.now.progress}></i></p>{:else if v?.to_send}<p class="num">{t('settings.library_host.to_send', { n: v.to_send })}</p>{/if}
-    {#if v?.online && v.error}<p class="bad" role="alert">{t('settings.library_host.one_failed')}：{t(`error.${v.error.code}`)}</p>{/if}
+    {#if v?.online && v.error}<p class="bad" role="alert">{t('settings.library_host.one_failed')}{t('common.sep.colon')}{t(`error.${v.error.code}`)}</p>{/if}
     {#if v?.older}<div class="older"><p>{t('settings.library_host.older', { n: v.older })}</p><Button {busy} onclick={() => sync(true)}>{t('settings.library_host.send_older', { n: v.older })}</Button></div>{/if}
   {:else}<Pair job="library" known={other} onpaired={load} />{/if}
 </Row>

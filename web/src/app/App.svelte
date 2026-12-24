@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick, type Component } from 'svelte';
   import { t } from '@/lib/i18n';
+  import { manifest, words } from '@/lib/i18n/state.svelte';
   import { prefs } from '@/lib/state/prefs.svelte';
   import { turn } from '@/lib/ui/motion';
   import { room } from '@/lib/state/room.svelte';
@@ -23,6 +24,7 @@
   /** 目前畫面上的路徑與頁面 */ let at = '', shownPage: unknown = null;
 
   prefs.apply();
+  $effect.pre(() => { document.documentElement.lang = words.id; document.querySelector('link[rel="manifest"]')?.setAttribute('href', manifest(words.id)); });
   const boot = () => session.load().then(() => {
     if (session.failed) return;
     if (session.info && !session.info.setup_done && router.path !== '/setup') go('/setup', true);

@@ -50,8 +50,8 @@
     {:else if !r && me}<p class="dim" role="status">{t('common.loading')}</p>
     {:else}
       <div><h1>{r ? t('room.join.title', { name: r.name }) : t('room.join.enter')}</h1><p class="dim num">{t('room.code')} {r?.code ?? code}</p></div>
-      {#if r}<div class="here">{#if people.length}<span class="faces">{#each people.slice(0, 6) as m (m.id)}<Avatar profile={m.profile} size={44} />{/each}</span><span><b>{t('room.join.here', { n: people.length })}</b><small class="cut">{people.map((m) => m.profile!.name).join('、')}</small></span>{:else}<span class="dim">{t('room.join.empty')}</span>{/if}</div>{/if}
-      {#if song}<p class="dim cut">{t('room.join.now')}：{song.title}</p>{/if}
+      {#if r}<div class="here">{#if people.length}<span class="faces">{#each people.slice(0, 6) as m (m.id)}<Avatar profile={m.profile} size={44} />{/each}</span><span><b>{t('room.join.here', { n: people.length })}</b><small class="cut">{people.map((m) => m.profile!.name).join(t('common.sep.and'))}</small></span>{:else}<span class="dim">{t('room.join.empty')}</span>{/if}</div>{/if}
+      {#if song}<p class="dim cut">{t('room.join.now')}{t('common.sep.colon')}{song.title}</p>{/if}
       <form onsubmit={(e) => { e.preventDefault(); void join(); }}>
         {#if me && !other}
           <Button type="submit" variant="primary" wide {busy}>{t('room.join.as', { name: me.name })}</Button>{#if guests}<Button variant="ghost" onclick={() => (other = true)}>{t('room.join.other')}</Button>{/if}

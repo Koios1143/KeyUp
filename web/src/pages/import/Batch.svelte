@@ -11,7 +11,7 @@
   /** 多個連結或播放清單展開後的勾選清單。 */
   let { b }: { b: Batch } = $props();
   const id = $props.id(), busy = $derived(b.phase === 'sending'), inLib = $derived(b.hits.filter((h) => h.song_id).length), chosen = $derived(im.chosen), total = $derived(chosen.reduce((n, h) => n + (h.duration_ms ?? 0), 0)), singles = $derived(b.urls.filter((u) => listKind(u) !== 'list').length);
-  const rows = $derived(b.hits.map((h) => ({ key: h.url, title: h.title, sub: [h.platform === 'youtube' || h.platform === 'bilibili' ? t(`import.${h.platform}`) : '', h.uploader].filter(Boolean).join('，'), thumb: h.thumbnail ?? null, time: h.duration_ms, tag: h.song_id ? t('import.in_library') : undefined, disabled: !!h.song_id && !im.target })));
+  const rows = $derived(b.hits.map((h) => ({ key: h.url, title: h.title, sub: [h.platform === 'youtube' || h.platform === 'bilibili' ? t(`import.${h.platform}`) : '', h.uploader].filter(Boolean).join(t('common.sep.comma')), thumb: h.thumbnail ?? null, time: h.duration_ms, tag: h.song_id ? t('import.in_library') : undefined, disabled: !!h.song_id && !im.target })));
 </script>
 
 <section aria-busy={b.phase !== 'ready'}>
@@ -20,8 +20,8 @@
   {#if b.error}<p class="err" role="alert">{b.error}</p>{#if !b.hits.length}<div class="act"><Button variant="primary" onclick={() => im.resolve(b.urls)}>{t('import.retry')}</Button>{#if singles}<Button onclick={() => im.batchToDrafts()}>{t('import.batch.anyway', { n: singles })}</Button>{/if}</div>{/if}{/if}
   {#if b.hits.length}
     {#if b.missing}<p class="warn">{t('import.batch.missing', { n: b.missing })}</p>{/if}
-    <Check {rows} picked={im.picked} onpick={(s) => (im.picked = s)} disabled={busy} label={t('import.batch.title')}>{#snippet summary()}{t('import.batch.count', { n: chosen.length, all: b.hits.length })}{#if total}，{span(total)}{/if}{#if inLib}，{t('import.batch.in_library', { n: inLib })}{/if}{/snippet}
-      {#snippet extra(r)}<button class="smp" type="button" aria-pressed={im.simples.has(r.key)} aria-label="{t('import.simple')}：{r.title}" title={t('import.simple_hint')} disabled={busy || r.disabled || !im.picked.has(r.key) || !!r.tag} onclick={() => im.toggleSimple(r.key)}>{t('import.simple_tag')}</button>{/snippet}</Check>
+    <Check {rows} picked={im.picked} onpick={(s) => (im.picked = s)} disabled={busy} label={t('import.batch.title')}>{#snippet summary()}{t('import.batch.count', { n: chosen.length, all: b.hits.length })}{#if total}{t('common.sep.comma')}{span(total)}{/if}{#if inLib}{t('common.sep.comma')}{t('import.batch.in_library', { n: inLib })}{/if}{/snippet}
+      {#snippet extra(r)}<button class="smp" type="button" aria-pressed={im.simples.has(r.key)} aria-label="{t('import.simple')}{t('common.sep.colon')}{r.title}" title={t('import.simple_hint')} disabled={busy || r.disabled || !im.picked.has(r.key) || !!r.tag} onclick={() => im.toggleSimple(r.key)}>{t('import.simple_tag')}</button>{/snippet}</Check>
     <form onsubmit={(e) => { e.preventDefault(); im.startBatch(); }}>
       <div class="to"><b id="{id}-t">{t('import.batch.to')}</b><Pick label={t('import.batch.to')} value={im.target} disabled={busy} options={[{ value: '', label: t('import.batch.no_list') }, ...im.lists.map((l) => ({ value: l.id, label: l.name })), { value: 'new', label: t('import.batch.new_list') }]} onchange={(v) => (im.target = v)} /></div>
       {#if im.target === 'new'}<div class="name"><Field label={t('import.batch.list_name')} maxlength={80} required disabled={busy} autocomplete="off" bind:value={im.listName} /></div>{/if}

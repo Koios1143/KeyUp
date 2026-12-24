@@ -71,13 +71,13 @@
           <div class="do"><Button variant="primary" onclick={() => ok(p)}>{t('settings.users.approve')}</Button><Button variant="ghost" onclick={() => { who = p; act = 'refuse'; ask = true; }}>{t('settings.users.refuse')}</Button></div></li>
       {/each}
       {#each people.filter((p) => p.role !== 'guest') as p (p.id)}{const mine = $derived(p.id === me.id)}
-        <li><Avatar profile={p} size={44} /><div class="who"><b class="cut">{p.name}{#if mine}<small>{t('settings.users.you')}</small>{/if}</b><small>{p.has_pin ? t('settings.users.has_pin') : t('settings.users.no_pin')}，{p.last_seen_at ? t('settings.users.seen', { t: Date.now() - p.last_seen_at < 90_000 ? t('settings.users.now') : ago(p.last_seen_at) }) : t('settings.users.never')}</small></div>
-          {#if !mine}<span class="ren"><IconButton label="{t('settings.users.rename')}：{p.name}" onclick={() => { who = p; called = p.name; bad = null; naming = true; }}><Pencil size={20} /></IconButton></span>{/if}
+        <li><Avatar profile={p} size={44} /><div class="who"><b class="cut">{p.name}{#if mine}<small>{t('settings.users.you')}</small>{/if}</b><small>{p.has_pin ? t('settings.users.has_pin') : t('settings.users.no_pin')}{t('common.sep.comma')}{p.last_seen_at ? t('settings.users.seen', { t: Date.now() - p.last_seen_at < 90_000 ? t('settings.users.now') : ago(p.last_seen_at) }) : t('settings.users.never')}</small></div>
+          {#if !mine}<span class="ren"><IconButton label="{t('settings.users.rename')}{t('common.sep.colon')}{p.name}" onclick={() => { who = p; called = p.name; bad = null; naming = true; }}><Pencil size={20} /></IconButton></span>{/if}
           <div class="do">{#if mine}<span class="dim me">{t(`settings.users.${p.role}`)}</span>{:else}
-            {#key people}<Pick label="{t('settings.users.role')}：{p.name}" value={p.role} options={[{ value: 'member' as Role, label: t('settings.users.member') }, { value: 'owner' as Role, label: t('settings.users.owner'), disabled: !p.has_pin }]} onchange={(r) => role(p, r)} />{/key}
+            {#key people}<Pick label="{t('settings.users.role')}{t('common.sep.colon')}{p.name}" value={p.role} options={[{ value: 'member' as Role, label: t('settings.users.member') }, { value: 'owner' as Role, label: t('settings.users.owner'), disabled: !p.has_pin }]} onchange={(r) => role(p, r)} />{/key}
             {#if p.role === 'member'}<Button variant="ghost" disabled={!p.has_pin} onclick={() => { who = p; act = 'pin'; ask = true; }}>{t('settings.users.reset_pin')}</Button>{/if}
-            <IconButton label="{t('common.delete')}：{p.name}" disabled={p.role === 'owner' && owners < 2} onclick={() => { who = p; act = 'delete'; ask = true; }}><Trash2 size={20} /></IconButton>{/if}</div>
-          {#if p.role === 'member'}{const v = $derived(limitValue(p))}<div class="lim"><span aria-hidden="true">{t('settings.users.limit')}</span><Pick label="{t('settings.users.limit')}：{p.name}" value={v} options={limitOptions(rule, v)} onchange={(x) => limit(p, x)} /></div>{/if}</li>
+            <IconButton label="{t('common.delete')}{t('common.sep.colon')}{p.name}" disabled={p.role === 'owner' && owners < 2} onclick={() => { who = p; act = 'delete'; ask = true; }}><Trash2 size={20} /></IconButton>{/if}</div>
+          {#if p.role === 'member'}{const v = $derived(limitValue(p))}<div class="lim"><span aria-hidden="true">{t('settings.users.limit')}</span><Pick label="{t('settings.users.limit')}{t('common.sep.colon')}{p.name}" value={v} options={limitOptions(rule, v)} onchange={(x) => limit(p, x)} /></div>{/if}</li>
       {/each}</ul>
   {:else}<p class="dim">{t('common.loading')}</p>{/if}
 </Row>
@@ -85,7 +85,6 @@
 <h3>{t('settings.users.defaults')}</h3><p class="dim def">{t('settings.users.defaults_h')}</p>
 <Row id="def_guide"><div class="s"><Slider label={label('def_guide')} hideLabel min={0} max={1} step={0.05} value={d.guide_level} format={(v) => t('settings.look.percent', { n: Math.round(v * 100) })} onchange={(v) => store.save({ party: { singer_defaults: { guide_level: v } } })} /></div></Row>
 <Switch id="def_fill" checked={d.fill_in} onchange={(v) => store.save({ party: { singer_defaults: { fill_in: v } } })} />
-<Switch id="def_key" checked={d.auto_key} onchange={(v) => store.save({ party: { singer_defaults: { auto_key: v } } })} />
 <Sheet bind:open={naming} title={t('settings.users.rename_title')} center><form id="rename" class="one" onsubmit={rename}><Field label={t('settings.users.name')} maxlength={24} autocomplete="off" error={bad} bind:value={called} /></form>{#snippet footer()}<Button variant="ghost" onclick={() => (naming = false)}>{t('common.cancel')}</Button><Button type="submit" form="rename" variant="primary" {busy} disabled={!called.trim()}>{t('common.save')}</Button>{/snippet}</Sheet>
 <PinSheet bind:open={pin} title={me.has_pin ? t('settings.users.pin_change') : t('settings.users.pin_set')} ondone={load} />
 <Confirm bind:open={ask} title={t(`settings.users.${KEY[act]}_ask`, { name: who?.name ?? '' })} hint={t(`settings.users.${KEY[act]}_hint`)} action={act === 'delete' ? t('common.delete') : t(act === 'pin' ? 'settings.users.reset_pin' : 'settings.users.refuse')} onyes={yes} />

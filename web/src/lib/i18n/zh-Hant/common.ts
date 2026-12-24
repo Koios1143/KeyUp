@@ -1,4 +1,6 @@
 export default {
+  /** 組合文字時用的標點。 */
+  sep: { and: '、', comma: '，', colon: '：', stop: '。', open: '（', close: '）' },
   nav: '主選單', songs: '歌曲', import: '匯入', room: '房間', settings: '設定', queue: '待唱清單', stage: '舞台', remote: '遙控', me: '我的',
   open_stage: '開啟舞台', sign_in: '登入', sign_out: '登出', cancel: '取消', confirm: '確定', save: '儲存', close: '關閉', back: '返回', delete: '刪除', edit: '編輯', retry: '重試', more: '更多', loading: '載入中', on: '開', off: '關',
   play: '播放', pause: '暫停', restart: '重唱', skip: '切歌', key: 'Key', key_original: '原 Key', rate: '速度', mix: '混音', instrumental: '伴奏', lead: '原唱', backing: '和聲', mic: '麥克風',

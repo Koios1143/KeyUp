@@ -76,6 +76,6 @@
   @media (max-width: 759px) {
     header { display: none; }
     .tabs { position: fixed; z-index: 21; inset: auto 0 0; display: grid; grid-template-columns: repeat(5, 1fr); padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: #0b0b0d; }
-    .tabs a { display: grid; justify-items: center; gap: 2px; font-size: 14px; color: var(--ink-3); padding: 4px; } .tabs a { position: relative; } .tabs i { position: absolute; top: 0; left: calc(50% + 8px); margin: 0; } .tabs a[aria-current] { color: var(--ink); font-weight: 700; }
+    .tabs a { white-space: nowrap; display: grid; justify-items: center; gap: 2px; font-size: 14px; color: var(--ink-3); padding: 4px; } .tabs a { position: relative; } .tabs i { position: absolute; top: 0; left: calc(50% + 8px); margin: 0; } .tabs a[aria-current] { color: var(--ink); font-weight: 700; }
   }
 </style>

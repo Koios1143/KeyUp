@@ -17,7 +17,7 @@
 
   let saving = $state(false);
   const list = $derived(room.room?.history ?? []), can = $derived(queue.can);
-  const note = (h: HistoryItem) => [t('queue.sung_at', { t: hhmm(h.finished_at) }), singerNames(h.item), h.item.key ? t('queue.key_tag', { k: keyText(h.item.key) }) : '', h.skipped ? t('queue.skipped') : ''].filter(Boolean).join('，');
+  const note = (h: HistoryItem) => [t('queue.sung_at', { t: hhmm(h.finished_at) }), singerNames(h.item), h.item.key ? t('queue.key_tag', { k: keyText(h.item.key) }) : '', h.skipped ? t('queue.skipped') : ''].filter(Boolean).join(t('common.sep.comma'));
   const again = (h: HistoryItem) => { const key = againKey(h, session.me?.profile.id); askAdd.want(h.item.song, { key }, () => room.enqueue(h.item.song, { key })); };
 </script>
 
@@ -28,7 +28,7 @@
   <ol>
     {#each list as h (h.item.id)}
       <li class={{ cutoff: h.skipped }}><SongLine song={h.item.song} rank={isMine(h.item, session.me?.profile.id) ? mine.rank(h.item.song.id) : null} note={note(h)} length={false} />
-        <IconButton label="{t('queue.again')}：{h.item.song.title}" disabled={!!can.add} onclick={() => again(h)}><RotateCcw size={20} /></IconButton></li>
+        <IconButton label="{t('queue.again')}{t('common.sep.colon')}{h.item.song.title}" disabled={!!can.add} onclick={() => again(h)}><RotateCcw size={20} /></IconButton></li>
     {/each}
   </ol>
 {:else}<div class="none"><b>{t('queue.no_history')}</b><p class="dim">{t('queue.no_history_hint')}</p></div>{/if}

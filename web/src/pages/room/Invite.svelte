@@ -21,7 +21,7 @@
 </script>
 
 <div class="invite">
-  <svg viewBox="0 0 {code.size} {code.size}" role="img" aria-label="{t('room.scan')}：{link.url}" shape-rendering="crispEdges"><rect width={code.size} height={code.size} fill="#fff" /><path d={code.d} fill="#000" /></svg>
+  <svg viewBox="0 0 {code.size} {code.size}" role="img" aria-label="{t('room.scan')}{t('common.sep.colon')}{link.url}" shape-rendering="crispEdges"><rect width={code.size} height={code.size} fill="#fff" /><path d={code.d} fill="#000" /></svg>
   <div>
     <p>{t('room.scan')}</p>
     <p class="code num" aria-label="{t('room.code')} {[...room.code].join(' ')}">{room.code}</p>

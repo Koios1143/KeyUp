@@ -28,7 +28,7 @@
     <a class="song" href={cur ? '/remote' : '/stage'}>
       {#if cur}<Cover song={cur.song} size={48} />{/if}
       <span><b class="cut">{cur?.song.title ?? t('common.nothing_playing')}</b>
-        <small class="cut">{cur ? cur.singers.map((s) => s.profile?.name).filter(Boolean).join('、') || cur.song.artist : room.queue.length ? `${t('common.up_next')}：${room.queue[0].song.title}` : t('queue.empty')}</small></span>
+        <small class="cut">{cur ? cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || cur.song.artist : room.queue.length ? `${t('common.up_next')}${t('common.sep.colon')}${room.queue[0].song.title}` : t('queue.empty')}</small></span>
     </a>
     {#if cur}
       <IconButton disabled={!(room.transport?.playing ? party.can.adjust : party.can.play)} label={room.transport?.playing ? t('common.pause') : t('common.play')} onclick={() => room.send({ type: room.transport?.playing ? 'pause' : 'play' })}>{#if room.transport?.playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}</IconButton>

@@ -40,7 +40,7 @@ export const langUnsure = (r: SongReview, e: Edit) => e.lang === null && !r.doub
 export function brief(r: SongReview, e: Edit): string {
   if (!(e.title ?? r.title).trim()) return t('import.review.short.need_title'); if (needsArtist(r, e)) return t('import.review.short.need_artist');
   const n = [...doubtsOn(r, e, 'title'), ...doubtsOn(r, e, 'artist')], l = doubtsOn(r, e, 'lyrics');
-  return [...(n.length > 1 ? [t('import.review.short.names')] : n.map((d) => t(`import.review.short.${d as 'title_unsure' | 'artist_unsure'}`))), ...(langUnsure(r, e) ? [t('import.review.short.lang_unsure')] : []), ...l.map((d) => (d === 'changed_after_confirm' ? t('import.review.short.changed_after_confirm') : t(`import.review.doubt.${d}`)))].join('，');
+  return [...(n.length > 1 ? [t('import.review.short.names')] : n.map((d) => t(`import.review.short.${d as 'title_unsure' | 'artist_unsure'}`))), ...(langUnsure(r, e) ? [t('import.review.short.lang_unsure')] : []), ...l.map((d) => (d === 'changed_after_confirm' ? t('import.review.short.changed_after_confirm') : t(`import.review.doubt.${d}`)))].join(t('common.sep.comma'));
 }
 /** 已經在歌曲庫裡，聽過之後才發現歌詞可能不對。 */
 export const inLibrary = (r: SongReview) => r.doubts.includes('changed_after_confirm');

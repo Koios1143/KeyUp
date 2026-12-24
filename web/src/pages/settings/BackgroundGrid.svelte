@@ -42,7 +42,7 @@
       </div>
       {#if sortable && items.length > 1}<button type="button" class="grip" aria-label={t('settings.bg.move', { name: b.name, n: i + 1, total: items.length })} title={t('settings.bg.drag')} onpointerdown={(e) => grab(e, i)} onkeydown={(e) => key(e, i)}><i><GripVertical size={18} /></i></button>{/if}
       <button type="button" class="del" aria-label={t('settings.bg.remove', { name: b.name })} title={t('common.delete')} onclick={() => onremove(b)}><i><Trash2 size={18} /></i></button>
-      <b title={b.name}>{b.name}</b><small class="num">{kind(b)}，{bytes(b.bytes)}</small>
+      <b title={b.name}>{b.name}</b><small class="num">{kind(b)}{t('common.sep.comma')}{bytes(b.bytes)}</small>
     </li>
   {/each}
 </ul>

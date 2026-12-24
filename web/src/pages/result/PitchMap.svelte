@@ -48,7 +48,7 @@
     const base = H - 14; g.textBaseline = 'alphabetic';
     for (const r of rows) {
       if (r.line.end_ms < t0 - 500 || r.line.start_ms > t1 + 500) continue; const w = (r.line.end_ms - r.line.start_ms) * zoom; g.fillStyle = HUE[r.score.judge]; g.fillRect(x(r.line.start_ms), H - 5, Math.max(1, w - 2), 3);
-      g.font = '700 16px "Noto Sans TC Variable","Noto Sans JP Variable","Noto Sans KR Variable",sans-serif'; const text = g.measureText(r.text).width; g.fillStyle = r === sel ? '#fff' : 'rgba(255,255,255,.74)';
+      g.font = '700 16px "Noto Sans TC Variable","Noto Sans SC Variable","Noto Sans JP Variable","Noto Sans KR Variable",sans-serif'; const text = g.measureText(r.text).width; g.fillStyle = r === sel ? '#fff' : 'rgba(255,255,255,.74)';
       if (text > w * 1.25) { if (w > 60) { g.save(); g.beginPath(); g.rect(x(r.line.start_ms), 0, w - 8, H); g.clip(); g.fillText(r.text, x(r.line.start_ms), base); g.restore(); } } else {
         // 逐字對齊音符；拉丁文單字較寬會互相重疊，改為整句連續顯示。
         let end = -1e9, clash = false; for (const k of r.line.tokens) { const s = x(k.start_ms); if (s < end) { clash = true; break; } end = s + g.measureText(k.text.trimEnd()).width; }

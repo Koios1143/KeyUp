@@ -26,7 +26,7 @@
 <li class={{ idle }}>
   <span class="pic">{#if job.thumbnail && !bad}<img src={job.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (bad = true)} />{:else}<b aria-hidden="true">{[...job.title][0] ?? ''}</b>{/if}</span>
   <div class="main">
-    <b class="cut" title={job.title}>{job.title}</b>{#if job.artist || simple || once}<small class="cut">{[job.artist, once ? t('import.once_tag') : simple ? t('import.simple') : ''].filter(Boolean).join('，')}</small>{/if}
+    <b class="cut" title={job.title}>{job.title}</b>{#if job.artist || simple || once}<small class="cut">{[job.artist, once ? t('import.once_tag') : simple ? t('import.simple') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{/if}
     <p class={['num', { err: job.state === 'failed' }]} role="status">{line}</p>
     {#if on && !idle}<i class="bar" role="progressbar" aria-label={job.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress * 100)}><u style:transform="scaleX({job.progress})"></u></i>{/if}
     {#if host && on && !stuck}<small>{t(job.library_song ? 'import.from_library' : 'import.on_host', { name: host })}</small>{/if}{#if can && on}<small class="ok">{t('import.playable')}</small>{/if}{#if once && on}<small>{t('import.once_wait')}</small>{/if}{#if unsure}<small class="warn">{t('import.unsure')}</small>{/if}
@@ -39,8 +39,8 @@
     {#if unsure}<Button href="/songs/{job.song_id}/edit">{t('import.check_lyrics')}</Button>{/if}{#if (unsure || modelFailed(job)) && !job.library_song}<Button onclick={() => imports.toSimple(job)}>{t('import.to_simple')}</Button>{/if}
     {#if allowed}<Button href={allowed.href}>{allowed.text}</Button>{/if}
     {#if job.state === 'failed' || job.state === 'cancelled'}<Button variant={allowed ? 'ghost' : 'soft'} onclick={() => imports.retry(job)}><RotateCw size={18} />{t('import.retry')}</Button>{/if}
-    {#if job.state === 'done' && job.song_id && !once}<a class="more" href="/songs/{job.song_id}" aria-label="{t('import.view')}：{job.title}" title={t('import.view')}><Ellipsis /></a>{/if}
-    {#if on || job.state === 'failed'}<span class="x">{#if !idle}<IconButton label="{open ? t('import.hide') : t('import.details')}：{job.title}" aria-expanded={open} onclick={() => (open = !open)}><ChevronDown style="transition:transform .2s;transform:rotate({open ? 180 : 0}deg)" /></IconButton>{/if}{#if on}<IconButton label="{t('import.cancel')}：{job.title}" onclick={() => imports.cancel(job)}><X /></IconButton>{/if}</span>{/if}
+    {#if job.state === 'done' && job.song_id && !once}<a class="more" href="/songs/{job.song_id}" aria-label="{t('import.view')}{t('common.sep.colon')}{job.title}" title={t('import.view')}><Ellipsis /></a>{/if}
+    {#if on || job.state === 'failed'}<span class="x">{#if !idle}<IconButton label="{open ? t('import.hide') : t('import.details')}{t('common.sep.colon')}{job.title}" aria-expanded={open} onclick={() => (open = !open)}><ChevronDown style="transition:transform .2s;transform:rotate({open ? 180 : 0}deg)" /></IconButton>{/if}{#if on}<IconButton label="{t('import.cancel')}{t('common.sep.colon')}{job.title}" onclick={() => imports.cancel(job)}><X /></IconButton>{/if}</span>{/if}
   </div>
   {#if open && job.notes?.length}<p class="note">{job.notes.map((n) => t(`import.note.${n}`)).join('　')}</p>{/if}
   {#if open}<ol>{#each steps as s (s.stage)}<li class={s.state}><span>{t(`import.stage.${s.stage}`)}</span><span class="num">{s.state === 'running' ? count(s) || `${Math.round(s.progress * 100)}%` : t(`import.state.${s.state}`)}</span></li>{/each}</ol>{/if}

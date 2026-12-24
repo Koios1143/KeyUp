@@ -11,7 +11,7 @@
   let { names = false, size = 40 }: { names?: boolean; size?: number } = $props();
   const me = $derived(room.room?.members.find((m) => m.id === room.memberId)), show = $derived(rtc.use.call || rtc.peers.length > 0);
   const note = (p: PeerView) => (p.state === 'reconnecting' ? t('room.reconnecting') : p.state !== 'connected' ? t('room.connecting') : p.latencyMs === null ? t(`room.quality.${p.quality}`) : `${Math.round(p.latencyMs)} ms`);
-  const say = (p: PeerView) => [p.profile?.name, note(p), p.muted ? t('remote.mic.muted') : '', p.quality === 'poor' ? t('room.quality.poor') : ''].filter(Boolean).join('，');
+  const say = (p: PeerView) => [p.profile?.name, note(p), p.muted ? t('remote.mic.muted') : '', p.quality === 'poor' ? t('room.quality.poor') : ''].filter(Boolean).join(t('common.sep.comma'));
 </script>
 
 {#if show}

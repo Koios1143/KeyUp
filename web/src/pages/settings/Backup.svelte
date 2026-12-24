@@ -2,7 +2,7 @@
   import { Download, Upload } from '@lucide/svelte';
   import { onMount, tick } from 'svelte';
   import { backup, type BackupCopy, type BackupMode, type BackupPreview } from '@/lib/api';
-  import { t } from '@/lib/i18n';
+  import { lang, t } from '@/lib/i18n';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -17,7 +17,7 @@
   import { errorText, store } from './store.svelte';
 
   let copies = $state.raw<BackupCopy[] | null>(null), failed = $state<string | null>(null), file = $state<HTMLInputElement>(), form = $state<HTMLFormElement>(), reading = $state(false);
-  const when = (ms: number) => new Date(ms).toLocaleString('zh-Hant', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+  const when = (ms: number) => new Date(ms).toLocaleString(lang(), { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
   async function load() { failed = null; try { copies = await backup.copies(); } catch (e) { failed = errorText(e); } }
   onMount(load);
   function save() { const a = document.createElement('a'); a.href = backup.url; a.download = ''; document.body.append(a); a.click(); a.remove(); }
@@ -27,12 +27,12 @@
   function choose(m: BackupMode) { mode = m; rules = m === 'replace'; machine = false; }
   async function preview(get: () => Promise<BackupPreview>) {
     if (reading) return; reading = true;
-    try { p = await get(); choose(suggest(p.replace)); you = ''; pin = ''; error = null; open = true; } catch (e) { toast(errorText(e, READ_ERRORS), 'bad'); }
+    try { p = await get(); choose(suggest(p.replace)); you = ''; pin = ''; error = null; open = true; } catch (e) { toast(errorText(e, READ_ERRORS()), 'bad'); }
     reading = false; if (file) file.value = '';
   }
   /** 帳號、成績與設定都可能變了，重新讀取這一頁與自己的資料。 */
   async function renew() { await Promise.allSettled([session.refresh(), store.load(), session.reload(), load()]); }
-  async function undo(code?: string) { try { await backup.undo(code); toast(t('settings.backup.undone')); await renew(); } catch (e) { toast(errorText(e, RESTORE_ERRORS), 'bad'); } }
+  async function undo(code?: string) { try { await backup.undo(code); toast(t('settings.backup.undone')); await renew(); } catch (e) { toast(errorText(e, RESTORE_ERRORS()), 'bad'); } }
   /** 錯誤顯示在表單最下方，捲到看得見的位置。 */
   function fail(text: string) { error = text; void tick().then(() => form?.scrollIntoView({ block: 'end' })); }
   async function restore(e: SubmitEvent) {
@@ -40,7 +40,7 @@
     try {
       const r = await backup.restore({ id: p.id, mode, settings: rules, machine_settings: machine, you: you || undefined, pin: code });
       open = false; toast(t('settings.backup.done'), 'info', r.undo ? { label: t('settings.undo'), run: () => void undo(code) } : undefined); await renew();
-    } catch (x) { fail(errorText(x, RESTORE_ERRORS)); }
+    } catch (x) { fail(errorText(x, RESTORE_ERRORS())); }
     pin = ''; busy = false;
   }
 </script>
@@ -52,12 +52,12 @@
   {#if failed}<p class="line">{failed}<Button onclick={load}>{t('common.retry')}</Button></p>
   {:else if !copies}<p class="dim">{t('common.loading')}</p>
   {:else if !copies.length}<p class="dim">{t('settings.backup.none')}</p>
-  {:else}<ul>{#each copies as c (c.id)}<li><span class="num">{when(c.created_at)}<small>{t(`settings.backup.kind.${c.kind}`)}，{bytes(c.bytes)}</small></span><Button variant="ghost" busy={reading} onclick={() => preview(() => backup.open(c.id))}>{t('settings.backup.view')}</Button></li>{/each}</ul>{/if}
+  {:else}<ul>{#each copies as c (c.id)}<li><span class="num">{when(c.created_at)}<small>{t(`settings.backup.kind.${c.kind}`)}{t('common.sep.comma')}{bytes(c.bytes)}</small></span><Button variant="ghost" busy={reading} onclick={() => preview(() => backup.open(c.id))}>{t('settings.backup.view')}</Button></li>{/each}</ul>{/if}
 </Row>
 
 <Sheet bind:open title={t('settings.backup.sheet')}>
   {#if p}
-    <p class="num"><b>{when(p.created_at)}</b><small>{[t('settings.backup.n_accounts', { n: p.counts.accounts }), counts(p.counts.performances, p.counts.favorites, p.counts.playlists)].filter(Boolean).join('、')}</small></p>
+    <p class="num"><b>{when(p.created_at)}</b><small>{[t('settings.backup.n_accounts', { n: p.counts.accounts }), counts(p.counts.performances, p.counts.favorites, p.counts.playlists)].filter(Boolean).join(t('common.sep.and'))}</small></p>
     <div class="mode"><Choice label={t('settings.backup.mode')} value={mode} options={(['merge', 'replace'] as const).map((v) => ({ value: v, label: t(`settings.backup.${v}.l`), hint: t(`settings.backup.${v}.h`) }))} onchange={choose} /></div>
     <h4>{t('settings.backup.changes')}</h4>
     {#if effect.length}<ul class="fx">{#each effect as x (x.text)}<li class={{ bad: x.bad }}>{x.text}</li>{/each}</ul>{:else}<p class="dim">{t('settings.backup.same')}</p>{/if}

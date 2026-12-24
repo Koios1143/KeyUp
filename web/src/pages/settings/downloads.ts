@@ -7,7 +7,7 @@ const ORDER = ['separation', 'separation.karaoke', 'asr.zh', 'asr.ja', 'asr.ko',
 export const byTask = (a: string, b: string) => rank(a) - rank(b);
 const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i; };
 export const taskName = (k: string) => (ORDER.includes(k) ? t(`settings.models.task.${k.replace('.', '_')}` as Key) : k);
-export const langNames = (l: Lang[]) => l.map((x) => t(`common.lang.${x}`)).join('、');
+export const langNames = (l: Lang[]) => l.map((x) => t(`common.lang.${x}`)).join(t('common.sep.and'));
 
 /** 還要下載的項目。 */
 export const toGet = (items: PlanItem[]) => items.filter((i) => i.state === 'missing' || i.state === 'failed');
@@ -20,7 +20,7 @@ export const removable = (next: DownloadPlan, now: PlanItem[]) => now.filter((i)
 export function purpose(i: PlanItem): string {
   if (i.kind !== 'model') return t(`settings.dl.use.${i.id.replaceAll('-', '_')}` as Key);
   const seen = i.tasks.toSorted(byTask).map((k) => (/^(asr|align)(\.|$)/.test(k) ? t(`settings.dl.use.${k.split('.')[0]}` as Key) : taskName(k)));
-  return [...new Set(seen)].join('、');
+  return [...new Set(seen)].join(t('common.sep.and'));
 }
 /** 不在清單裡的模型（從「顯示全部模型」下載）。 */
 export const fromModel = (m: ModelInfo): PlanItem => ({ id: m.id, kind: 'model', name: m.name, tasks: m.tasks, languages: LANGS.filter((l) => m.tasks.some((k) => k.endsWith(`.${l}`))), bytes: m.bytes, approximate: false, license: m.license, commercial_use: m.commercial_use, homepage: m.homepage, state: m.state, progress: m.progress, error: m.error });

@@ -1,13 +1,13 @@
 <script lang="ts">
   import type { Badge } from '@/lib/api';
-  import { t } from '@/lib/i18n';
+  import { lang, t } from '@/lib/i18n';
   import Button from '@/lib/ui/Button.svelte';
   import { badgeText } from '@/lib/ui/card/badges';
   import BadgeMark from '@/lib/ui/card/BadgeMark.svelte';
   let { badges }: { badges: Badge[] } = $props();
   let all = $state(false);
   const got = $derived(badges.filter((b) => b.earned_at).sort((a, b) => b.earned_at! - a.earned_at!)), next = $derived(badges.filter((b) => !b.earned_at).sort((a, b) => b.progress - a.progress));
-  const day = (ms: number) => new Date(ms).toLocaleDateString('zh-Hant');
+  const day = (ms: number) => new Date(ms).toLocaleDateString(lang());
 </script>
 
 {#snippet item(b: Badge)}{const x = $derived(badgeText(b))}

@@ -40,7 +40,7 @@
   {:else if !use}<p class="dim">{t('settings.library.counting')}</p>
   {:else}
     <p class="big num"><b>{bytes(use.total)}</b>{#if n}<span>{t('settings.library.songs', { n })}</span>{/if}{#if use.library_free !== null}<span>{t(sameDisk(use) ? 'settings.library.free' : 'settings.library.free_library', { size: bytes(use.library_free) })}</span>{/if}{#if use.data_free !== null && !sameDisk(use)}<span>{t('settings.library.free_data', { size: bytes(use.data_free) })}</span>{/if}</p>
-    <ul>{#each groups(use) as g (g.id)}<li><span>{t(`settings.library.use.${g.id}`)}{#if g.id === 'songs'}<small class="num">{PARTS.filter((p) => part(use!, p)).map((p) => `${t(`settings.library.part.${p}`)} ${bytes(part(use!, p))}`).join('，')}</small>{/if}</span><span class="num dim">{bytes(g.bytes)}</span></li>{/each}</ul>
+    <ul>{#each groups(use) as g (g.id)}<li><span>{t(`settings.library.use.${g.id}`)}{#if g.id === 'songs'}<small class="num">{PARTS.filter((p) => part(use!, p)).map((p) => `${t(`settings.library.part.${p}`)} ${bytes(part(use!, p))}`).join(t('common.sep.comma'))}</small>{/if}</span><span class="num dim">{bytes(g.bytes)}</span></li>{/each}</ul>
     {#if top.length > 1}<h4>{t('settings.library.biggest')}</h4><ul>{#each top as x (x.song.id)}<li><a class="cut" href="/songs/{x.song.id}">{x.song.title}　<span class="dim">{x.song.artist}</span></a><span class="num dim">{bytes(x.bytes)}</span></li>{/each}</ul>{/if}
   {/if}
 </Row>

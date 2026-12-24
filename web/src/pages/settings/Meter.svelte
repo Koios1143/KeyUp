@@ -1,13 +1,14 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t } from '@/lib/i18n';
   /** 麥克風即時音量，範圍 −60 到 0 dB。只在這個元件存在時開啟麥克風。 */
-  let { device, gain = 0 }: { device: string; gain?: number } = $props();
+  let { device, gain = 0, onready }: { device: string; gain?: number; /** 麥克風開啟後，瀏覽器才提供裝置名稱 */ onready?: () => void } = $props();
   let bar = $state<HTMLElement>(), peak = $state<HTMLElement>(), level = $state<'none' | 'low' | 'ok' | 'high'>('none'), failed = $state(false);
   $effect(() => {
     const id = device; let stream: MediaStream | undefined, ctx: AudioContext | undefined, raf = 0, dead = false; failed = false;
     navigator.mediaDevices.getUserMedia({ audio: { deviceId: id === 'default' ? undefined : { exact: id }, echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then((s) => {
       if (dead) { s.getTracks().forEach((x) => x.stop()); return; }
-      stream = s; ctx = new AudioContext(); const a = ctx.createAnalyser(); a.fftSize = 2048; ctx.createMediaStreamSource(s).connect(a); ctx.resume();
+      stream = s; untrack(() => onready?.()); ctx = new AudioContext(); const a = ctx.createAnalyser(); a.fftSize = 2048; ctx.createMediaStreamSource(s).connect(a); ctx.resume();
       const buf = new Float32Array(a.fftSize); let smooth = -60, hold = -60, loud = -60, told = 0;
       const tick = (now: number) => {
         raf = requestAnimationFrame(tick); a.getFloatTimeDomainData(buf); let max = 0; for (const x of buf) max = Math.max(max, Math.abs(x));

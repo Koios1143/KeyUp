@@ -18,7 +18,7 @@
 <section role="status">
   {#if im.getting !== null}<b class="num">{t('import.tools.getting', { n: Math.round(im.getting * 100) })}</b>
   {:else}<b>{t('import.tools.title')}</b>{/if}
-  <p>{t('import.tools.items', { names: im.need.map((i) => i.name).join('、'), size: bytes(sum(im.need)) })}{session.isOwner ? '' : t('import.tools.owner')}</p>
+  <p>{t('import.tools.items', { names: im.need.map((i) => i.name).join(t('common.sep.and')), size: bytes(sum(im.need)) })}{session.isOwner ? '' : t('import.tools.owner')}</p>
   {#if im.getting !== null}<i role="progressbar" aria-label={t('import.tools.title')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(im.getting * 100)}><u style:transform="scaleX({im.getting})"></u></i>{#if im.scanning}<p>{t('common.scanning')}</p>{/if}
   {:else if session.isOwner}<div><Button variant="primary" disabled={busy} onclick={show}>{t('import.need.get')}</Button></div>{/if}
 </section>

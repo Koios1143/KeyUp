@@ -37,7 +37,7 @@ export default {
   singer: {
     confirm_add: '點歌前先確認', confirm_add_hint: '避免誤點。關閉後，按下就會直接點歌或插播。',
     fx: '套用我的麥克風效果', fx_hint: '登入後輪到你唱時自動套用。關閉時使用麥克風原本的設定。', fx_mine: '我的效果', fx_edit: '調整', fx_title: '我的麥克風效果', fx_custom: '自訂', fx_where: '變更會自動儲存。音準修正和變聲需要在主機輸出人聲時才有作用。',
-    auto_key: '自動建議 Key', auto_key_hint: '選歌時依你的音域調整 Key。', guide: '原唱引導音量', guide_hint: '演唱時原唱的音量。設為 0 就聽不到原唱。', fill_in: '自動補原唱', fill_in_hint: '停止演唱時由原唱接上。', record: '儲存錄音', record_hint: '每次演唱的歌聲存在主機，只有你、合唱者和主機擁有者能聽。共用麥克風時，每個人都開啟才會錄。', record_off: '擁有者已關閉錄音功能。', record_off_mine: '這台主機的錄音功能已關閉。', record_open: '到設定開啟', public: '公開成績', public_hint: '同一台主機的人可以看到你的成績、音域和徽章，並列入排行。',
+    guide: '原唱引導音量', guide_hint: '演唱時原唱的音量。設為 0 就聽不到原唱。', fill_in: '自動補原唱', fill_in_hint: '停止演唱時由原唱接上。', record: '儲存錄音', record_hint: '每次演唱的歌聲存在主機，只有你、合唱者和主機擁有者能聽。共用麥克風時，每個人都開啟才會錄。', record_off: '擁有者已關閉錄音功能。', record_off_mine: '這台主機的錄音功能已關閉。', record_open: '到設定開啟', public: '公開成績', public_hint: '同一台主機的人可以看到你的成績、音域和徽章，並列入排行。',
     sign_out_failed: '登出失敗，你仍在登入狀態。請確認能連到主機後再試一次。',
     pin: 'PIN', pin_set: '設定 PIN', pin_change: '變更 PIN', pin_on: '已設定。從其他裝置登入時需要輸入。', pin_off: '未設定。任何人都能在這台主機選擇你的帳號。', pin_new: '新的 PIN', pin_again: '再輸入一次', pin_differ: '兩次輸入的 PIN 不同', pin_note: '變更後，其他裝置需要重新登入。', pin_remove: '移除 PIN', pin_saved: 'PIN 已更新', pin_removed: 'PIN 已移除', pin_owner: '開放區域網路連線時，擁有者必須設定 PIN。', appearance: '外觀設定', appearance_hint: '主題顏色、文字大小、歌詞與音高樣式', switch: '切換使用者', host_hint: '使用情境、音訊、模型、網路與使用者',
   },

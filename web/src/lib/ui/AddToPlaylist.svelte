@@ -48,7 +48,7 @@
       {:else}<button type="button" class="row" onclick={() => (naming = true)}><i><Plus size={20} /></i><b>{t('playlists.create')}</b></button>{/if}
       {#if failed}<p class="dim">{t('playlists.load_failed')}</p><Button onclick={load}>{t('common.retry')}</Button>
       {:else if !lists}<p class="dim">{t('common.loading')}</p>
-      {:else if lists.length}<ul>{#each lists as l (l.id)}<li><button type="button" class="row" disabled={!!busy} aria-busy={busy === l.id} onclick={() => pick(l)}><span><b class="cut">{l.name}</b><small class="num">{[t('common.songs_count', { n: l.count }), l.owner && l.owner.id !== me?.id ? t('playlists.by', { name: l.owner.name }) : ''].filter(Boolean).join('，')}</small></span><ChevronRight size={20} /></button></li>{/each}</ul>{/if}
+      {:else if lists.length}<ul>{#each lists as l (l.id)}<li><button type="button" class="row" disabled={!!busy} aria-busy={busy === l.id} onclick={() => pick(l)}><span><b class="cut">{l.name}</b><small class="num">{[t('common.songs_count', { n: l.count }), l.owner && l.owner.id !== me?.id ? t('playlists.by', { name: l.owner.name }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small></span><ChevronRight size={20} /></button></li>{/each}</ul>{/if}
     {/if}
   </div>
 </Sheet>

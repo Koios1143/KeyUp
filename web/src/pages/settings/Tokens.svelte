@@ -2,7 +2,7 @@
   import { Plus } from '@lucide/svelte';
   import { onMount } from 'svelte';
   import { type ApiToken, type TokenScope, upkeep } from '@/lib/api';
-  import { t } from '@/lib/i18n';
+  import { lang, t } from '@/lib/i18n';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Field from '@/lib/ui/Field.svelte';
@@ -29,7 +29,7 @@
     busy = false;
   }
   async function revoke(x: ApiToken) { try { await upkeep.deleteToken(x.id); list = list!.filter((y) => y.id !== x.id); toast(t('settings.api.revoked', { name: x.name })); } catch (e) { toast(errorText(e), 'bad'); void load(); } }
-  const facts = (x: ApiToken) => [t(`settings.api.${x.scope}.l`), x.last_used_at ? t('settings.api.used', { t: ago(x.last_used_at) }) : t('settings.api.unused'), !x.expires_at ? t('settings.api.no_end') : x.expires_at < Date.now() ? t('settings.api.ended') : t('settings.api.until', { date: new Date(x.expires_at).toLocaleDateString('zh-Hant') })].join('，');
+  const facts = (x: ApiToken) => [t(`settings.api.${x.scope}.l`), x.last_used_at ? t('settings.api.used', { t: ago(x.last_used_at) }) : t('settings.api.unused'), !x.expires_at ? t('settings.api.no_end') : x.expires_at < Date.now() ? t('settings.api.ended') : t('settings.api.until', { date: new Date(x.expires_at).toLocaleDateString(lang()) })].join(t('common.sep.comma'));
   // 關閉後不留下憑證內容。
   $effect(() => { if (!open) made = null; });
 </script>
@@ -38,7 +38,7 @@
   {#if failed}<p class="line">{failed}<Button onclick={load}>{t('common.retry')}</Button></p>
   {:else if !list}<p class="dim">{t('common.loading')}</p>
   {:else}
-    {#if list.length}<ul>{#each list as x (x.id)}<li><div><b class="cut">{x.name}</b><small class={{ end: !!x.expires_at && x.expires_at < Date.now() }}>{facts(x)}</small></div><Button variant="ghost" aria-label="{t('settings.api.revoke')}：{x.name}" onclick={() => { gone = x; ask = true; }}>{t('settings.api.revoke')}</Button></li>{/each}</ul>{/if}
+    {#if list.length}<ul>{#each list as x (x.id)}<li><div><b class="cut">{x.name}</b><small class={{ end: !!x.expires_at && x.expires_at < Date.now() }}>{facts(x)}</small></div><Button variant="ghost" aria-label="{t('settings.api.revoke')}{t('common.sep.colon')}{x.name}" onclick={() => { gone = x; ask = true; }}>{t('settings.api.revoke')}</Button></li>{/each}</ul>{/if}
     {#if on}<Button onclick={start}><Plus size={18} />{t('settings.api.new')}</Button>{:else}<p class="dim">{t('settings.api.off')}</p>{/if}
   {/if}
 </Row>
