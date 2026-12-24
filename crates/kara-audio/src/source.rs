@@ -3,7 +3,7 @@
 //! whatever the container. A five-minute song with three stems takes about 170 MB.
 
 use crate::{Error, Result, SAMPLE_RATE};
-use kara_core::{F0Track, Section, SectionKind, Song, StemKind};
+use kara_core::{F0Track, Song, StemKind};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
 use std::path::{Path, PathBuf};
@@ -35,8 +35,6 @@ pub struct SongPaths {
     pub vocals: Option<StemFile>,
     pub lead: Option<StemFile>,
     pub backing: Option<StemFile>,
-    /// For chorus-only playback.
-    pub sections: Vec<Section>,
     /// The original singer's melody and loudness, for the expression score.
     pub f0: Option<F0Track>,
     /// Original key such as "C#m", for tune and harmony. Estimated from the melody if missing.
@@ -53,7 +51,6 @@ impl SongPaths {
             vocals: get(StemKind::Vocals),
             lead: get(StemKind::Lead),
             backing: get(StemKind::Backing),
-            sections: song.sections.clone(),
             f0: None,
             musical_key: song.musical_key.clone(),
             bpm: song.bpm,
@@ -318,8 +315,6 @@ pub struct Stem {
 /// A loaded song. Slots: instrumental (or the untouched original), lead, backing.
 pub struct SongAudio {
     pub slots: [Option<Stem>; 3],
-    /// Chorus regions in frames, ordered, not overlapping.
-    pub choruses: Vec<(i64, i64)>,
 }
 impl Drop for SongAudio {
     fn drop(&mut self) {
@@ -332,19 +327,6 @@ pub fn ms_to_frames(ms: f64) -> i64 {
 }
 pub fn frames_to_ms(f: f64) -> f64 {
     f * 1000.0 / SAMPLE_RATE as f64
-}
-
-fn choruses(sections: &[Section]) -> Vec<(i64, i64)> {
-    let mut v: Vec<_> = sections.iter().filter(|s| s.kind == SectionKind::Chorus && s.end_ms > s.start_ms).map(|s| (ms_to_frames(s.start_ms as f64), ms_to_frames(s.end_ms as f64))).collect();
-    v.sort_unstable();
-    let mut out: Vec<(i64, i64)> = vec![];
-    for (a, b) in v {
-        match out.last_mut() {
-            Some(l) if a <= l.1 + ms_to_frames(500.0) => l.1 = l.1.max(b),
-            _ => out.push((a, b)),
-        }
-    }
-    out
 }
 
 impl SongAudio {
@@ -395,11 +377,11 @@ impl SongAudio {
             let db = if f.gain_db.is_finite() { f.gain_db.clamp(-40.0, 24.0) } else { 0.0 };
             *slot = Some(Stem { buf, gain: 10f32.powf(db / 20.0) });
         }
-        Ok((Arc::new(Self { slots: out, choruses: choruses(&p.sections) }), jobs))
+        Ok((Arc::new(Self { slots: out }), jobs))
     }
     /// From interleaved stereo samples at 48 kHz: instrumental, lead, backing.
-    pub fn from_samples(stems: [Option<&[f32]>; 3], sections: &[Section]) -> Arc<Self> {
-        Arc::new(Self { slots: stems.map(|s| s.map(|s| Stem { buf: Arc::new(StemBuffer::from_samples(s)), gain: 1.0 })), choruses: choruses(sections) })
+    pub fn from_samples(stems: [Option<&[f32]>; 3]) -> Arc<Self> {
+        Arc::new(Self { slots: stems.map(|s| s.map(|s| Stem { buf: Arc::new(StemBuffer::from_samples(s)), gain: 1.0 })) })
     }
     fn stems(&self) -> impl Iterator<Item = &StemBuffer> {
         self.slots.iter().flatten().map(|s| &*s.buf)

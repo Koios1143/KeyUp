@@ -12,7 +12,7 @@ use crate::shared::Shared;
 use crate::source::{SongAudio, SongPaths};
 use crate::{Error, QUANTUM, RecordOptions, Result, SAMPLE_RATE};
 use crossbeam_channel::Receiver;
-use kara_core::{Chart, Difficulty, F0Track, MicConfig, MonitorMode, Part, Section, Transport, VoiceFx};
+use kara_core::{Chart, Difficulty, F0Track, MicConfig, MonitorMode, Part, Transport, VoiceFx};
 use kara_dsp::voice::VoiceGuide;
 use rtrb::RingBuffer;
 use std::collections::HashMap;
@@ -108,12 +108,12 @@ impl OfflineEngine {
         Ok(())
     }
     /// Interleaved stereo at 48 kHz: instrumental, lead, backing.
-    pub fn load_samples(&mut self, stems: [Option<&[f32]>; 3], sections: &[Section], chart: &Chart) {
-        self.load_samples_with(stems, sections, chart, None);
+    pub fn load_samples(&mut self, stems: [Option<&[f32]>; 3], chart: &Chart) {
+        self.load_samples_with(stems, chart, None);
     }
     /// The same with the original singer's pitch, as `load` has it.
-    pub fn load_samples_with(&mut self, stems: [Option<&[f32]>; 3], sections: &[Section], chart: &Chart, f0: Option<F0Track>) {
-        self.load_audio(SongAudio::from_samples(stems, sections), chart, f0);
+    pub fn load_samples_with(&mut self, stems: [Option<&[f32]>; 3], chart: &Chart, f0: Option<F0Track>) {
+        self.load_audio(SongAudio::from_samples(stems), chart, f0);
         self.set_guide(VoiceGuide::new(Some(chart), None, None));
     }
     /// Key, melody and tempo for the effects. Normally done by `load`.

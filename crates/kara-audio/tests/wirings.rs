@@ -168,7 +168,7 @@ impl<'a> Stage<'a> {
     fn engine(&self, scoring: bool) -> OfflineEngine {
         let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: self.delay_ms as f32, monitor: MonitorMode::Off, cancel_bleed: true, scoring, shared_mics: self.shared });
         let guide: Vec<f32> = self.take.guide.iter().flat_map(|v| [*v; 2]).collect();
-        e.load_samples_with([Some(&self.take.music), Some(&guide), None], &[], &self.take.chart, Some(self.take.f0.clone()));
+        e.load_samples_with([Some(&self.take.music), Some(&guide), None], &self.take.chart, Some(self.take.f0.clone()));
         e.set_transport(&Transport { playing: true, mix: Mix { instrumental: 1.0, lead: self.guide, backing: 0.0, mic: 1.0 }, ..Default::default() });
         e
     }

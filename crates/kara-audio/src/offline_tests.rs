@@ -1,6 +1,6 @@
 use super::*;
 use crate::analysis::{Judge, JudgeSpec};
-use kara_core::{LiveScore, Mix, Note, PitchFrame, ScoreResult, SectionKind};
+use kara_core::{LiveScore, Mix, Note, PitchFrame, ScoreResult};
 use std::f64::consts::TAU;
 use std::sync::Mutex;
 
@@ -70,7 +70,7 @@ fn transport() -> Transport {
 fn engine(stems: [Option<&[f32]>; 3]) -> OfflineEngine {
     let mut e = OfflineEngine::new(OfflineConfig { scoring: false, ..Default::default() });
     e.shared.master.set(1.0);
-    e.load_samples(stems, &[], &chart(&[]));
+    e.load_samples(stems, &chart(&[]));
     e
 }
 fn quiet(e: &mut OfflineEngine, ms: f64) -> Vec<f32> {
@@ -285,29 +285,6 @@ fn loop_repeats_exactly() {
     assert!(c.len() >= 4 && c.windows(2).skip(1).all(|w| (w[1] - w[0] - 38400.0).abs() < 100.0), "{c:?}");
 }
 
-#[test]
-fn chorus_only_then_ends() {
-    let a = stereo(48000 * 10, sine(200.0, 0.3));
-    let mut e = engine([None, None, None]);
-    let s = |a, b| Section { kind: SectionKind::Chorus, start_ms: a, end_ms: b };
-    e.load_samples([Some(&a), None, None], &[s(2000, 3000), s(6000, 7500)], &chart(&[]));
-    let ev = e.events();
-    e.set_transport(&Transport { chorus_only: true, ..transport() });
-    quiet(&mut e, 500.0);
-    assert!((e.position_ms() - 2500.0).abs() < 3.0, "{}", e.position_ms());
-    quiet(&mut e, 1000.0);
-    assert!((e.position_ms() - 6500.0).abs() < 3.0, "{}", e.position_ms());
-    quiet(&mut e, 900.0);
-    assert!(!ev.try_iter().any(|e| matches!(e, AudioEvent::Ended { .. })));
-    quiet(&mut e, 400.0);
-    assert_eq!(ev.try_iter().filter(|e| matches!(e, AudioEvent::Ended { .. })).count(), 1);
-    assert_eq!(rms(&quiet(&mut e, 100.0)), 0.0);
-    // Starting again after the end works and can end again.
-    e.seek(7000.0);
-    quiet(&mut e, 900.0);
-    assert_eq!(ev.try_iter().filter(|e| matches!(e, AudioEvent::Ended { .. })).count(), 1);
-}
-
 /// Records what a scorer would see.
 #[derive(Clone, Default)]
 struct Spy(Arc<Mutex<Vec<PitchFrame>>>);
@@ -346,7 +323,7 @@ fn pitch_frames_carry_the_song_time_at_which_they_were_sung() {
         let mut e = OfflineEngine::with_judge(OfflineConfig { output_latency_ms: latency, ..Default::default() }, Box::new(move |_: &JudgeSpec| Box::new(s2.clone())));
         let a = stereo(48000 * 12, sine(100.0, 0.1));
         let notes = [(1000.0, 1600.0, 60.0), (1600.0, 2400.0, 67.0), (2400.0, 3000.0, 57.0)];
-        e.load_samples([Some(&a), None, None], &[], &chart(&notes));
+        e.load_samples([Some(&a), None, None], &chart(&notes));
         e.set_mics(&[mic("m1")]);
         e.set_transport(&Transport { rate, ..transport() });
         let mut singer = Singer { notes: notes.to_vec(), phase: 0.0 };
@@ -368,7 +345,7 @@ fn real_scorer_likes_good_singing_with_key_change() {
     let score = |off: f64| {
         let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 40.0, ..Default::default() });
         let a = stereo(48000 * 10, sine(100.0, 0.1));
-        e.load_samples([Some(&a), None, None], &[], &chart(&notes));
+        e.load_samples([Some(&a), None, None], &chart(&notes));
         e.set_mics(&[mic("m1")]);
         let ev = e.events();
         e.set_transport(&Transport { key: 2, ..transport() });
@@ -393,7 +370,7 @@ fn scoring_with_chart_offset_and_leakage() {
         let a = stereo(48000 * 11, |i| noise(i / 4) * 0.2);
         let mut c = chart(&early);
         c.offset_ms = 500;
-        e.load_samples([Some(&a), None, None], &[], &c);
+        e.load_samples([Some(&a), None, None], &c);
         e.set_mics(&[mic("m1")]);
         let ev = e.events();
         e.set_transport(&transport());
@@ -425,7 +402,7 @@ fn fill_in_covers_missing_lines() {
     });
     let mut e = OfflineEngine::new(OfflineConfig { scoring: false, ..Default::default() });
     e.shared.master.set(1.0);
-    e.load_samples([Some(&inst), Some(&lead), None], &[], &chart(&notes));
+    e.load_samples([Some(&inst), Some(&lead), None], &chart(&notes));
     e.set_mics(&[mic("m1")]);
     e.set_transport(&Transport { fill_in: true, mix: Mix { instrumental: 1.0, lead: 0.0, backing: 0.0, mic: 0.0 }, ..transport() });
     // Sings the first half of the first line, stops, comes back in the middle of the second.
@@ -463,7 +440,7 @@ fn fill_in_does_not_mistake_its_own_leakage_for_the_singer() {
     let mut guide = Singer { notes: notes.clone(), phase: 0.0 };
     let lead: Vec<f32> = (0..n).flat_map(|i| [guide.sample(i as f64 / 48.0, 0.0) * 1.5; 2]).collect();
     let mut e = OfflineEngine::new(OfflineConfig { scoring: false, ..Default::default() });
-    e.load_samples([Some(&inst), Some(&lead), None], &[], &chart(&notes));
+    e.load_samples([Some(&inst), Some(&lead), None], &chart(&notes));
     e.set_mics(&[mic("m1")]);
     e.set_transport(&Transport { fill_in: true, mix: Mix { instrumental: 0.9, lead: 0.0, backing: 0.0, mic: 0.0 }, ..transport() });
     // Nobody sings; the speakers leak into the microphone 12 ms later.
@@ -522,7 +499,7 @@ fn software_monitoring_and_recording() {
     let a = stereo(48000 * 4, |i| if i % 24000 < 48 { 0.5 } else { 0.0 });
     let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 50.0, monitor: MonitorMode::Software, scoring: false, ..Default::default() });
     e.shared.master.set(1.0);
-    e.load_samples([Some(&a), None, None], &[], &chart(&[]));
+    e.load_samples([Some(&a), None, None], &chart(&[]));
     e.set_mics(&[mic("m1")]);
     quiet(&mut e, 100.0);
     e.start_recording(&RecordOptions { dir: dir.clone(), name: "take".into(), format: crate::RecordFormat::Flac, separate_mics: true }).unwrap();
@@ -556,7 +533,7 @@ fn only_chosen_microphones_are_recorded() {
     let dir = crate::testing::temp_dir("rec-some");
     let a = stereo(48000 * 4, |_| 0.0);
     let mut e = OfflineEngine::new(OfflineConfig { scoring: false, ..Default::default() });
-    e.load_samples([Some(&a), None, None], &[], &chart(&[]));
+    e.load_samples([Some(&a), None, None], &chart(&[]));
     e.set_mics(&[mic("m1"), mic("m2")]);
     quiet(&mut e, 100.0);
     let choose = |e: &OfflineEngine, ids: &[&str]| {
@@ -601,7 +578,7 @@ fn with_fx(monitor: MonitorMode, fx: VoiceFx, stem: Option<&[f32]>, notes: &[(f6
     e.shared.master.set(1.0);
     // Without any stem a song has no length and would not play.
     let silence = vec![0.0; 48000 * 2 * 6];
-    e.load_samples([stem.or(Some(&silence)), None, None], &[], &chart(notes));
+    e.load_samples([stem.or(Some(&silence)), None, None], &chart(notes));
     e.set_guide(VoiceGuide::new(Some(&chart(notes)), Some("A"), Some(120.0)));
     e.set_mics(&[MicConfig { fx, ..mic("m1") }]);
     quiet(&mut e, 50.0);
@@ -663,7 +640,7 @@ fn effects_never_reach_the_score() {
         let mut e = OfflineEngine::new(OfflineConfig { monitor: MonitorMode::Software, ..Default::default() });
         let ev = e.events();
         let silence = vec![0.0; 48000 * 2 * 4];
-        e.load_samples([Some(&silence), None, None], &[], &chart(&[(0.0, 2000.0, 60.0)]));
+        e.load_samples([Some(&silence), None, None], &chart(&[(0.0, 2000.0, 60.0)]));
         e.set_mics(&[MicConfig { fx, ..mic("m1") }]);
         e.set_transport(&transport());
         let v = sung(60.3);
@@ -747,7 +724,7 @@ fn a_phone_is_scored_at_the_time_it_was_sung() {
     let mut e = OfflineEngine::with_judge(OfflineConfig { output_latency_ms: latency, ..Default::default() }, Box::new(move |s: &JudgeSpec| Box::new(s2[(s.part == Part::B) as usize].clone())));
     let a = stereo(48000 * 12, sine(100.0, 0.1));
     let notes = [(1000.0, 1600.0, 60.0), (1600.0, 2400.0, 67.0), (2400.0, 3000.0, 57.0)];
-    e.load_samples([Some(&a), None, None], &[], &chart(&notes));
+    e.load_samples([Some(&a), None, None], &chart(&notes));
     e.set_mics(&[mic("m1")]);
     let mut phone = Phone::new(e.add_external_mic("phone", Some(Part::B), &kara_core::FxPreset::Off.fx()).unwrap(), &e);
     e.set_transport(&transport());
@@ -774,7 +751,7 @@ fn phones_come_and_go_without_costing_anyone_points() {
     let run = |present: &[(u64, u64)]| {
         let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 40.0, ..Default::default() });
         let a = stereo(48000 * 14, sine(100.0, 0.1));
-        e.load_samples([Some(&a), None, None], &[], &chart(&notes));
+        e.load_samples([Some(&a), None, None], &chart(&notes));
         e.set_mics(&[mic("m1")]);
         let ev = e.events();
         e.set_transport(&transport());
@@ -840,7 +817,7 @@ fn voices_with_different_delays_are_recorded_together() {
     let a = stereo(48000 * 6, |i| if i % 24000 < 48 { 0.5 } else { 0.0 });
     let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 50.0, scoring: false, ..Default::default() });
     e.shared.master.set(1.0);
-    e.load_samples([Some(&a), None, None], &[], &chart(&[]));
+    e.load_samples([Some(&a), None, None], &chart(&[]));
     e.set_mics(&[mic("m1")]);
     let mut phone = Phone::new(e.add_external_mic("phone", None, &kara_core::FxPreset::Off.fx()).unwrap(), &e);
     quiet(&mut e, 100.0);

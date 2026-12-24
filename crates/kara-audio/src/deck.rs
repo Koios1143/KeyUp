@@ -3,7 +3,7 @@
 use crate::shared::Shared;
 use crate::source::{SongAudio, frames_to_ms, ms_to_frames};
 use crate::stretch::Stretch;
-use crate::timeline::{MIN_LOOP, Rule, Timeline};
+use crate::timeline::{Loop, MIN_LOOP, Timeline};
 use crate::{QUANTUM, SAMPLE_RATE};
 use rtrb::Producer;
 use std::collections::VecDeque;
@@ -177,7 +177,6 @@ pub struct Deck {
     old: Option<(Voice, usize)>,
     pool: Vec<(Stretch, Stretch)>,
     loop_ms: Option<(f64, f64)>,
-    chorus_only: bool,
     generation: u32,
     /// Virtual position of the next block, once a voice exists.
     v: f64,
@@ -194,29 +193,23 @@ impl Deck {
             out,
             song: None,
             serial: 0,
-            tl: Timeline::new(0, Rule::default()),
+            tl: Timeline::new(0, None),
             tune: Tune::new(1.0, 0.0),
             voice: None,
             old: None,
             pool,
             loop_ms: None,
-            chorus_only: false,
             generation: 0,
             v: 0.0,
             ended: true,
         }
     }
-    fn rule(&self) -> Rule {
+    fn repeat(&self) -> Loop {
         let end = self.song.as_ref().map_or(0, |s| s.frames());
-        let loop_frames = self.loop_ms.and_then(|(a, b)| {
+        self.loop_ms.and_then(|(a, b)| {
             let (a, b) = (ms_to_frames(a.max(0.0)), ms_to_frames(b).min(end));
             (a.saturating_add(MIN_LOOP) <= b).then_some((a, b))
-        });
-        let regions = match &self.song {
-            Some(s) if self.chorus_only => s.choruses.iter().filter(|r| r.0 < end).copied().collect(),
-            _ => vec![],
-        };
-        Rule { loop_frames, regions }
+        })
     }
     pub fn load(&mut self, song: Arc<SongAudio>, serial: u32, start_ms: f64) {
         self.song = Some(song);
@@ -234,11 +227,11 @@ impl Deck {
     }
     /// Everything already queued becomes stale.
     fn restart(&mut self, ms: f64) {
-        let rule = self.rule();
+        let repeat = self.repeat();
         let end = self.song.as_ref().map_or(0, |s| s.frames());
         let ms = if ms.is_finite() { ms.max(0.0) } else { 0.0 };
-        let s = Timeline::entry(&rule, ms_to_frames(ms.min(1e9)).min(end));
-        self.tl = Timeline::new(s, rule);
+        let s = Timeline::entry(repeat, ms_to_frames(ms.min(1e9)).min(end));
+        self.tl = Timeline::new(s, repeat);
         for v in [self.voice.take(), self.old.take().map(|o| o.0)].into_iter().flatten() {
             self.recycle(v);
         }
@@ -256,16 +249,16 @@ impl Deck {
     pub fn set_tune(&mut self, tune: Tune) {
         self.tune = tune;
     }
-    pub fn set_region(&mut self, loop_ms: Option<(f64, f64)>, chorus_only: bool) {
-        if (loop_ms, chorus_only) == (self.loop_ms, self.chorus_only) {
+    pub fn set_loop(&mut self, loop_ms: Option<(f64, f64)>) {
+        if loop_ms == self.loop_ms {
             return;
         }
-        (self.loop_ms, self.chorus_only) = (loop_ms, chorus_only);
+        self.loop_ms = loop_ms;
         if self.song.is_none() {
             return;
         }
         let (v, ms) = self.head();
-        if self.ended || !self.tl.set_rule(self.rule(), v) {
+        if self.ended || !self.tl.set_loop(self.repeat(), v) {
             self.restart(ms);
         }
     }

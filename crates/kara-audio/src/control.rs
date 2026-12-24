@@ -13,7 +13,7 @@ pub(crate) enum DeckCmd {
     Unload,
     Seek(f64),
     Tune(Tune),
-    Region(Option<(f64, f64)>, bool),
+    Loop(Option<(f64, f64)>),
 }
 impl Deck {
     pub(crate) fn command(&mut self, c: DeckCmd) {
@@ -22,7 +22,7 @@ impl Deck {
             DeckCmd::Unload => self.unload(),
             DeckCmd::Seek(ms) => self.seek(ms),
             DeckCmd::Tune(t) => self.set_tune(t),
-            DeckCmd::Region(l, c) => self.set_region(l, c),
+            DeckCmd::Loop(l) => self.set_loop(l),
         }
     }
 }
@@ -75,10 +75,10 @@ impl Control {
         self.serial += 1;
         self.shared.playing.store(false, Relaxed);
         // Speed, key and mix stay as they are until the next transport.
-        self.transport = Transport { playing: false, position_ms: 0.0, at: 0.0, loop_ms: None, chorus_only: false, ..self.transport.clone() };
+        self.transport = Transport { playing: false, position_ms: 0.0, at: 0.0, loop_ms: None, ..self.transport.clone() };
         self.pending = Some((0.0, now));
         Commands {
-            deck: vec![DeckCmd::Region(None, false), DeckCmd::Load(song, self.serial, 0.0)],
+            deck: vec![DeckCmd::Loop(None), DeckCmd::Load(song, self.serial, 0.0)],
             analysis: vec![Msg::Load { serial: self.serial, chart: Arc::new(chart.clone()), f0: f0.map(Arc::new) }],
         }
     }
@@ -121,8 +121,8 @@ impl Control {
         s.mic_gain.set(gain(t.mix.mic));
         // Lead at the same gain as the instrumental is the original balance.
         s.fill_level.set(gain(t.mix.instrumental));
-        if (t.loop_ms, t.chorus_only) != (old.loop_ms, old.chorus_only) {
-            deck.push(DeckCmd::Region(t.loop_ms, t.chorus_only));
+        if t.loop_ms != old.loop_ms {
+            deck.push(DeckCmd::Loop(t.loop_ms));
         }
         let (want, was) = (wrap(t.position_at(unix), t.loop_ms), wrap(old.position_at(unix), old.loop_ms));
         if (want - was).abs() > SEEK_THRESHOLD_MS && (want - here).abs() > SEEK_THRESHOLD_MS {
