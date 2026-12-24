@@ -3,7 +3,7 @@ use crate::{badges as badge, error::{ApiResult, AppError}, files, images, librar
 use axum::{Json, body::Bytes, extract::{Path, State}, http::{HeaderMap, HeaderValue, Method, StatusCode, header}, response::{IntoResponse, Response}};
 use kara_core::*;
 use rusqlite::params;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 #[derive(serde::Serialize)]
 pub struct Login { pub token: String, pub me: Me }
@@ -133,19 +133,32 @@ pub async fn login(State(app): State<AppState>, auth: Auth, headers: HeaderMap, 
     Ok(r)
 }
 #[derive(serde::Deserialize)]
-pub struct GuestBody { name: String, /** 房號；不在同一個網路時必填 */ #[serde(default)] room: Option<String> }
-pub async fn guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Body(b): Body<GuestBody>) -> ApiResult<Response> {
-    let s = app.settings();
-    if !s.features.guests { return Err(AppError::disabled("guests")); }
-    let device = device_of(&headers);
-    let hash = device.as_ref().map(|d| sha256_hex(d.as_bytes()));
+pub struct GuestBody { /** 沒填時依序取名，見 `profiles::guest_name` */ name: Option<String>, /** 房號；不在同一個網路時必填 */ #[serde(default)] room: Option<String> }
+#[derive(serde::Deserialize)]
+pub struct GuestQuery { room: Option<String> }
+/// 能不能以訪客身分加入。回傳加入過的裝置。
+async fn admit(app: &AppState, auth: &Auth, headers: &HeaderMap, room: Option<&str>) -> ApiResult<Option<String>> {
+    if !app.settings().features.guests { return Err(AppError::disabled("guests")); }
+    let hash = device_of(headers).map(|d| sha256_hex(d.as_bytes()));
     let known = match hash.clone() { Some(h) => app.db.read(move |c| profiles::known_visitor(c, &h)).await?, None => false };
     let known = hash.filter(|_| known);
     if !auth.peer.local && !auth.peer.lan {
-        let ok = match b.room.as_deref().map(str::trim).filter(|r| !r.is_empty()) { Some(r) => app.room_by_code(&auth.peer, None, known.as_deref(), r)?.is_some(), None => false };
+        let ok = match room.map(str::trim).filter(|r| !r.is_empty()) { Some(r) => app.room_by_code(&auth.peer, None, known.as_deref(), r)?.is_some(), None => false };
         if !ok { return Err(AppError::new(ErrorCode::RoomCodeRequired, "guests from outside need the room code")); }
     }
-    let name = profiles::name_ok(&b.name)?;
+    Ok(known)
+}
+/// 不填名稱時會得到的名稱，給登入畫面提示用。同時加入時實際的號碼可能往後。
+pub async fn next_guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Q(q): Q<GuestQuery>) -> ApiResult<Json<Value>> {
+    admit(&app, &auth, &headers, q.room.as_deref()).await?;
+    let locale = app.settings().locale.clone();
+    Ok(Json(json!({ "name": app.db.read(move |c| profiles::guest_name(c, &locale)).await? })))
+}
+pub async fn guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Body(b): Body<GuestBody>) -> ApiResult<Response> {
+    let s = app.settings();
+    let known = admit(&app, &auth, &headers, b.room.as_deref()).await?;
+    let device = device_of(&headers);
+    let name = b.name.filter(|n| !clean_text(n, 24).is_empty()).map(|n| profiles::name_ok(&n)).transpose()?;
     // 房號正確才計次，不知道房號的人不能用完大家的額度。共用位址時放寬，加入過的裝置各自計算。
     match (&known, auth.peer.shared) {
         _ if auth.peer.local => {}
@@ -155,10 +168,48 @@ pub async fn guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, 
     }
     let raw = device.unwrap_or_else(|| crate::util::hex(&crate::util::random_bytes::<32>()));
     let visitor = sha256_hex(raw.as_bytes());
-    let (token, me) = app.db.write(move |c| { let p = profiles::create(c, &name, Role::Guest, None)?; profiles::first_prefs(c, &p.id, &s.party.singer_defaults)?; profiles::remember_visitor(c, &visitor)?; Ok((profiles::issue_token(c, &p)?, profiles::me(c, &p.id, &s.ui)?)) }).await?;
+    let (token, me) = app.db.write(move |c| {
+        // 取號與建立在同一個交易，同時加入的人不會拿到同一號。
+        let name = match name { Some(n) => n, None => profiles::guest_name(c, &s.locale)? };
+        let p = profiles::create(c, &name, Role::Guest, None)?; profiles::first_prefs(c, &p.id, &s.party.singer_defaults)?; profiles::remember_visitor(c, &visitor)?; Ok((profiles::issue_token(c, &p)?, profiles::me(c, &p.id, &s.ui)?)) }).await?;
     let mut r = respond(&app, &auth, token, me, StatusCode::CREATED, true);
     add_device(&app, &auth, &mut r, &raw);
     Ok(r)
+}
+/// 能在主機上替別人加入訪客的人：擁有者、主機上沒有登入的畫面，以及可以調整別人歌曲的成員。
+fn can_add_guests(app: &App, auth: &Auth) -> ApiResult<()> {
+    let s = app.settings();
+    if !s.features.guests { return Err(AppError::disabled("guests")); }
+    if (auth.profile.is_none() && auth.peer.local) || auth.role() == Some(Role::Owner) { return Ok(()); }
+    auth.member()?;
+    if s.party.can_control == PartyLevel::Owner { Err(AppError::forbidden("only the owner can add guests")) } else { Ok(()) }
+}
+pub async fn local_guests(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Profile>>> {
+    can_add_guests(&app, &auth)?;
+    Ok(Json(app.db.read(profiles::local_guests).await?))
+}
+#[derive(Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LocalGuest { name: Option<String> }
+impl LocalGuest { fn name(self) -> ApiResult<Option<String>> { self.name.filter(|n| !clean_text(n, 24).is_empty()).map(|n| profiles::name_ok(&n)).transpose() } }
+/// 只建立訪客，不發憑證，也不影響操作者自己的登入。
+pub async fn add_local_guest(State(app): State<AppState>, auth: Auth, Body(b): Body<LocalGuest>) -> ApiResult<(StatusCode, Json<Profile>)> {
+    can_add_guests(&app, &auth)?;
+    let name = b.name()?;
+    if !auth.peer.local { app.limiter.check(&format!("guest:{}", auth.key()), 30, 600.0)?; }
+    let s = app.settings();
+    Ok((StatusCode::CREATED, Json(app.db.write(move |c| profiles::add_local_guest(c, name, &s.locale, &s.party.singer_defaults)).await?)))
+}
+/// 只能改在主機上加入的訪客。用自己的裝置加入的人由本人改名。
+pub async fn rename_local_guest(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(b): Body<LocalGuest>) -> ApiResult<Json<Profile>> {
+    can_add_guests(&app, &auth)?;
+    let name = b.name()?.ok_or_else(|| AppError::invalid("name must be 1-24 characters"))?;
+    let p = app.db.write(move |c| {
+        if c.execute("UPDATE profiles SET name=?2 WHERE id=?1 AND role='guest' AND local_guest=1", params![id, name])? == 0 { return Err(AppError::not_found("guest")); }
+        profiles::need(c, &id)
+    }).await?;
+    app.profile_changed(&p);
+    Ok(Json(p))
 }
 pub async fn logout(State(app): State<AppState>, auth: Auth) -> ApiResult<Response> {
     if let Some(h) = auth.token_hash.clone() {

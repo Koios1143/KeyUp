@@ -7,8 +7,15 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn upload_becomes_a_playable_song() {
+/// 卡住或失敗時都要結束：伺服器還有背景執行緒，等它們全部停下會讓整套測試停在這裡。
+#[test]
+fn upload_becomes_a_playable_song() {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(async { tokio::time::timeout(Duration::from_secs(300), whole_way()).await })));
+    rt.shutdown_timeout(Duration::from_secs(5));
+    match r { Ok(r) => r.expect("no end after five minutes"), Err(e) => std::panic::resume_unwind(e) }
+}
+async fn whole_way() {
     if std::process::Command::new("ffmpeg").arg("-version").output().is_err() { eprintln!("skipped: ffmpeg is not installed"); return; }
     let dir = temp();
     let media = dir.join("media");
@@ -85,6 +92,7 @@ async fn upload_becomes_a_playable_song() {
     let first: String = g.json::<Value>().await.unwrap()["lines"][0]["tokens"].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap()).collect();
     assert_eq!(first, "第二句測試歌詞");
     archive_round_trip(&s, &t, &id).await;
+    fix_lyrics(&s, &t, &id, job["id"].as_str().unwrap(), &mut w).await;
     let on_disk: Value = serde_json::from_slice(&std::fs::read(dir.join("library").join(&id).join("song.json")).unwrap()).unwrap();
     assert_eq!(on_disk["title"], "改過的標題");
     assert_eq!(s.call(Method::DELETE, &format!("/songs/{id}"), Some(&t), Value::Null).await.0, 204);
@@ -102,6 +110,36 @@ async fn upload_becomes_a_playable_song() {
     for _ in 0..240 { last = s.get(&path, Some(&t)).await.1; if ["done", "failed"].contains(&last["state"].as_str().unwrap()) { break; } tokio::time::sleep(Duration::from_millis(250)).await; }
     assert!(other.join(last["song_id"].as_str().expect("song id")).join("song.json").exists(), "{last}");
     s.stop().await;
+}
+
+/// 曲庫裡的歌換歌詞：手動修改過要先確認，正在唱時等唱完，可以復原。
+async fn fix_lyrics(s: &Server, t: &str, id: &str, import: &str, w: &mut Ws) {
+    // 匯入時的核對還沒回答
+    assert_eq!(s.post(&format!("/songs/{id}/fix"), Some(t), json!({})).await.0, 409);
+    assert_eq!(s.post(&format!("/imports/{import}/confirm"), Some(t), json!({})).await.0, 202);
+    let words = || async { let c = s.get(&format!("/songs/{id}/chart"), Some(t)).await.1; c["lines"].as_array().unwrap().iter().map(|l| l["tokens"].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap()).collect::<String>()).collect::<Vec<_>>().join("\n") };
+    let old = words().await;
+    let q = s.get(&format!("/songs/{id}/review"), Some(t)).await.1;
+    assert_eq!((&q["edited"], &q["can_undo"], &q["review"]["file_name"]), (&json!(true), &json!(false), &json!("測試歌曲.flac")), "{q}");
+    let new = "[00:04.00]換過的第一句\n[00:08.00]換過的第二句\n";
+    let (st, v) = s.post(&format!("/songs/{id}/fix"), Some(t), json!({"lyrics": new})).await;
+    assert_eq!((st.as_u16(), &v["code"]), (409, &json!("conflict")), "{v}");
+    // 舞台上正在唱
+    w.send(json!({"type": "play"})).await;
+    w.room("on stage", |r| r["current"]["song"]["id"] == id).await;
+    let (st, v) = s.post(&format!("/songs/{id}/fix"), Some(t), json!({"lyrics": new, "discard_edits": true})).await;
+    assert_eq!(st, 202, "{v}");
+    let job = format!("/imports/{}", v["job"]["id"].as_str().unwrap());
+    let until = |f: fn(&Value) -> bool| { let job = job.clone(); async move { for _ in 0..240 { let v = s.get(&job, Some(t)).await.1; if f(&v) { return v; } tokio::time::sleep(Duration::from_millis(250)).await; } panic!("timeout: {}", s.get(&job, Some(t)).await.1) } };
+    until(|v| v["notes"].as_array().is_some_and(|n| n.contains(&json!("after_song")))).await;
+    assert_eq!(words().await, old);
+    w.send(json!({"type": "skip"})).await;
+    let v = until(|v| v["state"] == "done" || v["state"] == "failed").await;
+    assert_eq!((&v["state"], &v["error"]), (&json!("done"), &Value::Null));
+    assert_eq!(words().await, "換過的第一句\n換過的第二句");
+    let (st, v) = s.post(&format!("/songs/{id}/fix/undo"), Some(t), json!({})).await;
+    assert_eq!((st.as_u16(), &v["song"]["title"]), (200, &json!("改過的標題")), "{v}");
+    assert_eq!(words().await, old);
 }
 
 /// iPhone 的 .mov 與 HEVC：轉成每個瀏覽器都能播的 MP4。

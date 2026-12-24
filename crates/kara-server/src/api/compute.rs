@@ -1,5 +1,5 @@
 //! 運算主機的端點。前半給已配對的電腦（憑證），後半給這台的擁有者（一般登入）。
-use super::{Body, Q, imports, uploads};
+use super::{Body, Q, imports, reviews, uploads};
 use crate::{compute::{PairRequest, Paired, SharedPlaylist, SongRef, client::Host, share::{self, Client}}, error::{ApiResult, AppError}, files::{self, Content}, playlists as lists, security::{Auth, Peer}, services::{Download, ImportEvent, active}, state::{App, AppState}};
 use axum::{Json, body::Body as Raw, extract::{FromRequestParts, Path, State}, http::{HeaderMap, Method, StatusCode, request::Parts}, response::{IntoResponse, Response, sse::{Event, KeepAlive, Sse}}};
 use kara_core::*;
@@ -26,7 +26,8 @@ pub async fn status(State(app): State<AppState>, _me: Client) -> Json<ComputeSta
 fn host_name() -> String { std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|n| !n.is_empty()).unwrap_or_else(|| PRODUCT_NAME.into()) }
 
 /// 送出去之前拿掉和這台有關的內容。
-fn shown(mut j: ImportJob) -> ImportJob { (j.requested_by, j.host) = (None, None); j }
+/// 要核對的內容由對方的使用者回答，這台只轉交。
+async fn shown(app: &App, mut j: ImportJob) -> ImportJob { (j.requested_by, j.host) = (None, None); j.review = app.services.imports.review(&j.id).await; j }
 #[derive(serde::Deserialize)]
 pub struct Key { key: String }
 pub async fn submit(State(app): State<AppState>, me: Client, Q(k): Q<Key>, Body(mut r): Body<ImportRequest>) -> ApiResult<(StatusCode, Json<ImportJob>)> {
@@ -51,9 +52,21 @@ pub async fn submit(State(app): State<AppState>, me: Client, Q(k): Q<Key>, Body(
     // 一次性的歌不會出現在曲庫，並由曲庫清理刪除。
     r.temporary = r.temporary || !me.config.keep;
     let j = share::submit(&app, &me, k.key, r, upload).await?;
-    Ok((StatusCode::ACCEPTED, Json(shown(j))))
+    Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
 }
-pub async fn job(State(app): State<AppState>, me: Client, Path(id): Path<String>) -> ApiResult<Json<ImportJob>> { Ok(Json(shown(share::job(&app, &me, &id).await?))) }
+/// 對方的使用者核對過了。
+pub async fn confirm(State(app): State<AppState>, me: Client, Path(id): Path<String>, Body(c): Body<ConfirmRequest>) -> ApiResult<(StatusCode, Json<ImportJob>)> {
+    share::job(&app, &me, &id).await?;
+    let j = reviews::apply(&app, &id, c).await?;
+    if j.id != id { share::register(&app, &me, &j.id, &j.id, None).await?; }
+    Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
+}
+pub async fn search(State(app): State<AppState>, me: Client, Path(id): Path<String>, Body(s): Body<LyricSearch>) -> ApiResult<Json<LyricSearchResult>> {
+    share::job(&app, &me, &id).await?;
+    app.limiter.check(&format!("lyrics:{}", me.id), 60, 60.0)?;
+    Ok(Json(reviews::look_up(&app, &id, s).await?))
+}
+pub async fn job(State(app): State<AppState>, me: Client, Path(id): Path<String>) -> ApiResult<Json<ImportJob>> { let j = share::job(&app, &me, &id).await?; Ok(Json(shown(&app, j).await)) }
 pub async fn cancel(State(app): State<AppState>, me: Client, Path(id): Path<String>) -> ApiResult<StatusCode> {
     if active(&share::job(&app, &me, &id).await?) { app.services.imports.cancel(&id).await?; }
     Ok(StatusCode::NO_CONTENT)
@@ -63,13 +76,14 @@ pub async fn info(State(app): State<AppState>, me: Client, Path(id): Path<String
     let j = app.services.imports.set_info(&id, b.check()?).await?;
     // 完成的歌會另開一個工作來重做歌詞，也算這台電腦的。
     if j.id != id { share::register(&app, &me, &j.id, &j.id, None).await?; }
-    Ok((StatusCode::ACCEPTED, Json(shown(j))))
+    Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
 }
 /// 缺少模型時的處理方式。配對的電腦不能讓這台下載東西。
 pub async fn answer_models(State(app): State<AppState>, me: Client, Path(id): Path<String>, Body(b): Body<imports::Models>) -> ApiResult<(StatusCode, Json<ImportJob>)> {
     share::job(&app, &me, &id).await?;
     if b.answer == ModelAnswer::Download || b.all { return Err(AppError::forbidden("models on this computer are installed by its owner")); }
-    Ok((StatusCode::ACCEPTED, Json(shown(app.services.imports.answer_models(&id, b.answer, false).await?))))
+    let j = app.services.imports.answer_models(&id, b.answer, false).await?;
+    Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
 }
 /// 進度。每次連線都先送目前的完整狀態，所以斷線後重連就能接上。
 pub async fn events(State(app): State<AppState>, me: Client, Path(id): Path<String>) -> ApiResult<Response> {
@@ -82,7 +96,7 @@ pub async fn events(State(app): State<AppState>, me: Client, Path(id): Path<Stri
         let mut now = first;
         loop {
             let end = !active(&now);
-            if tx.send(shown(now)).await.is_err() || end { return; }
+            if tx.send(shown(&a, now).await).await.is_err() || end { return; }
             now = loop {
                 tokio::select! {
                     _ = a.shutdown.cancelled() => return,

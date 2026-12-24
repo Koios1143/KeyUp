@@ -42,6 +42,7 @@ pub struct Importer {
     engine: Arc<Router>,
     settings: RwLock<AppSettings>,
     pipeline: RwLock<Arc<Pipeline>>,
+    on_air: RwLock<Option<kara_pipeline::OnAir>>,
     /// 換曲庫資料夾一次只做一個。
     switching: tokio::sync::Mutex<()>,
     events: broadcast::Sender<ImportEvent>,
@@ -57,7 +58,7 @@ impl Importer {
         forward(&pipeline, &events);
         let accel = accelerator_for(&engine.hardware().gpus, engine.tier());
         let env = Arc::new(WorkerEnv::new(WorkerPaths::new(data, &cfg.models_dir), Arc::new(MediaTools(tools.clone())), accel));
-        Ok(Arc::new_cyclic(|me| Self { me: me.clone(), data_dir: data.clone(), media, cache, pruned: Mutex::new(Instant::now()), models, tools, tool_work: Default::default(), env, env_work: Default::default(), engine, settings: RwLock::new(s.clone()), pipeline: RwLock::new(pipeline), switching: Default::default(), events }))
+        Ok(Arc::new_cyclic(|me| Self { me: me.clone(), data_dir: data.clone(), media, cache, pruned: Mutex::new(Instant::now()), models, tools, tool_work: Default::default(), env, env_work: Default::default(), engine, settings: RwLock::new(s.clone()), on_air: RwLock::new(None), pipeline: RwLock::new(pipeline), switching: Default::default(), events }))
     }
     fn now(&self) -> Arc<Pipeline> { self.pipeline.read().unwrap_or_else(|e| e.into_inner()).clone() }
     fn settings(&self) -> AppSettings { self.settings.read().unwrap_or_else(|e| e.into_inner()).clone() }
@@ -68,6 +69,7 @@ impl Importer {
         let cfg = PipelineConfig { data_dir: data.clone(), import: s.import_plan(), parallel: s.models.parallel_jobs, uploads: uploads_in(data.join("uploads")) };
         let p = Pipeline::open(cfg, library, self.media.clone(), Arc::new(Lyrics::new(data.join("cache/lyrics"))), self.engine.clone())?;
         forward(&p, &self.events);
+        if let Some(f) = self.on_air.read().unwrap_or_else(|e| e.into_inner()).clone() { p.watch_songs(f); }
         Ok(p)
     }
     /// 在背景執行緒操作歌曲包。伺服器啟動後才放進資料夾的歌，匯入程式還不認得，先重新掃描。
@@ -118,10 +120,23 @@ impl ImportService for Importer {
     async fn set_info(&self, id: &str, info: Option<SongInfo>) -> SvcResult<ImportJob> {
         let (p, i) = (self.now(), id.to_string());
         tokio::task::spawn_blocking(move || match info {
-            Some(s) => Ok(p.set_info(&i, &s.title, &s.artist, s.lang, s.lyrics)?),
-            None => { p.dismiss_info(&i)?; p.list().into_iter().rev().find(|j| j.id == i || j.song_id.as_deref() == Some(&i)).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "job not found")) }
+            Some(s) => Ok(p.answer_info(&i, &s.title, &s.artist, s.lang, s.lyrics)?),
+            None => { p.dismiss_info(&i)?; if p.review(&i).is_some() { return Ok(p.confirm(&i, ConfirmRequest::default())?); } p.list().into_iter().rev().find(|j| j.id == i || j.song_id.as_deref() == Some(&i)).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "job not found")) }
         }).await.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
     }
+    async fn confirm(&self, id: &str, c: ConfirmRequest) -> SvcResult<ImportJob> {
+        let (p, i) = (self.now(), id.to_string());
+        Ok(tokio::task::spawn_blocking(move || p.confirm(&i, c)).await.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))??)
+    }
+    async fn accept_song(&self, song: &str, title: &str, artist: &str) -> Option<SvcResult<()>> { let (t, a) = (title.to_string(), artist.to_string()); Some(self.on_song(song, move |p, id| p.accept(id, &t, &a)).await) }
+    async fn search_lyrics(&self, id: &str, s: LyricSearch) -> SvcResult<LyricSearchResult> { Ok(self.now().search_lyrics(id, s).await?) }
+    async fn review_song(&self, song: &str) -> SvcResult<SongFix> { let p = self.now(); self.on_song(song, move |_, id| p.review_song(id)).await }
+    async fn fix_song(&self, song: &str, c: ConfirmRequest, by: Option<Id>) -> SvcResult<FixResult> { Ok(self.now().fix_song(song, c, by).await?) }
+    async fn undo_fix(&self, song: &str, discard_edits: bool) -> SvcResult<FixResult> { Ok(self.now().undo_fix(song, discard_edits).await?) }
+    fn watch_songs(&self, f: kara_pipeline::OnAir) { self.now().watch_songs(f.clone()); *self.on_air.write().unwrap_or_else(|e| e.into_inner()) = Some(f); }
+    async fn discard(&self, id: &str) -> SvcResult<()> { Ok(self.now().discard(id).await?) }
+    async fn review(&self, id: &str) -> Option<SongReview> { let (p, i) = (self.now(), id.to_string()); tokio::task::spawn_blocking(move || p.review(&i)).await.ok()? }
+    async fn submit_for_client(&self, req: ImportRequest) -> SvcResult<ImportJob> { Ok(self.now().submit_for_client(req, None)?) }
     async fn answer_models(&self, id: &str, answer: ModelAnswer, all: bool) -> SvcResult<ImportJob> { Ok(self.now().answer_models(id, answer, all)?) }
     async fn reprocess(&self, song: &str, stages: Vec<Stage>, by: Option<Id>) -> SvcResult<ImportJob> { Ok(self.now().reprocess(song, &stages, by)?) }
     async fn lyric_candidates(&self, song: &str) -> SvcResult<Vec<LyricCandidate>> {
@@ -281,7 +296,7 @@ impl ModelService for Importer {
             let needed = match s.tool { Tool::Ffmpeg => true, Tool::YtDlp | Tool::JsRuntime => all.features.online_import, Tool::Uv => worker.as_ref().is_some_and(|w| w.state != ModelState::Ready) };
             if !needed { continue; }
             let w = work.get(&s.tool);
-            let ready = matches!(s.state, ToolState::Ready | ToolState::Outdated);
+            let ready = s.usable();
             let (state, progress) = match w.and_then(|w| w.now.as_ref()) {
                 Some(n) if !ready => (ModelState::Downloading, n.bytes_total.filter(|t| *t > 0.0).map_or(0.0, |t| (n.bytes_done / t) as f32)),
                 _ if ready => (ModelState::Ready, 1.0),

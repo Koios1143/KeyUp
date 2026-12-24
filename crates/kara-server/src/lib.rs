@@ -2,6 +2,7 @@
 pub mod adapters;
 pub mod api;
 pub mod assets;
+pub mod backup;
 pub mod badges;
 pub mod compute;
 pub mod config;
@@ -106,6 +107,8 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     for (id, fx) in db.write_sync(profiles::all_fx)? { voices.set(&id, Some(fx)); }
     voices.set_limits(db.write_sync(|c| profiles::queue_limits(c))?);
     let app: AppState = Arc::new(App::new(cfg, db, settings, rooms, voices, services, remote));
+    let a = Arc::downgrade(&app);
+    app.services.imports.watch_songs(Arc::new(move |s| a.upgrade().is_some_and(|a| a.rooms.all().iter().any(|r| r.lock().sings(s)))));
     app.sync_rooms();
     app.net.set_router(Some(router(&app)));
     if !net::apply(&app).await { anyhow::bail!("無法開啟網路埠，可能已有另一個伺服器在執行；可用 --port 指定其他埠號"); }
@@ -139,11 +142,15 @@ async fn maintenance(app: AppState) {
             Ok(v) => for id in v { if let Ok(d) = api::uploads::dir(&app, &id) { let _ = tokio::fs::remove_dir_all(d).await; } },
             Err(e) => tracing::warn!("compute jobs: {e}"),
         }
+        let a = app.clone();
+        if let Ok(Err(e)) = tokio::task::spawn_blocking(move || backup::daily(&a, util::now_ms())).await { tracing::warn!("daily backup: {e}"); }
         let (a, lib) = (app.clone(), app.library());
         // 讀不到清單時不刪錄音。
         // 訪客離開後成績不再掛名，沒有人能刪除他的錄音，所以一起清掉。
         if let Err(e) = app.db.write(|c| Ok(c.execute("UPDATE performances SET recording=NULL WHERE recording IS NOT NULL AND profile_id IS NULL", [])?)).await { tracing::warn!("recordings of guests: {e}"); }
-        let kept = app.db.read(|c| Ok(c.prepare("SELECT recording FROM performances WHERE recording IS NOT NULL")?.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<_, _>>()?)).await.ok();
+        let kept = app.db.read(|c| Ok(c.prepare("SELECT recording FROM performances WHERE recording IS NOT NULL")?.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<std::collections::HashSet<_>, _>>()?)).await.ok();
+        // 順序不能反：還原會先寫好備份，才把成績從資料庫拿掉。
+        let kept = kept.and_then(|mut k| backup::recordings(&app.cfg.data_dir).ok().map(|r| { k.extend(r); k }));
         let _ = tokio::task::spawn_blocking(move || {
             api::uploads::clean(&a, kept);
             for e in std::fs::read_dir(lib).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".trash-")) { let _ = std::fs::remove_dir_all(e.path()); }

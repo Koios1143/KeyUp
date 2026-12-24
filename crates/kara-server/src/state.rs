@@ -46,6 +46,7 @@ pub struct App {
     pub uploading: Mutex<std::collections::HashSet<Id>>,
     pub exports: Mutex<HashMap<String, crate::api::archives::Ready>>,
     pub exporting: tokio::sync::Semaphore,
+    pub backups: crate::api::backup::State,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
@@ -62,7 +63,7 @@ impl App {
     pub fn new(cfg: ServerConfig, db: Db, settings: AppSettings, rooms: Rooms, voices: crate::rooms::Voices, services: Services, remote: Arc<crate::compute::remote::Remote>) -> Self {
         let setup_code = (!settings.setup_done).then(new_setup_code);
         let queued: Queued = db.read_sync(|c| crate::db::meta_get(c, WAITING)).unwrap_or_default().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-        Self { net: Net::new(&cfg), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
+        Self { net: Net::new(&cfg), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), backups: Default::default(), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
     }
     /// 其他裝置有沒有可能連到這台。
     pub fn reachable(&self, n: &NetworkSettings) -> bool {

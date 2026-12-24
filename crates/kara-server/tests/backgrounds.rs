@@ -164,7 +164,7 @@ async fn limits_and_old_settings() {
 // ---- 安全性：立即播放不能跳過別人的成績 ----
 #[tokio::test]
 async fn play_now_does_not_skip_a_result() {
-    let s = start(Opts { patch: json!({"party": {"autoplay": false, "guests_can_insert": true}}), ..Default::default() }).await;
+    let s = start(Opts { patch: json!({"party": {"autoplay": false, "can_insert": "everyone"}}), ..Default::default() }).await;
     let (a, _) = s.guest("A").await;
     let mut w = s.ws_as(json!({"kind": "remote", "token": a}), None, &[LAN]).await;
     for i in 0..2 { w.send(Ws::enqueue(&format!("song-{i}"))).await; }

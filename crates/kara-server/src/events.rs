@@ -65,7 +65,7 @@ pub async fn imports(app: AppState) {
                 if !running { let i = id.clone(); if let Err(e) = app.db.write(move |c| crate::compute::share::finished(c, &i)).await { tracing::warn!("compute job: {e}"); } }
                 update_lists(&app, &j).await;
                 if j.state == JobState::Done { crate::api::uploads::used(&app, &id).await; }
-                app.rooms.broadcast(&ServerMessage::Job { job: *j }, running);
+                app.rooms.broadcast_job(*j, running);
                 try_enqueue(&app, &id).await;
             }
             Ok(ImportEvent::SongChanged(id)) => {

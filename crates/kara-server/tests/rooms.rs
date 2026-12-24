@@ -345,16 +345,22 @@ async fn queue_commands_undo_and_permissions() {
     o.room("move undone", |r| ids(r) == "0120" && r["can_undo"] == false).await;
     assert_eq!(code(&mut o, json!({"type": "undo_queue"})).await, "not_found");
     // 立即播放
-    o.send(json!({"type": "update_item", "item_id": item(1), "key": 2, "rate": null, "chorus_only": true, "singers": null})).await;
+    o.send(json!({"type": "update_item", "item_id": item(1), "key": 2, "rate": null, "singers": null})).await;
     o.send(json!({"type": "play_now", "item_id": item(1)})).await;
     let r = o.room("plays at once", |r| r["phase"] == "singing" && ids(r) == "020").await;
-    assert_eq!((&r["current"]["song"]["id"], &r["transport"]["key"], &r["transport"]["chorus_only"]), (&json!("song-1"), &json!(2), &json!(true)));
+    assert_eq!((&r["current"]["song"]["id"], &r["transport"]["key"]), (&json!("song-1"), &json!(2)));
     o.send(json!({"type": "play_now", "item_id": item(2)})).await;
     let r = o.room("replaces the current song", |r| r["current"]["song"]["id"] == "song-2").await;
-    assert_eq!((&r["history"][0]["item"]["id"], &r["history"][0]["skipped"], &r["transport"]["chorus_only"]), (&item(1), &json!(true), &json!(false)));
+    assert_eq!((&r["history"][0]["item"]["id"], &r["history"][0]["skipped"]), (&item(1), &json!(true)));
     o.send(json!({"type": "lock_queue", "on": true})).await;
     o.room("locked", |r| r["queue_locked"] == true).await;
     assert_eq!(code(&mut g, Ws::enqueue("song-1")).await, "queue_locked");
+    // 還沒重新整理的頁面送出已移除的操作或欄位：不回錯誤，其他部分照常。沒有錯誤訊息時，下一則 pong 會先到
+    for m in [json!({"type": "set_chorus_only", "on": true}), json!({"type": "update_item", "item_id": item(0), "key": 3, "rate": null, "chorus_only": true, "singers": null})] {
+        o.send(m.clone()).await;
+        o.send(json!({"type": "ping", "t": 1.0})).await;
+        assert_eq!(o.until("answer", |x| x["type"] == "error" || x["type"] == "pong").await["type"], "pong", "{m}");
+    }
     // 還不能播放的歌
     let p = s.dir.join("library/song-0/song.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();

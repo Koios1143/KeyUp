@@ -98,6 +98,7 @@ pub fn list(c: &Connection, id: &str) -> ApiResult<Vec<Badge>> {
         Badge { id: d.id.into(), name: d.name.into(), description: d.description.into(), earned_at: at, progress: if at.is_some() { 1.0 } else { (d.progress)(&s).clamp(0.0, 0.999) } }
     }).collect())
 }
+pub fn known(badge: &str) -> bool { DEFS.iter().any(|d| d.id == badge) }
 pub fn has(c: &Connection, profile: &str, badge: &str) -> ApiResult<bool> { Ok(earned(c, profile)?.contains_key(badge)) }
 
 #[cfg(test)]

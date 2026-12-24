@@ -74,6 +74,9 @@ async fn close(mut s: WebSocket, code: u16, e: AppError) {
     let _ = s.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
 }
 
+/// 已經移除的操作。還沒重新整理的頁面可能會送，略過就好，不算錯誤。
+fn retired(text: &str) -> bool { serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v["type"] == "set_chorus_only") }
+
 async fn run(app: AppState, auth: Auth, params: Params, mut socket: WebSocket) {
     let hello = async {
         while let Some(Ok(m)) = socket.recv().await {
@@ -136,7 +139,11 @@ async fn run(app: AppState, auth: Auth, params: Params, mut socket: WebSocket) {
         let text = match msg { Message::Text(t) => t, Message::Close(_) => break, _ => continue };
         let msg = match serde_json::from_str::<ClientMessage>(&text) {
             Ok(m) => m,
-            Err(e) => { out.control(encode(&ServerMessage::Error { error: AppError::invalid(e.to_string()).0 })); if !commands.take() { break } continue }
+            Err(e) => {
+                if !retired(&text) { out.control(encode(&ServerMessage::Error { error: AppError::invalid(e.to_string()).0 })); }
+                if !commands.take() { break }
+                continue
+            }
         };
         if let ClientMessage::Ping { t } = msg {
             if commands.take() { out.control(encode(&ServerMessage::Pong { t, server_time: now_ms() })); }

@@ -299,3 +299,65 @@ async fn a_guest_cannot_have_an_archive_read_without_end() {
     s.stop().await;
     assert_eq!((look, import), (json!("rate_limited"), json!("rate_limited")), "(looking, importing) 100 times in a row");
 }
+
+// ---- 36 訪客拿到指向曲庫歌曲的工作時，不能改那首歌 ----
+#[tokio::test]
+async fn a_guest_cannot_rewrite_a_song_through_an_import() {
+    let s = start(Opts::default()).await;
+    s.template();
+    let (o, _) = s.owner().await;
+    let (g, _) = s.guest("G").await;
+    let import = async |t: &str, v: &str| {
+        let (st, j) = s.post("/imports", Some(t), json!({"source": {"type": "url", "url": format!("https://www.youtube.com/watch?v={v}")}, "title": v})).await;
+        assert_eq!(st, 202, "{j}");
+        let p = format!("/imports/{}", j["id"].as_str().unwrap());
+        for _ in 0..400 { let j = s.get(&p, Some(t)).await.1; if j["state"] == "done" { return (p, j["song_id"].as_str().unwrap().to_string()); } tokio::time::sleep(Duration::from_millis(20)).await; }
+        panic!("the import does not end");
+    };
+    let confirmed = async |song: &str| {
+        for _ in 0..400 { let v = s.get(&format!("/songs/{song}"), Some(&o)).await.1; if v["confirmed"] == true { return v["title"].clone(); } tokio::time::sleep(Duration::from_millis(20)).await; }
+        panic!("the song does not reach the library");
+    };
+    // 自己帶來、還沒核對的歌可以回答
+    let (own, song) = import(&g, "confirm-own").await;
+    assert_eq!(s.post(&format!("{own}/confirm"), Some(&g), json!({"title": "right"})).await.0, 202);
+    assert_eq!(confirmed(&song).await, "right");
+    // 已經在曲庫裡：不論從哪個端點
+    let mut open = vec![];
+    for (end, body) in [("confirm", json!({"title": "wrong", "lyrics": "wrong"})), ("info", json!({"title": "wrong", "lyrics": "wrong"})), ("search", json!({"query": "wrong"}))] {
+        let r = s.post(&format!("{own}/{end}"), Some(&g), body).await;
+        if r.0 != 403 { open.push((end, r)); }
+    }
+    let many = s.post("/imports/confirm", Some(&g), json!({"ids": [own.rsplit('/').next().unwrap()]})).await.1;
+    let title = confirmed(&song).await;
+    // 換成別人帶來的歌：重做也不行，自己的可以
+    let again = json!({"mode": "simple"});
+    let owner_id = s.get("/me", Some(&o)).await.1["profile"]["id"].as_str().unwrap().to_string();
+    let sid = song.clone();
+    s.app().db.write(move |c| Ok(c.execute("UPDATE songs SET added_by=?1, json=json_set(json,'$.added_by',?1) WHERE id=?2", [owner_id, sid])?)).await.unwrap();
+    let redo = s.post(&format!("{own}/retry"), Some(&g), again.clone()).await;
+    if redo.0 != 403 { open.push(("retry", redo)); }
+    let (other, _) = import(&g, "confirm-other").await;
+    let redo_own = s.post(&format!("{other}/retry"), Some(&g), again).await.0.as_u16();
+    // 擁有者不受影響
+    let owner = s.post(&format!("{own}/confirm"), Some(&o), json!({"title": "by the owner"})).await.0;
+    s.stop().await;
+    assert!(open.is_empty(), "{open:?}");
+    assert_eq!((&many[0]["error"]["code"], title, redo_own, owner.as_u16()), (&json!("forbidden"), json!("right"), 202, 202));
+}
+
+/// 訪客用批次匯入也受單首的次數限制，成員不受限。
+#[tokio::test]
+async fn a_guest_cannot_fill_the_line_with_batches() {
+    let s = start(Opts::default()).await;
+    s.template();
+    let (o, _) = s.owner().await;
+    let (g, _) = s.guest("G").await;
+    let items = |n: usize, tag: &str| json!({"items": (0..n).map(|i| json!({"source": {"type": "url", "url": format!("https://www.youtube.com/watch?v={tag}{i}")}, "title": format!("{tag}{i}")})).collect::<Vec<_>>()});
+    let limited = |v: &Value| v.as_array().unwrap().iter().filter(|j| j["error"]["code"] == "rate_limited").count();
+    let (st, r) = s.post("/imports/batch", Some(&g), items(70, "g")).await;
+    assert_eq!(st, 202, "{r}");
+    assert_eq!(limited(&r), 10, "{r}");
+    assert_eq!(s.post("/imports", Some(&g), json!({"source": {"type": "url", "url": "https://www.youtube.com/watch?v=one"}, "title": "one"})).await.0, 429);
+    assert_eq!(limited(&s.post("/imports/batch", Some(&o), items(70, "o")).await.1), 0);
+}

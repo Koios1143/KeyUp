@@ -195,6 +195,14 @@ impl RoomInner {
             if lossy { c.out.lossy(m.clone()) } else { c.out.control(m.clone()) }
         }
     }
+    pub fn broadcast_job(&self, j: &ImportJob, lossy: bool) {
+        let all = encode(&ServerMessage::Job { job: j.clone() });
+        let rest = encode(&ServerMessage::Job { job: ImportJob { review: None, ..j.clone() } });
+        for (id, c) in self.conns.iter().filter(|(_, c)| c.lost_at.is_none()) {
+            let m = if crate::api::reviews::sees(self.member(id).and_then(|m| m.profile.as_ref()), j) { all.clone() } else { rest.clone() };
+            if lossy { c.out.lossy(m) } else { c.out.control(m) }
+        }
+    }
     pub fn send_to(&self, member: &str, m: &ServerMessage) -> bool {
         match self.conns.get(member) { Some(c) if c.lost_at.is_none() => { c.out.control(encode(m)); true } _ => false }
     }
@@ -396,7 +404,7 @@ impl RoomInner {
         self.timer = None;
         self.hold = false;
         let t = &mut self.room.transport;
-        *t = Transport { playing: false, position_ms: 0.0, at: ctx.now, rate: 1.0, key: 0, mix: t.mix.clone(), loop_ms: None, fill_in: t.fill_in, chorus_only: false };
+        *t = Transport { playing: false, position_ms: 0.0, at: ctx.now, rate: 1.0, key: 0, mix: t.mix.clone(), loop_ms: None, fill_in: t.fill_in };
         self.command_at = ctx.now;
         self.room.phase = RoomPhase::Idle;
         self.prune_prefs();
@@ -413,7 +421,7 @@ impl RoomInner {
     fn make_current(&mut self, mut item: QueueItem) {
         self.assign_mics(&mut item);
         let t = &mut self.room.transport;
-        (t.key, t.rate, t.chorus_only) = (item.key, item.rate, item.chorus_only);
+        (t.key, t.rate) = (item.key, item.rate);
         if let Some(p) = self.prefs.get(&item.id) {
             if let Some(g) = p.guide { t.mix.lead = g; }
             if let Some(f) = p.fill_in { t.fill_in = f; }
@@ -436,6 +444,9 @@ impl RoomInner {
         if busy { return Some(now); }
         self.history.iter().filter(|h| h.item.song.id == song).map(|h| h.finished_at).reduce(f64::max)
     }
+    pub fn sings(&self, song: &str) -> bool { self.room.current.as_ref().is_some_and(|i| i.song.id == song) }
+    /// 正在播放，或在待唱清單裡。
+    pub fn uses(&self, song: &str) -> bool { self.room.queue.iter().chain(&self.room.current).any(|i| i.song.id == song) }
     /// 包含完整演唱紀錄的房間狀態。
     pub fn full(&self) -> Room { Room { history: self.history.clone(), ..self.room.clone() } }
     /// 沒指定麥克風的歌手：先用綁定給他的，再依序分配空的。共用一支時所有人都用同一支。
@@ -730,12 +741,6 @@ impl RoomInner {
                 self.transport_changed(None);
             }
             M::SetFillIn { on } => { self.need_control(id, ctx)?; self.room.transport.fill_in = on; self.transport_changed(None); }
-            M::SetChorusOnly { on } => {
-                self.need_control(id, ctx)?;
-                self.room.transport.chorus_only = on;
-                if let Some(c) = &mut self.room.current { c.chorus_only = on; }
-                self.transport_changed(None);
-            }
             M::Dequeue { item_id } => {
                 let i = self.find(&item_id)?;
                 self.need_item(id, &self.room.queue[i], ctx.party.can_clear)?;
@@ -783,7 +788,7 @@ impl RoomInner {
             }
             M::UndoQueue => { self.undo(id)?; self.changed(); }
             M::LockQueue { on } => { self.need(id, ctx.party.can_lock, "you cannot lock the queue")?; self.room.queue_locked = on; self.changed(); }
-            M::UpdateItem { item_id, key, rate, chorus_only, scoring, singers } => {
+            M::UpdateItem { item_id, key, rate, scoring, singers } => {
                 let current = self.room.current.as_ref().is_some_and(|c| c.id == item_id);
                 let item = if current { self.room.current.as_ref() } else { self.room.queue.get(self.find(&item_id)?) };
                 let Some(item) = item else { return err(ErrorCode::NotFound, "queue item not found") };
@@ -795,16 +800,14 @@ impl RoomInner {
                 let Some(item) = item else { return err(ErrorCode::NotFound, "queue item not found") };
                 if let Some(k) = key { item.key = k.clamp(-12, 12); }
                 if let Some(r) = rate { item.rate = r.clamp(0.5, 1.5); }
-                if let Some(c) = chorus_only { item.chorus_only = c; }
                 if let Some(s) = scoring { item.scoring = s; }
                 let recast = current && singers.is_some();
                 if let Some(s) = singers { item.singers = s; }
                 if current {
-                    let (k, r, c) = (item.key, item.rate, item.chorus_only);
+                    let (k, r) = (item.key, item.rate);
                     self.anchor(p, now);
                     self.room.transport.key = k;
                     self.room.transport.rate = r;
-                    self.room.transport.chorus_only = c;
                 }
                 // 唱到一半加入的人也要有麥克風，否則沒有音高與成績。
                 if recast && let Some(mut c) = self.room.current.take() { self.assign_mics(&mut c); self.room.current = Some(c); }

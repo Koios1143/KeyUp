@@ -225,6 +225,69 @@ async fn jobs_run_on_the_other_computer_and_survive_a_dropped_connection() {
     p.away.stop().await;
 }
 
+/// 核對在現場的電腦進行；運算主機只轉交內容。
+#[tokio::test]
+async fn songs_from_the_other_computer_are_checked_here() {
+    let p = paired().await;
+    let review = |v: &Value| v["review"].is_object();
+    let hidden = async |v: &Value| { let s = song(&p.away, &v["song_id"]).await.unwrap(); assert!(!s.confirmed); assert!(!p.away.get("/songs?limit=200", Some(&p.a)).await.1.to_string().contains(&s.id)); };
+    let post = async |j: &Value, what: &str, body: Value| p.away.post(&format!("{}/{what}", job(j)), Some(&p.a), body).await;
+    // 做完還沒核對：不在曲庫，重新開啟後仍在
+    let j = p.away.post("/imports", Some(&p.a), url("confirm-1")).await.1;
+    let v = poll("done", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    assert!(review(&v) && v["review"]["original"].is_string(), "{v}");
+    hidden(&v).await;
+    let (st, r) = post(&j, "search", json!({"query": "關鍵字"})).await;
+    assert_eq!((st.as_u16(), r["candidates"].as_array().unwrap().len()), (200, 3), "{r}");
+    assert_eq!(p.away.get(&job(&j), Some(&p.a)).await.1["review"]["query"], "關鍵字");
+    let n = p.link.saw("/confirm http");
+    // 只是確認沒錯：連不上主機也可以
+    p.link.set(false);
+    assert_eq!(post(&j, "confirm", json!({})).await.0, 202);
+    assert!(song(&p.away, &v["song_id"]).await.unwrap().confirmed);
+    // 改歌名也可以
+    let (st, x) = post(&j, "confirm", json!({"title": "改名"})).await;
+    assert_eq!((st.as_u16(), &x["title"]), (202, &json!("改名")));
+    assert_eq!(song(&p.away, &v["song_id"]).await.unwrap().title, "改名");
+    assert_eq!(p.link.saw("/confirm http"), n);
+    p.link.set(true);
+    // 處理途中核對：歌名會傳給對方，之後對方送來的不會蓋掉，也不再詢問
+    let j = p.away.post("/imports", Some(&p.a), url("confirm-2")).await.1;
+    poll("asked while running", &p.away, &job(&j), &p.a, |v| review(v)).await;
+    let (st, x) = post(&j, "confirm", json!({"title": "途中", "artist": "人"})).await;
+    assert_eq!((st.as_u16(), &x["review"], &x["title"]), (202, &Value::Null, &json!("途中")), "{x}");
+    let v = poll("done", &p.away, &job(&j), &p.a, |v| { assert!(!review(v) && v["title"] == "途中", "{v}"); v["state"] == "done" }).await;
+    let s = song(&p.away, &v["song_id"]).await.unwrap();
+    assert!(s.confirmed && s.title == "途中" && s.artist == "人");
+    // 換歌詞由對方重做，再抓回來
+    let j = p.away.post("/imports", Some(&p.a), url("confirm-3")).await.1;
+    poll("done", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    assert_eq!(post(&j, "confirm", json!({"candidate": {"origin": "netease", "external_id": "demo-1"}})).await.0, 202);
+    let v = poll("again", &p.away, &job(&j), &p.a, |v| v["state"] == "done" && !review(v)).await;
+    assert!(song(&p.away, &v["song_id"]).await.unwrap().confirmed);
+    // 不要這首歌
+    let j = p.away.post("/imports", Some(&p.a), url("confirm-4")).await.1;
+    let v = poll("done", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    assert_eq!(p.away.call(Method::DELETE, &job(&j), Some(&p.a), Value::Null).await.0, 204);
+    assert!(song(&p.away, &v["song_id"]).await.is_none() && p.away.get(&job(&j), Some(&p.a)).await.0 == 404);
+    // 一次性點歌與「從不詢問」
+    let mut once = url("confirm-5");
+    once["temporary"] = json!(true);
+    let j = p.away.post("/imports", Some(&p.a), once).await.1;
+    assert!(!review(&poll("done", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await));
+    let j6 = p.away.post("/imports", Some(&p.a), url("confirm-6")).await.1;
+    let v6 = poll("done", &p.away, &job(&j6), &p.a, |v| v["state"] == "done").await;
+    assert_eq!(p.away.call(Method::PATCH, "/settings", Some(&p.a), json!({"import": {"confirm": "never"}})).await.0, 200);
+    let j = p.away.post("/imports", Some(&p.a), url("confirm-7")).await.1;
+    let v = poll("done", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    assert!(!review(&v) && song(&p.away, &v["song_id"]).await.unwrap().confirmed);
+    // 沒回答的重新開啟後仍在
+    let away = start(Opts { dir: Some(p.away.pause().await), ..Default::default() }).await;
+    assert!(review(&away.get(&job(&j6), Some(&p.a)).await.1) && !song(&away, &v6["song_id"]).await.unwrap().confirmed);
+    away.stop().await;
+    p.home.stop().await;
+}
+
 #[tokio::test]
 async fn waiting_jobs_continue_after_a_restart() {
     let p = paired().await;

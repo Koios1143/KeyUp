@@ -115,7 +115,7 @@ async fn songs_without_a_score_keep_only_recorded_singers() {
     let r = stage.room("queued", |r| r["queue"].as_array().unwrap().len() == 1).await;
     // 主機關閉評分時，新點的歌不評分，不論由誰播放
     assert_eq!(r["queue"][0]["scoring"], false);
-    stage.send(json!({"type": "update_item", "item_id": r["queue"][0]["id"], "key": null, "rate": null, "chorus_only": null, "scoring": true, "singers": null})).await;
+    stage.send(json!({"type": "update_item", "item_id": r["queue"][0]["id"], "key": null, "rate": null, "scoring": true, "singers": null})).await;
     stage.send(json!({"type": "play"})).await;
     let r = stage.room("singing", |r| r["current"].is_object()).await;
     assert_eq!(r["current"]["scoring"], false);
@@ -256,7 +256,7 @@ async fn switches_wait_for_the_end_of_the_song() {
     assert!(wait(|| mics() == 0 && *audio.configured.lock().unwrap() == before + 1).await, "microphones off after the song");
     let e = phone.until("closed", |m| m["type"] == "error").await;
     assert_eq!(e["error"]["code"], "feature_disabled");
-    assert!(phone.next().await.is_null());
+    while !phone.next().await.is_null() {} // 之後只剩關閉前排隊的訊息
     here.send(json!({"type": "ping", "t": 8.0})).await;
     here.until("devices on the host stay", |m| m["type"] == "pong").await;
     // 沒有在唱時立即生效

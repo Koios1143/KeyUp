@@ -21,7 +21,7 @@ karaoke-server.exe --demo --port 7801 --data .cache/demo-<名稱>
 
 - 音檔第一次啟動時在背景合成，一分鐘內完成；完成一首就會收到 `song_updated`，`readiness.playable` 變成 true。有 ffmpeg 時會再產生一半歌曲的背景影片。
 - 帳號：主人（擁有者，無 PIN）、小夜、阿哲、Mina、鎖定測試（PIN 1234）。
-- 第二首歌有 3 個歌詞衝突。匯入網址含 `fail` 會失敗，搜尋「沒有」回空結果，搜尋 `offline` 回離線錯誤。
+- 第二首歌有 3 個歌詞衝突。匯入網址含 `fail` 會失敗，含 `confirm` 或 `unknown` 會請人核對，搜尋「沒有」回空結果，搜尋 `offline` 回離線錯誤。
 - 資料在 `<data>/demo`，刪掉就會重建。
 - Vite 端設定 `server.proxy = { '/api': { target: 'http://127.0.0.1:7801', ws: true } }`，或反過來用 `--dev-proxy`。
 
@@ -85,6 +85,13 @@ karaoke-server.exe --demo --port 7801 --data .cache/demo-<名稱>
 - YouTube 與 Bilibili 以外的網站、主機上的檔案路徑，只有擁有者能匯入。`party.can_import` 不允許時，匯入、上傳與解析網址都收到 `forbidden`。數量限制只套用在訪客。
 - `POST /import/resolve?detail=true` 會展開播放清單；`POST /imports/batch` 一次送多首，無法匯入的項目會變成一筆失敗的工作。
 - `mode: "simple"` 只有音樂、影片與歌詞，不跑模型也不評分。`temporary: true` 是一次性點歌，24 小時後刪除，不留紀錄。
+- 新歌要由匯入的人或擁有者核對後才進歌曲庫（`import.confirm`：`always`、`unsure`、`never`）。內容在 `ImportJob.review`，處理不會停下來等。
+  `POST /imports/{id}/confirm`、`POST /imports/confirm`（多首）、`POST /imports/{id}/search`（手動找歌詞）。訪客只收得到自己那一份 `review`。
+- 曲庫裡的歌歌詞不對時：`GET /songs/{id}/review`、`POST /songs/{id}/lyrics/search`、`/fix`、`/fix/undo`，內容與匯入確認相同，限成員與擁有者。
+  新歌詞完成前仍唱原本的，有人正在唱時等唱完才換。訪客只能用 `/report` 回報，歌會列在「待檢查」。
+  修正一律在存放歌曲的這台電腦處理，不交給運算主機。
+  沒核對的歌不在 `/songs`，但仍可用編號讀取、加入待唱清單。`DELETE /imports/{id}` 會連同沒核對的歌一起刪除；歌在待唱清單或播放中時回 `conflict`。
+- 由運算主機處理的歌在現場這台核對：主機只轉交內容，`compute/remote.rs` 保存答案，連不上時稍後再送。
 - `needs_info` 有值時可用 `POST /imports/{id}/info` 補上歌名；工作不會停下來等。
 - 大檔案與 `.kara` 用 `/uploads/resumable` 分段上傳，斷線後從伺服器回報的位置接續。
 - `POST /imports/{id}/retry` 可帶 `mode` 或 `local: true`（改在這台處理）。
@@ -98,6 +105,7 @@ karaoke-server.exe --demo --port 7801 --data .cache/demo-<名稱>
 - `GET /tools?check=true` 查新版，`POST /tools/{id}/update` 在背景更新，進度在 `updating`；`rollback` 換回上一版。
 - `GET /storage` 各類檔案的大小，`POST /library/rescan` 重新讀取曲庫，`GET /models/tiers` 各等級使用的模型，`DELETE /models/{id}/download` 停止下載。
 - API 憑證（`/tokens`）只有在 `features.public_api` 開啟時有效，建立時顯示一次。`read` 只能讀取與觀看；`control` 等同成員。擁有者建立的憑證也沒有擁有者權限，也不能管理帳號與憑證。
+- 備份與還原（`/backup`）：格式、PIN 的取捨與兩種還原方式見 docs/CONTRACTS.md「備份與還原」。`backup.rs` 負責檔案與套用，`api/backup.rs` 負責上傳、確認與設定。每天的備份由 `lib.rs` 的 `maintenance` 每小時檢查一次。資料庫多了和帳號有關的欄位或表格時，要一起加到 `backup.rs`。
 
 ## 運算主機
 

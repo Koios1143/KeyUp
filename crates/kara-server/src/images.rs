@@ -12,9 +12,10 @@ pub async fn avatar_input(s: String) -> ApiResult<Avatar> {
         let (_, b64) = rest.split_once(";base64,").ok_or_else(|| AppError::invalid("bad data URL"))?;
         return base64::engine::general_purpose::STANDARD.decode(b64).map(Avatar::Image).map_err(|_| AppError::invalid("bad data URL"));
     }
-    let ok = s.strip_prefix("preset:").is_some_and(|r| !r.is_empty() && r.len() <= 40 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
-    if ok { Ok(Avatar::Preset(s)) } else { Err(AppError::invalid("avatar must be preset:<id> or a data URL")) }
+    if preset_ok(&s) { Ok(Avatar::Preset(s)) } else { Err(AppError::invalid("avatar must be preset:<id> or a data URL")) }
 }
+/// 內建頭像的代號。
+pub fn preset_ok(s: &str) -> bool { s.strip_prefix("preset:").is_some_and(|r| !r.is_empty() && r.len() <= 40 && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')) }
 /// 解開後的像素最多佔多少記憶體。
 const MAX_PIXELS: u64 = 160 << 20;
 /// 同時最多處理兩張，免得很多人一起上傳時吃光記憶體。

@@ -12,12 +12,30 @@ fn stages_of(m: ImportMode) -> Vec<Stage> { if m == ImportMode::Simple { SIMPLE.
 /// 只列出會執行的階段。
 fn pending(stages: &[Stage]) -> Vec<StageStatus> { stages.iter().map(|s| StageStatus { stage: *s, state: StageState::Pending, progress: 0.0, done: None, total: None }).collect() }
 const STAGES: [Stage; 8] = [Stage::Fetch, Stage::Separate, Stage::Lyrics, Stage::Transcribe, Stage::Verify, Stage::Align, Stage::Melody, Stage::Package];
-struct Work { job: ImportJob, req: Option<ImportRequest>, stages: Vec<Stage>, text: Option<String>, cancel: CancellationToken }
-pub struct DemoImports { me: std::sync::Weak<Self>, library: RwLock<PathBuf>, work: Mutex<Vec<Work>>, events: broadcast::Sender<ImportEvent>, /** 每一步的時間；測試時調小 */ step: Duration }
+/// 網址含 confirm 或 unknown 的示範匯入會請人核對。
+fn asks(req: Option<&ImportRequest>) -> bool { req.is_some_and(|r| !r.temporary && matches!(&r.source, ImportSource::Url { url } if url.contains("confirm") || url.contains("unknown"))) }
+fn demo_lyrics(title: &str, artist: &str, ms: u32) -> Vec<LyricCandidate> {
+    [(LyricOrigin::Lrclib, 0.96, true, false), (LyricOrigin::Netease, 0.91, true, true), (LyricOrigin::Qq, 0.42, false, false)].into_iter().enumerate().map(|(i, (origin, m, line, word))| LyricCandidate {
+        origin, external_id: format!("demo-{i}"), title: title.into(), artist: artist.into(), duration_ms: Some(ms), has_line_sync: line, has_word_sync: word, match_score: Some(m), preview: "示範候選歌詞\n這裡會顯示前幾行".into(),
+    }).collect()
+}
+fn demo_review(j: &ImportJob, unsure: bool, heard: bool) -> SongReview {
+    let mut others = demo_lyrics(&j.title, &j.artist, 60_000);
+    let c = others.remove(0);
+    SongReview {
+        title: j.title.clone(), artist: j.artist.clone(), lang: Lang::Zh, duration_ms: 60_000, others, heard,
+        lyrics: Some(ReviewLyrics { origin: c.origin, external_id: c.external_id, title: c.title, artist: c.artist, duration_ms: c.duration_ms, lines: 24, first_line_ms: Some(4000), preview: c.preview, has_line_sync: true, has_word_sync: false, has_translation: false }),
+        guesses: if unsure { vec![SongGuess { title: "示範歌曲一".into(), artist: "示範歌手甲".into(), source: GuessSource::VideoTitle, confidence: 0.6, origin: Some(LyricOrigin::Lrclib) }] } else { vec![] },
+        doubts: if unsure { vec![Doubt::TitleUnsure, Doubt::ArtistUnsure] } else { vec![] },
+        query: format!("{} {}", j.title, j.artist), can_transcribe: true, file_name: None, first_voice_ms: heard.then_some(4000), original: j.song_id.is_some().then(|| "original.flac".into()),
+    }
+}
+struct Work { job: ImportJob, confirmed: bool, req: Option<ImportRequest>, stages: Vec<Stage>, text: Option<String>, cancel: CancellationToken }
+pub struct DemoImports { me: std::sync::Weak<Self>, /** 修正前的 song.json 與 chart.json */ former: Mutex<std::collections::HashMap<Id, (Song, Option<Chart>)>>, library: RwLock<PathBuf>, work: Mutex<Vec<Work>>, events: broadcast::Sender<ImportEvent>, /** 每一步的時間；測試時調小 */ step: Duration }
 
 fn find<'a>(w: &'a mut [Work], id: &str) -> SvcResult<&'a mut Work> { w.iter_mut().find(|w| w.job.id == id).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "import not found")) }
 impl DemoImports {
-    pub fn new(library: PathBuf, step: Duration) -> Arc<Self> { Arc::new_cyclic(|me| Self { me: me.clone(), library: RwLock::new(library), work: Mutex::default(), events: broadcast::channel(256).0, step }) }
+    pub fn new(library: PathBuf, step: Duration) -> Arc<Self> { Arc::new_cyclic(|me| Self { me: me.clone(), former: Mutex::default(), library: RwLock::new(library), work: Mutex::default(), events: broadcast::channel(256).0, step }) }
     fn lib(&self) -> PathBuf { self.library.read().unwrap_or_else(|e| e.into_inner()).clone() }
     fn work(&self) -> std::sync::MutexGuard<'_, Vec<Work>> { self.work.lock().unwrap_or_else(|e| e.into_inner()) }
     #[allow(clippy::too_many_arguments)]
@@ -27,7 +45,7 @@ impl DemoImports {
             id: new_id(), song_id: song, title, artist, thumbnail: None, state: JobState::Queued, progress: 0.0, eta_ms: Some(self.step.as_millis() as f64 * 5.0 * stages.len() as f64), error: None, requested_by: by, created_at: now_ms(), finished_at: None,
             stages: pending(&stages),
         };
-        self.work().push(Work { job: job.clone(), req, stages, text, cancel: CancellationToken::new() });
+        self.work().push(Work { job: job.clone(), confirmed: false, req, stages, text, cancel: CancellationToken::new() });
         self.spawn(job.id.clone());
         job
     }
@@ -62,6 +80,10 @@ impl DemoImports {
                 self.update(id, |j| (j.state, j.needs_models) = (JobState::WaitingForModels, Some(ModelRequest { items: vec![NeededItem { id: "demo-asr-nan".into(), name: "台語辨識（示範）".into(), bytes: 4.7e9 }], lang: Some(Lang::Nan), can_use_installed: true, can_skip: true, error: None })));
                 while find(&mut self.work(), id).is_ok_and(|w| w.job.needs_models.is_some()) { tokio::select! { _ = cancel.cancelled() => return, _ = tokio::time::sleep(self.step) => {} } }
             }
+            if matches!(stage, Stage::Lyrics | Stage::Verify) && asks(req.as_ref()) && find(&mut self.work(), id).is_ok_and(|w| !w.confirmed) {
+                let unsure = req.as_ref().is_some_and(|r| r.title.is_none() && matches!(&r.source, ImportSource::Url { url } if url.contains("unknown")));
+                self.update(id, |j| j.review = Some(demo_review(j, unsure, *stage == Stage::Verify)));
+            }
             // 網址含 unknown 當成認不出是哪首歌。
             let unknown = req.as_ref().is_some_and(|r| r.title.is_none() && matches!(&r.source, ImportSource::Url { url } if url.contains("unknown")));
             if *stage == Stage::Transcribe && unknown {
@@ -82,7 +104,7 @@ impl DemoImports {
     /// 複製一首合成歌曲當作匯入結果。分離完先開放播放，最後補上歌詞與音高。
     async fn package(&self, job: &str, req: Option<&ImportRequest>, full: bool) -> Result<(), String> {
         let Some(req) = req else { return Ok(()) };
-        let (title, artist, existing, by) = find(&mut self.work(), job).map(|w| (w.job.title.clone(), w.job.artist.clone(), w.job.song_id.clone(), w.job.requested_by.clone())).map_err(|e| e.message)?;
+        let (title, artist, existing, by, confirmed) = find(&mut self.work(), job).map(|w| (w.job.title.clone(), w.job.artist.clone(), w.job.song_id.clone(), w.job.requested_by.clone(), w.confirmed || !asks(Some(req)))).map_err(|e| e.message)?;
         let lib = self.lib();
         let id = existing.unwrap_or_else(new_id);
         let (dst, sid) = (lib.join(&id), id.clone());
@@ -113,7 +135,7 @@ impl DemoImports {
             (s.id, s.title, s.artist, s.added_by, s.added_at) = (sid, title, artist, by, now_ms());
             (s.play_count, s.last_played_at, s.video) = (0, None, None);
             (s.readiness.lyrics, s.readiness.timing, s.readiness.melody, s.readiness.video) = (full, full, full, false);
-            (s.mode, s.temporary) = (req.mode, req.temporary);
+            (s.mode, s.temporary, s.confirmed) = (req.mode, req.temporary, confirmed);
             if simple { (s.readiness.stems, s.readiness.melody, s.difficulty, s.difficulty_parts, s.contour, s.range) = (false, false, None, None, None, None); }
             (s.quality.conflicts, s.quality.needs_review) = (0, false);
             library::write_json(&dst.join("song.json"), &s).map_err(|e| e.0.message)
@@ -168,12 +190,12 @@ impl ImportService for DemoImports {
         Ok(find(&mut self.work(), id)?.job.clone())
     }
     async fn set_info(&self, id: &str, info: Option<SongInfo>) -> SvcResult<ImportJob> {
-        let Some(info) = info else { self.update(id, |j| j.needs_info = None); return Ok(find(&mut self.work(), id)?.job.clone()); };
+        let Some(info) = info else { return self.confirm(id, ConfirmRequest::default()).await };
         {
             let mut w = self.work();
             let w = find(&mut w, id)?;
             if active(&w.job) { return Err(ApiError::new(ErrorCode::Conflict, "import is not finished")); }
-            (w.job.title, w.job.artist, w.job.needs_info) = (info.title.clone(), info.artist.clone(), None);
+            (w.job.title, w.job.artist, w.job.needs_info, w.job.review, w.confirmed) = (info.title.clone(), info.artist.clone(), None, None, true);
             if let Some(r) = &mut w.req { (r.title, r.artist) = (Some(info.title), Some(info.artist)); }
             w.stages = vec![Stage::Lyrics, Stage::Verify, Stage::Align, Stage::Package];
             (w.text, w.cancel) = (info.lyrics, CancellationToken::new());
@@ -181,6 +203,85 @@ impl ImportService for DemoImports {
         }
         self.spawn(id.into());
         Ok(find(&mut self.work(), id)?.job.clone())
+    }
+    async fn confirm(&self, id: &str, c: ConfirmRequest) -> SvcResult<ImportJob> {
+        let job = {
+            let mut w = self.work();
+            let w = find(&mut w, id)?;
+            if w.job.temporary { return Err(ApiError::new(ErrorCode::Conflict, "one-off songs need no confirmation")); }
+            if let Some(t) = c.title { w.job.title = t; }
+            if let Some(a) = c.artist { w.job.artist = a; }
+            (w.confirmed, w.job.review, w.job.needs_info) = (true, None, None);
+            w.job.clone()
+        };
+        if let Some(s) = &job.song_id && let Ok(old) = self.song(s) {
+            let s = Song { title: job.title.clone(), artist: job.artist.clone(), confirmed: true, ..old };
+            library::write_json(&self.lib().join(&s.id).join("song.json"), &s).map_err(|e| e.0)?;
+            let _ = self.events.send(ImportEvent::SongChanged(s.id.clone()));
+            let _ = self.events.send(ImportEvent::Job(Box::new(job.clone())));
+            if !active(&job) && let Some(t) = c.lyrics.or(c.candidate.map(|_| "示範候選歌詞".into())) {
+                return Ok(self.start(s.title, s.artist, Some(s.id), None, s.mode, vec![Stage::Verify, Stage::Align], Some(t), job.requested_by));
+            }
+        } else { let _ = self.events.send(ImportEvent::Job(Box::new(job.clone()))); }
+        Ok(job)
+    }
+    async fn search_lyrics(&self, id: &str, s: LyricSearch) -> SvcResult<LyricSearchResult> {
+        let known = find(&mut self.work(), id).ok().map(|w| (w.job.title.clone(), w.job.artist.clone()));
+        let known = match known { Some(k) => k, None => self.song(id).map(|s| (s.title, s.artist))? };
+        let (title, artist) = (s.title.unwrap_or(known.0), s.artist.unwrap_or(known.1));
+        let query = s.query.unwrap_or_else(|| format!("{title} {artist}").trim().into());
+        tokio::time::sleep(self.step).await;
+        self.update(id, |j| if let Some(r) = &mut j.review { r.query = query.clone(); });
+        let failed = vec![SourceFailure { origin: LyricOrigin::Kugou, code: ErrorCode::RateLimited }];
+        Ok(LyricSearchResult { candidates: if query.contains("沒有") { vec![] } else { demo_lyrics(&title, &artist, 60_000) }, failed })
+    }
+    async fn review_song(&self, song: &str) -> SvcResult<SongFix> {
+        let s = self.song(song)?;
+        let c: Option<Chart> = library::read_json(&self.lib().join(song).join("chart.json")).ok().flatten();
+        let lines: Vec<String> = c.iter().flat_map(|c| &c.lines).map(|l| l.tokens.iter().map(|t| t.text.as_str()).collect()).collect();
+        let job_id = self.work().iter().find(|w| active(&w.job) && w.job.song_id.as_deref() == Some(song)).map(|w| w.job.id.clone());
+        let review = SongReview {
+            title: s.title.clone(), artist: s.artist.clone(), lang: s.lang, duration_ms: s.duration_ms, heard: true, guesses: vec![], doubts: vec![], others: demo_lyrics(&s.title, &s.artist, s.duration_ms),
+            lyrics: c.as_ref().filter(|_| !lines.is_empty()).map(|c| ReviewLyrics { origin: s.quality.origin, external_id: String::new(), title: s.title.clone(), artist: s.artist.clone(), duration_ms: None, lines: lines.len() as u32, first_line_ms: c.lines.first().map(|l| l.start_ms), preview: lines[..lines.len().min(6)].join("\n"), has_line_sync: true, has_word_sync: true, has_translation: false }),
+            query: format!("{} {}", s.title, s.artist).trim().into(), can_transcribe: true, file_name: None, first_voice_ms: None, original: Some("original.flac".into()),
+        };
+        Ok(SongFix { review, edited: self.lib().join(song).join("chart.prev.json").is_file(), can_undo: self.former.lock().unwrap_or_else(|e| e.into_inner()).contains_key(song), job_id })
+    }
+    async fn fix_song(&self, song: &str, c: ConfirmRequest, by: Option<Id>) -> SvcResult<FixResult> {
+        let old = self.song(song)?;
+        let (dir, words) = (self.lib().join(song), c.lyrics.is_some() || c.candidate.is_some());
+        if words && !c.discard_edits && dir.join("chart.prev.json").is_file() { return Err(ApiError::new(ErrorCode::Conflict, "the lyrics were corrected by hand")); }
+        let chart = library::read_json(&dir.join("chart.json")).ok().flatten();
+        self.former.lock().unwrap_or_else(|e| e.into_inner()).insert(song.into(), (old.clone(), chart));
+        let mut s = Song { title: c.title.unwrap_or(old.title.clone()), artist: c.artist.unwrap_or(old.artist.clone()), lang: c.lang.unwrap_or(old.lang), ..old };
+        s.quality.needs_review = false;
+        library::write_json(&dir.join("song.json"), &s).map_err(|e| e.0)?;
+        let _ = self.events.send(ImportEvent::SongChanged(s.id.clone()));
+        let text = c.lyrics.or(c.candidate.map(|_| "示範候選歌詞".into()));
+        let job = text.map(|t| self.start(s.title.clone(), s.artist.clone(), Some(s.id.clone()), None, s.mode, vec![Stage::Verify, Stage::Align], Some(t), by));
+        Ok(FixResult { song: s, job })
+    }
+    async fn undo_fix(&self, song: &str, _: bool) -> SvcResult<FixResult> {
+        let now = self.song(song)?;
+        let Some((old, chart)) = self.former.lock().unwrap_or_else(|e| e.into_inner()).remove(song) else { return Err(ApiError::new(ErrorCode::Conflict, "there is nothing to undo")) };
+        let running: Vec<Id> = self.work().iter().filter(|w| active(&w.job) && w.job.song_id.as_deref() == Some(song)).map(|w| w.job.id.clone()).collect();
+        for j in running { self.cancel(&j).await?; }
+        let dir = self.lib().join(song);
+        let s = Song { title: old.title, artist: old.artist, lang: old.lang, quality: old.quality, ..now };
+        if let Some(c) = chart { library::write_json(&dir.join("chart.json"), &c).map_err(|e| e.0)?; }
+        library::write_json(&dir.join("song.json"), &s).map_err(|e| e.0)?;
+        let _ = self.events.send(ImportEvent::SongChanged(s.id.clone()));
+        Ok(FixResult { song: s, job: None })
+    }
+    async fn discard(&self, id: &str) -> SvcResult<()> {
+        let song = find(&mut self.work(), id)?.job.song_id.clone();
+        self.cancel(id).await?;
+        self.work().retain(|w| w.job.id != id || w.job.state == JobState::Cancelled);
+        if let Some(s) = song.filter(|s| self.song(s).is_ok_and(|s| !s.confirmed)) {
+            let _ = std::fs::remove_dir_all(self.lib().join(&s));
+            let _ = self.events.send(ImportEvent::SongChanged(s));
+        }
+        Ok(())
     }
     async fn reprocess(&self, song: &str, stages: Vec<Stage>, by: Option<Id>) -> SvcResult<ImportJob> {
         let s = self.song(song)?;
@@ -193,9 +294,7 @@ impl ImportService for DemoImports {
     }
     async fn lyric_candidates(&self, song: &str) -> SvcResult<Vec<LyricCandidate>> {
         let s = self.song(song)?;
-        Ok([(LyricOrigin::Lrclib, 0.96, true, false), (LyricOrigin::Netease, 0.91, true, true), (LyricOrigin::Qq, 0.42, false, false)].into_iter().enumerate().map(|(i, (origin, m, line, word))| LyricCandidate {
-            origin, external_id: format!("demo-{i}"), title: s.title.clone(), artist: s.artist.clone(), duration_ms: Some(s.duration_ms), has_line_sync: line, has_word_sync: word, match_score: Some(m), preview: "示範候選歌詞\n這裡會顯示前幾行".into(),
-        }).collect())
+        Ok(demo_lyrics(&s.title, &s.artist, s.duration_ms))
     }
     async fn apply_lyrics(&self, song: &str, choice: LyricChoice, by: Option<Id>, _: Option<&str>) -> SvcResult<ImportJob> {
         let s = self.song(song)?;

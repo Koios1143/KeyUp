@@ -57,6 +57,8 @@ fn range_of(h: &[u32]) -> Option<VocalRange> {
     Some(VocalRange { low: q(0.01), high: q(0.99), p10: q(0.10), p90: q(0.90) })
 }
 fn pack16(v: &[u16]) -> Vec<u8> { v.iter().flat_map(|x| x.to_le_bytes()).collect() }
+/// 由打包過的軌跡算出 `pitch_hist` 欄位。
+pub fn pitch_counts(trace: &[u8]) -> Vec<u8> { histogram(&unpack16(trace)).iter().flat_map(|x| x.to_le_bytes()).collect() }
 fn unpack16(b: &[u8]) -> Vec<u16> { b.chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect() }
 
 /// 回傳 (等級, 這一級已累積, 這一級需要)。每一級比前一級多 50。
@@ -124,6 +126,7 @@ pub fn record(c: &Connection, mut p: Performance, song: &Song) -> ApiResult<Reco
     if let Some(id) = &p.profile_id {
         let total_xp: f64 = c.query_row("UPDATE profiles SET xp=xp+?2 WHERE id=?1 RETURNING xp", params![id, xp], |r| r.get(0))?;
         c.execute("UPDATE profiles SET level=?2 WHERE id=?1", params![id, level_of(total_xp).0])?;
+        crate::profiles::touch_local_guest(c, id)?;
         earned = badges::award(c, id)?;
     }
     Ok(Recorded { performance: p, badges: earned })

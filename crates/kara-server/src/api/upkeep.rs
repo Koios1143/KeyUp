@@ -49,7 +49,7 @@ pub async fn storage(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<
         }
         let d = |n: &str| size(&data.join(n));
         let db = ["karaoke.db", "karaoke.db-wal", "karaoke.db-shm"].iter().map(|n| d(n)).sum();
-        let v = [("video", video), ("stems", audio), ("original", original), ("song_data", other), ("models", size(&models)), ("worker", d("worker-env")), ("tools", d("tools")), ("cache", d("cache") + d("compute")), ("uploads", d("uploads")), ("recordings", d("recordings")), ("backgrounds", d("backgrounds")), ("database", db)];
+        let v = [("video", video), ("stems", audio), ("original", original), ("song_data", other), ("models", size(&models)), ("worker", d("worker-env")), ("tools", d("tools")), ("cache", d("cache") + d("compute")), ("uploads", d("uploads")), ("recordings", d("recordings")), ("backgrounds", d("backgrounds")), ("backups", d("backups")), ("database", db)];
         let free = |p: &FsPath| kara_ml::disk_free_bytes(p).map(|b| b as f64);
         Storage { total: v.iter().map(|x| x.1 as f64).sum(), categories: v.map(|(id, b)| Usage { id, bytes: b as f64 }).into(), library_free: free(&lib), data_free: free(&data) }
     }).await.map_err(AppError::internal)?;

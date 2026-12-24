@@ -450,6 +450,12 @@ fn free_name(name: &str, taken: &HashSet<String>) -> String {
     if !taken.contains(&name.to_lowercase()) { return name.into(); }
     (2..).map(|n| { let end = format!(" {n}"); format!("{}{end}", clean_text(name, 24 - end.len())) }).find(|n| !taken.contains(&n.to_lowercase())).unwrap_or_default()
 }
+/// 個人資料、最愛與徽章的內容，用來判斷取代之後有沒有不同。上傳的圖片網址含還原時間，有圖片的人一律算有更新。
+fn face(c: &Connection, id: &str) -> ApiResult<String> {
+    Ok(c.prepare_cached("SELECT json_array(name,role,avatar,banner,bio,title,json(card),json(singer),json(ui),xp,queue_limit,
+        (SELECT json_group_array(song_id) FROM (SELECT song_id FROM favorites WHERE profile_id=?1 ORDER BY song_id)),
+        (SELECT json_group_array(badge_id) FROM (SELECT badge_id FROM badges WHERE profile_id=?1 ORDER BY badge_id))) FROM profiles WHERE id=?1")?.query_row([id], |r| r.get(0))?)
+}
 /// 缺的欄位用預設值，整段不能用時也是。
 fn over<T: Serialize + serde::de::DeserializeOwned>(base: T, v: &Value) -> T {
     let made = serde_json::to_value(&base).ok().filter(|_| v.is_object()).and_then(|mut b| { replace(&mut b, v); serde_json::from_value(b).ok() });
@@ -489,6 +495,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
     let song = |songs: &HashMap<Id, Id>, id: &Id| songs.get(id).unwrap_or(id).clone();
     // 合併時既有帳號拿到的經驗值，以及有變動的人。
     let (mut gained, mut touched) = (HashMap::<Id, f64>::new(), HashSet::<Id>::new());
+    let mut faces = HashMap::<Id, String>::new();
     let (mut seen, mut lists) = (HashSet::<Id>::new(), HashSet::<Id>::new());
     let mut open: HashSet<(Id, Kind)> = HashSet::new();
     let stamp = now_ms() as u64;
@@ -527,10 +534,10 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                             params![id, name, if owner { "owner" } else { "member" }, pin.as_ref().map(|h| &h.hash), pin.as_ref().is_some_and(|h| h.long), a.pending, a.created_at])?;
                         fx.accounts_added.push(name.clone());
                     } else {
+                        faces.insert(id.clone(), face(c, &id)?);
                         if guest { c.execute("UPDATE profiles SET role='member',pending=?2 WHERE id=?1", params![id, a.pending])?; }
                         // 這裡的 PIN 與角色不變。
                         if a.had_pin && id != p.me && !have.is_some_and(|l| l.pin) { fx.needs_pin.push(name.clone()); }
-                        fx.accounts_updated.push(name.clone());
                     }
                     let mut card: ProfileCard = over(profiles::default_card(&id), &a.card);
                     if !is_color(&card.color) || card.pattern.len() > 40 { card = profiles::default_card(&id); }
@@ -627,6 +634,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
             if c.query_row("SELECT NOT EXISTS(SELECT 1 FROM playlists WHERE id=?1)", [id], |r| r.get(0))? { fx.playlists_removed += 1; out.lists.push(id.clone()); }
         }
     }
+    for (id, old) in &faces { if face(c, id)? != *old { fx.accounts_updated.push(profiles::need(c, id)?.name); } }
     for (id, xp) in &gained {
         if *xp > 0.0 {
             let total: f64 = c.query_row("UPDATE profiles SET xp=xp+?2 WHERE id=?1 RETURNING xp", params![id, xp], |r| r.get(0))?;

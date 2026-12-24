@@ -61,12 +61,14 @@ async fn every_permission_for_every_role() {
                 let actions = match rule {
                     "can_skip" => vec![json!({"type": "seek", "position_ms": 1000.0}), json!({"type": "restart"}), json!({"type": "set_loop", "loop_ms": null})],
                     "can_reorder" => vec![json!({"type": "move_item", "item_id": first(&s), "index": 1}), json!({"type": "shuffle_queue"})],
-                    "can_control" => vec![json!({"type": "set_key", "key": 1}), json!({"type": "pause"}), json!({"type": "play"}), json!({"type": "set_rate", "rate": 1.0}), json!({"type": "update_item", "item_id": first(&s), "key": 2, "rate": null, "chorus_only": null, "singers": null})],
+                    "can_control" => vec![json!({"type": "set_key", "key": 1}), json!({"type": "pause"}), json!({"type": "play"}), json!({"type": "set_rate", "rate": 1.0}), json!({"type": "update_item", "item_id": first(&s), "key": 2, "rate": null, "singers": null})],
                     "can_clear" => vec![json!({"type": "dequeue", "item_id": first(&s)}), json!({"type": "clear_queue"})],
                     "can_lock" => vec![json!({"type": "lock_queue", "on": true}), json!({"type": "lock_queue", "on": false})],
                     _ => vec![],
                 };
                 for a in actions {
+                    // 正在播放時按播放不改變什麼，不需要權限
+                    if a["type"] == "play" { c.room.lock().room.transport.playing = false; }
                     let ok = may(&s, &c.room, id, a.clone());
                     assert_eq!(ok, expected(level, who), "{rule}={level}, {who}: {a}");
                     if ok && rule == "can_clear" { assert!(may(&s, &c.room, id, json!({"type": "undo_queue"}))); }
@@ -126,7 +128,7 @@ async fn your_own_song_stays_yours() {
     let r = w.room("singing", |r| r["phase"] == "singing" && r["queue"].as_array().unwrap().len() == 1).await;
     let (room, item) = (s.app().rooms.local().clone(), &r["queue"][0]["id"]);
     for m in [json!({"type": "pause"}), json!({"type": "play"}), json!({"type": "set_key", "key": -2}), json!({"type": "seek", "position_ms": 500.0}), json!({"type": "restart"}),
-        json!({"type": "update_item", "item_id": item, "key": 3, "rate": null, "chorus_only": null, "singers": null}), json!({"type": "dequeue", "item_id": item}), json!({"type": "undo_queue"}), json!({"type": "skip"})] {
+        json!({"type": "update_item", "item_id": item, "key": 3, "rate": null, "singers": null}), json!({"type": "dequeue", "item_id": item}), json!({"type": "undo_queue"}), json!({"type": "skip"})] {
         assert!(may(&s, &room, &w.id, m.clone()), "{m}");
     }
     s.stop().await;
@@ -138,10 +140,11 @@ async fn the_host_of_an_online_room_keeps_every_right() {
     let s = start(Opts { patch: json!({"party": all}), ..Default::default() }).await;
     let (h, _) = s.account("H", Role::Member).await;
     let (m, _) = s.account("M", Role::Member).await;
-    let code = s.post("/rooms", Some(&h), json!({"name": "線上", "mode": "party"})).await.1["code"].as_str().unwrap().to_string();
+    let code = s.post("/rooms", Some(&h), json!({"name": "線上", "mode": "turns"})).await.1["code"].as_str().unwrap().to_string();
     let hello = |t: &str| json!({"kind": "singer", "room": code, "token": t});
     let host = s.ws(hello(&h)).await;
     let mut member = s.ws(hello(&m)).await;
+    assert_eq!(member.room["is_local"], false, "{}", member.room);
     member.send(Ws::enqueue("song-0")).await;
     member.send(Ws::enqueue("song-1")).await;
     member.send(Ws::enqueue("song-2")).await;
@@ -189,6 +192,11 @@ async fn old_names_are_still_understood() {
     use PartyLevel::*;
     assert_eq!((p.can_skip, p.can_import, p.can_insert, p.can_reorder, p.can_control), (Everyone, Members, Members, Members, Everyone));
     assert_eq!((p.can_clear, p.can_lock, p.start_countdown_s, p.host_name.as_str(), p.max_per_person), (Members, Members, 4, PRODUCT_NAME, Some(4)));
+    // 新舊名稱同時存在：以新的為準，不會讀不進來
+    let both = json!({"scenario": "console", "setup_done": true, "party": {"guests_can_insert": true, "can_insert": "owner", "guests_can_skip": true}});
+    std::fs::write(dir.join("settings.json"), both.to_string()).unwrap();
+    let p = settings::load(&kara_server::ServerConfig::new(&dir)).unwrap().party;
+    assert_eq!((p.can_insert, p.can_skip), (Owner, Everyone));
     // 舊版的房間狀態
     let p: PartySettings = serde_json::from_value(json!({"guests_can_skip": true, "guests_can_import": false, "autoplay": false})).unwrap();
     assert_eq!((p.can_skip, p.can_import, p.can_reorder, p.autoplay), (Everyone, Members, Members, false));

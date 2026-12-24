@@ -204,7 +204,7 @@ async fn scoring_can_be_switched_off_per_song() {
     let mut w = s.ws(json!({"kind": "stage", "token": t})).await;
     w.send(Ws::enqueue("song-0")).await;
     let r = w.room("queued", |r| r["queue"].as_array().unwrap().len() == 1).await;
-    w.send(json!({"type": "update_item", "item_id": r["queue"][0]["id"], "key": null, "rate": null, "chorus_only": null, "scoring": false, "singers": null})).await;
+    w.send(json!({"type": "update_item", "item_id": r["queue"][0]["id"], "key": null, "rate": null, "scoring": false, "singers": null})).await;
     w.room("scoring off", |r| r["queue"][0]["scoring"] == false).await;
     w.send(json!({"type": "play"})).await;
     let r = w.room("started", |r| r["phase"] != "idle").await;

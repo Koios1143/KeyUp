@@ -9,7 +9,7 @@ pub async fn list(State(app): State<AppState>, auth: Auth, Q(q): Q<SongQuery>) -
     let me = auth.id().map(str::to_string);
     Ok(Json(app.db.read(move |c| library::list(c, &q, me.as_deref())).await?))
 }
-async fn song(app: &AppState, id: &str) -> ApiResult<Song> { let id = id.to_string(); app.db.read(move |c| library::need(c, &id)).await }
+pub(super) async fn song(app: &AppState, id: &str) -> ApiResult<Song> { let id = id.to_string(); app.db.read(move |c| library::need(c, &id)).await }
 /// 讀取歌曲包內的 JSON 檔。
 async fn package<T: serde::de::DeserializeOwned + Send + 'static>(app: &AppState, id: &str, name: &'static str) -> ApiResult<Option<T>> {
     let p = library::dir(&app.library(), id)?.join(name);
@@ -37,7 +37,7 @@ pub(crate) async fn edit_song(app: &AppState, id: &str, edit: impl FnOnce(&mut S
     refresh(app, &id).await
 }
 /// 重新讀取 song.json、更新索引並通知所有人。
-async fn refresh(app: &AppState, id: &str) -> ApiResult<Song> {
+pub(super) async fn refresh(app: &AppState, id: &str) -> ApiResult<Song> {
     let s = library::reindex(&app.db, &app.library(), id).await?.ok_or_else(|| AppError::not_found("song"))?;
     app.song_changed(&s);
     Ok(s)
@@ -96,6 +96,14 @@ pub async fn remove(app: &AppState, id: &str) -> ApiResult<()> {
             if std::fs::rename(&dir, &trash).is_ok() { let _ = std::fs::remove_dir_all(&trash); Ok(()) } else { Ok(std::fs::remove_dir_all(&dir)?) }
         }).await.map_err(AppError::internal)??;
     }
+    forget(app, id).await
+}
+/// 歌曲包已經不在時，清掉索引與歌單裡的項目。
+pub async fn forget_missing(app: &AppState, id: &str) -> ApiResult<()> {
+    if library::dir(&app.library(), id)?.join("song.json").exists() { return Ok(()); }
+    forget(app, id.into()).await
+}
+async fn forget(app: &AppState, id: Id) -> ApiResult<()> {
     let sid = id.clone();
     app.db.write(move |c| { c.execute("DELETE FROM songs WHERE id=?1", [&sid])?; c.execute("DELETE FROM favorites WHERE song_id=?1", [&sid])?; c.execute("DELETE FROM playlist_items WHERE song_id=?1", [&sid])?; Ok(()) }).await?;
     app.song_removed(&id);

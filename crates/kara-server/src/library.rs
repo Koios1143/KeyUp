@@ -44,7 +44,7 @@ pub fn upsert(c: &Connection, s: &Song) -> ApiResult<()> {
         f_extra=excluded.f_extra,f_reading=excluded.f_reading,f_initials=excluded.f_initials,temporary=excluded.temporary,confirmed=excluded.confirmed")?
         .execute(params![s.id, serde_json::to_string(s)?, enum_str(&s.lang), s.difficulty, s.added_at, s.added_by, s.play_count, s.last_played_at,
             s.quality.needs_review || s.quality.conflicts > 0, sort(&s.title_reading, &ix.title), sort(&s.artist_reading, &ix.artist), ix.title, ix.artist, ix.extra, ix.reading, ix.initials, s.temporary, s.confirmed])?;
-    Ok(())
+    crate::backup::song_arrived(c, s)
 }
 pub fn mark_played(c: &Connection, id: &str) -> ApiResult<()> {
     c.execute("UPDATE songs SET play_count=play_count+1,last_played_at=?2 WHERE id=?1", params![id, now_ms()])?;

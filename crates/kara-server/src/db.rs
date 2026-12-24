@@ -97,6 +97,13 @@ ALTER TABLE profiles ADD COLUMN queue_limit INTEGER;
 "#, r#"
 /* 匯入的人核對過歌名、歌手與歌詞。原本就在曲庫裡的歌都算核對過。 */
 ALTER TABLE songs ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1;
+"#, r#"
+/* 還原備份時還不在曲庫的歌。同一首歌加入時，成績、最愛與歌單接到它。 */
+CREATE TABLE missing_songs(id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, platform TEXT, external_id TEXT) STRICT;
+CREATE INDEX missing_songs_source ON missing_songs(platform, external_id);
+"#, r#"
+/* 在主機上替現場的人加入的訪客，自己沒有登入。 */
+ALTER TABLE profiles ADD COLUMN local_guest INTEGER NOT NULL DEFAULT 0;
 "#];
 
 #[derive(Clone)]
@@ -175,3 +182,21 @@ pub fn enum_str<T: serde::Serialize>(v: &T) -> String {
     match serde_json::to_value(v) { Ok(serde_json::Value::String(s)) => s, _ => String::new() }
 }
 pub fn enum_parse<T: serde::de::DeserializeOwned>(s: &str) -> Option<T> { serde_json::from_value(serde_json::Value::String(s.into())).ok() }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn songs_from_before_the_confirmation_count_as_confirmed() {
+        let at = MIGRATIONS.iter().position(|m| m.contains("songs ADD COLUMN confirmed")).unwrap();
+        let mut c = Connection::open_in_memory().unwrap();
+        for m in &MIGRATIONS[..at] { c.execute_batch(m).unwrap(); }
+        c.pragma_update(None, "user_version", at as i64).unwrap();
+        // 每個必填欄位都給一個值，不必知道有哪些。
+        let need: Vec<(String, String)> = c.prepare("SELECT name,type FROM pragma_table_info('songs') WHERE \"notnull\"=1 AND dflt_value IS NULL").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
+        let (names, values): (Vec<_>, Vec<_>) = need.into_iter().map(|(n, t)| (n, if t == "TEXT" { "'x'" } else { "1" })).unzip();
+        c.execute(&format!("INSERT INTO songs({}) VALUES({})", names.join(","), values.join(",")), []).unwrap();
+        migrate(&mut c).unwrap();
+        assert!(c.query_row("SELECT confirmed FROM songs", [], |r| r.get::<_, bool>(0)).unwrap());
+    }
+}

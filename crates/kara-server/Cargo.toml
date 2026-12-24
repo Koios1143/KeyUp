@@ -46,6 +46,7 @@ rusqlite = { version = "0.44", features = ["bundled", "functions"] }
 rust-embed = { version = "8.14", features = ["interpolate-folder-path"] }
 argon2 = { version = "0.5", features = ["std"] }
 sha2 = "0.10"
+flate2 = "1"
 getrandom = "0.3"
 base64 = "0.22"
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem", "x509-parser"] }

@@ -36,6 +36,25 @@ pub trait ImportService: Send + Sync {
     async fn retry(&self, id: &str, how: RetryAs) -> SvcResult<ImportJob>;
     /// 補上歌曲資訊後重新找歌詞；None 代表維持現狀。
     async fn set_info(&self, id: &str, info: Option<SongInfo>) -> SvcResult<ImportJob>;
+    /// 匯入的人核對過了。沒有欄位代表照畫面上的內容；只重做受影響的步驟。`id` 是工作。
+    async fn confirm(&self, _id: &str, _c: ConfirmRequest) -> SvcResult<ImportJob> { no("import confirmation") }
+    /// 在別處核對並處理好的歌，只記下歌名與歌手。回傳 None 代表由伺服器自己寫。
+    async fn accept_song(&self, _song: &str, _title: &str, _artist: &str) -> Option<SvcResult<()>> { None }
+    /// 手動找歌詞，只回傳結果。`id` 是工作或歌曲。
+    async fn search_lyrics(&self, _id: &str, _s: LyricSearch) -> SvcResult<LyricSearchResult> { no("lyrics search") }
+    /// 曲庫裡的歌目前的歌名、歌手與歌詞。
+    async fn review_song(&self, _song: &str) -> SvcResult<SongFix> { no("song correction") }
+    /// 修正曲庫裡的歌。新的歌詞完成前維持原本的；有人正在唱時，等唱完才換上。
+    async fn fix_song(&self, _song: &str, _c: ConfirmRequest, _by: Option<Id>) -> SvcResult<FixResult> { no("song correction") }
+    async fn undo_fix(&self, _song: &str, _discard_edits: bool) -> SvcResult<FixResult> { no("song correction") }
+    /// 告訴匯入程式哪些歌正在唱。
+    fn watch_songs(&self, _on_air: Arc<dyn Fn(&str) -> bool + Send + Sync>) {}
+    /// 不要這首還沒核對的歌：停止工作並刪除。歌已經在曲庫，或別人也匯入了同一首時，和 `cancel` 相同。
+    async fn discard(&self, id: &str) -> SvcResult<()> { self.cancel(id).await }
+    /// 工作目前要核對的內容，替別台電腦處理的工作也有。
+    async fn review(&self, id: &str) -> Option<SongReview> { self.jobs().await.into_iter().find(|j| j.id == id)?.review }
+    /// 替別台電腦處理：由那台的使用者核對，這台不詢問。
+    async fn submit_for_client(&self, req: ImportRequest) -> SvcResult<ImportJob> { self.submit(req, None).await }
     /// 回答工作的 `needs_models`。`all` 套用到其他可以同樣處理的工作；下載只包含這個工作列出的項目。
     async fn answer_models(&self, id: &str, answer: ModelAnswer, all: bool) -> SvcResult<ImportJob>;
     async fn reprocess(&self, song_id: &str, stages: Vec<Stage>, by: Option<Id>) -> SvcResult<ImportJob>;

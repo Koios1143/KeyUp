@@ -138,6 +138,30 @@ pub fn first_prefs(c: &Connection, id: &str, d: &SingerDefaults) -> ApiResult<()
     c.execute("UPDATE profiles SET singer=?2 WHERE id=?1", params![id, serde_json::to_string(&s)?])?;
     Ok(())
 }
+/// 一台主機同時保留幾位沒有登入的訪客。
+pub const LOCAL_GUESTS: usize = 24;
+/// 在主機上加入的訪客，最近唱過的在前。
+pub fn local_guests(c: &Connection) -> ApiResult<Vec<Profile>> {
+    let mut s = c.prepare(&format!("SELECT {COLS} FROM profiles WHERE role='guest' AND local_guest=1 AND COALESCE(last_seen_at,created_at)>=?1 ORDER BY last_seen_at DESC,id DESC"))?;
+    Ok(s.query_map([now_ms() - GUEST_SESSION_MS], row)?.collect::<Result<_, _>>()?)
+}
+/// 不發憑證，所以沒有人能以他的身分登入。
+pub fn add_local_guest(c: &Connection, name: Option<String>, locale: &str, d: &SingerDefaults) -> ApiResult<Profile> {
+    if local_guests(c)?.len() >= LOCAL_GUESTS { return Err(AppError::conflict("too many guests on this host")); }
+    let name = match name { Some(n) => n, None => guest_name(c, locale)? };
+    let p = create(c, &name, Role::Guest, None)?;
+    first_prefs(c, &p.id, d)?;
+    c.execute("UPDATE profiles SET local_guest=1 WHERE id=?1", [&p.id])?;
+    Ok(p)
+}
+/// 被選為歌手或唱完一首都算使用，24 小時從這時重新計算。
+pub fn touch_local_guest(c: &Connection, id: &str) -> ApiResult<()> { c.execute("UPDATE profiles SET last_seen_at=?2 WHERE id=?1 AND local_guest=1", params![id, now_ms()])?; Ok(()) }
+/// 沒填名稱的訪客：「訪客 1」「訪客 2」…，用還沒有人使用的最小號碼，不論對方是訪客還是成員。
+pub fn guest_name(c: &Connection, locale: &str) -> ApiResult<String> {
+    let label = if locale.starts_with("zh") { "訪客" } else { "Guest" };
+    let used: std::collections::HashSet<String> = c.prepare("SELECT lower(name) FROM profiles WHERE name LIKE ?1")?.query_map([format!("{label} %")], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    Ok((1..).map(|n| format!("{label} {n}")).find(|n| !used.contains(&n.to_lowercase())).unwrap_or_default())
+}
 pub fn name_taken(c: &Connection, name: &str, except: &str) -> ApiResult<bool> {
     Ok(c.query_row("SELECT EXISTS(SELECT 1 FROM profiles WHERE role!='guest' AND name=?1 COLLATE NOCASE AND id!=?2)", [name, except], |r| r.get(0))?)
 }
@@ -210,7 +234,7 @@ async fn session(db: &Db, token: &str) -> ApiResult<Option<(Profile, String)>> {
 pub fn purge(c: &Connection) -> ApiResult<()> {
     let now = now_ms();
     c.execute("DELETE FROM sessions WHERE expires_at<=?1", [now])?;
-    c.execute("DELETE FROM profiles WHERE role='guest' AND created_at<?1 AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.profile_id=profiles.id)", [now - GUEST_SESSION_MS])?;
+    c.execute("DELETE FROM profiles WHERE role='guest' AND COALESCE(last_seen_at,created_at)<?1 AND NOT EXISTS(SELECT 1 FROM sessions s WHERE s.profile_id=profiles.id)", [now - GUEST_SESSION_MS])?;
     Ok(())
 }
 

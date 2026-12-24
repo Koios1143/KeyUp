@@ -124,7 +124,7 @@ async fn a_singer_who_joins_during_the_song_gets_a_microphone() {
     singing(&s, &mut w, "song-0").await;
     let item = local(&s).await["current"]["id"].clone();
     let slot = |part: &str, p: &Value| json!({"part": part, "profile": p, "mic_id": null, "member_id": null});
-    w.send(json!({"type": "update_item", "item_id": item, "key": null, "singers": [slot("a", &pa), slot("b", &pb)], "rate": null, "chorus_only": null})).await;
+    w.send(json!({"type": "update_item", "item_id": item, "key": null, "singers": [slot("a", &pa), slot("b", &pb)], "rate": null})).await;
     let r = w.room("two singers", |r| r["current"]["singers"].as_array().unwrap().len() == 2).await;
     let mics: HashSet<&str> = r["current"]["singers"].as_array().unwrap().iter().filter_map(|x| x["mic_id"].as_str()).collect();
     assert_eq!(mics, HashSet::from(["mic-1", "mic-2"]));
@@ -484,6 +484,22 @@ async fn a_failed_save_is_repeated() {
     sleep(2600).await;
     let saved: i64 = s.app().db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM rooms WHERE is_local=1 AND json LIKE '%song-1%'", [], |r| r.get(0))?)).await.unwrap();
     assert_eq!(saved, 1);
+    s.stop().await;
+}
+
+// ---- 舊版存下的房間 ----
+#[tokio::test]
+async fn a_room_saved_with_a_retired_option_still_loads() {
+    let s = start(Opts { patch: quiet(), ..Default::default() }).await;
+    let mut w = s.ws(json!({"kind": "stage"})).await;
+    w.send(Ws::enqueue("song-1")).await;
+    w.room("queued", |r| queue(r) == ["song-1"]).await;
+    drop(w);
+    let dir = s.pause().await;
+    let n = rusqlite::Connection::open(dir.join("karaoke.db")).unwrap().execute(r#"UPDATE rooms SET json=replace(json,'"rate":','"chorus_only":true,"rate":') WHERE is_local=1 AND json LIKE '%"rate":%'"#, []).unwrap();
+    assert_eq!(n, 1);
+    let s = start(Opts { dir: Some(dir), ..Default::default() }).await;
+    assert_eq!(queue(&local(&s).await), ["song-1"]);
     s.stop().await;
 }
 

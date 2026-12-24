@@ -183,7 +183,7 @@ async fn fill_queue(app: &AppState) {
         let id = song_id(i);
         let Ok(song) = app.db.read(move |c| library::need(c, &id)).await else { continue };
         let who = people.get(n % people.len().max(1)).cloned();
-        items.push(QueueItem { chorus_only: false, scoring: true, id: new_id(), singers: vec![SingerSlot { part: Part::A, profile: who.clone(), mic_id: None, member_id: None }], requested_by: who, song, key: 0, rate: 1.0, added_at: now_ms() });
+        items.push(QueueItem { scoring: true, id: new_id(), singers: vec![SingerSlot { part: Part::A, profile: who.clone(), mic_id: None, member_id: None }], requested_by: who, song, key: 0, rate: 1.0, added_at: now_ms() });
     }
     let mut g = room.lock();
     if g.room.queue.is_empty() { g.room.queue = items; g.changed(); }

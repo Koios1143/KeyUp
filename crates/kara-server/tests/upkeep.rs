@@ -98,7 +98,7 @@ async fn owner_can_look_after_the_server() {
 
 #[tokio::test]
 async fn guests_import_only_when_allowed() {
-    let s = start(Opts { patch: json!({"party": {"guests_can_import": false}}), ..Default::default() }).await;
+    let s = start(Opts { patch: json!({"party": {"can_import": "members"}}), ..Default::default() }).await;
     let (o, _) = s.owner().await;
     let (g, _) = s.guest("G").await;
     let url = "https://www.youtube.com/watch?v=abc";
@@ -162,7 +162,7 @@ async fn python_is_reinstalled_only_when_idle() {
 /// 缺少模型時，下載只有擁有者可以決定；其他做法照匯入的權限。
 #[tokio::test]
 async fn only_the_owner_answers_with_a_download() {
-    let s = start(Opts { patch: json!({"party": {"guests_can_import": true}}), ..Default::default() }).await;
+    let s = start(Opts { patch: json!({"party": {"can_import": "everyone"}}), ..Default::default() }).await;
     let (o, _) = s.owner().await;
     let (m, _) = s.account("M", Role::Member).await;
     let (g, _) = s.guest("G").await;

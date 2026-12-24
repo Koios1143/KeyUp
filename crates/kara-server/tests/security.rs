@@ -293,7 +293,7 @@ async fn guests_leave_other_peoples_songs_alone() {
     singer.send(json!({"type": "play"})).await;
     other.room("singing", |r| r["phase"] == "singing").await;
     let mix = json!({"type": "set_mix", "mix": {"instrumental": 0.0, "lead": 0.0, "backing": 0.0, "mic": 0.0}});
-    let all = [json!({"type": "pause"}), json!({"type": "set_key", "key": 5}), json!({"type": "set_rate", "rate": 0.5}), mix, json!({"type": "set_fill_in", "on": true}), json!({"type": "set_chorus_only", "on": true})];
+    let all = [json!({"type": "pause"}), json!({"type": "set_key", "key": 5}), json!({"type": "set_rate", "rate": 0.5}), mix, json!({"type": "set_fill_in", "on": true})];
     // 沒有錯誤訊息時，下一則 pong 會先到
     for m in &all {
         other.send(m.clone()).await;

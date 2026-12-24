@@ -2,8 +2,10 @@
 pub mod accounts;
 pub mod archives;
 pub mod backgrounds;
+pub mod backup;
 pub mod compute;
 pub mod imports;
+pub mod reviews;
 pub mod openapi;
 pub mod performances;
 pub mod playlists;
@@ -14,7 +16,7 @@ pub mod uploads;
 pub mod upkeep;
 
 use crate::{error::AppError, state::AppState, ws};
-use axum::{Router, extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, rejection::JsonRejection}, http::request::Parts, response::IntoResponse, routing::{any, delete, get, post, put}};
+use axum::{Router, extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, rejection::JsonRejection}, http::request::Parts, response::IntoResponse, routing::{any, delete, get, patch, post, put}};
 
 /// 錯誤格式一致的 JSON 內容。
 pub struct Body<T>(pub T);
@@ -52,6 +54,12 @@ pub fn router() -> Router<AppState> {
         .route("/tools/{id}/rollback", post(upkeep::rollback_tool))
         .route("/library/rescan", post(upkeep::rescan))
         .route("/storage", get(upkeep::storage))
+        .route("/backup", get(backup::download))
+        .route("/backup/copies", get(backup::copies))
+        .route("/backup/preview", post(backup::upload).layer(DefaultBodyLimit::disable()))
+        .route("/backup/preview/{id}", get(backup::preview))
+        .route("/backup/restore", post(backup::restore))
+        .route("/backup/undo", post(backup::undo))
         .route("/tokens", get(upkeep::tokens).post(upkeep::create_token))
         .route("/tokens/{id}", delete(upkeep::delete_token))
         .route("/audio/devices", get(system::audio_devices))
@@ -69,6 +77,11 @@ pub fn router() -> Router<AppState> {
         .route("/songs/{id}/beats", get(songs::beats))
         .route("/songs/{id}/conflicts", get(songs::conflicts))
         .route("/songs/{id}/conflicts/{cid}", post(songs::resolve_conflict))
+        .route("/songs/{id}/review", get(reviews::song_review))
+        .route("/songs/{id}/lyrics/search", post(reviews::song_search))
+        .route("/songs/{id}/fix", post(reviews::fix).layer(big()))
+        .route("/songs/{id}/fix/undo", post(reviews::undo))
+        .route("/songs/{id}/report", post(reviews::report))
         .route("/songs/{id}/lyrics/candidates", get(songs::candidates))
         .route("/songs/{id}/lyrics/apply", post(songs::apply_lyrics))
         .route("/songs/{id}/reprocess", post(songs::reprocess))
@@ -81,6 +94,9 @@ pub fn router() -> Router<AppState> {
         .route("/imports/{id}/retry", post(imports::retry))
         .route("/imports/{id}/models", post(imports::answer_models))
         .route("/imports/{id}/info", post(imports::info))
+        .route("/imports/{id}/confirm", post(reviews::confirm))
+        .route("/imports/{id}/search", post(reviews::search))
+        .route("/imports/confirm", post(reviews::confirm_many))
         .route("/imports/batch", post(imports::batch).layer(big()))
         .route("/import/resolve", post(imports::resolve))
         .route("/uploads", post(imports::upload).layer(DefaultBodyLimit::disable()))
@@ -102,7 +118,9 @@ pub fn router() -> Router<AppState> {
         .route("/profiles/{id}/performances", get(accounts::history))
         .route("/profiles/{id}/badges", get(accounts::badges))
         .route("/auth/login", post(accounts::login))
-        .route("/auth/guest", post(accounts::guest))
+        .route("/guests", get(accounts::local_guests).post(accounts::add_local_guest))
+        .route("/guests/{id}", patch(accounts::rename_local_guest))
+        .route("/auth/guest", get(accounts::next_guest).post(accounts::guest))
         .route("/auth/logout", post(accounts::logout))
         .route("/me", get(accounts::me).patch(accounts::patch_me))
         .route("/me/avatar", put(accounts::put_avatar).delete(accounts::delete_avatar).layer(big()))
@@ -118,6 +136,8 @@ pub fn router() -> Router<AppState> {
         .route("/compute/jobs/{id}/events", get(compute::events))
         .route("/compute/jobs/{id}/models", post(compute::answer_models))
         .route("/compute/jobs/{id}/info", post(compute::info))
+        .route("/compute/jobs/{id}/confirm", post(compute::confirm))
+        .route("/compute/jobs/{id}/search", post(compute::search))
         .route("/compute/jobs/{id}/archive", get(compute::job_archive))
         .route("/compute/uploads", post(compute::new_upload))
         .route("/compute/uploads/{id}", get(compute::get_upload).put(compute::put_upload).layer(DefaultBodyLimit::disable()))

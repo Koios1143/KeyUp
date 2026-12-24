@@ -90,6 +90,11 @@ impl Rooms {
     }
     /// 送給所有房間的所有人。
     pub fn broadcast(&self, m: &ServerMessage, lossy: bool) { for r in self.all() { r.lock().broadcast(m, lossy, None); } }
+    /// 匯入進度。要核對的內容只送給看得到的人。
+    pub fn broadcast_job(&self, j: ImportJob, lossy: bool) {
+        if j.review.is_none() { return self.broadcast(&ServerMessage::Job { job: j }, lossy); }
+        for r in self.all() { r.lock().broadcast_job(&j, lossy); }
+    }
 }
 fn new_code(taken: impl Fn(&str) -> bool) -> String {
     let lo = 10u32.pow(CODE_DIGITS as u32 - 1);
@@ -172,9 +177,9 @@ impl App {
             }
             ClientMessage::Enqueue { song_id, key, next, singers } => self.enqueue(room, Some(member), None, false, &song_id, key, next, singers).await,
             ClientMessage::Finished { result } => self.finished(room, Some(member), result, None).await,
-            ClientMessage::UpdateItem { item_id, key, rate, chorus_only, scoring, singers } => {
+            ClientMessage::UpdateItem { item_id, key, rate, scoring, singers } => {
                 let singers = match singers { Some(s) => Some(self.resolve_singers(room, s).await?), None => None };
-                Ok(self.with_room(room, |r, ctx, _| r.apply(member, ClientMessage::UpdateItem { item_id, key, rate, chorus_only, scoring, singers }, ctx))?)
+                Ok(self.with_room(room, |r, ctx, _| r.apply(member, ClientMessage::UpdateItem { item_id, key, rate, scoring, singers }, ctx))?)
             }
             ClientMessage::EnqueuePlaylist { playlist_id, shuffle } => self.enqueue_playlist(room, member, playlist_id, shuffle).await,
             ClientMessage::SaveQueue { name, history } => self.save_queue(room, member, &name, history).await,
@@ -240,7 +245,9 @@ impl App {
                 Some(id) => {
                     let present = room.lock().room.members.iter().find_map(|m| m.profile.clone().filter(|p| p.id == id));
                     let row = self.db.read(move |c| profiles::get(c, &id)).await?;
-                    Some(row.or(present).ok_or_else(|| AppError::not_found("profile"))?)
+                    let p = row.or(present).ok_or_else(|| AppError::not_found("profile"))?;
+                    if p.role == Role::Guest { let id = p.id.clone(); self.db.write(move |c| profiles::touch_local_guest(c, &id)).await?; }
+                    Some(p)
                 }
                 None => by_member.and_then(|m| m.profile),
             };
@@ -381,7 +388,8 @@ impl App {
     pub fn profile_changed(self: &Arc<Self>, p: &Profile) { for r in self.rooms.all() { r.lock().profile_updated(p); } }
     pub fn song_changed(self: &Arc<Self>, s: &Song) {
         for r in self.rooms.all() { r.lock().song_updated(s); }
-        self.rooms.broadcast(&ServerMessage::SongUpdated { song: s.clone() }, false);
+        // 還沒核對的新歌不屬於曲庫；待唱清單裡的已經由上一行更新。
+        if s.confirmed { self.rooms.broadcast(&ServerMessage::SongUpdated { song: s.clone() }, false); }
     }
     pub fn song_removed(self: &Arc<Self>, id: &str) {
         for r in self.rooms.all() { self.with_room(&r, |r, ctx, _| r.song_removed(id, ctx)); }
@@ -465,7 +473,7 @@ impl Taste {
     fn item(&self, song: Song, by: Option<Profile>, singers: Vec<SingerSlot>, key: Option<i8>) -> (QueueItem, ItemPrefs) {
         let auto = match (&song.range, &self.range) { (Some(s), Some(v)) => suggest_key(s, v), _ => 0 };
         let scoring = self.scoring && song.mode == ImportMode::Full;
-        (QueueItem { id: new_id(), song, requested_by: by, singers, key: key.unwrap_or(auto).clamp(-12, 12), rate: 1.0, chorus_only: false, scoring, added_at: now_ms() }, self.prefs.clone())
+        (QueueItem { id: new_id(), song, requested_by: by, singers, key: key.unwrap_or(auto).clamp(-12, 12), rate: 1.0, scoring, added_at: now_ms() }, self.prefs.clone())
     }
 }
 

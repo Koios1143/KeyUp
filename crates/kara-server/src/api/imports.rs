@@ -74,16 +74,18 @@ pub struct Batch { items: Vec<ImportRequest>, playlist_id: Option<Id> }
 pub async fn batch(State(app): State<AppState>, auth: Auth, Body(b): Body<Batch>) -> ApiResult<(StatusCode, Json<Vec<ImportJob>>)> {
     let me = can_import(&app, &auth)?;
     limit(&app, me, "batch", 10)?;
-    let me = me.id.clone();
     if b.items.is_empty() || b.items.len() > MAX_BATCH { return Err(AppError::invalid(format!("choose 1-{MAX_BATCH} songs"))); }
     if let Some(l) = &b.playlist_id { super::playlists::check_edit(&app, &auth, l).await?; }
     let mut out = vec![];
     for mut r in b.items {
+        // 每一首都算進單首匯入的次數，否則訪客可以用批次佔滿處理順序。
+        let allowed = limit(&app, me, "import", 60);
         if b.playlist_id.is_some() { r.playlist_id = b.playlist_id.clone(); }
         let (title, artist, mode, temporary) = (r.title.clone().unwrap_or_default(), r.artist.clone().unwrap_or_default(), r.mode, r.temporary);
-        out.push(match submit(&app, &auth, r).await {
+        let made = match allowed { Ok(()) => submit(&app, &auth, r).await, Err(e) => Err(e) };
+        out.push(match made {
             Ok(j) => j,
-            Err(e) => ImportJob { id: new_id(), review: None, needs_models: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
+            Err(e) => ImportJob { id: new_id(), review: None, needs_models: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.id.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
         });
     }
     Ok((StatusCode::ACCEPTED, Json(out)))
@@ -110,7 +112,7 @@ pub async fn resolve(State(app): State<AppState>, auth: Auth, Q(d): Q<Detail>, B
     Ok(if d.detail { Json(r).into_response() } else { Json(r.hits).into_response() })
 }
 /// 標出曲庫已有的歌。
-async fn have(app: &App, mut hits: Vec<SearchHit>) -> ApiResult<Vec<SearchHit>> { app.db.read(move |c| { for h in &mut hits { h.song_id = library::by_source(c, h.platform, &h.external_id)?; } Ok(hits) }).await }
+async fn have(app: &App, mut hits: Vec<SearchHit>) -> ApiResult<Vec<SearchHit>> { app.db.read(move |c| { for h in &mut hits { h.song_id = library::by_source(c, h.platform, &h.external_id)?.filter(|i| library::get(c, i).is_ok_and(|s| s.is_some_and(|s| s.confirmed))); } Ok(hits) }).await }
 /// 整理使用者填的歌名與歌手。
 pub fn tidy(r: &mut ImportRequest) -> ApiResult<()> {
     for t in [&mut r.title, &mut r.artist] { *t = t.take().map(|t| clean_text(&t, 300)).filter(|t| !t.is_empty()); }
@@ -189,28 +191,43 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
     }
     Ok(job)
 }
-async fn find(app: &App, id: &str) -> ApiResult<ImportJob> { app.services.imports.jobs().await.into_iter().find(|j| j.id == id).ok_or_else(|| AppError::not_found("import")) }
+pub(super) async fn find(app: &App, id: &str) -> ApiResult<ImportJob> { app.services.imports.jobs().await.into_iter().find(|j| j.id == id).ok_or_else(|| AppError::not_found("import")) }
 fn may_edit(auth: &Auth, j: &ImportJob) -> ApiResult<()> {
     let me = auth.login()?;
     if me.role != Role::Guest || j.requested_by.as_ref() == Some(&me.id) { Ok(()) } else { Err(AppError::forbidden("not your import")) }
 }
 pub async fn list(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<ImportJob>>> {
     auth.reader()?;
+    let me = auth.profile.as_ref();
     let mut v = app.services.imports.jobs().await;
+    for j in &mut v { super::reviews::hide(me, j); }
     v.sort_by(|a, b| b.created_at.total_cmp(&a.created_at));
     Ok(Json(v))
 }
-pub async fn get(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Json<ImportJob>> { auth.reader()?; Ok(Json(find(&app, &id).await?)) }
+pub async fn get(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Json<ImportJob>> {
+    auth.reader()?;
+    let me = auth.profile.as_ref();
+    let mut j = find(&app, &id).await?;
+    super::reviews::hide(me, &mut j);
+    Ok(Json(j))
+}
 pub async fn cancel(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<StatusCode> {
-    may_edit(&auth, &find(&app, &id).await?)?;
-    app.services.imports.cancel(&id).await?;
+    let j = find(&app, &id).await?;
+    may_edit(&auth, &j)?;
+    if super::reviews::discard(&app, &auth, &j).await? {
+        app.services.imports.discard(&id).await?;
+        if let Some(s) = &j.song_id { super::songs::forget_missing(&app, s).await?; }
+    } else { app.services.imports.cancel(&id).await?; }
     app.waiting().remove(&id);
     app.save_waiting().await;
     Ok(StatusCode::NO_CONTENT)
 }
 /// 內容可省略。
 pub async fn retry(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, body: Bytes) -> ApiResult<(StatusCode, Json<ImportJob>)> {
-    may_edit(&auth, &find(&app, &id).await?)?;
+    let j = find(&app, &id).await?;
+    may_edit(&auth, &j)?;
+    limit(&app, auth.login()?, "answer", 60)?;
+    super::reviews::again(&app, auth.login()?, &j).await?;
     let r: RetryAs = if body.is_empty() { RetryAs::default() } else { serde_json::from_slice(&body).map_err(|e| AppError::invalid(e.to_string()))? };
     Ok((StatusCode::ACCEPTED, Json(app.services.imports.retry(&id, r).await?)))
 }
@@ -240,7 +257,10 @@ impl Info {
 }
 /// 補上歌曲資訊，重新找歌詞與對時；`dismiss` 表示維持現狀。
 pub async fn info(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(b): Body<Info>) -> ApiResult<(StatusCode, Json<ImportJob>)> {
-    may_edit(&auth, &find(&app, &id).await?)?;
+    let j = find(&app, &id).await?;
+    may_edit(&auth, &j)?;
+    limit(&app, auth.login()?, "answer", 60)?;
+    super::reviews::unsettled(&app, auth.login()?, &j).await?;
     Ok((StatusCode::ACCEPTED, Json(app.services.imports.set_info(&id, b.check()?).await?)))
 }
 
