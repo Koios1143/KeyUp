@@ -6,8 +6,6 @@ import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
 import { board } from '../leaderboard/ranking';
 
-/** 難度的文字；旋律辨識把握低時取整數。 */
-export const difficulty = (s: Song) => (!s.difficulty ? null : (s.difficulty_parts?.estimated ?? (s.readiness.melody && s.quality.melody < 0.8)) ? { text: String(Math.round(s.difficulty)), estimated: true } : { text: s.difficulty.toFixed(1), estimated: false });
 export type Reason = 'range' | 'leaps' | 'speed' | 'runs' | 'long_notes';
 /** 難在哪裡：最高的一或兩項，都不明顯時不說明。 */
 export function reasons(p: DifficultyParts | null | undefined): Reason[] { if (!p) return []; return (['range', 'leaps', 'speed', 'runs', 'long_notes'] as const).filter((k) => p[k] >= 0.4).sort((a, b) => p[b] - p[a]).slice(0, 2); }

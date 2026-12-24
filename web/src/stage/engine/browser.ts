@@ -8,11 +8,11 @@ import { DEFAULT_MICS, Mics, type MicOptions } from './mics';
 import type { FromPlayer, ToPlayer } from './player.worklet';
 import playerUrl from './player.worklet?worker&url';
 import type { Recorded, Voiced } from './take';
-import { choruses, SR } from './timeline';
+import { SR } from './timeline';
 import { Emitter, type EngineEvents, type EngineState, type LoadOptions, type Singer, type SongSource, type StageEngine, type Tune } from './types';
 import { BASIC_FX, loadVoice, WEB_FX } from './voice';
 
-const DEFAULT_TUNE: Tune = { playing: false, rate: 1, key: 0, mix: { instrumental: 0.9, lead: 0, backing: 0.5, mic: 1 }, loop: null, chorusOnly: false, fillIn: false };
+const DEFAULT_TUNE: Tune = { playing: false, rate: 1, key: 0, mix: { instrumental: 0.9, lead: 0, backing: 0.5, mic: 1 }, loop: null, fillIn: false };
 /** 與原生引擎相同的選擇順序：伴奏＋主唱＋和聲，其次伴奏＋人聲，最後原曲。 */
 export function pickStems(song: Song): [Asset | null, Asset | null, Asset | null] | null {
   const s = song.stems; if (s.instrumental) return s.lead ? [s.instrumental, s.lead, s.backing ?? null] : s.vocals ? [s.instrumental, s.vocals, null] : [s.instrumental, null, s.backing ?? null];
@@ -90,13 +90,13 @@ export class BrowserEngine implements StageEngine {
 
   // ---- 歌曲 ----
   async load(src: SongSource, opts: LoadOptions): Promise<void> {
-    this.unload(); const abort = (this.abort = new AbortController()), stems = pickStems(src.song), { signal } = abort; this.patch({ status: 'loading', loaded: 0, buffering: false });
+    this.unload(); this.speak(); const abort = (this.abort = new AbortController()), stems = pickStems(src.song), { signal } = abort; this.patch({ status: 'loading', loaded: 0, buffering: false });
     if (!stems) { this.patch({ status: 'failed' }); throw new Error('no stems'); }
     const source: NonNullable<typeof this.source> = (this.source = { src, opts, up: false }); this.shifted = 0; this.singers = opts.singers; await this.ready; if (signal.aborted) return;
     source.up = true; this.setSingers(this.singers, source.src.chart);
     const list = stems.map((a, slot) => ({ a, slot })).filter((x): x is { a: Asset; slot: number } => !!x.a); this.gains = stems.map((a) => (a ? 10 ** (Math.max(-40, Math.min(24, a.gain_db || 0)) / 20) : 0)) as [number, number, number];
-    this.play({ t: 'open', stems: 3, frames: Math.round((src.song.duration_ms / 1000) * SR), regions: choruses(src.song.sections) }); for (const [i, a] of stems.entries()) if (!a) this.play({ t: 'end', stem: i, frames: 0 });
-    this.mixer(); this.options(); this.play({ t: 'tune', rate: this.tune.rate, key: this.tune.key }); this.play({ t: 'region', loop: this.tune.loop, chorus: this.tune.chorusOnly }); if (opts.startMs) this.play({ t: 'seek', pos: opts.startMs });
+    this.play({ t: 'open', stems: 3, frames: Math.round((src.song.duration_ms / 1000) * SR) }); for (const [i, a] of stems.entries()) if (!a) this.play({ t: 'end', stem: i, frames: 0 });
+    this.mixer(); this.options(); this.play({ t: 'tune', rate: this.tune.rate, key: this.tune.key }); this.play({ t: 'loop', loop: this.tune.loop }); if (opts.startMs) this.play({ t: 'seek', pos: opts.startMs });
     const need = Math.round((((opts.startMs ?? 0) + 1500) / 1000) * SR), have = list.map(() => 0), part = list.map(() => 0);
     await new Promise<void>((ok, bad) => {
       signal.addEventListener('abort', () => ok(), { once: true });
@@ -122,7 +122,7 @@ export class BrowserEngine implements StageEngine {
   setTune(p: Partial<Tune>) {
     const old = this.tune, t = (this.tune = { ...old, ...p });
     if (t.key !== old.key || t.rate !== old.rate) { this.play({ t: 'tune', key: t.key, rate: t.rate }); this.work({ t: 'tune', key: t.key, rate: t.rate }); this.mics.setTune(t.key, t.rate); }
-    if (JSON.stringify(t.loop) !== JSON.stringify(old.loop) || t.chorusOnly !== old.chorusOnly) this.play({ t: 'region', loop: t.loop, chorus: t.chorusOnly });
+    if (JSON.stringify(t.loop) !== JSON.stringify(old.loop)) this.play({ t: 'loop', loop: t.loop });
     if (p.mix) this.mixer(); if (p.mix || t.fillIn !== old.fillIn) this.options();
     if (t.playing !== old.playing && this.state.status === 'ready') this.play({ t: t.playing ? 'play' : 'pause' });
   }
@@ -132,7 +132,10 @@ export class BrowserEngine implements StageEngine {
   setGuide(level: number | null) { this.guide = level; this.mixer(); }
   /** 喇叭裝置；瀏覽器不支援時忽略。 */
   async setOutput(id: string | null | undefined) { const c = this.ctx as AudioContext & { setSinkId?(id: string): Promise<void> }; await c.setSinkId?.(id ?? '').catch((e) => console.warn('[stage] output device', e)); }
-  setMaster(v: number) { this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03); }
+  private loud = 1; private hushed = false;
+  setMaster(v: number) { this.loud = v; if (!this.hushed) this.master.gain.setTargetAtTime(v, this.ctx.currentTime, 0.03); }
+  async hush(ms: number) { if (this.hushed || this.dead) return; this.hushed = true; const g = this.master.gain, at = this.ctx.currentTime, v = g.value; g.cancelScheduledValues(at); g.setValueAtTime(v, at); g.linearRampToValueAtTime(0, at + ms / 1000); await new Promise((r) => setTimeout(r, ms + 20)); }
+  private speak() { if (!this.hushed) return; this.hushed = false; const g = this.master.gain; g.cancelScheduledValues(this.ctx.currentTime); g.setTargetAtTime(this.loud, this.ctx.currentTime, 0.01); }
   async unlock() { await this.ctx.resume().catch(() => {}); return this.ctx.state === 'running'; }
   finish(): Promise<{ singer: Singer; score: ScoreResult }[]> { return this.ask<{ who: string; score: ScoreResult }[]>((id) => ({ t: 'finish', id }), FINISH_MS).then((r) => (r ?? []).flatMap((x) => { const singer = this.singers.find((s) => singerKey(s) === x.who); return singer ? [{ singer, score: x.score }] : []; })); }
 

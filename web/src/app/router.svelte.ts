@@ -7,6 +7,7 @@ const ROUTES: [string, Loader, Chrome][] = [
   ['/', () => import('@/pages/songs/Page.svelte') as never, 'full'],
   ['/songs/:id', () => import('@/pages/song/Page.svelte') as never, 'full'],
   ['/songs/:id/edit', () => import('@/pages/song/Edit.svelte') as never, 'bare'],
+  ['/songs/:id/lyrics', () => import('@/pages/song/Fix.svelte') as never, 'full'],
   ['/songs/:id/ranking', () => import('@/pages/leaderboard/Page.svelte') as never, 'full'],
   ['/playlists', () => import('@/pages/playlists/Page.svelte') as never, 'full'],
   ['/playlists/:id', () => import('@/pages/playlists/Detail.svelte') as never, 'full'],
@@ -51,8 +52,10 @@ class Router {
   }
   go(to: string, replace = false) {
     if (to === location.pathname + location.search) return; this.stop?.(); this.spots.set(this.at, scrollY);
-    this.at = replace ? this.at : Math.random().toString(36).slice(2); history[replace ? 'replaceState' : 'pushState']({ k: this.at }, '', to); this.read(); scrollTo(0, 0);
+    this.at = replace ? this.at : Math.random().toString(36).slice(2); history[replace ? 'replaceState' : 'pushState']({ k: this.at }, '', to); this.top = true; this.read();
   }
+  /** 換好頁面後才捲到最上面，舊頁面淡出時不會先跳一下。 */ private top = false;
+  settle() { if (this.top) { this.top = false; scrollTo(0, 0); } }
   back(fallback = '/') { if (history.length > 1) history.back(); else this.go(fallback, true); }
 }
 export const router = new Router();

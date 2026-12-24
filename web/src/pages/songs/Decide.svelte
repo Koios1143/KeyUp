@@ -3,14 +3,14 @@
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import Avatar from '@/lib/ui/Avatar.svelte';
-  import Emblem from './Emblem.svelte';
+  import { mine } from '@/lib/songs/best.svelte';
+  import Emblem from '@/lib/songs/Emblem.svelte';
   import { topOf, type Top } from './extra';
-  import { lib } from './library.svelte';
   let { song, size = 48 }: { song: Song; size?: number } = $props();
   let top = $state.raw<Top | null>(null);
-  const best = $derived(lib.best.get(song.id)?.score), times = $derived(lib.sung.get(song.id) ?? 0), count = $derived(times ? t(lib.capped ? 'songs.sung_more' : 'songs.sung', { n: times }) : '');
+  const best = $derived(mine.best.get(song.id)?.score), times = $derived(mine.sung.get(song.id) ?? 0), count = $derived(times ? t(mine.capped ? 'songs.sung_more' : 'songs.sung', { n: times }) : '');
   // 停留一下才查，快速捲動時不送請求。
-  $effect(() => { const id = song.id; void lib.best; top = null; let on = true; const wait = setTimeout(async () => { const x = await topOf(id); if (on) top = x; }, 180); return () => { on = false; clearTimeout(wait); }; });
+  $effect(() => { const id = song.id; void mine.best; top = null; let on = true; const wait = setTimeout(async () => { const x = await topOf(id); if (on) top = x; }, 180); return () => { on = false; clearTimeout(wait); }; });
 </script>
 
 <div class="d">

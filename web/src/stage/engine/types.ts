@@ -16,7 +16,7 @@ export type Singer = {
 export type SongSource = { song: Song; chart: Chart | null; f0?: F0Track | null };
 export type LoadOptions = { singers: Singer[]; difficulty: Difficulty; startMs?: number; scoring?: boolean; /** 一支麥克風收到所有人的聲音，可能連同音樂與回音。 */ shared?: boolean };
 /** 引擎需要跟隨的播放設定。位置另外用 seek 給。 */
-export type Tune = { playing: boolean; rate: number; key: number; mix: Mix; loop: [number, number] | null; chorusOnly: boolean; fillIn: boolean };
+export type Tune = { playing: boolean; rate: number; key: number; mix: Mix; loop: [number, number] | null; fillIn: boolean };
 
 export type EngineState = {
   status: 'empty' | 'loading' | 'ready' | 'failed';
@@ -58,6 +58,8 @@ export interface StageEngine {
   /** 更換演唱者或譜面但不重新載入聲音。`keep` 為真且譜面沒變時，留下來的人成績不中斷；否則評分重新開始。 */
   setSingers(singers: Singer[], chart: Chart | null, opts?: { keep?: boolean; scoring?: boolean; shared?: boolean }): void;
   unload(): void;
+  /** 淡出後停止，換歌或離開舞台前呼叫，聲音才不會突然切斷。下一次載入時恢復音量。 */
+  hush?(ms: number): Promise<void>;
   setTune(t: Partial<Tune>): void;
   seek(ms: number): void;
   /** 演唱中微調歌詞與音符的時間；`ms` 是相對於載入時的差。評分不中斷。 */

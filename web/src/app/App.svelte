@@ -1,7 +1,8 @@
 <script lang="ts">
-  import type { Component } from 'svelte';
+  import { tick, type Component } from 'svelte';
   import { t } from '@/lib/i18n';
   import { prefs } from '@/lib/state/prefs.svelte';
+  import { turn } from '@/lib/ui/motion';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -18,6 +19,8 @@
   let chrome = $state<'full' | 'bare'>('bare');
   /** 頁面檔案下載失敗（斷線，或伺服器更新後舊檔案不在了） */ let failed = $state(false), tries = $state(0);
 
+  /** 目前畫面上的路徑與頁面 */ let at = '', shownPage: unknown = null;
+
   prefs.apply();
   const boot = () => session.load().then(() => {
     if (session.failed) return;
@@ -28,9 +31,13 @@
   $effect(watchBadges); watchAccount(); watchSwitches();
 
   $effect(() => {
-    const m = router.match; void tries; let live = true; failed = false;
+    const m = router.match, to = router.path; void tries; let live = true; failed = false;
     if (!m) { Page = null; chrome = 'full'; return; }
-    m.route.load().then((mod) => { if (live) { Page = mod.default as never; params = m.params; chrome = m.route.chrome; } }).catch((e: unknown) => { if (!live) return; console.error('[app] page', e); Page = null; chrome = 'full'; failed = true; });
+    m.route.load().then((mod) => {
+      if (!live) return; const swap = async () => { if (!live) return; Page = mod.default as never; params = m.params; chrome = m.route.chrome; await tick(); router.settle(); }, from = at; at = to;
+      // 同一頁只換內容，或已經有自己的轉場（帶著封面進舞台）時，不再疊一層。
+      if (!from || shownPage === mod.default || document.querySelector('.carry')) void swap(); else turn(from, to, swap); shownPage = mod.default;
+    }).catch((e: unknown) => { if (!live) return; console.error('[app] page', e); Page = null; chrome = 'full'; failed = true; });
     return () => { live = false; };
   });
   /** 瀏覽器會記住失敗的模組，同一頁再試一次可能仍然失敗，第二次改為重新載入整頁。 */

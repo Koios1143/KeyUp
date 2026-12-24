@@ -12,20 +12,24 @@
   import Action from './Action.svelte';
   import Decide from './Decide.svelte';
   import KeyPick from './KeyPick.svelte';
-  import Length from './Length.svelte';
-  import { difficulty, mayInsert, why } from './extra';
+  import { difficulty } from '@/lib/songs/level';
+  import { motion } from '@/lib/ui/motion';
+  import { mayInsert, why } from './extra';
+  import WrongLyrics from '../song/WrongLyrics.svelte';
   import { previewer } from './preview.svelte';
   import { lib } from './library.svelte';
 
-  let { song, key = $bindable(0), chorus = $bindable(false), onadd, main = true, brief = false, title = $bindable() }: { song: Song; key?: number; chorus?: boolean; /** 成績、長度與 Key 已經在展開的列裡 */ brief?: boolean; onadd: (next?: boolean) => void; /** 這裡放主要動作；桌機的在右下角 */ main?: boolean; title?: HTMLElement } = $props();
-  let more = $state(false), listing = $state(false);
+  let { song, key = $bindable(0), onadd, main = true, brief = false, title = $bindable() }: { song: Song; key?: number; /** 成績與 Key 已經在展開的列裡 */ brief?: boolean; onadd: (next?: boolean) => void; /** 這裡放主要動作；桌機的在右下角 */ main?: boolean; title?: HTMLElement } = $props();
+  let more = $state(false), listing = $state(false), box = $state<HTMLElement>(), was = '';
+  // 換歌時文字從選取的方向滑進來。只動文字，按鈕留在原地。
+  $effect(() => { const id = song.id, e = box; if (!e || id === was) return; const first = !was; was = id; if (first || motion() === 'off') return; const y = motion() === 'full' ? lib.dir * 14 : 0; [...e.querySelectorAll('h1, .artist, .facts, .note, .range p')].forEach((x, i) => x.animate([{ opacity: 0, translate: `0 ${y}px` }, { opacity: 1, translate: '0 0' }], { duration: 320, delay: i * 25, easing: 'cubic-bezier(.22, 1, .36, 1)', fill: 'backwards' })); });
   const mine = $derived(lib.stats?.range), fav = $derived(session.isFavorite(song.id));
   const LO = 40, HI = 84, pct = (m: number) => `${Math.max(0, Math.min(100, ((m - LO) / (HI - LO)) * 100))}%`;
   const diff = $derived(difficulty(song));
   const facts = $derived([t(`common.lang.${song.lang}`), clock(song.duration_ms), song.bpm ? `${Math.round(song.bpm)} BPM` : '', diff && (main || diff.estimated) ? `${t('songs.difficulty')} ${diff.text}${diff.estimated ? `（${t('songs.estimated')}）` : ''}` : '', why(song).map((k) => t(`songs.reason.${k}`)).join('、')].filter(Boolean));
 </script>
 
-<article>
+<article bind:this={box}>
   <h1 bind:this={title}>{song.title}</h1>
   <p class={['artist', { none: !song.artist }]}>{song.artist || t('songs.no_artist')}</p>
   <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}</p>
@@ -39,7 +43,7 @@
     </div>
   {/if}
 
-  {#if !brief}<div class="key"><Length {song} bind:chorus /><KeyPick {song} bind:key /></div>{/if}
+  {#if !brief}<div class="key"><KeyPick {song} bind:key /></div>{/if}
 
   <div class="act">
     {#if main}<Action disabled={!song.readiness.playable} onclick={() => onadd()} />{/if}
@@ -50,7 +54,7 @@
   </div>
 </article>
 <Sheet bind:open={more} title={song.title} center>
-  <div class="menu"><Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button><Button variant="ghost" href="/songs/{song.id}">{t('songs.details')}</Button><Button variant="ghost" href="/songs/{song.id}/ranking"><Trophy size={20} />{t('songs.leaderboard')}</Button>{#if !session.isGuest && session.me}<Button variant="ghost" href="/songs/{song.id}/edit"><Pencil size={20} />{t('songs.edit')}</Button>{/if}{#if lib.preview}<div class="vol"><Slider label={t('songs.preview_volume')} value={previewer.volume} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oninput={(v) => previewer.setVolume(v)} /></div>{/if}</div>
+  <div class="menu"><Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button><Button variant="ghost" href="/songs/{song.id}">{t('songs.details')}</Button><Button variant="ghost" href="/songs/{song.id}/ranking"><Trophy size={20} />{t('songs.leaderboard')}</Button>{#if !session.isGuest && session.me}<Button variant="ghost" href="/songs/{song.id}/edit"><Pencil size={20} />{t('songs.edit')}</Button>{/if}<WrongLyrics {song} onpick={() => (more = false)} />{#if lib.preview}<div class="vol"><Slider label={t('songs.preview_volume')} value={previewer.volume} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oninput={(v) => previewer.setVolume(v)} /></div>{/if}</div>
 </Sheet>
 <AddToPlaylist bind:open={listing} songs={[song]} key={key || null} />
 

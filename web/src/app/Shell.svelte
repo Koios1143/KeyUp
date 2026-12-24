@@ -59,6 +59,8 @@
 {/if}
 
 <style>
+  /* 進出舞台時導覽列往上收、播放列往下收 */
+  header, .tabs { transition: translate .5s var(--ease), opacity .3s; } header { view-transition-name: site-nav; animation: drop .5s var(--ease); } .tabs { view-transition-name: site-tabs; } @keyframes drop { from { translate: 0 -100%; } } :global(.no-chrome) header { translate: 0 -100%; opacity: 0; } :global(.no-chrome) .tabs { translate: 0 100%; }
   header { position: fixed; z-index: 20; inset: 0 0 auto; height: var(--nav-h); display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 0 var(--gut); background: linear-gradient(rgb(6 6 7 / .82), transparent); }
   /* 內容捲到導覽列下面時才鋪玻璃，文字才不會疊在一起。 */
   header::before { content: ''; position: absolute; z-index: -1; inset: 0; background: rgb(9 9 11 / max(var(--glass-alpha), .72)); -webkit-backdrop-filter: blur(var(--glass-blur)); backdrop-filter: blur(var(--glass-blur)); border-bottom: 1px solid rgb(255 255 255 / .08); opacity: 0; transition: opacity .18s; }

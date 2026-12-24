@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Song } from '@/lib/api';
 import type { DifficultyParts } from '@/lib/api/types/DifficultyParts';
-import { difficulty, isNew, reasons } from './extra';
+import { difficulty } from '@/lib/songs/level';
+import { isNew, reasons } from './extra';
 const song = (o: object) => ({ difficulty: 5.44, readiness: { melody: true }, quality: { melody: 0.9 }, play_count: 0, added_at: 0, ...o }) as unknown as Song, parts = (o: Partial<DifficultyParts>): DifficultyParts => ({ estimated: false, range: 0, leaps: 0, speed: 0, runs: 0, long_notes: 0, ...o });
 describe('song row data', () => {
   it('names at most two clear reasons, the strongest first', () => { expect(reasons(parts({ range: 0.5, speed: 0.9, runs: 0.6 }))).toEqual(['speed', 'runs']); expect(reasons(parts({ leaps: 0.39 }))).toEqual([]); expect(reasons(null)).toEqual([]); });

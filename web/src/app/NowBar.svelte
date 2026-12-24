@@ -40,6 +40,7 @@
 <Sheet bind:open title={t('common.queue')}><Queue /></Sheet>
 
 <style>
+  .bar { view-transition-name: now-bar; transition: translate .5s var(--ease); animation: rise .5s var(--ease); } @keyframes rise { from { translate: 0 100%; } } :global(.no-chrome) .bar { translate: 0 100%; }
   .bar { position: fixed; z-index: 20; inset: auto 0 0; height: var(--bar-h); display: flex; align-items: center; gap: 14px; padding: 0 max(var(--gut), var(--k-room, 0px)) 0 var(--gut); border-width: 1px 0 0; box-shadow: none; }
   .bar i { position: absolute; left: 0; top: -1px; width: 100%; height: 2px; background: var(--accent); transform-origin: 0; }
   .song { flex: 1; display: flex; align-items: center; gap: 14px; } .song b, .song small { display: block; } small { font-size: var(--t-xs); color: var(--ink-2); }

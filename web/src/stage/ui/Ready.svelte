@@ -19,15 +19,15 @@
   import type { Stage } from '../stage.svelte';
   import Meter from './Meter.svelte';
   let { stage, onmic, onleave }: { stage: Stage; onmic: () => void; onleave: () => void } = $props();
-  /** 伺服器在進入準備階段 4 秒後自動開始，除非有人按了暫停。 */
-  const READY_MS = 4000, narrow = new MediaQuery('(max-width: 759px)'), low = new MediaQuery('(max-height: 500px)'); let now = $state(performance.now()), range = $state.raw<VocalRange | null>(null);
+  /** 伺服器倒數完自動開始，除非有人按了暫停。秒數是派對規則的設定，0 是不倒數。 */
+  const readyMs = $derived((room.room?.party?.start_countdown_s ?? 4) * 1000), narrow = new MediaQuery('(max-width: 759px)'), low = new MediaQuery('(max-height: 500px)'); let now = $state(performance.now()), range = $state.raw<VocalRange | null>(null);
   $effect(() => { const id = setInterval(() => (now = performance.now()), 200); return () => clearInterval(id); });
-  const item = $derived(room.current), song = $derived(item?.song), left = $derived(Math.ceil((READY_MS - (now - stage.readyAt)) / 1000)), counting = $derived(!stage.held && left > 0 && now - stage.readyAt < READY_MS), solo = $derived(stage.singers.length === 1 ? stage.singers[0].profile?.id : undefined), tr = $derived(room.transport);
+  const item = $derived(room.current), song = $derived(item?.song), left = $derived(Math.ceil((readyMs - (now - stage.readyAt)) / 1000)), counting = $derived(!stage.held && left > 0 && now - stage.readyAt < readyMs), solo = $derived(stage.singers.length === 1 ? stage.singers[0].profile?.id : undefined), tr = $derived(room.transport);
   $effect(() => { const id = solo; range = null; if (id) api.stats(id).then((s) => { if (solo === id) range = s?.range ?? null; }).catch(() => {}); });
   const tip = $derived(tr?.key === 0 ? suggestKey(song?.range, range) : null), micOff = $derived(stage.micAllowed && stage.role !== 'mirror' && stage.role !== 'native'), denied = $derived(stage.st.mics.some((m) => m.status === 'denied')), note = $derived(stage.st.status === 'ready' ? (stage.noChart ? 'no_lyrics' : stage.simple ? 'simple' : !stage.scored ? 'unscored' : !stage.prep?.notes.length ? 'no_melody' : stage.engine?.kind === 'browser' && !stage.st.scoring ? 'no_score' : stage.shared && stage.singers.length > 1 ? 'shared' : null) : null);
   // 歌曲頁的封面與歌名會移動到這裡。放進畫面就通知，不等圖片下載
   $effect(() => { const id = song?.id; if (id) dispatchEvent(new CustomEvent('kara:ready-shown', { detail: { song_id: id } })); });
-  const change = (x: Partial<Pick<QueueItem, 'scoring' | 'singers'>>) => { if (item) room.send({ type: 'update_item', item_id: item.id, key: null, rate: null, chorus_only: null, scoring: x.scoring ?? null, singers: x.singers ?? null }); };
+  const change = (x: Partial<Pick<QueueItem, 'scoring' | 'singers'>>) => { if (item) room.send({ type: 'update_item', item_id: item.id, key: null, rate: null, scoring: x.scoring ?? null, singers: x.singers ?? null }); };
   const fixed = $derived(!item || !!queue.can.edit(item)), scorable = $derived(!stage.simple && !stage.noChart && session.info?.features.scoring !== false);
   /** 要先回答瀏覽器的授權提示，倒數停下來等。 */
   const allow = () => { if (counting && stage.adjust) hold(); if (denied) onmic(); else void stage.unlock(); };
@@ -55,11 +55,14 @@
 {/if}
 
 <style>
+  /* 封面與歌名先到位，名片與控制項再依序從右邊進來 */
+  .ready > ul > li { animation: ready-in .6s .22s var(--ease) both; } .ready > ul > li:nth-child(2) { animation-delay: .29s; } .ready > ul > li:nth-child(n + 3) { animation-delay: .36s; } .ready > footer { animation: ready-in .6s .4s var(--ease) both; } .out { animation: ready-fade .4s .5s both; }
+  @keyframes ready-in { from { opacity: 0; translate: 90px 0; } } @keyframes ready-fade { from { opacity: 0; } } :global(.calm-motion) .ready :is(li, footer) { animation-name: ready-fade; }
   .ready { position: absolute; inset: 0; overflow: auto; display: grid; align-content: safe center; gap: clamp(20px, 4.4vh, 72px); padding: clamp(20px, 4vh, 90px) clamp(20px, 6vw, 220px); } h1 { font-size: clamp(34px, 5.6vw, 170px); line-height: 1.1; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .crowd { gap: clamp(14px, 2.8vh, 56px); } .crowd h1 { font-size: clamp(30px, 3.6vw, 110px); padding-right: 140px; } header { display: flex; align-items: center; gap: clamp(16px, 2.6vw, 64px); min-width: 0; } header > div { min-width: 0; } .cov { width: clamp(72px, min(20vh, 24vw), 420px); flex: none; view-transition-name: song-cover; } h1 { view-transition-name: song-title; } .crowd .cov { width: clamp(64px, 12vh, 260px); } header p { font-size: clamp(18px, 1.9vw, 52px); color: var(--ink-2); margin-top: .3em; } .sw { display: flex; flex-wrap: wrap; gap: 0 32px; } .warn { color: var(--warn); font-weight: 700; }
   ul { display: flex; flex-wrap: wrap; gap: clamp(14px, 2vw, 40px); } li { display: grid; grid-template-columns: minmax(0, 100%); gap: 12px; justify-items: stretch; max-width: 100%; } .many { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); } .many > li > :global(.card) { max-width: 100%; } .duo { display: grid; grid-template-columns: repeat(2, minmax(0, max-content)); } .duo > li { min-width: 0; } .duo > li > :global(.card) { max-width: 100%; } .lv { display: flex; align-items: center; gap: 10px; min-height: var(--ctl); } .lv > :global([role='meter']) { flex: 1; } .anon { font-size: var(--t-xl); font-weight: 900; min-width: 240px; }
   footer { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; } .tune, .go { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .kv { display: flex; align-items: center; gap: 10px; font-weight: 700; } .out { position: absolute; right: 16px; top: 16px; } footer p { flex-basis: 100%; min-height: 1.5em; }
-  /* 三或四個人時名片依螢幕縮放，兩排都放得下；字不小於 --floor */
-  @media (min-width: 900px) and (min-height: 600px) { ul { --floor: 2.6vh; } .many > li > :global(.card) { --w: min(33.4vw, 60vh); } }
+  /* 三或四個人時名片依螢幕縮放，兩排都放得下；字的下限 --floor 在 View 設定 */
+  @media (min-width: 900px) and (min-height: 600px) { .many > li > :global(.card) { --w: min(33.4vw, 60vh); } }
   @media (max-width: 759px) { ul, .many, .duo { display: grid; grid-template-columns: minmax(0, 1fr); } .go { order: -1; gap: 8px; } .tune { width: 100%; } .kv { width: 100%; justify-content: space-between; } .ready { align-content: start; padding-top: 56px; } }
   @media (max-height: 500px) { .ready { gap: 12px; padding-block: 12px; align-content: start; } h1 { font-size: 30px; -webkit-line-clamp: 1; line-clamp: 1; } header p { font-size: 16px; margin: 0; } ul, .many, .duo { display: flex; flex-wrap: nowrap; } li { max-width: 300px; gap: 6px; } .cov { width: 56px; } header > div { display: flex; align-items: baseline; gap: 14px; } footer { gap: 8px 20px; } footer p { flex-basis: auto; } }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }

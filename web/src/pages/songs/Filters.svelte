@@ -16,14 +16,14 @@
 </script>
 
 <div class="f">
-  <label class="s"><Search size={22} /><input bind:this={input} bind:value={lib.q} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder={t('songs.search')} aria-label={t('songs.search')} oninput={typed} />
+  <label class="s"><Search size={22} /><input bind:this={input} bind:value={lib.q} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder={t('songs.search_ph')} aria-label={t('songs.search')} oninput={typed} />
     {#if lib.q}<IconButton label={t('songs.clear')} onclick={() => { lib.q = ''; lib.load(); input?.focus(); }}><X size={20} /></IconButton>{/if}</label>
   {#if lib.picking}<div class="r pick" role="toolbar" aria-label={t('songs.pick.start')}><b class="num" role="status">{chosen.length ? t('songs.pick.n', { n: chosen.length }) : t('songs.pick.none')}</b><Button disabled={!chosen.length} onclick={() => (adding = true)}><ListPlus size={20} />{t('songs.pick.add')}</Button><Button disabled={!chosen.length} onclick={() => (exporting = true)}><Download size={20} />{t('songs.pick.export')}</Button><IconButton label={t('songs.pick.end')} onclick={() => lib.endPick()}><X size={20} /></IconButton></div>
   {:else}<div class="r">
     <div class="chips" role="radiogroup" aria-label={t('songs.filter_label')}>{#each filters as f (f)}<button role="radio" aria-checked={lib.filter === f} onclick={() => { lib.filter = f; lib.load(); }}>{t(`songs.filter.${f}`)}</button>{/each}</div>
     <select aria-label={t('songs.lang')} bind:value={lib.lang} onchange={() => lib.load()}><option value="">{t('songs.all_langs')}</option>{#each langs as l (l)}<option value={l}>{t(`common.lang.${l}`)}</option>{/each}</select>
     <select aria-label={t('songs.sort.label')} bind:value={lib.sort} onchange={() => lib.load()}>{#each sorts as s (s)}<option value={s}>{t(`songs.sort.${s}`)}</option>{/each}</select>
-    <span class="dice"><IconButton label={t('songs.random')} onclick={() => lib.random()}><Dices size={22} /></IconButton></span>
+    <!-- svelte-ignore a11y_no_static_element_interactions --><span class="dice" oncontextmenu={(e) => { e.preventDefault(); lib.unrandom(); }}><IconButton label={t('songs.random')} onclick={() => lib.random()}><Dices size={22} /></IconButton></span>
     {#if member && lib.items.length}<span class="many"><IconButton label={t('songs.pick.start')} onclick={() => (lib.picking = true)}><ListChecks size={22} /></IconButton></span>{/if}
   </div>{/if}
 </div>

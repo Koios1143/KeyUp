@@ -1,7 +1,7 @@
-import { api, ApiFail, type ErrorCode, type Performance, type ProfileStats, type Song, type SongQuery } from '@/lib/api';
+import { api, ApiFail, type ErrorCode, type ProfileStats, type Song, type SongQuery } from '@/lib/api';
 import { SvelteMap } from 'svelte/reactivity';
+import { mine } from '@/lib/songs/best.svelte';
 import { session } from '@/lib/state/session.svelte';
-
 
 export type Filter = 'all' | 'favorites' | 'unsung' | 'review';
 const store = (k: string, v?: string) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* 略 */ } return null; };
@@ -10,8 +10,8 @@ const store = (k: string, v?: string) => { try { if (v === undefined) return loc
 class Library {
   items = $state.raw<Song[]>([]); total = $state(0); loading = $state(true); /** 載入失敗的錯誤代碼。 */ failed = $state<ErrorCode | null>(null);
   q = $state(''); lang = $state(''); filter = $state<Filter>('all'); sort = $state<NonNullable<SongQuery['sort']>>((store('kara_sort') as never) || 'recent');
-  index = $state(0); preview = $state(store('kara_preview') !== '0');
-  best = $state.raw(new Map<string, Performance>()); /** 自己唱過幾次；紀錄太多時只看得到最近的，次數是下限。 */ sung = $state.raw(new Map<string, number>()); capped = $state(false); stats = $state.raw<ProfileStats | null>(null);
+  index = $state(0); /** 每次重新載入清單加一 */ stamp = $state(0); preview = $state(store('kara_preview') !== '0');
+  stats = $state.raw<ProfileStats | null>(null);
   /** 上一次選取移動的方向，背景依此移動。 */ dir = $state(1);
   /** 多選：保留整首歌，換頁或篩選後仍在。 */ picking = $state(false); picked = new SvelteMap<string, Song>();
   private cursor: string | null = null; private abort?: AbortController; private who = '';
@@ -24,7 +24,7 @@ class Library {
     try {
       const r = await api.songs({ q: this.q.trim(), lang: this.lang, sort: this.sort, filter: this.filter === 'all' ? undefined : this.filter, limit: 200 }, a.signal);
       if (a.signal.aborted) return; this.items = r.items; this.total = r.total; this.cursor = r.next_cursor ?? null;
-      const at = this.q ? 0 : r.items.findIndex((s) => s.id === keep); this.index = Math.max(0, at);
+      const at = this.q ? 0 : r.items.findIndex((s) => s.id === keep); this.index = Math.max(0, at); this.stamp++;
     } catch (e) { if ((e as Error).name === 'AbortError') return; this.failed = e instanceof ApiFail ? e.code : 'internal'; }
     this.loading = false; this.loadMe();
   }
@@ -34,13 +34,17 @@ class Library {
   }
   /** 自己的最佳成績與音域。 */
   private async loadMe() {
-    const id = session.me?.profile.id ?? ''; if (!id) { this.best = new Map(); this.sung = new Map(); this.stats = null; this.who = ''; return; }
-    const [list, stats] = await Promise.all([api.performances(id).catch(() => []), this.who === id && this.stats ? this.stats : api.stats(id).catch(() => null)]); this.who = id;
-    const m = new Map<string, Performance>(); const n = new Map<string, number>(); for (const p of list) { n.set(p.song_id, (n.get(p.song_id) ?? 0) + 1); const b = m.get(p.song_id); if (p.score && (!b || p.score.total > (b.score?.total ?? 0))) m.set(p.song_id, p); }
-    this.best = m; this.sung = n; this.capped = list.length >= 200; this.stats = stats;
+    void mine.load(); const id = session.me?.profile.id ?? ''; if (!id) { this.stats = null; this.who = ''; return; }
+    if (this.who === id && this.stats) return; const stats = await api.stats(id).catch(() => null); this.who = id; this.stats = stats;
   }
   move(d: number) { if (!this.items.length) return; this.go(Math.min(this.items.length - 1, Math.max(0, this.index + d))); }
-  random() { if (this.items.length > 1) { let n = this.index; while (n === this.index) n = Math.floor(Math.random() * this.items.length); this.go(n); } }
+  /** 隨機選過的歌先不重複；全部輪過一次才重來。 */ private drawn = new Set<string>(); private trail: string[] = [];
+  random() {
+    const now = this.song; if (!now || this.items.length < 2) return; this.drawn.add(now.id); let left = this.items.flatMap((s, i) => (this.drawn.has(s.id) ? [] : [i])); if (!left.length) { this.drawn = new Set([now.id]); left = this.items.flatMap((s, i) => (s.id === now.id ? [] : [i])); }
+    this.trail.push(now.id); if (this.trail.length > 200) this.trail.shift(); this.go(left[Math.floor(Math.random() * left.length)]);
+  }
+  /** 回到上一首隨機選到的歌。 */
+  unrandom() { for (let id = this.trail.pop(); id; id = this.trail.pop()) { const i = this.items.findIndex((s) => s.id === id); if (i >= 0 && i !== this.index) { this.drawn.delete(this.song!.id); this.go(i); return; } } }
   togglePreview() { this.preview = !this.preview; store('kara_preview', this.preview ? '1' : '0'); }
 }
 export const lib = new Library();

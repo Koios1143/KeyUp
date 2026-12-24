@@ -14,6 +14,8 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { inviteUrl } from '@/pages/room/invite';
   import { interlude, lineAt } from '../chart/prepare';
+  import { stageIn, stageOut } from '@/lib/ui/motion';
+  import { previewer } from '@/pages/songs/preview.svelte';
   import { LaneView } from '../render/lane';
   import { LyricsView } from '../render/lyrics';
   import { Perf } from '../render/perf';
@@ -43,6 +45,8 @@
   const url = $derived(room.room ? inviteUrl(room.room, session.info, location).url.replace(/^https?:\/\/|\/r\/.*/g, '') : ''), nearEnd = $derived(!!song && singing && stage.pos > song.duration_ms - 20000 && room.queue.length > 0);
   const css = (id: ItemId) => { const v = layout[id]; return `left:${v.x * 100}%;top:${v.y * 100}%;width:${v.w * 100}%;height:${v.h * 100}%`; };
 
+  // 選歌時的音樂墊在準備畫面下面，開唱才收掉
+  $effect(() => previewer.staged(phase, room.current?.song.id));
   // ---- 控制列的顯示 ----
   function wake(ms = HIDE_MS) { shown = true; hideAt = performance.now() + ms; }
   $effect(() => { if (!shown) return; const id = setInterval(() => { const a = document.activeElement; if (panel || micOpen || songsOpen || leaving || !room.transport?.playing || (a instanceof HTMLElement && a.closest('.dock') && a.matches(':focus-visible')) ) { hideAt = Math.max(hideAt, performance.now() + 1500); return; } if (performance.now() > hideAt) shown = false; }, 250); return () => clearInterval(id); });
@@ -88,7 +92,10 @@
   // ---- 操作 ----
   /** 正在唱歌時先問；歌會停在原地。 */
   const leave = () => { if (singing && stage.role !== 'mirror' && room.transport?.playing && !stage.problem) leaving = true; else quit(); };
-  const quit = () => { if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); go('/'); };
+  /** 聲音先淡出再離開；回到選歌頁時，從唱到的地方接著試聽。 */
+  async function quit() {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); const s = room.current?.song; if (singing && s && stage.role !== 'mirror') { previewer.resume(s.id, stage.pos); await stage.rest(180); } go('/');
+  }
   function fullscreen() { const el = document.documentElement; if (document.fullscreenElement) void document.exitFullscreen(); else void el.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); }
   function loop() { const tr = room.transport; if (!tr) return; if (tr.loop_ms) { clearLoop(); return; } if (loopFrom === null) { loopFrom = stage.pos; return; } const [a, b] = [loopFrom, stage.pos].sort((x, y) => x - y); if (b - a < 1000) return; room.send({ type: 'set_loop', loop_ms: [a, b] }); loopFrom = null; }
   function clearLoop() { loopFrom = null; if (stage.practice) stage.stopPractice(); else room.send({ type: 'set_loop', loop_ms: null }); }
@@ -99,14 +106,16 @@
   /** 開關原唱；記住關閉前的音量。 */
   let leadWas = 0.8; function toggleLead() { const tr = room.transport; if (!tr || !stage.adjust) return; const on = tr.mix.lead > 0.02; if (on) leadWas = tr.mix.lead; room.send({ type: 'set_mix', mix: { ...$state.snapshot(tr.mix), lead: on ? 0 : leadWas } }); }
   const cycle = <T,>(l: readonly T[], v: T) => l[(l.indexOf(v) + 1) % l.length];
+  /** 這個畫面的主要按鈕；正在退場的畫面不算。 */
+  const main = () => [...(root?.querySelectorAll<HTMLElement>('[data-primary] :is(button, a)') ?? [])].find((x) => !x.closest('[inert]'));
   function key(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || editing) { if (editing && e.key === 'Escape') editing = false; return; } const el = e.target as HTMLElement, dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1), field = el.matches?.('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select'); if (field && e.key !== 'Escape' && !(dialog && el.tagName === 'INPUT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return;
     if (locked && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); void stage.unlock(); return; }
     if (e.key === 'Escape') { if (dialog) { if (!e.isTrusted) dialog.close(); return; } if (panel) { panel = null; return; } if (singing) { shown = false; (document.activeElement as HTMLElement | null)?.blur(); } else leave(); e.preventDefault(); return; }
     if (isDir(e.key)) { const within = dialog ?? (singing ? (dock ? root?.querySelector<HTMLElement>(panel && el.closest('.pop') ? '.pop' : '.dock') : null) : root); if (within && (dialog || !singing || (dock && el.closest?.('.dock, .pop')))) { if (nudge(el, e.key) || move(within, e.key)) e.preventDefault(); wake(); return; } if (singing) { e.preventDefault(); if (staticEl && !dock && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { staticEl.scrollBy({ top: (e.key === 'ArrowUp' ? -1 : 1) * staticEl.clientHeight * 0.4, behavior: ui.theme.reduce_motion ? 'auto' : 'smooth' }); return; } wake(); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') stage.seek(stage.pos + (e.key === 'ArrowLeft' ? -5000 : 5000)); else requestAnimationFrame(() => root?.querySelector<HTMLElement>('.dock [data-primary] button')?.focus()); } return; }
     if (dialog) return; const onControl = !!el.closest?.('button, a, input, [role=button]');
-    if (e.key === 'Enter' && !onControl) { const b = root?.querySelector<HTMLElement>('[data-primary] :is(button, a)'); if (singing) { toggle(); wake(); } else b?.click(); e.preventDefault(); return; }
-    if (e.key === ' ' && !(onControl && el.matches('input[type=checkbox], input[type=radio]'))) { e.preventDefault(); if (singing) { toggle(); wake(); } else root?.querySelector<HTMLElement>('[data-primary] :is(button, a)')?.click(); return; }
+    if (e.key === 'Enter' && !onControl) { const b = main(); if (singing) { toggle(); wake(); } else b?.click(); e.preventDefault(); return; }
+    if (e.key === ' ' && !(onControl && el.matches('input[type=checkbox], input[type=radio]'))) { e.preventDefault(); if (singing) { toggle(); wake(); } else main()?.click(); return; }
     if (e.key === 'f' || e.key === 'F') { fullscreen(); return; } if (!singing || !room.transport) return; const tr = room.transport, k = e.key.toLowerCase(); let did = true;
     if (('-_=+'.includes(k) && !stage.adjust) || ('rna'.includes(k) && !stage.disrupt)) wake(); else if (k === '-' || k === '_') room.send({ type: 'set_key', key: Math.max(-12, tr.key - 1) }); else if (k === '=' || k === '+') room.send({ type: 'set_key', key: Math.min(12, tr.key + 1) }); else if (k === '[' || k === 'pageup') section(-1); else if (k === ']' || k === 'pagedown') section(1); else if (k === 'r') room.send({ type: 'restart' }); else if (k === 'n') room.send({ type: 'skip' }); else if (k === 'a') loop(); else if (k === 'm') panel = panel === 'mix' ? null : 'mix'; else if (k === 'k') panel = panel === 'key' ? null : 'key'; else if (k === 'v') toggleLead(); else if (k === ',' || k === '.') stage.nudge(k === ',' ? -100 : 100);
     else if (k === 'l') { ui.lyrics.layout = cycle(['karaoke', 'scroll', 'on_pitch'], ui.lyrics.layout); prefs.save(); } else if (k === 'p') { ui.pitch.style = cycle(['line', 'curve', 'dots', 'bars', 'off'], ui.pitch.style); prefs.save(); } else did = false; if (did) { e.preventDefault(); wake(); }
@@ -115,7 +124,7 @@
   /** 點畫面：先叫出控制列；捲動歌詞時點某一句就跳到那裡。 */
   function tap(e: PointerEvent) { if (!singing || editing || (e.target as HTMLElement).closest('.dock, .pop, button, a')) return; if (panel) { panel = null; return; } if (lyricLayout === 'scroll' && !words && shown && lyricEl && !lift) { const r = lyricEl.getBoundingClientRect(), l = e.clientY > r.top && e.clientY < r.bottom ? lyrics?.hit(e.clientY - r.top) : null; if (l) { stage.seek(l.start_ms - 200); wake(); return; } } if (e.pointerType !== 'mouse' && shown) shown = false; else wake(); }
   $effect(() => { if (dock) requestAnimationFrame(() => { dockH = root?.querySelector('.dock')?.getBoundingClientRect().height ?? 0; }); void stage.practice; void askSubs; });
-  $effect(() => { if (!singing && phase && root) { void phase; const id = requestAnimationFrame(() => { if (document.activeElement === document.body) root?.querySelector<HTMLElement>('[data-primary] :is(button, a)')?.focus({ focusVisible: false } as FocusOptions); }); return () => cancelAnimationFrame(id); } });
+  $effect(() => { if (!singing && phase && root) { void phase; const id = requestAnimationFrame(() => { if (document.activeElement === document.body) main()?.focus({ focusVisible: false } as FocusOptions); }); return () => cancelAnimationFrame(id); } });
 </script>
 
 <svelte:window onkeydown={key} />
@@ -123,11 +132,11 @@
 <main bind:this={root} class={['stage', { quietcursor: singing && !dock && !editing, portrait, light: level > 0 }]} style:--scale={scale} onpointermove={(e) => { if (singing && !editing && e.pointerType === 'mouse' && (Math.abs(e.movementX) + Math.abs(e.movementY) > 1)) wake(); }} onpointerup={tap} aria-label={t('stage.title')}>
   <Backdrop {song} {stage} quiet={!singing} {level} lane={singing && laneOn ? layout.lane : null} words={layout.lyrics.visible ? layout.lyrics.y : 1} bind:playing={video} />
   {#if !room.room}<div class="mid"><Empty title={room.refused === 'room_closed' ? t('room.closed_title') : room.refused === 'removed_from_room' ? t('room.removed_title') : room.refused ? t('common.cannot_connect') : t('common.loading')} hint={room.refused ? t(`error.${room.refused as 'internal'}`) : undefined}>{#if room.refused}<Button onclick={leave}>{t('stage.leave')}</Button>{/if}</Empty></div>
-  {:else if phase === 'idle'}<div class={['screen', { calling }]}><Idle {stage} onleave={leave} /></div>
+  {:else if phase === 'idle'}<div class={['screen', { calling }]} in:stageIn out:stageOut><Idle {stage} onleave={leave} /></div>
   {:else if stage.problem && phase !== 'result'}<div class="mid"><Empty title={t('stage.problem.title')} hint={stage.engine ? t('stage.problem.hint') : t('stage.problem.engine')}><Button onclick={() => stage.retry()}>{t('common.retry')}</Button><span data-primary><Button variant="primary" onclick={() => room.send({ type: 'skip' })}>{t('common.skip')}</Button></span><Button variant="ghost" onclick={leave}>{t('stage.leave')}</Button></Empty></div>
-  {:else if phase === 'ready'}<div class={['screen', { calling }]}><Ready {stage} onmic={() => (micOpen = true)} onleave={leave} /></div>
-  {:else if phase === 'result'}<div class={['screen', { calling }]}><Result {stage} onleave={leave} /></div>
-  {:else}
+  {:else if phase === 'ready'}<div class={['screen', { calling }]} in:stageIn out:stageOut><Ready {stage} onmic={() => (micOpen = true)} onleave={leave} /></div>
+  {:else if phase === 'result'}<div class={['screen', { calling }]} in:stageIn={{ delay: 260 }} out:stageOut><Result {stage} onleave={leave} /></div>
+  {:else}<div class="screen play" out:stageOut={{ to: 1.06 }}>
     {#if laneOn || (editing && layout.lane.visible)}<canvas bind:this={laneEl} class="el" style={css('lane')} aria-hidden="true"></canvas>{/if}
     {#if words}{#if layout.lyrics.visible}<StaticLyrics lines={words} low={dock ? dockH + 16 : 0} bind:el={staticEl} />{/if}{:else if layout.lyrics.visible}<canvas bind:this={lyricEl} class="el lyr" style={css('lyrics')} style:transform="translateY({-lift}px)" aria-hidden="true"></canvas>{/if}
     <p class="sr" aria-live="off">{lineText}</p>
@@ -142,7 +151,7 @@
     {#if stage.st.status === 'loading' || stage.st.buffering}<p class="gap load" role="status">{stage.st.buffering ? t('stage.buffering') : t('common.loading')}</p>{/if}
     {#if dock}<Dock {stage} bind:panel onsongs={() => { panel = null; songsOpen = true; }} onsubs={askSubs ? answerSubs : null} {full} {loopFrom} onfull={fullscreen} onleave={leave} onmic={() => { panel = null; micOpen = true; }} onlead={toggleLead} onarrange={() => { panel = null; edited = layout; editing = true; }} onloop={loop} onclear={clearLoop} onpractice={practice} />{/if}
     {#if editing && edited}<LayoutEditor bind:layout={() => edited!, (v) => (edited = v)} {shape} onclose={() => (editing = false)} />{/if}
-  {/if}
+  </div>{/if}
   {#if calling && !singing}<div class="call"><CallStrip size={36} /></div>{/if}
   <Notices {stage} low={portrait} />
   {#if locked}<div class="lock"><h1>{t('stage.unlock')}</h1><p>{t('stage.unlock_hint')}</p><Button variant="primary" onclick={() => void stage.unlock()}>{t('stage.unlock_go')}</Button></div>{/if}
@@ -159,14 +168,18 @@
   .song, .note, .box { container-type: size; } .song { transition: opacity .5s; text-shadow: 0 1px 8px rgb(0 0 0 / .6); } .gone { opacity: 0; } .song b, .song span { display: block; } .song b { font-weight: 700; font-size: max(17px, 34cqh); line-height: 1.3; } .song span { font-size: max(14px, 24cqh); color: var(--ink-2); line-height: 1.4; } .center { text-align: center; } .right { text-align: right; }
   .note span { display: block; font-size: max(14px, 56cqh); font-weight: 700; line-height: 1.5; text-shadow: 0 1px 8px rgb(0 0 0 / .6); } .prog { background: rgb(255 255 255 / .16); } .prog i { display: block; height: 100%; min-height: 2px; background: var(--accent); transform-origin: 0; }
   /* 有通話時，成員列在最上面，其他內容往下讓出位置 */
-  .screen { position: absolute; inset: 0; } .calling { top: 60px; } .call { position: absolute; top: 10px; left: clamp(20px, 6vw, 200px); right: 20px; }
+  .screen { position: absolute; inset: 0; } .play { overflow: hidden; }
+  /* 開唱：音高從上面、歌詞從下面進來，歌名與演唱者最後淡入 */
+  .play > canvas.el { animation: lane-in .7s .12s var(--ease) both; } .play > canvas.lyr { animation: lyr-in .7s .2s var(--ease) both; } .play > :is(.song, .note, .box, .prog) { animation: soft-in .6s .35s both; }
+  @keyframes lane-in { from { opacity: 0; translate: 0 -48px; } } @keyframes lyr-in { from { opacity: 0; translate: 0 60px; } } @keyframes soft-in { from { opacity: 0; } } :global(.calm-motion) .play > canvas.el { animation-name: soft-in; }
+ .calling { top: 60px; } .call { position: absolute; top: 10px; left: clamp(20px, 6vw, 200px); right: 20px; }
   .mid { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; }
   .gap { position: absolute; left: 50%; transform: translate(-50%, -50%); font-size: var(--t-xl); font-weight: 700; color: var(--ink-2); display: flex; align-items: baseline; gap: .6em; text-shadow: 0 1px 10px rgb(0 0 0 / .6); } .load { top: 50%; }
   /* 間奏倒數放在右下角、進度線上方，不擋影片中央 */
   .rest { position: absolute; right: 3%; bottom: max(14px, 1.3vh); display: flex; align-items: baseline; gap: .5em; font-size: var(--tv); line-height: 1.2; font-weight: 700; color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); animation: rest .4s; } .rest b { color: var(--ink); min-width: 1.3em; text-align: right; } @keyframes rest { from { opacity: 0; } }
   .wordless { position: absolute; left: 50%; max-width: 90%; font-size: var(--t-xl); font-weight: 700; text-align: center; text-shadow: 0 1px 10px rgb(0 0 0 / .7); }
   /* 電視從三公尺外看：1080p 時文字至少 28px */
-  @media (min-width: 900px) and (min-height: 600px) { .stage { --tv: max(var(--t-lg), 2.6vh); } .screen, .off, .lock, .mid { --t-xs: 2.6vh; --t-sm: 2.6vh; --t: 2.6vh; --t-lg: max(calc(20px * var(--scale)), 2.9vh); font-size: var(--t); } }
+  @media (min-width: 900px) and (min-height: 600px) { :global(:root:has(main.stage)) { --toast-bottom: 15vh; --toast-size: max(16px, 2.6vh); } .stage { --tv: max(var(--t-lg), 2.6vh); } .screen, .off, .lock, .mid { --floor: 2.6vh; --t-xs: 2.6vh; --t-sm: 2.6vh; --t: 2.6vh; --t-lg: max(calc(20px * var(--scale)), 2.9vh); font-size: var(--t); } }
   .prac { position: absolute; left: 0; right: 0; text-align: center; font-size: var(--t-lg); display: flex; flex-wrap: wrap; justify-content: center; gap: 0 1em; padding: 0 16px; text-shadow: 0 1px 10px rgb(0 0 0 / .7); } .prac b { font-weight: 900; }
   .lock { position: absolute; z-index: 20 !important; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; background: rgb(0 0 0 / .82); } .lock h1 { font-size: var(--t-2xl); } .lock p { color: var(--ink-2); margin-bottom: 12px; } .off { position: absolute; left: 50%; bottom: 12px; translate: -50%; z-index: 9 !important; color: var(--warn); font-weight: 700; font-size: var(--tv); text-align: center; text-shadow: 0 1px 6px #000; }
 </style>
