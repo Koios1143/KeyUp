@@ -15,6 +15,16 @@ cargo test --config profile.dev.package.kara-dsp.opt-level=3 -p kara-dsp --test 
 
 Vocadito 引用：R. M. Bittner 等人，*vocadito: A dataset of solo vocals with f0, note, and lyric annotations*，2021。
 
+## 自己匯入的歌
+
+`tests/real_songs.rs` 讀已匯入的歌曲資料夾（`chart.json`、`f0.json`、`lead.flac`），只讀不寫，內容不放進 repo。需要 PATH 裡有 ffmpeg。
+
+```
+KARA_TEST_SONGS="歌曲資料夾一;歌曲資料夾二" cargo test --config profile.dev.package.kara-dsp.opt-level=3 -p kara-dsp --test real_songs -- --ignored --nocapture
+```
+
+分離出來的主唱有殘響和雜訊，偵測會比真的麥克風差；`the stored pitch line` 那一行直接用存好的音高線當演唱者，排除這個影響。
+
 ## 調整與報告分開
 
 歌手編號單數的 22 段（`Split::Tune`）用來選常數，雙數的 18 段（`Split::Report`）只用來報告。同一位歌手不會同時出現在兩邊。

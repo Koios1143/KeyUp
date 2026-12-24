@@ -87,7 +87,6 @@ fn original_singers() {
             }
         }
         println!("   live detector on the lead: nothing in {:.1} % of the line, over a semitone off in {:.1} %, of that an octave up {:.1} %", 100.0 * silent as f32 / count as f32, 100.0 * off as f32 / count as f32, 100.0 * octave as f32 / count as f32);
-        if std::env::var_os("SPOTS").is_some() { for (a, b) in [(34170, 34480), (43025, 43335), (77800, 78060), (25130, 25400), (73700, 73900), (30660, 30840), (55000, 55210), (59964, 60170), (155980, 156490)] { println!("   {a}: {}", t.raw.iter().filter(|r| r.t_ms >= a as f64 && r.t_ms < b as f64).step_by(2).map(|r| { let f = r.to_frame(0.0, 1.0); format!("{:.1}/{:.1}@{:.0}", f.midi.unwrap_or(0.0), line.get((r.t_ms / hop) as usize).and_then(|f| f.midi).unwrap_or(0.0), f.rms_db) }).collect::<Vec<_>>().join(" ")); } }
         for up in [-0.5f32, 0.5, -1.0, 1.0, -3.0, 3.0] { show(&format!("{up:+} semitones"), &[&frames(&t.raw, 0.0, up)]); }
         show("150 ms late", &[&frames(&t.raw, 150.0, 0.0)]);
         for (name, p, m, w, x) in [("strong", 15.0, 15.0, 0.0, 0.0), ("good", 30.0, 25.0, 0.02, 0.01), ("average", 50.0, 40.0, 0.05, 0.03), ("beginner", 90.0, 70.0, 0.12, 0.08), ("cannot hold the tune", 200.0, 120.0, 0.2, 0.15)] {

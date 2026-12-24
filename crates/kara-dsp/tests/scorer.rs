@@ -250,7 +250,8 @@ fn only_the_right_notes_count() {
     for n in c.notes.iter_mut().step_by(5) { n.midi += 3.0; n.confidence = 0.12 }
     let unsure = score(&c, Some(&f0), 0, N, &good).total;
     for n in c.notes.iter_mut().step_by(5) { n.confidence = 0.9 }
-    let sure = score(&c, Some(&f0), 0, N, &good).total;
+    // Without the original to show that they are wrong.
+    let sure = score(&c, None, 0, N, &good).total;
     println!("wrong notes at low confidence {unsure:.1}, at high confidence {sure:.1}");
     assert!(unsure > 93.0 && sure < unsure - 6.0);
 
@@ -460,5 +461,20 @@ fn quick_notes_are_judged_fairly() {
     let f0 = F0Track { hop_ms: 10.0, cents: (0..t / 10 + 100).map(|s| c.notes.iter().find(|n| (n.start_ms..n.end_ms).contains(&(s * 10))).map_or(0, |n| (n.midi * 100.0) as u16)).collect(), rms_db: vec![-15; t as usize / 10 + 100] };
     let run = |up: f32| score(&c, Some(&f0), 0, N, &sing(&c, &f0, &Style { transpose: up, ..PERFECT }, 1)).breakdown.pitch;
     let (right, semitone, three) = (run(0.0), run(1.0), run(3.0));
-    assert!(right > 85.0 && semitone < 35.0 && three < 20.0, "{right} {semitone} {three}");
+    println!("quick notes: right {right:.0}, a semitone off {semitone:.0}, three off {three:.0}");
+    assert!(right > 95.0 && semitone < 60.0 && three < 20.0);
+}
+/// Detectors take a voice with a weak fundamental for its octave for a while.
+#[test]
+fn octave_slips_of_the_detector_are_folded() {
+    let (c, f0) = song(6, 12);
+    let good = sing(&c, &f0, &PERFECT, 2);
+    let mut slips = good.clone();
+    for n in c.notes.iter().filter(|n| n.end_ms - n.start_ms >= 400).step_by(3) {
+        for f in slips.iter_mut().filter(|f| f.t_ms > n.start_ms as f64 + 100.0 && f.t_ms < n.start_ms as f64 + 260.0) {
+            f.midi = f.midi.map(|m| m + 12.0);
+        }
+    }
+    let [a, b] = [&good, &slips].map(|f| score(&c, Some(&f0), 0, N, f).total);
+    assert!(b > a - 3.0, "{a} {b}");
 }

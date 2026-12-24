@@ -65,7 +65,7 @@ pub fn difficulty_parts(chart: &Chart) -> Option<DifficultyParts> {
     let leaps = (leap / leap_w.max(1.0) * 3.0).min(1.0);
     let speed = ((notes.len() as f32 / (sung / 1000.0) - 1.5) / 4.5).clamp(0.0, 1.0);
     let runs = (quick / notes.len() as f32 * 2.5).min(1.0);
-    let long = (notes.iter().map(|n| dur(n)).filter(|d| *d > 1200.0).sum::<f32>() / sung * 1.6).min(1.0);
+    let long = (notes.iter().map(|n| dur(n)).filter(|d| *d > 1200.0).fold(0.0, |a, d| a + d) / sung * 1.6).min(1.0);
     // Over all notes: those that are too uncertain to use say the most about the melody.
     let (sum, weight) = chart.notes.iter().filter(|n| n.confidence.is_finite()).fold((0.0, 0.0), |(s, w), n| (s + n.confidence * dur(n), w + dur(n)));
     Some(DifficultyParts { range: (2.0 * span + extent) / 3.0, leaps, speed, runs, long_notes: long, estimated: sum < SURE_MELODY * weight })
@@ -227,6 +227,12 @@ mod tests {
         assert_eq!(top(&parts((0..60).map(|i| note(i * 210, 200, 60.0 + (i % 2) as f32)).collect())), "runs");
         assert_eq!(top(&parts((0..10).map(|i| note(i * 2500, 2000, 60.0)).collect())), "long");
         assert!(difficulty_parts(&chart(vec![])).is_none());
+    }
+    /// The sum of nothing is -0.0, which goes out as "-0.0".
+    #[test]
+    fn no_long_notes_is_plain_zero() {
+        let p = difficulty_parts(&chart((0..40).map(|i| note(i * 500, 450, 60.0)).collect())).unwrap();
+        assert!(p.long_notes == 0.0 && p.long_notes.is_sign_positive());
     }
     #[test]
     fn unsure_melody_is_an_estimate() {

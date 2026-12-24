@@ -590,7 +590,7 @@ impl Scorer {
         let (mut tail_lost, mut held) = (false, None);
         if n.ms() >= 450.0 {
             let span: Vec<bool> = (a + shift..b + shift)
-                .filter(|s| !n.doubtful || !(track.at(*s).is_nan() && original(*s).is_nan()))
+                .filter(|s| !(n.doubtful && track.at(*s).is_nan() && original(*s).is_nan()))
                 .map(|s| (track.at(s) - target).abs() < 1.5 || (track.at(s) - original(s)).abs() < 1.5)
                 .collect();
             let count = span.len().max(1) as f32;
@@ -910,7 +910,19 @@ impl Track {
                 v[i] = a.max(b).min(a.min(b).max(c));
             }
         }
-        clean_runs(&mut v);
+        clean_runs(&mut v, &|a, b| {
+            // Most of every note touched has to be free of it: whoever sings a whole note in another
+            // octave means it. Nor may the melody itself leap here.
+            let (start, end) = ((from + a as i64) as f64 * SLOT_MS, (from + b as i64) as f64 * SLOT_MS);
+            let (mut low, mut high) = (f32::MAX, f32::MIN);
+            for n in line.notes.iter().filter(|n| n.end > start - 100.0 && n.start < end + 100.0) {
+                (low, high) = (low.min(n.midi), high.max(n.midi));
+                if n.end.min(end) - n.start.max(start) > (0.6 * (n.end - n.start)).max(50.0) {
+                    return false;
+                }
+            }
+            high - low < 8.0
+        });
         Self { from, v, gated }
     }
     fn at(&self, slot: i64) -> f32 {
@@ -918,8 +930,14 @@ impl Track {
     }
 }
 
-/// Folds octave slips of up to 50 ms back into place and drops isolated blips.
-fn clean_runs(v: &mut [f32]) {
+/// Longest octave slip in slots. Voices with a weak fundamental make the detector jump up by exactly
+/// an octave and back within a frame each, which no singer does.
+const SLIP: usize = 30;
+/// Detectors slip now and then. More than this share of the singing is somebody trying their luck.
+const SLIPS: f32 = 0.12;
+/// Folds octave slips back into place and drops isolated blips. Slips of more than 50 ms only where
+/// `slip` believes them.
+fn clean_runs(v: &mut [f32], slip: &dyn Fn(usize, usize) -> bool) {
     // Runs without a jump of more than 6 semitones.
     let mut runs: Vec<(usize, usize)> = vec![];
     for i in 0..v.len() {
@@ -931,13 +949,23 @@ fn clean_runs(v: &mut [f32]) {
             _ => runs.push((i, i + 1)),
         }
     }
+    let mut slips: Vec<(usize, usize, f32)> = vec![];
     for k in 0..runs.len() {
         let (a, b) = runs[k];
-        if b - a > 5 {
+        if b - a > SLIP {
             continue;
         }
         let left = (k > 0 && runs[k - 1].1 == a).then(|| v[a - 1]);
         let right = (k + 1 < runs.len() && runs[k + 1].0 == b).then(|| v[b]);
+        if b - a > 5 {
+            if let (Some(l), Some(r)) = (left, right) {
+                let oct = ((v[a] - l) / 12.0).round() * 12.0;
+                if oct.abs() == 12.0 && (v[a] - oct - l).abs() < 1.5 && (v[b - 1] - oct - r).abs() < 1.5 && slip(a, b) {
+                    slips.push((a, b, oct));
+                }
+            }
+            continue;
+        }
         if let (Some(l), Some(r)) = (left, right)
             && (l - r).abs() < 1.5
         {
@@ -949,6 +977,12 @@ fn clean_runs(v: &mut [f32]) {
             }
         } else if left.is_none() && right.is_none() && b - a <= 2 {
             v[a..b].fill(f32::NAN);
+        }
+    }
+    let voiced = v.iter().filter(|x| !x.is_nan()).count() as f32;
+    if slips.iter().map(|s| s.1 - s.0).sum::<usize>() as f32 <= SLIPS * voiced {
+        for (a, b, oct) in slips {
+            v[a..b].iter_mut().for_each(|x| *x -= oct);
         }
     }
 }
