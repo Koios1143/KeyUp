@@ -1,0 +1,142 @@
+# KeyUp Karaoke
+
+可以自己架設的卡拉OK系統。貼上 YouTube、Bilibili 網址或放入自己的音檔，就會自動去除人聲、尋找並核對歌詞、逐字對時、產生音高譜，唱的時候即時顯示音高並評分。
+
+- 電腦、電視、手機都用同一套介面。手機掃描 QR 碼就能點歌與遙控，不需要安裝 App。
+- 支援華語、粵語、台語、日文、英文、韓文。台語的自動辨識較弱，可能需要自己提供歌詞。
+- 所有資料都在你的電腦上。只有搜尋歌曲、抓取歌詞、下載歌曲和模型時會連線到外部。
+
+## 目前的狀態
+
+以下**還沒有實際測試**，可能遇到問題：
+
+- 真實的麥克風、喇叭、擴大機、手機與 iPhone
+- macOS 與 Linux 桌面版
+- Docker 容器
+- 在全新的電腦上從頭安裝到能唱歌
+
+音高、評分、消除漏音與防嘯叫是用錄音和模擬的房間測量的。
+
+## 安裝（Windows）
+
+1. 執行 `karaoke-<版本>-windows-x64-setup.exe`。不需要系統管理員權限。
+   安裝檔還沒有數位簽章，Windows 可能顯示「Windows 已保護您的電腦」。確認檔案來源後，選「其他資訊」→「仍要執行」。
+2. 開啟程式，選擇使用情境，建立擁有者帳號。
+3. 選擇演唱語言與模型等級，確認清單後下載。
+4. 選擇喇叭與麥克風，完成設定，匯入第一首歌。
+
+逐步說明見 [docs/INSTALL.md](docs/INSTALL.md)。安裝檔只有程式本身，模型、FFmpeg、yt-dlp 和 Python 環境在需要時才下載，大小見[會下載什麼](docs/INSTALL.md#會下載什麼)。
+
+不想安裝：解壓縮 `karaoke-<版本>-windows-x64-portable.zip`，執行 `karaoke.exe`。資料放在同一個資料夾的 `data`，可以整個搬走。
+
+macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/INSTALL.md)。
+
+## 三種使用情境
+
+第一次啟動時選擇。它只決定一組預設值，之後每一項都能在設定中單獨更改。
+
+| 情境 | 適合 | 預設 |
+|---|---|---|
+| 主機接電視 | 客廳、包廂 | 手機可以點歌；輪流點歌；開喇叭唱時消除漏音、自動抑制嘯叫 |
+| 自己使用 | 在電腦前練唱 | 只有這台電腦能連線 |
+| 架設伺服器 | NAS、沒有螢幕的主機 | 其他裝置用瀏覽器連線；開放線上房間與 API |
+
+接了第二個螢幕時，舞台會開在另一個螢幕，原本的視窗留著點歌。按 `Ctrl+,` 開啟桌面程式選項，可以更改使用的螢幕、全螢幕、登入時啟動、系統匣圖示，以及啟動後直接開啟舞台。後面三項預設關閉。
+
+## 可以調整的功能
+
+- **輪播背景**：歌曲沒有影片也沒有封面時，舞台輪播你準備的圖片與影片。在設定 →「外觀」加入檔案，可以調整每張圖片的秒數與使用時機。沒有加入檔案時是單色背景。
+- **防嘯叫**：在設定 →「音訊」或手機遙控選「自動、開、關」。自動是人聲從喇叭播出時開啟，用耳機時關閉。它能降低嘯叫，但不保證不發生；發生時請讓麥克風遠離喇叭，或調低音量。
+- **換新房號**：房號被不認識的人知道時，在房間頁或設定 →「網路與手機」更換。已經在裡面的人不受影響。
+- **演唱語言**：預設華語、日文、韓文、英文，可以加選台語與粵語。只下載選取語言需要的模型；匯入其他語言的歌時會先詢問。
+
+## 需要的設備
+
+| | 最低 | 建議 |
+|---|---|---|
+| 系統 | Windows 10 21H2、macOS 12、Ubuntu 22.04 | Windows 11 |
+| 記憶體 | 8 GB | 16 GB |
+| 顯示卡 | 不需要，但匯入較慢 | NVIDIA，8 GB 以上 |
+| 硬碟 | 30 GB | 60 GB 以上，SSD |
+
+匯入和演唱可以分開：沒有好顯示卡的電腦一樣能播放與評分，匯入可以交給[家裡另一台電腦](docs/INSTALL.md#家裡的電腦負責運算)。選預設的四種語言時，模型約為 2.0 GB（輕量）、9.0 GB（標準）、16.9 GB（最佳）。標準與最佳另外需要 Python 環境，有 NVIDIA 顯示卡時約下載 2.3 GB，沒有時約 0.5 GB。
+
+手機要當麥克風時，瀏覽器規定必須使用 https 網址，設定方法見 [docs/INSTALL.md](docs/INSTALL.md#https-與手機麥克風)。只點歌和遙控不需要。
+
+## 更新
+
+目前沒有自動更新。下載新版安裝檔直接執行，會先關閉舊版再覆蓋，歌曲和設定都會保留。免安裝版請用新的 `karaoke.exe` 取代舊的。
+
+更新前建議先關閉程式，備份資料夾裡的 `karaoke.db`、`settings.json`、`library`，以及 `avatars`、`recordings`、`backgrounds`。
+
+## 移除
+
+到 Windows「設定 → 應用程式 → 已安裝的應用程式」移除。
+
+- 歌曲、帳號、成績和錄音**不會**被刪除，留在 `%LOCALAPPDATA%\karaoke`。
+- 移除時勾選「刪除應用程式資料」，會刪掉下載的模型、工具、Python 環境和記錄檔。下載暫存 `cache` 會留下，可能有數 GB，可以自行刪除。
+- 要完全清除，再自行刪除 `%LOCALAPPDATA%\karaoke`，以及你另外指定的資料夾和曲庫。
+
+## 常見問題
+
+**手機連不上**
+1. 手機和電腦要在同一個 Wi-Fi，不能是訪客網路。
+2. 設定 →「網路與手機」→ 開啟「區域網路連線」。
+3. 還是連不上時，到 Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆，勾選 `karaoke` 的「私人」。
+
+**顯示「無法啟動」**：按「開啟記錄檔」，看 `desktop.log` 最後幾行。
+
+**顯示「找不到資料夾」**：資料放在外接硬碟而硬碟沒接上。接上後按「重試」。
+
+**網址的埠號不是 7800**：7800 被其他程式占用時會自動改用別的埠號。關閉那個程式後重新啟動，或在設定指定固定的埠號。
+
+**匯入很慢或停在等待顯示卡**：其他程式正在使用顯示記憶體。關閉它們，或改用較低的模型等級。
+
+**聲音延遲、分數偏低**：在設定 →「音訊」執行延遲校正。藍牙耳機的延遲太高，不適合用來唱歌。
+
+**忘記擁有者的 PIN**：下載伺服器版，在同一台電腦執行 `karaoke-server --reset-owner-pin`（先關閉桌面程式）。
+
+**程式突然關閉**：資料夾的 `logs` 裡有 `crash-*.log`，回報問題時請附上。記錄檔只留在你的電腦上，不會自動傳送。
+
+## 模型與授權
+
+程式碼採用 MIT 或 Apache-2.0。安裝檔不含任何模型；選擇後才從原作者的頁面下載，各有自己的授權。**預設組合供個人使用**，標示「否」的模型不在可商用的組合裡。
+
+| 工作 | 模型 | 等級 | 授權 | 可商用 |
+|---|---|---|---|---|
+| 人聲分離 | [Mel-Band RoFormer (Kim)](https://huggingface.co/KimberleyJSN/melbandroformer)，輕量用 [ONNX 版](https://huggingface.co/chibifire/mel-band-roformer-onnx) | 輕量、標準 | MIT | 是 |
+| 人聲分離 | [BS-RoFormer Leap Xe](https://huggingface.co/pcunwa/BS-Roformer-Leap) | 最佳 | 作者未標示 | 否 |
+| 主唱與和聲 | [BS-RoFormer Karaoke (anvuew)](https://huggingface.co/anvuew/karaoke_bs_roformer) | 標準、最佳 | GPL-3.0 | 否（註 1） |
+| 歌詞辨識與對時 | [Omnilingual CTC 1B v2](https://github.com/facebookresearch/omnilingual-asr) | 輕量 | Apache-2.0 | 是 |
+| 歌詞辨識 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf)、[Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（英文） | 標準、最佳 | Apache-2.0 | 是 |
+| 歌詞辨識 | [FireRedASR2](https://huggingface.co/FireRedTeam/FireRedASR2-AED)（台語） | 最佳 | Apache-2.0 | 是 |
+| 歌詞辨識 | [Whisper](https://huggingface.co/openai/whisper-large-v3) | 自行選用 | Apache-2.0 | 是 |
+| 歌詞對時 | [MMS forced aligner](https://huggingface.co/MahmoudAshraf/mms-300m-1130-forced-aligner) | 標準、最佳 | CC-BY-NC-4.0 | **禁止** |
+| 歌詞對時 | [w2v-BERT lyrics](https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc) | 標準、最佳 | MIT | 是 |
+| 歌詞對時 | [wav2vec2 日文](https://huggingface.co/jonatasgrosman/wav2vec2-large-xlsr-53-japanese)、[HuBERT](https://huggingface.co/facebook/hubert-large-ls960-ft)（英文） | 最佳 | Apache-2.0 | 是 |
+| 音高與音符 | [SwiftF0](https://github.com/lars76/swift-f0) | 輕量 | MIT | 是（註 2） |
+| 音高、音符、節拍 | [RMVPE](https://huggingface.co/lj1995/VoiceConversionWebUI)、[GAME](https://github.com/openvpi/GAME)、[Beat This!](https://github.com/CPJKU/beat_this) | 標準、最佳 | MIT | 是 |
+| 語音偵測、語言 | [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD)、[FireRedLID](https://huggingface.co/FireRedTeam/FireRedLID)（只有最佳，加選粵語時） | 標準、最佳 | Apache-2.0 | 是 |
+| 讀影片標題 | [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)，以 [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）執行 | 標準、最佳 | Apache-2.0 | 是 |
+
+- 註 1：GPL-3.0 本身不禁止商業使用，這裡保守地不列入可商用的組合。
+- 註 2：作者說明部分訓練資料不允許商業使用，影響尚無定論。
+
+**用在營業場所或公開服務時**，避開標示「否」與「禁止」的模型：
+
+- 輕量：使用的模型都可商用。不要另外安裝 MMS，因為輕量的模型失敗時，會改用已安裝的其他模型。
+- 標準：在設定 →「模型」→「進階」關閉「分開主唱與和聲」，並在「各項工作的模型」把每種語言的歌詞對時都改成 w2v-BERT lyrics。已經下載過 MMS 時要刪除，因為對時會使用所有已安裝的對時模型。
+- 最佳：英文對時會加上 MMS，只改設定無法避開，請改用標準。
+
+下載前的清單會列出每個模型的授權，請以清單為準。另外要自行取得歌曲、歌詞與公開演出的授權。YouTube 的服務條款不允許下載影片，請自行判斷是否使用網址匯入。
+
+yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，macOS 為 GPL）、Deno（MIT）、uv（Apache-2.0 或 MIT）是獨立的程式，在使用時從各自的發布頁下載，不包含在安裝檔裡。第三方套件的完整清單與授權全文在 `web/public/licenses.txt`，執行中的程式可以在 `/licenses.txt` 看到。
+
+## 開發
+
+```powershell
+./scripts/dev.ps1 -Demo     # 伺服器與網頁，使用合成的示範歌曲
+./scripts/build.ps1         # 建置全部，成品在 dist/
+```
+
+架構與約定見 [docs/PLAN.md](docs/PLAN.md) 和 [docs/CONTRACTS.md](docs/CONTRACTS.md)。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。
