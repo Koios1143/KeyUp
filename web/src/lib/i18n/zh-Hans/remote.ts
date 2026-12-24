@@ -13,7 +13,7 @@ export default {
   off_by_host: '主机已关闭手机遥控', off_hint: '仍然可以浏览歌曲。主机重新打开后，点“重试”即可加入。',
   not_joined: '尚未加入房间', not_joined_hint: '扫描屏幕上的二维码，或输入房号。',
   guard: { title: '防啸叫', hint: '自动：从音箱播出时打开，使用耳机时关闭。', auto: '自动', on: '开', off: '关', active: '检测到啸叫，已自动抑制。如果持续出现，请让麦克风离音箱远一点，或调低音量。' },
-  mics: { title: '麦克风音量与效果', mine: '你正在使用', used: '{name} 使用中', free: '没有人使用', take: '我用这支', give: '不用了', gain: '收音音量' },
+  mics: { title: '麦克风音量与效果', mine: '你正在使用', used: '{name} 使用中', free: '没有人使用', take: '我用这支', give: '不用了', gain: '麦克风增益' },
   mic: {
     title: '手机麦克风', open: '用手机当麦克风', what: '声音会传到舞台，用来评分和录音，不会从音箱播出。', enable: '打开麦克风', disable: '关闭麦克风', mute: '静音', unmute: '取消静音', muted: '已静音', mode: '收音方式', always: '持续收音', hold: '按住演唱', holding: '收音中', hold_hint: '按住按钮时才会收音，松开即静音。', level: '音量', device: '麦克风', asking: '请在浏览器的提示中允许使用麦克风。',
     waiting: '正在连接到舞台', reconnecting: '连接不稳，正在重新连接', no_answer: '舞台没有响应。请确认舞台页面已打开，并在同一网络。', on: '麦克风已打开', latency: '延迟 {ms} 毫秒，评分时会扣除。', latency_wait: '正在测量延迟', latency_high: '延迟 {ms} 毫秒，偏高。靠近路由器或改用 5 GHz 可以改善。',

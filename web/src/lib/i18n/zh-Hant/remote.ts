@@ -10,7 +10,7 @@ export default {
   off_by_host: '主機已關閉手機遙控', off_hint: '仍然可以瀏覽歌曲。主機重新開啟後，按「重試」即可加入。',
   not_joined: '尚未加入房間', not_joined_hint: '掃描畫面上的 QR 碼，或輸入房號。',
   guard: { title: '防嘯叫', hint: '自動：從喇叭播出時開啟，使用耳機時關閉。', auto: '自動', on: '開', off: '關', active: '偵測到嘯叫，已自動抑制。若持續發生，請讓麥克風離喇叭遠一點，或調低音量。' },
-  mics: { title: '麥克風音量與效果', mine: '你正在使用', used: '{name} 使用中', free: '沒有人使用', take: '我用這支', give: '不用了', gain: '收音音量' },
+  mics: { title: '麥克風音量與效果', mine: '你正在使用', used: '{name} 使用中', free: '沒有人使用', take: '我用這支', give: '不用了', gain: '麥克風增益' },
   mic: {
     title: '手機麥克風', open: '用手機當麥克風', what: '聲音會傳到舞台，用來評分與錄音，不會從喇叭播出。', enable: '開啟麥克風', disable: '關閉麥克風', mute: '靜音', unmute: '取消靜音', muted: '已靜音', mode: '收音方式', always: '持續收音', hold: '按住演唱', holding: '收音中', hold_hint: '按住按鈕才會收音，放開即靜音。', level: '音量', device: '麥克風', asking: '請在瀏覽器的提示中允許使用麥克風。',
     waiting: '正在連線到舞台', reconnecting: '連線不穩，正在重新連線', no_answer: '舞台沒有回應。請確認舞台頁面開著，並在同一個網路。', on: '麥克風已開啟', latency: '延遲 {ms} 毫秒，評分時會扣除。', latency_wait: '正在測量延遲', latency_high: '延遲 {ms} 毫秒，偏高。靠近無線基地台或改用 5 GHz 可以改善。',

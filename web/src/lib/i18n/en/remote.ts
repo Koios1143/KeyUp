@@ -12,7 +12,7 @@ export default {
   off_by_host: 'The phone remote is turned off on the host computer', off_hint: 'You can still browse songs. When it’s back on, tap “Try again” to join.',
   not_joined: 'You’re not in a room', not_joined_hint: 'Scan the QR code on the screen or enter the room code.',
   guard: { title: 'Feedback guard', hint: 'Auto: on for speakers, off for headphones.', auto: 'Auto', on: 'On', off: 'Off', active: 'Feedback detected and suppressed. If it keeps happening, move the mic away from the speakers or turn it down.' },
-  mics: { title: 'Mic volume and effects', mine: 'You’re using this', used: '{name} is using this', free: 'Not in use', take: 'Use this', give: 'Release', gain: 'Mic volume' },
+  mics: { title: 'Mic volume and effects', mine: 'You’re using this', used: '{name} is using this', free: 'Not in use', take: 'Use this', give: 'Release', gain: 'Mic gain' },
   mic: {
     title: 'Phone mic', open: 'Use phone as mic', what: 'Your voice goes to the stage for scoring and recording. It doesn’t play through the speakers.', enable: 'Turn on mic', disable: 'Turn off mic', mute: 'Mute', unmute: 'Unmute', muted: 'Muted', mode: 'Mic mode', always: 'Always on', hold: 'Hold to sing', holding: 'Mic is on', hold_hint: 'The mic is only on while you hold the button.', level: 'Volume', device: 'Microphone', asking: 'Allow the microphone when your browser asks.',
     waiting: 'Connecting to the stage', reconnecting: 'Unstable connection. Reconnecting', no_answer: 'The stage isn’t responding. Check that it’s open and on the same network.', on: 'Mic is on', latency: '{ms} ms delay, corrected in scoring.', latency_wait: 'Measuring delay', latency_high: '{ms} ms delay, which is high. Move closer to the router or use 5 GHz Wi-Fi.',

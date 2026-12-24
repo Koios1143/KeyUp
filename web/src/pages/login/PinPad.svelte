@@ -33,7 +33,7 @@
   </form>
 {:else}
 <div class="pad" bind:this={el}>
-  <p class={['dots', { bad: error }]} role="status" aria-label={t('profile.login.pin_count', { n: pin.length })}>{#each Array(Math.max(4, pin.length)) as _, i (i)}<i class={{ on: i < pin.length }}></i>{/each}</p>
+  <p class={['dots', { bad: error }]} role="status" aria-label={t('profile.login.pin_count', { n: pin.length })}>{#each Array(pin.length) as _, i (i)}<i></i>{/each}</p>
   <p class="err" role="alert">{error ?? ''}</p>
   <div class="keys" role="group" aria-label={t('profile.login.pin_title')}>
     {#each keys as k (k)}<button type="button" data-k={k} class={{ ok: k === 'ok' }} disabled={k === 'ok' && (pin.length < 4 || busy)} aria-label={k === 'del' ? t('profile.login.pin_clear') : k === 'ok' ? t('profile.login.pin_ok') : undefined} onclick={() => press(k)}>{#if k === 'del'}<Delete size="1.1em" />{:else if k === 'ok'}<ArrowRight size="1.1em" />{:else}{k}{/if}</button>{/each}
@@ -45,7 +45,7 @@
 <style>
   form { display: grid; gap: 16px; width: min(calc(320px * var(--scale)), calc(100vw - 40px)); }
   .pad { --k: calc(clamp(60px, 9.5dvh, 84px) * var(--scale)); display: grid; justify-items: center; }
-  .dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; min-height: 16px; } .dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--fill-3); transition: background .12s, transform .2s var(--ease); } .dots .on { background: var(--ink); transform: scale(1.15); } .bad { animation: no .34s; } @keyframes no { 25% { transform: translateX(-9px); } 60% { transform: translateX(7px); } }
+  .dots { display: flex; justify-content: center; flex-wrap: wrap; gap: 14px; min-height: 16px; } .dots i { width: 14px; height: 14px; border-radius: 50%; background: var(--ink); } .bad { animation: no .34s; } @keyframes no { 25% { transform: translateX(-9px); } 60% { transform: translateX(7px); } }
   .err { min-height: 1.5em; margin: 10px 0 8px; color: var(--bad); font-weight: 700; text-align: center; max-width: 26ch; }
   .keys { display: grid; grid-template-columns: repeat(3, var(--k)); gap: calc(12px * var(--scale)); } button { display: grid; place-items: center; height: var(--k); border-radius: 50%; background: var(--fill); font-size: calc(var(--k) * .38); font-weight: 700; transition: background .15s, transform .15s var(--ease); } button:hover { background: var(--fill-2); } button:active { transform: scale(.94); } button:focus-visible { border-radius: 50%; }
   [data-k='del'] { background: none; } .ok { background: var(--accent); color: var(--on-accent); } .ok:hover { background: var(--accent); } .ok:disabled { background: var(--fill); color: var(--ink-3); cursor: default; }
