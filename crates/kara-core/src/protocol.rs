@@ -1,0 +1,238 @@
+//! 房間狀態與 WebSocket 訊息。伺服器是唯一的狀態來源：
+//! 任何裝置送出 `ClientMessage`，伺服器套用後廣播 `ServerMessage`。
+
+use crate::{ApiError, Backgrounds, Badge, IceServer, Id, ImportJob, LiveScore, MicConfig, Part, PartySettings, Performance, PitchFrame, Profile, Song, UnixMs, VoiceFx};
+
+model! { pub enum ClientKind { /** 播放影片與聲音的主畫面 */ Stage, /** 手機遙控 */ Remote, /** 線上參加者，自己播放並演唱 */ Singer, /** 只看 */ Viewer } }
+model! {
+    #[derive(Default)]
+    pub enum RoomMode { #[default] Local, /** 一人一首 */ Turns, /** 一人一句 */ Split, /** 領唱在前、其餘依序延遲的合唱 */ Chain }
+}
+model! {
+    pub struct Mix { pub instrumental: f32, pub lead: f32, pub backing: f32, pub mic: f32 }
+}
+impl Default for Mix { fn default() -> Self { Self { instrumental: 0.9, lead: 0.0, backing: 0.5, mic: 1.0 } } }
+model! {
+    /// 位置推算：playing 時目前位置 = position_ms + (伺服器現在時間 - at) × rate。
+    pub struct Transport {
+        pub playing: bool,
+        pub position_ms: f64,
+        pub at: UnixMs,
+        pub rate: f32,
+        /// 半音，-12..=12。
+        pub key: i8,
+        pub mix: Mix,
+        pub loop_ms: Option<(f64, f64)>,
+        /// 停止演唱時由原唱補上。
+        pub fill_in: bool,
+        pub chorus_only: bool,
+    }
+}
+impl Default for Transport {
+    fn default() -> Self { Self { playing: false, position_ms: 0.0, at: 0.0, rate: 1.0, key: 0, mix: Mix::default(), loop_ms: None, fill_in: false, chorus_only: false } }
+}
+model! { pub struct SingerSlot { pub part: Part, pub profile: Option<Profile>, pub mic_id: Option<String>, pub member_id: Option<Id> } }
+model! {
+    pub struct QueueItem {
+        pub id: Id,
+        pub song: Song,
+        pub requested_by: Option<Profile>,
+        pub singers: Vec<SingerSlot>,
+        pub key: i8,
+        pub rate: f32,
+        #[serde(default)]
+        pub chorus_only: bool,
+        /// 這次要不要顯示音高與評分。
+        #[serde(default = "yes")]
+        pub scoring: bool,
+        pub added_at: UnixMs,
+    }
+}
+model! {
+    pub struct Member { pub id: Id, pub kind: ClientKind, pub profile: Option<Profile>, pub mic: bool, pub latency_ms: Option<f32>, pub connected: bool, /** Chain 模式的順序，0 為領唱 */ pub order: u8 }
+}
+model! { pub enum RoomPhase { Idle, Ready, Singing, Result } }
+model! {
+    pub struct HistoryItem { pub item: QueueItem, pub skipped: bool, pub finished_at: UnixMs, pub performances: Vec<Id> }
+}
+model! {
+    /// 一支正在當麥克風用的手機。
+    pub struct PhoneMicState {
+        /// 對應 `Room.mics` 的 id。
+        pub mic_id: Id,
+        pub member_id: Id,
+        /// 聲音也從喇叭播出。預設關閉。
+        pub speaker: bool,
+        /// 被主持人靜音。
+        pub muted: bool,
+        pub latency_ms: Option<f32>,
+        /// 網路不穩，聲音可能中斷。
+        pub weak: bool,
+    }
+}
+model! {
+    /// 防嘯叫。
+    #[derive(Default)]
+    pub struct FeedbackState {
+        /// 主持人的選擇，null 為自動。
+        pub setting: Option<bool>,
+        /// 目前正在壓制嘯叫的麥克風 id。
+        pub active: Vec<Id>,
+    }
+}
+model! {
+    pub struct Room {
+        pub id: Id,
+        /// 6 位房號。
+        pub code: String,
+        /// 這台主機自己的房間；false 是線上房間。
+        #[serde(default)]
+        pub is_local: bool,
+        pub name: String,
+        pub mode: RoomMode,
+        pub phase: RoomPhase,
+        pub host: Option<Id>,
+        pub members: Vec<Member>,
+        pub queue: Vec<QueueItem>,
+        pub current: Option<QueueItem>,
+        /// 本次唱過與切掉的歌，新的在前，最多 200 首。
+        #[serde(default)]
+        pub history: Vec<HistoryItem>,
+        /// 房主暫停點歌。
+        #[serde(default)]
+        pub queue_locked: bool,
+        /// 可以復原上一個清單操作。
+        #[serde(default)]
+        pub can_undo: bool,
+        /// 目前的派對規則，讓訪客的介面先知道哪些操作可用。
+        #[serde(default)]
+        pub party: PartySettings,
+        pub transport: Transport,
+        pub mics: Vec<MicConfig>,
+        #[serde(default)]
+        pub phone_mics: Vec<PhoneMicState>,
+        #[serde(default)]
+        pub feedback: FeedbackState,
+        /// 所有人共用一支麥克風，分不出誰在唱：合唱只有一個共同的分數。見 `MicWiring::shared`。
+        #[serde(default)]
+        pub shared_mic: bool,
+        /// 每次變更加 1，用來偵測漏訊息。
+        pub revision: f64,
+    }
+}
+
+model! {
+    pub union ClientMessage {
+        /// 連線後第一則。token 為登入憑證；沒有則為訪客。
+        Hello { kind: ClientKind, room: Option<String>, token: Option<String>, name: Option<String> },
+        Ping { t: f64 },
+        // 播放
+        Play, Pause, Restart, Skip,
+        Seek { position_ms: f64 },
+        SetKey { key: i8 },
+        SetRate { rate: f32 },
+        SetMix { mix: Mix },
+        SetLoop { loop_ms: Option<(f64, f64)> },
+        SetFillIn { on: bool },
+        SetChorusOnly { on: bool },
+        // 清單
+        Enqueue { song_id: Id, key: Option<i8>, next: bool, singers: Vec<SingerSlot> },
+        /// 整張歌單照順序加入待唱清單，略過還不能唱的歌。
+        EnqueuePlaylist { playlist_id: Id, shuffle: bool },
+        Dequeue { item_id: Id },
+        MoveItem { item_id: Id, index: u32 },
+        /// 結束目前歌曲，立刻播放這一首。
+        PlayNow { item_id: Id },
+        ShuffleQueue,
+        ClearQueue,
+        /// 復原上一次刪除、清空、洗牌或移動。
+        UndoQueue,
+        LockQueue { on: bool },
+        /// 把待唱清單或已唱清單存成歌單。
+        SaveQueue { name: String, history: bool },
+        UpdateItem { item_id: Id, key: Option<i8>, rate: Option<f32>, chorus_only: Option<bool>, scoring: Option<bool>, singers: Option<Vec<SingerSlot>> },
+        // 房間
+        SetMode { mode: RoomMode },
+        /// 本機房間的另一個舞台接手當主畫面，由它播放聲音。
+        MakeMainStage,
+        /// `member_id` 省略時是自己。主持人可以排別人的順序、關掉別人的麥克風，但不能替別人開啟。
+        SetMember { #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] member_id: Option<Id>, mic: Option<bool>, order: Option<u8>, latency_ms: Option<f32> },
+        /// 主持人把人移出房間，五分鐘內不能再加入。
+        RemoveMember { member_id: Id },
+        /// 主持人關閉線上房間。
+        CloseRoom,
+        /// 調整麥克風效果；自己正在用的麥克風都能調，其他需要房主。
+        SetMicFx { mic_id: Id, fx: VoiceFx },
+        SetMicGain { mic_id: Id, gain_db: f32 },
+        /// 手機麥克風。`speaker` 由本人或主持人切換，`muted` 只有主持人能改。
+        SetPhoneMic { mic_id: Id, speaker: Option<bool>, muted: Option<bool> },
+        AssignMic { mic_id: String, profile_id: Option<Id> },
+        /// 防嘯叫，null 為自動。需要能管理房間。
+        SetFeedbackGuard { on: Option<bool> },
+        Reaction { emoji: String },
+        /// WebRTC 交涉，原樣轉送給 to。
+        Signal { to: Id, data: String },
+        // 只有 Stage/Singer 會送
+        /// 舞台每秒回報一次真實位置，伺服器據此修正 transport。
+        Position { position_ms: f64, playing: bool },
+        Pitch { part: Part, frames: Vec<PitchFrame> },
+        Live { score: LiveScore },
+        Finished { result: Vec<Performance> },
+        DismissResult,
+    }
+}
+model! {
+    pub union ServerMessage {
+        Welcome {
+            member_id: Id, room: Room, server_time: UnixMs,
+            /// WebRTC 用的伺服器。帳號密碼只給已登入的人。
+            #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] ice_servers: Option<Vec<IceServer>>,
+        },
+        Pong { t: f64, server_time: UnixMs },
+        /// 完整房間狀態。任何變更都送一次。
+        RoomState { room: Room },
+        /// 高頻訊息，不改變 revision。
+        Transport { transport: Transport },
+        /// `member_id` 是送出的人；主機的原生音訊沒有。
+        Pitch { #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] member_id: Option<Id>, part: Part, frames: Vec<PitchFrame> },
+        Live { #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] member_id: Option<Id>, score: LiveScore },
+        Result { performances: Vec<Performance> },
+        Reaction { member_id: Id, emoji: String },
+        Signal { from: Id, data: String },
+        Job { job: ImportJob },
+        SongUpdated { song: Song },
+        SongRemoved { song_id: Id },
+        PlaylistChanged { playlist_id: Id },
+        /// 輪播背景的清單或設定改變。內容和 `GET /backgrounds` 相同。
+        BackgroundsChanged { backgrounds: Backgrounds },
+        /// 其他頁面用得到的設定改變了。不含內容；隨機等 0–3 秒再讀一次 `GET /info`，很多手機才不會同時來問。
+        InfoChanged,
+        /// 有人獲得徽章。
+        BadgeEarned { profile: Profile, badge: Badge },
+        Error { error: ApiError },
+    }
+}
+
+impl Transport {
+    pub fn position_at(&self, now: UnixMs) -> f64 {
+        if self.playing { self.position_ms + (now - self.at) * self.rate as f64 } else { self.position_ms }
+    }
+}
+fn yes() -> bool { true }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn messages_are_tagged_snake_case() {
+        let m = ClientMessage::SetKey { key: -2 };
+        assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"set_key","key":-2}"#);
+        let p: ClientMessage = serde_json::from_str(r#"{"type":"play"}"#).unwrap();
+        assert_eq!(p, ClientMessage::Play);
+    }
+    #[test]
+    fn position_advances_with_rate() {
+        let t = Transport { playing: true, position_ms: 1000.0, at: 0.0, rate: 0.5, ..Default::default() };
+        assert_eq!(t.position_at(2000.0), 2000.0);
+    }
+}

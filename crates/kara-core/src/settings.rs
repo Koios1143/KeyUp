@@ -1,0 +1,505 @@
+use crate::{Difficulty, Lang, VoiceFx};
+use std::collections::BTreeMap;
+
+model! {
+    /// 首次啟動選擇。只決定一組預設值，之後每項都能單獨改。
+    #[derive(Default)]
+    pub enum Scenario {
+        /// 接電視與喇叭，開機直接進入，取代商用機台。
+        Console,
+        /// 自己在電腦前唱。
+        #[default] Personal,
+        /// 無螢幕主機或 NAS，只提供服務。
+        Server,
+    }
+}
+model! {
+    pub struct Features {
+        pub microphone: bool,
+        pub scoring: bool,
+        pub video: bool,
+        pub phone_remote: bool,
+        pub online_rooms: bool,
+        pub online_import: bool,
+        pub accounts: bool,
+        pub guests: bool,
+        pub recording: bool,
+        pub public_api: bool,
+        /// 自己註冊的新帳號需要房主核准，核准前只有訪客的權限。
+        #[serde(default)]
+        pub approve_accounts: bool,
+    }
+}
+model! { #[derive(Default)] pub enum AudioEngine { #[default] Auto, Native, Browser } }
+model! { pub enum MonitorMode { Hardware, Software, Off } }
+model! {
+    /// 麥克風怎麼接。監聽、消除漏音等設定由介面依此一次帶入，之後仍可個別調整。
+    /// 「只播放、不評分」不在這裡，由 `Features` 的 microphone 與 scoring 表示。
+    pub enum MicWiring {
+        /// 接在這台主機，歌聲由 KeyUp 播放。
+        Direct,
+        /// 接在擴大機或混音器，每支麥克風各有一路訊號進這台主機。
+        Channels,
+        /// 接在擴大機，所有歌聲（可能連同音樂與回音）混成一路進這台主機。
+        Mixed,
+        /// 擴大機沒有訊號進來，用手機或這台主機的麥克風收現場的聲音，只用來評分。
+        Room,
+    }
+}
+impl AudioSettings {
+    /// 監聽方式。收現場聲音的麥克風從喇叭播出來只會嘯叫，所以不論怎麼設定都不播放。
+    pub fn monitoring(&self) -> MonitorMode { if self.mic_wiring == Some(MicWiring::Room) { MonitorMode::Off } else { self.monitor } }
+}
+impl MicWiring {
+    /// 一支麥克風聽得到所有人，分不出誰在唱。
+    pub fn shared(self) -> bool { matches!(self, Self::Mixed | Self::Room) }
+}
+model! {
+    pub struct MicConfig {
+        pub id: String,
+        pub device_id: String,
+        /// 多聲道介面的聲道，從 0 起。
+        pub channel: u16,
+        pub label: String,
+        pub gain_db: f32,
+        #[serde(default)]
+        pub fx: VoiceFx,
+        pub enabled: bool,
+        /// 固定使用者；null 則每首指定。
+        pub profile_id: Option<String>,
+    }
+}
+model! {
+    pub struct AudioSettings {
+        pub engine: AudioEngine,
+        pub output_device: Option<String>,
+        pub mics: Vec<MicConfig>,
+        pub exclusive: bool,
+        pub buffer_frames: Option<u32>,
+        pub monitor: MonitorMode,
+        /// 校正後的來回延遲。
+        pub round_trip_ms: Option<f32>,
+        pub video_offset_ms: f32,
+        /// 畫面比聲音晚出現的時間。影片、歌詞與音高一起提前這麼多，例如聲音接擴大機、畫面接電視。
+        #[serde(default)]
+        pub screen_delay_ms: f32,
+        pub cancel_bleed: bool,
+        pub master: f32,
+        /// 防嘯叫。null 為自動：麥克風聲音從喇叭播出時開啟，耳機與硬體監聽時關閉。
+        #[serde(default)]
+        pub feedback_guard: Option<bool>,
+        /// 麥克風怎麼接；null 為還沒選，等同每人一支麥克風。
+        #[serde(default)]
+        pub mic_wiring: Option<MicWiring>,
+    }
+}
+model! {
+    #[derive(Default)]
+    pub enum ModelTier {
+        /// 依偵測到的硬體決定。
+        #[default] Auto,
+        /// 最好的效果，需要約 8 GB 以上可用 VRAM。
+        Max,
+        Standard,
+        /// CPU 或內顯可用。
+        Light,
+        /// 不在這台處理匯入。
+        Off,
+    }
+}
+fn on() -> bool { true }
+/// 台語與粵語使用者較少，需要時才開啟。
+fn languages() -> Vec<Lang> { vec![Lang::Zh, Lang::Ja, Lang::Ko, Lang::En] }
+model! {
+    pub struct ModelSettings {
+        pub tier: ModelTier,
+        /// 會唱的語言，至少一種。只下載這些語言需要的模型。
+        #[serde(default = "languages")]
+        pub languages: Vec<Lang>,
+        /// 工作代號 → 模型 id，覆寫該級距的預設，例如 "asr.zh"。
+        pub overrides: BTreeMap<String, String>,
+        /// 可用 VRAM 低於此值就等待。
+        pub min_free_vram_mb: u32,
+        pub wait_for_vram: bool,
+        pub parallel_jobs: u8,
+        /// Hugging Face 鏡像網址。
+        pub mirror: Option<String>,
+        /// 分出主唱與和聲。關閉時不下載也不使用這個模型，改以完整人聲辨識歌詞與旋律。
+        #[serde(default = "on")]
+        pub split_backing: bool,
+        /// 以小型語言模型從影片標題讀出歌名與歌手。關閉時不下載也不使用，只用規則。
+        #[serde(default = "on")]
+        pub read_titles: bool,
+        /// 有值時，需要模型的匯入交給這台主機處理，完成後把歌曲抓回本機。
+        #[serde(default)]
+        pub compute_host: Option<ComputeHost>,
+    }
+}
+model! {
+    /// 另一台負責跑模型的主機（例如家裡有顯示卡的電腦）。唱歌、待唱清單、手機遙控仍在本機進行。
+    pub struct ComputeHost {
+        pub url: String,
+        pub name: String,
+        /// 本機算得動時也優先交給它。
+        #[serde(default)]
+        pub prefer: bool,
+        /// 配對後的憑證；讀取設定時一律回空字串。
+        #[serde(default)]
+        pub token: String,
+    }
+}
+model! { pub enum HttpsMode { Off, SelfSigned, Custom, Tailscale } }
+model! {
+    /// 格式與瀏覽器的 RTCIceServer 相同。
+    pub struct IceServer { pub urls: Vec<String>, #[serde(default)] pub username: Option<String>, #[serde(default)] pub credential: Option<String> }
+}
+model! {
+    pub struct NetworkSettings { pub port: u16, pub lan: bool, pub https: HttpsMode, pub https_port: u16, pub cert_path: Option<String>, pub key_path: Option<String>, pub public_url: Option<String>, /** 線上房間連線用的 STUN／TURN */ #[serde(default)] pub ice_servers: Vec<IceServer> }
+}
+model! {
+    /// 歌曲加入曲庫前，什麼時候請匯入的人核對。處理不會因此停下。
+    #[derive(Default)]
+    pub enum ConfirmMode {
+        #[default] Always,
+        /// 只在有疑點時。
+        Unsure,
+        Never,
+    }
+}
+model! {
+    pub struct ImportSettings {
+        pub max_video_height: u32,
+        pub keep_original_audio: bool,
+        pub lyric_providers: Vec<String>,
+        pub cookies_file: Option<String>,
+        pub proxy: Option<String>,
+        pub storage_limit_gb: Option<f32>,
+        #[serde(default)]
+        pub confirm: ConfirmMode,
+    }
+}
+model! {
+    /// 派對規則中誰可以做某件事。房主、主機的畫面、線上房間的主持人一律可以；自己點的或自己唱的歌，本人一律可以調整。
+    pub enum PartyLevel { Owner, Members, Everyone }
+}
+/// 舊版是 `guests_can_*` 布林值：true 是所有人，false 是成員。
+fn level<'d, D: serde::Deserializer<'d>>(d: D) -> Result<PartyLevel, D::Error> {
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Any { Old(bool), New(PartyLevel) }
+    Ok(match <Any as serde::Deserialize>::deserialize(d)? { Any::Old(true) => PartyLevel::Everyone, Any::Old(false) => PartyLevel::Members, Any::New(l) => l })
+}
+model! {
+    /// 新使用者與訪客一開始的歌手設定。
+    #[serde(default)]
+    pub struct SingerDefaults { /** 導唱音量 0–1.5 */ pub guide_level: f32, /** 補唱 */ pub fill_in: bool, /** 依個人音域自動建議 Key */ pub auto_key: bool }
+}
+model! {
+    #[serde(default)]
+    pub struct PartySettings {
+        pub fair_queue: bool,
+        /// 切掉別人的歌、跳轉、重唱、循環。
+        #[serde(alias = "guests_can_skip", deserialize_with = "level")]
+        pub can_skip: PartyLevel,
+        #[serde(alias = "guests_can_import", deserialize_with = "level")]
+        pub can_import: PartyLevel,
+        /// 插播、立即播放。
+        #[serde(alias = "guests_can_insert", deserialize_with = "level")]
+        pub can_insert: PartyLevel,
+        /// 拖曳排序、洗牌。
+        #[serde(alias = "guests_can_reorder", deserialize_with = "level")]
+        pub can_reorder: PartyLevel,
+        /// 調整別人的歌：暫停、升降調、速度、音量、補唱、只唱副歌，以及待唱歌曲的歌手與 Key。
+        #[serde(alias = "guests_can_control", deserialize_with = "level")]
+        pub can_control: PartyLevel,
+        /// 清空待唱清單、刪除別人點的歌。
+        pub can_clear: PartyLevel,
+        /// 暫停點歌。暫停時仍能點歌的也是這些人，訪客除外。
+        pub can_lock: PartyLevel,
+        /// 載入後倒數幾秒開始，0–15。0 是不倒數，等人按開始。
+        pub start_countdown_s: u32,
+        /// 加入時、QR 旁與房間裡顯示的主機名稱，最多 40 個字。
+        pub host_name: String,
+        pub singer_defaults: SingerDefaults,
+        /// 同一首歌可以重複排在待唱清單。
+        pub allow_duplicates: bool,
+        pub max_per_person: Option<u32>,
+        pub autoplay: bool,
+        pub show_result_ms: u32,
+    }
+}
+model! {
+    /// 什麼時候用輪播背景。
+    #[derive(Default)]
+    pub enum BackgroundWhen {
+        /// 沒有影片也沒有封面。
+        #[default] NoArtwork,
+        /// 沒有影片，即使有封面。
+        NoVideo,
+    }
+}
+model! {
+    /// 歌曲沒有畫面時，舞台輪播房主準備的圖片與影片。
+    #[serde(default)]
+    pub struct BackgroundSettings {
+        pub enabled: bool,
+        pub when: BackgroundWhen,
+        /// 每張圖片顯示幾秒，5–120。影片播完才換。
+        pub seconds: u16,
+        pub shuffle: bool,
+    }
+}
+impl Default for BackgroundSettings {
+    fn default() -> Self { Self { enabled: true, when: BackgroundWhen::NoArtwork, seconds: 20, shuffle: true } }
+}
+model! { pub enum BackgroundKind { Image, Video } }
+model! {
+    pub struct BackgroundItem {
+        pub id: String,
+        pub kind: BackgroundKind,
+        /// 上傳時的檔名，只供顯示。
+        pub name: String,
+        /// 檔案的網址，支援 Range。內容不會改變。
+        pub url: String,
+        pub width: u32,
+        pub height: u32,
+        /// 影片的長度。圖片，或檔案沒有寫明長度時是 null。
+        pub duration_ms: Option<f64>,
+        pub bytes: f64,
+    }
+}
+model! {
+    /// 設定與清單放在一起，因為舞台不一定有權限讀取全部設定。
+    pub struct Backgrounds {
+        pub settings: BackgroundSettings,
+        /// 依播放順序。
+        pub items: Vec<BackgroundItem>,
+    }
+}
+model! {
+    pub struct AppSettings {
+        pub setup_done: bool,
+        pub scenario: Scenario,
+        pub library_path: String,
+        pub locale: String,
+        pub features: Features,
+        pub audio: AudioSettings,
+        pub models: ModelSettings,
+        pub network: NetworkSettings,
+        pub import: ImportSettings,
+        pub party: PartySettings,
+        #[serde(default)]
+        pub backgrounds: BackgroundSettings,
+        pub difficulty: Difficulty,
+        /// 新使用者與訪客的介面預設。
+        pub ui: UiPrefs,
+    }
+}
+
+impl Default for SingerDefaults {
+    fn default() -> Self { Self { guide_level: 0.15, fill_in: false, auto_key: true } }
+}
+impl Default for PartySettings {
+    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_import: Everyone, can_insert: Members, can_reorder: Members, can_control: Members, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), allow_duplicates: true, max_per_person: None, autoplay: true, show_result_ms: 12000 } }
+}
+
+// ---- 介面自訂。跟著使用者帳號走 ----
+model! { pub enum PitchStyle { Line, Curve, Dots, Bars, Off } }
+model! { pub enum LyricLayout { Karaoke, Scroll, OnPitch } }
+model! { pub enum RubyMode { Off, Auto, Always } }
+model! { #[derive(Default)] pub enum ChineseReading { #[default] Zhuyin, Pinyin } }
+model! { pub enum Density { Compact, Normal, Large } }
+model! { pub enum Backdrop { Video, Cover, Color, Black } }
+model! {
+    /// 影片本身帶有字幕時的處理：不處理、壓暗下緣、歌詞上移。
+    #[derive(Default)]
+    pub enum VideoSubtitles { #[default] Keep, Dim, Raise }
+}
+model! {
+    pub struct ThemePrefs {
+        /// 內建主題 id，或 "custom"。
+        pub preset: String,
+        /// 各分部顏色 [A, B, C, D, 齊唱]。
+        pub colors: Vec<String>,
+        pub glass_opacity: f32,
+        pub glass_blur_px: f32,
+        pub radius_px: f32,
+        pub font: String,
+        pub density: Density,
+        pub reduce_motion: bool,
+        /// 介面的動態效果。null 是舊資料：`reduce_motion` 為 true 時等於 `off`，否則等於 `full`。
+        #[serde(default)]
+        pub motion: Option<Motion>,
+    }
+}
+model! {
+    /// `Full`：全部。`Calm`：只留切換畫面的淡入淡出。`Off`：沒有動畫。
+    #[derive(Default)]
+    pub enum Motion { #[default] Full, Calm, Off }
+}
+model! {
+    pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, pub show_judge: bool, pub seconds_ahead: f32 }
+}
+model! {
+    pub struct LyricPrefs { pub layout: LyricLayout, pub scale: f32, pub ruby: RubyMode, pub roman: bool, pub translation: Option<String>, pub outline: f32, pub idle_opacity: f32,
+        /// 中文讀音的寫法：注音或漢語拼音。譜面存的是拼音，由網頁轉換。
+        #[serde(default)]
+        pub chinese_reading: ChineseReading,
+    }
+}
+model! {
+    /// 舞台元件的位置，單位為畫面比例 0–1。沒列出的元件用預設位置。
+    pub struct StageItem { pub id: String, pub visible: bool, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+}
+model! {
+    pub struct StagePrefs { pub backdrop: Backdrop, pub dim: f32, pub items: Vec<StageItem>, pub clean_video: bool, #[serde(default)] pub subtitles: VideoSubtitles }
+}
+model! {
+    pub struct UiPrefs { pub theme: ThemePrefs, pub pitch: PitchPrefs, pub lyrics: LyricPrefs, pub stage: StagePrefs }
+}
+
+impl Default for UiPrefs {
+    fn default() -> Self {
+        Self {
+            theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full) },
+            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6.0 },
+            lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: RubyMode::Auto, roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
+            stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
+        }
+    }
+}
+impl AppSettings {
+    /// 要收音的麥克風；關掉麥克風功能時一支都不開。
+    pub fn active_mics(&self) -> &[MicConfig] { if self.features.microphone { &self.audio.mics } else { &[] } }
+    /// 交給匯入程式的設定。關閉影片功能時高度是 0，不下載也不保留影片，已經在排隊的工作也一樣。
+    pub fn import_plan(&self) -> ImportSettings { ImportSettings { max_video_height: if self.features.video { self.import.max_video_height } else { 0 }, ..self.import.clone() } }
+    /// 每個使用情境的預設值。
+    pub fn for_scenario(s: Scenario, library_path: String) -> Self {
+        let console = s == Scenario::Console;
+        let server = s == Scenario::Server;
+        Self {
+            setup_done: false, scenario: s, library_path, locale: "zh-Hant".into(),
+            features: Features { microphone: !server, scoring: true, video: true, phone_remote: s != Scenario::Personal, online_rooms: server, online_import: true, accounts: true, guests: s != Scenario::Personal, recording: false, public_api: server, approve_accounts: s != Scenario::Personal },
+            audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: console, master: 0.9, feedback_guard: None, mic_wiring: None },
+            models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), min_free_vram_mb: 6500, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_host: None },
+            network: NetworkSettings { port: 7800, lan: s != Scenario::Personal, https: if s == Scenario::Personal { HttpsMode::Off } else { HttpsMode::SelfSigned }, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
+            import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always },
+            party: PartySettings { fair_queue: console, ..Default::default() },
+            backgrounds: BackgroundSettings::default(),
+            difficulty: Difficulty::Normal,
+            ui: UiPrefs::default(),
+        }
+    }
+}
+
+model! { pub struct GpuInfo { pub name: String, pub vram_total_mb: u32, pub vram_free_mb: u32, pub cuda: bool } }
+model! {
+    pub struct HardwareInfo { pub os: String, pub cpu: String, pub cores: u32, pub ram_mb: u32, pub gpus: Vec<GpuInfo>, pub disk_free_gb: f32, pub recommended_tier: ModelTier }
+}
+model! { pub enum ModelState { Missing, Downloading, Ready, Failed } }
+model! {
+    pub struct ModelInfo {
+        pub id: String,
+        pub name: String,
+        /// 工作代號，例如 "separation"、"asr.zh"、"align"、"f0"、"notes"。
+        pub tasks: Vec<String>,
+        pub tier: ModelTier,
+        pub bytes: f64,
+        pub vram_mb: u32,
+        pub license: String,
+        pub commercial_use: bool,
+        pub homepage: String,
+        pub state: ModelState,
+        pub progress: f32,
+        /// 失敗的原因。下載中出現 `file_held` 表示防毒軟體可能正在檢查剛下載的檔案，會自動繼續。
+        #[serde(default)] pub error: Option<crate::ErrorCode>,
+    }
+}
+model! {
+    /// 估算下載內容用的選擇。沒給的欄位用目前的設定。
+    #[derive(Default)]
+    pub struct PlanRequest {
+        #[serde(default)] pub tier: Option<ModelTier>,
+        #[serde(default)] pub languages: Option<Vec<Lang>>,
+        #[serde(default)] pub overrides: Option<BTreeMap<String, String>>,
+        #[serde(default)] pub split_backing: Option<bool>,
+        #[serde(default)] pub read_titles: Option<bool>,
+    }
+}
+model! {
+    pub enum PlanKind {
+        Model,
+        /// 獨立執行的程式，例如 yt-dlp、FFmpeg。
+        Tool,
+        /// 執行模型的 Python 環境。
+        Runtime,
+    }
+}
+model! {
+    /// 下載清單的一列。同一個模型只出現一次。
+    pub struct PlanItem {
+        /// 模型 id、工具 id，或 "python-env"。
+        pub id: String,
+        pub kind: PlanKind,
+        pub name: String,
+        /// 在這份清單裡負責的工作，例如 "separation"、"asr.zh"。
+        pub tasks: Vec<String>,
+        /// 只有這些語言需要；空白表示每首歌都用得到。
+        pub languages: Vec<Lang>,
+        pub bytes: f64,
+        /// 大小是估計值。
+        pub approximate: bool,
+        pub license: String,
+        pub commercial_use: bool,
+        pub homepage: String,
+        pub state: ModelState,
+        pub progress: f32,
+        /// 失敗的原因。下載中出現 `file_held` 表示防毒軟體可能正在檢查剛下載的檔案，會自動繼續。
+        #[serde(default)] pub error: Option<crate::ErrorCode>,
+    }
+}
+model! {
+    /// 某個等級與語言組合需要的全部檔案，包含已經安裝的。
+    pub struct DownloadPlan {
+        /// 不會是 auto。
+        pub tier: ModelTier,
+        pub languages: Vec<Lang>,
+        pub items: Vec<PlanItem>,
+        pub free_bytes: f64,
+        /// 已下載、但這個組合用不到的模型 id。
+        pub unused: Vec<String>,
+        /// 各工作在這個等級的預設模型，不受個別指定影響。
+        pub defaults: BTreeMap<String, String>,
+    }
+}
+model! { pub struct AudioDevice { pub id: String, pub name: String, pub input: bool, pub channels: u16, pub sample_rates: Vec<u32>, pub host: String, pub is_default: bool } }
+model! {
+    pub struct ServerInfo {
+        pub name: String,
+        /// 房主取的名稱，見 `PartySettings::host_name`。
+        #[serde(default)]
+        pub host_name: String,
+        pub version: String,
+        pub setup_done: bool,
+        pub features: Features,
+        /// 可供手機開啟的網址，第一個最適合做成 QR。
+        pub urls: Vec<String>,
+        pub secure_urls: Vec<String>,
+        pub native_audio: bool,
+        /// 不需要帳號密碼的 STUN／TURN；完整清單在 WebSocket 的 Welcome。
+        #[serde(default)]
+        pub ice_servers: Vec<IceServer>,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn old_settings_without_languages_get_the_default() {
+        let mut v = serde_json::to_value(AppSettings::for_scenario(Scenario::Personal, String::new())).unwrap();
+        v["models"].as_object_mut().unwrap().remove("languages");
+        let s: AppSettings = serde_json::from_value(v).unwrap();
+        assert_eq!(s.models.languages, [Lang::Zh, Lang::Ja, Lang::Ko, Lang::En]);
+    }
+}

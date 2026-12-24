@@ -1,0 +1,119 @@
+use crate::{Id, Part, UnixMs};
+
+model! {
+    #[derive(Default)]
+    pub enum Difficulty { Easy, #[default] Normal, Hard }
+}
+model! { pub enum Judge { Perfect, Great, Good, Miss } }
+model! { pub enum Rank { SssPlus, Sss, Ss, S, Aaa, Aa, A, B, C, D } }
+model! {
+    /// 介面依代碼顯示建議文字。
+    pub enum Tip { Accurate, Flat, Sharp, LateStart, EarlyStart, SlowSlide, DroppedTail, Unstable, ShortNote, TooQuiet, NotSung }
+}
+model! { pub enum Technique { Vibrato, Scoop, Fall, Kobushi, Hold } }
+
+model! {
+    /// 每項 0–100。加權：音準45 穩定15 抑揚15 節奏10 長音10 技巧5。
+    #[derive(Default)]
+    pub struct ScoreBreakdown {
+        pub pitch: f32,
+        pub stability: f32,
+        pub expression: f32,
+        pub rhythm: f32,
+        pub long_tone: f32,
+        pub technique: f32,
+    }
+}
+model! {
+    /// 即時音高，每 10–20 ms 一格。t_ms 是扣除延遲後的歌曲時間。
+    pub struct PitchFrame { pub t_ms: f64, pub midi: Option<f32>, pub confidence: f32, pub rms_db: f32 }
+}
+model! {
+    pub struct TechniqueHit { pub kind: Technique, pub start_ms: u32, pub end_ms: u32 }
+}
+model! {
+    pub struct LineScore {
+        pub line_id: Id,
+        pub score: f32,
+        pub judge: Judge,
+        /// 正值偏高。
+        pub cents_offset: f32,
+        /// 正值偏晚。
+        pub timing_ms: f32,
+        pub tip: Tip,
+    }
+}
+model! {
+    /// 演唱中持續更新。
+    pub struct LiveScore {
+        pub part: Part,
+        pub total: f32,
+        pub combo: u32,
+        pub last_line: Option<LineScore>,
+        pub techniques: Vec<TechniqueHit>,
+    }
+}
+model! {
+    pub struct ScoreResult {
+        /// 0–100，含最多 5 分加分但不超過 100。
+        pub total: f32,
+        pub rank: Rank,
+        pub bonus: f32,
+        pub breakdown: ScoreBreakdown,
+        pub lines: Vec<LineScore>,
+        pub techniques: Vec<TechniqueHit>,
+        pub max_combo: u32,
+        /// 評分涵蓋的比例；中途切歌會小於 1。
+        pub coverage: f32,
+        pub difficulty: Difficulty,
+        /// 每 20 ms 一格的歌聲音高 MIDI×100，0 為沒唱。
+        pub trace_hop_ms: f32,
+        pub trace: Vec<u16>,
+    }
+}
+model! {
+    pub struct Performance {
+        pub id: Id,
+        pub song_id: Id,
+        pub song_title: String,
+        pub song_artist: String,
+        pub profile_id: Option<Id>,
+        pub part: Part,
+        pub key: i8,
+        pub rate: f32,
+        pub score: Option<ScoreResult>,
+        /// 錄音檔網址。
+        pub recording: Option<String>,
+        pub room_id: Option<Id>,
+        pub partners: Vec<Id>,
+        pub personal_best: bool,
+        pub sung_at: UnixMs,
+    }
+}
+
+impl Rank {
+    pub fn from_total(t: f32) -> Self {
+        match t {
+            t if t >= 98.0 => Self::SssPlus, t if t >= 95.0 => Self::Sss, t if t >= 92.0 => Self::Ss, t if t >= 88.0 => Self::S,
+            t if t >= 84.0 => Self::Aaa, t if t >= 80.0 => Self::Aa, t if t >= 75.0 => Self::A, t if t >= 65.0 => Self::B, t if t >= 50.0 => Self::C, _ => Self::D,
+        }
+    }
+}
+impl Judge {
+    pub fn from_score(s: f32) -> Self { if s >= 90.0 { Self::Perfect } else if s >= 75.0 { Self::Great } else if s >= 50.0 { Self::Good } else { Self::Miss } }
+}
+impl ScoreBreakdown {
+    pub fn weighted(&self) -> f32 {
+        self.pitch * 0.45 + self.stability * 0.15 + self.expression * 0.15 + self.rhythm * 0.10 + self.long_tone * 0.10 + self.technique * 0.05
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn weights_sum_to_one() {
+        let b = ScoreBreakdown { pitch: 100., stability: 100., expression: 100., rhythm: 100., long_tone: 100., technique: 100. };
+        assert!((b.weighted() - 100.0).abs() < 1e-3);
+        assert_eq!(Rank::from_total(100.0), Rank::SssPlus);
+    }
+}
