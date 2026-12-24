@@ -16,7 +16,7 @@ can_insert: PartyLevel,
  */
 can_reorder: PartyLevel, 
 /**
- * 調整別人的歌：暫停、升降調、速度、音量、補唱、只唱副歌，以及待唱歌曲的歌手與 Key。
+ * 調整別人的歌：暫停、升降調、速度、音量、補唱，以及待唱歌曲的歌手與 Key。
  */
 can_control: PartyLevel, 
 /**

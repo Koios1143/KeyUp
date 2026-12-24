@@ -3,7 +3,8 @@ import type { CandidateRef } from "./CandidateRef";
 import type { Lang } from "./Lang";
 
 /**
- * POST /imports/{id}/confirm。沒有的欄位代表維持目前的內容；全部沒有代表都正確。`lyrics` 與 `candidate` 只能擇一。
+ * POST /imports/{id}/confirm 與 POST /songs/{id}/fix。沒有的欄位代表維持目前的內容；全部沒有代表都正確。
+ * `lyrics` 與 `candidate` 只能擇一。目前沒有歌名或歌手時，這兩個欄位要填。
  */
 export type ConfirmRequest = { title?: string | null, 
 /**
@@ -13,4 +14,8 @@ artist?: string | null, lang?: Lang | null,
 /**
  * 純文字或 LRC。
  */
-lyrics?: string | null, candidate?: CandidateRef | null, };
+lyrics?: string | null, candidate?: CandidateRef | null, 
+/**
+ * 只用在 `/fix`：同意失去手動修正過的歌詞。
+ */
+discard_edits: boolean, };

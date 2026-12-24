@@ -3,4 +3,4 @@
 /**
  * 請使用者核對的原因。介面用一句話說明，不顯示百分比。TV size 或剪短的版本本身不是疑點。
  */
-export type Doubt = "title_unsure" | "artist_unsure" | "no_lyrics" | "length_differs" | "low_match" | "other_version" | "changed_after_confirm";
+export type Doubt = "title_unsure" | "artist_unsure" | "lang_unsure" | "no_lyrics" | "length_differs" | "low_match" | "other_version" | "changed_after_confirm";

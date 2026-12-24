@@ -25,11 +25,10 @@ model! {
         pub loop_ms: Option<(f64, f64)>,
         /// 停止演唱時由原唱補上。
         pub fill_in: bool,
-        pub chorus_only: bool,
     }
 }
 impl Default for Transport {
-    fn default() -> Self { Self { playing: false, position_ms: 0.0, at: 0.0, rate: 1.0, key: 0, mix: Mix::default(), loop_ms: None, fill_in: false, chorus_only: false } }
+    fn default() -> Self { Self { playing: false, position_ms: 0.0, at: 0.0, rate: 1.0, key: 0, mix: Mix::default(), loop_ms: None, fill_in: false } }
 }
 model! { pub struct SingerSlot { pub part: Part, pub profile: Option<Profile>, pub mic_id: Option<String>, pub member_id: Option<Id> } }
 model! {
@@ -40,8 +39,6 @@ model! {
         pub singers: Vec<SingerSlot>,
         pub key: i8,
         pub rate: f32,
-        #[serde(default)]
-        pub chorus_only: bool,
         /// 這次要不要顯示音高與評分。
         #[serde(default = "yes")]
         pub scoring: bool,
@@ -134,7 +131,6 @@ model! {
         SetMix { mix: Mix },
         SetLoop { loop_ms: Option<(f64, f64)> },
         SetFillIn { on: bool },
-        SetChorusOnly { on: bool },
         // 清單
         Enqueue { song_id: Id, key: Option<i8>, next: bool, singers: Vec<SingerSlot> },
         /// 整張歌單照順序加入待唱清單，略過還不能唱的歌。
@@ -150,7 +146,7 @@ model! {
         LockQueue { on: bool },
         /// 把待唱清單或已唱清單存成歌單。
         SaveQueue { name: String, history: bool },
-        UpdateItem { item_id: Id, key: Option<i8>, rate: Option<f32>, chorus_only: Option<bool>, scoring: Option<bool>, singers: Option<Vec<SingerSlot>> },
+        UpdateItem { item_id: Id, key: Option<i8>, rate: Option<f32>, scoring: Option<bool>, singers: Option<Vec<SingerSlot>> },
         // 房間
         SetMode { mode: RoomMode },
         /// 本機房間的另一個舞台接手當主畫面，由它播放聲音。

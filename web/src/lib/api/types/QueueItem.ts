@@ -3,7 +3,7 @@ import type { Profile } from "./Profile";
 import type { SingerSlot } from "./SingerSlot";
 import type { Song } from "./Song";
 
-export type QueueItem = { id: string, song: Song, requested_by?: Profile | null, singers: Array<SingerSlot>, key: number, rate: number, chorus_only: boolean, 
+export type QueueItem = { id: string, song: Song, requested_by?: Profile | null, singers: Array<SingerSlot>, key: number, rate: number, 
 /**
  * 這次要不要顯示音高與評分。
  */

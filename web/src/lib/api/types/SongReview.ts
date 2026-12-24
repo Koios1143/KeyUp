@@ -28,4 +28,12 @@ can_transcribe: boolean,
 /**
  * 可以試聽的原曲在歌曲包裡的檔名。歌還沒有抓到這台電腦時為 null。
  */
-original?: string | null, };
+original?: string | null, 
+/**
+ * 匯入的檔案原本的名稱；網址沒有。檔案沒有歌曲資訊時 `title` 與 `artist` 是空的，這裡可以當提示。
+ */
+file_name?: string | null, 
+/**
+ * 開始唱的時間；還沒聽過，或沒有人唱時為 null。
+ */
+first_voice_ms?: number | null, };

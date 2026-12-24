@@ -146,6 +146,8 @@ model! {
     pub enum JobNote {
         /// 語言模型讀標題逾時或失敗，改用規則。
         TitleByRules,
+        /// 新的歌詞已經完成；歌正在唱，唱完才換上。
+        AfterSong,
     }
 }
 model! {
@@ -229,11 +231,41 @@ model! {
         pub can_transcribe: bool,
         /// 可以試聽的原曲在歌曲包裡的檔名。歌還沒有抓到這台電腦時為 null。
         pub original: Option<String>,
+        /// 匯入的檔案原本的名稱；網址沒有。檔案沒有歌曲資訊時 `title` 與 `artist` 是空的，這裡可以當提示。
+        #[serde(default)]
+        pub file_name: Option<String>,
+        /// 開始唱的時間；還沒聽過，或沒有人唱時為 null。
+        #[serde(default)]
+        pub first_voice_ms: Option<u32>,
     }
+}
+model! {
+    /// GET /songs/{id}/review：曲庫裡的歌目前的歌名、歌手與歌詞，用來修正「歌詞不對」。
+    pub struct SongFix {
+        pub review: SongReview,
+        /// 歌詞有手動修正過，換歌詞時會失去。要先告訴使用者，再以 `discard_edits: true` 送出。
+        pub edited: bool,
+        /// 可以回到上一次修正之前。
+        pub can_undo: bool,
+        /// 還在進行的修正。
+        pub job_id: Option<Id>,
+    }
+}
+model! {
+    /// POST /songs/{id}/fix 與 /fix/undo。不需要重跑任何步驟時（例如只改歌名）`job` 為 null。
+    /// 工作完成前，歌照常用原本的歌詞唱；失敗時也維持原本的。
+    pub struct FixResult { pub song: crate::Song, pub job: Option<ImportJob> }
+}
+model! {
+    /// POST /songs/{id}/fix/undo。上次修正之後又有手動修正時，要有 `discard_edits: true`。
+    #[derive(Default)]
+    #[serde(default)]
+    pub struct UndoRequest { pub discard_edits: bool }
 }
 model! { pub struct CandidateRef { pub origin: LyricOrigin, pub external_id: String } }
 model! {
-    /// POST /imports/{id}/confirm。沒有的欄位代表維持目前的內容；全部沒有代表都正確。`lyrics` 與 `candidate` 只能擇一。
+    /// POST /imports/{id}/confirm 與 POST /songs/{id}/fix。沒有的欄位代表維持目前的內容；全部沒有代表都正確。
+    /// `lyrics` 與 `candidate` 只能擇一。目前沒有歌名或歌手時，這兩個欄位要填。
     #[derive(Default)]
     #[serde(default)]
     pub struct ConfirmRequest {
@@ -244,6 +276,8 @@ model! {
         /// 純文字或 LRC。
         pub lyrics: Option<String>,
         pub candidate: Option<CandidateRef>,
+        /// 只用在 `/fix`：同意失去手動修正過的歌詞。
+        pub discard_edits: bool,
     }
 }
 model! {

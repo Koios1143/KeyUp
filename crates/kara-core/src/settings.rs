@@ -209,7 +209,7 @@ model! {
         /// 拖曳排序、洗牌。
         #[serde(alias = "guests_can_reorder", deserialize_with = "level")]
         pub can_reorder: PartyLevel,
-        /// 調整別人的歌：暫停、升降調、速度、音量、補唱、只唱副歌，以及待唱歌曲的歌手與 Key。
+        /// 調整別人的歌：暫停、升降調、速度、音量、補唱，以及待唱歌曲的歌手與 Key。
         #[serde(alias = "guests_can_control", deserialize_with = "level")]
         pub can_control: PartyLevel,
         /// 清空待唱清單、刪除別人點的歌。

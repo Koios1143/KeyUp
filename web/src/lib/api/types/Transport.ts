@@ -12,4 +12,4 @@ key: number, mix: Mix, loop_ms?: [number, number] | null,
 /**
  * 停止演唱時由原唱補上。
  */
-fill_in: boolean, chorus_only: boolean, };
+fill_in: boolean, };
