@@ -86,4 +86,3 @@ mod tests {
         assert_eq!(run(Some("Public"), &[rule("Allow", "")]), Firewall::Allowed);
     }
 }
-#[cfg(all(test, windows, feature = "embedded"))] #[test] fn tmp_show() { eprintln!("TMP {:?} {:?}", profile(), status()); }

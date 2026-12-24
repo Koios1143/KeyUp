@@ -47,7 +47,7 @@ windows-core = "0.62"
 windows = { version = "0.62", features = ["Win32_Networking_NetworkListManager", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
 
 [build-dependencies]
-tauri-build = "2.8"
+tauri-build = { version = "2.8", features = [] }
 
 [dev-dependencies]
 tempfile = "3"
