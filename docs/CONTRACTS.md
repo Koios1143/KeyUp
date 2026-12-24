@@ -72,7 +72,7 @@ JSON。登入用 `Authorization: Bearer <token>` 或 cookie `kara_token`。列�
 ## 4. Rust 模組介面
 ```rust
 // kara-dsp（不得依賴 std::thread 或檔案；要能編成 wasm）
-pub struct PitchDetector; impl { new(sample_rate: f32) ; push(&mut self, mono: &[f32], out: &mut Vec<RawPitch>) }   // 內部 MPM，hop 10 ms
+pub struct PitchDetector; impl { new(sample_rate: f32) ; listening(sample_rate: f32) /* 麥克風用，加上小模型 */ ; push(&mut self, mono: &[f32], out: &mut Vec<RawPitch>) }   // MPM，hop 10 ms
 pub struct Scorer; impl { new(chart: &Chart, part: Part, key: i8, difficulty: Difficulty); push(&mut self, f: PitchFrame) -> Option<LiveScore>; seek(&mut self, ms: f64); finish(self) -> ScoreResult }
 pub struct BleedCanceller; impl { new(sr, max_delay_ms); process(&mut self, mic: &mut [f32], reference: &[f32]) }
 pub fn analyze_range(notes: &[Note]) -> Option<VocalRange>; pub fn estimate_difficulty(...) -> f32; pub fn difficulty_parts(chart: &Chart) -> Option<DifficultyParts>; pub fn suggest_key(song: &VocalRange, singer: &VocalRange) -> i8;
@@ -172,23 +172,26 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 
 ## 待唱清單完整功能（2026-12-24）
 - 點歌、插播、立即播放（`play_now`）、整張歌單加入、拖曳排序、置頂、刪除、洗牌、清空、復原（`undo_queue`，保留 20 步）、暫停點歌（`lock_queue`）、公平輪唱、每人上限、是否允許重複、每種動作誰可以做（見下）。
-- **派對規則的權限**：`PartyLevel = owner | members | everyone`，每種動作各一個，預設 `members`，匯入是 `everyone`。
+- **派對規則的權限**：`PartyLevel = owner | members | everyone`，每種動作各一個，預設 `members`；匯入與換我唱是 `everyone`。
   | 欄位 | 涵蓋 |
   |---|---|
   | `can_skip` | 切掉別人的歌、`seek`、`restart`、`set_loop`；`play_now` 會切掉別人時也要有 |
   | `can_insert` | 插播（`next`）、`play_now` |
   | `can_reorder` | `move_item`、`shuffle_queue` |
   | `can_control` | 別人的歌：暫停、繼續、Key、速度、音量、補唱，與 `update_item`（含待唱的歌與歌手） |
+  | `can_sing` | `sing_now`：接手目前這首歌或加入一起唱。預設 `everyone` |
   | `can_import` | 新增歌曲、上傳、讀取連結 |
   | `can_clear` | `clear_queue`、刪除別人點的歌 |
   | `can_lock` | `lock_queue`。暫停點歌時，這些人仍能點歌，但是訪客一律不行 |
   - 一律可以：房主、主機上沒有登入的舞台、線上房間的主持人（建立的人在房間裡時就是他）。登入成員的舞台照成員的權限。
   - 自己點的或自己唱的歌，本人一律可以調整、切掉、刪除；插到前面仍要 `can_insert`。
   - 復原別人的操作要 `can_reorder`，牽涉到刪除的還要 `can_clear`；復原自己的不限。
+  - `sing_now {replace}`：送出的人自己上場。`replace` 是分部，接替那個人，麥克風留在原位；`null` 是加入一起唱，最多 4 人。只限本機房間的 `ready` 與 `singing`；沒有登入回 `unauthorized`，已經在唱時沒有作用。自己有固定的麥克風或手機麥克風時用自己的。
+  - 主機上固定給「目前沒在唱的人」的麥克風會自動分配給正在唱的人，兩支麥克風輪流傳也不必改設定。
   - 舊名稱 `guests_can_skip/import/insert/reorder/control` 仍可讀取（設定檔、`PATCH /settings`、房間狀態）：`true` 是 `everyone`，`false` 是 `members`。回應只用新名稱。
 - `party.start_countdown_s`（0–15，預設 4）：載入後倒數幾秒開始。0 是不倒數，停在 `ready` 等人送 `play`。倒數中改設定時重新倒數。
 - `party.host_name`（最多 40 個字，預設產品名稱，空白等於恢復預設）：也在 `ServerInfo.host_name`，並且是本機房間的 `Room.name`。
-- `party.singer_defaults {guide_level, fill_in, auto_key}`：新帳號與新訪客的初始值，不影響現有的人。沒有個人設定的人唱歌時，換人後也回到這裡的導唱音量與補唱。
+- `party.singer_defaults {guide_level, fill_in}`：新帳號與新訪客的初始值，不影響現有的人。沒有個人設定的人唱歌時，換人後也回到這裡的導唱音量與補唱。
 - 每首可單獨設定演唱者、Key、速度。
 - `Room.history`：已唱與切掉的歌；可再次點歌、可存成歌單（`save_queue`）。
 - 待唱清單、歷史、目前歌曲都存進資料庫，伺服器重啟後恢復（目前歌曲從頭、暫停狀態）。
@@ -289,6 +292,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - `GET /songs?q=` 的每個詞可以是文字、拼音或拼音首字母、注音（ㄇㄅㄔ、ㄇㄛˋㄅㄢ、末ㄅㄔ 都能找到「末班車」，不看聲調，多音字的讀法都算）、羅馬字、韓文初聲。只有首字時從歌名或歌手的開頭比對。
 - API 憑證：`GET·POST /tokens`、`DELETE /tokens/{id}`，成員管理自己的。`POST {name, scope, expires_days?}` 的回應含 `token`，只顯示這一次。`scope`：`read` 只能讀取與觀看，`control` 等同成員；擁有者的憑證也沒有擁有者權限。需要 `features.public_api`，關閉時全部失效。
 - 麥克風：音量調整是 WebSocket 的 `set_mic_gain {mic_id, gain_db}`（−60 至 24 dB）。`GET /audio/status` 的 `levels` 是每支麥克風的即時音量，`monitor` 是實際的監聽方式（所有人可讀，遙控頁用來說明哪些效果聽不到）；主機沒有使用原生音訊引擎時整個回應為 null。
+- 介面語言：`ui.language`（`zh-Hant`、`zh-Hans`、`en`、`ja`），`null` 為依裝置的語言。沒有登入時存在瀏覽器。
 - 點歌前先確認：`ui.confirm_add`，預設開啟，每位使用者可以自己關閉。
 - 模型開關：`models.split_backing`（主唱與和聲分離）、`models.read_titles`（以語言模型讀標題），預設都開啟。
 
@@ -333,7 +337,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - 房號一律 6 位。舊的 4 位房號在啟動時換新，舊的 QR 碼失效。猜錯房號每分鐘最多 20 次，猜對不計。外部另有合計上限（10 分鐘 600 次），陌生人與加入過的裝置（cookie `kara_device`）或已登入的訪客分開計算，成員不受合計上限影響。
 - `POST /rooms/{code}/code` 換掉本機房間的房號，回傳 `Room`。主機本人與成員以上可用，10 分鐘 10 次。裡面的人不受影響，從 `room_state` 得到新房號。
 - 斷線的人在兩分鐘內可以用原本的重連碼與同一個帳號接回來，不計入猜房號的次數，換過房號也可以。
-- `POST /auth/guest {name?, room?}`：外部的人要附正確的房號，否則 `room_code_required`。`name` 沒有或空白時取名「訪客 1」「訪客 2」…（`locale` 不是中文時為 Guest 1），用還沒有人使用的最小號碼，訪客與成員的名稱都避開，同時加入也不會重複。`GET /auth/guest?room=` 回 `{name}`，是目前會得到的名稱，只作為提示；條件與加入相同。訪客之後可以用 `PATCH /me` 改名，待唱清單與既有成績都顯示新名稱。
+- `POST /auth/guest {name?, room?}`：外部的人要附正確的房號，否則 `room_code_required`。`name` 沒有或空白時取名「訪客 1」「訪客 2」…（語言取自 `Accept-Language` 的第一項，網頁會送出目前的介面語言；沒有時用設定的 `locale`），用還沒有人使用的最小號碼，訪客與成員的名稱都避開，同時加入也不會重複。`GET /auth/guest?room=` 回 `{name}`，是目前會得到的名稱，只作為提示；條件與加入相同。訪客之後可以用 `PATCH /me` 改名，待唱清單與既有成績都顯示新名稱。
 - **在主機上替現場的人加入訪客**：`GET /guests`（最近唱過的在前）、`POST /guests {name?}` → `Profile`、`PATCH /guests/{id} {name}`。只建立訪客，不發憑證，也不影響操作者的登入；之後把 `profile.id` 放進 `singers`，每人各有麥克風與成績。可用的人：擁有者、主機上沒有登入的畫面、`party.can_control` 不是 `owner` 時的成員；訪客不行。最多同時 24 位（超過為 `conflict`），24 小時沒有被選為歌手也沒有唱就刪除。只能改這種訪客的名稱。同一個人之後用手機加入時是另一位訪客，不會合併。
 - `Room.is_local`：這是主機的本機房間。
 - 重連碼（`/ws?client=`）只用來接回同一個人：每次連線都以當時的登入為準。登出或換帳號後，用同一個重連碼會成為新的成員，不保留主持權與麥克風。登入在 `hello` 時重新確認，已撤銷的回 `unauthorized`。連線期間每 50 秒再確認一次，登入或 API 憑證到期後會中斷。
@@ -383,6 +387,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 ## 麥克風接法與共用收音（2026-12-24）
 
 - `audio.mic_wiring`：`direct`、`channels`、`mixed`、`room`，null 為還沒選。只有 `mixed` 與 `room` 會改變伺服器行為；監聽、消除漏音等由介面依接法一次寫入（`web/src/lib/audio/wiring.ts`），之後可個別調整。「只播放」是 `features.microphone=false` 加 `features.scoring=false`，主機不開啟任何麥克風。
+- `features.phone_mic`（預設 true）：關閉後手機不能當麥克風，`/ws/mic` 回 `feature_disabled`；正在唱的歌用到唱完。`microphone` 關閉時一併停用。
 - `room`：`AudioSettings::monitoring()` 一律是 `Off`，不論 `monitor` 的值。`MonitorMode::Off` 時 `set_phone_mic {speaker: true}` 回 `feature_disabled`。
 - `Room.shared_mic`：`mixed` 與 `room` 時為 true。所有演唱者的 `mic_id` 相同，每人各有一筆 `Performance`，分數相同，`partners` 互相列出。`pitch` 與 `live` 只以第一位演唱者的聲部送出。用戶端顯示一個分數。
 - `POST /audio/calibrate` 可帶 `mic_id`（主機房間裡的麥克風，含手機）；不存在回 404。省略時用 `input_device` 與 `channel`。

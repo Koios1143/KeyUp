@@ -2,6 +2,7 @@
 
 可以自己架設的卡拉OK系統。貼上 YouTube、Bilibili 網址或放入自己的音檔，就會自動去除人聲、尋找並核對歌詞、逐字對時、產生音高譜，唱的時候即時顯示音高並評分。
 
+- 介面有繁體中文、簡體中文、英文與日文，每個人可以各自選擇。
 - 電腦、電視、手機都用同一套介面。手機掃描 QR 碼就能點歌與遙控，不需要安裝 App。
 - 支援華語、粵語、台語、日文、英文、韓文。台語的自動辨識較弱，可能需要自己提供歌詞。
 - 所有資料都在你的電腦上。只有搜尋歌曲、抓取歌詞、下載歌曲和模型時會連線到外部。
@@ -101,7 +102,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/
 
 ## 模型與授權
 
-程式碼採用 MIT 或 Apache-2.0。安裝檔不含任何模型；選擇後才從原作者的頁面下載，各有自己的授權。**預設組合供個人使用**，標示「否」的模型不在可商用的組合裡。
+程式碼採用 MIT 或 Apache-2.0。安裝檔只含一個 90 KB 的即時音高模型（SwiftF0），其他模型選擇後才從原作者的頁面下載，各有自己的授權。**預設組合供個人使用**，標示「否」的模型不在可商用的組合裡。
 
 | 工作 | 模型 | 用在 | 授權 | 可商用 |
 |---|---|---|---|---|
@@ -116,13 +117,13 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/
 | 歌詞對時 | [MMS forced aligner](https://huggingface.co/MahmoudAshraf/mms-300m-1130-forced-aligner) | 全部（顯示卡） | CC-BY-NC-4.0 | **禁止** |
 | 歌詞對時 | [w2v-BERT lyrics](https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc) | 全部（顯示卡） | MIT | 是 |
 | 歌詞對時 | [wav2vec2 日文](https://huggingface.co/jonatasgrosman/wav2vec2-large-xlsr-53-japanese)、[HuBERT](https://huggingface.co/facebook/hubert-large-ls960-ft)（英文） | 最佳 | Apache-2.0 | 是 |
-| 音高與音符 | [SwiftF0](https://github.com/lars76/swift-f0) | 快速、均衡（處理器） | MIT | 是（註 2） |
+| 音高與音符 | [SwiftF0](https://github.com/lars76/swift-f0) | 唱歌時的即時音高（內建）；匯入：快速、均衡（處理器） | MIT | 是（註 2） |
 | 音高、音符、節拍 | [RMVPE](https://huggingface.co/lj1995/VoiceConversionWebUI)、[GAME](https://github.com/openvpi/GAME)、[Beat This!](https://github.com/CPJKU/beat_this) | 全部（顯示卡） | MIT | 是 |
 | 語音偵測、語言 | [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD)、[FireRedLID](https://huggingface.co/FireRedTeam/FireRedLID)（最佳，加選粵語時） | 全部（顯示卡） | Apache-2.0 | 是 |
 | 讀影片標題 | [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)，以 [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）執行 | 全部（顯示卡） | Apache-2.0 | 是 |
 
 - 註 1：GPL-3.0 本身不禁止商業使用，這裡保守地不列入可商用的組合。
-- 註 2：作者說明部分訓練資料不允許商業使用，影響尚無定論。
+- 註 2：作者允許商業使用，但說明部分訓練資料不允許，是否影響模型尚無定論。
 
 **用在營業場所或公開服務時**，避開標示「否」與「禁止」的模型：
 
