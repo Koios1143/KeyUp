@@ -7,7 +7,11 @@ export type Line = { id: string, start_ms: number, end_ms: number, part: Part,
 /**
  * 背景和聲或念白，不評分。
  */
-background: boolean, tokens: Array<Token>, 
+background: boolean, 
+/**
+ * 用說的或饒舌，不是用唱的：只看有沒有跟上節奏，不比音準。null 表示還沒判斷，當作用唱的。
+ */
+spoken?: boolean | null, tokens: Array<Token>, 
 /**
  * 語言代碼 → 翻譯，例如 "zh-Hant"。
  */

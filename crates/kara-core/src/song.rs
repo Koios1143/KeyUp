@@ -135,6 +135,9 @@ model! {
         /// 匯入的人核對過歌名、歌手與歌詞。未確認的歌不出現在曲庫、搜尋與隨機播放。較早的歌、一次性點歌與 `.kara` 匯入的歌都是 true。
         #[serde(default = "yes")]
         pub confirmed: bool,
+        /// 存放在歌曲庫主機，這台還沒有下載。點歌時會先下載。
+        #[serde(default)]
+        pub away: bool,
     }
 }
 fn yes() -> bool { true }
@@ -159,6 +162,9 @@ model! {
         pub part: Part,
         /// 背景和聲或念白，不評分。
         pub background: bool,
+        /// 用說的或饒舌，不是用唱的：只看有沒有跟上節奏，不比音準。null 表示還沒判斷，當作用唱的。
+        #[serde(default)]
+        pub spoken: Option<bool>,
         pub tokens: Vec<Token>,
         /// 語言代碼 → 翻譯，例如 "zh-Hant"。
         pub translations: BTreeMap<String, String>,
@@ -215,6 +221,15 @@ model! {
         pub use_heard: bool,
         pub confidence: f32,
         pub resolved: bool,
+    }
+}
+impl Line {
+    pub fn is_spoken(&self) -> bool { self.spoken == Some(true) }
+}
+impl Chart {
+    /// 要唱準的音：不含背景和聲，也不含用說的句子。
+    pub fn sung_notes(&self) -> impl Iterator<Item = &Note> {
+        self.notes.iter().filter(|n| n.line.and_then(|l| self.lines.get(l as usize)).is_none_or(|l| !l.background && !l.is_spoken()))
     }
 }
 impl StemKind {

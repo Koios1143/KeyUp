@@ -21,6 +21,8 @@ model! {
         File { path: String },
         /// 先以 POST /uploads 上傳。
         Upload { upload_id: Id },
+        /// 歌曲庫主機裡的歌，`Song.away` 為 true 的才需要。
+        Library { song_id: Id },
     }
 }
 model! {
@@ -83,6 +85,9 @@ model! {
         /// 負責處理的運算主機名稱；本機處理時為 None。
         #[serde(default)]
         pub host: Option<String>,
+        /// 從歌曲庫下載時，是曲庫裡的哪一首；一般匯入為 None。
+        #[serde(default)]
+        pub library_song: Option<Id>,
         /// 認不出是哪首歌時，請使用者確認或補上歌曲資訊。工作不會因此停下。
         #[serde(default)]
         pub needs_info: Option<InfoRequest>,
@@ -121,8 +126,32 @@ model! {
 
 model! {
     /// 本機看到的運算主機狀態。
-    pub struct ComputeStatus { pub online: bool, pub name: String, pub version: String, pub gpu: Option<String>, pub queued: u32, #[serde(default)] pub error: Option<ApiError> }
+    pub struct ComputeStatus { pub online: bool, pub name: String, pub version: String, pub gpu: Option<String>, pub queued: u32, #[serde(default)] pub error: Option<ApiError>,
+        /// 是否替其他電腦處理新歌。
+        #[serde(default)] pub process: bool,
+        /// 開放整個曲庫時的歌曲數。
+        #[serde(default)] pub songs: Option<u32>,
+        /// 新歌經過哪些主機，第一個是那台自己，最後一個負責處理。
+        #[serde(default)] pub path: Vec<ComputeHop>,
+    }
 }
+model! { pub struct ComputeHop { pub id: Id, pub name: String, #[serde(default)] pub gpu: Option<String> } }
+model! {
+    /// 這台與歌曲庫主機之間的狀態。
+    pub struct ComputeLibrary {
+        pub online: bool, pub name: String,
+        /// 歌曲庫的總數、已在這台的，以及等著送到歌曲庫的。
+        pub total: u32, pub here: u32, pub to_send: u32,
+        /// 這台原有、還沒送到歌曲庫的歌，需要使用者決定。
+        pub older: u32,
+        /// 還沒下載的大小。
+        pub missing_bytes: f64,
+        /// 正在傳輸的歌。
+        #[serde(default)] pub now: Option<LibraryTransfer>,
+        #[serde(default)] pub error: Option<ApiError>,
+    }
+}
+model! { pub struct LibraryTransfer { pub title: String, pub upload: bool, pub progress: f32 } }
 model! { pub struct ComputePlaylist { pub id: Id, pub name: String, pub count: u32, pub missing: u32, pub missing_bytes: f64 } }
 model! { pub enum SyncState { Running, Waiting, Stopped, Done, Failed } }
 model! {
@@ -136,7 +165,12 @@ model! { pub struct ComputeClient { pub id: Id, pub name: String, pub created_at
 model! {
     /// 運算主機這一側的分享設定。
     pub struct ComputeShare {
-        pub enabled: bool, pub keep: bool, pub playlists: Vec<Id>, pub urls: Vec<String>,
+        pub enabled: bool,
+        /// 替其他電腦處理新歌。
+        pub process: bool,
+        /// 其他電腦可以使用整個曲庫，也可以把新歌存進來。
+        pub library: bool,
+        pub keep: bool, pub playlists: Vec<Id>, pub urls: Vec<String>,
         pub code: Option<String>, pub code_expires_at: Option<UnixMs>, pub clients: Vec<ComputeClient>,
     }
 }
@@ -181,6 +215,8 @@ model! {
         LangUnsure,
         /// 所有來源都沒有歌詞，或找到的都不符合。
         NoLyrics,
+        /// 整首沒有聽到人聲，會當成純音樂。
+        NoVoice,
         /// 歌詞的歌曲長度和這個檔案不同，而且不是單純剪短。
         LengthDiffers,
         /// 聽到的內容和歌詞不太符合。

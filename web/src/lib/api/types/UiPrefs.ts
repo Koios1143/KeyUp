@@ -4,4 +4,8 @@ import type { PitchPrefs } from "./PitchPrefs";
 import type { StagePrefs } from "./StagePrefs";
 import type { ThemePrefs } from "./ThemePrefs";
 
-export type UiPrefs = { theme: ThemePrefs, pitch: PitchPrefs, lyrics: LyricPrefs, stage: StagePrefs, };
+export type UiPrefs = { theme: ThemePrefs, pitch: PitchPrefs, lyrics: LyricPrefs, stage: StagePrefs, 
+/**
+ * 點歌與插播前先確認，避免誤點。
+ */
+confirm_add: boolean, };

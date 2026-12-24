@@ -14,6 +14,10 @@ export type ImportJob = { id: string, song_id?: string | null, title: string, ar
  */
 host?: string | null, 
 /**
+ * 從歌曲庫下載時，是曲庫裡的哪一首；一般匯入為 None。
+ */
+library_song?: string | null, 
+/**
  * 認不出是哪首歌時，請使用者確認或補上歌曲資訊。工作不會因此停下。
  */
 needs_info?: InfoRequest | null, 

@@ -148,6 +148,26 @@ model! {
         pub token: String,
     }
 }
+model! {
+    /// 歌曲庫裡的歌何時下載到這台。
+    #[derive(Default)]
+    pub enum LibraryDownload { /** 自動下載全部的歌。 */ #[default] All, /** 點歌時才下載。 */ OnDemand }
+}
+model! {
+    /// 存放歌曲的主機。這台匯入的新歌會送過去，那台的歌會出現在這台的曲庫。
+    pub struct LibraryHost {
+        pub url: String,
+        pub name: String,
+        #[serde(default)]
+        pub download: LibraryDownload,
+        /// 這個時間之後加入這台的歌才會送到歌曲庫；0 代表全部。
+        #[serde(default)]
+        pub since: crate::UnixMs,
+        /// 配對後的憑證；讀取設定時一律回空字串。
+        #[serde(default)]
+        pub token: String,
+    }
+}
 model! { pub enum HttpsMode { Off, SelfSigned, Custom, Tailscale } }
 model! {
     /// 格式與瀏覽器的 RTCIceServer 相同。
@@ -285,6 +305,9 @@ model! {
         pub features: Features,
         pub audio: AudioSettings,
         pub models: ModelSettings,
+        /// 有值時，歌曲存放在這台主機。
+        #[serde(default)]
+        pub library_host: Option<LibraryHost>,
         pub network: NetworkSettings,
         pub import: ImportSettings,
         pub party: PartySettings,
@@ -355,7 +378,11 @@ model! {
     pub struct StagePrefs { pub backdrop: Backdrop, pub dim: f32, pub items: Vec<StageItem>, pub clean_video: bool, #[serde(default)] pub subtitles: VideoSubtitles }
 }
 model! {
-    pub struct UiPrefs { pub theme: ThemePrefs, pub pitch: PitchPrefs, pub lyrics: LyricPrefs, pub stage: StagePrefs }
+    pub struct UiPrefs { pub theme: ThemePrefs, pub pitch: PitchPrefs, pub lyrics: LyricPrefs, pub stage: StagePrefs,
+        /// 點歌與插播前先確認，避免誤點。
+        #[serde(default = "on")]
+        pub confirm_add: bool,
+    }
 }
 
 impl Default for UiPrefs {
@@ -365,6 +392,7 @@ impl Default for UiPrefs {
             pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6.0 },
             lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: RubyMode::Auto, roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
+            confirm_add: true,
         }
     }
 }
@@ -380,8 +408,9 @@ impl AppSettings {
         Self {
             setup_done: false, scenario: s, library_path, locale: "zh-Hant".into(),
             features: Features { microphone: !server, scoring: true, video: true, phone_remote: s != Scenario::Personal, online_rooms: server, online_import: true, accounts: true, guests: s != Scenario::Personal, recording: false, public_api: server, approve_accounts: s != Scenario::Personal },
-            audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: console, master: 0.9, feedback_guard: None, mic_wiring: None },
+            audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: !server, master: 0.9, feedback_guard: None, mic_wiring: None },
             models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), min_free_vram_mb: 6500, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_host: None },
+            library_host: None,
             network: NetworkSettings { port: 7800, lan: s != Scenario::Personal, https: if s == Scenario::Personal { HttpsMode::Off } else { HttpsMode::SelfSigned }, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
             import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always },
             party: PartySettings { fair_queue: console, ..Default::default() },
@@ -395,6 +424,52 @@ impl AppSettings {
 model! { pub struct GpuInfo { pub name: String, pub vram_total_mb: u32, pub vram_free_mb: u32, pub cuda: bool } }
 model! {
     pub struct HardwareInfo { pub os: String, pub cpu: String, pub cores: u32, pub ram_mb: u32, pub gpus: Vec<GpuInfo>, pub disk_free_gb: f32, pub recommended_tier: ModelTier }
+}
+model! {
+    /// 處理方式的預設組合。
+    pub enum PresetId { Fast, Balanced, Best }
+}
+model! {
+    /// 這台主機不能執行的原因。
+    pub union ModelBlock {
+        /// 沒有支援 CUDA 的 NVIDIA 顯示卡。
+        NoGpu,
+        Vram { need_mb: u32, have_mb: u32 },
+        Ram { need_mb: u32, have_mb: u32 },
+        Cores { need: u32, have: u32 },
+        /// 沒有這個作業系統的版本。
+        Platform,
+    }
+}
+model! {
+    /// 選用時把 `tier`、`overrides`、`split_backing` 存進設定。內容依硬體而不同。
+    pub struct ModelPreset {
+        pub id: PresetId,
+        pub tier: ModelTier,
+        pub overrides: BTreeMap<String, String>,
+        pub split_backing: bool,
+        pub bytes: f64,
+        pub vram_mb: u32,
+        /// 四分鐘的歌在測試機器上處理的秒數。
+        pub seconds: Option<u32>,
+        pub blocked: Option<ModelBlock>,
+        pub recommended: bool,
+    }
+}
+model! { pub struct ModelChoice { pub id: String, pub name: String, pub bytes: f64, pub vram_mb: u32, pub blocked: Option<ModelBlock> } }
+model! {
+    /// 這台主機能選的處理方式，以及目前設定的需求。
+    pub struct ModelOptions {
+        pub presets: Vec<ModelPreset>,
+        /// 目前的設定和哪一個預設相同；自訂時是 null。
+        pub current: Option<PresetId>,
+        /// 工作代號 → 可以選的模型。只有一個可選的工作不列出。
+        pub choices: BTreeMap<String, Vec<ModelChoice>>,
+        pub bytes: f64,
+        pub vram_mb: u32,
+        /// 目前的設定在這台不能執行。
+        pub blocked: Option<ModelBlock>,
+    }
 }
 model! { pub enum ModelState { Missing, Downloading, Ready, Failed } }
 model! {

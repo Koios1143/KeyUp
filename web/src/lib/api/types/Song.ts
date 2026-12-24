@@ -53,4 +53,8 @@ temporary: boolean,
 /**
  * 匯入的人核對過歌名、歌手與歌詞。未確認的歌不出現在曲庫、搜尋與隨機播放。較早的歌、一次性點歌與 `.kara` 匯入的歌都是 true。
  */
-confirmed: boolean, };
+confirmed: boolean, 
+/**
+ * 存放在歌曲庫主機，這台還沒有下載。點歌時會先下載。
+ */
+away: boolean, };
