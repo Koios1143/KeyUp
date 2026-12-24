@@ -29,7 +29,7 @@
 </div>
 
 <style>
-  .t { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 60px; } .t > :global(*) { flex: none; } output { min-width: 86px; font-size: var(--t-lg); font-weight: 700; } .rate { display: flex; align-items: center; gap: 2px; color: var(--ink-2); } select { appearance: none; height: var(--ctl); padding: 0 12px 0 8px; border: 0; border-radius: 99px; background: none; font-weight: 700; cursor: pointer; } select:hover { background: var(--fill); } option { background: #17171a; color: #fff; }
+  .t { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; min-height: 60px; } .t > :global(*) { flex: none; } output { min-width: 86px; font-size: var(--t-lg); font-weight: 700; } .rate { display: flex; align-items: center; gap: 2px; color: var(--ink-2); } select { appearance: none; height: var(--ctl); padding: 0 12px 0 8px; border: 0; border-radius: 99px; background: none; font-weight: 700; cursor: pointer; } select:hover { background: var(--fill); }
   .off { display: flex; align-items: center; gap: 10px; margin-left: auto; font-weight: 700; color: var(--ink-2); white-space: nowrap; } .off :global(output) { min-width: 76px; font-size: var(--t); } .bad { color: var(--bad); font-size: var(--t-sm); }
   .compact { justify-content: space-between; } @media (max-width: 1180px) { .off > span { display: none; } }
 </style>

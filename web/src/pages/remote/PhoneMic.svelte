@@ -74,4 +74,5 @@
   .big { display: grid; justify-items: center; align-content: center; gap: 10px; width: min(220px, 60vw); aspect-ratio: 1; margin: 24px auto; border-radius: 50%; background: var(--fill-2); font-weight: 700; touch-action: none; user-select: none; -webkit-user-select: none; transition: background .18s, color .18s, transform .18s var(--ease); } .big:active { transform: scale(.97); } .big:focus-visible { border-radius: 50%; } .live { background: var(--accent); color: var(--on-accent); }
   .big:disabled { opacity: .5; } .spk { margin-top: 16px; border-top: 1px solid var(--line); }
   .mode { display: grid; justify-items: center; } .dev { display: grid; gap: 6px; margin-top: 20px; } select { min-height: 48px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: #17171b; width: 100%; }
+  select::picker-icon { display: block; content: '▾'; font-size: var(--t); color: var(--ink-2); }
 </style>

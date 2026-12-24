@@ -72,4 +72,5 @@
   h2 + p { margin-top: 4px; max-width: 60ch; } .grid { display: grid; gap: 28px 64px; margin-top: 20px; } h3 { font-size: var(--t); font-weight: 700; margin-bottom: 10px; } select { width: 100%; min-height: 48px; padding: 0 14px; margin-bottom: 14px; border: 1px solid var(--line); border-radius: 12px; background: #17171b; } .say { margin: 8px 0 14px; font-size: var(--t-sm); min-height: 1.5em; } .warn { color: var(--warn); } .bad { color: var(--bad); margin-bottom: 12px; }
   details { margin-top: 24px; } summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: var(--ink-2); width: fit-content; } summary::before { content: '+'; width: 22px; font-weight: 500; } details[open] summary::before { content: '−'; } summary:hover { color: var(--ink); } .adv, form { display: grid; gap: 18px; justify-items: start; max-width: 520px; } form { width: 100%; } form > :global(div) { width: 100%; } .q { display: grid; gap: 8px; }
   @media (min-width: 900px) { .grid { grid-template-columns: 1fr 1fr; } }
+  select::picker-icon { display: block; content: '▾'; font-size: var(--t); color: var(--ink-2); }
 </style>

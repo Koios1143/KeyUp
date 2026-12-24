@@ -113,7 +113,7 @@
 {/if}
 
 <style>
-  .pop { position: fixed; inset: auto; margin: 0; width: max-content; min-width: calc(240px * var(--scale)); max-width: min(360px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; padding: 6px; border-radius: min(16px, var(--radius-lg)); color: var(--ink); background: rgb(17 17 20 / .94); animation: in .14s var(--ease); } @keyframes in { from { opacity: 0; scale: .97; } }
+  .pop { position: fixed; inset: auto; margin: 0; width: max-content; min-width: calc(240px * var(--scale)); max-width: min(360px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; padding: 6px; border-radius: min(16px, var(--radius-lg)); color: var(--ink); background: #1a1a1e; animation: in .14s var(--ease); } @keyframes in { from { opacity: 0; scale: .97; } }
   p.cut { padding: 6px 12px 8px; font-size: var(--t-xs); color: var(--ink-2); } [role='group'] + [role='group'], .touch + .touch { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); }
   button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: calc(40px * var(--scale)); padding: 0 12px; border-radius: 10px; text-align: left; font-weight: 500; } button > :global(svg) { flex: none; color: var(--ink-2); } span { flex: 1; } kbd { font: inherit; font-size: var(--t-xs); color: var(--ink-2); margin-left: 24px; }
   .pop button:focus { background: var(--fill-2); outline: 0; } button:disabled { opacity: .4; cursor: default; } .bad, .bad > :global(svg) { color: #ffb4a8; }

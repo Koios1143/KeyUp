@@ -26,6 +26,7 @@
 
 <style>
   section { padding: 6px 0 18px; display: grid; gap: 10px; } section:not(:first-of-type) { border-top: 1px solid var(--line); padding-top: 14px; } header { display: flex; align-items: center; gap: 12px; } h3 { font-size: var(--t); font-weight: 700; } header h3 { flex: 1; } p { font-size: var(--t-sm); } .bad { color: var(--bad); }
-  .dev { display: grid; gap: 6px; font-weight: 700; font-size: var(--t-sm); } select { width: 100%; height: var(--ctl); padding: 0 14px; border: 0; border-radius: var(--radius); background: var(--fill); font-weight: 500; } option { background: #17171a; }
+  .dev { display: grid; gap: 6px; font-weight: 700; font-size: var(--t-sm); } select { width: 100%; height: var(--ctl); padding: 0 14px; border: 0; border-radius: var(--radius); background: var(--fill); font-weight: 500; }
   summary { width: fit-content; min-height: var(--ctl); display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: var(--t-sm); cursor: pointer; color: var(--ink-2); } summary:hover { color: var(--ink); } summary::-webkit-details-marker { display: none; } summary :global(svg) { transition: transform .18s; } details[open] summary :global(svg) { transform: rotate(180deg); }
+  select::picker-icon { display: block; content: '▾'; font-size: var(--t); color: var(--ink-2); }
 </style>

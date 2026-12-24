@@ -8,5 +8,5 @@
 
 <style>
   .p { position: relative; display: inline-grid; max-width: 100%; align-items: center; } .p :global(svg) { position: absolute; right: 14px; pointer-events: none; }
-  select { appearance: none; max-width: 100%; min-height: var(--ctl); padding: 0 42px 0 18px; border: 0; border-radius: 99px; background: var(--fill-2); font-weight: 700; cursor: pointer; text-overflow: ellipsis; } select:hover { background: var(--fill-3); } select:focus-visible { border-radius: 99px; } select:disabled { opacity: .45; cursor: default; } option { background: #17171a; color: #fff; }
+  select { appearance: none; max-width: 100%; min-height: var(--ctl); padding: 0 42px 0 18px; border: 0; border-radius: 99px; background: var(--fill-2); font-weight: 700; cursor: pointer; text-overflow: ellipsis; } select:hover { background: var(--fill-3); } select:focus-visible { border-radius: 99px; } select:disabled { opacity: .45; cursor: default; }
 </style>

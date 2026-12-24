@@ -67,4 +67,5 @@
   .bs { display: flex; flex-wrap: wrap; gap: 6px; margin-left: -6px; } .bs button { display: grid; place-items: center; width: calc(56px * var(--scale)); height: calc(56px * var(--scale)); font-size: calc(40px * var(--scale)); border-radius: 12px; opacity: .78; --badge: var(--ink); } .bs button:hover { opacity: 1; } .bs [aria-pressed='true'] { opacity: 1; background: var(--fill-2); --badge: var(--me); } .bs button:disabled { opacity: .45; cursor: default; }
   .act { display: flex; gap: 10px; } .side { margin-top: 14px; } .bar { display: none; }
   @media (max-width: 899px) { form { grid-template-columns: minmax(0, 1fr); } .stick { position: static; } .side { display: none; } .bar { display: flex; position: sticky; z-index: 2; bottom: calc(136px + env(safe-area-inset-bottom)); margin: 0 calc(var(--gut) * -1); padding: 10px var(--gut) 14px; background: var(--bg); border-top: 1px solid var(--line); } .bar::after { content: ''; position: absolute; inset: 100% 0 auto; height: 72px; background: var(--bg); } }
+  select::picker-icon { display: block; content: '▾'; font-size: var(--t); color: var(--ink-2); }
 </style>

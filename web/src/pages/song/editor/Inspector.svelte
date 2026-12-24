@@ -48,5 +48,5 @@
 <style>
   .i { display: flex; align-items: center; gap: 6px; min-height: 60px; overflow-x: auto; scrollbar-width: none; } p { flex: none; margin-right: 10px; min-width: 110px; } .t { max-width: 320px; } b, small { display: block; } small { font-size: var(--t-xs); color: var(--ink-2); font-weight: 500; }
   label { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: var(--t-sm); white-space: nowrap; margin-right: 8px; } input { width: 104px; height: 44px; padding: 0 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); font-weight: 500; font-size: var(--t); } .w { width: 118px; font-weight: 700; } input:focus { outline: 0; border-color: rgb(255 255 255 / .6); }
-  select { appearance: none; height: var(--ctl); padding: 0 16px; border: 0; border-radius: 99px; background: none; font-weight: 700; color: var(--ink-2); cursor: pointer; flex: none; } select:hover { background: var(--fill); color: var(--ink); } option { background: #17171a; color: #fff; } .i :global(.b) { flex: none; padding-inline: 16px; }
+  select { appearance: none; height: var(--ctl); padding: 0 16px; border: 0; border-radius: 99px; background: none; font-weight: 700; color: var(--ink-2); cursor: pointer; flex: none; } select:hover { background: var(--fill); color: var(--ink); } .i :global(.b) { flex: none; padding-inline: 16px; }
 </style>

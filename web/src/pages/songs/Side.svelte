@@ -22,11 +22,11 @@
   const later = (f: () => void, ms: number) => { clearTimeout(wait); wait = setTimeout(f, ms); };
   function enter(e: PointerEvent) { if (e.pointerType !== 'mouse') return; if (open) clearTimeout(wait); else if (!e.buttons) later(() => (open = true), 70); }
   /** 正在拖滑桿或開著下拉選單時，滑鼠離開也不收起。 */
-  function leave(e: PointerEvent) { if (e.pointerType !== 'mouse') return; if (!open) { clearTimeout(wait); return; } if (pinned || e.buttons || document.activeElement instanceof HTMLSelectElement) return; later(() => (open = false), 380); }
+  function leave(e: PointerEvent) { if (e.pointerType !== 'mouse') return; if (!open) { clearTimeout(wait); return; } if (pinned || e.buttons || document.activeElement?.closest('select')) return; later(() => (open = false), 380); }
   function toggle() { clearTimeout(wait); if (open && pinned) open = false; else open = pinned = true; }
   function outside(e: PointerEvent) { if (open && !el?.contains(e.target as Node)) { clearTimeout(wait); open = false; } }
   function released(e: PointerEvent) { if (open && !pinned && e.pointerType === 'mouse' && !el?.contains(document.elementFromPoint(e.clientX, e.clientY))) later(() => (open = false), 380); }
-  function onkeydown(e: KeyboardEvent) { if (!open) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); open = false; if (el?.contains(document.activeElement)) el.querySelector<HTMLElement>('.grip')?.focus(); } else if (el?.contains(e.target as Node)) e.stopPropagation(); }
+  function onkeydown(e: KeyboardEvent) { if (!open || e.target instanceof HTMLOptionElement) return; if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); open = false; if (el?.contains(document.activeElement)) el.querySelector<HTMLElement>('.grip')?.focus(); } else if (el?.contains(e.target as Node)) e.stopPropagation(); }
 </script>
 
 <svelte:window onkeydowncapture={onkeydown} onpointerdown={outside} onpointerup={released} onblur={() => clearTimeout(wait)} />
