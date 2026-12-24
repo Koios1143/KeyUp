@@ -1,0 +1,289 @@
+import numpy as np
+import pytest
+
+from kara_worker import audio, ctc, dsp
+from kara_worker.tasks import melody as mel
+from kara_worker.vad import Activity, activity, phrases
+
+
+def test_resample_roundtrip_and_length():
+    sr, n = 48000, 48123
+    x = np.sin(2 * np.pi * 1000 * np.arange(n) / sr).astype(np.float32)
+    y = dsp.resample(x, sr, 44100)
+    assert len(y) == -(-n * 44100 // sr)
+    ref = np.sin(2 * np.pi * 1000 * np.arange(len(y)) / 44100)
+    assert np.abs(y - ref)[2000:-2000].max() < 1e-4
+
+
+def test_flac_roundtrip(tmp_path):
+    x = np.random.default_rng(0).uniform(-0.5, 0.5, (2, 5000)).astype(np.float32)
+    audio.write_flac(tmp_path / "a.flac", x)
+    y, sr = audio.read(tmp_path / "a.flac")
+    assert sr == 48000 and y.shape == x.shape and np.abs(x - y).max() < 2e-7
+    assert not list(tmp_path.glob("*.part"))
+
+
+def _emission(seq, frames, v=6):
+    """Peaky CTC output: (label, frame) pairs, blank elsewhere."""
+    p = np.full((frames, v), -9.0, np.float32)
+    p[:, 0] = -0.01
+    for k, t in seq:
+        p[t], p[t, k] = -9.0, -0.01
+    return p
+
+
+def test_ctc_places_labels():
+    seq = [(1, 5), (1, 9), (2, 20), (3, 40)]
+    s = ctc.align(ctc.extend(_emission(seq, 50), 0), [1, 1, 2, 3], 0)
+    assert s.start.tolist() == [5, 9, 20, 40]
+
+
+def test_ctc_windows_choose_the_right_repeat():
+    seq = [(1, 5), (2, 6), (1, 30), (2, 31)]
+    e = ctc.extend(_emission(seq, 50), 0)
+    s = ctc.align(e, [1, 2], 0, np.array([25, 25]), np.array([45, 45]))
+    assert s.start.tolist() == [30, 31]
+    assert ctc.align(e, [1, 2, 3], 0, np.array([10, 10, 10]), np.array([11, 11, 11])) is None  # no room
+
+
+def test_ctc_star_and_unknown_sounds():
+    seq = [(4, 3), (5, 4), (1, 10), (3, 15), (2, 20)]  # 4 5 are an ad-lib that is not in the text
+    s = ctc.align(ctc.extend(_emission(seq, 30), 0), [1, ctc.STAR, 2], 0)
+    assert s.start[0] == 10 and s.start[1] == 15 and s.start[2] == 20
+
+
+def test_ctc_matches_brute_force():
+    rng = np.random.default_rng(3)
+    for _ in range(30):
+        t, lab = int(rng.integers(4, 7)), rng.integers(1, 4, int(rng.integers(1, 3))).tolist()
+        logp = np.log(rng.dirichlet(np.ones(4), t)).astype(np.float32)
+        e = np.column_stack((logp, np.full(t, -50, np.float32), logp[:, 0]))  # filler equals blank
+        best = -1e9
+        for path in np.ndindex(*(4,) * t):
+            out = [k for i, k in enumerate(path) if k and (i == 0 or path[i - 1] != k)]
+            if out == lab:
+                best = max(best, sum(logp[i, k] for i, k in enumerate(path)))
+        s = ctc.align(e, lab, 0)
+        if best < -1e8:
+            assert s is None
+        else:
+            assert s.total * t == pytest.approx(best, abs=1e-3)
+
+
+def _tone(sr, parts):
+    return np.concatenate([a * np.sin(2 * np.pi * f * np.arange(int(sr * s)) / sr) for f, a, s in parts]).astype(np.float32)
+
+
+def test_activity_and_phrases():
+    x = _tone(16000, [(200, 0.0, 1), (200, 0.3, 3), (200, 0.0, 2), (200, 0.3, 40)])
+    act = activity(None, x)
+    spans = act.spans()
+    assert len(spans) == 2 and abs(spans[0][0] - 1000) < 60 and abs(spans[0][1] - 4000) < 60
+    p = phrases(act)
+    assert all(b - a <= 28400 for a, b in p) and p[-1][1] >= 45900
+    assert all(x[1] <= y[0] for x, y in zip(p, p[1:]))
+    assert activity(None, np.zeros(16000, np.float32)).spans() == []
+
+
+def test_notes_from_f0():
+    m = np.zeros(300)
+    m[20:100] = 60.2 + 0.4 * np.sin(np.arange(80) / 2.5)  # vibrato stays one note
+    m[100:180] = 64.2
+    m[200:203] = 70  # too short
+    n = mel.notes_from_f0(m)
+    assert [round(k[2]) for k in n] == [60, 64]
+    assert abs(n[0][0] - 0.2) < 0.02 and abs(n[1][0] - 1.0) < 0.03 and abs(n[1][1] - 1.8) < 0.02
+
+
+def test_clean_f0_and_tempo():
+    m = np.full(100, 60.0)
+    m[40:45] = 72.0
+    m[70:72] = 0
+    c = mel.clean_f0(m, np.ones(100, bool))
+    assert np.allclose(c, 60)
+    assert mel.tempo(np.arange(20) * 0.5) == 120.0 and mel.tempo(np.array([1.0])) is None
+    y = np.full(200, -5.0)
+    y[[25, 26, 75, 125]] = [2, 2, 3, 1]
+    assert np.allclose(mel._peaks(y), [0.51, 1.5, 2.5])
+
+
+def test_sustain_follows_the_level():
+    from kara_worker.tasks.align import _sustain
+
+    db = np.full(1000, -80.0)
+    db[100:400] = -20
+    act = Activity(db, db > -50, None)
+    assert abs(_sustain(act, 1000, 1200, None, False) - 4000) <= 10
+    assert _sustain(act, 1000, 1200, 1300, True) == 1300  # legato
+
+
+def test_choir_has_no_lead():
+    from kara_worker.tasks.separate import no_lead
+
+    v = np.tile(_tone(48000, [(220, 0.3, 4)]), (2, 1))
+    assert no_lead(v, v * 1e-3)
+    assert not no_lead(v, v * 0.7)
+    half = v.copy()
+    half[:, : int(v.shape[1] * 0.3)] = 0  # a rest for the lead is normal
+    assert not no_lead(v, half)
+    assert not no_lead(np.zeros_like(v), np.zeros_like(v))
+
+
+class _FakeNet:
+    """An aligner whose vocabulary is a-z, with 20 ms frames."""
+
+    id, style, bert, sep, blank = "hubert-en", "roman", False, None, 0
+    vocab = {c: i + 1 for i, c in enumerate("abcdefghijklmnopqrstuvwxyz")}
+
+
+def _place(lines, sung, frames=500, **kw):
+    from kara_worker.context import Ctx
+    from kara_worker.tasks.align import place
+
+    db = np.full(frames * 2, -80.0)
+    logp = _emission([], frames, 27)
+    for word, t in sung:
+        db[t * 2 : t * 2 + 40] = -20
+        for i, c in enumerate(word):
+            logp[t + i] = -9
+            logp[t + i, _FakeNet.vocab[c]] = -0.01
+    return place(_FakeNet(), logp, Activity(db, db > -50, None), lines, "en", Ctx(), **kw)
+
+
+def test_place_repeated_line_punctuation_and_order():
+    sung = [("love", 50), ("me", 80), ("love", 300), ("me", 330)]
+    line = lambda i, **k: {"id": str(i), "text": "love me", "tokens": ["love", "me", "!"], **k}
+    out = _place([line(1), line(2)], sung)
+    s = [[t["start_ms"] for t in l["tokens"]] for l in out]
+    assert np.allclose([s[0][0], s[0][1], s[1][0], s[1][1]], [975, 1575, 5975, 6575])
+    for l in out:
+        t = l["tokens"]
+        assert t[2]["start_ms"] == t[2]["end_ms"] == t[1]["end_ms"]
+        assert all(a["end_ms"] <= b["start_ms"] and a["end_ms"] >= a["start_ms"] for a, b in zip(t, t[1:]))
+        assert t[0]["confidence"] > 0.9
+    # Only the second repeat is asked for, by its time.
+    out = _place([line(2, start_ms=5800, end_ms=7000)], sung)
+    assert abs(out[0]["tokens"][0]["start_ms"] - 5975) < 1
+
+
+def test_place_ignores_times_of_another_recording():
+    sung = [("love", 50), ("you", 80)]
+    out = _place([{"id": "a", "text": "love you", "tokens": ["love", "you"], "start_ms": 7000, "end_ms": 8000}], sung)
+    assert abs(out[0]["tokens"][0]["start_ms"] - 975) < 1
+
+
+def test_place_without_any_words():
+    out = _place([{"id": "a", "text": "...", "tokens": ["..."], "start_ms": 1000, "end_ms": 2000}], [("a", 50)])
+    assert out[0]["tokens"] == [{"start_ms": 1000, "end_ms": 2000, "confidence": 0.0}]
+
+
+def test_agreement_outvotes_one_wrong_model():
+    from kara_worker.tasks.align import agree
+
+    one = lambda *a: [{"id": "x", "tokens": [{"start_ms": s, "end_ms": s + 300, "confidence": c} for s, c in a]}]
+    good = one((1000, 0.8), (1500, 0.8), (2000, 0.8))
+    t = agree([good, one((1010, 0.7), (1520, 0.7), (3400, 0.2)), one((990, 0.9), (1490, 0.9), (2020, 0.9))])[0]["tokens"]
+    assert [k["start_ms"] for k in t] == [1000, 1500, 2020]
+    assert all(a["end_ms"] <= b["start_ms"] for a, b in zip(t, t[1:]))
+    split = agree([good, one((1000, 0.8), (1500, 0.8), (2900, 0.8))])[0]["tokens"]
+    assert [k["start_ms"] for k in split] == [1000, 1500, 2000]  # no invented time between the two
+    assert split[2]["confidence"] < split[1]["confidence"]
+
+
+def test_audio_limits(tmp_path, monkeypatch):
+    """Hours of silence, and playlists that make ffmpeg open something else."""
+    import shutil
+    import subprocess
+
+    import soundfile as sf
+
+    from kara_worker import audio
+    from kara_worker.errors import WorkerError
+
+    monkeypatch.setattr(audio, "MAX_SECONDS", 4)
+    good, long = tmp_path / "good.flac", tmp_path / "long.flac"
+    sf.write(good, np.zeros(8000 * 4), 8000)
+    sf.write(long, np.zeros(8000 * 9), 8000)
+    assert audio.read(good)[0].shape == (1, 32000)
+    with pytest.raises(WorkerError, match="longer"):
+        audio.read(long)
+    # A rate or a number of channels that would need gigabytes.
+    fast, wide = tmp_path / "fast.wav", tmp_path / "wide.wav"
+    sf.write(fast, np.zeros(100), audio.MAX_RATE + 1)
+    sf.write(wide, np.zeros((8000, 500)), 8000)
+    monkeypatch.setattr(audio, "MAX_SAMPLES", 8000 * 400)
+    for p in (fast, wide):
+        with pytest.raises(WorkerError, match="too much data"):
+            audio.read(p)
+    exe = shutil.which("ffmpeg")
+    if not exe:
+        pytest.skip("no ffmpeg")
+    mkv, listed = tmp_path / "long.mkv", tmp_path / "list.m4a"
+    subprocess.run([exe, "-v", "error", "-i", str(long), "-c:a", "libopus", "-f", "matroska", "-live", "1", str(mkv)], check=True)
+    with pytest.raises(WorkerError, match="longer"):
+        audio.read(mkv)
+    listed.write_text(f"ffconcat version 1.0\nfile '{good.as_posix()}'\n")
+    with pytest.raises(WorkerError, match="cannot decode"):
+        audio.read(listed)
+
+
+def _line(*parts):
+    return np.concatenate([np.full(n, float(m)) for m, n in parts])
+
+
+def _voiced(midi, sr=16000):
+    f = 440 * 2 ** ((np.repeat(midi, sr // 100) - 69) / 12)
+    ph = 2 * np.pi * np.cumsum(f) / sr
+    return sum(np.sin(h * ph) / h for h in range(1, 8)).astype(np.float32) * 0.2
+
+
+def test_second_opinion_hears_the_pitch_apart_from_the_octave():
+    from kara_worker.tasks.melody import second_opinion
+
+    m = _line((60, 50), (67, 50), (64, 50))
+    for x in (_voiced(m), _voiced(m) + 0.5 * _voiced(m + 4)):  # alone, and with a third 6 dB below
+        got = second_opinion(x, len(m))
+        heard = got > 0
+        assert heard.mean() > 0.8
+        assert (np.abs((got - m + 6) % 12 - 6)[heard] < 0.5).mean() > 0.9
+    assert not second_opinion(np.zeros(16000, np.float32), 100).any()
+
+
+def test_refine_splits_corrects_and_moves_borders():
+    from kara_worker.tasks.melody import refine
+
+    m = _line((62, 20), (64, 30), (0, 10), (67, 20), (65, 20))
+    near = lambda got, want: len(got) == len(want) and all(np.allclose(g, w, atol=0.025) for g, w in zip(got, want))
+    # One note over two held pitches.
+    assert near(refine([(0.0, 0.5, 64.0), (0.6, 0.8, 67.0), (0.8, 1.0, 65.0)], m, m), [(0, 0.2, 62), (0.2, 0.5, 64), (0.6, 0.8, 67), (0.8, 1.0, 65)])
+    # A border 100 ms early, one 100 ms late, and a pitch that is not sung.
+    assert near(refine([(0.0, 0.1, 62.0), (0.1, 0.5, 64.0)], m, m), [(0, 0.2, 62), (0.2, 0.5, 64)])
+    assert near(refine([(0.0, 0.3, 62.0), (0.3, 0.5, 64.0)], m, m), [(0, 0.2, 62), (0.2, 0.5, 64)])
+    assert near(refine([(0.6, 0.8, 69.0)], m, m), [(0.6, 0.8, 67)])
+
+
+def test_refine_keeps_a_note_when_the_curve_is_unsure_or_only_slides():
+    from kara_worker.tasks.melody import refine
+
+    m = _line((62, 20), (64, 30))
+    note = [(0.0, 0.5, 64.0)]
+    assert refine(note, m, np.zeros(50)) == note  # nothing confirms the curve
+    assert refine(note, m, m + 5) == note  # another pitch is heard
+    assert refine(note, np.zeros(50), m) == note
+    octave = _line((76, 50))
+    assert refine(note, octave, octave) == note  # octaves are handled with the confidence
+    slide = np.concatenate([np.linspace(61, 64, 12), np.full(30, 64.0), np.linspace(64, 60, 8)])
+    vibrato = 64 + 0.8 * np.sin(2 * np.pi * 5.5 * np.arange(50) / 100)
+    for c in (slide, vibrato):
+        assert refine(note, c, c) == note
+
+
+def test_confidence_marks_notes_that_nothing_confirms():
+    from kara_worker.tasks.melody import UNSURE, _confidence
+
+    m = _line((62, 40), (0, 20), (62, 10), (64, 10))
+    assert _confidence(m, (0.0, 0.4, 62.0), True)[0] == 1.0
+    assert _confidence(m, (0.0, 0.4, 65.0), True) == (UNSURE, 65.0) and UNSURE < 0.3
+    assert _confidence(m, (0.4, 0.6, 62.0), True)[0] == UNSURE
+    assert _confidence(m, (0.0, 0.4, 74.0), True) == (1.0, 62.0)
+    assert 0.3 <= _confidence(m, (0.6, 0.8, 62.0), True)[0] < 1

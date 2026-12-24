@@ -1,0 +1,11 @@
+# PyTorch for machines without an NVIDIA GPU, in place of the CUDA build in uv.lock. Same version.
+# Checksums from https://download.pytorch.org/whl/cpu/torch/ for: cp311-cp311-manylinux_2_28_aarch64, cp311-cp311-manylinux_2_28_x86_64, cp311-cp311-win_amd64, cp311-cp311-win_arm64, cp312-cp312-manylinux_2_28_aarch64, cp312-cp312-manylinux_2_28_x86_64, cp312-cp312-win_amd64, cp312-cp312-win_arm64.
+torch==2.14.1+cpu \
+    --hash=sha256:36a03a3f87ec875ca39c8e29eccbaf0fc704605f78a3f7f179f157048c3c395e \
+    --hash=sha256:5e38154c8896d426a5df58bf2276b603e82184dfae4f54d77dbb212f36e34f37 \
+    --hash=sha256:d14b0c8a66345b7ba43adfa86fc20d89087a0a92e440004755d49d2468ddc6e0 \
+    --hash=sha256:100df7e44af5c973606cfef571a14b36b0acfd165d6bbc7aabe3edac95c9ccbd \
+    --hash=sha256:2af649994b36dffc627175c3f306d9e513a309b58d4619ac7107577613336454 \
+    --hash=sha256:5a6363570c753812540a05eb82380e329469cbe668643e88111414c12627711f \
+    --hash=sha256:c52adc3bd526ff7fc5bdcc58fc4a76e6214d09951b646ffe5256ebd7ba60cef1 \
+    --hash=sha256:2f8162c6b265eaf2b0bdd6bef20e96cece430f308e1477a32d0aef51e472124c

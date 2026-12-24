@@ -1,0 +1,223 @@
+//! The three ONNX models of the native engine. Everything here blocks; call it on a blocking thread.
+
+use super::{ctc::Emissions, stft::Stft};
+use crate::{MlError, Result};
+use ort::{environment::Environment, session::{RunOptions, Session}, value::Tensor};
+use realfft::num_complex::Complex32;
+use std::{collections::HashMap, path::Path, sync::{Arc, OnceLock}};
+use tokio_util::sync::CancellationToken;
+
+pub(super) fn failed(e: impl std::fmt::Display) -> MlError {
+    let s = e.to_string();
+    if s.contains("bad allocation") || s.contains("Failed to allocate") { MlError::OutOfMemory(s) } else { MlError::ModelFailed(s) }
+}
+
+/// ONNX Runtime allows one environment per process, so the first library that loads stays.
+fn environment(dylib: &Path) -> Result<&'static Environment> {
+    static ENV: OnceLock<Environment> = OnceLock::new();
+    static INIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = INIT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(e) = ENV.get() { return Ok(e) }
+    let env = ort::init_from(dylib).map_err(failed)?.with_name("karaoke").with_telemetry(false).build().map_err(failed)?;
+    Ok(ENV.get_or_init(|| env))
+}
+
+pub(super) fn session(dylib: &Path, model: &Path, threads: usize) -> Result<Session> {
+    environment(dylib)?;
+    Session::builder(environment(dylib)?).map_err(failed)?
+        .with_intra_threads(threads.max(1)).map_err(failed)?
+        // Spinning threads would keep every core busy between chunks.
+        .with_intra_op_spinning(false).map_err(failed)?
+        .commit_from_file(model).map_err(failed)
+}
+
+/// Runs `f` with options that `cancel` terminates in the middle of an inference.
+fn cancellable<T>(rt: &tokio::runtime::Handle, cancel: &CancellationToken, f: impl FnOnce(&RunOptions) -> Result<T>) -> Result<T> {
+    if cancel.is_cancelled() { return Err(MlError::Cancelled) }
+    let opts = Arc::new(RunOptions::new().map_err(failed)?);
+    let (o, c) = (opts.clone(), cancel.clone());
+    let watch = rt.spawn(async move { c.cancelled().await; let _ = o.terminate(); });
+    let r = f(&opts);
+    watch.abort();
+    if cancel.is_cancelled() { Err(MlError::Cancelled) } else { r }
+}
+
+// ---- separation ----
+
+pub(super) const SEP_RATE: u32 = 44_100;
+const SEGMENT: usize = 352_800;
+const FRAMES: usize = 801;
+const BINS: usize = 1025;
+
+/// Vocals of an interleaved stereo mix. `overlap` is the shared part of neighbouring segments, 0–0.5.
+pub(super) fn separate(s: &mut Session, mix: &[f32], overlap: f32, rt: &tokio::runtime::Handle, cancel: &CancellationToken, progress: impl Fn(usize, usize)) -> Result<Vec<f32>> {
+    let stft = Stft::new(2048, 441);
+    let len = mix.len() / 2;
+    let fade = ((SEGMENT as f32 * overlap.clamp(0.02, 0.5)) as usize).max(1);
+    let step = SEGMENT - fade;
+    let count = if len <= SEGMENT { 1 } else { (len - SEGMENT).div_ceil(step) + 1 };
+    let mut out = vec![0.0f32; mix.len()];
+    let mut weight = vec![0.0f32; len];
+    for i in 0..count {
+        progress(i, count);
+        let start = i * step;
+        let mut input = vec![0.0f32; 2 * BINS * FRAMES * 2];
+        for ch in 0..2 {
+            let x: Vec<f32> = (0..SEGMENT).map(|j| mix.get((start + j) * 2 + ch).copied().unwrap_or(0.0)).collect();
+            stft.forward(&x, |k, t, v| { let p = ((ch * BINS + k) * FRAMES + t) * 2; input[p] = v.re; input[p + 1] = v.im });
+        }
+        let tensor = Tensor::from_array(([1i64, 2, BINS as i64, FRAMES as i64, 2], input)).map_err(failed)?;
+        let spec = cancellable(rt, cancel, |o| {
+            let r = s.run_with_options(ort::inputs!["stft" => tensor], o).map_err(failed)?;
+            let (shape, data) = r["vocals_stft"].try_extract_tensor::<f32>().map_err(failed)?;
+            if data.len() != 2 * BINS * FRAMES * 2 { return Err(failed(format!("unexpected output shape {shape:?}"))) }
+            Ok(data.to_vec())
+        })?;
+        for ch in 0..2 {
+            let y = stft.inverse(SEGMENT, |k, t| { let p = ((ch * BINS + k) * FRAMES + t) * 2; Complex32::new(spec[p], spec[p + 1]) });
+            for (j, v) in y.iter().enumerate().take(len.saturating_sub(start)) {
+                // Raised cosine at both ends; the first and last segment keep their outer edge.
+                let ramp = |d: usize| if d >= fade { 1.0 } else { 0.5 - 0.5 * (std::f32::consts::PI * (d as f32 + 0.5) / fade as f32).cos() };
+                let w = (if i == 0 { 1.0 } else { ramp(j) }) * (if i + 1 == count { 1.0 } else { ramp(SEGMENT - 1 - j) });
+                out[(start + j) * 2 + ch] += v * w;
+                if ch == 0 { weight[start + j] += w }
+            }
+        }
+    }
+    for (f, w) in out.chunks_exact_mut(2).zip(&weight) { let g = 1.0 / w.max(1e-6); f[0] *= g; f[1] *= g }
+    progress(count, count);
+    if out.iter().any(|v| !v.is_finite()) { return Err(MlError::ModelFailed("separation produced invalid samples".into())) }
+    Ok(out)
+}
+
+// ---- f0 ----
+
+pub(super) const F0_HOP: usize = 256;
+
+/// Reads an output that is `f32` or `f64`; SwiftF0 has both.
+fn floats(v: &ort::value::DynValue) -> Result<Vec<f32>> {
+    if let Ok((_, d)) = v.try_extract_tensor::<f32>() { return Ok(d.to_vec()) }
+    let (_, d) = v.try_extract_tensor::<f64>().map_err(failed)?;
+    Ok(d.iter().map(|v| *v as f32).collect())
+}
+
+/// SwiftF0 on 16 kHz mono: per 16 ms frame `(Hz, confidence)`. Windows as in the reference implementation.
+pub(super) fn swift_f0(s: &mut Session, x: &[f32], cancel: &CancellationToken) -> Result<Vec<(f32, f32)>> {
+    const WINDOW: usize = 1875;
+    const LEFT: usize = 11;
+    const AHEAD: usize = 10;
+    let n = x.len() / F0_HOP;
+    let mut out = Vec::with_capacity(n);
+    for start in (0..n).step_by(WINDOW) {
+        if cancel.is_cancelled() { return Err(MlError::Cancelled) }
+        let end = (start + WINDOW).min(n);
+        let left = start.saturating_sub(LEFT);
+        let to = if end < n { ((end + AHEAD) * F0_HOP).min(x.len()) } else { x.len() };
+        let audio = x[left * F0_HOP..to].to_vec();
+        let scalar = |v: f32| Tensor::from_array((Vec::<i64>::new(), vec![v])).map_err(failed);
+        let audio = Tensor::from_array(([1i64, audio.len() as i64], audio)).map_err(failed)?;
+        let r = s.run(ort::inputs!["audio" => audio, "fmin" => scalar(60.0)?, "fmax" => scalar(1500.0)?]).map_err(failed)?;
+        let (hz, conf) = (floats(&r["pitch"])?, floats(&r["confidence"])?);
+        for f in start..end {
+            let i = f - left;
+            let (Some(h), Some(c)) = (hz.get(i), conf.get(i)) else { return Err(failed("f0 model returned too few frames")) };
+            // The model answers digital silence with random pitches.
+            let silent = x[f * F0_HOP..(f + 1) * F0_HOP].iter().all(|v| v.abs() < 1e-3);
+            out.push((*h, if silent { 0.0 } else { *c }));
+        }
+    }
+    Ok(out)
+}
+
+// ---- CTC ----
+
+pub(super) struct Vocab { chars: Vec<Option<char>>, ids: HashMap<char, usize>, space: Option<usize> }
+impl Vocab {
+    /// `<symbol> <id>` per line; ids 0–3 are special and 0 is blank.
+    pub(super) fn parse(text: &str) -> Result<Self> {
+        let mut chars = Vec::new();
+        for (i, l) in text.lines().enumerate() {
+            let (sym, id) = l.rsplit_once(' ').ok_or_else(|| failed("tokens.txt is malformed"))?;
+            if id.parse() != Ok(i) { return Err(failed("tokens.txt is out of order")) }
+            let mut it = sym.chars();
+            chars.push(match (it.next(), it.next()) { (Some(c), None) => Some(c), _ => None });
+        }
+        let ids: HashMap<char, usize> = chars.iter().enumerate().filter_map(|(i, c)| c.map(|c| (c, i))).collect();
+        Ok(Self { space: ids.get(&' ').copied(), ids, chars })
+    }
+}
+
+/// Frame-wise probabilities for 16 kHz mono vocals, keeping only the columns of `symbols`.
+/// `variant` maps a character to an equivalent spelling, e.g. traditional to simplified.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn emissions(s: &mut Session, vocab: &Vocab, x: &[f32], symbols: impl Iterator<Item = char>, variant: &dyn Fn(char) -> char, rt: &tokio::runtime::Handle, cancel: &CancellationToken, progress: impl Fn(usize, usize)) -> Result<Emissions> {
+    const HOP: usize = 320; // 20 ms
+    const BODY: usize = 28 * 50; // frames per window
+    const EDGE: usize = 50; // context on each side, thrown away
+    let mut em = Emissions { start_ms: 12.5, hop_ms: 20.0, ..Default::default() };
+    let mut cols: Vec<Vec<usize>> = Vec::new();
+    for c in symbols {
+        if em.columns.contains_key(&c) { continue }
+        let mut ids: Vec<usize> = [c, variant(c)].iter().flat_map(|c| [*c, c.to_uppercase().next().unwrap_or(*c)]).filter_map(|c| vocab.ids.get(&c).copied()).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if !ids.is_empty() { em.columns.insert(c, cols.len()); cols.push(ids) }
+    }
+    let total = x.len() / HOP;
+    let windows = total.div_ceil(BODY);
+    for (w, start) in (0..total).step_by(BODY).enumerate() {
+        progress(w, windows);
+        let end = (start + BODY).min(total);
+        let from = start.saturating_sub(EDGE);
+        let mut part = x[from * HOP..((end + EDGE) * HOP + 80).min(x.len())].to_vec();
+        part.resize(part.len().max(1600), 0.0);
+        let n = part.len() as f32;
+        let mean = part.iter().sum::<f32>() / n;
+        let var = part.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / n;
+        // A silent window would otherwise be amplified into noise.
+        let silent = var < 1e-7;
+        let scale = 1.0 / (var + 1e-5).sqrt();
+        for v in &mut part { *v = (*v - mean) * scale }
+        let tensor = Tensor::from_array(([1i64, part.len() as i64], part)).map_err(failed)?;
+        cancellable(rt, cancel, |o| {
+            let r = s.run_with_options(ort::inputs!["x" => tensor], o).map_err(failed)?;
+            let (shape, logits) = r["logits"].try_extract_tensor::<f32>().map_err(failed)?;
+            let (frames, size) = match shape[..] { [1, f, v] if v as usize == vocab.chars.len() => (f as usize, v as usize), _ => return Err(failed(format!("unexpected logits shape {shape:?}"))) };
+            for f in start..end {
+                let i = f - from;
+                if silent || i >= frames {
+                    em.blank.push(-0.01);
+                    em.other.push(-8.0);
+                    em.data.extend(std::iter::repeat_n(-12.0, cols.len()));
+                    em.greedy.push(None);
+                    continue;
+                }
+                let row = &logits[i * size..(i + 1) * size];
+                let max = row.iter().copied().fold(f32::MIN, f32::max);
+                let norm = max + row.iter().map(|v| (v - max).exp()).sum::<f32>().ln();
+                // Ids 0–3 are special symbols. A space separates words, which is silence for alignment.
+                let quiet = row[..4].iter().copied().chain(vocab.space.map(|s| row[s])).map(|v| (v - norm).exp()).sum::<f32>();
+                let best = (4..size).filter(|i| Some(*i) != vocab.space).max_by(|a, b| row[*a].total_cmp(&row[*b])).unwrap_or(4);
+                let other = row[best] - norm;
+                em.blank.push(quiet.max(1e-9).ln());
+                em.other.push(other);
+                em.data.extend(cols.iter().map(|ids| ids.iter().map(|&i| row[i] - norm).fold(f32::MIN, f32::max)));
+                em.greedy.push(if other > quiet.max(1e-9).ln() { vocab.chars[best] } else if vocab.space.is_some_and(|s| row[s] - norm > -0.7) { Some(' ') } else { None });
+            }
+            Ok(())
+        })?;
+    }
+    progress(windows, windows);
+    Ok(em)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn reads_vocabulary() {
+        let v = Vocab::parse("<s> 0\n<pad> 1\n</s> 2\n<unk> 3\n  4\n歌 5\n").unwrap();
+        assert_eq!((v.space, v.ids[&'歌'], v.chars[0]), (Some(4), 5, None));
+        assert!(Vocab::parse("a 1\n").is_err());
+    }
+}
