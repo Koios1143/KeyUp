@@ -3,8 +3,10 @@
   import { api, type Song } from '@/lib/api';
   import QueueList from '@/app/Queue.svelte';
   import { queue } from '@/app/queue/state.svelte';
+  import { askAdd } from '@/app/queue/ask.svelte';
   import { whyText } from '@/app/queue/queue';
   import { t } from '@/lib/i18n';
+  import { canQueue } from '@/lib/playlists';
   import { room } from '@/lib/state/room.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Cover from '@/lib/ui/Cover.svelte';
@@ -33,7 +35,7 @@
     {#if why}<p class="dim">{whyText(why, room.room)}</p>{/if}
     <ul aria-busy={busy}>
       {#each items as s (s.id)}{const on = $derived(waiting.has(s.id))}
-        <li><Cover song={s} size={52} /><span class="txt"><b class="cut">{s.title}</b><small class="cut">{s.artist}</small></span>{#if on}<Check size={20} aria-label={t('common.queue')} />{/if}<IconButton label="{t('songs.add')}：{s.title}" disabled={!s.readiness.playable || !!why} onclick={() => room.enqueue(s)}><Plus /></IconButton></li>
+        <li><Cover song={s} size={52} /><span class="txt"><b class="cut">{s.title}</b><small class="cut">{s.artist}</small></span>{#if on}<Check size={20} aria-label={t('common.queue')} />{/if}<IconButton label="{t('songs.add')}：{s.title}" disabled={!canQueue(s) || !!why} onclick={() => askAdd.want(s, {}, () => room.enqueue(s))}><Plus /></IconButton></li>
       {/each}
     </ul>
     {#if failed}<div class="none"><p>{t('songs.load_failed')}</p><Button onclick={() => void load()}>{t('common.retry')}</Button></div>

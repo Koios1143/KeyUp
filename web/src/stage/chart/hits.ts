@@ -6,7 +6,7 @@ export const credit = (semitones: number) => { const c = Math.abs(semitones); re
 
 /** 決定要把歌聲移幾個八度畫在譜上。唱得高或低一個八度都算對，但不能每一格亂跳，所以要連續一段時間才換。 */
 export class OctaveFold {
-  octave = 0; private want = 0; private held = 0; private started = false;
+  octave = 0; /** 覺得該換八度，但還沒確定 */ get unsure() { return this.held > 0; } private want = 0; private held = 0; private started = false;
   push(midi: number, ref: number, dt: number): number {
     const o = Math.round((ref - midi) / 12); if (!this.started) { this.started = true; this.octave = o; }
     // 只差一點點就在分界上時不換
@@ -18,15 +18,17 @@ export class OctaveFold {
 
 export type Hit = { a: number; b: number; c: number };
 export type TrailPoint = { t: number; /** 已折到譜面八度並扣掉移調；NaN 為沒唱 */ m: number };
+/** 歌聲連續這麼久才畫出來；更短的多半是雜音或一時聽錯八度。畫出來時從頭補上，不會少一截。 */
+const SURE = 30;
 /** 一位歌手的即時軌跡與每個音的命中區段。重唱同一段時會覆寫。 */
 export class Track {
-  readonly hits = new Map<Note, Hit[]>(); readonly trail: TrailPoint[] = []; last = NaN; private fold = new OctaveFold(); private ref: number | null = null;
+  readonly hits = new Map<Note, Hit[]>(); readonly trail: TrailPoint[] = []; last = NaN; private fold = new OctaveFold(); private ref: number | null = null; /** 正在唱的這一段：起點、上一格，和還沒畫出來的點 */ private run: { from: number; t: number; raw: number; wait: { p: TrailPoint; raw: number }[] } | null = null;
   constructor(readonly part: Part, readonly scorePart: Part, private readonly chart: Prepared) {}
   push(frames: PitchFrame[], key: number) {
     for (const f of frames) {
       const prev = this.last, dt = f.t_ms - prev; if (dt < -30 || dt > 600) this.clearFrom(f.t_ms); const gap = Number.isFinite(dt) && dt > 0 && dt < 60 ? dt : 10; this.last = f.t_ms;
-      const near = noteNear(this.chart, f.t_ms, this.scorePart), midi = f.midi == null || f.confidence < 0.2 ? NaN : f.midi - key; if (near) this.ref = near.midi;
-      const m = Number.isNaN(midi) ? NaN : this.ref === null ? midi : this.fold.push(midi, this.ref, gap); this.trail.push({ t: f.t_ms, m }); if (this.trail.length > 900) this.trail.splice(0, 300);
+      const near = noteNear(this.chart, f.t_ms, this.scorePart), midi = f.midi == null || f.confidence < 0.2 ? NaN : f.midi - key; if (near) this.ref = near.midi; const said = !near && this.chart.said.some(([a, b]) => f.t_ms >= a && f.t_ms <= b);
+      const m = Number.isNaN(midi) ? NaN : this.ref === null ? midi : this.fold.push(midi, this.ref, gap); const point: TrailPoint = { t: f.t_ms, m: NaN }; this.trail.push(point); if (!Number.isNaN(m) && !said) this.settle(point, midi, gap); if (this.trail.length > 900) this.trail.splice(0, 300);
       if (Number.isNaN(m)) continue; const [i, j] = visibleNotes(this.chart, f.t_ms, f.t_ms);
       for (let k = i; k < j; k++) {
         const n = this.chart.notes[k]; if (f.t_ms < n.start_ms || f.t_ms >= n.end_ms || (this.scorePart !== 'all' && n.part !== 'all' && n.part !== this.scorePart)) continue;
@@ -35,6 +37,12 @@ export class Track {
       }
     }
   }
+  /** 音高突然跳開又馬上回來的幾格不畫，免得譜面最上面和最下面出現碎點。 */
+  private settle(p: TrailPoint, raw: number, gap: number) {
+    let r = this.run; if (!r || p.t - r.t > Math.max(60, gap * 2) || Math.abs(raw - r.raw) > 5) this.run = r = { from: p.t - gap, t: p.t, raw, wait: [] };
+    r.t = p.t; r.raw = raw; r.wait.push({ p, raw }); if (p.t - r.from < SURE || this.fold.unsure) return;
+    const up = this.ref === null ? 0 : this.fold.octave * 12; for (const w of r.wait) w.p.m = w.raw + up; r.wait.length = 0;
+  }
   /** 位置跳回去：之後的命中要重新唱，之前的保留。 */
-  clearFrom(t: number) { for (const [n, h] of this.hits) if (n.end_ms > t) { const keep = h.filter((x) => x.b <= t); if (keep.length) this.hits.set(n, keep); else this.hits.delete(n); } this.trail.length = 0; this.fold.reset(); this.ref = null; }
+  clearFrom(t: number) { for (const [n, h] of this.hits) if (n.end_ms > t) { const keep = h.filter((x) => x.b <= t); if (keep.length) this.hits.set(n, keep); else this.hits.delete(n); } this.trail.length = 0; this.fold.reset(); this.ref = null; this.run = null; }
 }

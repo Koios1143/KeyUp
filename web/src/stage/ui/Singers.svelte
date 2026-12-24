@@ -7,7 +7,7 @@
   /** 目前演唱者與即時分數。輪到誰，誰的名字比較亮。 */
   let { stage, now, align }: { stage: Stage; now: Part | null; align: 'left' | 'center' | 'right' } = $props();
   /** 共用一路收音時只有一個分數，名字寫在一起。 */
-  const joined = $derived(stage.shared && stage.singers.length > 1), list = $derived(joined ? stage.singers.slice(0, 1) : stage.singers), on = (p: Part) => list.length < 2 || now === null || now === 'all' || p === now;
+  const joined = $derived(stage.shared && stage.singers.length > 1), list = $derived(joined ? stage.singers.slice(0, 1) : stage.singers), on = (p: Part) => list.length < 2 || now === null || now === 'all' || p === 'all' || p === now;
 </script>
 
 <ul class={align} style:--n={Math.max(1, list.length)}>

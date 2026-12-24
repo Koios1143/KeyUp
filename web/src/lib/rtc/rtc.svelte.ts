@@ -81,7 +81,7 @@ export class Rtc {
   private entries = new Map<string, Entry>(); private micDev = new Mic(); private voices = new Voices(); private engine: EngineHook | null = null; private unuse?: () => void;
   private settled: Settle = { delay: 0, lowSince: null }; private part: Part | null = null; private me: string | null = null; private fresh = false; /** 剛送出、等伺服器回應的麥克風狀態 */ private told: { on: boolean; at: number } | null = null; private stops: (() => void)[] = [];
   private reported = { at: 0, ms: -1 }; private pitchFns = new Set<(from: string | null, part: Part, f: PitchFrame[]) => void>(); private liveFns = new Set<(from: string | null, s: LiveScore) => void>(); private lastDirect = new Map<string, number>();
-  private wake: WakeLockSentinel | null = null; private line: { close(): void } | null = null; private goneAt: number | null = null;
+  private wake: WakeLockSentinel | null = null; private line: { close(): void } | null = null; private goneAt: number | null = null; /** 這次開麥克風以來接上過舞台 */ private met = false;
 
   constructor(private link: Link) {
     this.micDev.onchange = (t, err) => {
@@ -120,17 +120,18 @@ export class Rtc {
   leaveCall() { this.use.call = false; if (!this.use.phoneMic) this.micOff(); if (!this.use.stage) this.link.become('remote'); this.stop(); }
   /** 被請離或房間關閉：停止傳送聲音，不再加入任何房間。 */
   end() { this.use.call = this.use.phoneMic = false; void this.wake?.release().catch(() => {}); this.wake = null; this.closeLine(); this.micOff(); this.stop(); }
-  /** 沒有舞台可以接收時不開麥克風。 */
+  /** 舞台還沒開也可以先開好，舞台一開就會自動接上；線上房間除外，那裡只接自己的舞台。 */
   async startPhoneMic() {
-    if (!this.directOn && !this.target) return false;
-    this.use.phoneMic = true; this.goneAt = null; this.start(); const ok = await this.micOn();
+    if (!this.directOn && !this.target && isOnline(this.link.room())) return false;
+    this.met = !!this.target; this.use.phoneMic = true; this.goneAt = null; this.start(); const ok = await this.micOn();
     // 等待授權時已被請離或自己關掉。
     if (ok && !this.use.phoneMic) { if (!this.use.call) this.micOff(); this.stop(); return false; }
     if (ok) { void this.lockScreen(); if (this.directOn) this.openLine(); } else { this.use.phoneMic = false; this.stop(); } return ok;
   }
   /** 舞台不見時已經沒有對象可送；過一會兒還沒回來（不是重新整理）就關掉麥克風。 */
   private guard() {
-    const lost = this.use.phoneMic && !this.use.call && !this.directOn && this.mic === 'on' && this.link.online() && !!this.link.room() && !this.target && !this.peers.some((p) => p.state === 'connected');
+    if (this.target) this.met = true;
+    const lost = this.met && this.use.phoneMic && !this.use.call && !this.directOn && this.mic === 'on' && this.link.online() && !!this.link.room() && !this.target && !this.peers.some((p) => p.state === 'connected');
     if (!lost) { this.goneAt = null; return; } this.goneAt ??= performance.now();
     if (performance.now() - this.goneAt >= GONE_MS) { this.goneAt = null; this.stopPhoneMic(); this.link.stageGone?.(); }
   }

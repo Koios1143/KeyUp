@@ -47,11 +47,11 @@
 {:else if !on}
   {#if far}<h3>{t('remote.mic.far')}</h3><p>{t('remote.mic.far_why')}</p>{@render where()}<hr />{/if}
   <p class="dim">{t(direct ? 'remote.mic.direct.what' : 'remote.mic.what')}</p>
-  {#if rtc.mic === 'error' && rtc.micError}<p class="bad" role="alert">{t(`remote.mic.error.${rtc.micError}`)}</p>{:else if rtc.mic === 'asking'}<p role="status">{t('remote.mic.asking')}</p>{:else if !direct && !rtc.target}<p class="warn">{t('remote.mic.no_stage')}</p>{/if}
-  <div class="go"><Button variant={far ? 'soft' : 'primary'} wide busy={rtc.mic === 'asking'} disabled={!direct && !rtc.target} onclick={() => { rtc.setMuted(mode === 'hold'); void rtc.startPhoneMic(); }}><Mic size={20} />{t('remote.mic.enable')}</Button></div>
+  {#if rtc.mic === 'error' && rtc.micError}<p class="bad" role="alert">{t(`remote.mic.error.${rtc.micError}`)}</p>{:else if rtc.mic === 'asking'}<p role="status">{t('remote.mic.asking')}</p>{:else if !direct && !rtc.target}<p class="warn">{t(isOnline(room.room) ? 'remote.mic.no_stage' : 'remote.mic.early')}</p>{/if}
+  <div class="go"><Button variant={far ? 'soft' : 'primary'} wide busy={rtc.mic === 'asking'} disabled={!direct && !rtc.target && isOnline(room.room)} onclick={() => { rtc.setMuted(mode === 'hold'); void rtc.startPhoneMic(); }}><Mic size={20} />{t('remote.mic.enable')}</Button></div>
 {:else}
   <p class={['state', { warn: !linked || hushed || line?.weak }]} role="status">
-    {#if hushed}{t(direct ? 'remote.mic.direct.muted' : 'room.muted_by_host')}{:else if direct && linked}{line?.weak ? t('remote.mic.direct.weak') : ms === null ? t('remote.mic.latency_wait') : t('remote.mic.direct.latency', { ms })}{:else if direct}{line?.phase === 'reconnecting' ? t('remote.mic.reconnecting') : t('remote.mic.direct.connecting')}{:else if linked}{ms === null ? t('remote.mic.latency_wait') : t(ms > 120 ? 'remote.mic.latency_high' : 'remote.mic.latency', { ms })}{:else if waited}{t('remote.mic.no_answer')}{:else if peer?.state === 'reconnecting'}{t('remote.mic.reconnecting')}{:else}{t('remote.mic.waiting')}{/if}
+    {#if hushed}{t(direct ? 'remote.mic.direct.muted' : 'room.muted_by_host')}{:else if direct && linked}{line?.weak ? t('remote.mic.direct.weak') : ms === null ? t('remote.mic.latency_wait') : t('remote.mic.direct.latency', { ms })}{:else if direct}{line?.phase === 'reconnecting' ? t('remote.mic.reconnecting') : t('remote.mic.direct.connecting')}{:else if !rtc.target && !linked}{t('remote.mic.early_on')}{:else if linked}{ms === null ? t('remote.mic.latency_wait') : t(ms > 120 ? 'remote.mic.latency_high' : 'remote.mic.latency', { ms })}{:else if waited}{t('remote.mic.no_answer')}{:else if peer?.state === 'reconnecting'}{t('remote.mic.reconnecting')}{:else}{t('remote.mic.waiting')}{/if}
   </p>
   <Meter level={rtc.level} label={t('remote.mic.level')} />
   {#if mode === 'hold'}

@@ -77,6 +77,8 @@ export class Stage {
   // ---- 反應式接線 ----
   private effects() {
     // 沒有權限當主畫面時改為觀看
+    // 之前離開過本機房間：開啟舞台就是要回來用它
+    $effect(() => { if (room.refused === 'left') untrack(() => room.comeBack()); });
     $effect(() => { if (room.refused === 'forbidden' && socket.hello.kind === 'stage') untrack(() => socket.reconnect({ kind: 'viewer' })); });
     const role = $derived.by<Role | null>(() => { const r = room.room; if (!r) return null; if (session.info?.native_audio && r.mode === 'local') return 'native'; if (r.mode !== 'local') return r.members.find((m) => m.id === room.memberId)?.kind === 'viewer' ? 'mirror' : 'singer'; return r.host === room.memberId ? 'host' : 'mirror'; });
     $effect(() => { const x = role; if (x) untrack(() => this.setup(x)); });
@@ -270,6 +272,8 @@ export class Stage {
     this.micOpts = { ...this.micOpts, mics }; if (gain) void e.setMics(this.micOpts);
   }
   async setMics(o: MicOptions) { this.micOpts.mics.forEach((m, i) => { const s = this.serverMic(i), x = o.mics[i]; if (s && o.mics.length === this.micOpts.mics.length && x && x.gainDb !== s.gain_db) room.send({ type: 'set_mic_gain', mic_id: s.id, gain_db: x.gainDb }); }); this.micOpts = o; this.micSlots = o.mics.map((_, index) => ({ index, id: this.micSlots[index]?.id ?? null, profileId: this.micSlots[index]?.profileId ?? null })); saveMics(o); if (this.engine instanceof BrowserEngine) await this.engine.setMics(o); }
+  /** 已經接上、正在當麥克風的手機。 */
+  get phoneNames(): string[] { const r = room.room, ids = [...new Set([...rtc.phoneMics.map((x) => x.memberId), ...(r?.phone_mics ?? []).map((x) => x.member_id)])]; return ids.map((id) => r?.members.find((m) => m.id === id)?.profile?.name ?? t('stage.phone.open')); }
   private syncPhones(list: typeof rtc.phoneMics) {
     const e = this.engine; if (!(e instanceof BrowserEngine)) return; for (const [id, p] of this.phones) if (!list.some((x) => x.memberId === id)) { p.off?.(); this.phones.delete(id); }
     for (const x of list) if (!this.phones.has(x.memberId)) { let index = PHONE; while ([...this.phones.values()].some((p) => p.index === index)) index++; const p: { index: number; off: (() => void) | null } = { index, off: null }; this.phones.set(x.memberId, p); void e.addMicStream(index, x.stream, x.latencyMs).then((off) => { if (this.phones.get(x.memberId) === p) { p.off = off; this.recast(); } else off(); }); } this.recast();

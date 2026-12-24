@@ -4,6 +4,7 @@
   import { t } from '@/lib/i18n';
   import { glide } from '@/lib/ui/motion';
   import { distance } from '@/lib/ui/card/color';
+  import { JUDGE as HUE } from '@/lib/ui/judge';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import { clock } from '@/lib/ui/format';
@@ -12,9 +13,9 @@
   /** 整首歌的音高圖。捲動交給瀏覽器（觸控慣性、鍵盤、捲軸都能用），畫布只畫看得見的一段。 */
   let { chart, score, part, key, duration, rows, me, voice, selected = $bindable(), playhead = null }: { chart: Chart; score: ScoreResult; part: Part; key: number; duration: number; rows: Row[]; me: string; voice: string; selected: string | null; playhead?: number | null } = $props();
   let box = $state<HTMLDivElement>(), cv = $state<HTMLCanvasElement>(), strip = $state<HTMLCanvasElement>(), W = $state(800), H = $state(300), left = $state(0), zoom = $state(0.11), font = $state(0);
-  const notes = $derived(chart.notes.filter((n) => isMine(n, part)).map((n) => ({ ...n, midi: n.midi + key })).sort((a, b) => a.start_ms - b.start_ms)), others = $derived(chart.notes.filter((n) => !isMine(n, part)).map((n) => ({ ...n, midi: n.midi + key })));
+  const pitched = $derived(chart.notes.filter((n) => !(n.line != null && chart.lines[n.line]?.spoken)));
+  const notes = $derived(pitched.filter((n) => isMine(n, part)).map((n) => ({ ...n, midi: n.midi + key })).sort((a, b) => a.start_ms - b.start_ms)), others = $derived(pitched.filter((n) => !isMine(n, part)).map((n) => ({ ...n, midi: n.midi + key })));
   const folded = $derived(foldTrace(score.trace, score.trace_hop_ms, notes, chart)), span = $derived(pitchSpan(notes)), total = $derived(Math.max(W, duration * zoom)), minZoom = $derived(Math.max(0.005, W / duration));
-  const HUE = { perfect: '#8fe3b0', great: '#a9d4ff', good: '#ffc978', miss: '#ff9a8a' };
   // 使用者顏色和「偏離」的顏色太接近時，歌聲改用白色。
   const line = $derived(distance(me, HUE.miss) < 18 ? '#ffffff' : me);
   const LYRIC = 40, y = (m: number) => { const [lo, hi] = span; return 14 + (1 - (m - lo) / (hi - lo)) * (H - LYRIC - 28); };

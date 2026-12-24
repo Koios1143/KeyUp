@@ -38,6 +38,12 @@ describe('two line layout', () => {
   it('reports intro and interlude', () => { expect(interlude(p, 100)).toEqual({ start: 0, end: 10000, intro: true }); expect(interlude(p, 25000)).toEqual({ start: 19000, end: 30000, intro: false }); expect(interlude(p, 12000)).toBeNull(); expect(interlude(p, 36000)).toBeNull(); });
 });
 
+describe('spoken lines', () => {
+  const talk = { ...line('rap', 3000, 5000), spoken: true }, p = prepare(chart([line('a', 0, 2000), talk], [{ ...note(0, 1000, 60), line: 0 }, { ...note(3000, 3400, 50), line: 1 }]));
+  it('have no notes, but are known', () => { expect(p.notes.map((n) => n.start_ms)).toEqual([0]); expect(p.said).toEqual([[3000, 5000]]); expect(p.lines).toHaveLength(2); });
+  it('do not draw the voice', () => { const k = new Track('a', 'a', p); k.push(Array.from({ length: 200 }, (_, i) => ({ t_ms: 3000 + i * 10, midi: 50 + (i % 7), confidence: 0.9, rms_db: -20 })), 0); expect(k.trail.every((x) => Number.isNaN(x.m))).toBe(true); });
+});
+
 describe('fill', () => {
   const cells = [{ a: 100, b: 200, x0: 0, x1: 10 }, { a: 300, b: 500, x0: 10, x1: 40 }];
   it('follows tokens and waits in gaps', () => { expect([0, 100, 150, 250, 400, 900].map((t) => fillX(cells, t))).toEqual([0, 0, 5, 10, 25, 40]); });
@@ -61,6 +67,12 @@ describe('singer track', () => {
   it('takes the key change out before drawing', () => { const k = new Track('a', 'a', p); k.push(frames(0, 500, 63), 3); expect(k.trail[k.trail.length - 1].m).toBe(60); });
   it('ignores wrong notes and silence', () => { const k = new Track('a', 'a', p); k.push(frames(0, 500, 63), 0); k.push(frames(500, 1000, null), 0); expect(k.hits.size).toBe(0); });
   it('keeps earlier hits when a loop starts again', () => { const k = new Track('a', 'a', p); k.push(frames(0, 1000, 60), 0); k.push(frames(1000, 2000, 67), 0); expect(k.hits.size).toBe(2); k.push(frames(1000, 1050, null), 0); expect([...k.hits.keys()]).toEqual([p.notes[0]]); });
+  it('does not draw short slips to another octave', () => {
+    const k = new Track('a', 'a', p), f = frames(0, 1000, 60).map((x, i) => (i % 25 === 10 || i % 25 === 11 ? { ...x, midi: 48 } : i === 60 ? { ...x, midi: 79 } : x)); k.push(f, 0);
+    const drawn = k.trail.map((x) => x.m).filter((m) => !Number.isNaN(m)); expect(drawn.every((m) => m === 60)).toBe(true); expect(drawn.length).toBeGreaterThan(80);
+  });
+  it('draws a voice from its first moment once it is sure', () => { const k = new Track('a', 'a', p); k.push(frames(0, 20, 60), 0); expect(k.trail.every((x) => Number.isNaN(x.m))).toBe(true); k.push(frames(20, 100, 60), 0); expect(k.trail.every((x) => x.m === 60)).toBe(true); });
+  it('follows a real change of octave', () => { const k = new Track('a', 'a', p); k.push(frames(0, 500, 60), 0); k.push(frames(500, 900, 72), 0); expect(k.trail.every((x) => x.m === 60)).toBe(true); });
   it('does not flip octaves on a single stray frame', () => { const f = new OctaveFold(); f.push(48, 60, 10); expect(f.octave).toBe(1); f.push(72, 60, 10); expect(f.octave).toBe(1); for (let i = 0; i < 15; i++) f.push(72, 60, 10); expect(f.octave).toBe(-1); });
 });
 

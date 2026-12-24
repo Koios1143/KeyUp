@@ -11,13 +11,18 @@ const LINES = [
   '古(ふる)いラジオがまだ歌(うた)っている|舊收音機還在唱歌', '夕(ゆう)焼(や)けのバスに揺(ゆ)られながら|在夕陽裡的公車上搖晃', '帰(かえ)り道(みち)は少(すこ)しだけ遠(とお)回(まわ)りしようね|回家的路稍微繞遠一點吧',
 ].map((s) => { const [a, zh] = s.split('|'); return { zh, chars: [...a.matchAll(/(.)(?:\(([^)]+)\))?/gu)].map((m) => ({ text: m[1], ruby: m[2] ?? null })) }; });
 
+/** 示範用的簡單羅馬字；真歌的羅馬字由伺服器產生。 */
+const ROWS: [string, string][] = [['あいうえお', ' '], ['かきくけこ', 'k'], ['さしすせそ', 's'], ['たちつてと', 't'], ['なにぬねの', 'n'], ['はひふへほ', 'h'], ['まみむめも', 'm'], ['らりるれろ', 'r'], ['がぎぐげご', 'g'], ['ざじずぜぞ', 'z'], ['だぢづでど', 'd'], ['ばびぶべぼ', 'b'], ['ぱぴぷぺぽ', 'p']];
+const KANA = new Map<string, string>([...ROWS.flatMap(([k, c]) => [...k].map((x, i) => [x, c.trim() + 'aiueo'[i]] as [string, string])), ...Object.entries({ し: 'shi', ち: 'chi', つ: 'tsu', ふ: 'fu', じ: 'ji', や: 'ya', ゆ: 'yu', よ: 'yo', わ: 'wa', を: 'o', ん: 'n', っ: 't', しゃ: 'sha', しゅ: 'shu', しょ: 'sho', じょ: 'jo', ちょ: 'cho' })]);
+const romaji = (s: string) => (s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 96)).match(/.[ゃゅょ]?/gu) ?? []).map((x) => KANA.get(x) ?? '').join('');
+
 /** 每一句換成同樣字數的自編句子；沒有剛好的長度時接兩句再裁切。相鄰的句子不重複。 */
 export function invent(chart: Chart): Chart {
   const used = new Map<number, number>();
   return { ...chart, lines: chart.lines.map((l) => {
     const size = l.tokens.map((k) => [...k.text].length), n = size.reduce((a, b) => a + b, 0), same = LINES.filter((x) => x.chars.length === n), k = used.get(n) ?? 0; used.set(n, k + 1);
     const pick = same.length ? same[k % same.length] : { chars: Array.from({ length: n }, (_, i) => LINES[(k + i) % LINES.length].chars).flat().slice(0, n), zh: LINES[k % LINES.length].zh }; let at = 0;
-    const translations: Record<string, string> = Object.keys(l.translations ?? {}).length ? { 'zh-Hant': pick.zh } : {}; return { ...l, translations, tokens: l.tokens.map((x, i) => { const c = pick.chars.slice(at, (at += size[i])); return { ...x, text: c.map((y) => y.text).join(''), ruby: c.some((y) => y.ruby) ? c.map((y) => y.ruby ?? y.text).join('') : null, roman: null }; }) };
+    const translations: Record<string, string> = Object.keys(l.translations ?? {}).length ? { 'zh-Hant': pick.zh } : {}; return { ...l, translations, tokens: l.tokens.map((x, i) => { const c = pick.chars.slice(at, (at += size[i])); return { ...x, text: c.map((y) => y.text).join(''), ruby: c.some((y) => y.ruby) ? c.map((y) => y.ruby ?? y.text).join('') : null, roman: x.roman ? romaji(c.map((y) => y.ruby ?? y.text).join('')) || null : null }; }) };
   }) };
 }
 

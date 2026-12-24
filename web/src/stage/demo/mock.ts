@@ -8,7 +8,7 @@ import { demoChart, demoSong, demoStems } from './song';
 
 const Q = new URLSearchParams(location.search), here = location.pathname.startsWith('/stage');
 /**
- * 網址參數：`phase=idle|ready|singing|result`、`t=秒`（從哪裡開始）、`solo`、`four`、`empty`、`long`、`nochart`、`broken`、`hold`（不自動開始）、`mic`（用真的麥克風評分）、`simple`（簡易模式，逐句時間）、`plain`（簡易模式，純文字歌詞）、`unscored`（這次不評分）、`noart`（沒有封面與影片，會用輪播背景）、`badart`（封面與影片都載不出來）、`clip=網址`（歌曲自己的影片）、`mirror`（這裡是第二個舞台，只顯示歌詞）、`real=資料夾網址`（用真歌，歌詞換成自編的，見 real.ts）。
+ * 網址參數：`phase=idle|ready|singing|result`、`t=秒`（從哪裡開始）、`solo`、`four`、`empty`、`long`、`nochart`、`broken`、`hold`（不自動開始）、`mic`（用真的麥克風評分）、`simple`（簡易模式，逐句時間）、`plain`（簡易模式，純文字歌詞）、`unscored`（這次不評分）、`noart`（沒有封面與影片，會用輪播背景）、`badart`（封面與影片都載不出來）、`clip=網址`（歌曲自己的影片）、`mirror`（這裡是第二個舞台，只顯示歌詞）、`ace`（第一位歌手幾乎都唱準）、`real=資料夾網址`（用真歌，歌詞換成自編的，見 real.ts）。
  */
 export function stageMock({ songs, profiles, performances }: { songs: Song[]; profiles: Profile[]; performances: Performance[] }) {
   const real = here && Q.get('real') ? realSong(Q.get('real')!) : null, chart = real?.chart ?? demoChart(), song = real?.song ?? demoSong(songs[0]); let stems: Promise<void> | null = real ? Promise.resolve() : null;

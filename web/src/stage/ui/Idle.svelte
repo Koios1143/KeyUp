@@ -9,6 +9,7 @@
   import { inviteUrl } from '@/pages/room/invite';
   import type { Stage } from '../stage.svelte';
   import Qr from './Qr.svelte';
+  import PhoneLink from './PhoneLink.svelte';
   let { stage, onleave }: { stage: Stage; onleave: () => void } = $props();
   let vh = $state(900);
   const q = $derived(room.queue), first = $derived(q[0]), phones = $derived(session.info?.features.phone_remote !== false), reachable = $derived(phones && !!room.room && !inviteUrl(room.room, session.info, location).onlyHere), last = $derived(stage.lastSung);
@@ -26,7 +27,7 @@
     {/if}
     {#if stage.role === 'mirror'}<p class="dim">{t('stage.mirror')}</p>{/if}
   </section>
-  {#if phones}<aside><Logo word size={Math.round(Math.min(72, Math.max(26, vh * 0.034)))} /><Qr /></aside>{/if}
+  {#if phones}<aside><Logo word size={Math.round(Math.min(72, Math.max(26, vh * 0.034)))} /><Qr />{#if stage.role === 'host'}<PhoneLink {stage} label />{/if}</aside>{/if}
   <span class="out"><Button variant="ghost" onclick={onleave}><LogOut size={20} />{t('stage.leave')}</Button></span>
 </div>
 
