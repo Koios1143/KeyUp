@@ -120,8 +120,8 @@ fn every_format_refuses_oversized_text() {
         assert!(r.is_err(), "{f:?}");
         assert!(mb < 2, "{f:?}: {mb} MB");
         // Small enough as a file, far too many lines for a song.
-        // LRC rows at the same time are translations of one line, so each needs its own.
-        let rows: String = (0..5000).map(|i| unit.replacen("[00:01.00]", &format!("[{:02}:{:02}.00]", i / 60, i % 60), 1)).collect();
+        // LRC and ASS rows at the same time are translations of one line, so each needs its own.
+        let rows: String = (0..5000).map(|i| unit.replacen("[00:01.00]", &format!("[{:02}:{:02}.00]", i / 60, i % 60), 1).replacen("0,0:00:01.00", &format!("0,0:{:02}:{:02}.00", i / 60, i % 60), 1)).collect();
         let text = format!("{head}{rows}");
         assert!(parse(&text, f).is_err(), "{f:?}: 5000 lines");
         // One endless line.

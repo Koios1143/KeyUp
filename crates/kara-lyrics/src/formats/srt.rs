@@ -24,8 +24,8 @@ pub(super) fn parse(text: &str) -> RawLyrics {
         cues.push((s, e, first, rows.collect()));
     }
     // Rows in one language are one long line.
-    let of = |f: &dyn Fn(&(u32, u32, String, Vec<String>)) -> String| detect_language(&cues.iter().filter(|c| !c.3.is_empty()).map(f).collect::<Vec<_>>().join("\n")).lang;
-    let (a, b) = (of(&|c| c.2.clone()), of(&|c| c.3[0].clone()));
+    let (above, below): (Vec<&str>, Vec<&str>) = cues.iter().filter_map(|c| Some((c.2.as_str(), c.3.first()?.as_str()))).unzip();
+    let (a, b) = (detect_language(&above.join("\n")).lang, detect_language(&below.join("\n")).lang);
     let wrapped = a == b && a != Lang::Unknown;
     for (s, e, first, rows) in cues {
         if wrapped {

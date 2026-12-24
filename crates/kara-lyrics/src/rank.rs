@@ -23,6 +23,15 @@ pub enum Version {
     SpedUp,
     Slowed,
     Demo,
+    /// The same melody with other words.
+    Mandarin,
+    Cantonese,
+    Taiwanese,
+    Japanese,
+    Korean,
+    English,
+    /// Recorded again: "2024 版", "Someone's Version".
+    Remake,
 }
 
 macro_rules! re {
@@ -39,6 +48,13 @@ re!(TV, r"\btv ?(size|edit|ver)|てれびさいず|\bshort ver|\bopening ver|\bt
 re!(FAST, r"\bsped ?up\b|\bspeed ?up\b|\bnightcore\b|加速版");
 re!(SLOW, r"\bslowed\b|减速版|\bdaycore\b");
 re!(DEMO, r"\bdemo\b|小样");
+re!(MANDARIN, r"(国语|华语|中文|中国[语語]|중국어)\s*(版|ver\b|version|ばーじょん|버전)|\b(chinese|mandarin) ver");
+re!(CANTONESE, r"(粤语|广东话|广东语)\s*(版|ver\b|version)|\bcantonese ver");
+re!(TAIWANESE, r"(台语|闽南语)\s*(版|ver\b|version)|\btaiwanese ver");
+re!(JAPANESE, r"(日[语語]|日文|日本[语語]|일본어)\s*(版|ver\b|version|ばーじょん|버전)|\bjapanese ver");
+re!(KOREAN, r"(韩[语語]|韩文|韩国[语語]|韓国語|한국어)\s*(版|ver\b|version|ばーじょん|버전)|\bkorean ver");
+re!(ENGLISH, r"(英[语語]|英文|영어)\s*(版|ver\b|version|ばーじょん|버전)|\benglish ver");
+re!(REMAKE, r"\b(19|20)\d{2}\s*(ver\b|version|重?制?版)|\p{L}['’ ]?s ver(sion)?\b|\bre-?recorded\b");
 re!(BRACKET, r"[\(（\[［【〔<＜]([^\)）\]］】〕>＞]*)[\)）\]］】〕>＞]");
 // These words are a remark only at the end, or before one of `VERSION_NOTE`: "Live Forever" and "Cover Me" are names.
 re!(VERSION_WORD, r"^(live|concert|tour|remix|mix|dj|edm|bootleg|mashup|covered|cover|inst|instrumental|karaoke|bgm|acoustic|unplugged|nightcore|slowed|daycore|demo|らいぶ|かばー|からおけ|あこーすてぃっく|라이브|커버|반주)$");
@@ -104,9 +120,10 @@ fn spaced(s: &str) -> String {
     }
     out
 }
-fn version_words() -> [(&'static Regex, Version); 9] {
+fn version_words() -> [(&'static Regex, Version); 16] {
     use Version::*;
-    [(&LIVE, Live), (&REMIX, Remix), (&COVER, Cover), (&INST, Instrumental), (&ACOUSTIC, Acoustic), (&TV, TvSize), (&FAST, SpedUp), (&SLOW, Slowed), (&DEMO, Demo)]
+    [(&LIVE, Live), (&REMIX, Remix), (&COVER, Cover), (&INST, Instrumental), (&ACOUSTIC, Acoustic), (&TV, TvSize), (&FAST, SpedUp), (&SLOW, Slowed), (&DEMO, Demo),
+     (&MANDARIN, Mandarin), (&CANTONESE, Cantonese), (&TAIWANESE, Taiwanese), (&JAPANESE, Japanese), (&KOREAN, Korean), (&ENGLISH, English), (&REMAKE, Remake)]
 }
 /// False for the "ライブ" in "ドライブ": kana and hangul have no spaces to tell words apart.
 fn whole(s: &str, m: &regex::Match) -> bool {
@@ -378,7 +395,9 @@ impl Ranker {
                 Version::Instrumental => 0.35,
                 Version::Remix | Version::TvSize | Version::SpedUp | Version::Slowed => 0.12,
                 Version::Live | Version::Demo | Version::Acoustic => 0.08,
-                Version::Cover => 0.04,
+                // Other words, but the title is only a hint and the language is heard.
+                Version::Mandarin | Version::Cantonese | Version::Taiwanese | Version::Japanese | Version::Korean | Version::English => 0.08,
+                Version::Cover | Version::Remake => 0.04,
             };
         }
         // A perfect artist and duration cannot rescue another song of the same singer.
@@ -482,6 +501,20 @@ mod tests {
         let q = SongQuery::from_video_title("Paper Boats", Some("Nora Vale - Topic"));
         assert_eq!((q.title.as_str(), q.artist.as_deref()), ("Paper Boats", Some("Nora Vale")));
     }
+    /// What two titles say about the version does not make them one song.
+    #[test]
+    fn versions_are_no_names() {
+        for note in ["中文版", "粵語版", "Japanese Version", "2024 版", "Mara's Version", "Kestrel Remix", "Live at Rivergate", "TV Size"] {
+            let r = Ranker::new(&SongQuery::new(format!("紙船の歌 ({note})"), "Mara Quill").duration(200_000));
+            let other = r.score(&format!("遠い灯台 ({note})"), &[], "Mara Quill", Some(200_000));
+            assert!(other < 0.45, "{note}: {other}");
+            let (same, plain) = (r.score(&format!("紙船の歌 ({note})"), &[], "Mara Quill", Some(200_000)), r.score("紙船の歌", &[], "Mara Quill", Some(200_000)));
+            assert!(same >= 0.99 && plain >= 0.8 && (same > plain || note == "TV Size"), "{note}: {same} {plain}");
+        }
+        let r = Ranker::new(&SongQuery::new("紙船 (粵語版)", "Mara Quill"));
+        assert!(r.score("纸船 (粤语版)", &[], "Mara Quill", None) > r.score("纸船 (国语版)", &[], "Mara Quill", None) + 0.1);
+    }
+
     /// Databases have the full song only. That a recording is shorter, or says so, is no reason against it.
     #[test]
     fn a_short_version_is_the_same_song() {

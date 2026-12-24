@@ -125,4 +125,16 @@ mod tests {
         assert_eq!(search_phrases(&SongQuery::new("Harbour Lights", "Nora Vale"), ask).await.unwrap().len(), 1);
         assert!(search_phrases(&SongQuery::new("Harbour Lights", ""), ask).await.is_err());
     }
+
+    #[tokio::test]
+    async fn a_keyword_is_searched_for_as_typed_and_nothing_else_is() {
+        let asked = Mutex::new(Vec::new());
+        let ask = |p: String| {
+            asked.lock().unwrap().push(p);
+            async { Ok(vec![]) }
+        };
+        let q = SongQuery { exact: true, title_aliases: vec!["Alias".into()], ..SongQuery::new("【MV】 harbour (Live) feat. someone / x", "") };
+        assert!(search_phrases(&q, ask).await.unwrap().is_empty());
+        assert_eq!(*asked.lock().unwrap(), ["【MV】 harbour (Live) feat. someone / x"]);
+    }
 }
