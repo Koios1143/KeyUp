@@ -108,3 +108,27 @@ fn a_part_of_another_song_is_rejected() {
     println!("{n} wrong pairs: highest score {top:.2}, density {dense:.2}, heard {ears:.2}");
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// A choir over the lead: a few lines are not understood, and the words of the first turn up much later, all at once.
+#[test]
+fn a_line_heard_in_the_wrong_place_stays_where_the_source_has_it() {
+    for lang in [Lang::Ja, Lang::En, Lang::Zh] {
+        for s in long_songs(lang, 4) {
+            let mut wrong = s.clone();
+            let at = s.lines[25].start_ms.unwrap() - 1400;
+            (wrong.lines[20].start_ms, wrong.lines[20].end_ms) = (Some(at), Some(at + 1200));
+            for w in &mut wrong.lines[20].words { (w.start_ms, w.end_ms) = (at, at + 1200) }
+            let mut sung = RawLyrics { lines: vec![], ..s.clone() };
+            sung.lines.extend(wrong.lines[..20].iter().cloned());
+            sung.lines.push(wrong.lines[20].clone());
+            sung.lines.extend(wrong.lines[25..].iter().cloned());
+            let v = verify_with(&s, &hear(&sung, lang, Asr::noisy(0.1), 5), lang, &VerifyOptions::default());
+            assert_eq!(v.verdict, Verdict::Accept, "{lang:?}");
+            let offset = v.pieces[0].offset_ms as i64;
+            for l in &s.lines[19..27] {
+                let want = l.start_ms.unwrap() as i64 + offset;
+                assert!(v.lines.iter().any(|x| (x.start_ms as i64 - want).abs() < 900), "{lang:?} {want} {:?}", v.lines.iter().map(|x| x.start_ms).collect::<Vec<_>>());
+            }
+        }
+    }
+}

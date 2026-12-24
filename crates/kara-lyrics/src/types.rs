@@ -250,6 +250,7 @@ impl RawLyrics {
                     end_ms: end,
                     part: l.part.unwrap_or_default(),
                     background: l.background,
+                    spoken: None,
                     tokens: words
                         .into_iter()
                         .map(|w| Token { text: w.text, start_ms: w.start_ms, end_ms: w.end_ms, ruby: w.ruby, roman: w.roman, confidence: 1.0 })

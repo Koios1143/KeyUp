@@ -513,14 +513,27 @@ impl Planner<'_> {
         let timed = !self.v.pieces.is_empty();
         let sure = |i: usize| self.m.confidence(i) >= 0.34 || (self.m.confidence(i) >= 0.2 && self.units(i) >= 10.0);
         let end_of_song = self.opt.duration_ms.map(|d| d as f32);
+        let source = |i: usize| self.raw.lines[i].start_ms.filter(|_| timed).and_then(|s| Some((self.map(i, s)?, self.map(i, self.raw.lines[i].end_ms.unwrap_or(s + 2500))?)));
+        let ear: Vec<Option<(f32, f32)>> = (0..n).map(|i| if sure(i) { self.heard_time(i) } else { None }).collect();
+        // Shouts are repeated, and recognition that loses a choir squeezes its words into the next moment it understands.
+        // Between lines that are heard where the source has them, a section that really moved does so as a whole. A single
+        // line, or lines that disagree with each other, are mistakes.
+        let mut astray = vec![false; n];
+        let off: Vec<(usize, f32)> = (0..n).filter_map(|i| Some((i, ear[i]?.0 - source(i)?.0))).collect();
+        let agree: Vec<usize> = (0..off.len()).filter(|&k| off[k].1.abs() < 1200.0).collect();
+        for w in agree.windows(2) {
+            let run = &off[w[0] + 1..w[1]];
+            let (lo, hi) = run.iter().fold((f32::MAX, f32::MIN), |a, x| (a.0.min(x.1), a.1.max(x.1)));
+            if run.len() == 1 || hi - lo > 1800.0 { for x in run { astray[x.0] = true } }
+        }
         // 1. Lines we can place.
         let mut spot: Vec<Option<(f32, f32)>> = (0..n)
             .map(|i| {
                 let l = &self.raw.lines[i];
-                let src = l.start_ms.filter(|_| timed).and_then(|s| Some((self.map(i, s)?, self.map(i, l.end_ms.unwrap_or(s + 2500))?)))
+                let src = source(i)
                     // The recording ends earlier, so this line is somewhere else or not in it.
                     .filter(|s| !kept || end_of_song.is_none_or(|e| s.0 < e));
-                let ear = if sure(i) { self.heard_time(i) } else { None };
+                let ear = ear[i].filter(|_| !astray[i]);
                 match (src, ear) {
                     // Line-synced sources are usually better than recognition times, unless a
                     // clearly recognised line is far off.
@@ -865,7 +878,7 @@ fn source_line(raw: &RawLyrics, i: usize, id: String, start: u32, end: u32, temp
     {
         line_end = t.end_ms.max(start + 1);
     }
-    Line { id, start_ms: start, end_ms: line_end, part: l.part.unwrap_or_default(), background: l.background, tokens, translations: l.translations.clone(), origin: if raw.origin == LyricOrigin::None { LyricOrigin::User } else { raw.origin }, confidence }
+    Line { id, start_ms: start, end_ms: line_end, part: l.part.unwrap_or_default(), background: l.background, spoken: None, tokens, translations: l.translations.clone(), origin: if raw.origin == LyricOrigin::None { LyricOrigin::User } else { raw.origin }, confidence }
 }
 
 const FILLER: &[&str] = &["啊", "呀", "哦", "喔", "噢", "嗯", "呢", "吧", "嗎", "吗", "的", "得", "了", "oh", "ah", "uh", "yeah", "hey", "the", "a", "and", "mm", "ooh", "la", "あ", "ね", "よ", "아", "오", "야"];

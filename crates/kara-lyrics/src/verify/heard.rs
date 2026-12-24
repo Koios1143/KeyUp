@@ -219,6 +219,7 @@ fn make_line(chars: &[Ch], tokens: &[(usize, usize)], n: usize, seg: Lang, lang:
         end_ms: l.end_ms,
         part: Part::A,
         background: false,
+        spoken: None,
         confidence: out.iter().map(|t| t.confidence).sum::<f32>() / out.len() as f32,
         tokens: out,
         translations: BTreeMap::new(),
