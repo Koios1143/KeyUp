@@ -85,7 +85,7 @@ pub async fn batch(State(app): State<AppState>, auth: Auth, Body(b): Body<Batch>
         let made = match allowed { Ok(()) => submit(&app, &auth, r).await, Err(e) => Err(e) };
         out.push(match made {
             Ok(j) => j,
-            Err(e) => ImportJob { id: new_id(), review: None, needs_models: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.id.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
+            Err(e) => ImportJob { id: new_id(), library_song: None, review: None, needs_models: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.id.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
         });
     }
     Ok((StatusCode::ACCEPTED, Json(out)))
@@ -125,13 +125,13 @@ async fn waiting(app: &AppState, auth: &Auth, me: &Profile, id: &str) -> ApiResu
     let failed: std::collections::HashSet<Id> = app.services.imports.jobs().await.into_iter().filter(|j| j.state == JobState::Failed).map(|j| j.id).collect();
     let cell = if id == "local" { Some(app.rooms.local().clone()) } else { app.rooms.by_id(id) };
     let absent = || AppError::forbidden("join the room first");
-    let pending = app.waiting().iter().filter(|(j, _)| !failed.contains(*j)).flat_map(|x| x.1).filter(|w| w.by.id == me.id && Some(&w.room) == cell.as_ref().map(|c| &c.id)).count();
+    let pending = app.waiting().iter().filter(|(j, _)| !failed.contains(*j)).flat_map(|x| x.1).filter(|w| w.who() == Some(&me.id) && Some(&w.room) == cell.as_ref().map(|c| &c.id)).count();
     let cell = cell.ok_or_else(absent)?;
     let (g, ctx) = (cell.lock(), app.ctx());
     let member = g.present(&me.id).map(|m| m.id.as_str());
     if member.is_none() && !auth.peer.local { return Err(absent()); }
     g.may_queue(member, auth.peer.local, Some(me), pending, &ctx)?;
-    Ok(Waiting { room: cell.id.clone(), by: me.clone(), trusted: auth.peer.local, since: now_ms() })
+    Ok(Waiting { room: cell.id.clone(), by: Some(me.clone()), trusted: auth.peer.local, since: now_ms(), key: None, next: false, singers: vec![] })
 }
 /// 檢查請求、送出工作，並登記完成後要加入的房間與歌單。
 async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<ImportJob> {
@@ -154,6 +154,7 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
             if r.title.is_none() { r.title = p.file_stem().and_then(|s| s.to_str()).map(|s| clean_text(s, 300)); }
             r.source = ImportSource::File { path: p.to_string_lossy().into_owned() };
         }
+        ImportSource::Library { .. } => {}
     }
     tidy(&mut r)?;
     let room = match r.enqueue_room.take() { Some(id) => Some(waiting(app, auth, me, &id).await?), None => None };
@@ -176,15 +177,15 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
         app.playlist_changed(&l);
     }
     if let Some(room) = room {
-        let (r, by) = (app.rooms.by_id(&room.room), room.by.id.clone());
+        let (r, by) = (app.rooms.by_id(&room.room), me.id.clone());
         {
             let mut g = app.waiting();
             let l = g.entry(job.id.clone()).or_default();
-            l.retain(|w| w.room != room.room || w.by.id != by);
+            l.retain(|w| w.room != room.room || w.who() != Some(&by));
             l.push(room);
         }
         // 送出的同時可能剛好被請出房間。
-        if r.is_none_or(|r| r.lock().is_blocked(&by, now_ms())) { app.waiting().entry(job.id.clone()).and_modify(|l| l.retain(|w| w.by.id != by)); }
+        if r.is_none_or(|r| r.lock().is_blocked(&by, now_ms())) { app.waiting().entry(job.id.clone()).and_modify(|l| l.retain(|w| w.who() != Some(&by))); }
         app.save_waiting().await;
         // 工作可能在登記前就已完成（例如曲庫已有同一首）。
         crate::events::try_enqueue(app, &job.id).await;

@@ -21,7 +21,7 @@ pub async fn setup_status(State(app): State<AppState>, auth: Auth) -> Json<Setup
 #[derive(serde::Deserialize)]
 pub struct Owner { name: String, pin: Option<String> }
 #[derive(serde::Deserialize)]
-pub struct Setup { scenario: Scenario, owner: Owner, library_path: Option<String>, #[serde(default)] tier: ModelTier, languages: Option<Vec<Lang>>, setup_code: Option<String> }
+pub struct Setup { scenario: Scenario, owner: Owner, library_path: Option<String>, #[serde(default)] tier: ModelTier, overrides: Option<std::collections::BTreeMap<String, String>>, split_backing: Option<bool>, languages: Option<Vec<Lang>>, setup_code: Option<String> }
 #[derive(serde::Serialize)]
 struct SetupDone { token: String, settings: AppSettings }
 pub async fn setup(State(app): State<AppState>, auth: Auth, Body(b): Body<Setup>) -> ApiResult<Response> {
@@ -38,6 +38,9 @@ pub async fn setup(State(app): State<AppState>, auth: Auth, Body(b): Body<Setup>
     (s.network.port, s.network.https_port) = (old.network.port, old.network.https_port);
     s.models.tier = b.tier;
     if let Some(l) = b.languages { s.models.languages = settings::languages(l)?; }
+    if let Some(o) = b.overrides { s.models.overrides = o; }
+    if let Some(v) = b.split_backing { s.models.split_backing = v; }
+    if s.models.tier != ModelTier::Auto { app.services.models.check(&s.models).await?; }
     s.setup_done = true;
     if !auth.peer.local && b.owner.pin.as_deref().is_none_or(str::is_empty) { return Err(AppError::invalid("a PIN is required when setting up from another device")); }
     // 完成設定後其他裝置就連得到的話，現在就要夠長。
@@ -71,9 +74,12 @@ pub async fn patch_settings(State(app): State<AppState>, auth: Auth, Body(mut p)
     let _guard = app.settings_lock.lock().await;
     app.save_mics();
     let old = app.settings();
-    let mut new: AppSettings = settings::patch(&*old, &p, &["models.overrides", "models.compute_host"])?;
+    let mut new: AppSettings = settings::patch(&*old, &p, &["models.overrides", "models.compute_host", "library_host"])?;
     settings::keep_pairing(&old, &mut new)?;
     settings::validate(&mut new)?;
+    // 只檢查有更動的時候，換了硬體的主機仍然可以改其他設定。
+    let picks = |s: &AppSettings| (s.models.tier, s.models.overrides.clone(), s.models.split_backing);
+    if picks(&new) != picks(&old) { app.services.models.check(&new.models).await?; }
     if new.network.lan && !old.network.lan && auth.profile.as_ref().is_some_and(|o| !o.has_pin) { return Err(AppError::invalid("set an owner PIN before turning on LAN access")); }
     if app.reachable(&new.network) && !app.reachable(&old.network) && app.db.read(profiles::short_owner_pin).await? { return Err(profiles::too_short()); }
     app.apply_settings(new).await?;
@@ -90,6 +96,11 @@ pub async fn cancel_model(State(app): State<AppState>, auth: Auth, Path(id): Pat
 pub async fn tiers(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<TierInfo>>> {
     if app.settings().setup_done { auth.member()?; } else { auth.setup(&app, None)?; }
     Ok(Json(app.services.models.tiers().await?))
+}
+/// 這台能選的處理方式，不能選的附上原因。
+pub async fn model_options(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<ModelOptions>> {
+    if app.settings().setup_done { auth.member()?; } else { auth.setup(&app, None)?; }
+    Ok(Json(app.services.models.options().await?))
 }
 /// 下載前給使用者看的清單。
 pub async fn plan_models(State(app): State<AppState>, auth: Auth, Body(mut p): Body<PlanRequest>) -> ApiResult<Json<DownloadPlan>> {

@@ -129,6 +129,10 @@ pub trait ModelService: Send + Sync {
     async fn cancel_download(&self, id: &str) -> SvcResult<()>;
     /// 每個等級會用到哪些模型。
     async fn tiers(&self) -> SvcResult<Vec<TierInfo>>;
+    /// 這台能選的處理方式。
+    async fn options(&self) -> SvcResult<ModelOptions>;
+    /// 這些設定在這台能不能執行。錯誤是 `InvalidInput`。
+    async fn check(&self, s: &ModelSettings) -> SvcResult<()>;
     /// 某個等級與語言需要的全部檔案，下載前先給使用者看。
     async fn plan(&self, req: PlanRequest) -> SvcResult<DownloadPlan>;
     /// 立即返回，在背景下載。id 來自 `plan`，只下載列出的項目；進度從 `plan` 取得。
@@ -327,6 +331,8 @@ impl ModelService for Unavailable {
     async fn remove(&self, _: &str) -> SvcResult<()> { no("model management") }
     async fn cancel_download(&self, _: &str) -> SvcResult<()> { no("model management") }
     async fn tiers(&self) -> SvcResult<Vec<TierInfo>> { no("model management") }
+    async fn options(&self) -> SvcResult<ModelOptions> { no("model management") }
+    async fn check(&self, _: &ModelSettings) -> SvcResult<()> { Ok(()) }
     async fn plan(&self, _: PlanRequest) -> SvcResult<DownloadPlan> { no("model management") }
     async fn install(&self, _: Vec<String>) -> SvcResult<()> { no("model management") }
     async fn repair_python(&self) -> SvcResult<()> { no("model management") }

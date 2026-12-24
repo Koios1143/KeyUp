@@ -37,13 +37,13 @@ pub fn need(c: &Connection, id: &str) -> ApiResult<Song> { get(c, id)?.ok_or_els
 pub fn upsert(c: &Connection, s: &Song) -> ApiResult<()> {
     let ix = search::index(s);
     let sort = |reading: &Option<String>, folded: &str| reading.as_deref().map(search::fold).filter(|x| !x.is_empty()).unwrap_or_else(|| folded.to_string());
-    c.prepare_cached("INSERT INTO songs(id,json,lang,difficulty,added_at,added_by,play_count,last_played_at,needs_review,sort_title,sort_artist,f_title,f_artist,f_extra,f_reading,f_initials,temporary,confirmed)
-        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
+    c.prepare_cached("INSERT INTO songs(id,json,lang,difficulty,added_at,added_by,play_count,last_played_at,needs_review,sort_title,sort_artist,f_title,f_artist,f_extra,f_reading,f_initials,temporary,confirmed,away)
+        VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)
         ON CONFLICT(id) DO UPDATE SET json=excluded.json,lang=excluded.lang,difficulty=excluded.difficulty,added_at=excluded.added_at,added_by=excluded.added_by,
         needs_review=excluded.needs_review,sort_title=excluded.sort_title,sort_artist=excluded.sort_artist,f_title=excluded.f_title,f_artist=excluded.f_artist,
-        f_extra=excluded.f_extra,f_reading=excluded.f_reading,f_initials=excluded.f_initials,temporary=excluded.temporary,confirmed=excluded.confirmed")?
+        f_extra=excluded.f_extra,f_reading=excluded.f_reading,f_initials=excluded.f_initials,temporary=excluded.temporary,confirmed=excluded.confirmed,away=excluded.away")?
         .execute(params![s.id, serde_json::to_string(s)?, enum_str(&s.lang), s.difficulty, s.added_at, s.added_by, s.play_count, s.last_played_at,
-            s.quality.needs_review || s.quality.conflicts > 0, sort(&s.title_reading, &ix.title), sort(&s.artist_reading, &ix.artist), ix.title, ix.artist, ix.extra, ix.reading, ix.initials, s.temporary, s.confirmed])?;
+            s.quality.needs_review || s.quality.conflicts > 0, sort(&s.title_reading, &ix.title), sort(&s.artist_reading, &ix.artist), ix.title, ix.artist, ix.extra, ix.reading, ix.initials, s.temporary, s.confirmed, s.away])?;
     crate::backup::song_arrived(c, s)
 }
 pub fn mark_played(c: &Connection, id: &str) -> ApiResult<()> {
@@ -52,7 +52,7 @@ pub fn mark_played(c: &Connection, id: &str) -> ApiResult<()> {
 }
 /// 找出已匯入的線上影片，回傳歌曲 id。
 pub fn by_source(c: &Connection, platform: Platform, external_id: &str) -> ApiResult<Option<Id>> {
-    Ok(c.prepare_cached("SELECT id FROM songs WHERE json_extract(json,'$.source.external_id')=?1 AND json_extract(json,'$.source.platform')=?2 AND temporary=0 LIMIT 1")?
+    Ok(c.prepare_cached("SELECT id FROM songs WHERE json_extract(json,'$.source.external_id')=?1 AND json_extract(json,'$.source.platform')=?2 AND temporary=0 ORDER BY away LIMIT 1")?
         .query_row(params![external_id, enum_str(&platform)], |r| r.get(0)).optional()?)
 }
 
@@ -146,10 +146,13 @@ pub async fn reindex(db: &Db, library: &Path, id: &str) -> ApiResult<Option<Song
         let Some(mut s) = read_json::<Song>(&d.join("song.json"))? else {
             let ours = crate::db::meta_get(c, LIBRARY_ID)?.is_none_or(|i| marker(&library) == Some(i)) && std::fs::read_dir(&library).is_ok();
             if !ours { return Err(AppError::internal("the library folder is not available")); }
+            // 歌曲庫主機裡的歌本來就沒有歌曲包。
+            if let Some(s) = get(c, &id)?.filter(|s| s.away) { return Ok(Some(s)); }
             c.execute("DELETE FROM songs WHERE id=?1", [&id])?;
             return Ok(None);
         };
         if s.id != id { return Err(AppError::invalid("song.json id does not match its folder")); }
+        s.away = false;
         // 舊包可能沒有位元組數；補上給介面顯示。
         for a in s.stems.values_mut().chain(s.video.iter_mut()).chain(s.cover.iter_mut()) {
             if a.bytes <= 0.0 && let Ok(m) = std::fs::metadata(d.join(&a.path)) { a.bytes = m.len() as f64; }
@@ -171,13 +174,13 @@ pub async fn scan(db: &Db, library: &Path, moved: bool) -> ApiResult<Scanned> {
             let id = e.file_name().to_string_lossy().to_string();
             if !is_id(&id) { continue; }
             match read_json::<Song>(&e.path().join("song.json")) {
-                Ok(Some(s)) if s.id == id => { upsert(c, &s)?; seen.insert(id); }
+                Ok(Some(mut s)) if s.id == id => { s.away = false; upsert(c, &s)?; seen.insert(id); }
                 Ok(Some(_)) => tracing::warn!("skip {id}: song.json id does not match its folder"),
                 Ok(None) => {}
                 Err(_) => tracing::warn!("skip {id}: unreadable song.json"),
             }
         }
-        let known: Vec<String> = c.prepare("SELECT id FROM songs")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let known: Vec<String> = c.prepare("SELECT id FROM songs WHERE away=0")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
         let missing: Vec<&String> = known.iter().filter(|i| !seen.contains(*i)).collect();
         let (stored, found) = (crate::db::meta_get(c, LIBRARY_ID)?, marker(&library));
         let same = if stored.is_some() && stored == found { true } else if moved || missing.is_empty() || (stored.is_none() && missing.len() < known.len()) {

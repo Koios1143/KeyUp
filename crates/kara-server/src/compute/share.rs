@@ -2,7 +2,7 @@
 //!
 //! 憑證只能用在 `/api/v1/compute`，和使用者的登入完全分開：一般端點不認得它，
 //! 所以拿到憑證的電腦看不到帳號、設定、錄音，也看不到沒開放的歌。
-use super::SongRef;
+use super::{SharedSong, SongList, SongRef, revision};
 use crate::{db, error::{ApiResult, AppError}, library, playlists, security::{Peer, same}, services::Download, state::{App, AppState}, util::{hex, new_id, now_ms, random_below, random_bytes, sha256_hex}};
 use axum::{extract::FromRequestParts, http::{header, request::Parts}};
 use kara_core::*;
@@ -18,8 +18,8 @@ const META: &str = "compute_share";
 
 #[derive(serde::Serialize, serde::Deserialize, Clone)]
 #[serde(default)]
-pub struct Config { pub enabled: bool, pub keep: bool, pub playlists: Vec<Id> }
-impl Default for Config { fn default() -> Self { Self { enabled: false, keep: true, playlists: vec![] } } }
+pub struct Config { pub enabled: bool, pub process: bool, pub library: bool, pub keep: bool, pub playlists: Vec<Id> }
+impl Default for Config { fn default() -> Self { Self { enabled: false, process: true, library: false, keep: true, playlists: vec![] } } }
 
 struct Code { code: String, expires: f64, wrong: u32 }
 /// 準備好的下載，以及當時 song.json 的修改時間；歌曲改過就要重新準備。
@@ -28,6 +28,8 @@ struct Ready { file: Download, stamp: Option<std::time::SystemTime>, etag: Strin
 pub struct Share {
     code: Mutex<Option<Code>>,
     exports: Mutex<HashMap<Id, Ready>>,
+    /// 每首歌的版本，以及算出它的時候兩個檔案的修改時間。
+    revs: Mutex<HashMap<Id, ([Option<std::time::SystemTime>; 2], String)>>,
     /// 登記工作一次一個，同一個 key 才不會送出兩次。
     pub submitting: tokio::sync::Mutex<()>,
 }
@@ -45,7 +47,7 @@ pub async fn view(app: &App) -> ApiResult<ComputeShare> {
     urls.retain(|u| !u.contains("//localhost"));
     let mut g = lock(&app.share.code);
     if g.as_ref().is_some_and(|x| x.expires <= now_ms()) || !c.enabled { *g = None; }
-    Ok(ComputeShare { enabled: c.enabled, keep: c.keep, playlists: c.playlists, urls, code: g.as_ref().map(|x| x.code.clone()), code_expires_at: g.as_ref().map(|x| x.expires), clients })
+    Ok(ComputeShare { enabled: c.enabled, process: c.process, library: c.library, keep: c.keep, playlists: c.playlists, urls, code: g.as_ref().map(|x| x.code.clone()), code_expires_at: g.as_ref().map(|x| x.expires), clients })
 }
 /// 產生新的配對碼，舊的立即失效。
 pub async fn new_code(app: &App) -> ApiResult<()> {
@@ -120,7 +122,7 @@ impl FromRequestParts<AppState> for Client {
 }
 
 /// 送出或找回工作。`key` 相同代表對方沒收到上次的回應，回傳同一個工作。
-pub async fn submit(app: &AppState, me: &Client, key: String, r: ImportRequest, upload: Option<Id>) -> ApiResult<ImportJob> {
+pub async fn submit(app: &AppState, me: &Client, key: String, via: Vec<Id>, r: ImportRequest, upload: Option<Id>) -> ApiResult<ImportJob> {
     if key.is_empty() || key.len() > 80 { return Err(AppError::invalid("key must be 1-80 characters")); }
     let _one = app.share.submitting.lock().await;
     let (client, k) = (me.id.clone(), key.clone());
@@ -128,8 +130,8 @@ pub async fn submit(app: &AppState, me: &Client, key: String, r: ImportRequest, 
     let jobs = app.services.imports.jobs().await;
     if let Some(j) = have.and_then(|h| jobs.iter().find(|j| j.id == h).cloned()) { return Ok(j); }
     if jobs.iter().filter(|j| crate::services::active(j) && mine.contains(&j.id)).count() >= MAX_ACTIVE { return Err(AppError::new(ErrorCode::RateLimited, "too many jobs")); }
-    // 一定在這台處理。再轉給這台的運算主機的話，兩台互相配對時會繞圈。
-    let job = app.remote.submit_here(r).await?;
+    // 這台可能再交給另一台處理。`via` 記錄經過的主機，避免繞圈。
+    let job = app.remote.submit_for(r, via).await?;
     register(app, me, &job.id, &key, upload).await?;
     Ok(job)
 }
@@ -154,8 +156,41 @@ pub fn playlists(c: &Connection, me: &Config) -> ApiResult<Vec<Playlist>> {
     Ok(v)
 }
 pub fn songs(l: &Playlist) -> Vec<SongRef> { l.items.iter().filter_map(|i| i.song.as_ref()).filter(|s| s.readiness.playable).map(SongRef::of).collect() }
-/// 歌曲在開放的歌單裡。
+/// 整個曲庫。`known` 是對方上次拿到的版本。
+pub async fn library(app: &App, me: &Client, known: String) -> ApiResult<SongList> {
+    if !me.config.library { return Err(AppError::disabled("library sharing")); }
+    let busy: Vec<Id> = app.services.imports.jobs().await.into_iter().filter(crate::services::active).filter_map(|j| j.song_id).collect();
+    let root = app.library();
+    let all = app.db.read(|c| Ok(c.prepare("SELECT json FROM songs WHERE temporary=0 AND confirmed=1 AND away=0 ORDER BY id")?.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<Vec<_>, _>>()?)).await?;
+    let mut songs = vec![];
+    // 第一次要讀每一首的譜面，放在背景執行緒；之後只讀改過的。
+    let mut cache = std::mem::take(&mut *lock(&app.share.revs));
+    let skip: std::collections::HashSet<Id> = busy.iter().cloned().collect();
+    let (songs_out, cache) = tokio::task::spawn_blocking(move || {
+        for j in all {
+            let Ok(mut s) = serde_json::from_str::<Song>(&j) else { continue };
+            if !s.readiness.playable || skip.contains(&s.id) { continue; }
+            let Ok(d) = library::dir(&root, &s.id) else { continue };
+            let at = ["song.json", "chart.json"].map(|f| std::fs::metadata(d.join(f)).and_then(|m| m.modified()).ok());
+            let rev = match cache.get(&s.id).filter(|c| c.0 == at) { Some(c) => c.1.clone(), None => { let Ok(r) = revision(&d) else { continue }; cache.insert(s.id.clone(), (at, r.clone())); r } };
+            let bytes = SongRef::of(&s).bytes;
+            (s.added_by, s.last_played_at, s.play_count) = (None, None, 0);
+            songs.push(SharedSong { song: s, rev, bytes });
+        }
+        (songs, cache)
+    }).await.map_err(AppError::internal)?;
+    lock(&app.share.revs).extend(cache);
+    let mut key = songs_out.iter().map(|s| format!("{} {}\n", s.song.id, s.rev)).collect::<String>();
+    key.extend(busy.iter().map(String::as_str));
+    let rev = sha256_hex(key.as_bytes())[..16].to_string();
+    Ok(SongList { songs: (rev != known).then_some(songs_out), rev, busy })
+}
+/// 歌曲在開放的歌單裡，或整個曲庫都開放。
 pub async fn may_download(app: &App, me: &Client, song: &str) -> ApiResult<()> {
+    if me.config.library {
+        let id = song.to_string();
+        if app.db.read(move |c| Ok(c.prepare_cached("SELECT 1 FROM songs WHERE id=?1 AND temporary=0 AND confirmed=1 AND away=0")?.exists([id])?)).await? { return Ok(()); }
+    }
     let (lists, song) = (me.config.playlists.clone(), song.to_string());
     let ok = app.db.read(move |c| { let mut q = c.prepare_cached("SELECT 1 FROM playlist_items WHERE playlist_id=?1 AND song_id=?2")?; for l in &lists { if q.exists([l, &song])? { return Ok(true); } } Ok(false) }).await?;
     if ok { Ok(()) } else { Err(AppError::not_found("song")) }

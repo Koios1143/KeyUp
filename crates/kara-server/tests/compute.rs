@@ -56,7 +56,12 @@ fn template(s: &Server) {
     let ms = library::read_json::<Song>(&d.join("song.json")).unwrap().unwrap().duration_ms;
     let big = NOISE.get_or_init(|| noise(ms));
     for f in ["original.flac", "instrumental.flac", "lead.flac", "backing.flac"] { std::fs::write(d.join(f), big).unwrap(); }
-    std::fs::write(d.join("cover.jpg"), [&b"\xff\xd8\xff\xe0"[..], &big[100..2000]].concat()).unwrap();
+    // 完整的圖片：匯入時會真的解開來看
+    let made = std::process::Command::new("ffmpeg").args(["-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=64x64", "-frames:v", "1"]).arg(d.join("cover.jpg")).status().is_ok_and(|s| s.success());
+    if !made { std::fs::write(d.join("cover.jpg"), [&b"\xff\xd8\xff\xe0"[..], &big[100..2000]].concat()).unwrap(); return; }
+    let mut v: Value = library::read_json(&d.join("song.json")).unwrap().unwrap();
+    v["cover"] = json!({"path": "cover.jpg", "mime": "image/jpeg", "bytes": 1904.0, "gain_db": 0.0});
+    library::write_json(&d.join("song.json"), &v).unwrap();
 }
 async fn poll(what: &str, s: &Server, path: &str, t: &str, f: impl Fn(&Value) -> bool) -> Value {
     let mut v = Value::Null;
@@ -340,4 +345,159 @@ async fn playlists_are_copied_before_leaving() {
     assert_eq!(poll("not shared", &p.away, "/compute/host/sync", &p.a, |v| v["state"] == "failed").await["error"]["code"], "not_found");
     p.home.stop().await;
     p.away.stop().await;
+}
+
+/// 開放曲庫並連接。`jobs` 是交給對方的工作。
+async fn join(from: &Server, t: &str, to: &Server, h: &str, at: &str, jobs: &[&str], download: &str) -> (u16, Value) {
+    assert_eq!(to.call(Method::PATCH, "/compute/share", Some(h), json!({"library": true})).await.0, 200);
+    let c = code(to, h).await;
+    let (st, v) = from.post("/compute/host", Some(t), json!({"url": at, "code": c, "for": jobs, "download": download})).await;
+    (st.as_u16(), v)
+}
+async fn made(s: &Server, t: &str, title: &str) -> String { let j = s.post("/imports", Some(t), url(title)).await.1; poll("made", s, &job(&j), t, |v| v["state"] == "done").await["song_id"].as_str().unwrap().to_string() }
+async fn listed(s: &Server, t: &str, title: &str) -> Option<Value> { s.get("/songs?limit=200", Some(t)).await.1["items"].as_array().unwrap().iter().find(|x| x["title"] == title).cloned() }
+async fn until(what: &str, f: impl AsyncFn() -> bool) { for _ in 0..600 { if f().await { return; } tokio::time::sleep(Duration::from_millis(25)).await; } panic!("timeout: {what}"); }
+async fn sync(s: &Server, t: &str) { assert_eq!(s.post("/compute/library/sync", Some(t), json!({})).await.0, 200); }
+
+/// 歌曲存放在另一台：先列出來，點歌才下載，新歌送過去。
+#[tokio::test]
+async fn songs_live_on_the_other_computer() {
+    let (home, away) = (start(Opts::default()).await, start(Opts::default()).await);
+    template(&home);
+    template(&away);
+    let ((h, _), (a, _)) = (home.owner().await, away.owner().await);
+    let (one, two) = (made(&home, &h, "甲").await, made(&home, &h, "乙").await);
+    let before = made(&away, &a, "原有").await;
+    let link = Link::to(home.port).await;
+    // 沒有開放曲庫就不能當歌曲庫
+    let c = code(&home, &h).await;
+    assert_eq!(away.post("/compute/host", Some(&a), json!({"url": link.url(), "code": c, "for": ["library"]})).await.1["code"], "feature_disabled");
+    assert_eq!(home.get("/compute/share", Some(&h)).await.1["clients"], json!([]), "no unused pairing is left behind");
+    let (st, v) = join(&away, &a, &home, &h, &link.url(), &["library"], "on_demand").await;
+    assert_eq!(st, 200, "{v}");
+    assert_eq!(away.get("/compute/host", Some(&a)).await.1, json!(null), "only the library, not the processing");
+    // 憑證不外流，也不能換網址
+    let v = away.get("/settings", Some(&a)).await.1;
+    assert_eq!((&v["library_host"]["token"], &v["library_host"]["download"]), (&json!(""), &json!("on_demand")));
+    assert_eq!(away.call(Method::PATCH, "/settings", Some(&a), json!({"library_host": {"url": "http://127.0.0.1:9"}})).await.0, 400);
+    until("listed", async || listed(&away, &a, "甲").await.is_some() && listed(&away, &a, "乙").await.is_some()).await;
+    let s = listed(&away, &a, "甲").await.unwrap();
+    assert_eq!((&s["away"], &s["readiness"]["playable"], &s["stems"]), (&json!(true), &json!(false), &json!({})));
+    assert_eq!(away.get(&format!("/songs/{one}/files/cover.jpg"), Some(&a)).await.0, 200);
+    assert_eq!(away.get(&format!("/songs/{one}/files/original.flac"), Some(&a)).await.0, 404);
+    let v = away.get("/compute/library", Some(&a)).await.1;
+    assert_eq!((&v["online"], &v["older"], &v["to_send"]), (&json!(true), &json!(1), &json!(0)), "{v}");
+    assert!(v["missing_bytes"].as_f64().unwrap() > 0.0);
+    assert!(!away.dir.join("library").join(&one).exists());
+    // 點歌：抓完自動加入，升降調保留；中途斷線接著抓
+    link.limit.store(500_000, SeqCst);
+    let mut stage = away.ws(json!({"kind": "stage", "token": a})).await;
+    stage.send(json!({"type": "enqueue", "song_id": one, "key": 3, "next": false, "singers": []})).await;
+    let r = stage.room("queued", |r| r["current"]["song"]["id"] == json!(one) || r["queue"].as_array().unwrap().iter().any(|q| q["song"]["id"] == json!(one))).await;
+    let item = r["queue"].as_array().unwrap().iter().find(|q| q["song"]["id"] == json!(one)).cloned().unwrap_or(r["current"].clone());
+    assert_eq!(item["key"], 3, "{item}");
+    assert!(link.saw("range: bytes=") >= 1);
+    let s = listed(&away, &a, "甲").await.unwrap();
+    assert_eq!((&s["away"], &s["readiness"]["playable"]), (&json!(false), &json!(true)));
+    assert!(away.get("/imports", Some(&a)).await.1.as_array().unwrap().iter().any(|j| j["library_song"] == json!(one)), "the queue can show the download");
+    // 新歌自動送過去；原有的等使用者決定
+    made(&away, &a, "新歌").await;
+    until("sent", async || listed(&home, &h, "新歌").await.is_some()).await;
+    assert!(listed(&home, &h, "原有").await.is_none());
+    away.post("/compute/library/sync", Some(&a), json!({"older": true})).await;
+    until("older", async || listed(&home, &h, "原有").await.is_some()).await;
+    // 歌曲庫改名：這台沒改過就跟著換，改過就保留
+    home.call(Method::PATCH, &format!("/songs/{one}"), Some(&h), json!({"title": "甲改"})).await;
+    // 正在播放就不換，播完再換
+    for _ in 0..3 { sync(&away, &a).await; tokio::time::sleep(Duration::from_millis(150)).await; }
+    assert!(listed(&away, &a, "甲改").await.is_none());
+    stage.send(json!({"type": "skip"})).await;
+    stage.room("stopped", |r| r["current"].is_null()).await;
+    until("not replaced while in use, then updated", async || { sync(&away, &a).await; listed(&away, &a, "甲改").await.is_some() }).await;
+    away.call(Method::PATCH, &format!("/songs/{one}"), Some(&a), json!({"title": "自己改"})).await;
+    home.call(Method::PATCH, &format!("/songs/{one}"), Some(&h), json!({"title": "再改"})).await;
+    until("kept", async || { sync(&away, &a).await; let i = one.clone(); away.app().db.read(move |c| Ok(c.query_row("SELECT rev=latest AND rev<>local_rev FROM library_songs WHERE id=?1", [i], |r| r.get::<_, bool>(0))?)).await.unwrap() }).await;
+    assert!(listed(&away, &a, "自己改").await.is_some() && listed(&away, &a, "再改").await.is_none());
+    // 改成全部下載
+    assert_eq!(away.call(Method::PATCH, "/settings", Some(&a), json!({"library_host": {"download": "all"}})).await.0, 200);
+    until("everything", async || listed(&away, &a, "乙").await.is_some_and(|s| s["away"] == false)).await;
+    // 刪掉這台的檔案：仍列在清單，而且不會又自己抓回來
+    assert_eq!(away.call(Method::DELETE, &format!("/songs/{two}"), Some(&a), Value::Null).await.0, 204);
+    until("listed again", async || listed(&away, &a, "乙").await.is_some_and(|s| s["away"] == true)).await;
+    sync(&away, &a).await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(listed(&away, &a, "乙").await.unwrap()["away"], true);
+    // 重新掃描曲庫、重新開啟後都還在；斷線時已下載的歌照常
+    away.app().scan_library(true).await.unwrap();
+    assert!(listed(&away, &a, "乙").await.is_some());
+    link.set(false);
+    let away = start(Opts { dir: Some(away.pause().await), ..Default::default() }).await;
+    assert_eq!(listed(&away, &a, "乙").await.unwrap()["away"], true);
+    assert_eq!(listed(&away, &a, "新歌").await.unwrap()["readiness"]["playable"], true);
+    until("offline", async || away.get("/compute/library", Some(&a)).await.1["error"]["code"] == "offline").await;
+    link.set(true);
+    // 歌曲庫刪除：沒下載的消失，下載過的留著，也不會再送回去
+    for t in ["乙", "新歌"] { let id = listed(&home, &h, t).await.unwrap()["id"].as_str().unwrap().to_string(); assert_eq!(home.call(Method::DELETE, &format!("/songs/{id}"), Some(&h), Value::Null).await.0, 204); }
+    until("gone", async || { sync(&away, &a).await; listed(&away, &a, "乙").await.is_none() }).await;
+    assert!(listed(&away, &a, "新歌").await.is_some() && listed(&home, &h, "新歌").await.is_none());
+    // 中斷：只有清單的歌拿掉
+    let three = made(&home, &h, "丙").await;
+    away.call(Method::PATCH, "/settings", Some(&a), json!({"library_host": {"download": "on_demand"}})).await;
+    until("丙", async || { sync(&away, &a).await; listed(&away, &a, "丙").await.is_some() }).await;
+    assert_eq!(away.call(Method::DELETE, "/compute/library", Some(&a), Value::Null).await.0, 204);
+    until("removed", async || away.get(&format!("/songs/{three}"), Some(&a)).await.0 == 404).await;
+    assert!(listed(&away, &a, "自己改").await.is_some() && away.dir.join("library").join(&before).exists());
+    assert_eq!(away.get("/compute/library", Some(&a)).await.1, json!(null));
+    until("unpaired", async || home.get("/compute/share", Some(&h)).await.1["clients"] == json!([])).await;
+    home.stop().await;
+    away.stop().await;
+}
+
+/// 現場 → 歌曲庫 → 處理：三台接力，核對在現場進行。
+#[tokio::test]
+async fn new_songs_pass_through_the_library_to_the_worker() {
+    let (stage, store, worker) = (start(Opts::default()).await, start(Opts::default()).await, start(Opts::default()).await);
+    for s in [&stage, &store, &worker] { template(s); }
+    let ((a, _), (h, _), (w, _)) = (stage.owner().await, store.owner().await, worker.owner().await);
+    let at = |s: &Server| format!("127.0.0.1:{}", s.port);
+    let c = code(&worker, &w).await;
+    assert_eq!(store.post("/compute/host", Some(&h), json!({"url": at(&worker), "code": c})).await.0, 200);
+    store.call(Method::PATCH, "/settings", Some(&h), json!({"models": {"compute_host": {"prefer": true}}})).await;
+    // 同一台負責兩件事，只配對一次
+    let (st, v) = join(&stage, &a, &store, &h, &at(&store), &["process", "library"], "all").await;
+    assert_eq!((st, v["path"].as_array().unwrap().len()), (200, 2), "{v}");
+    assert_eq!(store.get("/compute/share", Some(&h)).await.1["clients"].as_array().unwrap().len(), 1);
+    stage.call(Method::PATCH, "/settings", Some(&a), json!({"models": {"compute_host": {"prefer": true}}})).await;
+    let j = stage.post("/imports", Some(&a), url("接力")).await.1;
+    let v = poll("relayed", &stage, &job(&j), &a, |v| v["state"] == "done").await;
+    assert!(song(&stage, &v["song_id"]).await.unwrap().readiness.playable);
+    assert!(worker.get("/imports", Some(&w)).await.1.as_array().unwrap().iter().any(|j| j["title"] == "接力"), "done by the worker");
+    until("kept in the library", async || listed(&store, &h, "接力").await.is_some()).await;
+    // 核對只在現場問一次，之後歌曲庫也看得到
+    let j = stage.post("/imports", Some(&a), url("confirm-8")).await.1;
+    let v = poll("asked", &stage, &job(&j), &a, |v| v["state"] == "done").await;
+    assert!(v["review"].is_object(), "{v}");
+    assert!(listed(&store, &h, "confirm-8").await.is_none());
+    assert_eq!(stage.post(&format!("{}/confirm", job(&j)), Some(&a), json!({"title": "核對過", "artist": "人"})).await.0, 202);
+    until("checked", async || { sync(&stage, &a).await; listed(&store, &h, "核對過").await.is_some() }).await;
+    until("one copy", async || stage.get("/compute/library", Some(&a)).await.1["to_send"] == 0).await;
+    for (s, t) in [(&stage, &a), (&store, &h)] { assert_eq!(s.get("/songs?limit=200", Some(t)).await.1["items"].as_array().unwrap().iter().filter(|x| x["title"] == "接力" || x["title"] == "核對過").count(), 2); }
+    // 取消一路傳到處理的那台
+    let j = stage.post("/imports", Some(&a), url("取消")).await.1;
+    until("at the worker", async || worker.get("/imports", Some(&w)).await.1.as_array().unwrap().iter().any(|j| j["title"] == "取消" && j["state"] == "running")).await;
+    stage.call(Method::DELETE, &job(&j), Some(&a), Value::Null).await;
+    until("cancelled there", async || worker.get("/imports", Some(&w)).await.1.as_array().unwrap().iter().any(|j| j["title"] == "取消" && j["state"] == "cancelled")).await;
+    // 不能指回自己，也不能連成一圈
+    let (st, v) = join(&worker, &w, &stage, &a, &at(&stage), &["process"], "all").await;
+    assert_eq!((st, &v["code"]), (409, &json!("conflict")), "{v}");
+    let (st, _) = join(&stage, &a, &stage, &a, &at(&stage), &["process"], "all").await;
+    assert_eq!(st, 400);
+    // 只當歌曲庫也可以，處理留在自己這台
+    assert_eq!(stage.call(Method::DELETE, "/compute/host", Some(&a), Value::Null).await.0, 204);
+    sync(&stage, &a).await;
+    until("still paired", async || stage.get("/compute/library", Some(&a)).await.1["online"] == true).await;
+    assert_eq!(store.get("/compute/share", Some(&h)).await.1["clients"].as_array().unwrap().len(), 1);
+    // 同一台再加回處理，不必重新配對
+    assert_eq!(stage.post("/compute/host", Some(&a), json!({"url": at(&store), "for": ["process"]})).await.0, 200);
+    for s in [stage, store, worker] { s.stop().await; }
 }

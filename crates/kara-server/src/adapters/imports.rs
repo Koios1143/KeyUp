@@ -264,6 +264,8 @@ impl ModelService for Importer {
             TierInfo { tier, bytes: specs().map(|x| x.bytes() as f64).sum(), vram_mb: specs().map(|x| x.vram_mb).max().unwrap_or(0), models: plan.iter().flat_map(|p| p.tasks.iter().map(|t| TaskModel { task: t.clone(), model_id: p.id.clone() })).collect() }
         }).into())
     }
+    async fn options(&self) -> SvcResult<ModelOptions> { Ok(self.models.manifest().options(&self.settings().models, self.engine.hardware())) }
+    async fn check(&self, s: &ModelSettings) -> SvcResult<()> { self.models.manifest().check(s, self.engine.hardware()).map_err(|e| ApiError::new(ErrorCode::InvalidInput, e)) }
     async fn plan(&self, r: PlanRequest) -> SvcResult<DownloadPlan> {
         let all = self.settings();
         let mut c = all.models;

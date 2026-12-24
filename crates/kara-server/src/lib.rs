@@ -105,7 +105,7 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     let rooms = rooms::Rooms::restore(&db, &settings)?;
     let voices = rooms::Voices::default();
     for (id, fx) in db.write_sync(profiles::all_fx)? { voices.set(&id, Some(fx)); }
-    voices.set_limits(db.write_sync(|c| profiles::queue_limits(c))?);
+    voices.set_limits(db.write_sync(profiles::queue_limits)?);
     let app: AppState = Arc::new(App::new(cfg, db, settings, rooms, voices, services, remote));
     let a = Arc::downgrade(&app);
     app.services.imports.watch_songs(Arc::new(move |s| a.upgrade().is_some_and(|a| a.rooms.all().iter().any(|r| r.lock().sings(s)))));

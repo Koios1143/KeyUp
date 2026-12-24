@@ -30,7 +30,7 @@ fn base_song(i: usize, s: &songs::DemoSong, c: &synth::Composed) -> Song {
     let q = |p: f32| midi[((midi.len() - 1) as f32 * p) as usize];
     let names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
     Song {
-            mode: Default::default(), temporary: false, confirmed: true,
+            mode: Default::default(), temporary: false, confirmed: true, away: false,
         id: song_id(i), title: s.title.into(), title_reading: s.reading.map(Into::into), artist: s.artist.into(), artist_reading: None,
         album: Some("示範曲集".into()), year: Some(2026), lang: s.lang, duration_ms: c.duration_ms, bpm: Some(s.bpm as f32),
         musical_key: Some(format!("{}{}", names[s.root.rem_euclid(12) as usize], if s.minor { "m" } else { "" })), tags: vec!["示範".into()],

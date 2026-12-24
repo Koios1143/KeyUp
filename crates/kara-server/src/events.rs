@@ -65,6 +65,8 @@ pub async fn imports(app: AppState) {
                 if !running { let i = id.clone(); if let Err(e) = app.db.write(move |c| crate::compute::share::finished(c, &i)).await { tracing::warn!("compute job: {e}"); } }
                 update_lists(&app, &j).await;
                 if j.state == JobState::Done { crate::api::uploads::used(&app, &id).await; }
+                // 新歌盡快送到歌曲庫。
+                if j.state == JobState::Done && app.remote.library_host().is_some() { app.remote.library.poke.notify_one(); }
                 app.rooms.broadcast_job(*j, running);
                 try_enqueue(&app, &id).await;
             }
@@ -97,15 +99,18 @@ pub async fn try_enqueue(app: &Arc<App>, job: &str) {
     for w in list { enqueue_for(app, w, &song).await; }
     app.save_waiting().await;
 }
-async fn enqueue_for(app: &Arc<App>, w: crate::state::Waiting, song: &str) {
+async fn enqueue_for(app: &Arc<App>, mut w: crate::state::Waiting, song: &str) {
     let Some(room) = app.rooms.by_id(&w.room) else { return };
     // 匯入期間角色可能變了，以現在的為準。
-    let id = w.by.id.clone();
-    let by = app.db.read(move |c| crate::profiles::get(c, &id)).await.ok().flatten().unwrap_or(w.by);
-    let trusted = w.trusted || by.role != Role::Guest;
-    if room.lock().is_blocked(&by.id, now_ms()) { return; }
-    if let Err(e) = app.enqueue(&room, None, Some(by.clone()), trusted, song, None, false, vec![]).await {
+    let id = w.who().cloned();
+    let by = match id { Some(id) => app.db.read(move |c| crate::profiles::get(c, &id)).await.ok().flatten().or(w.by), None => None };
+    let trusted = w.trusted || by.as_ref().is_some_and(|b| b.role != Role::Guest);
+    if by.as_ref().is_some_and(|b| room.lock().is_blocked(&b.id, now_ms())) { return; }
+    // 下載期間離開的人不能再演唱，沒有人時改由點歌的人唱。
+    { let g = room.lock(); w.singers.retain(|s| s.member_id.as_ref().is_none_or(|m| g.member(m).is_some())); }
+    if let Err(e) = app.enqueue(&room, None, by.clone(), trusted, song, w.key, w.next, w.singers).await {
         tracing::info!("enqueue imported song: {e}");
+        let Some(by) = by else { return };
         let g = room.lock();
         if let Some(m) = g.present(&by.id) { g.send_to(&m.id, &ServerMessage::Error { error: e.0 }); }
     }

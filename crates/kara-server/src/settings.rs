@@ -148,10 +148,17 @@ pub fn languages(l: Vec<Lang>) -> ApiResult<Vec<Lang>> {
 pub fn public(s: &AppSettings) -> AppSettings {
     let mut s = s.clone();
     if let Some(h) = &mut s.models.compute_host { h.token.clear(); }
+    if let Some(h) = &mut s.library_host { h.token.clear(); }
     s
 }
-/// 一般設定只能改運算主機的 `prefer` 與名稱，或中斷。換主機一定要重新配對，憑證才不會送到別的位址。
+/// 一般設定只能改另一台主機的名稱與用法（`prefer`、`download`），或中斷。換主機一定要重新配對，憑證才不會送到別的位址。
 pub fn keep_pairing(old: &AppSettings, new: &mut AppSettings) -> ApiResult<()> {
+    if let Some(n) = &mut new.library_host {
+        match &old.library_host {
+            Some(o) if o.url == n.url && (n.token.is_empty() || n.token == o.token) => { n.token = o.token.clone(); n.since = o.since; }
+            _ => return Err(AppError::invalid("pair with the library host first")),
+        }
+    }
     let Some(n) = &mut new.models.compute_host else { return Ok(()) };
     match &old.models.compute_host {
         Some(o) if o.url == n.url && (n.token.is_empty() || n.token == o.token) => { n.token = o.token.clone(); Ok(()) }

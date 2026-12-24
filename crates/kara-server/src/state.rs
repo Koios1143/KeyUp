@@ -53,7 +53,11 @@ pub struct App {
 pub type AppState = Arc<App>;
 /// 匯入完成後要點的歌：哪個房間、誰點的、是否不受訪客的限制。
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
-pub struct Waiting { pub room: Id, pub by: Profile, pub trusted: bool, pub since: f64 }
+pub struct Waiting {
+    pub room: Id, /** 在舞台上點歌的人可能沒有登入 */ pub by: Option<Profile>, pub trusted: bool, pub since: f64,
+    /** 升降調、插播與演唱者，點歌曲庫裡還沒下載的歌時才有 */ #[serde(default)] pub key: Option<i8>, #[serde(default)] pub next: bool, #[serde(default)] pub singers: Vec<SingerSlot>,
+}
+impl Waiting { pub fn who(&self) -> Option<&Id> { self.by.as_ref().map(|p| &p.id) } }
 /// 以匯入工作編號查詢。好幾個人貼同一個連結時共用一個工作，每個人各有一筆。
 pub type Queued = HashMap<Id, Vec<Waiting>>;
 /// 存在資料庫裡，匯入到一半重新啟動時仍會自動點歌。

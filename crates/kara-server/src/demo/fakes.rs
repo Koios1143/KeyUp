@@ -40,7 +40,7 @@ impl DemoImports {
     fn work(&self) -> std::sync::MutexGuard<'_, Vec<Work>> { self.work.lock().unwrap_or_else(|e| e.into_inner()) }
     #[allow(clippy::too_many_arguments)]
     fn start(&self, title: String, artist: String, song: Option<Id>, req: Option<ImportRequest>, mode: ImportMode, stages: Vec<Stage>, text: Option<String>, by: Option<Id>) -> ImportJob {
-        let job = ImportJob { needs_info: None, review: None, needs_models: None, notes: vec![], host: None,
+        let job = ImportJob { library_song: None, needs_info: None, review: None, needs_models: None, notes: vec![], host: None,
             mode, temporary: req.as_ref().is_some_and(|r| r.temporary),
             id: new_id(), song_id: song, title, artist, thumbnail: None, state: JobState::Queued, progress: 0.0, eta_ms: Some(self.step.as_millis() as f64 * 5.0 * stages.len() as f64), error: None, requested_by: by, created_at: now_ms(), finished_at: None,
             stages: pending(&stages),
@@ -420,6 +420,8 @@ impl ModelService for DemoModels {
         if self.1.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|m| m.id == "python-env" && m.state == ModelState::Downloading) { return Err(ApiError::new(ErrorCode::Conflict, "already installing")); }
         pretend(&self.1, "python-env").map(drop)
     }
+    async fn options(&self) -> SvcResult<ModelOptions> { Ok(ModelOptions { presets: vec![], current: None, choices: Default::default(), bytes: 0.0, vram_mb: 0, blocked: None }) }
+    async fn check(&self, _: &ModelSettings) -> SvcResult<()> { Ok(()) }
     async fn tiers(&self) -> SvcResult<Vec<TierInfo>> {
         let all = self.list().await?;
         Ok([ModelTier::Max, ModelTier::Standard, ModelTier::Light, ModelTier::Off].map(|tier| {

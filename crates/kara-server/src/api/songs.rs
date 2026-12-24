@@ -77,6 +77,7 @@ pub async fn patch(State(app): State<AppState>, auth: Auth, Path(id): Path<Strin
 pub async fn delete(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<StatusCode> {
     let me = auth.member()?;
     let s = song(&app, &id).await?;
+    if s.away { return Err(AppError::conflict("this song is on the library computer")); }
     if me.role != Role::Owner && s.added_by.as_ref() != Some(&me.id) { return Err(AppError::forbidden("only the owner or whoever imported the song can delete it")); }
     remove(&app, &id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -105,8 +106,10 @@ pub async fn forget_missing(app: &AppState, id: &str) -> ApiResult<()> {
 }
 async fn forget(app: &AppState, id: Id) -> ApiResult<()> {
     let sid = id.clone();
-    app.db.write(move |c| { c.execute("DELETE FROM songs WHERE id=?1", [&sid])?; c.execute("DELETE FROM favorites WHERE song_id=?1", [&sid])?; c.execute("DELETE FROM playlist_items WHERE song_id=?1", [&sid])?; Ok(()) }).await?;
+    app.db.write(move |c| { c.execute("DELETE FROM songs WHERE id=?1", [&sid])?; if crate::compute::library::still_there(c, &sid)? { return Ok(()); } c.execute("DELETE FROM favorites WHERE song_id=?1", [&sid])?; c.execute("DELETE FROM playlist_items WHERE song_id=?1", [&sid])?; Ok(()) }).await?;
     app.song_removed(&id);
+    // 還在歌曲庫的歌會再列出來，最愛與歌單也留著。
+    app.remote.list_again();
     Ok(())
 }
 /// 一次性點歌的歌保留到曲庫；本來就在曲庫的歌不受影響。
@@ -253,6 +256,12 @@ pub async fn file(State(app): State<AppState>, auth: Auth, Path((id, name)): Pat
     // 只接受單純檔名，不可能跳出歌曲包資料夾。
     let safe = name.len() <= 100 && !name.starts_with('.') && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
     let (Some(mime), true) = (files::media_mime(&name), safe) else { return Err(AppError::not_found("file")) };
+    let i = id.clone();
+    // 還在歌曲庫主機的歌只有封面。
+    if let Some(s) = app.db.read(move |c| library::get(c, &i)).await?.filter(|s| s.away) {
+        if s.cover.is_none_or(|c| c.path != name) { return Err(AppError::not_found("file")); }
+        return files::serve(&app.remote.away_cover(&id).await?, &method, &headers, mime, "private, max-age=3600, must-revalidate").await;
+    }
     let path = library::dir(&app.library(), &id)?.join(&name);
     // 重新處理會換掉檔案：帶 ?v= 的網址才永久快取，其餘每次以 ETag 確認。
     let cache = if v.v.is_some() { "private, max-age=31536000, immutable" } else { "private, max-age=3600, must-revalidate" };

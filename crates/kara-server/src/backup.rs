@@ -215,7 +215,7 @@ fn public_settings(s: &AppSettings) -> ApiResult<Value> {
     if secret(&s.models.mirror) { s.models.mirror = None; }
     if secret(&s.import.proxy) { s.import.proxy = None; }
     let mut v = serde_json::to_value(&s)?;
-    for (at, keys) in [("", &["setup_done"][..]), ("/models", &["compute_host"]), ("/network", &["ice_servers", "cert_path", "key_path"]), ("/import", &["cookies_file"])] {
+    for (at, keys) in [("", &["setup_done", "library_host"][..]), ("/models", &["compute_host"]), ("/network", &["ice_servers", "cert_path", "key_path"]), ("/import", &["cookies_file"])] {
         if let Some(o) = v.pointer_mut(at).and_then(Value::as_object_mut) { for k in keys { o.remove(*k); } }
     }
     Ok(v)
@@ -242,7 +242,7 @@ fn overlay(now: &AppSettings, saved: &Value, take: Take) -> ApiResult<AppSetting
         // 這個版本新增的欄位保留目前的值。
         replace(slot, new);
         let Ok(mut s) = serde_json::from_value::<AppSettings>(v) else { tracing::warn!("backup: skip setting {p}"); continue };
-        (s.setup_done, s.models.compute_host, s.network.ice_servers) = (now.setup_done, now.models.compute_host.clone(), now.network.ice_servers.clone());
+        (s.setup_done, s.models.compute_host, s.library_host, s.network.ice_servers) = (now.setup_done, now.models.compute_host.clone(), now.library_host.clone(), now.network.ice_servers.clone());
         match settings::validate(&mut s) { Ok(()) => out = s, Err(e) => tracing::warn!("backup: skip setting {p}: {}", e.0.message) }
     }
     Ok(out)

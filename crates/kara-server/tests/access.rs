@@ -58,7 +58,7 @@ async fn a_removed_guest_loses_the_songs_still_importing() {
     let room = s.app().rooms.local().id.clone();
     for (job, id) in [("job-g", gid.clone()), ("job-k", kid)] {
         let by = s.app().db.read(move |c| kara_server::profiles::need(c, &id)).await.unwrap();
-        s.app().pending_enqueue.lock().unwrap().insert(job.into(), vec![kara_server::state::Waiting { room: room.clone(), by, trusted: false, since: 0.0 }]);
+        s.app().pending_enqueue.lock().unwrap().insert(job.into(), vec![kara_server::state::Waiting { room: room.clone(), by: Some(by), trusted: false, since: 0.0, key: None, next: false, singers: vec![] }]);
     }
     assert_eq!(refused(&mut host, json!({"type": "remove_member", "member_id": guest.id})).await, "");
     let left: Vec<String> = s.app().pending_enqueue.lock().unwrap().keys().cloned().collect();

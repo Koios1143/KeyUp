@@ -67,6 +67,29 @@ impl Host {
     pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &impl serde::Serialize) -> SvcResult<T> { Self::json(self.req(Method::POST, path).json(body)).await }
     pub async fn delete(&self, path: &str) -> SvcResult<()> { Self::send(self.req(Method::DELETE, path).timeout(Duration::from_secs(20))).await.map(drop) }
 
+    /// 小檔案，例如封面。
+    pub async fn bytes(&self, path: &str, max: usize) -> SvcResult<Vec<u8>> {
+        let mut r = Self::send(self.req(Method::GET, path).timeout(Duration::from_secs(30))).await?;
+        let mut out = vec![];
+        while let Some(c) = r.chunk().await.map_err(network)? { out.extend_from_slice(&c); if out.len() > max { return Err(offline("unexpected answer")); } }
+        Ok(out)
+    }
+    /// 上傳準備好的 `.kara`，回傳上傳編號。
+    pub async fn send_archive(&self, d: &crate::services::Download, progress: impl Fn(f32)) -> SvcResult<Id> {
+        use futures_util::StreamExt;
+        let mut u: Upload = self.post("/uploads", &serde_json::json!({ "name": "song.kara", "bytes": d.bytes })).await?;
+        if !crate::util::is_id(&u.upload_id) { return Err(offline("unexpected answer")); }
+        while !u.done {
+            if u.offset >= d.bytes { return Err(offline("unexpected answer")); }
+            let end = (u.offset + (8 << 20)).min(d.bytes);
+            let mut b = Vec::with_capacity((end - u.offset) as usize);
+            let mut part = (d.open)(u.offset, end);
+            while let Some(c) = part.next().await { b.extend_from_slice(&c.map_err(unreadable)?); }
+            u = Self::send(self.req(Method::PUT, &format!("/uploads/{}?offset={}", u.upload_id, u.offset)).body(b)).await?.json().await.map_err(network)?;
+            progress(u.offset as f32 / d.bytes.max(1) as f32);
+        }
+        Ok(u.upload_id)
+    }
     /// 開始上傳，或找回之前沒傳完的。編號要先存起來，斷線後才能接續。
     pub async fn begin_upload(&self, file: &Path, have: Option<String>) -> SvcResult<Upload> {
         if let Some(id) = have { match self.get(&format!("/uploads/{id}")).await { Err(e) if e.code == ErrorCode::NotFound => {} r => return r } }

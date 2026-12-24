@@ -89,7 +89,7 @@ pub fn compose(s: &DemoSong, id: &str, seed: u64) -> Composed {
             d = d.clamp(-1, 9);
             if k + 2 == n { d = progression[i % 4].rem_euclid(5) + if chorus { 2 } else { 0 }; }
         }
-        lines.push(Line { id: format!("l{}", i + 1), start_ms: toks[0].start_ms, end_ms: toks[n - 1].end_ms, part, background: false, tokens: toks, translations: translation.map(|t| BTreeMap::from([("zh-Hant".to_string(), t.to_string())])).unwrap_or_default(), origin: LyricOrigin::User, confidence: 0.95 });
+        lines.push(Line { id: format!("l{}", i + 1), start_ms: toks[0].start_ms, end_ms: toks[n - 1].end_ms, part, background: false, spoken: None, tokens: toks, translations: translation.map(|t| BTreeMap::from([("zh-Hant".to_string(), t.to_string())])).unwrap_or_default(), origin: LyricOrigin::User, confidence: 0.95 });
         at += 8.0;
     }
     let total = at + 4.0;

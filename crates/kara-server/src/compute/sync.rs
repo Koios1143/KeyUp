@@ -15,11 +15,11 @@ pub struct Sync { rec: Mutex<Option<Rec>>, cancel: Mutex<Option<CancellationToke
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// 這台已有的同一首歌。規則與匯入 `.kara` 時相同：同編號、同來源，或同名且長度相近。
-fn have(c: &Connection, s: &SongRef) -> ApiResult<Option<Id>> {
-    let by_id = c.prepare_cached("SELECT id FROM songs WHERE id=?1 AND temporary=0")?.query_row([&s.id], |r| r.get(0)).optional()?;
+pub(super) fn have(c: &Connection, s: &SongRef) -> ApiResult<Option<Id>> {
+    let by_id = c.prepare_cached("SELECT id FROM songs WHERE id=?1 AND temporary=0 AND away=0")?.query_row([&s.id], |r| r.get(0)).optional()?;
     if by_id.is_some() { return Ok(by_id); }
-    if let Some(x) = &s.external_id && let Some(i) = crate::library::by_source(c, s.platform, x)? { return Ok(Some(i)); }
-    let mut q = c.prepare_cached("SELECT id,json_extract(json,'$.title'),json_extract(json,'$.artist') FROM songs WHERE temporary=0 AND abs(json_extract(json,'$.duration_ms')-?1)<=1000")?;
+    if let Some(x) = &s.external_id && let Some(i) = crate::library::by_source(c, s.platform, x)? && !crate::library::get(c, &i)?.is_none_or(|s| s.away) { return Ok(Some(i)); }
+    let mut q = c.prepare_cached("SELECT id,json_extract(json,'$.title'),json_extract(json,'$.artist') FROM songs WHERE temporary=0 AND away=0 AND abs(json_extract(json,'$.duration_ms')-?1)<=1000")?;
     let key = |t: &str, a: &str| (t.trim().to_lowercase(), a.trim().to_lowercase());
     let rows = q.query_map([s.duration_ms], |r| Ok((r.get::<_, Id>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?.collect::<Result<Vec<_>, _>>()?;
     Ok(rows.into_iter().find(|r| key(&r.1, &r.2) == key(&s.title, &s.artist)).map(|r| r.0))

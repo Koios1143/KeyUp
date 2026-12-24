@@ -104,6 +104,15 @@ CREATE INDEX missing_songs_source ON missing_songs(platform, external_id);
 "#, r#"
 /* 在主機上替現場的人加入的訪客，自己沒有登入。 */
 ALTER TABLE profiles ADD COLUMN local_guest INTEGER NOT NULL DEFAULT 0;
+"#, r#"
+/* 歌曲庫在另一台時。away：這台還沒下載的歌，只有索引，沒有歌曲包。 */
+ALTER TABLE songs ADD COLUMN away INTEGER NOT NULL DEFAULT 0;
+/* 歌曲庫裡的每一首歌。local：這台的同一首歌。state：0 還沒下載、1 已在這台、2 歌曲庫已經刪除。rev：這台有的版本；latest：歌曲庫目前的版本；local_rev：下載當時這台的版本，用來判斷有沒有在這台改過。auto：0 代表使用者刪除過這台的檔案，不自動下載。 */
+CREATE TABLE library_songs(
+  id TEXT PRIMARY KEY, local TEXT, state INTEGER NOT NULL, rev TEXT NOT NULL DEFAULT '', latest TEXT NOT NULL, local_rev TEXT NOT NULL DEFAULT '',
+  bytes REAL NOT NULL DEFAULT 0, auto INTEGER NOT NULL DEFAULT 1
+) STRICT;
+CREATE INDEX library_songs_local ON library_songs(local);
 "#];
 
 #[derive(Clone)]

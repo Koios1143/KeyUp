@@ -171,7 +171,7 @@ impl App {
                 let who = room.lock().member(&member_id).and_then(|m| m.profile.as_ref()).map(|p| p.id.clone());
                 self.with_room(room, |r, ctx, _| r.apply(member, ClientMessage::RemoveMember { member_id }, ctx))?;
                 // 他還在匯入、準備自動點的歌也取消。
-                self.waiting().retain(|_, l| { l.retain(|w| w.room != room.id || Some(&w.by.id) != who.as_ref()); !l.is_empty() });
+                self.waiting().retain(|_, l| { l.retain(|w| w.room != room.id || w.by.is_none() || w.who() != who.as_ref()); !l.is_empty() });
                 self.save_waiting().await;
                 Ok(())
             }
@@ -267,6 +267,7 @@ impl App {
         }
         let id = song_id.to_string();
         let song = self.db.read(move |c| library::need(c, &id)).await?;
+        if song.away { return self.fetch_first(room, me, profile, trusted, &song.id, (key, next, singers)).await; }
         if !song.readiness.playable { return Err(AppError::new(ErrorCode::SongNotReady, "song is not ready to play")); }
         let by = profile.or(me.as_ref().and_then(|m| m.profile.clone()));
         let singers = if singers.is_empty() { vec![SingerSlot { part: Part::A, profile: by.clone(), mic_id: None, member_id: me.as_ref().map(|m| m.id.clone()) }] } else { self.resolve_singers(room, singers).await? };
@@ -276,6 +277,25 @@ impl App {
         let by = member.map(str::to_string).or_else(|| item.requested_by.as_ref().and_then(|p| room.lock().present(&p.id).map(|m| m.id.clone())));
         Ok(self.with_room(room, |r, ctx, _| r.enqueue(by.as_deref(), trusted, item, prefs, next, ctx))?)
     }
+    /// 歌還在歌曲庫主機：先下載，完成後再點。規則和直接點歌相同，先檢查一次才不會白下載。
+    /// 完成後會回到 `enqueue`，所以這裡的型別要寫明。
+    fn fetch_first<'a>(self: &'a Arc<Self>, room: &'a Arc<RoomCell>, me: Option<Member>, profile: Option<Profile>, trusted: bool, song: &'a str, (key, next, singers): (Option<i8>, bool, Vec<SingerSlot>)) -> futures_util::future::BoxFuture<'a, ApiResult<()>> { Box::pin(async move {
+        let by = profile.or(me.as_ref().and_then(|m| m.profile.clone()));
+        let who = by.as_ref().map(|p| p.id.clone());
+        let mine = |w: &crate::state::Waiting| w.room == room.id && w.who() == who.as_ref();
+        let waiting = self.waiting().values().flatten().filter(|w| mine(w)).count();
+        room.lock().may_queue(me.as_ref().map(|m| m.id.as_str()), trusted, by.as_ref(), waiting, &self.ctx())?;
+        let job = self.services.imports.submit(crate::compute::library::request(song), who.clone()).await?;
+        {
+            let mut g = self.waiting();
+            let l = g.entry(job.id.clone()).or_default();
+            // 沒有登入的人分不出是不是同一位，各算一次。
+            if who.is_none() || !l.iter().any(mine) { l.push(crate::state::Waiting { room: room.id.clone(), by, trusted, since: now_ms(), key, next, singers }); }
+        }
+        self.save_waiting().await;
+        crate::events::try_enqueue(self, &job.id).await;
+        Ok(())
+    }) }
     async fn taste(&self, p: Option<&Profile>) -> ApiResult<Taste> {
         let s = self.settings();
         let scoring = s.features.scoring;
@@ -289,8 +309,13 @@ impl App {
         if me.kind == ClientKind::Viewer { return Err(AppError::forbidden("viewers cannot queue songs")); }
         let who = me.profile.clone();
         let list = self.db.read(move |c| { let l = playlists::get(c, &id)?; if !playlists::can_view(&l, who.as_ref()) { return Err(AppError::not_found("playlist")); } Ok(l) }).await?;
+        // 還在歌曲庫主機的歌先下載，各自完成後加入。
+        let away: Vec<(Id, Option<i8>)> = list.items.iter().filter_map(|i| Some((i.song.as_ref().filter(|s| s.away)?.id.clone(), i.key.map(|k| k.clamp(-12, 12) as i8)))).collect();
+        let fetching = !away.is_empty();
+        for (id, key) in away { self.fetch_first(room, Some(me.clone()), None, false, &id, (key, false, vec![])).await?; }
         // 還在處理的歌略過，處理完可以再加一次。
         let mut songs: Vec<(Song, Option<i8>)> = list.items.into_iter().filter_map(|i| Some((i.song.filter(|s| s.readiness.playable)?, i.key.map(|k| k.clamp(-12, 12) as i8)))).collect();
+        if songs.is_empty() && fetching { return Ok(()); }
         if songs.is_empty() { return Err(AppError::new(ErrorCode::SongNotReady, "no song in this playlist is ready to play")); }
         if shuffle { for i in (1..songs.len()).rev() { songs.swap(i, random_below(i as u32 + 1) as usize); } }
         let taste = self.taste(me.profile.as_ref()).await?;
