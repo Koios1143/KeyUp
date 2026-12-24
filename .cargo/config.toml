@@ -1,0 +1,4 @@
+[build]
+target-dir = "target"
+jobs = 5
+incremental = false

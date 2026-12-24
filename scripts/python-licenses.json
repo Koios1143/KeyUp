@@ -1,0 +1,322 @@
+{
+ "annotated-doc 0.0.7": {
+  "license": "MIT",
+  "url": "https://github.com/fastapi/annotated-doc"
+ },
+ "annotated-types 0.8.0": {
+  "license": "MIT",
+  "url": "https://github.com/annotated-types/annotated-types"
+ },
+ "anyio 4.16.0": {
+  "license": "MIT",
+  "url": "https://github.com/agronholm/anyio"
+ },
+ "cffi 2.1.1": {
+  "license": "MIT-0",
+  "url": "https://github.com/python-cffi/cffi"
+ },
+ "click 8.5.1": {
+  "license": "BSD-3-Clause",
+  "url": "https://github.com/pallets/click/"
+ },
+ "colorama 0.4.6": {
+  "license": "BSD License",
+  "url": "https://github.com/tartley/colorama"
+ },
+ "cuda-bindings 13.5.1": {
+  "license": "Apache-2.0",
+  "url": "https://github.com/NVIDIA/cuda-python"
+ },
+ "cuda-pathfinder 1.10.2": {
+  "license": "Apache-2.0",
+  "url": "https://github.com/NVIDIA/cuda-python"
+ },
+ "cuda-toolkit 13.0.3.0": {
+  "license": "未標示",
+  "url": "https://developer.nvidia.com/cuda-toolkit"
+ },
+ "filelock 4.7.0": {
+  "license": "MIT",
+  "url": "https://github.com/tox-dev/filelock"
+ },
+ "flatbuffers 26.12.11": {
+  "license": "Apache 2.0",
+  "url": "https://google.github.io/flatbuffers/"
+ },
+ "fsspec 2026.9.0": {
+  "license": "BSD-3-Clause",
+  "url": "https://github.com/fsspec/filesystem_spec"
+ },
+ "fugashi 1.5.2": {
+  "license": "MIT AND BSD-3-Clause",
+  "url": "https://github.com/polm/fugashi"
+ },
+ "h11 0.16.0": {
+  "license": "MIT",
+  "url": "https://github.com/python-hyper/h11"
+ },
+ "hf-xet 1.8.2": {
+  "license": "Apache-2.0",
+  "url": "https://github.com/huggingface/xet-core"
+ },
+ "httpcore2 2.18.1": {
+  "license": "BSD-3-Clause",
+  "url": "https://github.com/pydantic/httpx2"
+ },
+ "httpx2 2.18.1": {
+  "license": "BSD-3-Clause",
+  "url": "https://github.com/pydantic/httpx2"
+ },
+ "huggingface-hub 2.8.0": {
+  "license": "Apache-2.0",
+  "url": "https://github.com/huggingface/huggingface_hub"
+ },
+ "idna 3.22": {
+  "license": "BSD-3-Clause",
+  "url": "https://github.com/kjd/idna"
+ },
+ "jinja2 3.1.6": {
+  "license": "BSD License",
+  "url": "https://github.com/pallets/jinja/"
+ },
+ "kaldi-native-fbank 1.24.0": {
+  "license": "Apache-2.0",
+  "url": "https://github.com/csukuangfj/kaldi-native-fbank"
+ },
+ "kernels 0.19.3": {
+  "license": "Apache-2.0",
+  "url": "https://github.com/huggingface/kernels"
+ },
+ "markdown-it-py 4.4.0": {
+  "license": "MIT License",
+  "url": "https://github.com/executablebooks/markdown-it-py"
+ },
+ "markupsafe 3.0.4": {
+  "license": "BSD-3-Clause",
+  "url": "https://github.com/pallets/markupsafe/"
+ },
+ "mdurl 0.1.2": {
+  "license": "MIT License",
+  "url": "https://github.com/executablebooks/mdurl"
+ },
+ "mpmath 1.3.0": {
+  "license": "BSD",
+  "url": "http://mpmath.org/"
+ },
+ "msgpack 1.2.4": {
+  "license": "Apache-2.0",
+  "url": "https://msgpack.org/"
+ },
+ "networkx 3.6.1": {
+  "license": "BSD-3-Clause",
+  "url": "https://networkx.org/"
+ },
+ "networkx 3.7": {
+  "license": "BSD-3-Clause",
+  "url": "https://networkx.org/"
+ },
+ "numpy 2.4.6": {
+  "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+  "url": "https://numpy.org"
+ },
+ "numpy 2.5.5": {
+  "license": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
+  "url": "https://numpy.org"
+ },
+ "nvidia-cublas 13.1.1.3": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cuda-cupti 13.0.85": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cuda-nvrtc 13.0.88": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cuda-runtime 13.0.96": {
+  "license": "未標示",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cudnn-cu13 9.24.0.43": {
+  "license": "未標示",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cufft 12.0.0.61": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cufile 1.15.1.6": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-curand 10.4.0.35": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cusolver 12.0.4.66": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cusparse 12.6.3.3": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-cusparselt-cu13 0.8.1": {
+  "license": "NVIDIA Proprietary Software",
+  "url": "https://developer.nvidia.com/cusparselt"
+ },
+ "nvidia-nccl-cu13 2.30.7": {
+  "license": "未標示",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-nvjitlink 13.5.79": {
+  "license": "LicenseRef-NVIDIA-Proprietary",
+  "url": "https://pypi.org/project/nvidia-nvjitlink/"
+ },
+ "nvidia-nvshmem-cu13 3.4.5": {
+  "license": "未標示",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "nvidia-nvtx 13.0.85": {
+  "license": "Apache 2.0",
+  "url": "https://developer.nvidia.com/cuda-zone"
+ },
+ "onnxruntime 1.32.0": {
+  "license": "MIT License",
+  "url": "https://onnxruntime.ai"
+ },
+ "onnxruntime-gpu 1.32.0": {
+  "license": "MIT License",
+  "url": "https://onnxruntime.ai"
+ },
+ "packaging 26.4": {
+  "license": "Apache-2.0 OR BSD-2-Clause",
+  "url": "https://github.com/pypa/packaging"
+ },
+ "protobuf 7.37.1": {
+  "license": "BSD-3-Clause",
+  "url": "https://developers.google.com/protocol-buffers/"
+ },
+ "pycparser 3.12": {
+  "license": "BSD-3-Clause",
+  "url": "https://github.com/eliben/pycparser"
+ },
+ "pydantic 2.14.4": {
+  "license": "MIT",
+  "url": "https://github.com/pydantic/pydantic"
+ },
+ "pydantic-core 2.50.5": {
+  "license": "MIT",
+  "url": "https://github.com/pydantic"
+ },
+ "pygments 2.21.1": {
+  "license": "BSD-2-Clause",
+  "url": "https://pygments.org"
+ },
+ "pypinyin 0.56.0": {
+  "license": "MIT",
+  "url": "https://github.com/mozillazg/python-pinyin"
+ },
+ "pyyaml 6.0.5": {
+  "license": "MIT",
+  "url": "https://pyyaml.org/"
+ },
+ "regex 2026.12.19": {
+  "license": "Apache-2.0 AND CNRI-Python",
+  "url": "https://github.com/mrabarnett/mrab-regex"
+ },
+ "rich 15.0.0": {
+  "license": "MIT",
+  "url": "https://github.com/Textualize/rich"
+ },
+ "safetensors 0.8.0": {
+  "license": "Apache Software License",
+  "url": "https://github.com/huggingface/safetensors"
+ },
+ "scipy 1.17.1": {
+  "license": "BSD License",
+  "url": "https://scipy.org/"
+ },
+ "scipy 1.18.1": {
+  "license": "BSD License",
+  "url": "https://scipy.org/"
+ },
+ "sentencepiece 0.2.3": {
+  "license": "Apache-2.0",
+  "url": "https://github.com/google/sentencepiece"
+ },
+ "setuptools 84.2.1": {
+  "license": "MIT",
+  "url": "https://github.com/pypa/setuptools"
+ },
+ "shellingham 1.5.4": {
+  "license": "ISC License",
+  "url": "https://github.com/sarugaku/shellingham"
+ },
+ "soundfile 0.14.0": {
+  "license": "BSD-3-Clause，內含 LGPL 的 libsndfile",
+  "url": "https://github.com/bastibe/python-soundfile"
+ },
+ "sympy 1.14.0": {
+  "license": "BSD",
+  "url": "https://sympy.org"
+ },
+ "taibun 1.1.8": {
+  "license": "MIT",
+  "url": "https://github.com/andreihar/taibun"
+ },
+ "tojyutping 3.2.0": {
+  "license": "BSD-2-Clause",
+  "url": "https://github.com/CanCLID/ToJyutping"
+ },
+ "tokenizers 0.23.3": {
+  "license": "Apache Software License",
+  "url": "https://github.com/huggingface/tokenizers"
+ },
+ "tomlkit 0.15.3": {
+  "license": "MIT",
+  "url": "https://github.com/python-poetry/tomlkit"
+ },
+ "torch 2.14.1": {
+  "license": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT",
+  "url": "https://pytorch.org"
+ },
+ "torch 2.14.1+cu130": {
+  "license": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND MIT",
+  "url": "https://pytorch.org"
+ },
+ "tqdm 4.70.2": {
+  "license": "MPL-2.0 AND MIT",
+  "url": "https://tqdm.github.io"
+ },
+ "transformers 5.27.1": {
+  "license": "Apache 2.0 License",
+  "url": "https://github.com/huggingface/transformers"
+ },
+ "triton 3.8.0": {
+  "license": "MIT",
+  "url": "https://github.com/triton-lang/triton/"
+ },
+ "truststore 0.10.5": {
+  "license": "MIT",
+  "url": "https://github.com/sethmlarson/truststore"
+ },
+ "typer 0.29.5": {
+  "license": "MIT",
+  "url": "https://github.com/fastapi/typer"
+ },
+ "typing-extensions 4.16.0": {
+  "license": "PSF-2.0",
+  "url": "https://github.com/python/typing_extensions"
+ },
+ "typing-inspection 0.4.5": {
+  "license": "MIT",
+  "url": "https://github.com/pydantic/typing-inspection"
+ },
+ "unidic-lite 1.0.8": {
+  "license": "MIT AND BSD-3-Clause",
+  "url": "https://github.com/polm/unidic-lite"
+ }
+}

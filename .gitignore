@@ -1,0 +1,32 @@
+target/
+target-*/
+node_modules/
+dist/
+.venv/
+__pycache__/
+/data/
+/models/
+*.log
+.cache/
+
+# 只在這台電腦上有意義的設定與工作說明
+.claude/
+.impeccable/
+/docs/WORKSPACE.md
+/docs/AGENT_RULES.md
+/docs/FRONTEND_RULES.md
+
+# 使用者資料、音檔與憑證，以免誤加
+*.kara
+*.flac
+*.mp3
+*.wav
+*.m4a
+*.mp4
+*.webm
+*.mkv
+*.pem
+*.key
+.env
+.env.*
+cookies*.txt
