@@ -56,7 +56,7 @@ JSON。登入用 `Authorization: Bearer <token>` 或 cookie `kara_token`。列�
 | GET /audio/devices · POST /audio/calibrate | 原生音訊 | AudioDevice[] / `{round_trip_ms, confidence}` |
 | GET /profiles | 選人畫面用 | Profile[] |
 | POST /profiles `{name, pin?, avatar?}` | | `{token, me}` |
-| POST /auth/login `{profile_id, pin?}` · POST /auth/guest `{name, room?}` · POST /auth/logout | | `{token, me}` |
+| POST /auth/login `{profile_id, pin?}` · GET /auth/guest（下一個訪客名稱）· POST /auth/guest `{name?, room?}` · POST /auth/logout | | `{token, me}` |
 | GET·PATCH /me | profile、singer、ui、pin、failed_logins_seen | Me |
 | PUT /me/avatar · PUT /me/banner | 圖片本體 | Profile |
 | PUT·DELETE /me/favorites/{song_id} | | 204 |
@@ -178,7 +178,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
   | `can_skip` | 切掉別人的歌、`seek`、`restart`、`set_loop`；`play_now` 會切掉別人時也要有 |
   | `can_insert` | 插播（`next`）、`play_now` |
   | `can_reorder` | `move_item`、`shuffle_queue` |
-  | `can_control` | 別人的歌：暫停、繼續、Key、速度、音量、補唱、只唱副歌，與 `update_item`（含待唱的歌與歌手） |
+  | `can_control` | 別人的歌：暫停、繼續、Key、速度、音量、補唱，與 `update_item`（含待唱的歌與歌手） |
   | `can_import` | 新增歌曲、上傳、讀取連結 |
   | `can_clear` | `clear_queue`、刪除別人點的歌 |
   | `can_lock` | `lock_queue`。暫停點歌時，這些人仍能點歌，但是訪客一律不行 |
@@ -189,7 +189,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - `party.start_countdown_s`（0–15，預設 4）：載入後倒數幾秒開始。0 是不倒數，停在 `ready` 等人送 `play`。倒數中改設定時重新倒數。
 - `party.host_name`（最多 40 個字，預設產品名稱，空白等於恢復預設）：也在 `ServerInfo.host_name`，並且是本機房間的 `Room.name`。
 - `party.singer_defaults {guide_level, fill_in, auto_key}`：新帳號與新訪客的初始值，不影響現有的人。沒有個人設定的人唱歌時，換人後也回到這裡的導唱音量與補唱。
-- 每首可單獨設定演唱者、Key、速度、只唱副歌。
+- 每首可單獨設定演唱者、Key、速度。
 - `Room.history`：已唱與切掉的歌；可再次點歌、可存成歌單（`save_queue`）。
 - 待唱清單、歷史、目前歌曲都存進資料庫，伺服器重啟後恢復（目前歌曲從頭、暫停狀態）。
 - UI 顯示：總時長、每首預計開始時間、點歌者、是否已可唱。
@@ -310,7 +310,8 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - 房號一律 6 位。舊的 4 位房號在啟動時換新，舊的 QR 碼失效。猜錯房號每分鐘最多 20 次，猜對不計。外部另有合計上限（10 分鐘 600 次），陌生人與加入過的裝置（cookie `kara_device`）或已登入的訪客分開計算，成員不受合計上限影響。
 - `POST /rooms/{code}/code` 換掉本機房間的房號，回傳 `Room`。主機本人與成員以上可用，10 分鐘 10 次。裡面的人不受影響，從 `room_state` 得到新房號。
 - 斷線的人在兩分鐘內可以用原本的重連碼與同一個帳號接回來，不計入猜房號的次數，換過房號也可以。
-- `POST /auth/guest {name, room}`：外部的人要附正確的房號，否則 `room_code_required`。
+- `POST /auth/guest {name?, room?}`：外部的人要附正確的房號，否則 `room_code_required`。`name` 沒有或空白時取名「訪客 1」「訪客 2」…（`locale` 不是中文時為 Guest 1），用還沒有人使用的最小號碼，訪客與成員的名稱都避開，同時加入也不會重複。`GET /auth/guest?room=` 回 `{name}`，是目前會得到的名稱，只作為提示；條件與加入相同。訪客之後可以用 `PATCH /me` 改名，待唱清單與既有成績都顯示新名稱。
+- **在主機上替現場的人加入訪客**：`GET /guests`（最近唱過的在前）、`POST /guests {name?}` → `Profile`、`PATCH /guests/{id} {name}`。只建立訪客，不發憑證，也不影響操作者的登入；之後把 `profile.id` 放進 `singers`，每人各有麥克風與成績。可用的人：擁有者、主機上沒有登入的畫面、`party.can_control` 不是 `owner` 時的成員；訪客不行。最多同時 24 位（超過為 `conflict`），24 小時沒有被選為歌手也沒有唱就刪除。只能改這種訪客的名稱。同一個人之後用手機加入時是另一位訪客，不會合併。
 - `Room.is_local`：這是主機的本機房間。
 - 重連碼（`/ws?client=`）只用來接回同一個人：每次連線都以當時的登入為準。登出或換帳號後，用同一個重連碼會成為新的成員，不保留主持權與麥克風。登入在 `hello` 時重新確認，已撤銷的回 `unauthorized`。連線期間每 50 秒再確認一次，登入或 API 憑證到期後會中斷。
 - 登出要伺服器回應才算完成（`401` 也算），因為登入的 cookie 只有伺服器能清除。沒有回應時，網頁維持登入並說明登出失敗。
@@ -331,7 +332,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - 超過上限回 `queue_limit`，並附 `ApiError.limit: {max, personal, name}`：`personal` 表示是這個帳號自己的上限。
 - 切換 `party.fair_queue` 時立刻重新排列等待中的歌，只送出一次 `room_state`，主持人可以用 `undo_queue` 復原。目前這首不動。插播（`next`）與拖曳過的歌留在原來的第幾首；其餘依規則填入空位：輪流時每次取目前輪到最少次的人最早點的一首（正在唱的、親手排的也算一次），否則依點歌時間。洗牌之後不再記得哪些是親手排的。
 - 請出房間的人，還在匯入、準備自動點的歌也會取消。
-- 播放中的 `pause`、`play`（繼續）、`set_key`、`set_rate`、`set_mix`、`set_fill_in`、`set_chorus_only` 只限這首歌的演唱者、點歌者，以及 `party.can_control` 允許的人。其他人收到 `forbidden`。
+- 播放中的 `pause`、`play`（繼續）、`set_key`、`set_rate`、`set_mix`、`set_fill_in` 只限這首歌的演唱者、點歌者，以及 `party.can_control` 允許的人。其他人收到 `forbidden`。
 - `set_member` 的 `order`：主持人隨時可以改；演唱者只能在 `idle` 與 `result` 改自己的；只觀看的人不能改。
 - `set_feedback_guard {on}`：防嘯叫。本機房間是成員以上，線上房間是主持人或擁有者；本機房間會存進 `audio.feedback_guard`（null 為自動）。`Room.feedback {setting, active}` 是目前的設定與正在作用的麥克風。
 - `ImportRequest.enqueue_room`：送出的人要正在房間裡（主機本人除外），否則 `forbidden`；並遵守暫停點歌與每人上限，匯入中的歌也計入。完成時再檢查一次，不符合就不點歌並通知本人。
@@ -393,10 +394,38 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - 設定 `ImportSettings.confirm: always | unsure | never`，預設 `always`。`unsure` 只在 `doubts` 不為空時詢問。
 - `ImportJob.review: SongReview | null`，歌詞來源一選定就出現（約 10 秒），聽過之後更新同一筆：
   `{ title, artist, lang, duration_ms, lyrics: { origin, external_id, title, artist, duration_ms, lines, preview: 最多 6 行, has_line_sync, has_word_sync, has_translation } | null, others: LyricCandidate[], guesses: SongGuess[], heard: bool, doubts: Doubt[] }`
-- `Doubt`：`title_unsure`、`artist_unsure`、`no_lyrics`、`length_differs`、`low_match`、`other_version`、`changed_after_confirm`。頁面用一句話說明原因，不顯示百分比。TV size 或剪短的版本本身不是疑點。
+- `Doubt`：`title_unsure`、`artist_unsure`、`no_lyrics`、`length_differs`、`low_match`、`other_version`、`lang_unsure`、`changed_after_confirm`。頁面用一句話說明原因，不顯示百分比。TV size 或剪短的版本本身不是疑點。
 - `POST /imports/{id}/confirm { title?, artist?, lang?, lyrics?, candidate?: {origin, external_id} }`：沒有欄位代表全部正確。只有改動影響到的步驟會重跑，不重跑分離。`POST /imports/confirm { ids }`：一次確認多首，回傳每首結果。權限：匯入的人與擁有者。
 - 使用者確認過的歌名與歌手，之後任何步驟都不可覆寫。確認後若聽寫明顯不支持這份歌詞，加上 `changed_after_confirm` 再問一次，最多一次。
 - `Song.confirmed: bool`（舊歌與 `.kara` 匯入為 true）。未確認的歌不出現在歌曲庫、搜尋與隨機播放，只在匯入頁的「需要你確認」；處理完成也不刪除，重新啟動後仍在。
 - **只有新增歌曲到歌曲庫時才確認，點歌永遠不問。** 點歌曲庫裡的歌沒有這一步。`temporary`（一次性點歌）完全不詢問。貼連結直接點唱（`enqueue_room`）且會留在歌曲庫的新歌：照常進待唱清單並可以唱，點歌、待唱清單與舞台都不出現詢問或標示，只在匯入頁的「需要你確認」安靜等待。訪客匯入的歌由訪客自己或擁有者確認。
 - 取代 `needs_info` 的詢問畫面；`needs_info` 與 `/info` 保留給 API 相容，內容來自同一份資料。遠端運算主機把 review 原樣傳回，由現場電腦詢問。
 - 使用者可以自己填**歌名、歌手、歌詞、搜尋關鍵字**。`POST /imports/{id}/search { query?, title?, artist? }` → `{ candidates: LyricCandidate[] }`：有 `query` 就原樣拿去搜尋所有歌詞來源，不經過 2B 改寫；沒有就用歌名加歌手。只回傳結果，選定後才用 `confirm` 套用。關鍵字不會變成歌名。每個來源分開回報失敗或限制次數，不讓整次搜尋失敗。`SongReview.query` 帶上次使用的關鍵字，讓使用者直接修改。
+- `SongReview.file_name`：本機檔案的檔名，沒有歌曲資訊時給使用者當提示。`first_voice_ms`：第一句人聲的時間，頁面從這裡開始播放。
+- 缺少模型時每首歌只問一次，重新啟動後也記得；只有改用整首聽寫、換語言需要別的模型，或使用者要求重做才再問。
+
+**歌曲庫裡的歌「歌詞不對」** 使用同一個畫面，一律在存放歌曲的電腦上執行，不送運算主機。
+- `GET /songs/{id}/review` 目前的資料（`edited`、`can_undo`、`job_id`）；`POST /songs/{id}/lyrics/search` 同 `/imports/{id}/search`。
+- `POST /songs/{id}/fix` 內容同 `/imports/{id}/confirm`。完成前仍使用原本的歌詞；正在唱時等唱完才換上，工作的 `notes` 有 `after_song`。會失去手動修改時回 409，帶 `discard_edits: true` 再送一次才執行。
+- `POST /songs/{id}/fix/undo { discard_edits? }` 回到上一次修正之前，包含手動修改。`POST /songs/{id}/report` 訪客也可以用，歌曲列入「待檢查」。
+
+## 備份與還原（2026-12-24）
+帳號、頭像與橫幅、成績、最愛、歌單、派對規則與設定存成一個檔案（`.karabackup`）。歌曲另外用 `.kara`，錄音不備份。全部限擁有者本人，API 憑證不行；欄位見 `web/src/lib/api/backup.ts` 與 `/api/v1/docs`。
+
+- `GET /backup` 下載。內容是同一個時間點，製作時其他人照常唱歌。
+- `POST /backup/preview`（內容就是檔案，不是 multipart）回預覽，編號一小時內有效；`GET /backup/copies` 列出留在這台電腦的備份，`GET /backup/preview/{id}` 預覽其中一份。預覽是在資料庫裡真的套用一次再退回，數字與實際還原相同。
+- `POST /backup/restore { id, mode, settings?, machine_settings?, you?, pin? }` → `{ effect, settings, undo }`；`POST /backup/undo { pin? }` 回到最近一次還原之前，再按一次就是重做。目前的擁有者有 PIN 時必須附上：沒附是 `invalid_input`「pin required」，錯誤是 `forbidden`，猜太多次是 `rate_limited`。
+- 其他錯誤：損壞、不完整或不是我們的檔案 `invalid_input`；較新版本 `unsupported_format`；`file_too_large`、`disk_full`；預覽過期 `not_found`；正在還原另一份 `conflict`。發生任何錯誤都不會改動資料。
+
+**PIN 不在下載的檔案裡。** PIN 只有 4 到 6 位數的情況很常見，雜湊拿到手就能離線全部試一遍，而且很多人各處用同一組；備份檔又會被傳來傳去。所以還原到別台電腦後，原本有 PIN 的人列在 `needs_pin`，要自己設定新的，設定之前在現場可以直接登入。帳號已經在這裡的人 PIN 不變。留在 `<資料夾>/backups` 的備份與資料庫在同一個地方、同樣的保護，所以含雜湊，還原時 PIN 一起回來；這種檔案不提供下載，拿去上傳時雜湊也不採用。
+同樣不在檔案裡：登入狀態、API 憑證、運算主機的配對、`ice_servers`（TURN 密碼）、憑證與金鑰的路徑、cookies 檔的路徑、含帳號密碼的代理與鏡像網址、訪客、匿名成績。
+
+**兩種還原**
+- `replace`：成員、成績、最愛與歌單換成檔案的內容，不在檔案裡的成員與他們的成績刪除並立即登出。`merge`：只補上這裡沒有的，不改既有的內容；名稱重複時加編號。同一份合併兩次不會重複。
+- 擁有者不會被鎖在外面：目前登入的擁有者、這裡的其他擁有者與訪客一律保留，PIN 與角色以這裡為準。換到新電腦時，檔案裡最早的擁有者就是目前登入的人（`you`，可以改選或傳 null）。檔案裡的其他擁有者先成為成員，列在 `demoted`。
+- 設定分成兩類。`settings`（replace 預設開、merge 預設關）是語言、功能、派對規則、背景、介面等換電腦也適用的。`machine_settings`（預設關）是音訊裝置、曲庫位置、模型等級、代理與網路；網路只有在主機本人操作時還原，而且要符合設定頁同樣的 PIN 規則；曲庫位置只接受這台已經存在的本機資料夾。這個版本不能用的值略過。
+- 這裡沒有的歌（`missing_songs`）：成績、最愛與歌單先留著，同一個編號或同一支影片的歌加入曲庫時接上。
+
+**留在這台電腦上的備份**：每天最多一份，保留 7 份，內容沒變就不做，不含音高軌跡所以很小。每次還原前另存完整的一份，保留 3 份、最多 30 天；它提到的錄音到那時才清理。兩者都放在 `<資料夾>/backups`，硬碟壞掉時會一起不見，所以仍要自己下載一份。剩餘空間不到 1 GB 時不做。
+
+**檔案格式**（`format` 1）：gzip 的 JSON Lines。第一行 `{product:"keyup", format, app, created_at, private}`，接著依序是 `settings`、`song`（只有歌名、歌手與來源）、`account`、`image`、`playlist`、`performance`，最後 `end` 記錄筆數；少一筆、順序不對、後面多了東西都算損壞。只新增欄位時不改 `format`，讀取時略過不認得的欄位。上限：檔案 1 GB、解開後 2 GB、一行 8 MB、5,000 個帳號、50 萬筆成績、5 萬份歌單。音高軌跡合計最多 512 MB，新的優先。圖片重新編碼後才使用。
