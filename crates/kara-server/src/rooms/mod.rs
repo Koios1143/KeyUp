@@ -301,8 +301,8 @@ impl App {
         let scoring = s.features.scoring;
         let Some(p) = p.filter(|p| p.role != Role::Guest) else { return Ok(Taste { scoring, ..Default::default() }) };
         let (id, ui) = (p.id.clone(), s.ui.clone());
-        let (singer, range) = self.db.read(move |c| Ok((profiles::me(c, &id, &ui)?.singer, performances::vocal_range(c, &id)?))).await?;
-        Ok(Taste { range: range.filter(|_| singer.auto_key), prefs: ItemPrefs { guide: Some(singer.guide_level.clamp(0.0, 1.5)), fill_in: Some(singer.fill_in) }, scoring })
+        let singer = self.db.read(move |c| Ok(profiles::me(c, &id, &ui)?.singer)).await?;
+        Ok(Taste { prefs: ItemPrefs { guide: Some(singer.guide_level.clamp(0.0, 1.5)), fill_in: Some(singer.fill_in) }, scoring })
     }
     async fn enqueue_playlist(self: &Arc<Self>, room: &Arc<RoomCell>, member: &str, id: Id, shuffle: bool) -> ApiResult<()> {
         let me = room.lock().member(member).cloned().ok_or_else(AppError::unauthorized)?;
@@ -491,33 +491,17 @@ impl App {
     }
 }
 
-/// 點歌的人的習慣：建議 Key 用的音域、導唱音量與補唱。
+/// 點歌的人的習慣：導唱音量與補唱。
 #[derive(Default)]
-struct Taste { range: Option<VocalRange>, prefs: ItemPrefs, /** 主機開啟評分 */ scoring: bool }
+struct Taste { prefs: ItemPrefs, /** 主機開啟評分 */ scoring: bool }
 impl Taste {
     fn item(&self, song: Song, by: Option<Profile>, singers: Vec<SingerSlot>, key: Option<i8>) -> (QueueItem, ItemPrefs) {
-        let auto = match (&song.range, &self.range) { (Some(s), Some(v)) => suggest_key(s, v), _ => 0 };
         let scoring = self.scoring && song.mode == ImportMode::Full;
-        (QueueItem { id: new_id(), song, requested_by: by, singers, key: key.unwrap_or(auto).clamp(-12, 12), rate: 1.0, scoring, added_at: now_ms() }, self.prefs.clone())
+        (QueueItem { id: new_id(), song, requested_by: by, singers, key: key.unwrap_or(0).clamp(-12, 12), rate: 1.0, scoring, added_at: now_ms() }, self.prefs.clone())
     }
 }
 
-/// 讓歌曲主要音域對上歌手主要音域的移調量。男女聲差一個八度不算移調。
-pub use kara_dsp::suggest_key;
 pub fn room_name(s: &str) -> ApiResult<String> {
     let n = clean_text(s, 40);
     if n.is_empty() { Err(AppError::invalid("name must be 1-40 characters")) } else { Ok(n) }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn key_suggestion() {
-        let r = |a: f32, b: f32| VocalRange { low: a - 2.0, high: b + 2.0, p10: a, p90: b };
-        assert_eq!(suggest_key(&r(60.0, 70.0), &r(55.0, 72.0)), 0);
-        // 差剛好一個八度不移調
-        assert_eq!(suggest_key(&r(60.0, 70.0), &r(48.0, 58.0)), 0);
-        assert_eq!(suggest_key(&r(60.0, 70.0), &r(57.0, 67.0)), -3);
-    }
 }

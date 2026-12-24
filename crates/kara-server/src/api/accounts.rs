@@ -1,5 +1,5 @@
 use super::{Body, Q};
-use crate::{badges as badge, error::{ApiResult, AppError}, files, images, library::{self, Page, paging}, performances, profiles, security::{Auth, COOKIE}, settings, state::{App, AppState}, util::{clean_text, is_color, now_ms, sha256_hex}};
+use crate::{badges as badge, error::{ApiResult, AppError}, files, images, library::{self, Page, paging}, performances, profiles, security::{Auth, COOKIE}, settings, state::{App, AppState}, util::{spoken, clean_text, is_color, now_ms, sha256_hex}};
 use axum::{Json, body::Bytes, extract::{Path, State}, http::{HeaderMap, HeaderValue, Method, StatusCode, header}, response::{IntoResponse, Response}};
 use kara_core::*;
 use rusqlite::params;
@@ -151,7 +151,7 @@ async fn admit(app: &AppState, auth: &Auth, headers: &HeaderMap, room: Option<&s
 /// 不填名稱時會得到的名稱，給登入畫面提示用。同時加入時實際的號碼可能往後。
 pub async fn next_guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Q(q): Q<GuestQuery>) -> ApiResult<Json<Value>> {
     admit(&app, &auth, &headers, q.room.as_deref()).await?;
-    let locale = app.settings().locale.clone();
+    let locale = spoken(&headers).unwrap_or_else(|| app.settings().locale.clone());
     Ok(Json(json!({ "name": app.db.read(move |c| profiles::guest_name(c, &locale)).await? })))
 }
 pub async fn guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Body(b): Body<GuestBody>) -> ApiResult<Response> {
@@ -167,10 +167,10 @@ pub async fn guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, 
         _ => app.limiter.check(&format!("guest:{}", auth.peer.key()), 30, 600.0)?,
     }
     let raw = device.unwrap_or_else(|| crate::util::hex(&crate::util::random_bytes::<32>()));
-    let visitor = sha256_hex(raw.as_bytes());
+    let visitor = sha256_hex(raw.as_bytes()); let locale = spoken(&headers).unwrap_or_else(|| s.locale.clone());
     let (token, me) = app.db.write(move |c| {
         // 取號與建立在同一個交易，同時加入的人不會拿到同一號。
-        let name = match name { Some(n) => n, None => profiles::guest_name(c, &s.locale)? };
+        let name = match name { Some(n) => n, None => profiles::guest_name(c, &locale)? };
         let p = profiles::create(c, &name, Role::Guest, None)?; profiles::first_prefs(c, &p.id, &s.party.singer_defaults)?; profiles::remember_visitor(c, &visitor)?; Ok((profiles::issue_token(c, &p)?, profiles::me(c, &p.id, &s.ui)?)) }).await?;
     let mut r = respond(&app, &auth, token, me, StatusCode::CREATED, true);
     add_device(&app, &auth, &mut r, &raw);
@@ -193,12 +193,12 @@ pub async fn local_guests(State(app): State<AppState>, auth: Auth) -> ApiResult<
 pub struct LocalGuest { name: Option<String> }
 impl LocalGuest { fn name(self) -> ApiResult<Option<String>> { self.name.filter(|n| !clean_text(n, 24).is_empty()).map(|n| profiles::name_ok(&n)).transpose() } }
 /// 只建立訪客，不發憑證，也不影響操作者自己的登入。
-pub async fn add_local_guest(State(app): State<AppState>, auth: Auth, Body(b): Body<LocalGuest>) -> ApiResult<(StatusCode, Json<Profile>)> {
+pub async fn add_local_guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Body(b): Body<LocalGuest>) -> ApiResult<(StatusCode, Json<Profile>)> {
     can_add_guests(&app, &auth)?;
     let name = b.name()?;
     if !auth.peer.local { app.limiter.check(&format!("guest:{}", auth.key()), 30, 600.0)?; }
-    let s = app.settings();
-    Ok((StatusCode::CREATED, Json(app.db.write(move |c| profiles::add_local_guest(c, name, &s.locale, &s.party.singer_defaults)).await?)))
+    let s = app.settings(); let locale = spoken(&headers).unwrap_or_else(|| s.locale.clone());
+    Ok((StatusCode::CREATED, Json(app.db.write(move |c| profiles::add_local_guest(c, name, &locale, &s.party.singer_defaults)).await?)))
 }
 /// 只能改在主機上加入的訪客。用自己的裝置加入的人由本人改名。
 pub async fn rename_local_guest(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(b): Body<LocalGuest>) -> ApiResult<Json<Profile>> {

@@ -710,3 +710,38 @@ async fn microphones_of_an_amplifier() {
     drop((app, one, two));
     s.stop().await;
 }
+
+/// 兩支麥克風傳來傳去：固定給別人的那支也要輪得到，手機上按一下就換人。
+#[tokio::test]
+async fn two_microphones_are_passed_around() {
+    let s = start(Opts { patch: json!({"party": {"autoplay": false}}), native: true, ..Default::default() }).await;
+    let (owner, oid) = s.owner().await;
+    let (a, aid) = s.account("A", Role::Guest).await;
+    let (b, bid) = s.account("B", Role::Guest).await;
+    let mut stage = s.ws(json!({"kind": "stage", "token": owner})).await;
+    let mut pa = s.ws(json!({"kind": "remote", "token": a})).await;
+    let mut pb = s.ws(json!({"kind": "remote", "token": b})).await;
+    let cast = |r: &Value| r["current"]["singers"].as_array().map(|v| v.iter().map(|s| (s["profile"]["id"].as_str().unwrap_or("").to_owned(), s["mic_id"].as_str().unwrap_or("").to_owned())).collect::<Vec<_>>()).unwrap_or_default();
+    let is = |r: &Value, want: &[(&str, &str)]| cast(r) == want.iter().map(|(p, m)| (p.to_string(), m.to_string())).collect::<Vec<_>>();
+    // A 把兩支都碰過，最後固定拿第一支；第二支固定給 B
+    pa.send(json!({"type": "assign_mic", "mic_id": "mic-1", "profile_id": aid})).await;
+    pb.send(json!({"type": "assign_mic", "mic_id": "mic-2", "profile_id": bid})).await;
+    stage.room("both are taken", |r| r["mics"][0]["profile_id"] == json!(aid) && r["mics"][1]["profile_id"] == json!(bid)).await;
+    stage.send(Ws::enqueue("song-0")).await;
+    stage.send(json!({"type": "play"})).await;
+    stage.room("the next singer still gets one", |r| r["phase"] == "singing" && is(r, &[(&oid, "mic-1")])).await;
+    // B 在手機上接手：用他自己的那支
+    pb.send(json!({"type": "sing_now", "replace": "a"})).await;
+    stage.room("B took over", |r| is(r, &[(&bid, "mic-2")])).await;
+    // A 加入一起唱
+    pa.send(json!({"type": "sing_now", "replace": null})).await;
+    let r = stage.room("A joined", |r| is(r, &[(&bid, "mic-2"), (&aid, "mic-1")])).await;
+    assert_eq!((&r["phase"], &r["current"]["singers"][1]["part"]), (&json!("singing"), &json!("b")));
+    // 已經在唱的人再按一次沒有影響；指定的部沒有人時說明原因
+    pa.send(json!({"type": "sing_now", "replace": "a"})).await;
+    stage.send(json!({"type": "sing_now", "replace": "d"})).await;
+    assert_eq!(stage.error().await, "not_found");
+    stage.send(json!({"type": "set_key", "key": 2})).await;
+    stage.room("nothing else changed", |r| r["transport"]["key"] == 2 && is(r, &[(&bid, "mic-2"), (&aid, "mic-1")])).await;
+    s.stop().await;
+}

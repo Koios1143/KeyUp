@@ -134,7 +134,7 @@ pub fn create(c: &Connection, name: &str, role: Role, pin: Option<Pin>) -> ApiRe
 }
 /// 剛建立的帳號或訪客採用房主設定的初始值。
 pub fn first_prefs(c: &Connection, id: &str, d: &SingerDefaults) -> ApiResult<()> {
-    let s = SingerPrefs { guide_level: d.guide_level, fill_in: d.fill_in, auto_key: d.auto_key, ..Default::default() };
+    let s = SingerPrefs { guide_level: d.guide_level, fill_in: d.fill_in, ..Default::default() };
     c.execute("UPDATE profiles SET singer=?2 WHERE id=?1", params![id, serde_json::to_string(&s)?])?;
     Ok(())
 }
@@ -156,9 +156,10 @@ pub fn add_local_guest(c: &Connection, name: Option<String>, locale: &str, d: &S
 }
 /// 被選為歌手或唱完一首都算使用，24 小時從這時重新計算。
 pub fn touch_local_guest(c: &Connection, id: &str) -> ApiResult<()> { c.execute("UPDATE profiles SET last_seen_at=?2 WHERE id=?1 AND local_guest=1", params![id, now_ms()])?; Ok(()) }
-/// 沒填名稱的訪客：「訪客 1」「訪客 2」…，用還沒有人使用的最小號碼，不論對方是訪客還是成員。
+/// 沒填名稱的訪客：「訪客 1」「訪客 2」…，依加入的人使用的語言，用還沒有人使用的最小號碼，不論對方是訪客還是成員。
 pub fn guest_name(c: &Connection, locale: &str) -> ApiResult<String> {
-    let label = if locale.starts_with("zh") { "訪客" } else { "Guest" };
+    let l = locale.to_lowercase();
+    let label = match l.get(..2) { Some("zh") if ["hans", "-cn", "-sg"].iter().any(|x| l.contains(x)) => "访客", Some("zh") => "訪客", Some("ja") => "ゲスト", _ => "Guest" };
     let used: std::collections::HashSet<String> = c.prepare("SELECT lower(name) FROM profiles WHERE name LIKE ?1")?.query_map([format!("{label} %")], |r| r.get(0))?.collect::<Result<_, _>>()?;
     Ok((1..).map(|n| format!("{label} {n}")).find(|n| !used.contains(&n.to_lowercase())).unwrap_or_default())
 }

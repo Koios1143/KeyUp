@@ -43,5 +43,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 pub fn clean_text(s: &str, max: usize) -> String {
     s.chars().filter(|c| !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).take(max).collect::<String>().trim().to_string()
 }
+/// 要求標頭裡的第一個語言，例如 `zh-Hans`。介面會送出目前選的語言。
+pub fn spoken(h: &axum::http::HeaderMap) -> Option<String> { let s = h.get("accept-language")?.to_str().ok()?.split([',', ';']).next()?.trim(); (!s.is_empty() && s != "*" && s.len() <= 35).then(|| s.into()) }
 pub fn is_id(s: &str) -> bool { !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') }
 pub fn is_color(s: &str) -> bool { s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()) }

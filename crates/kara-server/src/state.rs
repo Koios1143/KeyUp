@@ -123,6 +123,8 @@ impl App {
     fn singing(&self) -> Option<Id> { let r = self.rooms.local(); let g = r.lock(); g.room.current.as_ref().filter(|_| g.room.phase == RoomPhase::Singing).map(|i| i.id.clone()) }
     /// 現在能不能用麥克風。功能關閉時，正在唱的歌還能用到唱完。
     pub fn mics_on(&self) -> bool { self.settings().features.microphone || self.held().is_some() }
+    /// 手機現在能不能當麥克風。關閉時不再接受新的手機，正在唱的歌還能用到唱完。
+    pub fn phone_mics_on(&self, connected: bool) -> bool { self.mics_on() && (self.settings().features.phone_mic || (connected && self.singing().is_some())) }
     async fn apply_audio(self: &Arc<Self>) {
         let mics = if self.mics_on() { self.settings().audio.mics.clone() } else { vec![] };
         self.rooms.local().lock().sync_mics(&mics);

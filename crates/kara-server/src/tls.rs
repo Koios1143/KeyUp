@@ -78,7 +78,7 @@ async fn tailscale(args: &[&str]) -> anyhow::Result<Vec<u8>> {
     c.args(args).stdin(std::process::Stdio::null()).kill_on_drop(true);
     #[cfg(windows)]
     c.creation_flags(0x0800_0000);
-    let out = tokio::time::timeout(Duration::from_secs(60), c.output()).await.context("tailscale 沒有回應")?.context("找不到 tailscale")?;
+    let out = tokio::time::timeout(Duration::from_secs(60), c.output()).await.context("tailscale_timeout")?.context("tailscale_missing")?;
     if !out.status.success() { bail!("tailscale {}: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&out.stderr).trim()); }
     Ok(out.stdout)
 }
@@ -100,11 +100,11 @@ pub async fn load(app: &App) -> anyhow::Result<RustlsConfig> {
             tokio::task::spawn_blocking(move || issue(&data, &ips, &hosts)).await??
         }
         HttpsMode::Custom => {
-            let read = |p: &Option<String>| -> anyhow::Result<String> { let p = p.as_deref().context("未指定憑證檔")?; std::fs::read_to_string(p).with_context(|| p.to_string()) };
+            let read = |p: &Option<String>| -> anyhow::Result<String> { let p = p.as_deref().context("no_cert")?; std::fs::read_to_string(p).with_context(|| p.to_string()) };
             (read(&n.cert_path)?, read(&n.key_path)?)
         }
         HttpsMode::Tailscale => {
-            let name = tailscale_name().await.context("Tailscale 沒有登入，或尚未在管理介面開啟 HTTPS 憑證")?;
+            let name = tailscale_name().await.context("tailscale_not_ready")?;
             let dir = Paths::new(&app.cfg.data_dir).dir;
             std::fs::create_dir_all(&dir)?;
             let (c, k) = (dir.join("tailscale.crt"), dir.join("tailscale.key"));

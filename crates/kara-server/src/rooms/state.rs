@@ -460,10 +460,14 @@ impl RoomInner {
             item.singers.iter_mut().for_each(|s| s.mic_id = one.clone());
             return;
         }
+        // 麥克風傳來傳去時，固定給某人的那支在他沒唱的歌也要能用；手機只屬於本人。
+        let here: HashSet<String> = item.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
+        let idle = |m: &MicConfig| m.device_id != PHONE && m.profile_id.as_ref().is_none_or(|p| !here.contains(p));
         for s in item.singers.iter_mut().filter(|s| s.mic_id.is_none()) {
             let pid = s.profile.as_ref().map(|p| p.id.as_str());
             let mine = mics.iter().find(|m| pid.is_some() && m.profile_id.as_deref() == pid && !used.contains(&m.id));
-            if let Some(m) = mine.or_else(|| mics.iter().find(|m| m.profile_id.is_none() && !used.contains(&m.id))) { used.insert(m.id.clone()); s.mic_id = Some(m.id.clone()); }
+            let free = || mics.iter().find(|m| m.profile_id.is_none() && !used.contains(&m.id)).or_else(|| mics.iter().find(|m| idle(m) && !used.contains(&m.id)));
+            if let Some(m) = mine.or_else(free) { used.insert(m.id.clone()); s.mic_id = Some(m.id.clone()); }
         }
     }
     fn start(&mut self, now: f64) {
@@ -893,6 +897,31 @@ impl RoomInner {
                         for (j, s) in c.singers.iter_mut().enumerate() { if self.room.shared_mic { s.mic_id = Some(mic_id.clone()); } else if j != i && s.mic_id.as_deref() == Some(&mic_id) { s.mic_id = old.clone(); } }
                     }
                 }
+                self.changed();
+            }
+            M::SingNow { replace } => {
+                self.need(id, ctx.party.can_sing, "you cannot take over this song")?;
+                if self.room.mode != RoomMode::Local || !matches!(self.room.phase, RoomPhase::Ready | RoomPhase::Singing) { return err(ErrorCode::Conflict, "nothing to take over"); }
+                let Some(me) = self.member(id).and_then(|m| m.profile.clone()) else { return err(ErrorCode::Unauthorized, "sign in first") };
+                let Some(mut c) = self.room.current.clone() else { return err(ErrorCode::NotFound, "no song") };
+                if c.singers.iter().any(|s| s.profile.as_ref().is_some_and(|p| p.id == me.id)) { return Ok(()); }
+                let one = c.singers.first().and_then(|s| s.mic_id.clone()).filter(|m| c.singers.len() > 1 && c.singers.iter().all(|s| s.mic_id.as_ref() == Some(m)));
+                match replace {
+                    Some(part) if !c.singers.is_empty() => {
+                        let only = c.singers.len() == 1;
+                        let Some(s) = c.singers.iter_mut().find(|s| only || s.part == part) else { return err(ErrorCode::NotFound, "nobody sings this part") };
+                        // 手機只屬於本人；自己有麥克風時用自己的，由下面重新分配。
+                        let keep = one.is_some() || (!self.room.mics.iter().any(|m| m.enabled && m.profile_id.as_ref() == Some(&me.id)) && !self.room.mics.iter().any(|m| m.device_id == PHONE && Some(&m.id) == s.mic_id.as_ref()));
+                        if !keep { s.mic_id = None; }
+                        (s.profile, s.member_id) = (Some(me), Some(id.into()));
+                    }
+                    _ => {
+                        let Some(part) = [Part::A, Part::B, Part::C, Part::D].into_iter().find(|p| c.singers.iter().all(|s| s.part != *p)) else { return err(ErrorCode::Conflict, "four people are singing already") };
+                        c.singers.push(SingerSlot { part, profile: Some(me), mic_id: one, member_id: Some(id.into()) });
+                    }
+                }
+                self.assign_mics(&mut c);
+                self.room.current = Some(c);
                 self.changed();
             }
             M::SetMicFx { mic_id, fx } => {

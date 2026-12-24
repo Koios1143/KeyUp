@@ -102,7 +102,7 @@ async fn run(app: &AppState, auth: &Auth, p: Params, s: &mut WebSocket) -> Optio
     // 未壓縮的聲音只走區域網路。
     if !auth.peer.lan && !auth.peer.local { return Some("not_local"); }
     let Some(me) = app.phone_mic_member(&client) else { return Some("unauthorized") };
-    if !app.mics_on() { return Some("feature_disabled"); }
+    if !app.phone_mics_on(false) { return Some("feature_disabled"); }
     if !app.native_active() { return Some("audio_device_unavailable"); }
     let Some(seat) = Seat::take(&me.member_id) else { return Some("too_many_microphones") };
     let why = match app.attach_phone_mic(&me.member_id) {
@@ -143,7 +143,7 @@ async fn serve(app: &AppState, client: &str, seat: &Seat, mic: &str, mut feed: B
                 if now - heard > IDLE_TIMEOUT { return Some("idle"); }
                 if app.phone_mic_member(client).is_some_and(|m| m.member_id == seat.member) { present = now; }
                 if now - present > MEMBER_GRACE { return Some("unauthorized"); }
-                if !app.mics_on() { return Some("feature_disabled"); }
+                if !app.phone_mics_on(true) { return Some("feature_disabled"); }
                 if !app.native_active() { return Some("audio_device_unavailable"); }
                 if !feed.attached() { return Some("restart"); }
                 // 離開房間時房間會收走麥克風。

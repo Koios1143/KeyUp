@@ -51,10 +51,10 @@ async fn every_permission_for_every_role() {
     let c = cast(&s).await;
     let first = |s: &Server| s.app().rooms.local().lock().room.queue[0].id.clone();
     for level in ["owner", "members", "everyone"] {
-        for rule in ["can_skip", "can_reorder", "can_control", "can_clear", "can_lock", "can_insert"] {
+        for rule in ["can_skip", "can_reorder", "can_control", "can_sing", "can_clear", "can_lock", "can_insert"] {
             // 其他權限設成相反的極端，確定每個動作只看自己的規則
             let rest = if level == "everyone" { "owner" } else { "everyone" };
-            let mut v = json!({"can_skip": rest, "can_reorder": rest, "can_control": rest, "can_clear": rest, "can_lock": rest, "can_insert": rest, "can_import": rest});
+            let mut v = json!({"can_skip": rest, "can_reorder": rest, "can_control": rest, "can_sing": rest, "can_clear": rest, "can_lock": rest, "can_insert": rest, "can_import": rest});
             v[rule] = json!(level);
             assert_eq!(party(&s, &c.owner, v).await[rule], level);
             for (who, id) in &c.ids {
@@ -62,10 +62,13 @@ async fn every_permission_for_every_role() {
                     "can_skip" => vec![json!({"type": "seek", "position_ms": 1000.0}), json!({"type": "restart"}), json!({"type": "set_loop", "loop_ms": null})],
                     "can_reorder" => vec![json!({"type": "move_item", "item_id": first(&s), "index": 1}), json!({"type": "shuffle_queue"})],
                     "can_control" => vec![json!({"type": "set_key", "key": 1}), json!({"type": "pause"}), json!({"type": "play"}), json!({"type": "set_rate", "rate": 1.0}), json!({"type": "update_item", "item_id": first(&s), "key": 2, "rate": null, "singers": null})],
+                    "can_sing" => vec![json!({"type": "sing_now", "replace": "a"})],
                     "can_clear" => vec![json!({"type": "dequeue", "item_id": first(&s)}), json!({"type": "clear_queue"})],
                     "can_lock" => vec![json!({"type": "lock_queue", "on": true}), json!({"type": "lock_queue", "on": false})],
                     _ => vec![],
                 };
+                // 沒有人登入的主機畫面沒有可以上場的人
+                if rule == "can_sing" && *who == "screen" { continue; }
                 for a in actions {
                     // 正在播放時按播放不改變什麼，不需要權限
                     if a["type"] == "play" { c.room.lock().room.transport.playing = false; }
@@ -252,17 +255,17 @@ async fn new_people_start_with_the_settings_of_the_host() {
     let s = start(Opts { patch: json!({"features": {"approve_accounts": false}}), ..Default::default() }).await;
     let (o, _) = s.owner().await;
     let (old, _) = s.guest("Old").await;
-    party(&s, &o, json!({"singer_defaults": {"guide_level": 0.5, "fill_in": true, "auto_key": false}})).await;
-    let singer = async |t: &str| { let v = s.get("/me", Some(t)).await.1["singer"].clone(); (v["guide_level"].clone(), v["fill_in"].clone(), v["auto_key"].clone()) };
-    let want = (json!(0.5), json!(true), json!(false));
+    party(&s, &o, json!({"singer_defaults": {"guide_level": 0.5, "fill_in": true}})).await;
+    let singer = async |t: &str| { let v = s.get("/me", Some(t)).await.1["singer"].clone(); (v["guide_level"].clone(), v["fill_in"].clone()) };
+    let want = (json!(0.5), json!(true));
     let (g, _) = s.guest("New").await;
     assert_eq!(singer(&g).await, want);
     let (st, v) = s.post("/profiles", Some(&o), json!({"name": "Member", "pin": null, "avatar": null})).await;
     assert_eq!(st, 201, "{v}");
     let t = v["token"].as_str().unwrap();
     assert_eq!(singer(t).await, want);
-    let (a, b, c) = singer(&old).await;
-    assert!((a.as_f64().unwrap() - 0.15).abs() < 1e-6 && b == false && c == true, "existing people keep theirs");
+    let (a, b) = singer(&old).await;
+    assert!((a.as_f64().unwrap() - 0.15).abs() < 1e-6 && b == false, "existing people keep theirs");
     // 訪客轉成成員時保留自己的設定
     let (st, v) = s.post("/profiles", Some(&old), json!({"name": "Kept", "pin": null, "avatar": null})).await;
     assert_eq!(st, 201, "{v}");
