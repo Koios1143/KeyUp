@@ -1,145 +1,145 @@
-# KeyUp Karaoke
+> [!WARNING]
+> **Early stage.** KeyUp has only been sung with on one Windows PC. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
 
-可以自己架設的卡拉OK系統。貼上 YouTube、Bilibili 網址或放入自己的音檔，就會自動去除人聲、尋找並核對歌詞、逐字對時、產生音高譜，唱的時候即時顯示音高並評分。
+<p align="center">
+  <img src="docs/assets/songs.webp" width="100%" alt="KeyUp song select: the chosen song fills the screen, with a slanted list of songs, difficulty and best scores on the right.">
+</p>
 
-- 介面有繁體中文、簡體中文、英文與日文，每個人可以各自選擇。
-- 電腦、電視、手機都用同一套介面。手機掃描 QR 碼就能點歌與遙控，不需要安裝 App。
-- 支援華語、粵語、台語、日文、英文、韓文。台語的自動辨識較弱，可能需要自己提供歌詞。
-- 所有資料都在你的電腦上。只有搜尋歌曲、抓取歌詞、下載歌曲和模型時會連線到外部。
+KeyUp Karaoke
+=============
 
-## 目前的狀態
+**Self-hosted karaoke for any song you can find. Paste a link or drop in a file, and it removes the vocals, finds and checks the lyrics, times every word, writes the pitch guide and scores you as you sing.**
 
-以下**還沒有實際測試**，可能遇到問題：
+![Rust](https://img.shields.io/badge/Core-Rust-CE422B.svg?style=flat-square&logo=rust&logoColor=white)
+![Svelte 5](https://img.shields.io/badge/Web-Svelte_5-FF3E00.svg?style=flat-square&logo=svelte&logoColor=white)
+![Tauri 2](https://img.shields.io/badge/Desktop-Tauri_2-24C8DB.svg?style=flat-square&logo=tauri&logoColor=white)
+![Python](https://img.shields.io/badge/GPU_worker-Python-3776AB.svg?style=flat-square&logo=python&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT_or_Apache--2.0-555555.svg?style=flat-square)
 
-- 真實的麥克風、喇叭、擴大機、手機與 iPhone
-- macOS 與 Linux 桌面版
-- Docker 容器
-- 在全新的電腦上從頭安裝到能唱歌
+[繁體中文](README.zh-TW.md) · [Install](#install) · [What it does](#what-it-does) · [How a song is made](#how-a-song-is-made) · [Models and licences](#models-and-licences)
 
-音高、評分、消除漏音與防嘯叫是用錄音和模擬的房間測量的。
+## Install
 
-## 安裝（Windows）
+There is no published release yet. Until then, [build it from source](#building-from-source): that produces the same installer and portable zip.
 
-1. 執行 `karaoke-<版本>-windows-x64-setup.exe`。不需要系統管理員權限。
-   安裝檔還沒有數位簽章，Windows 可能顯示「Windows 已保護您的電腦」。確認檔案來源後，選「其他資訊」→「仍要執行」。
-2. 開啟程式，選擇使用情境，建立擁有者帳號。
-3. 選擇演唱語言與模型等級，確認清單後下載。
-4. 選擇喇叭與麥克風，完成設定，匯入第一首歌。
+| File | How to use it |
+| --- | --- |
+| `karaoke-<version>-windows-x64-setup.exe` | Installs for the current user. No administrator rights needed |
+| `karaoke-<version>-windows-x64-portable.zip` | Unzip the whole folder and run `karaoke.exe`. Everything stays in `data` beside it |
+| `karaoke-server-<version>-windows-x64.zip` | Server only, opened from a browser |
 
-逐步說明見 [docs/INSTALL.md](docs/INSTALL.md)。安裝檔只有程式本身，模型、FFmpeg、yt-dlp 和 Python 環境在需要時才下載，大小見[會下載什麼](docs/INSTALL.md#會下載什麼)。
+The first start asks how you will use it, creates the owner account, and lists every download with its size before fetching anything. The builds are not code-signed, so Windows SmartScreen shows a warning.
 
-不想安裝：解壓縮 `karaoke-<版本>-windows-x64-portable.zip`，執行 `karaoke.exe`。資料放在同一個資料夾的 `data`，可以整個搬走。
+| | Minimum | Recommended |
+| --- | --- | --- |
+| System | Windows 10 21H2, macOS 12, Ubuntu 22.04 | Windows 11 |
+| Memory | 8 GB | 16 GB |
+| GPU | None, but importing is slow | NVIDIA, 8 GB or more |
+| Disk | 30 GB | 60 GB or more, SSD |
 
-macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/INSTALL.md)。
+The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.md](docs/INSTALL.md) (Traditional Chinese).
 
-## 三種使用情境
+## What it does
 
-第一次啟動時選擇。它只決定一組預設值，之後每一項都能在設定中單獨更改。
+<p align="center">
+  <img src="docs/assets/stage.webp" width="49%" alt="The stage: a pitch guide over the song's video, a GREAT judgment, the score and a countdown to the next line.">
+  <img src="docs/assets/profile.webp" width="49%" alt="Profile: a card with avatar, banner, level and badges, with recent songs and best scores.">
+</p>
+<p align="center">
+  <img src="docs/assets/phone.webp" width="70%" alt="The song list and the profile page on a phone.">
+</p>
 
-| 情境 | 適合 | 預設 |
-|---|---|---|
-| 主機接電視 | 客廳、包廂 | 手機可以點歌；輪流點歌；開喇叭唱時消除漏音、自動抑制嘯叫 |
-| 自己使用 | 在電腦前練唱 | 只有這台電腦能連線 |
-| 架設伺服器 | NAS、沒有螢幕的主機 | 其他裝置用瀏覽器連線；開放線上房間與 API |
+| Area | What it does |
+| --- | --- |
+| Import | YouTube, Bilibili and local files, one by one or as a playlist. You check the title, artist and lyrics before a song joins the library |
+| Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Furigana, romaji, pinyin, jyutping and Tâi-lô |
+| Stage | Background video, word-by-word lyrics, a live pitch guide, and PERFECT / GREAT / GOOD / MISS for each line |
+| Scoring | Pitch, stability, expression, rhythm, long notes and technique, with a reason for every line. Three difficulty levels |
+| Sound | Key and speed changes, guide vocals, microphone effects, echo cancelling and howling suppression |
+| Phones | Scan a QR code to queue songs, control the stage or use the phone as a microphone. No app, no account needed |
+| Rooms | One host with a TV, singing alone, or online rooms with people elsewhere |
+| Several computers | One machine can sing, another store the library, and a third with a GPU make new songs |
+| Editor | Correct lyrics, timing and notes by hand. Export and import songs as `.kara` |
 
-接了第二個螢幕時，舞台會開在另一個螢幕，原本的視窗留著點歌。按 `Ctrl+,` 開啟桌面程式選項，可以更改使用的螢幕、全螢幕、登入時啟動、系統匣圖示，以及啟動後直接開啟舞台。後面三項預設關閉。
+Songs can be in Mandarin, Cantonese, Taiwanese Hokkien, Japanese, Korean or English. Automatic transcription of Taiwanese is weaker. The interface comes in Traditional Chinese, Simplified Chinese, English and Japanese.
 
-## 可以調整的功能
+Everything stays on your computer. It goes online only to search for songs and lyrics and to download songs, tools and models. There is no telemetry.
 
-- **多台分工**：演唱、存放歌曲、處理新歌可以放在同一台，也可以分給兩台、三台或更多。初始設定時選擇，之後在設定 →「多台分工」更改。
-- **輪播背景**：歌曲沒有影片也沒有封面時，舞台輪播你準備的圖片與影片。在設定 →「外觀」加入檔案，可以調整每張圖片的秒數與使用時機。沒有加入檔案時是單色背景。
-- **防嘯叫**：在設定 →「音訊」或手機遙控選「自動、開、關」。自動是人聲從喇叭播出時開啟，用耳機時關閉。它能降低嘯叫，但不保證不發生；發生時請讓麥克風遠離喇叭，或調低音量。
-- **換新房號**：房號被不認識的人知道時，在房間頁或設定 →「網路與手機」更換。已經在裡面的人不受影響。
-- **演唱語言**：預設華語、日文、韓文、英文，可以加選台語與粵語。只下載選取語言需要的模型；匯入其他語言的歌時會先詢問。
+## How a song is made
 
-## 需要的設備
-
-| | 最低 | 建議 |
-|---|---|---|
-| 系統 | Windows 10 21H2、macOS 12、Ubuntu 22.04 | Windows 11 |
-| 記憶體 | 8 GB | 16 GB |
-| 顯示卡 | 不需要，但匯入較慢 | NVIDIA，8 GB 以上 |
-| 硬碟 | 30 GB | 60 GB 以上，SSD |
-
-匯入和演唱可以分開：沒有好顯示卡的電腦一樣能播放與評分，匯入和存放歌曲都可以交給[其他電腦](docs/INSTALL.md#多台電腦分工)。選預設的四種語言時，有 NVIDIA 顯示卡時模型約為 8.2 GB（快速）、9.0 GB（均衡）或 16.9 GB（最佳），另外要下載約 2.3 GB 的 Python 環境；只用處理器時約為 2.2 GB。每種方式都會分開主唱與和聲，音高才不會跟到和聲。只用處理器時，分離大約要花歌曲長度三倍的時間（八核心處理器）。
-
-手機要當麥克風時，瀏覽器規定必須使用 https 網址，設定方法見 [docs/INSTALL.md](docs/INSTALL.md#https-與手機麥克風)。只點歌和遙控不需要。
-
-## 更新
-
-目前沒有自動更新。下載新版安裝檔直接執行，會先關閉舊版再覆蓋，歌曲和設定都會保留。免安裝版請用新的 `karaoke.exe` 取代舊的。
-
-更新前建議先關閉程式，備份資料夾裡的 `karaoke.db`、`settings.json`、`library`，以及 `avatars`、`recordings`、`backgrounds`。
-
-## 移除
-
-到 Windows「設定 → 應用程式 → 已安裝的應用程式」移除。
-
-- 歌曲、帳號、成績和錄音**不會**被刪除，留在 `%LOCALAPPDATA%\karaoke`。
-- 移除時勾選「刪除應用程式資料」，會刪掉下載的模型、工具、Python 環境和記錄檔。下載暫存 `cache` 會留下，可能有數 GB，可以自行刪除。
-- 要完全清除，再自行刪除 `%LOCALAPPDATA%\karaoke`，以及你另外指定的資料夾和曲庫。
-
-## 常見問題
-
-**手機連不上**
-1. 手機和電腦要在同一個 Wi-Fi，不能是訪客網路。
-2. 設定 →「網路與手機」→ 開啟「區域網路連線」。
-3. 還是連不上時，到 Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆，勾選 `karaoke` 的「私人」。
-
-**顯示「無法啟動」**：按「開啟記錄檔」，看 `desktop.log` 最後幾行。
-
-**顯示「找不到資料夾」**：資料放在外接硬碟而硬碟沒接上。接上後按「重試」。
-
-**網址的埠號不是 7800**：7800 被其他程式占用時會自動改用別的埠號。關閉那個程式後重新啟動，或在設定指定固定的埠號。
-
-**匯入很慢或停在等待顯示卡**：其他程式正在使用顯示記憶體。關閉它們，或改用較低的模型等級。
-
-**聲音延遲、分數偏低**：在設定 →「音訊」執行延遲校正。藍牙耳機的延遲太高，不適合用來唱歌。
-
-**忘記擁有者的 PIN**：下載伺服器版，在同一台電腦執行 `karaoke-server --reset-owner-pin`（先關閉桌面程式）。
-
-**程式突然關閉**：資料夾的 `logs` 裡有 `crash-*.log`，回報問題時請附上。記錄檔只留在你的電腦上，不會自動傳送。
-
-## 模型與授權
-
-程式碼採用 MIT 或 Apache-2.0。安裝檔只含一個 90 KB 的即時音高模型（SwiftF0），其他模型選擇後才從原作者的頁面下載，各有自己的授權。**預設組合供個人使用**，標示「否」的模型不在可商用的組合裡。
-
-| 工作 | 模型 | 用在 | 授權 | 可商用 |
-|---|---|---|---|---|
-| 人聲分離 | [HT-Demucs FT](https://github.com/facebookresearch/demucs) | 快速 | MIT | 是 |
-| 人聲分離 | [Mel-Band RoFormer (Kim)](https://huggingface.co/KimberleyJSN/melbandroformer)，只用處理器時用 [ONNX 版](https://huggingface.co/chibifire/mel-band-roformer-onnx) | 均衡 | MIT | 是 |
-| 人聲分離 | [BS-RoFormer Leap Xe](https://huggingface.co/pcunwa/BS-Roformer-Leap) | 最佳 | 作者未標示 | 否 |
-| 主唱與和聲 | [BS-RoFormer Karaoke (anvuew)](https://huggingface.co/anvuew/karaoke_bs_roformer) | 全部 | GPL-3.0 | 否（註 1） |
-| 歌詞辨識與對時 | [Omnilingual CTC 1B v2](https://github.com/facebookresearch/omnilingual-asr) | 快速、均衡（處理器） | Apache-2.0 | 是 |
-| 歌詞辨識 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf)、[Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（英文） | 全部（顯示卡） | Apache-2.0 | 是 |
-| 歌詞辨識 | [FireRedASR2](https://huggingface.co/FireRedTeam/FireRedASR2-AED)（台語） | 最佳 | Apache-2.0 | 是 |
-| 歌詞辨識 | [Whisper](https://huggingface.co/openai/whisper-large-v3) | 自行選用 | Apache-2.0 | 是 |
-| 歌詞對時 | [MMS forced aligner](https://huggingface.co/MahmoudAshraf/mms-300m-1130-forced-aligner) | 全部（顯示卡） | CC-BY-NC-4.0 | **禁止** |
-| 歌詞對時 | [w2v-BERT lyrics](https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc) | 全部（顯示卡） | MIT | 是 |
-| 歌詞對時 | [wav2vec2 日文](https://huggingface.co/jonatasgrosman/wav2vec2-large-xlsr-53-japanese)、[HuBERT](https://huggingface.co/facebook/hubert-large-ls960-ft)（英文） | 最佳 | Apache-2.0 | 是 |
-| 音高與音符 | [SwiftF0](https://github.com/lars76/swift-f0) | 唱歌時的即時音高（內建）；匯入：快速、均衡（處理器） | MIT | 是（註 2） |
-| 音高、音符、節拍 | [RMVPE](https://huggingface.co/lj1995/VoiceConversionWebUI)、[GAME](https://github.com/openvpi/GAME)、[Beat This!](https://github.com/CPJKU/beat_this) | 全部（顯示卡） | MIT | 是 |
-| 語音偵測、語言 | [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD)、[FireRedLID](https://huggingface.co/FireRedTeam/FireRedLID)（最佳，加選粵語時） | 全部（顯示卡） | Apache-2.0 | 是 |
-| 讀影片標題 | [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)，以 [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）執行 | 全部（顯示卡） | Apache-2.0 | 是 |
-
-- 註 1：GPL-3.0 本身不禁止商業使用，這裡保守地不列入可商用的組合。
-- 註 2：作者允許商業使用，但說明部分訓練資料不允許，是否影響模型尚無定論。
-
-**用在營業場所或公開服務時**，避開標示「否」與「禁止」的模型：
-
-- 只用處理器：在設定 →「模型」關閉「分開主唱與和聲」。不要另外安裝 MMS，因為模型失敗時會改用已安裝的其他模型。
-- 有顯示卡，選快速或均衡：在設定 →「模型」→「進階」關閉「分開主唱與和聲」，並在「各項工作的模型」把每種語言的歌詞對時都改成 w2v-BERT lyrics。已經下載過 MMS 時要刪除，因為對時會使用所有已安裝的對時模型。
-- 最佳：英文對時會加上 MMS，只改設定無法避開，請改用快速或均衡。
-
-下載前的清單會列出每個模型的授權，請以清單為準。另外要自行取得歌曲、歌詞與公開演出的授權。YouTube 的服務條款不允許下載影片，請自行判斷是否使用網址匯入。
-
-yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，macOS 為 GPL）、Deno（MIT）、uv（Apache-2.0 或 MIT）是獨立的程式，在使用時從各自的發布頁下載，不包含在安裝檔裡。第三方套件的完整清單與授權全文在 `web/public/licenses.txt`，執行中的程式可以在 `/licenses.txt` 看到。
-
-## 開發
-
-```powershell
-./scripts/dev.ps1 -Demo     # 伺服器與網頁，使用合成的示範歌曲
-./scripts/build.ps1         # 建置全部，成品在 dist/
+```
+link or file ─→ separate vocals ─→ split lead and backing ─→ find lyrics ─→ check against the vocals
+                                                                                    │
+      sing ←── pitch guide, sections, difficulty ←── time every word ←── keep, fix or transcribe
 ```
 
-架構與約定見 [docs/PLAN.md](docs/PLAN.md) 和 [docs/CONTRACTS.md](docs/CONTRACTS.md)。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。
+A song can be sung as soon as the vocals are separated; timing and the pitch guide are added when they are ready. **Simple mode** skips the models entirely: just music, video and lyrics, with no scoring.
+
+Four presets set the models: **Fast**, **Balanced** and **Best** for an NVIDIA GPU, and lighter ones for the processor alone. Every preset separates lead from backing vocals, so the pitch guide follows the lead.
+
+| Preset | Models (Mandarin, Japanese, Korean, English) | Needs |
+| --- | --- | --- |
+| Processor only | 1.4 to 2.2 GB | No GPU. Separation takes about three times the length of the song on eight cores |
+| Fast | 8.2 GB | About 4 GB of video memory |
+| Balanced | 9.0 GB | About 4 GB of video memory |
+| Best | 16.9 GB | About 8 GB of video memory, 16 GB of memory |
+
+The GPU presets also download a Python environment of about 2.3 GB.
+
+## Repository
+
+```
+crates/kara-core       Shared types and settings; generates the TypeScript types
+crates/kara-server     HTTP and WebSocket API, rooms, accounts; serves the web app
+crates/kara-pipeline   Importing: the steps that turn a file into a song
+crates/kara-media      YouTube, Bilibili, FFmpeg, decoding
+crates/kara-lyrics     Lyrics sources, formats, checking and readings
+crates/kara-ml         Model store, GPU queue, native ONNX inference
+crates/kara-dsp        Pitch detection, scoring, microphone effects, echo cancelling
+crates/kara-audio      Real-time audio on the host
+crates/kara-wasm       kara-dsp for the browser
+workers/ml             Python worker for the GPU models
+web                    Web app (Svelte 5, TypeScript, Vite)
+apps/desktop           Desktop app (Tauri 2)
+```
+
+## Building from source
+
+You need Rust 1.92, Node.js 22.12 and pnpm 11 or newer, plus Visual Studio Build Tools on Windows. The other systems' packages are listed in [docs/INSTALL.md](docs/INSTALL.md#自行建置).
+
+```powershell
+./scripts/dev.ps1 -Demo     # server and web app with synthetic demo songs
+./scripts/build.ps1         # everything; the results are in dist/
+```
+
+On macOS and Linux, use `scripts/build.sh`.
+
+## Guides
+
+These are in Traditional Chinese.
+
+- [Install and deploy](docs/INSTALL.md): desktop, server, Docker, HTTPS for phone microphones, several computers, amplifiers and kiosks.
+- [Plan](docs/PLAN.md): goals, model choices and how scoring works.
+- [Contracts](docs/CONTRACTS.md): files, REST and WebSocket API, the audio engine.
+- [Design](DESIGN.md): the rules the interface follows.
+
+## Status
+
+Pitch detection, scoring, echo cancelling and howling suppression were measured with recordings and simulated rooms. Not tested yet:
+
+- Amplifiers, mixers and speakers in a real room
+- Phones as microphones, and iPhones in general
+- The macOS and Linux desktop apps, and the Docker image
+- A complete install on a clean computer
+
+## Models and licences
+
+KeyUp's own code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice.
+
+**The models are not included, and the default presets are for personal use.** They are downloaded from their authors when you choose them, each under its own licence. Some do not allow commercial use (MMS forced aligner, CC-BY-NC-4.0), some are GPL-3.0 (the lead and backing split), and one states no licence (BS-RoFormer Leap Xe, in Best). The app shows every licence before downloading. The [full table](README.zh-TW.md#模型與授權) lists them, with what to change for a venue or public service.
+
+FFmpeg, yt-dlp, Deno and uv are separate programs, also downloaded when needed. Third-party packages and their licences are in [`web/public/licenses.txt`](web/public/licenses.txt).
+
+You need the rights to the songs and lyrics you use, and to any public performance. YouTube's terms of service do not allow downloading videos, and some lyrics sources have no official public API; whether to use them is your decision. KeyUp is not affiliated with any of the services, artists or karaoke companies it mentions.
+
+Song titles, covers and video frames in the screenshots belong to their owners and only show what the program looks like.

@@ -12,6 +12,8 @@ __pycache__/
 # 只在這台電腦上有意義的設定與工作說明
 .claude/
 .impeccable/
+/PRODUCT.md
+/design/prototype/
 /docs/WORKSPACE.md
 /docs/AGENT_RULES.md
 /docs/FRONTEND_RULES.md

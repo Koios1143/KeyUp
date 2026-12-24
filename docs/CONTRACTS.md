@@ -25,7 +25,7 @@
     original.flac  instrumental.flac  lead.flac  backing.flac  vocals.flac
     video.mp4（H.264/AAC 或原檔 VP9/AV1，無聲軌亦可）  cover.jpg
 ```
-開發時要設 `KARAOKE_DATA`、`KARAOKE_MODELS`，路徑以 [WORKSPACE.md](WORKSPACE.md) 為準。音軌皆為 48 kHz 立體聲、長度完全相同、起點對齊影片 0 秒。
+開發時可以用 `KARAOKE_DATA`、`KARAOKE_MODELS` 指定資料與模型的位置。音軌皆為 48 kHz 立體聲、長度完全相同、起點對齊影片 0 秒。
 
 ## 3. REST `/api/v1`
 JSON。登入用 `Authorization: Bearer <token>` 或 cookie `kara_token`。列表支援 `?q=&lang=&sort=&limit=&cursor=`，回 `{ items, next_cursor, total }`。
@@ -130,7 +130,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 客戶端每 5 秒送 `Ping`，取 RTT 最小的樣本估算伺服器時差。舞台是播放位置的權威，每秒回報 `Position`；其他裝置依 `Transport` 推算。
 
 ## 8. 建置
-- `CARGO_TARGET_DIR` 與同時建置的數量以 [WORKSPACE.md](WORKSPACE.md) 為準。
+- 建置方法見 [INSTALL.md](INSTALL.md#自行建置)。
 - 只改自己負責的資料夾。新的外部相依寫在自己的 Cargo.toml。
 
 ## 補充決定（2026-12-23）

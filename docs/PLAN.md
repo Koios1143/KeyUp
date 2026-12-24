@@ -50,7 +50,7 @@ JOYSOUND 在 2026 年 11 月推出 [X1 GOLD](https://x1gold.joysound.com/)，標
 
 - 分離比換模型更重要：同一個 Qwen 模型聽英文歌，直接聽原曲錯 60.8%，先分離人聲、再切掉無聲段，降到 20.5%。
 - 不用 Qwen3-ForcedAligner 當主要對時：在 20 首英文歌上，逐句對時有一成的字誤差超過 1 秒。
-- **授權：** 模型由使用者自行下載，不隨程式散布。MMS_FA 禁止商用，Leap Xe 沒有標示授權，anvuew 是 GPL-3.0。商業使用的替代組合見 [README](../README.md#模型與授權)。
+- **授權：** 模型由使用者自行下載，不隨程式散布。MMS_FA 禁止商用，Leap Xe 沒有標示授權，anvuew 是 GPL-3.0。商業使用的替代組合見 [README](../README.zh-TW.md#模型與授權)。
 
 ## 4. 匯入流程
 
@@ -166,7 +166,7 @@ apps/desktop     Tauri 2 桌面程式；之後 Android 與 iOS
 
 ## 11. 介面設計（第二版）
 
-原型：[design/prototype/index.html](../design/prototype/index.html)
+原型：design/prototype/index.html
 
 - **材質：** 中性黑的半透明毛玻璃，透出後面影片的光。舞台上只有控制列和彈出面板是玻璃，歌詞直接放在影片上。
 - **音高：** 預設極簡，只有細線和一個代表歌聲的點，沒有格線和外框。
