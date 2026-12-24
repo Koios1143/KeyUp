@@ -3,7 +3,7 @@
  * 網址可加 ?songs=N（曲庫有 N 首）、?long（很長的歌名）、?plain（沒有封面）、?noartist（歌手未填）、?old（沒有拍點的舊歌）、?silent（沒有試聽聲音）。
  * ?real=<資料夾網址>（截圖用，和舞台的 ?real 相同）：第 0 首換成那首真歌，其餘依上一層的 library.json 換成真的畫面。檔案都在 .cache/shot-songs，要由測試用的伺服器提供；讀不到時維持示範資料。
  */
-import type { Song } from '@/lib/api';
+import type { Profile, Song } from '@/lib/api';
 import type { Beats } from '@/lib/api/types/Beats';
 import { realSong } from '@/stage/demo/real';
 import { mockChart } from './mock-profile';
@@ -17,9 +17,11 @@ export function mockContour(s: Song): string | null {
   for (let i = 0; i < 64; i++) { const m = notes.filter((n) => n.start_ms < (i + 1) * step && n.end_ms > i * step).map((n) => n.midi).sort((a, b) => a - b); out += m.length ? D36[Math.round(((m[m.length >> 1] - lo) / Math.max(1, hi - lo)) * 35)] : '.'; }
   return out;
 }
-type Shot = { songs: { folder?: string; cover?: string | null; title?: string; artist?: string; lang?: string; duration_ms?: number; difficulty?: number; days: number | null }[] };
+type Shot = { /** 第一個示範帳號改成這個人 */ me?: { name?: string; avatar?: string; banner?: string; color?: string }; songs: { folder?: string; cover?: string | null; title?: string; artist?: string; lang?: string; duration_ms?: number; difficulty?: number; days: number | null }[] };
 const folder = (flags.get('real') ?? '').replace(/\/?$/, '/'), up = new URL('../', new URL(folder, location.origin)).href, realBeats = new Map<string, Beats>();
 export const real = ((): Shot | null => { if (!flags.get('real')) return null; try { const x = new XMLHttpRequest(); x.open('GET', `${up}library.json`, false); x.send(); return x.status === 200 ? (JSON.parse(x.responseText) as Shot) : null; } catch { return null; } })();
+/** 示範帳號換成 library.json 的 `me`。 */
+export const realMe = (p: Profile): Profile => { const m = real?.me; return m ? { ...p, name: m.name ?? p.name, avatar: m.avatar ? up + m.avatar : null, banner: m.banner ? up + m.banner : null, card: { ...p.card, color: m.color ?? p.card.color } } : p; };
 /** 在建立清單時同步換好，畫面第一次出現就是真的歌。 */
 function useReal(base: Song[]) {
   if (!real) return; const now = Date.now();

@@ -10,7 +10,7 @@ import { stageMock } from '@/stage/demo/mock';
 import { systemMock } from './mock-system';
 import { queueSend, setupQueue } from './mock-queue';
 import { mockBackgrounds } from './mock-backgrounds';
-import { mockBeats, mockLibrary, real, SHOWN } from './mock-library';
+import { mockBeats, mockLibrary, real, realMe, SHOWN } from './mock-library';
 
 const now = Date.now();
 const RAW: [string, string, Song['lang'], number, number, string][] = [
@@ -40,7 +40,7 @@ mockLibrary(songs);
 /** ?library：有幾首歌存放在歌曲庫那台，還沒下載 */
 if (new URLSearchParams(location.search).has('library')) for (const i of [1, 4, 7]) Object.assign(songs[i], { away: true, stems: {}, readiness: { ...songs[i].readiness, playable: false, lyrics: false, timing: false, video: false } });
 const person = (id: string, name: string, color: string, role: Profile['role'], level: number): Profile => ({ id, name, role, bio: '', card: { layout: 'banner', color, pattern: 'waves', badges: ['first_song'] }, has_pin: role === 'owner', pending: false, level, created_at: now - 9e9, last_seen_at: now });
-export const profiles = [person('p1', '小恩', '#9ccaff', 'owner', 12), person('p2', '阿哲', '#ffc9d6', 'member', 7), person('p3', 'Mika', '#ffd99c', 'member', 21), person('p4', '訪客', '#c6c6cc', 'guest', 1)];
+export const profiles = [realMe(person('p1', '小恩', '#9ccaff', 'owner', 12)), person('p2', '阿哲', '#ffc9d6', 'member', 7), person('p3', 'Mika', '#ffd99c', 'member', 21), person('p4', '訪客', '#c6c6cc', 'guest', 1)];
 export const performances: Performance[] = Array.from({ length: 26 }, (_, i) => {
   const s = songs[(i * 3) % RAW.length], total = 71 + ((i * 137) % 271) / 10, p = profiles[i % 3];
   return { id: `perf${i}`, song_id: s.id, song_title: s.title, song_artist: s.artist, profile_id: i < 14 ? 'p1' : p.id, part: 'a', key: (i % 5) - 2, rate: 1, partners: [], personal_best: i % 4 === 0, sung_at: now - i * 7e7,
