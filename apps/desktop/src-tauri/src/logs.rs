@@ -32,8 +32,8 @@ fn hook(dir: PathBuf) {
         prune(&dir);
         // 背景執行緒出錯時伺服器仍可繼續；主執行緒出錯代表視窗即將關閉，要讓使用者知道。
         if std::thread::current().id() == main {
-            let at = if saved { format!("\n\n錯誤記錄：\n{}", path.display()) } else { String::new() };
-            rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(kara_core::PRODUCT_NAME).set_description(format!("程式發生錯誤，必須關閉。{at}")).show();
+            let at = if saved { format!("\n\n{}", crate::text::crash_log().replace("{path}", &path.to_string_lossy())) } else { String::new() };
+            rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(kara_core::PRODUCT_NAME).set_description(format!("{}{at}", crate::text::crashed())).show();
         }
     }));
 }

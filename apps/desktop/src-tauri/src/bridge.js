@@ -71,6 +71,12 @@
   });
   Object.defineProperty(window, '__karaHost', { value: Object.freeze({ files: importFiles, go, separate: (on) => { separate = on; } }) });
 
+  // 系統匣與對話框跟著主視窗的語言。
+  if (label === 'main') addEventListener('DOMContentLoaded', () => {
+    let last = window.__lang;
+    new MutationObserver(() => { const l = document.documentElement.lang; if (l !== last) { last = l; quiet(call('desktop_set', { patch: { language: l } })); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
+  });
+
   // 網頁全螢幕只會填滿視窗，讓視窗本身跟著切換。
   document.addEventListener('fullscreenchange', () => quiet(call('set_fullscreen', { on: !!document.fullscreenElement })));
   addEventListener('keydown', (e) => { if (e.key === 'F11' && !e.repeat) { e.preventDefault(); quiet(call('toggle_fullscreen')); } }, true);

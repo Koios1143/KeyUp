@@ -25,7 +25,7 @@
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["TradChinese", "English"],
+        "languages": ["TradChinese", "SimpChinese", "English", "Japanese"],
         "displayLanguageSelector": false,
         "installerIcon": "icons/icon.ico",
         "compression": "lzma",

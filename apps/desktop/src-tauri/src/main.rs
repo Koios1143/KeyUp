@@ -59,16 +59,17 @@ fn main() {
     let data = paths::resolve(paths::Lookup { arg: args.data.clone(), env: var("KARAOKE_DATA"), exe_dir: std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)), default: default_data.clone() });
     // 資料夾不在時不能擅自建立，記錄先放預設位置。
     logs::init(&if data.missing { default_data.join("logs") } else { data.path.join("logs") });
+    text::choose(None);
     #[cfg(windows)]
     if tauri::webview_version().is_err() {
-        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(kara_core::PRODUCT_NAME).set_description(text::NO_WEBVIEW).show();
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title(kara_core::PRODUCT_NAME).set_description(text::no_webview()).show();
         return;
     }
     // 開發用的執行檔旁邊沒有附帶這些檔案，但開發環境的系統裡一定有。
     #[cfg(all(windows, feature = "embedded"))]
     if !args.quit && kara_ml::crt_missing() {
         tracing::error!("the Visual C++ runtime is missing");
-        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title(kara_core::PRODUCT_NAME).set_description(text::NO_RUNTIME).show();
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title(kara_core::PRODUCT_NAME).set_description(text::no_runtime()).show();
     }
     tracing::info!("version {} data {} portable {}", env!("CARGO_PKG_VERSION"), data.path.display(), data.portable);
 

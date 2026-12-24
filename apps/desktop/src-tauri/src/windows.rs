@@ -60,6 +60,7 @@ fn base<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBu
         .title(kara_core::PRODUCT_NAME).background_color(BLACK).theme(Some(tauri::Theme::Dark)).visible(false)
         // 介面自己處理拖放（資料夾、歌詞配對）；開著 Tauri 的處理器會讓網頁收不到。
         .disable_drag_drop_handler()
+        .initialization_script(format!("window.__lang = '{}';", text::code()))
         .data_directory(get(app).data.path.join("webview"))
         .on_navigation(move |u| {
             if is_local_page(u) || matches!(u.scheme(), "about" | "blob") || lock(&get(&nav).origin).as_ref().is_some_and(|o| same_origin(o, u)) { return true; }
@@ -184,7 +185,7 @@ pub fn import(app: &AppHandle, files: Vec<PathBuf>) {
                 let app = app.clone();
                 handover::give(&w, packs, move || {
                     go(&app, "/import");
-                    app.dialog().message(text::OPEN_BY_HAND).title(text::IMPORT_TITLE).kind(MessageDialogKind::Info).show(|_| {});
+                    app.dialog().message(text::open_by_hand()).title(text::import_title()).kind(MessageDialogKind::Info).show(|_| {});
                 });
             }
         }
@@ -212,7 +213,7 @@ pub fn open_stage(app: &AppHandle) {
     let Ok(url) = origin.join("/stage") else { return };
     let main_at = app.get_webview_window(MAIN).filter(|w| w.is_visible().unwrap_or(false)).as_ref().and_then(centre);
     let target = pick(&all, p.stage_display.as_ref(), main_at);
-    let built = base(app, STAGE, WebviewUrl::External(url)).title(format!("{} - {}", kara_core::PRODUCT_NAME, text::STAGE)).inner_size(1280.0, 720.0).build();
+    let built = base(app, STAGE, WebviewUrl::External(url)).title(format!("{} - {}", kara_core::PRODUCT_NAME, text::stage())).inner_size(1280.0, 720.0).build();
     let w = match built { Ok(w) => w, Err(e) => { tracing::error!("open stage: {e}"); return; } };
     if let Some(d) = target {
         let _ = w.set_position(PhysicalPosition::new(d.x + 60, d.y + 60));
@@ -266,14 +267,14 @@ pub fn find_display(app: &AppHandle, id: &str) -> Option<DisplayId> { displays(a
 
 pub fn show_join(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(JOIN) { let _ = w.show(); let _ = w.set_focus(); return; }
-    let r = base(app, JOIN, WebviewUrl::App("join.html".into())).title(text::JOIN).inner_size(420.0, 660.0).resizable(false).maximizable(false).center().build();
+    let r = base(app, JOIN, WebviewUrl::App("join.html".into())).title(text::join()).inner_size(420.0, 660.0).resizable(false).maximizable(false).center().build();
     match r { Ok(w) => { let _ = w.show(); let _ = w.set_focus(); } Err(e) => tracing::error!("join window: {e}") }
 }
 
 /// 桌面程式選項。必須在背景執行緒呼叫，原因同 `open_stage`。
 pub fn show_options(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(OPTIONS) { let _ = w.unminimize(); let _ = w.show(); let _ = w.set_focus(); return; }
-    let r = base(app, OPTIONS, WebviewUrl::App("options.html".into())).title(text::OPTIONS).inner_size(560.0, 720.0).min_inner_size(420.0, 420.0).center().build();
+    let r = base(app, OPTIONS, WebviewUrl::App("options.html".into())).title(text::options()).inner_size(560.0, 720.0).min_inner_size(420.0, 420.0).center().build();
     match r { Ok(w) => { let _ = w.show(); let _ = w.set_focus(); } Err(e) => tracing::error!("options window: {e}") }
 }
 

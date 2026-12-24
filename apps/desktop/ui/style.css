@@ -12,3 +12,4 @@ button.primary { background: #fff; color: #08080a; } button.primary:hover { back
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 .text { -webkit-user-select: text; user-select: text; overflow-wrap: anywhere; }
 [hidden] { display: none !important; }
+:root:lang(ja) { font-family: "Noto Sans JP", "Yu Gothic UI", "Hiragino Sans", system-ui, sans-serif; } :root:lang(zh-Hans) { font-family: "Noto Sans SC", "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif; }

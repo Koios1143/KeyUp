@@ -11,7 +11,7 @@ async function load() {
   if (key !== shown) {
     shown = key;
     const option = (value, label) => Object.assign(document.createElement('option'), { value, textContent: label });
-    $('display').replaceChildren(option('auto', '自動選擇'), ...s.displays.map((d, i) => option(d.id, `螢幕 ${i + 1}（${d.width}×${d.height}）`)));
+    $('display').replaceChildren(option('auto', t('自動選擇')), ...s.displays.map((d, i) => option(d.id, t('螢幕 {n}（{w}×{h}）', { n: i + 1, w: d.width, h: d.height }))));
     $('display').value = s.stage_display ?? 'auto';
   }
   $('display-row').hidden = s.displays.length < 2;
@@ -21,7 +21,7 @@ async function load() {
 }
 async function set(patch) {
   $('error').hidden = true;
-  try { await call('desktop_set', { patch }); } catch { fail('無法儲存。'); }
+  try { await call('desktop_set', { patch }); } catch { fail(t('無法儲存。')); }
   // 開機啟動可能被系統擋下，所以重新讀取實際狀態。
   await load();
 }
@@ -29,6 +29,6 @@ for (const b of boxes) b.onchange = () => set({ [b.dataset.key]: b.checked });
 $('display').onchange = () => set({ stage_display: $('display').value });
 $('open').onclick = () => call('open_folder', { which: 'data' });
 $('logs').onclick = () => call('open_folder', { which: 'logs' });
-$('move').onclick = () => call('choose_data_dir').catch(() => fail('無法寫入這個資料夾，請選擇其他位置。'));
+$('move').onclick = () => call('choose_data_dir').catch(() => fail(t('無法寫入這個資料夾，請選擇其他位置。')));
 addEventListener('focus', () => load().catch(console.warn));
-load().catch(() => fail('無法讀取目前的選項。'));
+load().catch(() => fail(t('無法讀取目前的選項。')));

@@ -41,6 +41,7 @@ pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| 
 impl Shell {
     pub fn new(args: crate::Args, data: DataDir, default_data: PathBuf, started: Instant) -> Self {
         let prefs = if data.missing { Prefs::default() } else { Prefs::load(&data.path) };
+        crate::text::choose(prefs.language.as_deref());
         Self { args, data, default_data, started, prefs: Mutex::new(prefs), boot: Mutex::new(Boot::Starting), origin: Mutex::default(), pending: Mutex::default(), routes: Mutex::default(), quitting: AtomicBool::new(false), active: Mutex::default(), awake: Mutex::default(), running: Default::default() }
     }
     pub fn prefs(&self) -> Prefs { lock(&self.prefs).clone() }
@@ -110,7 +111,7 @@ async fn explain_firewall(app: &AppHandle, peek: &ServerPeek) {
     let s = get(app);
     if !peek.lan || s.args.autostart || s.args.port == Some(0) || s.prefs().firewall_explained || firewall::status() != Firewall::Undecided { return; }
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().message(text::FIREWALL_BODY).title(text::FIREWALL_TITLE).kind(MessageDialogKind::Info).buttons(MessageDialogButtons::OkCustom(text::CONTINUE.into())).show(move |_| { let _ = tx.send(()); });
+    app.dialog().message(text::firewall_body()).title(text::firewall_title()).kind(MessageDialogKind::Info).buttons(MessageDialogButtons::OkCustom(text::proceed().into())).show(move |_| { let _ = tx.send(()); });
     let _ = rx.await;
     s.update(|p| p.firewall_explained = true);
 }
@@ -132,7 +133,7 @@ pub fn sync_awake(app: &AppHandle) {
         let mut slot = lock(&s.awake);
         if want == slot.is_some() { return; }
         *slot = if want {
-            keepawake::Builder::default().display(false).idle(true).reason(text::AWAKE_REASON).app_name(kara_core::PRODUCT_NAME).app_reverse_domain("dev.karaoke.desktop").create().inspect_err(|e| tracing::warn!("keep awake: {e}")).ok()
+            keepawake::Builder::default().display(false).idle(true).reason(text::awake_reason()).app_name(kara_core::PRODUCT_NAME).app_reverse_domain("dev.karaoke.desktop").create().inspect_err(|e| tracing::warn!("keep awake: {e}")).ok()
         } else { None };
         tracing::info!("keep the computer awake: {}", slot.is_some());
     });

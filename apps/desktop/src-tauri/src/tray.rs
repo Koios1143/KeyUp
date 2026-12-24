@@ -36,19 +36,19 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     let all = windows::displays(app);
     let chosen = p.stage_display.as_ref().and_then(|d| all.iter().find(|x| x.name == d.name && (x.x, x.y) == (d.x, d.y)).or_else(|| all.iter().find(|x| x.name == d.name)));
-    let auto = check("display:auto", t::AUTO, p.stage_display.is_none())?;
-    let each = all.iter().enumerate().map(|(i, d)| check(&format!("display:{}", d.id), &format!("螢幕 {}（{}×{}）", i + 1, d.width, d.height), chosen == Some(d))).collect::<tauri::Result<Vec<_>>>()?;
+    let auto = check("display:auto", t::auto(), p.stage_display.is_none())?;
+    let each = all.iter().enumerate().map(|(i, d)| check(&format!("display:{}", d.id), &t::display(i + 1, d.width as _, d.height as _), chosen == Some(d))).collect::<tauri::Result<Vec<_>>>()?;
     let mut items: Vec<&dyn IsMenuItem<Wry>> = vec![&auto];
     items.extend(each.iter().map(|x| x as &dyn IsMenuItem<Wry>));
-    let display = Submenu::with_items(app, t::STAGE_DISPLAY, all.len() > 1, &items)?;
+    let display = Submenu::with_items(app, t::stage_display(), all.len() > 1, &items)?;
 
-    let folders = Submenu::with_items(app, t::FOLDERS, true, &[&item("folder:library", t::LIBRARY, true)?, &item("folder:data", t::DATA, true)?, &item("folder:logs", t::LOGS, true)?])?;
-    let stage = if windows::stage_active(app) { item("close_stage", t::CLOSE_STAGE, true)? } else { item("stage", t::OPEN_STAGE, ready)? };
+    let folders = Submenu::with_items(app, t::folders(), true, &[&item("folder:library", t::library(), true)?, &item("folder:data", t::data(), true)?, &item("folder:logs", t::logs(), true)?])?;
+    let stage = if windows::stage_active(app) { item("close_stage", t::close_stage(), true)? } else { item("stage", t::open_stage(), ready)? };
     Menu::with_items(app, &[
-        &item("open", t::OPEN, true)?, &stage, &item("join", t::JOIN, ready)?, &line()?,
-        &display, &check("separate", t::STAGE_WINDOW, windows::separate(app))?, &check("fullscreen", t::FULLSCREEN, p.stage_fullscreen)?, &check("stage_on_start", t::STAGE_ON_START, p.stage_on_start)?, &check("keep_awake", t::KEEP_AWAKE, p.keep_awake)?, &line()?,
-        &check("autostart", t::AUTOSTART, app.autolaunch().is_enabled().unwrap_or(false))?, &item("options", t::OPTIONS, true)?, &folders, &line()?,
-        &item("quit", t::QUIT, true)?,
+        &item("open", t::open(), true)?, &stage, &item("join", t::join(), ready)?, &line()?,
+        &display, &check("separate", t::stage_window(), windows::separate(app))?, &check("fullscreen", t::fullscreen(), p.stage_fullscreen)?, &check("stage_on_start", t::stage_on_start(), p.stage_on_start)?, &check("keep_awake", t::keep_awake(), p.keep_awake)?, &line()?,
+        &check("autostart", t::autostart(), app.autolaunch().is_enabled().unwrap_or(false))?, &item("options", t::options(), true)?, &folders, &line()?,
+        &item("quit", t::quit(), true)?,
     ])
 }
 fn on_click(app: &AppHandle, id: &str) {

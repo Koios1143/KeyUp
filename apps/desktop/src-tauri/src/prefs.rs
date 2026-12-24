@@ -26,9 +26,11 @@ pub struct Prefs {
     /// 匯入或演唱時不讓電腦睡眠。
     pub keep_awake: bool,
     pub firewall_explained: bool,
+    /// 主視窗目前的介面語言。None：依作業系統。
+    pub language: Option<String>,
 }
 impl Default for Prefs {
-    fn default() -> Self { Self { window: None, stage_window: None, stage_display: None, stage_fullscreen: true, stage_separate: None, stage_on_start: false, tray: false, keep_awake: true, firewall_explained: false } }
+    fn default() -> Self { Self { window: None, stage_window: None, stage_display: None, stage_fullscreen: true, stage_separate: None, stage_on_start: false, tray: false, keep_awake: true, firewall_explained: false, language: None } }
 }
 impl Prefs {
     pub fn load(data: &Path) -> Self {

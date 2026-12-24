@@ -27,7 +27,7 @@ pub async fn desktop_state(app: AppHandle, s: State<'_, Shell>) -> Result<Deskto
 /// `stage_display` 為螢幕 id 或 "auto"。
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct Patch { pub stage_display: Option<String>, pub stage_fullscreen: Option<bool>, pub stage_separate: Option<bool>, pub stage_on_start: Option<bool>, pub keep_awake: Option<bool>, pub tray: Option<bool>, pub autostart: Option<bool> }
+pub struct Patch { pub stage_display: Option<String>, pub stage_fullscreen: Option<bool>, pub stage_separate: Option<bool>, pub stage_on_start: Option<bool>, pub keep_awake: Option<bool>, pub tray: Option<bool>, pub autostart: Option<bool>, pub language: Option<String> }
 pub fn apply(app: &AppHandle, c: Patch) {
     let display = c.stage_display.as_deref().map(|id| if id == "auto" { None } else { windows::find_display(app, id) });
     let moves = display.is_some() || c.stage_fullscreen.is_some();
@@ -38,6 +38,7 @@ pub fn apply(app: &AppHandle, c: Patch) {
         if c.stage_separate.is_some() { p.stage_separate = c.stage_separate; }
         if let Some(v) = c.stage_on_start { p.stage_on_start = v; }
         if let Some(v) = c.tray { p.tray = v; }
+        if let Some(v) = c.language.filter(|v| text::known(v)) { text::choose(Some(&v)); p.language = Some(v); }
     });
     if let Some(on) = c.autostart {
         let a = app.autolaunch();
@@ -79,7 +80,7 @@ pub async fn pick_folder(app: AppHandle, start: Option<PathBuf>) -> Option<PathB
 #[tauri::command]
 pub async fn pick_files(app: AppHandle) -> Vec<PathBuf> {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().file().add_filter(text::PICK_MEDIA, &crate::links::MEDIA).pick_files(move |p| { let _ = tx.send(p.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect()); });
+    app.dialog().file().add_filter(text::pick_media(), &crate::links::MEDIA).pick_files(move |p| { let _ = tx.send(p.unwrap_or_default().into_iter().filter_map(|p| p.into_path().ok()).collect()); });
     rx.await.unwrap_or_default()
 }
 /// 只開啟固定的幾個資料夾，不接受任意路徑。
@@ -99,7 +100,7 @@ pub async fn open_folder(app: AppHandle, which: String) { folder(&app, &which) }
 
 async fn confirm(app: &AppHandle, title: &str, body: String, ok: &str) -> bool {
     let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog().message(body).title(title).kind(MessageDialogKind::Info).buttons(MessageDialogButtons::OkCancelCustom(ok.into(), text::CANCEL.into())).show(move |y| { let _ = tx.send(y); });
+    app.dialog().message(body).title(title).kind(MessageDialogKind::Info).buttons(MessageDialogButtons::OkCancelCustom(ok.into(), text::cancel().into())).show(move |y| { let _ = tx.send(y); });
     rx.await.unwrap_or(false)
 }
 /// 選新的資料夾並重新啟動。位置只能由使用者在系統視窗裡選，網頁不能指定。
@@ -109,7 +110,7 @@ pub async fn choose_data_dir(app: AppHandle) -> Result<bool, String> {
     if s.data.fixed { return Err("fixed".into()); }
     let Some(to) = pick_folder(app.clone(), Some(s.data.path.clone())).await else { return Ok(false) };
     if to == s.data.path && !s.data.missing { return Ok(false); }
-    if !confirm(&app, text::MOVE_TITLE, text::move_body(&to.to_string_lossy()), text::CONTINUE).await { return Ok(false); }
+    if !confirm(&app, text::move_title(), text::move_body(&to.to_string_lossy()), text::proceed()).await { return Ok(false); }
     paths::set_pointer(&s.default_data, &to).map_err(|e| { tracing::error!("change data folder: {e:#}"); "not_writable".to_string() })?;
     shell::restart(&app);
     Ok(true)
@@ -117,8 +118,8 @@ pub async fn choose_data_dir(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub async fn import_failed(app: AppHandle, code: String, paths: Vec<PathBuf>) {
     let mut names: Vec<String> = paths.iter().take(5).filter_map(|p| Some(p.file_name()?.to_string_lossy().into_owned())).collect();
-    if paths.len() > 5 { names.push(format!("另外 {} 個", paths.len() - 5)); }
-    app.dialog().message(text::import_failed(&code, &names.join("\n"))).title(text::IMPORT_TITLE).kind(MessageDialogKind::Warning).show(|_| {});
+    if paths.len() > 5 { names.push(text::others(paths.len() - 5)); }
+    app.dialog().message(text::import_failed(&code, &names.join("\n"))).title(text::import_title()).kind(MessageDialogKind::Warning).show(|_| {});
 }
 #[tauri::command]
 pub async fn open_firewall_settings() {
