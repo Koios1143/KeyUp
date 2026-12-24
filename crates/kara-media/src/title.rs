@@ -78,8 +78,8 @@ re!(NOISE, concat!(
 
 /// A film, series or game the song belongs to.
 const WORK: &str = r"tvアニメ|アニメ|劇場版|ドラマ|映画|電影|电影|電視劇|电视剧|動畫|动画|動漫|动漫|韓劇|日劇|遊戲|游戏|드라마|영화|애니";
-const ROLE: &str = r"主題歌|主題曲|主题曲|片頭曲|片头曲|片尾曲|插曲|挿入歌|推廣曲|推广曲|宣傳曲|宣传曲|オープニング(?:テーマ|主題歌)?|エンディング(?:テーマ|主題歌)?|テーマソング|テーマ曲|より|(?:original\s+)?soundtrack|ost(?:\s*part\.?\s*\d+)?|(?:op|ed)\s*\d*";
-static TIE_UP: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)^(?:.*(?:{WORK}).*|.*(?:主題歌|主題曲|主题曲|片頭曲|片头曲|片尾曲|插曲|挿入歌).*|.*\bost\b.*|\b(?:op|ed)\s*\d*)$")).expect("static pattern"));
+const ROLE: &str = r"主題歌|主題曲|主题曲|片頭曲|片头曲|片尾曲|插曲|挿入歌|推廣曲|推广曲|宣傳曲|宣传曲|オープニング(?:テーマ|主題歌)?|エンディング(?:テーマ|主題歌)?|テーマソング|テーマ曲|より|(?:original\s+)?soundtrack|ost(?:\s*part\.?\s*\d+)?|(?:ノンクレジット|ノンテロップ)?(?:op|ed)\s*\d*";
+static TIE_UP: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)^(?:.*(?:{WORK}).*|.*(?:主題歌|主題曲|主题曲|片頭曲|片头曲|片尾曲|插曲|挿入歌).*|.*\bost\b.*|.*(?:ノンクレジット|ノンテロップ).*|(?:creditless|clean)\s+(?:op|ed|opening|ending)\b.*|\b(?:op|ed)\s*\d*)$")).expect("static pattern"));
 static WORK_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)(?:{WORK})\s*$")).expect("static pattern"));
 static ROLE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"(?i)^\s*(?:的)?\s*(?:{ROLE})(?:\s|$|[^\w])?\s*")).expect("static pattern"));
 
@@ -101,6 +101,15 @@ re!(LIVE_TAIL, r"(?:\s+LIVE|(?i:\s+live\s+(?:at|from)\s.+|\s+live\s+(?:ver(?:sio
 re!(COVER_TAIL, r"(?i)\s*(?:\bcover(?:\s+ver(?:sion)?\.?)?|翻唱版?|を?歌ってみた)\s*$|\s+(?:커버|カバー)\s*$");
 re!(KARAOKE_EDGE, r"(?i)^\s*(?:karaoke|カラオケ|伴奏|卡拉\s?ok|ktv|노래방)\b?[\s:：-]*|[\s-]*(?:\bkaraoke(?:\s+ver(?:sion)?\.?)?|カラオケ|純?伴奏版?|卡拉\s?ok版?|\bktv(?:版)?|노래방|\boff[ -]?vocals?(?:\s+ver(?:sion)?\.?)?|\binstrumental(?:\s+ver(?:sion)?\.?)?|\binst\b\.?|導唱版?|导唱版?)\s*$");
 re!(SPEED_TAIL, r"(?i)[\s-]*(?:\bsped[ -]?up(?:\s+ver(?:sion)?\.?)?|\bspeed[ -]?up(?:\s+ver(?:sion)?\.?)?|\bslowed(?:\s*(?:\+|and|&|n)?\s*reverb(?:ed)?)?|加速版|降速版|\bnightcore)\s*$|^\s*nightcore\s*[-:|]?\s*");
+// Versions without a flag: a remake, another language, several songs in one.
+re!(OTHER_VERSION, concat!(
+    r"(?i)\b\p{L}[\p{L}.]*(?: \p{L}[\p{L}.]*)?'s ver(?:sion)?\b\.?|\b(?:19|20)\d{2}\s*(?:ver(?:sion)?\b\.?|版|重製版?|重制版?)|",
+    r"(?:國語|国语|華語|华语|粵語|粤语|廣東話|日語|日语|日文|中文|英文|英語|英语|韓語|韩语|韓文|韩文|台語|閩南語|闽南语|日本語|韓国語|中国語|한국어|일본어|영어|중국어)\s*(?:版|ver(?:sion)?\b\.?|バージョン|버전)|",
+    r"\b(?:japanese|english|korean|chinese|mandarin|cantonese|taiwanese|spanish|french|german)\s+ver(?:sion)?\b\.?|\bre-?recorded\b|\bdemo\b|\b(?:piano|guitar|orchestral?|rock|jazz|radio|stripped)\s+(?:ver(?:sion)?\b\.?|edit\b)|",
+    r"(?:鋼琴|钢琴|吉他|搖滾|摇滚)版|弾き語り|\ba ?cappella\b|\bmedley\b|メドレー|串燒|串烧|組曲|메들리|\bthe first take\b"
+));
+// Said next to a version, but not part of it.
+re!(BESIDE, r"(?i)\b(?:official|music|lyrics?|video|audio|visuali[sz]er|m/?v|hd|hq|[48]k|with)\b\.?|官方|高清|字幕|歌詞|歌词|動態|动态");
 re!(HASHTAG, r"(?:^|\s)#[^\s#]+");
 re!(NAMES, r"(?i)\s*(?:,|、|，|&|＆|\band\b|×|\sx\s|\+|/)\s*");
 re!(BAR, r"\s*[|｜]\s*");
@@ -486,6 +495,61 @@ fn split_segments(s: &str) -> (Vec<String>, Sep) {
     (vec![main.clone()], Sep::Dash)
 }
 
+/// Which versions a title names, as it is written there: "Live at Rivergate", "TV Size", "粵語版". Not "Full" or
+/// "Official Video", and not words of a name such as "Live Forever".
+pub fn version_remarks(raw: &str) -> Vec<String> {
+    let pieces = split_pieces(&normalise(raw));
+    let all = key(&pieces.iter().map(|p| p.text.as_str()).collect::<String>());
+    let named = |s: &str| { let s = spaced(s); flags_in(&s, &mut VersionFlags::default()) || OTHER_VERSION.is_match(&s) };
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |s: &str| {
+        let text = squeeze(&BESIDE.replace_all(s, " "));
+        let text = if !has_word(&text) || !named(&text) { squeeze(s) } else { text };
+        let k = key(&text);
+        if k.is_empty() || text.chars().count() > 40 || out.iter().any(|o| key(o).contains(&k)) { return }
+        out.retain(|o| !k.contains(&key(o)));
+        out.push(text);
+    };
+    for p in &pieces {
+        match p.kind {
+            Kind::Quote => {}
+            Kind::Round | Kind::Square => if named(&p.text) && key(&p.text) != all { add(&p.text) },
+            Kind::Text => for part in BAR.split(&p.text).flat_map(|b| split_segments(b).0) {
+                let whole = |s: &str| { let s = spaced(s); only_flags(&s) || OTHER_VERSION.find(&s).is_some_and(|m| !has_word(&s[..m.start()]) && !has_word(&s[m.end()..])) };
+                if whole(&part) {
+                    if key(&part) != all { add(&part) }
+                    continue;
+                }
+                let mut s = squeeze(&part);
+                loop {
+                    let mut ends: Vec<(std::ops::Range<usize>, bool)> = [&TAIL, &LIVE_TAIL, &COVER_TAIL, &KARAOKE_EDGE, &SPEED_TAIL, &COVERED_BY].iter().enumerate().filter_map(|(i, re)| Some((re.find(&s)?.range(), i > 0))).collect();
+                    ends.extend([&SHORT, &ACOUSTIC, &REMIX, &OTHER_VERSION].iter().filter_map(|re| re.find_iter(&s).last()).filter(|m| !has_word(&s[m.end()..])).map(|m| (m.range(), true)));
+                    // "Under Cover" is a name.
+                    let end = ends.into_iter().find(|(r, _)| has_word(&s[r.clone()]) && (has_word(&s[..r.start]) || has_word(&s[r.end..])) && !s[..r.start].trim_end().to_ascii_lowercase().ends_with("under"));
+                    let Some((r, says)) = end else { break };
+                    if says { add(&s[r.clone()]) }
+                    s = squeeze(&format!("{} {}", &s[..r.start], &s[r.end..]));
+                }
+            },
+        }
+    }
+    out
+}
+
+/// `title` with the versions that `raw` names, unless it has them: `Paper Lanterns (TV Size)`. A title alone would not
+/// tell why this recording differs from the one that everybody knows.
+pub fn with_version(title: &str, raw: &str) -> String {
+    let mut out = title.trim().to_string();
+    if out.is_empty() { return out }
+    let have = version_remarks(title);
+    let end = key(title);
+    for r in version_remarks(raw).into_iter().take(2) {
+        let k = key(&r);
+        if !end.ends_with(&k) && !have.iter().any(|h| { let h = key(h); h.contains(&k) || k.contains(&h) }) { out.push_str(&format!(" ({r})")) }
+    }
+    out
+}
+
 /// Splits a video title into song title and artist. `uploader` is the channel name if known.
 pub fn parse_title(raw: &str, uploader: Option<&str>) -> TitleGuess {
     let channel = uploader.and_then(channel_artist);
@@ -862,6 +926,33 @@ mod tests {
         assert!(bad.is_empty(), "\n{}", bad.join("\n"));
         let f = |s: &str| parse_title(s, None).flags;
         assert!(f("a (Live)").differs_from_studio() && !f("a (karaoke)").differs_from_studio());
+    }
+
+    #[test]
+    fn an_opening_without_credits_is_no_singer() {
+        let g = parse_title("TVアニメ「星の庭」ノンクレジットOP / ミナト灯「夜のプリズム」", Some("星の庭 公式"));
+        assert_eq!((g.title.as_str(), g.artist.as_deref()), ("夜のプリズム", Some("ミナト灯")));
+    }
+    #[test]
+    fn versions_are_shown_as_they_are_written() {
+        for (raw, title, want) in [
+            ("Mara Quill - Paper Lanterns Live at Rivergate", "Paper Lanterns", "Paper Lanterns (Live at Rivergate)"),
+            ("Mara Quill - Paper Lanterns (Official Live Video)", "Paper Lanterns", "Paper Lanterns (Live)"),
+            ("Mara Quill - Live Forever (Live) [4K]", "Live Forever", "Live Forever (Live)"),
+            ("【カラオケ】夜のプリズム / ミナト灯【off vocal】", "夜のプリズム", "夜のプリズム (カラオケ) (off vocal)"),
+            ("Nightcore - Paper Lanterns", "Paper Lanterns", "Paper Lanterns (Nightcore)"),
+            ("Mara Quill - Paper Lanterns (Live)", "Paper Lanterns (Live)", "Paper Lanterns (Live)"),
+            ("Paper Lanterns (Live at Rivergate)", "Paper Lanterns (Live)", "Paper Lanterns (Live)"),
+            ("Mara Quill - Paper Lanterns (Official Video) [4K] full ver.", "Paper Lanterns", "Paper Lanterns"),
+            ("ドライブ - ミナト灯", "ドライブ", "ドライブ"),
+            ("Karaoke", "Karaoke", "Karaoke"),
+            ("", "Paper Lanterns", "Paper Lanterns"),
+        ] {
+            assert_eq!(with_version(title, raw), want, "{raw}");
+        }
+        for raw in ["é́ - ß live", "【", "(((live", "cover by", "\u{202e}live - def", "with İ remix"] {
+            let _ = with_version(raw, raw);
+        }
     }
 
     #[test]

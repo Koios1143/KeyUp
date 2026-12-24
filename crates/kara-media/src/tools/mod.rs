@@ -106,6 +106,32 @@ pub struct ToolStatus {
     pub detail: Option<String>,
 }
 
+impl ToolStatus {
+    /// Nothing has to be downloaded first. Same rule as [`Tools::missing`]: an old copy of the system does not count,
+    /// because ours has to be downloaded instead.
+    pub fn usable(&self) -> bool {
+        match self.state {
+            ToolState::Ready => true,
+            ToolState::Outdated => self.origin != Some(ToolOrigin::System),
+            _ => false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod usable_tests {
+    use super::*;
+    #[test]
+    fn an_old_system_copy_has_to_be_downloaded() {
+        let s = |state, origin| ToolStatus { tool: Tool::YtDlp, state, version: None, path: None, origin, pinned: None, previous: None, detail: None }.usable();
+        assert!(s(ToolState::Ready, Some(ToolOrigin::System)));
+        assert!(!s(ToolState::Outdated, Some(ToolOrigin::System)));
+        assert!(s(ToolState::Outdated, Some(ToolOrigin::Managed)));
+        assert!(!s(ToolState::Missing, None));
+        assert!(!s(ToolState::Broken, Some(ToolOrigin::Managed)));
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ToolPhase {
