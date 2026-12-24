@@ -11,8 +11,4 @@ guide_level: number,
 /**
  * 補唱 
  */
-fill_in: boolean, 
-/**
- * 依個人音域自動建議 Key 
- */
-auto_key: boolean, };
+fill_in: boolean, };

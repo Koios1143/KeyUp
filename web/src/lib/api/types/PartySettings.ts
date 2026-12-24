@@ -20,6 +20,10 @@ can_reorder: PartyLevel,
  */
 can_control: PartyLevel, 
 /**
+ * 換我唱：接手別人正在唱的歌。
+ */
+can_sing: PartyLevel, 
+/**
  * 清空待唱清單、刪除別人點的歌。
  */
 can_clear: PartyLevel, 

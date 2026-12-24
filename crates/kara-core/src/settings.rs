@@ -16,6 +16,9 @@ model! {
 model! {
     pub struct Features {
         pub microphone: bool,
+        /// 可以把手機當麥克風。`microphone` 關閉時一併停用。
+        #[serde(default = "on")]
+        pub phone_mic: bool,
         pub scoring: bool,
         pub video: bool,
         pub phone_remote: bool,
@@ -212,7 +215,7 @@ fn level<'d, D: serde::Deserializer<'d>>(d: D) -> Result<PartyLevel, D::Error> {
 model! {
     /// 新使用者與訪客一開始的歌手設定。
     #[serde(default)]
-    pub struct SingerDefaults { /** 導唱音量 0–1.5 */ pub guide_level: f32, /** 補唱 */ pub fill_in: bool, /** 依個人音域自動建議 Key */ pub auto_key: bool }
+    pub struct SingerDefaults { /** 導唱音量 0–1.5 */ pub guide_level: f32, /** 補唱 */ pub fill_in: bool }
 }
 model! {
     #[serde(default)]
@@ -232,6 +235,8 @@ model! {
         /// 調整別人的歌：暫停、升降調、速度、音量、補唱，以及待唱歌曲的歌手與 Key。
         #[serde(alias = "guests_can_control", deserialize_with = "level")]
         pub can_control: PartyLevel,
+        /// 換我唱：接手別人正在唱的歌。
+        pub can_sing: PartyLevel,
         /// 清空待唱清單、刪除別人點的歌。
         pub can_clear: PartyLevel,
         /// 暫停點歌。暫停時仍能點歌的也是這些人，訪客除外。
@@ -320,10 +325,10 @@ model! {
 }
 
 impl Default for SingerDefaults {
-    fn default() -> Self { Self { guide_level: 0.15, fill_in: false, auto_key: true } }
+    fn default() -> Self { Self { guide_level: 0.15, fill_in: false } }
 }
 impl Default for PartySettings {
-    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_import: Everyone, can_insert: Members, can_reorder: Members, can_control: Members, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), allow_duplicates: true, max_per_person: None, autoplay: true, show_result_ms: 12000 } }
+    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_import: Everyone, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), allow_duplicates: true, max_per_person: None, autoplay: true, show_result_ms: 12000 } }
 }
 
 // ---- 介面自訂。跟著使用者帳號走 ----
@@ -378,10 +383,16 @@ model! {
     pub struct StagePrefs { pub backdrop: Backdrop, pub dim: f32, pub items: Vec<StageItem>, pub clean_video: bool, #[serde(default)] pub subtitles: VideoSubtitles }
 }
 model! {
+    pub enum UiLanguage { #[serde(rename = "zh-Hant")] ZhHant, #[serde(rename = "zh-Hans")] ZhHans, #[serde(rename = "en")] En, #[serde(rename = "ja")] Ja }
+}
+model! {
     pub struct UiPrefs { pub theme: ThemePrefs, pub pitch: PitchPrefs, pub lyrics: LyricPrefs, pub stage: StagePrefs,
         /// 點歌與插播前先確認，避免誤點。
         #[serde(default = "on")]
         pub confirm_add: bool,
+        /// 介面語言。沒有選過時依裝置的語言。
+        #[serde(default)]
+        pub language: Option<UiLanguage>,
     }
 }
 
@@ -393,6 +404,7 @@ impl Default for UiPrefs {
             lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: RubyMode::Auto, roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
             confirm_add: true,
+            language: None,
         }
     }
 }
@@ -407,7 +419,7 @@ impl AppSettings {
         let server = s == Scenario::Server;
         Self {
             setup_done: false, scenario: s, library_path, locale: "zh-Hant".into(),
-            features: Features { microphone: !server, scoring: true, video: true, phone_remote: s != Scenario::Personal, online_rooms: server, online_import: true, accounts: true, guests: s != Scenario::Personal, recording: false, public_api: server, approve_accounts: s != Scenario::Personal },
+            features: Features { microphone: !server, phone_mic: true, scoring: true, video: true, phone_remote: s != Scenario::Personal, online_rooms: server, online_import: true, accounts: true, guests: s != Scenario::Personal, recording: false, public_api: server, approve_accounts: s != Scenario::Personal },
             audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: !server, master: 0.9, feedback_guard: None, mic_wiring: None },
             models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), min_free_vram_mb: 6500, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_host: None },
             library_host: None,

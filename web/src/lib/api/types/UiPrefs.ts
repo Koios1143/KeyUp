@@ -3,9 +3,14 @@ import type { LyricPrefs } from "./LyricPrefs";
 import type { PitchPrefs } from "./PitchPrefs";
 import type { StagePrefs } from "./StagePrefs";
 import type { ThemePrefs } from "./ThemePrefs";
+import type { UiLanguage } from "./UiLanguage";
 
 export type UiPrefs = { theme: ThemePrefs, pitch: PitchPrefs, lyrics: LyricPrefs, stage: StagePrefs, 
 /**
  * 點歌與插播前先確認，避免誤點。
  */
-confirm_add: boolean, };
+confirm_add: boolean, 
+/**
+ * 介面語言。沒有選過時依裝置的語言。
+ */
+language?: UiLanguage | null, };

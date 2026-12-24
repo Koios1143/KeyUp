@@ -157,6 +157,7 @@ export type { ThemePrefs } from './ThemePrefs';
 export type { Tip } from './Tip';
 export type { Token } from './Token';
 export type { Transport } from './Transport';
+export type { UiLanguage } from './UiLanguage';
 export type { UiPrefs } from './UiPrefs';
 export type { UndoRequest } from './UndoRequest';
 export type { VideoSubtitles } from './VideoSubtitles';

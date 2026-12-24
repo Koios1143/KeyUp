@@ -48,8 +48,6 @@ model! {
 }
 model! {
     pub struct SingerPrefs {
-        /// 依個人音域自動建議 Key。
-        pub auto_key: bool,
         pub guide_level: f32,
         pub fill_in: bool,
         pub save_recordings: bool,
@@ -61,7 +59,7 @@ model! {
     }
 }
 impl Default for SingerPrefs {
-    fn default() -> Self { Self { auto_key: true, guide_level: 0.15, fill_in: false, save_recordings: false, public_scores: true, fx: None } }
+    fn default() -> Self { Self { guide_level: 0.15, fill_in: false, save_recordings: false, public_scores: true, fx: None } }
 }
 model! {
     /// 上次確認之後，用這個帳號登入失敗的次數。

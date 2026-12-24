@@ -163,6 +163,8 @@ model! {
         /// 手機麥克風。`speaker` 由本人或主持人切換，`muted` 只有主持人能改。
         SetPhoneMic { mic_id: Id, speaker: Option<bool>, muted: Option<bool> },
         AssignMic { mic_id: String, profile_id: Option<Id> },
+        /// 換我唱：接手目前這首歌裡 `replace` 那一部的人，麥克風留在原本的位置；null 為加入一起唱。
+        SingNow { replace: Option<Part> },
         /// 防嘯叫，null 為自動。需要能管理房間。
         SetFeedbackGuard { on: Option<bool> },
         Reaction { emoji: String },
