@@ -32,6 +32,18 @@ class Library {
     if (!this.cursor || this.loading) return; const c = this.cursor; this.cursor = null;
     try { const r = await api.songs({ q: this.q.trim(), lang: this.lang, sort: this.sort, filter: this.filter === 'all' ? undefined : this.filter, limit: 200, cursor: c }); const seen = new Set(this.items.map((s) => s.id)); this.items = [...this.items, ...r.items.filter((s) => !seen.has(s.id))]; this.cursor = r.next_cursor ?? null; } catch { this.cursor = c; }
   }
+  private later?: ReturnType<typeof setTimeout>;
+  /** 伺服器通知歌曲有變動：下載完成、改名、新加入。清單裡的歌原地換掉；新歌等通知停下來再一起補上，選取的歌不變。 */
+  changed(s: Song) {
+    const i = this.items.findIndex((x) => x.id === s.id); if (this.picked.has(s.id)) this.picked.set(s.id, s);
+    if (i >= 0) { this.items = this.items.with(i, s); return; }
+    if (s.temporary || this.q || this.lang || this.filter !== 'all' || this.cursor) return;
+    clearTimeout(this.later); this.later = setTimeout(() => void this.refill(), 800);
+  }
+  private async refill() {
+    if (this.loading || this.q || this.lang || this.filter !== 'all') return; const at = this.stamp;
+    try { const r = await api.songs({ q: '', lang: '', sort: this.sort, limit: 200 }); if (at !== this.stamp || this.loading || this.q || this.lang || this.filter !== 'all') return; const keep = this.song?.id; this.items = r.items; this.total = r.total; this.cursor = r.next_cursor ?? null; this.index = Math.max(0, r.items.findIndex((x) => x.id === keep)); } catch { /* 下次載入時會補上 */ }
+  }
   /** 自己的最佳成績與音域。 */
   private async loadMe() {
     void mine.load(); const id = session.me?.profile.id ?? ''; if (!id) { this.stats = null; this.who = ''; return; }

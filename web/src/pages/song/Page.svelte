@@ -1,8 +1,10 @@
 <script lang="ts">
   import { BookmarkPlus, Ellipsis, ExternalLink, FileDown, FileText, Heart, MicVocal, Package, Pencil, RefreshCw, Target, Trash2 } from '@lucide/svelte';
+  import { askAdd } from '@/app/queue/ask.svelte';
   import { go } from '@/app/router.svelte';
   import { api, ApiFail, BASE, fileUrl, get, type ErrorCode, type ImportJob, type Performance, type Song, type VocalRange } from '@/lib/api';
   import { t } from '@/lib/i18n';
+  import { canQueue } from '@/lib/playlists';
   import { suggestKey } from '@/lib/state/keyfit';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
@@ -27,7 +29,7 @@
   let more = $state(false), redo = $state(false), remove = $state(false), exporting = $state(false), packing = $state(false), listing = $state(false), upgrading = $state(false), busy = $state(false), editing = $state(false), form = $state({ title: '', artist: '', tags: '' });
   const FORMATS = ['lrc', 'elrc', 'ttml', 'ass', 'srt', 'ultrastar'] as const, READY = ['stems', 'lyrics', 'timing', 'melody', 'video'] as const;
   const ACTIVE = ['queued', 'running', 'waiting_for_gpu', 'waiting_for_host', 'waiting_for_models', 'downloading_model'], simple = $derived(song?.mode === 'simple');
-  const member = $derived(!!session.me && !session.isGuest), canDelete = $derived(session.isOwner || (member && song?.added_by === session.me?.profile.id)), fav = $derived(song ? session.isFavorite(song.id) : false);
+  const member = $derived(!!session.me && !session.isGuest && !song?.away), canDelete = $derived((session.isOwner && !song?.away) || (member && song?.added_by === session.me?.profile.id)), fav = $derived(song ? session.isFavorite(song.id) : false);
   const best = $derived(mine.reduce<Performance | null>((b, p) => (p.score && p.score.total > (b?.score?.total ?? -1) ? p : b), null)), fit = $derived(suggestKey(song?.range, range));
   const facts = $derived(song ? [t(`common.lang.${song.lang}`), clock(song.duration_ms), song.bpm ? `${Math.round(song.bpm)} BPM` : '', song.musical_key ?? '', song.difficulty ? `${t('songs.difficulty')} ${song.difficulty.toFixed(1)}` : ''].filter(Boolean) : []);
   const LO = 36, HI = 88, pct = (m: number) => `${Math.max(0, Math.min(100, ((m - LO) / (HI - LO)) * 100))}%`;
@@ -42,7 +44,7 @@
   // 處理中時更新進度，完成後重新載入。
   $effect(() => { const j = job; if (!j) return; const timer = setTimeout(async () => { try { const n = await get<ImportJob>(`/imports/${j.id}`); if (['done', 'failed', 'cancelled'].includes(n.state)) { job = null; if (n.state === 'failed') toast(t(`error.${n.error?.code ?? 'internal'}`), 'bad'); void load(params.id); } else job = n; } catch { job = { ...j }; } }, 1500); return () => clearTimeout(timer); });
 
-  function add(next = false) { if (song) addSong(song, { next, key }); }
+  function add(next = false) { const s = song, opts = { next, key }; if (s && canQueue(s)) askAdd.want(s, opts, () => addSong(s, opts)); }
   function practice() { if (!song) return; room.enqueue(song, { next: true, key }); go(`/stage?song=${encodeURIComponent(song.id)}&practice=1`); }
   function edit() { if (!song) return; form = { title: song.title, artist: song.artist, tags: song.tags.join('、') }; editing = true; more = false; requestAnimationFrame(() => document.getElementById('f-title')?.focus()); }
   async function save() {
@@ -74,10 +76,11 @@
       {:else}
         <h1>{song.title}</h1><p class="artist">{song.artist}</p><p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}</p>
         {#if song.tags.length}<p class="facts">{#each song.tags as x (x)}<span># {x}</span>{/each}</p>{/if}
+        {#if song.away}<div class="note"><p>{t('songs.away')}</p></div>{/if}
         {#if song.temporary}<div class="note"><p>{t('editor.info.once')}</p>{#if member}<Button {busy} onclick={keep}>{t('import.keep')}</Button>{/if}</div>{/if}
         <div class="key"><Stepper bind:value={key} min={-6} max={6} label={t('common.key')} format={keyText} />{#if simple}<!-- 沒有音域資料 -->{:else if fit === null}<span class="dim">{t('songs.key_unknown')}</span>{:else if fit === 0}<span class="dim">{t('songs.key_ok')}</span>{:else}<Button variant="ghost" pressed={key === fit} onclick={() => (key = key === fit ? 0 : fit!)}>{t('songs.key_fit', { key: keyText(fit) })}</Button>{/if}</div>
         <div class="act">
-          <AddButton disabled={!song.readiness.playable} onclick={() => add()} /><Button disabled={!song.readiness.playable} onclick={() => add(true)}>{t('songs.add_next')}</Button>{#if !simple && song.readiness.lyrics}<Button disabled={!song.readiness.playable} onclick={practice}><Target size={20} />{t('editor.info.practice')}</Button>{/if}
+          <AddButton disabled={!canQueue(song)} onclick={() => add()} /><Button disabled={!canQueue(song)} onclick={() => add(true)}>{t('songs.add_next')}</Button>{#if !simple && song.readiness.lyrics}<Button disabled={!canQueue(song)} onclick={practice}><Target size={20} />{t('editor.info.practice')}</Button>{/if}
           <span class="rest">{#if member}<Button href="/songs/{song.id}/edit"><Pencil size={20} />{t('common.edit')}</Button>{/if}
           {#if session.me}<IconButton label={fav ? t('songs.unfavorite') : t('songs.favorite')} pressed={fav} onclick={() => session.toggleFavorite(song!.id).catch(fail)}><Heart fill={fav ? 'currentColor' : 'none'} /></IconButton>{/if}
           <IconButton label={t('common.more')} onclick={() => (more = true)}><Ellipsis /></IconButton></span>
@@ -119,7 +122,7 @@
   </main>
   <Sheet bind:open={more} title={song.title} center><div class="menu">
     {#if session.me}<Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button>{/if}
-    {#if member}<Button variant="ghost" onclick={edit}><Pencil size={20} />{t('editor.info.edit_meta')}</Button>{/if}<WrongLyrics {song} onpick={() => (more = false)} />{#if member}<Button variant="ghost" disabled={!!job} onclick={() => { more = false; if (simple) upgrading = true; else redo = true; }}><RefreshCw size={20} />{t(simple ? 'editor.info.upgrade' : 'editor.info.reprocess')}</Button>{/if}
+    {#if member}<Button variant="ghost" onclick={edit}><Pencil size={20} />{t('editor.info.edit_meta')}</Button>{/if}{#if !song.away}<WrongLyrics {song} onpick={() => (more = false)} />{/if}{#if member}<Button variant="ghost" disabled={!!job} onclick={() => { more = false; if (simple) upgrading = true; else redo = true; }}><RefreshCw size={20} />{t(simple ? 'editor.info.upgrade' : 'editor.info.reprocess')}</Button>{/if}
     {#if !simple}<Button variant="ghost" href="/songs/{song.id}/ranking"><MicVocal size={20} />{t('editor.info.ranking')}</Button>{/if}{#if member && song.readiness.playable}<Button variant="ghost" onclick={() => { more = false; packing = true; }}><Package size={20} />{t('playlists.exp.title')}</Button>{/if}{#if song.readiness.lyrics}<Button variant="ghost" onclick={() => { more = false; exporting = true; }}><FileText size={20} />{t('editor.info.export')}</Button>{/if}
     {#if canDelete}<Button variant="danger" onclick={() => { more = false; remove = true; }}><Trash2 size={20} />{t('editor.info.delete')}</Button>{/if}</div></Sheet>
   <Sheet bind:open={exporting} title={t('editor.info.export')} center><ul class="menu">{#each FORMATS as f (f)}<li><a class="dl" href="{BASE}/songs/{song.id}/export?format={f}" download>{t(`editor.format.${f}`)}<FileDown size={18} /></a></li>{/each}</ul></Sheet>

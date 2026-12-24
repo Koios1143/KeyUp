@@ -17,6 +17,7 @@ const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
 function insert(song: Song, key: number | null, next: boolean): ErrorCode | null {
   const x = room.room!, can = queueCan(x, room.memberId, true); if (can.add === 'locked') return 'queue_locked'; if (can.add) return 'forbidden';
+  if (song.away) { setTimeout(() => { Object.assign(song, { away: false, readiness: { ...song.readiness, playable: true } }); insert(song, key, next); }, 4000); return null; }
   if (!song.readiness.playable) return 'song_not_ready'; if (!x.party.allow_duplicates && x.queue.some((q) => q.song.id === song.id)) return 'queue_duplicate';
   if (next && can.insert) return 'forbidden';
   const it: QueueItem = { ...make(0, me.profile), id: `n${++n}`, song, key: key ?? 0 }; if (next) x.queue.unshift(it); else x.queue.push(it); return null;
@@ -27,7 +28,7 @@ export function queueSend(m: ClientMessage): boolean {
   const remember = () => { undo.push(plain(x.queue)); undo = undo.slice(-20); x.can_undo = true; }, no = (w: Why | null) => !!w;
   switch (m.type) {
     case 'enqueue': { const e = insert(songs.find((s) => s.id === m.song_id)!, m.key, m.next); return e ? refuse(e) : true; }
-    case 'enqueue_playlist': void api.playlist(m.playlist_id).then((l) => { let list = l.items.filter((i) => i.song?.readiness.playable); if (m.shuffle) list = list.toSorted(() => Math.random() - 0.5); let ok = 0, last: ErrorCode | null = null; for (const i of list) { const e = insert(i.song!, i.key ?? null, false); if (e) last = e; else ok++; } if (!ok) refuse(last ?? 'song_not_ready'); }); return true;
+    case 'enqueue_playlist': void api.playlist(m.playlist_id).then((l) => { let list = l.items.filter((i) => i.song?.readiness.playable || i.song?.away); if (m.shuffle) list = list.toSorted(() => Math.random() - 0.5); let ok = 0, last: ErrorCode | null = null; for (const i of list) { const e = insert(i.song!, i.key ?? null, false); if (e) last = e; else ok++; } if (!ok) refuse(last ?? 'song_not_ready'); }); return true;
     case 'dequeue': { const i = at(m.item_id); if (i < 0) return refuse('not_found'); if (can.remove(x.queue[i])) return refuse('forbidden'); remember(); x.queue.splice(i, 1); return true; }
     case 'move_item': { if (no(can.reorder)) return refuse('forbidden'); const i = at(m.item_id); if (i < 0) return refuse('not_found'); remember(); const [it] = x.queue.splice(i, 1); x.queue.splice(m.index, 0, it); return true; }
     case 'play_now': { if (no(can.playNow)) return refuse('forbidden'); const i = at(m.item_id); if (i < 0) return refuse('not_found'); const [it] = x.queue.splice(i, 1); if (x.current) x.history.unshift({ item: x.current, skipped: true, finished_at: Date.now(), performances: [] }); x.current = it; x.phase = 'singing'; x.transport = { ...x.transport, playing: true, position_ms: 0, at: Date.now(), key: it.key, rate: it.rate }; return true; }

@@ -1,5 +1,5 @@
 import { del, get, patch, post, put, request, tagged, type Page } from './client';
-import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelTier, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
+import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelOptions, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
 
 export * from './client';
 export * from './compute';
@@ -74,8 +74,8 @@ export const api = {
   downloadModel: (id: string) => post<ModelInfo>(`/models/${id}/download`),
   /** 某個等級與語言需要下載的全部內容。沒給的欄位用目前的設定。 */
   modelPlan: (b: PlanRequest = {}) => post<DownloadPlan>('/models/plan', b),
-  /** 各等級的模型總大小，依目前的語言與指定的模型計算。 */
-  modelTiers: () => get<{ tier: ModelTier; bytes: number }[]>('/models/tiers'),
+  /** 這台主機能選的處理方式，不能選的附上原因。 */
+  modelOptions: () => get<ModelOptions>('/models/options'),
   /** 只下載列出的項目。 */
   installModels: (ids: string[]) => post<DownloadPlan>('/models/install', { ids }),
   stopDownload: (id: string) => del(`/models/${id}/download`),

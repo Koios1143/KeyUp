@@ -7,6 +7,7 @@
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
+  import ConfirmAdd from './queue/ConfirmAdd.svelte';
   import Toasts from '@/lib/ui/Toasts.svelte';
   import { watchBadges } from '@/pages/profile/badge-toast';
   import { watchAccount } from './account.svelte';
@@ -51,4 +52,5 @@
     {#if failed}<Empty title={t('common.page_failed')} hint={t('common.page_failed_hint')}><Button variant="primary" onclick={again}>{t('common.retry')}</Button></Empty>{:else if Page}<Page {params} />{:else if !router.match}<Empty title={t('common.not_found')}><Button href="/">{t('common.go_songs')}</Button></Empty>{/if}
   </Shell>
 {/if}
+<ConfirmAdd />
 <Toasts />

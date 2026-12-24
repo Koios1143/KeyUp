@@ -1,3 +1,4 @@
+import { askAdd } from '@/app/queue/ask.svelte';
 import { api, ApiFail, type ErrorCode, type ImportJob, type ArchiveInfo, type ImportSource, type Lang, type ModelAnswer, type NeededItem, type OnDuplicate, type Playlist, type SearchHit, type Song } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { room } from '@/lib/state/room.svelte';
@@ -134,8 +135,8 @@ class Imports {
   }
   /** 運算主機連不上時，改在這台處理。 */
   async runHere(j: ImportJob) { try { this.put(await api.retryImport(j.id, { local: true })); this.poll(); } catch (e) { toast(codeText(e), 'bad'); } }
-  /** 完成後查一次歌詞是否可靠（低於 0.8 要提示檢查）。 */
-  async check(id: string) { if (id in this.doubt) return; this.doubt = { ...this.doubt, [id]: false }; try { const s = await api.song(id); if (s.mode !== 'simple' && s.quality.lyrics < 0.8) this.doubt = { ...this.doubt, [id]: true }; } catch { /* 只是提示，查不到就不顯示 */ } }
+  /** 完成後查一次歌詞是否可靠，需要檢查才提示。 */
+  async check(id: string) { if (id in this.doubt) return; this.doubt = { ...this.doubt, [id]: false }; try { const s = await api.song(id); if (s.mode !== 'simple' && s.quality.needs_review) this.doubt = { ...this.doubt, [id]: true }; } catch { /* 只是提示，查不到就不顯示 */ } }
   /** 依序開始，避免同時上傳太多檔案。伺服器限制次數時停下，其餘留在清單。 */
   async startAll() { for (const d of [...this.drafts]) { const mine = this.drafts.find((x) => x.key === d.key); if (mine && !(await this.start(mine)) && mine.error === t('error.rate_limited')) return; } }
 
@@ -234,4 +235,4 @@ const named = (name: string) => { if (nameless(name)) return { nameless: true };
 const isList = (u: string) => listKind(u) === 'list';
 export const imports = new Imports();
 /** 點歌只需要 id 與歌名。 */
-export const enqueue = (id: string, title: string) => room.enqueue({ id, title });
+export const enqueue = (id: string, title: string) => askAdd.want({ id, title }, {}, () => room.enqueue({ id, title }));

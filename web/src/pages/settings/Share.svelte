@@ -8,12 +8,14 @@
   import Empty from '@/lib/ui/Empty.svelte';
   import { ago } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
+  import Compute from './Compute.svelte';
   import Confirm from './Confirm.svelte';
   import { copy } from './copy';
+  import LibraryHost from './LibraryHost.svelte';
   import Row from './Row.svelte';
   import { errorText } from './store.svelte';
   import Switch from './Switch.svelte';
-  /** 分享運算：讓沒有顯示卡的電腦把匯入交給這一台。預設關閉。 */
+  /** 多台分工。這台的工作可以留在這台或交給另一台，也可以替其他電腦做。每台自己決定，幾台都行。 */
   let s = $state.raw<ComputeShare | null>(null), error = $state<string | null>(null), lists = $state.raw<Playlist[]>([]), busy = $state(false), saving = 0, ask = $state(false), who = $state.raw<ComputeClient | null>(null), now = $state(Date.now());
   const left = $derived(s?.code && s.code_expires_at ? Math.max(0, s.code_expires_at - now) : 0), mins = $derived(Math.ceil(left / 60_000));
   async function load() { try { const r = await compute.share(); if (!saving) s = r; error = null; } catch (e) { error = errorText(e); } }
@@ -24,11 +26,18 @@
   onMount(() => { load(); api.playlists().then((l) => (lists = l), () => {}); const tick = setInterval(() => { now = Date.now(); }, 1000), poll = setInterval(() => { if (s?.enabled && !document.hidden) load(); }, 5000); return () => { clearInterval(tick); clearInterval(poll); }; });
 </script>
 
+<h3>{t('settings.share.mine')}</h3>
+<LibraryHost />
+<Compute />
+
+<h3>{t('settings.share.open')}</h3>
 {#if error && !s}<Empty title={t('settings.load_failed')} hint={error}><Button onclick={load}>{t('common.retry')}</Button></Empty>
 {:else if !s}<p class="dim">{t('common.loading')}</p>
 {:else}
   {#key s.enabled}<Switch id="share_on" checked={s.enabled} onchange={(v) => save({ enabled: v })} />{/key}
   {#if s.enabled}
+    <Switch id="share_library" checked={s.library} onchange={(v) => save({ library: v })} />
+    <Switch id="share_process" checked={s.process} onchange={(v) => save({ process: v })} />
     <Row id="share_code" stack>
       {#if s.urls.length}<ul class="urls">{#each s.urls as u (u)}<li><span class="cut num">{u}</span><IconButton label="{t('settings.copy')}：{u}" onclick={() => copy(u)}><Copy size={18} /></IconButton></li>{/each}</ul>{:else}<p class="warn">{t('settings.share.no_url')}</p><Button href="/settings/network">{t('settings.section.network')}</Button>{/if}
       <div class="code">{#if left}<output class="num" aria-label={t('settings.compute.code')}>{s.code!.slice(0, 3)} {s.code!.slice(3)}</output><small class="num">{t('settings.share.expires', { n: mins })}</small>{/if}<Button variant={left ? 'ghost' : 'primary'} {busy} onclick={code}>{left ? t('settings.share.again') : t('settings.share.make')}</Button></div>
@@ -36,10 +45,10 @@
     <Row id="share_clients" stack>
       {#if s.clients.length}<ul>{#each s.clients as c (c.id)}<li><span class="who"><b class="cut">{c.name}</b><small>{c.last_seen_at ? t('settings.users.seen', { t: now - c.last_seen_at < 90_000 ? t('settings.users.now') : ago(c.last_seen_at) }) : t('settings.users.never')}</small></span><IconButton label="{t('settings.share.revoke')}：{c.name}" onclick={() => { who = c; ask = true; }}><Trash2 size={20} /></IconButton></li>{/each}</ul>{:else}<p class="dim">{t('settings.share.no_clients')}</p>{/if}
     </Row>
-    <Row id="share_lists" stack>
+    {#if !s.library}<Row id="share_lists" stack>
       {#if lists.length}<ul>{#each lists as l (l.id)}<li><label><input type="checkbox" checked={s.playlists.includes(l.id)} onchange={(e) => save({ playlists: e.currentTarget.checked ? [...s!.playlists, l.id] : s!.playlists.filter((x) => x !== l.id) })} /><span class="cut">{l.name}</span><small class="num">{t('settings.party.songs', { n: l.count })}</small></label></li>{/each}</ul>{:else}<p class="dim">{t('settings.share.no_lists')}</p>{/if}
     </Row>
-    <Switch id="share_keep" checked={s.keep} onchange={(v) => save({ keep: v })} />
+    {#if s.process}<Switch id="share_keep" checked={s.keep} onchange={(v) => save({ keep: v })} />{/if}{/if}
   {/if}
 {/if}
 <Confirm bind:open={ask} title={t('settings.share.revoke_ask', { name: who?.name ?? '' })} hint={t('settings.share.revoke_hint')} action={t('settings.share.revoke')} onyes={() => who && revoke(who)} />

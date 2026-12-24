@@ -21,3 +21,12 @@ it('離開後用房號加入，重新整理會照常連線', async () => {
   let { room } = await setup(); room.start(); FakeWs.all[0].open(); FakeWs.all[0].welcome(); room.leave(); room.enter('111111'); FakeWs.all[1].open(); FakeWs.all[1].welcome(); expect(room.refused).toBeNull();
   ({ room } = await setup()); room.start(); expect(FakeWs.all).toHaveLength(3);
 });
+it('離開後點歌會自動回到房間，並送出這首歌', async () => {
+  const { room } = await setup(); room.start(); FakeWs.all[0].open(); FakeWs.all[0].welcome(); room.leave();
+  expect(room.enqueue({ id: 's1', title: '歌' })).toBe(true); const b = FakeWs.all[1]; b.open(); b.welcome(); expect(room.refused).toBeNull(); expect(b.sent).toContainEqual(expect.objectContaining({ type: 'enqueue', song_id: 's1' }));
+});
+it('離開後點歌要等房間狀態回來，才決定要不要開舞台', async () => {
+  vi.stubGlobal('innerWidth', 1280); vi.doMock('@/app/router.svelte', () => ({ go: () => {} })); const { room } = await setup(), { addSong } = await import('@/pages/remote/add'); room.start(); FakeWs.all[0].open(); FakeWs.all[0].welcome(); room.leave(); const stage = vi.fn();
+  addSong({ id: 's1', title: '歌', readiness: { playable: true } } as never, {}, stage); expect(stage).not.toHaveBeenCalled(); const b = FakeWs.all[1]; b.open(); b.welcome(); vi.advanceTimersByTime(60);
+  expect(stage).toHaveBeenCalledOnce(); expect(b.sent.filter((x) => x.type === 'enqueue')).toHaveLength(1);
+});

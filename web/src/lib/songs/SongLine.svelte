@@ -4,6 +4,7 @@
   import type { Rank as R } from '@/lib/api/types';
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
+  import { CloudDownload } from '@lucide/svelte';
   import Cover from '@/lib/ui/Cover.svelte';
   import { clock } from '@/lib/ui/format';
   import Rank from '@/lib/ui/Rank.svelte';
@@ -15,13 +16,14 @@
 
 <span class={['line', { big: size > 60 }]}>
   <span class="cv"><Cover song={s} {size} />{@render over?.()}</span>
-  <span class="txt"><b class="cut">{s.title}</b><small class="num"><span class="cut">{#if rank}<i class="r"><span class="sr">{t('songs.best')} </span><Rank {rank} size={15} /></i>{/if}{note}</span>{#if length}<span class="len">{clock(s.duration_ms)}</span>{/if}</small>{@render children?.()}</span>
+  <span class="txt"><b class="cut">{s.title}</b><small class="num"><span class="cut">{#if rank}<i class="r"><span class="sr">{t('songs.best')} </span><Rank {rank} size={15} /></i>{/if}{#if s.away}<i class="aw" title={t('songs.away')}><CloudDownload size={16} aria-label={t('songs.away')} /></i>{/if}{note}</span>{#if length}<span class="len">{clock(s.duration_ms)}</span>{/if}</small>{@render children?.()}</span>
   {#if rank}<span class="em" aria-hidden="true"><Emblem {rank} size={30} /></span>{/if}
   {#if length}<span class="num far">{clock(s.duration_ms)}</span>{/if}
   <span class="lv"><Level song={s} /></span>
 </span>
 
 <style>
+  .aw { display: inline-block; margin-right: 6px; vertical-align: -3px; line-height: 0; }
   .line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; container-type: inline-size; } .cv { position: relative; flex: none; } .cv :global(img) { object-position: 50% 30%; }
   .txt { flex: 1; min-width: 0; } .txt > b { display: block; font-weight: 700; line-height: 1.4; } .r { margin-right: 7px; font-style: normal; }
   /* 長度放不下時換到看不見的第二行，不會只露出一半 */

@@ -29,7 +29,7 @@
   const list = $derived(room.queue), cur = $derived(room.room?.phase === 'result' ? null : room.current), can = $derived(queue.can), locked = $derived(room.room?.queue_locked ?? false);
   const plan = $derived(schedule(list, now, left, room.room?.party?.show_result_ms, (room.room?.party?.start_countdown_s ?? 4) * 1000)), item = $derived(open ? list.find((q) => q.id === open) : undefined), at = $derived(item ? list.indexOf(item) : -1), undoable = $derived(!!room.room?.can_undo && room.online && ((!can.reorder && !can.clear) || (!can.view && queue.acted)));
   /** 一次性點歌：完成後才會排入清單。 */
-  const coming = $derived(queue.jobs.filter((j) => j.temporary && !list.some((q) => q.song.id === j.song_id)));
+  const coming = $derived(queue.jobs.filter((j) => (j.temporary || j.library_song) && !list.some((q) => q.song.id === j.song_id)));
   const clockTick = () => { now = Date.now(); left = leftMs(room.room, room.position()); };
 
   /** 評級是自己的成績，只在自己演唱的歌上顯示。 */

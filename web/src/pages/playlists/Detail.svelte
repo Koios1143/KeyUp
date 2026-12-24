@@ -3,6 +3,7 @@
   import { onMount } from 'svelte';
   import { jobText, span } from '@/app/queue/format';
   import { queue } from '@/app/queue/state.svelte';
+  import { askAdd } from '@/app/queue/ask.svelte';
   import { whyText } from '@/app/queue/queue';
   import { go } from '@/app/router.svelte';
   import { api, ApiFail, fileUrl, type ErrorCode, type Playlist, type PlaylistItem, type Song } from '@/lib/api';
@@ -72,6 +73,7 @@
     // 插播一律排到最前面，反過來送出才會維持順序。
     await queue.addMany(l.length, () => { for (const i of next ? l.toReversed() : l) room.send({ type: 'enqueue', song_id: i.song!.id, key: i.key ?? null, next, singers: [] }); }); busy = false; if (picking) { picking = false; sel = new Set(); }
   }
+  const one = (i: PlaylistItem, next = false) => { if (i.song) askAdd.want(i.song, { next, key: i.key }, () => void enqueue([i], next)); };
   async function enqueueAll(shuffle: boolean) { if (!list || blocked()) return; busy = true; const id = list.id; await queue.addMany(ready.length, () => room.send({ type: 'enqueue_playlist', playlist_id: id, shuffle })); busy = false; }
   async function del() { if (!list) return; busy = true; try { await api.deletePlaylist(list.id); toast(t('playlists.deleted', { name: list.name })); go('/playlists', true); } catch (e) { fail(e); } busy = false; }
 
@@ -134,7 +136,7 @@
             {:else}<span class="ph">{#if i.job?.thumbnail}<img src={i.job.thumbnail} alt="" referrerpolicy="no-referrer" />{/if}</span><span class="txt"><b class="cut">{title}</b><small class="cut num">{i.job?.artist}</small>{@render state()}</span>{/if}
           </button>
           {#if !picking}
-            {#if i.song}<IconButton label="{t('songs.add')}：{title}" disabled={!isReady(i) || !!can.add} onclick={() => enqueue([i])}><Plus size={22} /></IconButton>{/if}
+            {#if i.song}<IconButton label="{t('songs.add')}：{title}" disabled={!isReady(i) || !!can.add} onclick={() => one(i)}><Plus size={22} /></IconButton>{/if}
             <span class="more"><IconButton label={t('playlists.more', { title })} onclick={() => (menu = i.id)}><Ellipsis size={20} /></IconButton></span>
           {/if}
         {/snippet}
@@ -145,7 +147,7 @@
     <AddSongs bind:open={adding} {list} onchange={(l) => (list = l)} />
     <Export bind:open={exporting} songs={songsOf((target.length ? target : items).filter(isReady))} skipped={(target.length ? target : items).filter((i) => !isReady(i)).length} playlistId={target.length ? null : list.id} />
     <AddToPlaylist bind:open={other} songs={songsOf(target)} key={target.length === 1 ? target[0].key : null} exclude={list.id} />
-    <ItemMenu {item} editable={edit} canAdd={!can.add && !!item && isReady(item)} canNext={mayNext && !!item && isReady(item)} onclose={() => (menu = null)} onkey={setKey} onaction={(a, i) => { if (a === 'add' || a === 'next') void enqueue([i], a === 'next'); else if (a === 'other') { target = [i]; other = true; } else void remove([i]); }} />
+    <ItemMenu {item} editable={edit} canAdd={!can.add && !!item && isReady(item)} canNext={mayNext && !!item && isReady(item)} onclose={() => (menu = null)} onkey={setKey} onaction={(a, i) => { if (a === 'add' || a === 'next') one(i, a === 'next'); else if (a === 'other') { target = [i]; other = true; } else void remove([i]); }} />
     <Sheet bind:open={deleting} title={t('playlists.delete_q', { name: list.name })} center><p class="dim">{t('playlists.delete_h')}</p>{#snippet footer()}<Button variant="ghost" onclick={() => (deleting = false)}>{t('common.cancel')}</Button><Button variant="danger" {busy} onclick={del}>{t('playlists.delete')}</Button>{/snippet}</Sheet>
   {:else}<p class="dim" role="status">{t('common.loading')}</p>{/if}
 </main>

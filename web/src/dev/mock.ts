@@ -30,13 +30,15 @@ function art(i: number, color: string) {
   return c.toDataURL('image/jpeg', 0.85);
 }
 export const songs: Song[] = RAW.map(([title, artist, lang, sec, bpm, color], i) => ({
-  id: `song${i}`, title, artist, mode: 'full', temporary: false, confirmed: true, album: null, year: 2020 + (i % 6), lang, duration_ms: sec * 1000, bpm, musical_key: null, tags: [], color,
+  id: `song${i}`, title, artist, mode: 'full', temporary: false, away: false, confirmed: true, album: null, year: 2020 + (i % 6), lang, duration_ms: sec * 1000, bpm, musical_key: null, tags: [], color,
   source: { platform: i % 3 ? 'youtube' : 'bilibili', uploader: '示範資料' }, stems: { original: { path: 'original.flac', mime: 'audio/flac', bytes: 3e7, gain_db: 0 } }, video: null, cover: { path: art(i, color), mime: 'image/jpeg', bytes: 5e4, gain_db: 0 },
   preview_ms: 62000, sections: [{ kind: 'chorus', start_ms: 62000, end_ms: 90000 }], range: { low: 50 + (i % 9), high: 71 + (i % 8), p10: 54 + (i % 9), p90: 66 + (i % 8) }, difficulty: 2 + ((i * 1.7) % 7), parts: i % 7 === 2 ? 2 : 1,
   readiness: { playable: true, stems: i !== 9, lyrics: i !== 9, timing: i !== 9, melody: i !== 9 && i !== 12, video: true }, quality: { lyrics: 0.94, timing: 0.9, melody: 0.88, origin: 'none', needs_review: i === 5, conflicts: i === 5 ? 3 : 0 } as Song['quality'],
   added_at: now - i * 864e5, play_count: (i * 5) % 13, last_played_at: now - i * 36e5,
 }));
 mockLibrary(songs);
+/** ?library：有幾首歌存放在歌曲庫那台，還沒下載 */
+if (new URLSearchParams(location.search).has('library')) for (const i of [1, 4, 7]) Object.assign(songs[i], { away: true, stems: {}, readiness: { ...songs[i].readiness, playable: false, lyrics: false, timing: false, video: false } });
 const person = (id: string, name: string, color: string, role: Profile['role'], level: number): Profile => ({ id, name, role, bio: '', card: { layout: 'banner', color, pattern: 'waves', badges: ['first_song'] }, has_pin: role === 'owner', pending: false, level, created_at: now - 9e9, last_seen_at: now });
 export const profiles = [person('p1', '小恩', '#9ccaff', 'owner', 12), person('p2', '阿哲', '#ffc9d6', 'member', 7), person('p3', 'Mika', '#ffd99c', 'member', 21), person('p4', '訪客', '#c6c6cc', 'guest', 1)];
 export const performances: Performance[] = Array.from({ length: 26 }, (_, i) => {

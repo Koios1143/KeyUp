@@ -22,6 +22,7 @@
   <div class="r">
     <Segmented label={t('editor.part.label')} value={line.part} options={parts} onchange={(p) => ed.run(t('editor.op.part'), L.setLine(ed.doc, [line.id], { part: p }))} />
     <button class={['bg', { on: line.background }]} aria-pressed={line.background} onclick={() => ed.run(t('editor.op.part'), L.setLine(ed.doc, [line.id], { background: !line.background }))}>{t('editor.background')}</button>
+    <button class={['bg', { on: line.spoken }]} aria-pressed={!!line.spoken} title={t('editor.spoken_hint')} onclick={() => ed.run(t('editor.op.spoken'), L.setLine(ed.doc, [line.id], { spoken: !line.spoken }))}>{t('editor.spoken')}</button>
     <span class="act">
       {#if !ed.untimed}<IconButton label={t('editor.play_line')} onclick={() => ed.playLine(line)}><Play size={20} /></IconButton>{/if}
       <IconButton label={t('editor.merge_next')} disabled={!L.nextInLane(ed.doc, line)} onclick={() => ed.run(t('editor.op.merge_line'), L.mergeLines(ed.doc, line.id))}><ArrowDownToLine size={20} /></IconButton>

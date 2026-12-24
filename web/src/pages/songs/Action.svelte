@@ -7,8 +7,8 @@
   import Logo from '@/lib/ui/Logo.svelte';
   import { motion } from '@/lib/ui/motion';
   import { startsNow } from '../remote/start';
-  let { disc = false, disabled = false, onclick }: { disc?: boolean; disabled?: boolean; onclick: () => void } = $props();
-  const now = $derived(startsNow(room.room, (innerWidth.current ?? 0) >= 760)), label = $derived(disabled ? t('songs.not_ready') : now ? t('songs.sing') : t('songs.add'));
+  let { disc = false, disabled = false, later = false, onclick }: { disc?: boolean; disabled?: boolean; /** 還要先下載，不會馬上開始 */ later?: boolean; onclick: () => void } = $props();
+  const now = $derived(!later && startsNow(room.room, (innerWidth.current ?? 0) >= 760)), label = $derived(disabled ? t('songs.not_ready') : now ? t('songs.sing') : t('songs.add'));
   let el = $state<HTMLElement>();
   $effect(() => { const e = el; if (!e) return; let was = -1; const put = (k: number, age: number) => { if (k === was) return; was = k; e.style.setProperty('--k', k.toFixed(3)); e.style.setProperty('--r', age.toFixed(3)); }; return beat.on((x) => { const k = x && motion() === 'full' ? x.pulse : 0; put(k, k ? 1 - k : 1); }); });
 </script>

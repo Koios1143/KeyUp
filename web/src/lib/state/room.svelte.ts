@@ -43,10 +43,12 @@ class RoomState {
   onerror(f: (code: string) => void) { this.watchers.add(f); return () => { this.watchers.delete(f); }; }
   private watchers = new Set<(code: string) => void>();
   /** 回傳有沒有送出。 */
-  enqueue(song: Pick<Song, 'id' | 'title'>, opts: { next?: boolean; key?: number | null; singers?: SingerSlot[] } = {}) {
+  enqueue(song: Pick<Song, 'id' | 'title'> & { away?: boolean }, opts: { next?: boolean; key?: number | null; singers?: SingerSlot[] } = {}) {
     if (this.room?.members.find((m) => m.id === this.memberId)?.kind === 'viewer') { toast(t('queue.reason.viewer'), 'bad'); return false; }
+    if (this.refused === 'left') this.comeBack(); // 離開後又點歌，就是要回來
     if (this.outside) { toast(this.why, 'bad'); return false; }
-    this.expect(song.id, song.title, opts.next ? 'songs.queued_next' : 'songs.queued'); this.send({ type: 'enqueue', song_id: song.id, key: opts.key ?? null, next: opts.next ?? false, singers: opts.singers ?? [] }); queueMicrotask(() => this.settle()); return true;
+    if (song.away) toast(t(this.online ? 'songs.fetching' : 'common.sent_later', { title: song.title })); else this.expect(song.id, song.title, opts.next ? 'songs.queued_next' : 'songs.queued');
+    this.send({ type: 'enqueue', song_id: song.id, key: opts.key ?? null, next: opts.next ?? false, singers: opts.singers ?? [] }); queueMicrotask(() => this.settle()); return true;
   }
   /** 送出但還沒在清單裡看到的點歌。伺服器可能拒絕（已達上限、清單鎖定），看到了才說「已點」。 */
   private awaited: { song: string; title: string; key: 'songs.queued' | 'songs.queued_next'; until: number; /** 點的時候沒有歌在播放或排隊，會馬上開始 */ first: boolean; }[] = [];

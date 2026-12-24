@@ -31,11 +31,11 @@ export function bodyOf(r: SongReview, e: Edit): Partial<ConfirmRequest> {
   const title = e.title?.trim(), artist = e.artist?.trim();
   return { ...(title && title !== r.title ? { title } : {}), ...(artist !== undefined && artist !== r.artist ? { artist } : e.unknown && !(artist ?? r.artist) ? { artist: '' } : {}), ...(e.lang && e.lang !== r.lang ? { lang: e.lang } : {}), ...(e.text.trim() ? { lyrics: e.text.trim() } : e.candidate ? { candidate: { origin: e.candidate.origin, external_id: e.candidate.external_id } } : {}) };
 }
-const ABOUT: Record<Doubt, 'title' | 'artist' | 'lang' | 'lyrics'> = { lang_unsure: 'lang', title_unsure: 'title', artist_unsure: 'artist', no_lyrics: 'lyrics', length_differs: 'lyrics', low_match: 'lyrics', other_version: 'lyrics', changed_after_confirm: 'lyrics' };
+const ABOUT: Record<Doubt, 'title' | 'artist' | 'lang' | 'lyrics'> = { lang_unsure: 'lang', title_unsure: 'title', artist_unsure: 'artist', no_lyrics: 'lyrics', no_voice: 'lyrics', length_differs: 'lyrics', low_match: 'lyrics', other_version: 'lyrics', changed_after_confirm: 'lyrics' };
 /** 某個欄位旁邊要說明的疑點。使用者已經改過的欄位不再提醒。 */
 export const doubtsOn = (r: SongReview, e: Edit, field: 'title' | 'artist' | 'lyrics') => ((field === 'title' ? e.title !== null : field === 'artist' ? e.artist !== null : relyriced(e)) ? [] : r.doubts.filter((d) => ABOUT[d] === field));
 /** 語言不確定會影響聽寫與讀音，沒有選過就提醒。 */
-export const langUnsure = (r: SongReview, e: Edit) => e.lang === null && (r.lang === 'unknown' || r.doubts.includes('lang_unsure'));
+export const langUnsure = (r: SongReview, e: Edit) => e.lang === null && !r.doubts.includes('no_voice') && (r.lang === 'unknown' || r.doubts.includes('lang_unsure'));
 /** 收合時的一行說明；歌名與歌手都不確定時合成一句。 */
 export function brief(r: SongReview, e: Edit): string {
   if (!(e.title ?? r.title).trim()) return t('import.review.short.need_title'); if (needsArtist(r, e)) return t('import.review.short.need_artist');

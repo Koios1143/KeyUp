@@ -7,7 +7,7 @@ export function preset(s: Scenario): SettingsPatch & { features: Features } {
   return {
     scenario: s,
     features: { microphone: !server, scoring: true, video: true, phone_remote: shared, online_rooms: server, online_import: true, accounts: true, approve_accounts: shared, guests: shared, recording: false, public_api: server },
-    audio: { cancel_bleed: console },
+    audio: { cancel_bleed: !server },
     network: { lan: shared, https: shared ? 'self_signed' : 'off' },
     party: { fair_queue: console },
   };

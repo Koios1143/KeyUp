@@ -1,6 +1,6 @@
 <!-- 桌機清單的一列：左邊斜切的難度色塊與暗面，封面在右邊清楚露出。鍵盤操作由整個清單處理。 -->
 <script lang="ts">
-  import { Check, Heart, ListMusic } from '@lucide/svelte';
+  import { Check, CloudDownload, Heart, ListMusic } from '@lucide/svelte';
   import { fileUrl, type Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { mine } from '@/lib/songs/best.svelte';
@@ -28,7 +28,7 @@
   <span class="art" bind:this={box}>{#if s.cover}<img src={fileUrl(s.id, s.cover.path)} alt="" decoding="async" draggable="false" />{:else}<i style:background={s.color ?? '#2a2a30'}></i>{/if}</span><span class="side"></span>
   {#if !s.readiness.stems}<span class="lv wait">{t('songs.not_ready')}</span>{:else if diff}<span class="lv num" style:background={tone.bg} style:color={tone.ink} title={t('songs.difficulty')}><span class="sr">{t('songs.difficulty')} </span>{diff.text}</span>{:else}<span class="lv wait" title={t('songs.difficulty')}>–</span>{/if}
   <div class="txt"><b class="cut">{s.title}</b>
-    <small class="num">{#if at !== undefined}<span class="m strong"><ListMusic size={15 * rem} aria-hidden="true" />{at ? t('songs.in_queue', { n: at }) : t('songs.now')}</span>{:else if isNew(s, today)}<span class="m strong">{t('songs.fresh')}</span>{/if}{#if session.isFavorite(s.id)}<span class="m"><Heart size={14 * rem} fill="currentColor" aria-label={t('songs.filter.favorites')} /></span>{/if}<span class={['cut', { none: !s.artist }]}>{s.artist || t('songs.no_artist')}</span><span>{clock(s.duration_ms)}</span></small></div>
+    <small class="num">{#if at !== undefined}<span class="m strong"><ListMusic size={15 * rem} aria-hidden="true" />{at ? t('songs.in_queue', { n: at }) : t('songs.now')}</span>{:else if isNew(s, today)}<span class="m strong">{t('songs.fresh')}</span>{/if}{#if s.away}<span class="m" title={t('songs.away')}><CloudDownload size={16 * rem} aria-label={t('songs.away')} /></span>{/if}{#if session.isFavorite(s.id)}<span class="m"><Heart size={14 * rem} fill="currentColor" aria-label={t('songs.filter.favorites')} /></span>{/if}<span class={['cut', { none: !s.artist }]}>{s.artist || t('songs.no_artist')}</span><span>{clock(s.duration_ms)}</span></small></div>
   {#if best && !(big && open)}<span class="em"><Emblem rank={best.rank} size={(42 + (open ? 0 : 12 * p.near)) * rem} /></span>{/if}
   {#if lib.picking}<span class={['ck', { yes }]}>{#if yes}<Check size={18 * rem} strokeWidth={3} />{/if}</span>{/if}
   <span class="hv"></span><span class="fl"></span>

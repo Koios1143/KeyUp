@@ -83,7 +83,7 @@ function token(c: CanvasRenderingContext2D, s: Scene, t: EToken, a: number, b: n
 }
 function note(c: CanvasRenderingContext2D, s: Scene, n: ENote, X: (n: number) => number, o: number) {
   const { view: v, lay: L, pal } = s, a = X(n.start_ms + o), w = X(n.end_ms + o) - a, h = Math.max(6, v.row - 1), y = L.roll.y + yOf(v, n.midi) - h / 2; if (y > L.h || y + h < L.roll.y) return;
-  const sel = s.notes.has(n.id), col = pal.parts[n.part]; round(c, a, y, w - 1, h, 4); c.fillStyle = col; c.globalAlpha = sel ? 1 : n.tok === null ? 0.12 : n.confidence < 0.6 ? 0.28 : 0.5; c.fill(); c.globalAlpha = 1;
+  const sel = s.notes.has(n.id), col = pal.parts[n.part]; round(c, a, y, w - 1, h, 4); c.fillStyle = col; c.globalAlpha = sel ? 1 : n.tok === null || (n.line !== null && s.doc.lines.find((l) => l.id === n.line)?.spoken) ? 0.12 : n.confidence < 0.6 ? 0.28 : 0.5; c.fill(); c.globalAlpha = 1;
   if (!sel) { c.strokeStyle = col; c.globalAlpha = n.confidence < 0.6 ? 0.9 : 0.75; c.lineWidth = 1; if (n.confidence < 0.6) c.setLineDash([3, 3]); c.stroke(); c.setLineDash([]); c.globalAlpha = 1; }
 }
 /** 音符上的字畫在音高線上面，加深色描邊才看得清楚。 */

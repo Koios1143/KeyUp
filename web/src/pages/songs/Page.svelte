@@ -1,12 +1,15 @@
 <script lang="ts">
   import { ChevronDown, Download, Plus } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
+  import { askAdd } from '@/app/queue/ask.svelte';
   import { go, router } from '@/app/router.svelte';
   import { fileUrl, type Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
+  import { canQueue } from '@/lib/playlists';
   import { suggestKey } from '@/lib/state/keyfit';
   import { Governor } from '@/stage/render/quality';
   import { room } from '@/lib/state/room.svelte';
+  import { socket } from '@/lib/state/socket';
   import { session } from '@/lib/state/session.svelte';
   import { beat } from '@/lib/ui/beat';
   import Button from '@/lib/ui/Button.svelte';
@@ -40,7 +43,7 @@
 
   onMount(() => {
     const q = router.query.get('q'); if (q) lib.q = q; lib.load();
-    const m = matchMedia('(max-width: 759px)'), f = () => (phone = m.matches); f(); m.addEventListener('change', f); return () => { m.removeEventListener('change', f); previewer.stop(); chrome(false); };
+    const m = matchMedia('(max-width: 759px)'), f = () => (phone = m.matches); f(); m.addEventListener('change', f); const off = socket.on('song_updated', (x) => { lib.changed(x.song); if (sheet?.id === x.song.id) sheet = x.song; }); return () => { off(); m.removeEventListener('change', f); previewer.stop(); chrome(false); };
   });
   // 換歌時套用建議 Key，並在停留後試聽副歌。
   const fits = (s: Song | null) => (s && session.me?.singer.auto_key ? (suggestKey(s.range, lib.stats?.range) ?? 0) : 0);
@@ -50,6 +53,7 @@
   /** 主機正在播放或即將開始時，這裡保持安靜。 */
   const busy = $derived(!!room.current && (!!room.transport?.playing || room.room?.phase === 'ready'));
   $effect(() => { if (leaving) return; if (song && lib.preview && !busy) previewer.play(song); else if (!busy && lib.preview && lib.q && previewer.heard) previewer.muffle(true, 250); else { previewer.release(260); previewer.stop(); } });
+  $effect(() => { if (!leaving) previewer.tune(key); });
   $effect(() => { previewer.hush(hidden); });
   // 拍點跟著聽得到的聲音：試聽，或正在演唱的歌。
   const singing = $derived(room.current && room.transport?.playing && room.room?.phase === 'singing' ? room.current.song.id : null), heard = $derived(hidden ? null : (previewer.heard ?? singing)), own = $derived(!!previewer.heard);
@@ -71,7 +75,8 @@
   /** 導覽列與播放列跟著選歌頁一起退場。 */
   const chrome = (away: boolean) => document.documentElement.classList.toggle('no-chrome', away);
   function add(s: Song, next = false) {
-    if (!s.readiness.playable || leaving) return; flush(); wheel?.flash(s.id); addSong(s, { next: next && mayInsert(), key }, () => enter(s)); sheet = null;
+    if (!canQueue(s) || leaving) return; flush();
+    const opts = { next: next && mayInsert(), key }; askAdd.want(s, opts, () => { wheel?.flash(s.id); addSong(s, opts, () => enter(s)); sheet = null; });
   }
   /** 進入舞台：資訊、篩選與其他歌曲各自退場，選中的歌留到最後，再帶著封面與歌名過去。音樂變悶但不中斷。 */
   function enter(s: Song) {
@@ -88,7 +93,7 @@
     if (phone || leaving || document.querySelector('dialog[open]')) return; const el = e.target as HTMLElement, typing = el === input, field = typing || /^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName), ctl = !typing && !!el.closest('button, a, select, [role=radio]');
     const step: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8 };
     if (e.key in step && (!field || typing)) { e.preventDefault(); pressed = true; if (e.shiftKey && !typing && Math.abs(step[e.key]) === 1) lib.go(section(step[e.key])); else lib.move(step[e.key]); }
-    else if (e.key === 'Enter' && !ctl && !e.isComposing && lib.song) { e.preventDefault(); if (lib.picking) lib.toggle(lib.song); else add(lib.song, e.shiftKey); }
+    else if (e.key === 'Enter' && !ctl && !e.isComposing && lib.song) { e.preventDefault(); if (e.repeat) return; if (lib.picking) lib.toggle(lib.song); else add(lib.song, e.shiftKey); }
     else if (e.key === ' ' && lib.picking && !field && !ctl && lib.song) { e.preventDefault(); lib.toggle(lib.song); }
     else if (e.key === 'Escape' && lib.picking) lib.endPick();
     else if (e.key === 'Escape' && lib.q) { lib.q = ''; lib.load(); }
@@ -121,7 +126,7 @@
         {#each lib.items as s, i (s.id)}
           {#if titles[i]}<li class="grp">{nameOf(titles[i]!)}</li>{/if}
           <li><PhoneRow song={s} onclick={() => { if (lib.picking) lib.toggle(s); else sheet = s; }} />
-            {#if !lib.picking}<span class="plus"><IconButton label="{t('songs.add')}：{s.title}" disabled={!s.readiness.playable} onclick={() => room.enqueue(s)}><Plus /></IconButton></span>{/if}</li>
+            {#if !lib.picking}<span class="plus"><IconButton label="{t('songs.add')}：{s.title}" disabled={!canQueue(s)} onclick={() => askAdd.want(s, {}, () => room.enqueue(s))}><Plus /></IconButton></span>{/if}</li>
         {/each}
       </ul>
       <span bind:this={end}></span>
@@ -144,7 +149,7 @@
     <div class="top"><Filters bind:input /></div>
     {#if lib.items.length}<p class="keys num"><span><kbd>↑</kbd><kbd>↓</kbd>{t('songs.keys.move')}</span><span><kbd>←</kbd><kbd>→</kbd>{t('common.key')}</span>{#if lib.picking}<span><kbd>Space</kbd>{t('songs.pick.toggle')}</span>{:else}<span><kbd>Enter</kbd>{t('songs.keys.add')}</span>{/if}{#if mayInsert() && !lib.picking}<span><kbd>Shift</kbd><kbd>Enter</kbd>{t('songs.keys.next')}</span>{/if}<span>{lib.index + 1} / {lib.total}</span></p>{/if}
   </main>
-  {#if target && !lib.picking}<div class={['main', { leaving, peek }]}><Action disc disabled={!target.readiness.playable} onclick={() => add(target)} /></div>{/if}
+  {#if target && !lib.picking}<div class={['main', { leaving, peek }]}><Action disc later={target.away} disabled={!canQueue(target)} onclick={() => add(target)} /></div>{/if}
 {/if}
 
 <style>

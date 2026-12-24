@@ -5,6 +5,7 @@
   import { api, ApiFail, type Me, type SingerPrefs } from '@/lib/api';
   import type { VoiceFx } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
+  import { prefs } from '@/lib/state/prefs.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -46,6 +47,7 @@
 <div class="cols">
   <div>
     <div id="p-auto_key"><Toggle label={t('profile.singer.auto_key')} hint={t('profile.singer.auto_key_hint')} checked={me.singer.auto_key} onchange={(v) => change({ auto_key: v })} /></div>
+    <div id="p-confirm_add"><Toggle label={t('profile.singer.confirm_add')} hint={t('profile.singer.confirm_add_hint')} checked={prefs.ui.confirm_add} onchange={(v) => { prefs.ui.confirm_add = v; prefs.save(); }} /></div>
     <div id="p-fill_in"><Toggle label={t('profile.singer.fill_in')} hint={t('profile.singer.fill_in_hint')} checked={me.singer.fill_in} onchange={(v) => change({ fill_in: v })} /></div>
     <div id="p-record"><Toggle label={t('profile.singer.record')} hint={t('profile.singer.record_hint')} checked={me.singer.save_recordings} disabled={session.info?.features.recording === false} onchange={(v) => change({ save_recordings: v })} />{#if session.info?.features.recording === false}<p class="why">{t(session.isOwner ? 'profile.singer.record_off_mine' : 'profile.singer.record_off')}{#if session.isOwner} <a href="/settings/scenario?f=f_recording">{t('profile.singer.record_open')}</a>{/if}</p>{/if}</div>
     <div id="p-public"><Toggle label={t('profile.singer.public')} hint={t('profile.singer.public_hint')} checked={me.singer.public_scores} onchange={(v) => change({ public_scores: v })} /></div>

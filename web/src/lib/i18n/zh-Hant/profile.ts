@@ -35,6 +35,7 @@ export default {
     avatar: '更換頭像', avatar_off: '移除頭像', banner: '更換橫幅', banner_off: '移除橫幅', save: '儲存', saved: '名片已更新', image_saved: '圖片已更新', name_taken: '這個名稱已經有人使用',
   },
   singer: {
+    confirm_add: '點歌前先確認', confirm_add_hint: '避免誤點。關閉後，按下就會直接點歌或插播。',
     fx: '套用我的麥克風效果', fx_hint: '登入後輪到你唱時自動套用。關閉時使用麥克風原本的設定。', fx_mine: '我的效果', fx_edit: '調整', fx_title: '我的麥克風效果', fx_custom: '自訂', fx_where: '變更會自動儲存。音準修正和變聲需要在主機輸出人聲時才有作用。',
     auto_key: '自動建議 Key', auto_key_hint: '選歌時依你的音域調整 Key。', guide: '原唱引導音量', guide_hint: '演唱時原唱的音量。設為 0 就聽不到原唱。', fill_in: '自動補原唱', fill_in_hint: '停止演唱時由原唱接上。', record: '儲存錄音', record_hint: '每次演唱的歌聲存在主機，只有你、合唱者和主機擁有者能聽。共用麥克風時，每個人都開啟才會錄。', record_off: '擁有者已關閉錄音功能。', record_off_mine: '這台主機的錄音功能已關閉。', record_open: '到設定開啟', public: '公開成績', public_hint: '同一台主機的人可以看到你的成績、音域和徽章，並列入排行。',
     sign_out_failed: '登出失敗，你仍在登入狀態。請確認能連到主機後再試一次。',
@@ -48,7 +49,7 @@ export default {
     map: '音高', map_hint: '拖曳移動，點一句看細節', map_label: '整首歌的音高圖，左右方向鍵移動', target: '目標音', voice: '你的歌聲', voice_of: '{name}的歌聲', off: '偏離超過 1 個半音', zoom: '縮放', prev: '上一句', next: '下一句', no_chart: '這首歌沒有音高譜', no_trace: '沒有保留音高資料', octave: '已換算到與目標相同的八度',
     lines: '逐句成績', all: '全部', weak: '需加強', no_weak: '沒有需要加強的句子', cents_high: '平均偏高 {n} 音分', cents_low: '平均偏低 {n} 音分', cents_ok: '音準誤差 {n} 音分內', late: '晚 {n} 毫秒', early: '早 {n} 毫秒', on_time: '準時', line_n: '第 {n} 句',
     judge: { perfect: 'PERFECT', great: 'GREAT', good: 'GOOD', miss: 'MISS' },
-    tip: { accurate: '音準和節奏都準確', flat: '音偏低，再往上唱一點', sharp: '音偏高，往下收一點', late_start: '進得太晚，提早換氣', early_start: '進得太早，等到字亮起再唱', slow_slide: '換音太慢，直接唱到目標音', dropped_tail: '尾音往下掉或提早結束', unstable: '音不穩定，放慢速度練習', short_note: '音沒有撐滿長度', too_quiet: '音量太小，靠近麥克風', not_sung: '沒有唱' },
+    tip: { accurate: '音準和節奏都準確', flat: '音偏低，再往上唱一點', sharp: '音偏高，往下收一點', late_start: '進得太晚，提早換氣', early_start: '進得太早，等到字亮起再唱', slow_slide: '換音太慢，直接唱到目標音', dropped_tail: '尾音往下掉或提早結束', unstable: '音不穩定，放慢速度練習', short_note: '音沒有撐滿長度', too_quiet: '音量太小，靠近麥克風', not_sung: '沒有唱' }, tip_said: '有跟上節奏', tip_said_short: '有些字沒有說到', said: '講話：只看節奏，不比音準',
     techniques: '技巧', no_techniques: '沒有偵測到技巧', technique: { vibrato: '抖音', scoop: '滑音', fall: '下滑', kobushi: '轉音', hold: '長音' }, technique_go: '看下一處',
     compare: '歷次成績', first: '第一次唱這首歌。之後的成績會列在這裡比較。', attempt: '第 {n} 次', now: '這次', before: '前一次', best_col: '最佳', change: '與前一次差距', chart_label: '歷次總分', open: '查看',
     share_title: '分享成績', wide: '橫式', tall: '直式', download: '下載圖片', send: '分享', making: '正在產生圖片', share_failed: '無法產生圖片，請重試。', file: '{title} 演唱成績',

@@ -14,6 +14,7 @@ export const DEFAULT_PREFS: UiPrefs = {
   pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6 },
   lyrics: { layout: 'karaoke', scale: 1, ruby: 'auto', chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
   stage: { backdrop: 'video', dim: 0.35, items: [], clean_video: true, subtitles: 'keep' },
+  confirm_add: true,
 };
 const dark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 120; };
 
@@ -38,9 +39,10 @@ class Prefs {
     this.apply(); clearTimeout(this.timer);
     this.timer = setTimeout(() => { const ui = $state.snapshot(this.ui); try { localStorage.setItem('kara_ui', JSON.stringify(ui)); } catch { /* 略 */ } if (getToken()) api.patchMe({ ui }).catch(() => {}); }, 400);
   }
-  reset() { this.ui = structuredClone(DEFAULT_PREFS); this.save(); }
+  /** 還原外觀。點歌確認不屬於外觀，維持原樣。 */
+  reset() { this.ui = { ...structuredClone(DEFAULT_PREFS), confirm_add: this.ui.confirm_add }; this.save(); }
 }
 function merge(base: UiPrefs, over: Partial<UiPrefs>): UiPrefs {
-  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics }, stage: { ...base.stage, ...over.stage } };
+  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics }, stage: { ...base.stage, ...over.stage }, confirm_add: over.confirm_add ?? base.confirm_add };
 }
 export const prefs = new Prefs();

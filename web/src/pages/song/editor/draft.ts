@@ -10,7 +10,7 @@ export function dropDraft(id: string) { try { localStorage.removeItem(key(id)); 
 
 /** 譜面內容的指紋（cyrb53）。伺服器沒有版本檢查時，用來發現別人已存過新版本。 */
 export function fingerprint(c: Chart): string {
-  const norm = JSON.stringify([c.version, c.offset_ms, c.beats_ms, c.lines.map((l) => [l.id, l.start_ms, l.end_ms, l.part, l.background, l.origin, Object.entries(l.translations).sort(([a], [b]) => (a < b ? -1 : 1)), l.tokens.map((t) => [t.text, t.start_ms, t.end_ms, t.ruby ?? null, t.roman ?? null])]), c.notes.map((n) => [n.start_ms, n.end_ms, Math.round(n.midi * 100), n.part, n.line ?? null, n.token ?? null])]);
+  const norm = JSON.stringify([c.version, c.offset_ms, c.beats_ms, c.lines.map((l) => [l.id, l.start_ms, l.end_ms, l.part, l.background, l.spoken ?? null, l.origin, Object.entries(l.translations).sort(([a], [b]) => (a < b ? -1 : 1)), l.tokens.map((t) => [t.text, t.start_ms, t.end_ms, t.ruby ?? null, t.roman ?? null])]), c.notes.map((n) => [n.start_ms, n.end_ms, Math.round(n.midi * 100), n.part, n.line ?? null, n.token ?? null])]);
   let a = 0xdeadbeef, b = 0x41c6ce57; for (let i = 0; i < norm.length; i++) { const x = norm.charCodeAt(i); a = Math.imul(a ^ x, 2654435761); b = Math.imul(b ^ x, 1597334677); }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909); b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909); return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }

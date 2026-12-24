@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Download, ExternalLink, Trash2, X } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
-  import { api, type Lang, type ModelInfo, type ModelTier, type PlanItem, type PlanRequest, upkeep } from '@/lib/api';
+  import { api, type Lang, type ModelInfo, type PlanItem, type PresetId, type PlanRequest, upkeep } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -10,26 +10,38 @@
   import { held, why } from '@/lib/progress';
   import Slider from '@/lib/ui/Slider.svelte';
   import Choice from './Choice.svelte';
-  import Compute from './Compute.svelte';
   import Confirm from './Confirm.svelte';
   import Downloads from './Downloads.svelte';
   import { added, byTask, fromModel, LANGS, purpose, removable, sum, taskName, toGet } from './downloads';
   import Hardware from './Hardware.svelte';
   import { models } from './modelStore.svelte';
+  import { blockText, patchOf, picks, presetHint, vramLine } from './options';
   import Pick from './Pick.svelte';
   import Row from './Row.svelte';
-  import { hint, label } from './sections';
+  import { label } from './sections';
   import { errorText, store, type SettingsPatch } from './store.svelte';
   import Switch from './Switch.svelte';
   import TextRow from './TextRow.svelte';
 
   const m = $derived(store.s!.models), list = $derived(models.list ?? []), plan = $derived(models.plan), items = $derived(plan?.items ?? []), want = $derived(new Set(items.map((x) => x.id))), missing = $derived(toGet(items));
-  const real = (v: ModelTier) => (v === 'auto' ? (models.hw?.recommended_tier ?? 'standard') : v), tierName = (v: ModelTier) => t(`settings.models.${v}.l`);
+  type Way = PresetId | 'custom' | 'off';
+  const opt = $derived(models.options), way = $derived<Way | null>(m.tier === 'off' ? 'off' : opt ? (opt.current ?? 'custom') : null);
+  const ways = $derived([
+    ...(opt?.presets ?? []).map((p) => ({ value: p.id as Way, label: t(`settings.models.${p.id}.l`), hint: presetHint(p), tag: [p.recommended ? t('settings.models.recommended') : '', t('settings.models.need', { size: bytes(p.bytes) })].filter(Boolean).join('　'), blocked: p.blocked && blockText(p.blocked) })),
+    ...(way === 'custom' ? [{ value: 'custom' as Way, label: t('settings.models.custom.l'), hint: t('settings.models.custom.h'), tag: t('settings.models.need', { size: bytes(opt!.bytes) }) }] : []),
+    { value: 'off' as Way, label: t('settings.models.off.l'), hint: t('settings.models.off.h') },
+  ]);
+  /** 換預設會取代個別指定的模型。 */
+  function choose(v: Way) {
+    if (v === 'custom') return;
+    if (v === 'off') { change({ tier: 'off' }, { tier: 'off' }); return; }
+    const p = picks(opt!.presets.find((x) => x.id === v)!, models.hw); change(p, patchOf(p, m.overrides), true);
+  }
   let all = $state(false), busy = $state(false), gone = $state<ModelInfo | null>(null), ask = $state(false);
   const first = (x: ModelInfo) => x.tasks.toSorted(byTask)[0], shown = $derived((all ? list : list.filter((x) => want.has(x.id) || x.state !== 'missing')).toSorted((a, b) => byTask(first(a), first(b)))), tools = $derived(items.filter((x) => x.kind !== 'model' && x.state !== 'ready'));
   const tasks = (x: ModelInfo) => purpose(items.find((i) => i.id === x.id) ?? fromModel(x));
-  /** 有兩個以上的模型可選、而且目前的語言用得到的工作。 */
-  const choices = $derived(Object.keys(plan?.defaults ?? {}).filter((k) => list.filter((x) => x.tasks.includes(k)).length > 1).toSorted(byTask));
+  /** 有兩個以上的模型可選、而且目前的語言用得到的工作。不能在這台執行的列出原因，不能選。 */
+  const choices = $derived(m.tier === 'off' ? [] : Object.entries(opt?.choices ?? {}).toSorted((a, b) => byTask(a[0], b[0])));
   onMount(() => models.use());
   const wanted = $derived(JSON.stringify([m.tier, m.languages, m.overrides, m.split_backing, m.read_titles]));
 
@@ -67,17 +79,18 @@
 <Row id="hardware" stack><Hardware /></Row>
 
 <Row id="tier" stack>
-  <Choice label={label('tier')} value={m.tier} onchange={(v) => change({ tier: v }, { tier: v }, true)} options={(['auto', 'max', 'standard', 'light', 'off'] as ModelTier[]).map((v) => { const r = real(v); return { value: v, label: tierName(v), hint: t(`settings.models.${v}.h`, { tier: tierName(r) }), tag: models.totals[r] ? t('settings.models.need', { size: bytes(models.totals[r]) }) : undefined }; })} />
+  {#if opt}
+    <Choice label={label('tier')} value={way} onchange={choose} options={ways} />
+    {#if m.tier !== 'off'}{#if opt.blocked}<p class="warn">{t('settings.models.cannot')}{blockText(opt.blocked)}</p>{:else if vramLine(opt.vram_mb, models.hw)}<p class="dim small num">{vramLine(opt.vram_mb, models.hw)}</p>{/if}{/if}
+  {:else if !models.listError}<p class="dim">{t('common.loading')}</p>{/if}
 </Row>
 
 <Row id="languages" stack>
   <div class="chips">{#each LANGS as l (l)}<Button pressed={m.languages.includes(l)} variant={m.languages.includes(l) ? 'soft' : 'ghost'} disabled={busy} onclick={() => lang(l)}>{t(`common.lang.${l}`)}</Button>{/each}</div>
 </Row>
 
-<h3>{t('settings.compute.title')}</h3>
-<Compute />
-
 <h3>{t('settings.compute.local')}</h3>
+<p class="dim small">{t('settings.compute.elsewhere')} <a class="u" href="/settings/share">{t('settings.section.share')}</a></p>
 <Row id="models" stack>
   {#if models.listError}<p class="err">{t('settings.models.list_failed')}：{models.listError} <Button onclick={() => models.refresh(true)}>{t('common.retry')}</Button></p>
   {:else if models.list}
@@ -110,18 +123,17 @@
   {:else}<p class="dim">{t('common.loading')}</p>{/if}
 </Row>
 
-<h3>{t('settings.advanced')}</h3>
-<Switch id="split_backing" checked={m.split_backing} onchange={(v) => change({ split_backing: v }, { split_backing: v })} />
-<Switch id="read_titles" checked={m.read_titles} onchange={(v) => change({ read_titles: v }, { read_titles: v })} />
-<Switch id="wait_vram" checked={m.wait_for_vram} onchange={(v) => store.save({ models: { wait_for_vram: v } })} />
-{#if m.wait_for_vram}<Row id="min_vram"><div class="s"><Slider label={label('min_vram')} hideLabel min={1000} max={24000} step={500} value={m.min_free_vram_mb} format={(v) => t('settings.models.free_gb', { n: (v / 1000).toFixed(1) })} onchange={(v) => store.save({ models: { min_free_vram_mb: v } })} /></div></Row>{/if}
-{#if python && python.state !== 'missing'}<Row id="python" note={why(python) ?? (python.state === 'failed' ? t('settings.models.py_failed') : null)}><Button busy={fixing || python.state === 'downloading'} onclick={() => (redo = true)}>{held(python) ? t('settings.models.checking') : python.state === 'downloading' ? t('settings.models.downloading', { n: Math.round(python.progress * 100) }) : t('settings.models.py_do')}</Button></Row>{/if}
-<TextRow id="mirror" value={m.mirror ?? ''} placeholder="https://hf-mirror.com" inputmode="url" check={(v) => (v && !URL.canParse(v) ? t('error.invalid_input') : null)} onsave={(v) => store.save({ models: { mirror: v || null } })} />
-{#if choices.length}
-  <details id="s-overrides"><summary><b>{label('overrides')}</b><small>{hint('overrides')}</small></summary>
-    <div class="over">{#each choices as k (k)}{const def = $derived(plan!.defaults[k])}<div><span>{taskName(k)}</span><Pick label={taskName(k)} value={m.overrides[k] ?? ''} options={[{ value: '', label: t('settings.models.default', { name: list.find((x) => x.id === def)?.name ?? def }) }, ...list.filter((x) => x.tasks.includes(k) && x.id !== def).map((x) => ({ value: x.id, label: x.name }))]} onchange={(v) => { const { [k]: _, ...rest } = m.overrides; change({ overrides: v ? { ...rest, [k]: v } : rest }, { overrides: { [k]: v || null } as Record<string, string> }); }} /></div>{/each}</div>
-  </details>
-{/if}
+<details class="adv"><summary><b>{t('settings.models.advanced')}</b><small>{t('settings.models.advanced_h')}</small></summary>
+  {#if choices.length}
+    <Row id="overrides" stack><div class="over">{#each choices as [k, of] (k)}{const def = $derived(plan?.defaults[k])}<div><span>{taskName(k)}</span><Pick label={taskName(k)} value={m.overrides[k] ?? ''} options={[{ value: '', label: t('settings.models.default', { name: of.find((x) => x.id === def)?.name ?? def ?? '' }) }, ...of.filter((x) => x.id !== def || m.overrides[k] === x.id).map((x) => ({ value: x.id, label: x.blocked ? `${x.name}（${blockText(x.blocked)}）` : x.name, disabled: !!x.blocked }))]} onchange={(v) => { const { [k]: _, ...rest } = m.overrides; change({ overrides: v ? { ...rest, [k]: v } : rest }, { overrides: { [k]: v || null } as Record<string, string> }); }} /></div>{/each}</div></Row>
+  {/if}
+  <Switch id="split_backing" checked={m.split_backing} onchange={(v) => change({ split_backing: v }, { split_backing: v })} />
+  <Switch id="read_titles" checked={m.read_titles} onchange={(v) => change({ read_titles: v }, { read_titles: v })} />
+  <Switch id="wait_vram" checked={m.wait_for_vram} onchange={(v) => store.save({ models: { wait_for_vram: v } })} />
+  {#if m.wait_for_vram}<Row id="min_vram"><div class="s"><Slider label={label('min_vram')} hideLabel min={1000} max={24000} step={500} value={m.min_free_vram_mb} format={(v) => t('settings.models.free_gb', { n: (v / 1000).toFixed(1) })} onchange={(v) => store.save({ models: { min_free_vram_mb: v } })} /></div></Row>{/if}
+  {#if python && python.state !== 'missing'}<Row id="python" note={why(python) ?? (python.state === 'failed' ? t('settings.models.py_failed') : null)}><Button busy={fixing || python.state === 'downloading'} onclick={() => (redo = true)}>{held(python) ? t('settings.models.checking') : python.state === 'downloading' ? t('settings.models.downloading', { n: Math.round(python.progress * 100) }) : t('settings.models.py_do')}</Button></Row>{/if}
+  <TextRow id="mirror" value={m.mirror ?? ''} placeholder="https://hf-mirror.com" inputmode="url" check={(v) => (v && !URL.canParse(v) ? t('error.invalid_input') : null)} onsave={(v) => store.save({ models: { mirror: v || null } })} />
+</details>
 <Downloads bind:open={sheet} items={rows} languages={langs} {free} onyes={start} />
 <Confirm bind:open={drop} title={t('settings.models.drop')} hint={t('settings.models.drop_hint', { names: spare.map((x) => x.name).join('、'), size: bytes(sum(spare)) })} cancel={t('settings.models.keep')} action={t('settings.models.drop_do', { n: spare.length })} onyes={() => remove(...spare)} />
 <Confirm bind:open={ask} title={t('settings.models.delete_ask', { name: gone?.name ?? '' })} hint={t('settings.models.delete_hint', { size: bytes(gone?.bytes ?? 0) })} action={t('common.delete')} onyes={() => gone && remove(gone)} />
@@ -133,6 +145,7 @@
   li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; padding: 14px 0; border-top: 1px solid var(--line); } ul { margin-top: 12px; } li b { font-weight: 700; } .what p { font-size: var(--t-xs); color: var(--ink-2); } .what p.bad { color: var(--bad); } .facts { display: flex; flex-wrap: wrap; gap: 0 16px; } .nc { color: var(--warn); }
   .do { display: flex; align-items: center; gap: 8px; } .do a { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: 50%; color: var(--ink-2); } .do a:hover { background: var(--fill-2); color: var(--ink); } .st { font-size: var(--t-xs); color: var(--good); } .bad { color: var(--bad); }
   .prog { width: 170px; display: grid; gap: 6px; font-size: var(--t-xs); } .prog i { height: 4px; border-radius: 2px; background: var(--fill-3); overflow: hidden; } .prog u { display: block; height: 100%; background: var(--accent); transform-origin: 0; transition: transform .4s linear; }
-  summary { cursor: pointer; padding: 14px 0; } summary small { display: block; font-size: var(--t-xs); color: var(--ink-2); } .over { display: grid; gap: 8px; } .over > div { display: grid; grid-template-columns: 11em minmax(0, 1fr); align-items: center; gap: 14px; }
+  .warn { color: var(--warn); margin-top: 12px; max-width: 60ch; } .adv { margin-top: 28px; border-top: 1px solid var(--line); }
+  summary { cursor: pointer; padding: 18px 0; } summary small { display: block; font-size: var(--t-xs); color: var(--ink-2); } .over { display: grid; gap: 8px; } .over > div { display: grid; grid-template-columns: 11em minmax(0, 1fr); align-items: center; gap: 14px; }
   @media (max-width: 759px) { li { grid-template-columns: minmax(0, 1fr); } .do { justify-content: flex-start; } .over > div { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 </style>

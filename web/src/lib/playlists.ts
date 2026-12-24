@@ -12,8 +12,10 @@ export type Visibility = 'private' | 'shared' | 'open';
 export const visibility = (l: Head): Visibility => (l.collaborative ? 'open' : l.shared ? 'shared' : 'private');
 export const sharing = (v: Visibility) => ({ shared: v !== 'private', collaborative: v === 'open' });
 
+/** 可以點的歌：可以播放，或在歌曲庫那台，點了會先下載。 */
+export const canQueue = (s: Pick<Song, 'readiness' | 'away'>) => s.readiness.playable || !!s.away;
 /** 可以點的項目。 */
-export const isReady = (i: PlaylistItem) => !!i.song?.readiness.playable;
+export const isReady = (i: PlaylistItem) => !!i.song && canQueue(i.song);
 /** 同一首歌第二次以後出現的項目。 */
 export function duplicates(items: PlaylistItem[]): PlaylistItem[] { const seen = new Set<string>(); return items.filter((i) => { const id = i.song?.id; if (!id) return false; if (seen.has(id)) return true; seen.add(id); return false; }); }
 /** 要加入的歌分成新的與已在歌單的；一次加入的歌之間也不重複計算。 */

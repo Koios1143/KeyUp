@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { find, SECTIONS } from './sections';
 
 const files = import.meta.glob('./*.svelte', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
-const VIEW: Record<string, string[]> = { scenario: ['Scenario'], audio: ['Audio'], scoring: ['Scoring'], models: ['Models', 'Compute', 'Hardware'], share: ['Share'], import: ['Importing', 'YtDlp'], appearance: ['Appearance', 'Backgrounds', 'StageLayout'], network: ['Network', 'Ice'], party: ['Party'], users: ['Users'], library: ['Library', 'Backup'], api: ['ApiInfo', 'Tokens'], about: ['About'] };
+const VIEW: Record<string, string[]> = { scenario: ['Scenario'], audio: ['Audio'], scoring: ['Scoring'], models: ['Models', 'Hardware'], share: ['Share', 'LibraryHost', 'Compute'], import: ['Importing', 'YtDlp'], appearance: ['Appearance', 'Backgrounds', 'StageLayout'], network: ['Network', 'Ice'], party: ['Party'], users: ['Users'], library: ['Library', 'Backup'], api: ['ApiInfo', 'Tokens'], about: ['About'] };
 /** 元件裡寫明的項目 id。 */
 const used = (name: string) => [...files[`./${name}.svelte`].matchAll(/<(?:Row|Switch|TextRow)\s+id="(\w+)"|render (?:range|pick)\('(\w+)'/g)].map((m) => m[1] ?? m[2]);
 

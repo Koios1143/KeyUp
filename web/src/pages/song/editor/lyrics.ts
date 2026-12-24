@@ -172,8 +172,8 @@ export function setToken(doc: Doc, lineId: string, tokId: number, p: TokenPatch)
   if ((Object.keys(q) as (keyof TokenPatch)[]).every((k) => (t[k] ?? null) === (q[k] ?? null))) return doc;
   return swap(doc, lineId, { ...line, tokens: line.tokens.map((x) => (x === t ? { ...x, ...q, confidence: q.text !== undefined && q.text !== t.text ? 1 : x.confidence } : x)) });
 }
-export function setLine(doc: Doc, ids: Iterable<string>, p: { part?: Part; background?: boolean }): Doc {
-  const set = new Set(ids), hit = doc.lines.some((l) => set.has(l.id) && ((p.part !== undefined && l.part !== p.part) || (p.background !== undefined && l.background !== p.background))); if (!hit) return doc;
+export function setLine(doc: Doc, ids: Iterable<string>, p: { part?: Part; background?: boolean; spoken?: boolean }): Doc {
+  const set = new Set(ids), hit = doc.lines.some((l) => set.has(l.id) && ((p.part !== undefined && l.part !== p.part) || (p.background !== undefined && l.background !== p.background) || (p.spoken !== undefined && !!l.spoken !== p.spoken))); if (!hit) return doc;
   const own = (n: ENote) => p.part !== undefined && n.line !== null && set.has(n.line) && n.part !== p.part;
   return { ...doc, lines: doc.lines.map((l) => (set.has(l.id) ? { ...l, ...p } : l)), notes: doc.notes.some(own) ? trimMoved(doc.notes, own, (n) => ({ ...n, part: p.part! })) : doc.notes };
 }

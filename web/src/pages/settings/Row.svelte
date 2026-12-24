@@ -12,7 +12,7 @@
 
 <style>
   .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px 32px; padding: 14px 0; } .stack { grid-template-columns: minmax(0, 1fr); }
-  b, small { display: block; } b { font-weight: 700; } small { font-size: var(--t-xs); color: var(--ink-2); max-width: 60ch; } .note { color: var(--warn); margin-top: 4px; }
+  b, small { display: block; } b { font-weight: 700; } small { font-size: var(--t-xs); color: var(--ink-2); max-width: 60ch; text-wrap: pretty; } .note { color: var(--warn); margin-top: 4px; }
   .ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: flex-end; max-width: calc(420px * var(--scale)); } .stack .ctl { justify-content: stretch; max-width: none; display: block; }
   @media (min-width: 760px) and (max-width: 1000px) { .ctl :global(.s) { width: 210px; } }
   @media (max-width: 759px) { .row { grid-template-columns: minmax(0, 1fr); } .ctl { justify-content: flex-start; max-width: none; } }

@@ -2,6 +2,7 @@
   import { BookmarkPlus, Ellipsis, Heart, Pencil, Trophy, Volume2, VolumeX } from '@lucide/svelte';
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
+  import { canQueue } from '@/lib/playlists';
   import { session } from '@/lib/state/session.svelte';
   import AddToPlaylist from '@/lib/ui/AddToPlaylist.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -33,7 +34,7 @@
   <h1 bind:this={title}>{song.title}</h1>
   <p class={['artist', { none: !song.artist }]}>{song.artist || t('songs.no_artist')}</p>
   <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}</p>
-  {#if song.quality.needs_review}<p class="note">{t('songs.needs_review')}</p>{:else if song.readiness.stems && !song.readiness.melody}<p class="note">{t('songs.no_melody')}</p>{/if}
+  {#if song.away}<p class="note">{t('songs.away')}</p>{:else if song.quality.needs_review}<p class="note">{t('songs.needs_review')}</p>{:else if song.readiness.stems && !song.readiness.melody}<p class="note">{t('songs.no_melody')}</p>{/if}
 
   {#if !brief}<div class="score"><Decide {song} /></div>{/if}
   {#if song.range}
@@ -46,7 +47,7 @@
   {#if !brief}<div class="key"><KeyPick {song} bind:key /></div>{/if}
 
   <div class="act">
-    {#if main}<Action disabled={!song.readiness.playable} onclick={() => onadd()} />{/if}
+    {#if main}<Action later={song.away} disabled={!canQueue(song)} onclick={() => onadd()} />{/if}
     {#if mayInsert()}<Button onclick={() => onadd(true)}>{t('songs.add_next')}</Button>{/if}
     {#if session.me}<IconButton label={fav ? t('songs.unfavorite') : t('songs.favorite')} pressed={fav} onclick={() => session.toggleFavorite(song.id)}><Heart fill={fav ? 'currentColor' : 'none'} /></IconButton>{/if}
     <IconButton label={lib.preview ? t('songs.preview_on') : t('songs.preview_off')} pressed={lib.preview} onclick={() => lib.togglePreview()}>{#if lib.preview}<Volume2 />{:else}<VolumeX />{/if}</IconButton>{#if main && previewer.heard === song.id}<span class="dim" role="status">{t('songs.previewing')}</span>{/if}
@@ -54,7 +55,7 @@
   </div>
 </article>
 <Sheet bind:open={more} title={song.title} center>
-  <div class="menu"><Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button><Button variant="ghost" href="/songs/{song.id}">{t('songs.details')}</Button><Button variant="ghost" href="/songs/{song.id}/ranking"><Trophy size={20} />{t('songs.leaderboard')}</Button>{#if !session.isGuest && session.me}<Button variant="ghost" href="/songs/{song.id}/edit"><Pencil size={20} />{t('songs.edit')}</Button>{/if}<WrongLyrics {song} onpick={() => (more = false)} />{#if lib.preview}<div class="vol"><Slider label={t('songs.preview_volume')} value={previewer.volume} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oninput={(v) => previewer.setVolume(v)} /></div>{/if}</div>
+  <div class="menu"><Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button><Button variant="ghost" href="/songs/{song.id}">{t('songs.details')}</Button><Button variant="ghost" href="/songs/{song.id}/ranking"><Trophy size={20} />{t('songs.leaderboard')}</Button>{#if !session.isGuest && session.me && !song.away}<Button variant="ghost" href="/songs/{song.id}/edit"><Pencil size={20} />{t('songs.edit')}</Button>{/if}{#if !song.away}<WrongLyrics {song} onpick={() => (more = false)} />{/if}{#if lib.preview}<div class="vol"><Slider label={t('songs.preview_volume')} value={previewer.volume} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oninput={(v) => previewer.setVolume(v)} /></div>{/if}</div>
 </Sheet>
 <AddToPlaylist bind:open={listing} songs={[song]} key={key || null} />
 

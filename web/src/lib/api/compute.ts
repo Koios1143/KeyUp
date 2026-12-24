@@ -1,10 +1,18 @@
 import { del, get, patch, post } from './client';
-import type { ComputePlaylist, ComputeShare, ComputeStatus, ComputeSync } from './types';
+import type { ComputeLibrary, ComputePlaylist, ComputeShare, ComputeStatus, ComputeSync, LibraryDownload } from './types';
+
+/** 交給另一台的工作 */
+export type ComputeJob = 'process' | 'library';
 
 /** 運算主機的管理端點，只有擁有者能用（docs/CONTRACTS.md「運算主機：擁有者端點」）。 */
 export const compute = {
   // 現場的電腦
-  pair: (url: string, code: string) => post<ComputeStatus>('/compute/host', { url, code }),
+  /** `code` 只有第一次連接那台時需要。 */
+  pair: (url: string, code: string | null, jobs: ComputeJob[], download?: LibraryDownload) => post<ComputeStatus>('/compute/host', { url, ...(code ? { code } : {}), for: jobs, ...(download ? { download } : {}) }),
+  library: () => get<ComputeLibrary | null>('/compute/library'),
+  /** 立即重試；older：這台原有的歌也送過去。 */
+  syncLibrary: (older = false) => post<ComputeLibrary | null>('/compute/library/sync', { older }),
+  leaveLibrary: () => del('/compute/library'),
   status: () => get<ComputeStatus>('/compute/host'),
   disconnect: () => del('/compute/host'),
   playlists: () => get<ComputePlaylist[]>('/compute/host/playlists'),
@@ -15,7 +23,7 @@ export const compute = {
   stopSync: () => del('/compute/host/sync'),
   // 有顯示卡的電腦
   share: () => get<ComputeShare>('/compute/share'),
-  patchShare: (p: Partial<Pick<ComputeShare, 'enabled' | 'keep' | 'playlists'>>) => patch<ComputeShare>('/compute/share', p),
+  patchShare: (p: Partial<Pick<ComputeShare, 'enabled' | 'process' | 'library' | 'keep' | 'playlists'>>) => patch<ComputeShare>('/compute/share', p),
   newCode: () => post<ComputeShare>('/compute/share/code'),
   revoke: (client: string) => del<ComputeShare>(`/compute/share/clients/${client}`),
 };
