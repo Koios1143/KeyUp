@@ -1,22 +1,32 @@
-> [!WARNING]
-> **Early stage.** KeyUp has only been sung with on one Windows PC. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
-
 <p align="center">
-  <img src="docs/assets/showcase.webp" width="100%" alt="KeyUp on the stage, in song select and on a phone. The stage shows large lyrics with furigana and romaji below a pitch guide, over the song's video.">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg">
+    <img src="docs/assets/logo-dark.svg" width="440" alt="KeyUp">
+  </picture>
 </p>
 
-KeyUp Karaoke
-=============
+<h1 align="center">KeyUp Karaoke</h1>
 
-**Self-hosted karaoke for any song you can find. Paste a link or drop in a file, and it removes the vocals, finds and checks the lyrics, times every word, writes the pitch guide and scores you as you sing.**
+<p align="center"><b>Self-hosted karaoke for any song you can find. Paste a link or drop in a file, and it removes the vocals, finds and checks the lyrics, times every word, writes the pitch guide and scores you as you sing.</b></p>
 
-![Rust](https://img.shields.io/badge/Core-Rust-CE422B.svg?style=flat-square&logo=rust&logoColor=white)
-![Svelte 5](https://img.shields.io/badge/Web-Svelte_5-FF3E00.svg?style=flat-square&logo=svelte&logoColor=white)
-![Tauri 2](https://img.shields.io/badge/Desktop-Tauri_2-24C8DB.svg?style=flat-square&logo=tauri&logoColor=white)
-![Python](https://img.shields.io/badge/GPU_worker-Python-3776AB.svg?style=flat-square&logo=python&logoColor=white)
-![License](https://img.shields.io/badge/License-MIT_or_Apache--2.0-555555.svg?style=flat-square)
+<p align="center">
+  <img src="https://img.shields.io/badge/Core-Rust-CE422B.svg?style=flat-square&logo=rust&logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/Web-Svelte_5-FF3E00.svg?style=flat-square&logo=svelte&logoColor=white" alt="Svelte 5">
+  <img src="https://img.shields.io/badge/Desktop-Tauri_2-24C8DB.svg?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
+  <img src="https://img.shields.io/badge/GPU_worker-Python-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/License-MIT_or_Apache--2.0-555555.svg?style=flat-square" alt="License">
+</p>
 
-[繁體中文](README.zh-TW.md) · [Install](#install) · [What it does](#what-it-does) · [How a song is made](#how-a-song-is-made) · [Models and licences](#models-and-licences)
+<p align="center">
+  <a href="README.zh-TW.md">繁體中文</a> · <a href="#install">Install</a> · <a href="#what-it-does">What it does</a> · <a href="#how-a-song-is-made">How a song is made</a> · <a href="#models-and-licences">Models and licences</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/songs.webp" width="100%" alt="KeyUp song select: the chosen song fills the screen, with a slanted list of songs, difficulty and best scores on the right.">
+</p>
+
+> [!WARNING]
+> **Early stage.** KeyUp has only been sung with on one Windows PC. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
 
 ## Install
 
@@ -40,6 +50,10 @@ The first start asks how you will use it, creates the owner account, and lists e
 The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.md](docs/INSTALL.md) (Traditional Chinese).
 
 ## What it does
+
+<p align="center">
+  <img src="docs/assets/showcase.webp" width="100%" alt="KeyUp on the stage, in song select and on a phone. The stage shows large lyrics with furigana and romaji below a pitch guide, over the song's video.">
+</p>
 
 | Area | What it does |
 | --- | --- |

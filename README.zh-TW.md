@@ -1,17 +1,38 @@
-# KeyUp Karaoke
-
-[English](README.md)
-
 <p align="center">
-  <img src="docs/assets/showcase.webp" width="100%" alt="KeyUp 的舞台、選歌與手機畫面。舞台上是附假名與羅馬音的大字歌詞和音高線，背景是歌曲影片。">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/logo-light.svg">
+    <img src="docs/assets/logo-dark.svg" width="440" alt="KeyUp">
+  </picture>
 </p>
 
-可以自己架設的卡拉OK系統。貼上 YouTube、Bilibili 網址或放入自己的音檔，就會自動去除人聲、尋找並核對歌詞、逐字對時、產生音高譜，唱的時候即時顯示音高並評分。
+<h1 align="center">KeyUp Karaoke</h1>
+
+<p align="center"><b>可以自己架設的卡拉OK系統。貼上 YouTube、Bilibili 網址或放入自己的音檔，就會自動去除人聲、尋找並核對歌詞、逐字對時、產生音高譜，唱的時候即時顯示音高並評分。</b></p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Core-Rust-CE422B.svg?style=flat-square&logo=rust&logoColor=white" alt="Rust">
+  <img src="https://img.shields.io/badge/Web-Svelte_5-FF3E00.svg?style=flat-square&logo=svelte&logoColor=white" alt="Svelte 5">
+  <img src="https://img.shields.io/badge/Desktop-Tauri_2-24C8DB.svg?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
+  <img src="https://img.shields.io/badge/GPU_worker-Python-3776AB.svg?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/License-MIT_or_Apache--2.0-555555.svg?style=flat-square" alt="License">
+</p>
+
+<p align="center">
+  <a href="README.md">English</a> · <a href="#安裝windows">安裝</a> · <a href="#模型與授權">模型與授權</a>
+</p>
+
+<p align="center">
+  <img src="docs/assets/songs.webp" width="100%" alt="選歌畫面：選中的歌鋪滿整個畫面，右側是歌曲清單、難度與最佳成績。">
+</p>
 
 - 介面有繁體中文、簡體中文、英文與日文，每個人可以各自選擇。
 - 電腦、電視、手機都用同一套介面。手機掃描 QR 碼就能點歌與遙控，不需要安裝 App。
 - 支援華語、粵語、台語、日文、英文、韓文。台語的自動辨識較弱，可能需要自己提供歌詞。
 - 所有資料都在你的電腦上。只有搜尋歌曲、抓取歌詞、下載歌曲和模型時會連線到外部。
+
+<p align="center">
+  <img src="docs/assets/showcase.webp" width="100%" alt="KeyUp 的舞台、選歌與手機畫面。舞台上是附假名與羅馬音的大字歌詞和音高線，背景是歌曲影片。">
+</p>
 
 ## 目前的狀態
 
