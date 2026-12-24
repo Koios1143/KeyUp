@@ -58,14 +58,23 @@ impl Media {
 pub(crate) fn same_artist(a: &str, b: &str) -> bool { !a.trim().is_empty() && !b.trim().is_empty() && kara_lyrics::rank::artist_similarity(&[a.to_string()], b) >= 0.7 }
 pub(crate) fn title_fit(a: &str, b: &str) -> f32 { use kara_lyrics::rank::{TitleKey, title_similarity}; title_similarity(&[TitleKey::new(a)], &TitleKey::new(b)) }
 
-fn meta(i: MediaInfo, file: Option<&Path>) -> MediaMeta {
+pub(crate) fn meta(mut i: MediaInfo, file: Option<&Path>) -> MediaMeta {
+    use crate::names::without_site;
     let (mut title, mut artist) = i.song_names();
-    artist = artist.filter(|a| crate::names::meaningful(a));
     let local = i.platform == Platform::Local;
     // Rippers write "Track 01" into the tags of files with proper names.
     let stem = file.and_then(|f| f.file_stem()).map(|s| s.to_string_lossy().replace('_', " ")).unwrap_or_default();
     // Without a tag, the title is the file name, perhaps less a track number.
     let mut from_file_name = local && i.artist.is_none() && stem.trim().ends_with(i.title.as_str());
+    let stem = if local {
+        // Download sites sign the files they give away.
+        title = without_site(&title);
+        i.title = without_site(&i.title);
+        for v in [&mut artist, &mut i.artist, &mut i.track, &mut i.album] { *v = v.take().map(|v| without_site(&v)).filter(|v| !v.is_empty()) }
+        i.lyrics.retain(|l| l.text.lines().any(|l| !without_site(l).is_empty()));
+        without_site(&stem)
+    } else { stem };
+    artist = artist.filter(|a| crate::names::is_artist(a));
     if local && !crate::names::known(&title, artist.as_deref().unwrap_or_default()) && crate::names::meaningful(&stem) {
         let g = kara_media::parse_title(&stem, None);
         (title, artist, from_file_name) = (g.title, artist.or(g.artist), true);

@@ -1,7 +1,7 @@
 //! Turns raw model output into a chart: which note belongs to which word, how long words are held,
-//! sections, preview and quality.
+//! and quality.
 
-use kara_core::{Chart, ChartQuality, F0Track, Line, LyricOrigin, Note, Part, Section, SectionKind};
+use kara_core::{Chart, ChartQuality, F0Track, Line, LyricOrigin, Note, Part};
 use std::collections::HashMap;
 
 /// Sets `line`, `token` and `part` of each note. A note that spans several words is cut at the word
@@ -141,72 +141,6 @@ pub fn count_parts(lines: &[Line]) -> u8 {
     ([Part::A, Part::B, Part::C, Part::D].into_iter().filter(|p| has(*p)).count() as u8).max(1)
 }
 
-fn plain(l: &Line) -> String { l.tokens.iter().flat_map(|t| t.text.chars()).filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() }
-
-/// The chorus is the block of lines that returns with the same words; everything else follows from it.
-pub fn sections(lines: &[Line], duration_ms: u32, highlight: Option<u32>) -> Vec<Section> {
-    let sung: Vec<&Line> = lines.iter().filter(|l| !l.background && !l.tokens.is_empty() && l.end_ms > l.start_ms).collect();
-    if sung.is_empty() { return vec![] }
-    let mut ids: HashMap<String, usize> = HashMap::new();
-    let text: Vec<String> = sung.iter().map(|l| plain(l)).collect();
-    let kind: Vec<usize> = text.iter().map(|t| { let n = ids.len(); *ids.entry(t.clone()).or_insert(n) }).collect();
-    let n = kind.len();
-
-    // Longest runs of lines that occur more than once without overlap; score = extra text covered.
-    let mut best: (usize, Vec<usize>, usize) = (0, vec![], 0);
-    for len in (1..=(n / 2).min(16)).rev() {
-        for i in 0..=n - len * 2 {
-            let units: usize = text[i..i + len].iter().map(|t| t.chars().count()).sum();
-            // One short exclamation is no chorus.
-            if units < 8 { continue }
-            let mut at = vec![i];
-            let mut j = i + len;
-            while j + len <= n { if kind[j..j + len] == kind[i..i + len] { at.push(j); j += len } else { j += 1 } }
-            let span: u32 = sung[i + len - 1].end_ms - sung[i].start_ms;
-            let score = units * at.len();
-            if at.len() >= 2 && (6_000..=70_000).contains(&span) && score > best.0 { best = (score, at, len) }
-        }
-    }
-    let mut label = vec![SectionKind::Verse; n];
-    let mut group: Vec<usize> = Vec::with_capacity(n); // changes where a new section starts
-    let (_, at, len) = &best;
-    if !at.is_empty() { for s in at { label[*s..s + len].fill(SectionKind::Chorus) } }
-    else if let Some(h) = highlight {
-        // No repeated words: trust the audio.
-        for (l, k) in sung.iter().zip(&mut label) { if l.start_ms + 1500 >= h && l.start_ms < h + 15_000 { *k = SectionKind::Chorus } }
-    }
-    let mut g = 0;
-    for i in 0..n {
-        if i > 0 && (label[i] != label[i - 1] || at.contains(&i) || sung[i].start_ms.saturating_sub(sung[i - 1].end_ms) > 6000) { g += 1 }
-        group.push(g);
-    }
-    // Between the second and the last chorus, new words are a bridge.
-    let blocks: Vec<(usize, usize)> = { let mut v = vec![]; let mut s = 0; for i in 1..=n { if i == n || group[i] != group[s] { v.push((s, i)); s = i } } v };
-    let chorus: Vec<usize> = blocks.iter().enumerate().filter(|(_, b)| label[b.0] == SectionKind::Chorus).map(|(i, _)| i).collect();
-    if chorus.len() >= 3 && let (Some(second), Some(last)) = (chorus.get(1), chorus.last()) { for b in &blocks[second + 1..*last] { if label[b.0] == SectionKind::Verse { label[b.0..b.1].fill(SectionKind::Bridge) } } }
-
-    let mut out = vec![];
-    let mut end = 0;
-    for (a, b) in blocks {
-        let (start, stop) = (sung[a].start_ms, sung[b - 1].end_ms);
-        let gap = start.saturating_sub(end);
-        if out.is_empty() { if gap >= 3000 { out.push(Section { kind: SectionKind::Intro, start_ms: 0, end_ms: start }) } }
-        else if gap >= 8000 { out.push(Section { kind: SectionKind::Solo, start_ms: end, end_ms: start }) }
-        else if let Some(p) = out.last_mut() { p.end_ms = start }
-        out.push(Section { kind: label[a], start_ms: start.max(end), end_ms: stop.max(start).max(end) });
-        end = stop.max(end);
-    }
-    if duration_ms > end + 3000 { out.push(Section { kind: SectionKind::Outro, start_ms: end, end_ms: duration_ms }) }
-    out
-}
-
-/// Where a preview should start: the first chorus, then what the audio suggests.
-pub fn preview(sections: &[Section], lines: &[Line], highlight: Option<u32>, duration_ms: u32) -> u32 {
-    let chorus = sections.iter().find(|s| s.kind == SectionKind::Chorus).map(|s| s.start_ms);
-    let p = chorus.or(highlight).or_else(|| lines.first().filter(|l| l.end_ms > 0).map(|l| l.start_ms)).unwrap_or(duration_ms / 4);
-    p.saturating_sub(600).min(duration_ms.saturating_sub(10_000))
-}
-
 /// What is known about how each part of the chart was made.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Evidence {
@@ -302,23 +236,6 @@ mod tests {
         hold_words(&mut ls, &f0, &[]);
         assert_eq!((ls[0].tokens[0].end_ms, ls[0].tokens[1].end_ms, ls[0].end_ms), (1300, 3500, 3500));
         assert_eq!(ls[1].tokens[0].end_ms, 6200, "unvoiced words keep their length");
-    }
-    #[test]
-    fn chorus_from_repeated_lines() {
-        let v = |s: &str| vec![s.to_string()];
-        let words = [v("第一段的歌词在这里"), v("第一段的第二句话"), v("副歌重复的第一句"), v("副歌重复的第二句"), v("第二段不一样的词"), v("第二段又是新的词"), v("副歌重复的第一句"), v("副歌重复的第二句"), v("桥段只出现一次哦"), v("副歌重复的第一句"), v("副歌重复的第二句")];
-        let ls: Vec<Line> = words.iter().enumerate().map(|(i, w)| line(&i.to_string(), 10_000 + i as u32 * 5000, &[w[0].as_str()], 4500)).collect();
-        let s = sections(&ls, 80_000, None);
-        use SectionKind::*;
-        assert_eq!(s.iter().map(|s| s.kind).collect::<Vec<_>>(), [Intro, Verse, Chorus, Verse, Chorus, Bridge, Chorus, Outro]);
-        assert!(s.windows(2).all(|w| w[0].end_ms <= w[1].start_ms));
-        assert_eq!(preview(&s, &ls, None, 80_000), 19_400);
-    }
-    #[test]
-    fn sections_of_nothing() {
-        assert!(sections(&[], 1000, None).is_empty());
-        assert_eq!(preview(&[], &[], None, 100_000), 24_400);
-        assert_eq!(sections(&[line("a", 0, &["x"], 100)], 500, None).len(), 1);
     }
     #[test]
     fn tidy_restores_order_and_note_links() {

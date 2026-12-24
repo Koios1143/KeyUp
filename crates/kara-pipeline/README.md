@@ -21,6 +21,9 @@
   辨識品質只有 `Basic` 時，不會因為分數低就丟掉長度相符的歌詞，只標記需要檢查。
 - 下載模型或 Python 環境時狀態是 `DownloadingModel`，該階段的 `progress` 是下載進度，不計入整體進度。
 - `sections`、`preview_ms` 以音訊為準，不含 `Chart.offset_ms`；換歌詞時 `offset_ms` 保留。
+- 副歌由旋律與和聲的重複、歌詞的重複、音量和音高一起判斷（`sections.rs`），重複的安靜開頭不算。
+  證據不足時 `sections` 裡沒有 `chorus`，`preview_ms` 仍是最好的猜測，從一句的開頭之前開始。
+  舊歌用 `reprocess(id, [Package])` 重算，不需要模型；`--example sections` 只列出新舊結果，不改檔案。
 - `ImportJob.eta_ms` 由過去各階段耗時推算（`<data>/stage_times.json`），不含等待 GPU。
 
 ### 佇列
@@ -40,6 +43,14 @@
 
 - 名稱依序取自使用者、標籤、影片標題、檔名。`audio`、`track 01` 等檔名不拿去搜尋。
 - 辨識後用幾個短句反查。整首核對通過才自動填入歌名；歌手只在沒有其他同長度版本時填入。
+- 新歌進歌曲庫前要核對（`review.rs`，規則見 docs/CONTRACTS.md「匯入確認」）。`ImportJob.review` 在歌詞選定後出現，聽過後更新；
+  `Pipeline::confirm` 隨時可以回答，只重跑受影響的步驟，不重跑分離。確認過的名稱在 `source.json` 記為 `by_user`，任何步驟都不可改。
+  問題存在工作資料夾的 `review.json`，手動搜尋的結果在 `found.json`；`Library::list` 不含未確認的歌，`Library::unconfirmed` 才有。
+- 曲庫裡的歌事後修正歌詞（`fix.rs`）和確認共用 `Pipeline::weigh`。新歌詞在 `<曲庫>/.drafts/<id>` 的副本裡製作（不含媒體檔，代號 `<id>~fix`），
+  全部成功、而且沒有人在唱這首歌時才換上（`Pipeline::watch_songs`）。換上前的內容在 `work/former`，只能復原一次。
+  `work/edited.json` 記錄有沒有人手動改過歌詞；改過時要帶 `discard_edits` 才會換掉。製作期間有人改了歌詞，以那個人的為準，工作失敗。
+- 檔名與標籤裡的下載網站、`Track 01`、`Unknown Artist` 之類不算歌曲資訊（`names.rs`）；歌名不明時確認畫面留白，並附上 `file_name`。
+  替別台電腦處理時用 `submit_for_client`：這裡不詢問，內容由 `Pipeline::review` 取得。歌詞前幾行不可寫入記錄檔。
 - 不確定時設定 `ImportJob.needs_info`，工作照常完成。`set_info(工作或歌曲, …)` 只重跑歌詞、核對、對時、封裝；
   歌曲還在處理時，同一個工作會在最後補做。
 

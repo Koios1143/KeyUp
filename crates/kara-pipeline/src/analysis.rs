@@ -1,5 +1,6 @@
 //! Tempo, beats, key and the most repeated part of a song, from the mix.
 
+use crate::sections::{Curve, STEP_MS};
 use realfft::RealFftPlanner;
 
 pub const RATE: u32 = 22_050;
@@ -16,6 +17,8 @@ pub struct Analysis {
     pub key: Option<String>,
     /// Start of the passage that returns most often, if there is one.
     pub highlight_ms: Option<u32>,
+    /// For finding the chorus.
+    pub curve: Curve,
 }
 
 /// CPU-bound, a second or two for a whole song. `x` is mono at [`RATE`].
@@ -47,7 +50,7 @@ pub fn analyze(x: &[f32]) -> Analysis {
     }
     let bpm = tempo(&onset);
     let beats_ms = bpm.map(|b| beats(&onset, b)).unwrap_or_default();
-    Analysis { bpm, beats_ms, key: key(&chroma), highlight_ms: highlight(&chroma, &level) }
+    Analysis { bpm, beats_ms, key: key(&chroma), highlight_ms: highlight(&chroma, &level), curve: curve(&chroma, &level) }
 }
 
 /// Onset strength relative to its surroundings.
@@ -131,6 +134,29 @@ fn key(chroma: &[[f32; 12]]) -> Option<String> {
     all.max_by(|a, b| a.0.total_cmp(&b.0)).filter(|b| b.0 > 0.4).map(|(_, s, m)| format!("{}{m}", NAMES[s]))
 }
 
+/// Harmony and loudness in steps of [`STEP_MS`]. The harmony is averaged over about a second.
+fn curve(chroma: &[[f32; 12]], level: &[f32]) -> Curve {
+    // Frame `i` is centred N/2 samples after its start.
+    let step = |i: usize| ((i as f32 * HOP_MS + 1024.0 * 1000.0 / RATE as f32) / STEP_MS as f32) as usize;
+    let n = if chroma.is_empty() { 0 } else { step(chroma.len() - 1) + 1 };
+    let (mut sum, mut energy, mut count) = (vec![[0.0f32; 12]; n], vec![0.0f32; n], vec![0u32; n]);
+    for (i, (c, e)) in chroma.iter().zip(level).enumerate() {
+        let s = step(i);
+        for (a, b) in sum[s].iter_mut().zip(c) { *a += b.sqrt() }
+        energy[s] += e;
+        count[s] += 1;
+    }
+    let chroma = (0..n).map(|i| {
+        let mut m = [0.0f32; 12];
+        for c in &sum[i.saturating_sub(2)..(i + 3).min(n)] { for (a, b) in m.iter_mut().zip(c) { *a += b } }
+        let mean = m.iter().sum::<f32>() / 12.0;
+        for v in &mut m { *v -= mean }
+        let len = m.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if len > 1e-6 { m.map(|v| v / len) } else { [0.0; 12] }
+    }).collect();
+    Curve { chroma, level_db: energy.iter().zip(&count).map(|(e, n)| 10.0 * (e / (*n).max(1) as f32).max(1e-9).log10()).collect() }
+}
+
 /// The 15 s passage that returns most often and loudest.
 fn highlight(chroma: &[[f32; 12]], level: &[f32]) -> Option<u32> {
     let per = (FEATURE_MS / HOP_MS).round() as usize;
@@ -195,6 +221,11 @@ mod tests {
         assert!((a.beats_ms.len() as i32 - 48).abs() <= 3, "{}", a.beats_ms.len());
         let off = a.beats_ms.iter().map(|b| { let r = *b as f32 % 600.0; r.min(600.0 - r) }).fold(0.0, f32::max);
         assert!(off < 80.0, "{off}");
+        // 28.8 s in steps of 250 ms; the first and the fourth chord are the same, the second is another.
+        let c = &a.curve;
+        let alike = |i: usize, j: usize| c.chroma[i].iter().zip(&c.chroma[j]).map(|(a, b)| a * b).sum::<f32>();
+        assert!(c.chroma.len().abs_diff(115) <= 1 && c.level_db.len() == c.chroma.len());
+        assert!(alike(4, 33) > 0.95 && alike(4, 14) < 0.5, "{} {}", alike(4, 33), alike(4, 14));
     }
     #[test]
     fn highlight_is_the_loud_repeated_part() {

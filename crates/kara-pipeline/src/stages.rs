@@ -4,7 +4,7 @@
 use crate::naming::SAME_LENGTH_MS;
 use crate::{
     Library, PipelineError, PipelineEvent, Result, analysis, lang::{LangBy, Signals, SongLanguage, chinese_hint, script}, jobs::{Asked, JobKind, LyricsChoice, Said}, pipeline::{Clock, Job, Pipeline, Wait, api_error, fresh_song_id, lock, now},
-    names, naming::{self, Reading}, ports::{Fetched, FetchPlan, LyricQuery, MediaInput, MediaMeta, Named, Sheet, Verdict}, post,
+    names, naming::{self, Reading}, ports::{Fetched, FetchPlan, LyricQuery, MediaInput, MediaMeta, Named, Sheet, Verdict}, post, sections,
 };
 use futures_util::{StreamExt, stream};
 /// The question to the person who added a song.
@@ -23,6 +23,10 @@ const EVIDENCE: &str = "evidence.json";
 const SOURCE: &str = "source.json";
 /// Lines whose times come from people, see `post::prefer_source`.
 const TIMING: &str = "timing.json";
+/// The answer to the question about missing models, see `JobRecord::answered`.
+pub(crate) const MODELS: &str = "models.json";
+/// Whether a person has corrected the chart by hand since the lyrics were made.
+const EDITED: &str = "edited.json";
 /// How many search results are downloaded and compared.
 const COMPARE: usize = 6;
 
@@ -50,11 +54,21 @@ pub(crate) async fn run(p: &Arc<Pipeline>, j: &Arc<Job>) -> Result<()> {
         // The song was in the library already.
         if known { return Ok(()) }
     }
-    let id = lock(&j.rec).job.song_id.clone().ok_or_else(|| PipelineError::internal("job without a song"))?;
+    let id = lock(&j.rec).subject().ok_or_else(|| PipelineError::internal("job without a song"))?;
+    if crate::library::is_draft(&id) {
+        // Interrupted after the last step.
+        if p.library.get(&id).is_none() && lock(&j.rec).job.stages.iter().all(|s| matches!(s.state, StageState::Done | StageState::Skipped)) { return Ok(()) }
+        work_on(p, j, &id, &what).await?;
+        return p.put_in_place(j).await;
+    }
+    work_on(p, j, &id, &what).await
+}
+async fn work_on(p: &Arc<Pipeline>, j: &Arc<Job>, id: &str, what: &JobKind) -> Result<()> {
+    let id = id.to_string();
     let song = p.library.require(&id)?;
     let ready = || {
         let sent = lock(&j.rec).ready_sent;
-        if !sent && let JobKind::Import { request, .. } = &what && let Some(song) = p.library.get(&id) && song.readiness.playable {
+        if !sent && let JobKind::Import { request, .. } = what && let Some(song) = p.library.get(&id) && song.readiness.playable {
             p.change(j, true, |r| r.ready_sent = true);
             let (requested_by, playlists) = asked_by(j);
             p.emit(PipelineEvent::SongReady { song: (*song).clone(), job_id: j.id.clone(), enqueue_room: request.enqueue_room.clone(), requested_by, playlists });
@@ -74,7 +88,7 @@ pub(crate) async fn run(p: &Arc<Pipeline>, j: &Arc<Job>) -> Result<()> {
     p.change(j, false, |r| if r.job.stages.iter().any(|s| s.state == StageState::Pending) && r.stage(Stage::Package).state == StageState::Done { r.stage_mut(Stage::Package).state = StageState::Pending });
     let was_simple = p.library.require(&id)?.mode == ImportMode::Simple;
     if was_simple { publish(p, p.library.update(&id, |s| s.mode = ImportMode::Full)?) }
-    let r = full(p, j, &id, &what, &ready).await;
+    let r = full(p, j, &id, what, &ready).await;
     // Without a single result it is still what it was.
     if was_simple && p.library.get(&id).is_some_and(|s| !s.readiness.stems && !s.readiness.melody) { publish(p, p.library.update(&id, |s| s.mode = ImportMode::Simple)?) }
     r
@@ -104,7 +118,8 @@ async fn full(p: &Arc<Pipeline>, j: &Arc<Job>, id: &str, what: &JobKind, ready: 
         stage(p, j, Stage::Lyrics, |ctx| lyrics(p.clone(), j.clone(), id.to_string(), what.clone(), ctx)).await?;
         stage(p, j, Stage::Transcribe, |ctx| transcribe(p.clone(), j.clone(), id.to_string(), ctx)).await?;
     }
-    let (what, new) = (lock(&j.rec).what.clone(), state(Stage::Verify) == StageState::Pending);
+    let what = lock(&j.rec).what.clone();
+    let new = state(Stage::Verify) == StageState::Pending;
     stage(p, j, Stage::Verify, |ctx| verify(p.clone(), j.clone(), id.to_string(), what.clone(), ctx)).await?;
     if new && state(Stage::Verify) == StageState::Done { p.ask(j, id, true, false).await }
     stage(p, j, Stage::Align, |ctx| align(p.clone(), j.clone(), id.to_string(), ctx)).await?;
@@ -134,14 +149,15 @@ async fn stage<F: Future<Output = Result<Outcome>>>(p: &Arc<Pipeline>, j: &Arc<J
     let mut tries = 0;
     // The question that was open when the program ended.
     let open = lock(&j.rec).asked.clone().filter(|a| a.stage == s);
-    if let Some(a) = open { wait_for_models(p, j, a).await? }
+    if let Some(a) = open { wait_for_models(p, j, a, None).await? }
     loop {
         // The turn ends with the attempt, so other songs go on while this one waits.
         match attempt(p, j, s, &f).await {
             Ok(Outcome::Ask(a)) => {
                 // An answer to an earlier question did not help here.
+                let tried = { let r = lock(&j.rec); r.models.map(|m| (m, r.told)) };
                 p.change(j, false, |r| r.models = None);
-                wait_for_models(p, j, a).await?
+                wait_for_models(p, j, a, tried).await?
             }
             Ok(o) => { p.change(j, true, |r| { let st = r.stage_mut(s); st.state = if matches!(o, Done) { StageState::Done } else { StageState::Skipped }; st.progress = 1.0; r.interrupted = 0 }); return Ok(()) }
             Err(e) if e.is_fatal() => return Err(e),
@@ -238,7 +254,7 @@ async fn request(p: &Pipeline, j: &Job, a: &Asked) -> Option<ModelRequest> {
         let items = p.media.missing(&input).await;
         return (!items.is_empty()).then_some(ModelRequest { items, lang: None, can_use_installed: false, can_skip: false, error: None });
     }
-    let (song, waiting) = { let r = lock(&j.rec); (r.job.song_id.clone(), r.job.stages.iter().filter(|s| s.state == StageState::Pending).map(|s| s.stage).collect::<Vec<_>>()) };
+    let (song, waiting) = { let r = lock(&j.rec); (r.subject(), r.job.stages.iter().filter(|s| s.state == StageState::Pending).map(|s| s.stage).collect::<Vec<_>>()) };
     let song = p.library.get(&song?)?;
     let known = [a.lang.unwrap_or_default(), song.lang].into_iter().find(|l| *l != Lang::Unknown);
     let langs = match known { Some(l) => vec![l], None => Some(p.engine.capabilities().await.languages).filter(|l| !l.is_empty()).unwrap_or(vec![Lang::Unknown]) };
@@ -272,7 +288,8 @@ async fn request(p: &Pipeline, j: &Job, a: &Asked) -> Option<ModelRequest> {
 }
 
 /// Shows the question and returns once the stage can be tried again. Holds no turn, so other songs go on.
-async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked) -> Result<()> {
+/// `tried`: the answer that did not help, and the language it was for.
+async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked, tried: Option<(ModelAnswer, Option<Lang>)>) -> Result<()> {
     const LOOK: Duration = if cfg!(test) { Duration::from_millis(5) } else { Duration::from_secs(2) };
     /// A lost connection comes back; until then the reason is shown.
     const AGAIN: Duration = Duration::from_secs(300);
@@ -284,6 +301,10 @@ async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked) -> Result<()
         // Installed by now, perhaps from the settings page.
         let Some(mut q) = request(p, j, &a).await else { break Ok(()) };
         if lock(&j.rec).models.is_some() { break Ok(()) }
+        // Once per song is enough, unless it is about other models.
+        let known = lock(&j.rec).answered.clone().filter(|k| tried != Some((k.answer, a.lang)) && q.items.iter().all(|i| k.models.contains(&i.id)));
+        let fits = known.filter(|k| match k.answer { ModelAnswer::Download => false, ModelAnswer::UseInstalled => q.can_use_installed, ModelAnswer::LyricsOnly => q.can_skip });
+        if let Some(k) = fits { p.change(j, true, |r| (r.models, r.told) = (Some(k.answer), a.lang)); break Ok(()) }
         if failed.as_ref().is_some_and(|(e, at)| e.code == ErrorCode::Offline && at.elapsed() > AGAIN) { failed = None }
         let ids: Vec<String> = q.items.iter().map(|i| i.id.clone()).collect();
         if failed.is_none() && p.engine.permitted(&ids) {
@@ -320,7 +341,8 @@ async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked) -> Result<()
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(f).await.map_err(|e| PipelineError::internal(format!("task failed: {e}")))?
 }
-fn publish(p: &Pipeline, song: Arc<Song>) { p.emit(PipelineEvent::SongUpdated((*song).clone())) }
+fn publish(p: &Pipeline, song: Arc<Song>) { if !crate::library::is_draft(&song.id) { p.emit(PipelineEvent::SongUpdated((*song).clone())) } }
+pub(crate) fn note_edit(lib: &Library, id: &str) -> Result<()> { lib.save_work(id, EDITED, &true) }
 /// Best available recording of the lead vocal.
 fn vocals(lib: &Library, s: &Song) -> Option<PathBuf> { lib.stem(s, StemKind::Lead).or_else(|| lib.stem(s, StemKind::Vocals)) }
 
@@ -356,7 +378,7 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
     if !missing.is_empty() && !p.engine.permitted(&missing) { return Ok(Outcome::Ask(Asked { stage: Stage::Fetch, work: vec![], lang: None })) }
     let settings = p.settings();
     let mut meta = p.media.probe(&input, &settings, &ctx.cancel).await?;
-    if !names::meaningful(&meta.artist) { meta.artist.clear() }
+    if !names::is_artist(&meta.artist) { meta.artist.clear() }
     if let Some(x) = &meta.external_id && let Some(have) = p.library.find_by_source(meta.platform, x) { return take_known(&p, &j, have, req.enqueue_room) }
     if let Some(gb) = settings.storage_limit_gb {
         let lib = p.library.clone();
@@ -373,6 +395,7 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
     if set(&req.title).is_some() || set(&req.artist).is_some() || meta.about.as_ref().is_some_and(silent) { meta.about = None }
     // Read out of a title, so something has to confirm it.
     let name = if name == Name::Sure && meta.about.is_some() { Name::Guessed } else { name };
+    let title = naming::titled(meta.about.as_ref(), &title);
     let (artist, guess) = if name == Name::Sure || set(&req.artist).is_some() { (artist, String::new()) } else { (String::new(), artist) };
     let id = lock(&j.rec).job.song_id.clone().unwrap_or_else(fresh_song_id);
     p.change(&j, true, |r| {
@@ -385,6 +408,7 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
     let dir = p.library.dir(&id)?;
     tokio::fs::create_dir_all(&dir).await?;
     let ask = settings.confirm != kara_core::ConfirmMode::Never && !lock(&j.rec).passive;
+    let file_name = match &input { MediaInput::File(f) => f.file_name().map(|n| n.to_string_lossy().into_owned()), MediaInput::Url(_) => None };
     let plan = FetchPlan { input, dir, video: req.keep_video.unwrap_or(true) && settings.max_video_height > 0, settings };
     let c = ctx.clone();
     let got: Fetched = p.media.fetch(&plan, meta, Arc::new(move |v| c.progress(v)), &ctx.cancel).await?;
@@ -396,7 +420,7 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
         // Two links to one video that were downloaded at the same time: the first one to get here is the song.
         let _one = lock(&adding);
         if let Some((pf, x)) = &source && let Some(have) = lib.find_by_source(*pf, x) { let _ = std::fs::remove_dir_all(lib.dir(&id)?); return Ok(Err(have)) }
-        lib.save_work(&id, SOURCE, &SourceInfo { lyrics, aliases, about, name, title: title.clone(), artist: guess, lang: req.lang.filter(|l| *l != Lang::Unknown), ..Default::default() })?;
+        lib.save_work(&id, SOURCE, &SourceInfo { lyrics, aliases, about, name, file_name, title: title.clone(), artist: guess, lang: req.lang.filter(|l| *l != Lang::Unknown), ..Default::default() })?;
         let mut stems = std::collections::BTreeMap::new();
         stems.insert(StemKind::Original.key().to_string(), lib.asset(&id, &got.audio, got.gain_db)?);
         let video = got.video.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
@@ -455,6 +479,8 @@ struct SourceInfo {
     about: Option<TitleQuestion>,
     /// The language, if the user gave one.
     lang: Option<Lang>,
+    /// The file as the user knows it.
+    file_name: Option<String>,
     /// It has done so: the name and `aliases` are its answer.
     read: bool,
     /// A person has confirmed title and artist. Nothing but a person changes them any more.
@@ -581,6 +607,7 @@ async fn lyrics(p: Arc<Pipeline>, j: Arc<Job>, id: String, what: JobKind, ctx: T
                 sheets.extend(more);
                 candidates.extend(found);
                 failure = e;
+                turn_name(&p, &id, &candidates, &mut sheets)?;
             }
             Err(e) if e.is_fatal() => return Err(e),
             Err(e) => failure = Some(e),
@@ -597,7 +624,7 @@ async fn lyrics(p: Arc<Pipeline>, j: Arc<Job>, id: String, what: JobKind, ctx: T
 
     if lock(&j.rec).job.mode == ImportMode::Simple {
         // Nothing will listen to this song, so only the user can tell.
-        name_unheard(&p, &song, &candidates)?;
+        name_unheard(&p, &*p.library.require(&id)?, &candidates)?;
         let song = p.library.require(&id)?;
         show(&p, &j, &song, &sheets, false).await?;
         return match failure { Some(e) if sheets.is_empty() => Err(e), _ => Ok(Done) };
@@ -610,6 +637,34 @@ async fn lyrics(p: Arc<Pipeline>, j: Arc<Job>, id: String, what: JobKind, ctx: T
         set_lines(&p, &j, &song, lines, lang, &Evidence { doubtful: true, ..Evidence::of(s) }, vec![]).await?;
     }
     match failure { Some(e) if sheets.is_empty() => Err(e), _ => Ok(Done) }
+}
+/// The answer to do without models does not count any more.
+fn without_models_no_more(lib: &Library, id: &str) -> Result<()> {
+    match lib.work::<Option<crate::jobs::Answered>>(id, MODELS)?.flatten() { Some(a) if a.answer == ModelAnswer::LyricsOnly => lib.save_work(id, MODELS, &None::<crate::jobs::Answered>), _ => Ok(()) }
+}
+/// What a database entry confirms without listening: title and artist as they were read, those of a file in either order.
+fn name_found<'a>(p: &Pipeline, info: &SourceInfo, about: &TitleQuestion, read: &Song, found: &'a [LyricCandidate]) -> Option<(String, String, &'a LyricCandidate)> {
+    let f = if info.file_name.is_some() { naming::confirmed_either } else { naming::confirmed };
+    f(&*p.lyrics, about, &reading_of(read), found, read.duration_ms)
+}
+/// A file called "Title - Artist" that was read as "Artist - Title" is turned round if exactly that is confirmed. It
+/// is still a guess until something has listened.
+fn turn_name(p: &Arc<Pipeline>, id: &str, found: &[LyricCandidate], sheets: &mut [Sheet]) -> Result<()> {
+    let _one = lock(&p.naming);
+    let (info, song) = (SourceInfo::read(&p.library, id)?, p.library.require(id)?);
+    let Some(about) = info.about.clone().filter(|_| info.file_name.is_some() && !info.by_user && info.name(&song) == Name::Guessed) else { return Ok(()) };
+    let read = info.as_read(&song);
+    let Some(other) = naming::turned(&*p.lyrics, &about, &reading_of(&read)) else { return Ok(()) };
+    let Some((title, artist, _)) = name_found(p, &info, &about, &read, found).filter(|n| p.lyrics.same_artist(&other.artist, &n.1)) else { return Ok(()) };
+    let mut aliases = info.aliases.clone();
+    aliases.insert(0, (read.title, read.artist));
+    aliases.truncate(4);
+    p.library.save_work(id, SOURCE, &SourceInfo { title: title.clone(), artist: artist.clone(), aliases, ..info })?;
+    let s = p.library.update(id, |s| (s.title, s.artist) = (title, String::new()))?;
+    for s in sheets { if let Some(c) = found.iter().find(|c| c.origin == s.origin && c.external_id == s.external_id) { s.same_artist = p.lyrics.same_artist(&artist, &c.artist) } }
+    p.name_jobs(&s, None);
+    publish(p, s);
+    Ok(())
 }
 /// Lets the title model read what is known about the song, once. Its answer replaces what the rules made of the title;
 /// they stay if there is none. Either way the name is only a guess until something confirms it.
@@ -627,7 +682,8 @@ async fn read_title(p: &Arc<Pipeline>, j: &Job, id: &str, ctx: &TaskCtx) -> Resu
             return Ok(info)
         }
     };
-    let Some(r) = naming::reading(&answer, q) else { return Ok(info) };
+    let Some(mut r) = naming::reading(&answer, q) else { return Ok(info) };
+    r.title = naming::titled(Some(q), &r.title);
     let _one = lock(&p.naming);
     // The user may have named the song in the meantime.
     let info = SourceInfo::read(&p.library, id)?;
@@ -646,6 +702,8 @@ async fn read_title(p: &Arc<Pipeline>, j: &Job, id: &str, ctx: &TaskCtx) -> Resu
 async fn search(p: &Arc<Pipeline>, song: &Song, info: &SourceInfo, ctx: &TaskCtx) -> Result<(Vec<Sheet>, Vec<LyricCandidate>, Option<PipelineError>)> {
     let song = &info.as_read(song);
     let q = LyricQuery { title: song.title.clone(), artist: song.artist.clone(), album: song.album.clone(), duration_ms: song.duration_ms, lang: song.lang, aliases: info.aliases.clone(), providers: p.settings().lyric_providers, exact: false };
+    let mut q = q;
+    if let Some(r) = info.about.as_ref().filter(|_| info.file_name.is_some() && !info.by_user && info.name == Name::Guessed).and_then(|a| naming::turned(&*p.lyrics, a, &reading_of(song))) { q.aliases.insert(0, (r.title, r.artist)) }
     if q.providers.is_empty() { return Ok(Default::default()) }
     // A name from the user is right, whatever else the text says.
     let found = naming::look_up(&*p.lyrics, &q, info.about.as_ref().filter(|_| !info.by_user), &ctx.cancel).await?;
@@ -673,13 +731,14 @@ fn take_name(p: &Arc<Pipeline>, song: &Song, title: &str, artist: &str, other: (
     // The caller holds `naming`.
     let mut info = SourceInfo::read(&p.library, &song.id)?;
     let before = p.library.require(&song.id)?;
+    let shown = naming::titled(info.about.as_ref(), title);
     for (t, a) in [other, (&song.title, &song.artist)] {
-        let new = !names::same(t, title) || !a.is_empty() && !names::same(a, artist);
+        let new = !names::same(t, title) && !names::same(t, &shown) || !a.is_empty() && !names::same(a, artist);
         if new && !t.is_empty() && !info.aliases.iter().any(|x| x.0 == t && x.1 == a) { info.aliases.insert(0, (t.into(), a.into())) }
     }
     info.aliases.truncate(4);
-    p.library.save_work(&song.id, SOURCE, &SourceInfo { name: Name::Sure, title: title.into(), ..info })?;
-    let s = p.library.update(&song.id, |s| (s.title, s.artist) = (title.into(), artist.into()))?;
+    p.library.save_work(&song.id, SOURCE, &SourceInfo { name: Name::Sure, title: shown.clone(), ..info })?;
+    let s = p.library.update(&song.id, |s| (s.title, s.artist) = (shown, artist.into()))?;
     p.name_jobs(&s, None);
     if s.title != before.title || s.artist != before.artist { publish(p, s) }
     Ok(())
@@ -692,7 +751,7 @@ fn name_unheard(p: &Arc<Pipeline>, song: &Song, found: &[LyricCandidate]) -> Res
     let (info, now) = (SourceInfo::read(&p.library, &song.id)?, p.library.require(&song.id)?);
     if now.title != song.title || now.artist != song.artist || info.name(song) == Name::Sure { return Ok(()) }
     let read = info.as_read(song);
-    if let Some((title, artist, c)) = info.about.as_ref().and_then(|q| naming::confirmed(&*p.lyrics, q, &reading_of(&read), found, song.duration_ms)) {
+    if let Some((title, artist, c)) = info.about.as_ref().and_then(|q| name_found(p, &info, q, &read, found)) {
         return take_name(p, &read, &title, &artist, (&c.title, &c.artist));
     }
     p.name_jobs(&now, Some(choices(p, song, &info, found)));
@@ -724,6 +783,8 @@ fn name_heard(p: &Arc<Pipeline>, song: &Song, found: &[LyricCandidate], ev: &Evi
         // Without a name in the text, the lyrics may still tell, see `find_artist`.
         None => fits.iter().filter(named).find_map(|c| naming::canonical_artist(&texts, &c.artist)).or_else(|| song.artist.is_empty().then(String::new)),
     };
+    // Who sings a cover is offered later, but not stored.
+    let artist = artist.map(|a| if naming::performer(&*p.lyrics, Some(about), &a) == a { a } else { String::new() });
     if let (Some(t), Some(a)) = (&title, &artist) { take_name(p, song, t, a, (&sung.title, if a.is_empty() { "" } else { &sung.artist }))?; return Ok(false) }
     // What is sung comes first.
     let mut sorted = found.to_vec();
@@ -808,6 +869,7 @@ async fn set_lines(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, lines: Vec<Line
         })?;
         lib.save_work(&id, EVIDENCE, &Evidence { bpm: keep.bpm, beats_ms: keep.beats_ms, downbeats_ms: keep.downbeats_ms, lang: ev.lang.clone().or(keep.lang), ..ev.clone() })?;
         lib.save_conflicts(&id, &conflicts)?;
+        lib.save_work(&id, EDITED, &false)?;
         let open = conflicts.iter().filter(|c| !c.resolved).count() as u32;
         // The user may have named another language in the meantime.
         let lang = SourceInfo::read(lib, &id)?.lang.unwrap_or(lang);
@@ -979,12 +1041,14 @@ fn find_artist(p: &Arc<Pipeline>, song: &Song, all: &[LyricCandidate], ev: &Evid
     let mut fit: Vec<&LyricCandidate> = all.iter().filter(|c| c.match_score.is_some_and(|s| s > best - 0.05) && (ev.cut || off(c) <= SAME_LENGTH_MS) && !c.artist.trim().is_empty()).collect();
     fit.sort_by_key(|c| off(c));
     let Some(first) = fit.first() else { return Ok(()) };
+    let about = SourceInfo::read(&p.library, &song.id)?.about;
+    let sings = |a: &str| naming::performer(&*p.lyrics, about.as_ref(), a.trim());
     // The words of a short version do not tell whether this is the original or a cover, and its length neither.
     let sure = !ev.cut && fit.iter().all(|c| p.lyrics.same_artist(&first.artist, &c.artist)) && fit.iter().any(|c| p.lyrics.title_fit(&song.title, &c.title) >= 0.75);
     let mut guesses: Vec<SongGuess> = vec![];
     for c in &fit {
         let title = names::without_translation(&c.title, lang);
-        if !guesses.iter().any(|g| names::same(&g.title, title) && p.lyrics.same_artist(&g.artist, &c.artist)) { guesses.push(SongGuess { title: title.into(), artist: c.artist.trim().into(), source: GuessSource::Heard, confidence: c.match_score.unwrap_or(best), origin: Some(c.origin) }) }
+        if !guesses.iter().any(|g| names::same(&g.title, &naming::titled(about.as_ref(), title)) && (g.artist == sings(&c.artist) || p.lyrics.same_artist(&g.artist, &c.artist))) { guesses.push(SongGuess { title: naming::titled(about.as_ref(), title), artist: sings(&c.artist), source: GuessSource::Heard, confidence: c.match_score.unwrap_or(best), origin: Some(c.origin) }) }
     }
     guesses.truncate(5);
     let _one = lock(&p.naming);
@@ -992,7 +1056,9 @@ fn find_artist(p: &Arc<Pipeline>, song: &Song, all: &[LyricCandidate], ev: &Evid
     let now = p.library.require(&song.id)?;
     if now.title != song.title || !now.artist.trim().is_empty() { return Ok(()) }
     if SourceInfo::read(&p.library, &song.id)?.by_user { return Ok(()) }
-    let s = if sure { p.library.update(&song.id, |s| s.artist = first.artist.trim().into())? } else { now };
+    let artist = sings(&first.artist);
+    let sure = sure && artist == first.artist.trim();
+    let s = if sure { p.library.update(&song.id, |s| s.artist = artist)? } else { now };
     p.name_jobs(&s, (!sure).then_some(InfoRequest { guesses }));
     if sure { publish(p, s) }
     Ok(())
@@ -1098,6 +1164,7 @@ async fn identify(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, heard: Option<&H
     for (n, _) in &named { if !guesses.iter().any(|g| names::same(&g.title, &n.guess.title) && names::same(&g.artist, &n.guess.artist)) { guesses.push(n.guess.clone()) } }
     guesses.truncate(naming::CHOICES);
     let singer = best.as_ref().filter(|b| b.only_singer && off(b) <= SAME_LENGTH_MS && !named.iter().any(|(n, sure)| *sure && off(n) <= SAME_LENGTH_MS && !names::same(&n.guess.artist, &b.guess.artist)));
+    let singer = singer.map(|b| b.guess.artist.trim().to_string()).filter(|a| naming::performer(&*p.lyrics, known.about.as_ref(), a) == *a);
     let ask = (singer.is_none()).then_some(InfoRequest { guesses });
     // The form with a translation finds more at the sites that use it.
     let aliases: Vec<(String, String)> = best.iter().flat_map(|b| translated.iter().filter(|t| **t != b.guess.title && names::without_translation(t, lang) == b.guess.title).map(|t| (t.clone(), b.guess.artist.clone()))).take(1).collect();
@@ -1107,9 +1174,9 @@ async fn identify(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, heard: Option<&H
         let now = p.library.require(&song.id)?;
         if SourceInfo::read(&p.library, &song.id)?.name(&now) == Name::Sure { return Ok(None) }
         let Some(b) = &best else { p.name_jobs(&now, ask); return Ok(None) };
-        let title = b.guess.title.trim().to_string();
+        let title = naming::titled(known.about.as_ref(), &b.guess.title);
         p.library.save_work(&song.id, SOURCE, &SourceInfo { name: Name::Sure, title: title.clone(), aliases: aliases.clone(), ..known })?;
-        let s = p.library.update(&song.id, |s| { s.title = title; if let Some(b) = singer { s.artist = b.guess.artist.trim().into() } })?;
+        let s = p.library.update(&song.id, |s| { s.title = title; if let Some(a) = singer { s.artist = a } })?;
         p.name_jobs(&s, ask);
         s
     };
@@ -1260,13 +1327,14 @@ async fn package(p: Arc<Pipeline>, j: Arc<Job>, id: String, ctx: TaskCtx) -> Res
         let chart = revise(&p2, &j, &id, |c| Ok(Chart { beats_ms: beats.clone(), downbeats_ms: down.clone(), ..c.unwrap_or(Chart { version: PACKAGE_VERSION, song_id: id.clone(), lines: vec![], notes: vec![], offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] }) }))?;
         let open = lib.conflicts(&id)?.iter().filter(|c| !c.resolved).count() as u32;
         let drop_original = !keep_original && song.readiness.stems;
+        let f0 = lib.f0(&id).ok();
         let song = lib.update(&id, |s| {
             derive(s, &chart);
             s.bpm = ev.bpm.or(a.bpm);
             s.musical_key = a.key.or(s.musical_key.take());
             let times = s.readiness.timing;
-            s.sections = post::sections(if times { &chart.lines } else { &[] }, s.duration_ms, a.highlight_ms);
-            s.preview_ms = post::preview(&s.sections, if times { &chart.lines } else { &[] }, a.highlight_ms, s.duration_ms);
+            let bars = if chart.downbeats_ms.is_empty() { &chart.beats_ms } else { &chart.downbeats_ms };
+            (s.sections, s.preview_ms) = sections::sections(if times { &chart.lines } else { &[] }, s.duration_ms, &a.curve, f0.as_ref(), bars, a.highlight_ms);
             s.quality = post::quality(&chart, ev.origin, post::Evidence { match_score: ev.match_score, trusted: ev.trusted, doubtful: ev.doubtful, conflicts: open });
             if drop_original { s.stems.remove(StemKind::Original.key()); }
         })?;

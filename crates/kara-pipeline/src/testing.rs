@@ -204,8 +204,8 @@ impl MlEngine for FakeEngine {
     }
     async fn detect_language(&self, f: PathBuf, ctx: &TaskCtx) -> Result<(Lang, f32), MlError> { assert!(f.ends_with("vocals.flac")); self.script.ml("lid", ctx).await?; Ok(*self.lid.lock().unwrap()) }
     async fn read_title(&self, q: &TitleQuestion, ctx: &TaskCtx) -> Result<TitleAnswer, MlError> {
-        assert_eq!(q.title, "text");
         let Some(a) = self.read.lock().unwrap().clone() else { return Err(MlError::Unsupported("off".into())) };
+        assert_eq!(q.title, "text");
         self.script.ml("title", ctx).await?;
         Ok(a)
     }
@@ -265,9 +265,12 @@ impl Rig {
     pub async fn called(&self, task: &str, n: usize) { let s = self.script.clone(); self.until(task, move |_| s.count(task) >= n).await }
     pub fn events(&mut self) -> Vec<PipelineEvent> { let mut v = vec![]; while let Ok(e) = self.rx.try_recv() { v.push(e) } v }
 }
-fn open(dir: &Path, script: &Arc<Script>, lyrics: &Arc<FakeLyrics>, engine: &Arc<FakeEngine>, settings: &ImportSettings) -> Arc<Pipeline> {
+pub fn open_with(dir: &Path, media: Arc<dyn MediaPort>, lyrics: &Arc<FakeLyrics>, engine: &Arc<FakeEngine>, settings: &ImportSettings) -> Arc<Pipeline> {
     let lib = Library::open(dir.join("library")).unwrap();
     let cfg = PipelineConfig { data_dir: dir.into(), import: settings.clone(), parallel: 1, uploads: crate::uploads_in(dir.join("uploads")) };
-    Pipeline::open(cfg, lib, Arc::new(FakeMedia { script: script.clone() }), lyrics.clone(), engine.clone()).unwrap()
+    Pipeline::open(cfg, lib, media, lyrics.clone(), engine.clone()).unwrap()
+}
+fn open(dir: &Path, script: &Arc<Script>, lyrics: &Arc<FakeLyrics>, engine: &Arc<FakeEngine>, settings: &ImportSettings) -> Arc<Pipeline> {
+    open_with(dir, Arc::new(FakeMedia { script: script.clone() }), lyrics, engine, settings)
 }
 pub fn request(url: &str) -> ImportRequest { ImportRequest { source: ImportSource::Url { url: url.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: Some("ROOM".into()), playlist_id: None, mode: Default::default(), temporary: false } }

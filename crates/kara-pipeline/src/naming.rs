@@ -19,15 +19,29 @@ pub struct Reading { pub title: String, pub artist: String, pub aliases: Vec<(St
 /// What the title model read. `None` if it found no title: then the rules have to do.
 pub fn reading(answer: &TitleAnswer, about: &TitleQuestion) -> Option<Reading> {
     // "Track 01" and "Unknown artist" are in the text as well.
-    let artist = answer.artist.clone().filter(|a| names::meaningful(a)).unwrap_or_default();
+    let artist = answer.artist.clone().filter(|a| names::is_artist(a)).unwrap_or_default();
     let title = answer.title.clone().filter(|t| names::known(t, &artist))?;
     let mut aliases = vec![];
+    // "Tin Harbor - Under Cover" read as "Tin Harbor" by "Tin Harbor": the rules know better which part is which.
+    if names::same(&title, &artist) { return None }
     // The channel may be the singer or anybody else, so it helps to search but is not a name to show.
     let artist = if artist.is_empty() || in_text(about, &artist) { artist } else { aliases.push((title.clone(), artist)); String::new() };
     // These are searched for anyway.
     let plain = [format!("{title} {artist}"), format!("{artist} {title}"), title.clone()];
     for q in &answer.queries { if !plain.iter().any(|p| names::same(p, q)) && aliases.len() < 4 { aliases.push((q.clone(), String::new())) } }
     Some(Reading { title, artist, aliases })
+}
+/// The title to show: with the version that the text names, which the title model and the databases leave out.
+pub fn titled(about: Option<&TitleQuestion>, title: &str) -> String {
+    about.into_iter().flat_map(|q| [Some(&q.title), q.file_name.as_ref()]).flatten().map(|t| kara_media::title::with_version(title, t)).find(|t| t != title.trim()).unwrap_or_else(|| title.trim().into())
+}
+/// The singer to offer for a song of `artist`; if it is another one, nothing has confirmed it. The text of a cover often names the original singer, and the databases
+/// know no other one, but it is somebody else who sings here: the one the text says, or nobody.
+pub fn performer(port: &dyn LyricsPort, about: Option<&TitleQuestion>, artist: &str) -> String {
+    let Some(q) = about else { return artist.into() };
+    let Some(g) = [Some(&q.title), q.file_name.as_ref()].into_iter().flatten().map(|t| kara_media::parse_title(t, q.uploader.as_deref())).find(|g| g.flags.cover) else { return artist.into() };
+    if q.uploader.as_deref().is_some_and(|u| port.same_artist(u, artist)) { return artist.into() }
+    g.performer.unwrap_or_default()
 }
 fn in_text(about: &TitleQuestion, artist: &str) -> bool { ground(&TitleQuestion { uploader: None, ..about.clone() }.texts(), artist).is_some() }
 
@@ -78,15 +92,39 @@ pub fn suggest(port: &dyn LyricsPort, about: Option<&TitleQuestion>, read: &Read
         artist: canonical_artist(&texts, &c.artist).unwrap_or_else(|| if port.same_artist(&read.artist, &c.artist) { read.artist.clone() } else { c.artist.trim().into() }),
         origin: Some(c.origin),
     };
+    let shown = |s: Suggestion| Suggestion { title: titled(about, &s.title), artist: performer(port, about, &s.artist), ..s };
     let mut good: Vec<&LyricCandidate> = found.iter().filter(|c| alike(c)).collect();
     good.sort_by_key(|c| canonical_artist(&texts, &c.artist).is_none());
     let own = Suggestion { title: read.title.clone(), artist: read.artist.clone(), origin: None };
     let mut all: Vec<Suggestion> = vec![];
-    for s in good.into_iter().map(name).chain((!own.title.is_empty()).then_some(own)).chain(found.iter().map(name)) {
+    for s in good.into_iter().map(name).chain((!own.title.is_empty()).then_some(own)).chain(found.iter().map(name)).map(shown) {
         let known = |x: &Suggestion| names::same(&x.title, &s.title) && (names::same(&x.artist, &s.artist) || s.artist.is_empty() || port.same_artist(&x.artist, &s.artist));
         if all.len() < CHOICES && !s.title.is_empty() && !all.iter().any(known) { all.push(s) }
     }
     all
+}
+
+/// The other way round, if a file is called just "A - B": nothing tells which of the two is the title.
+pub fn turned(port: &dyn LyricsPort, about: &TitleQuestion, read: &Reading) -> Option<Reading> {
+    // An artist from a tag is one.
+    if read.artist.is_empty() || names::same(&read.title, &read.artist) || about.tags.iter().any(|t| t.0 == "artist") { return None }
+    let two = |text: &String| {
+        let (a, b) = [" - ", " – ", " — ", " － "].iter().find_map(|s| text.split_once(s))?;
+        // Perhaps with the number of a track.
+        let plain = a.trim_start().trim_start_matches(|c: char| c.is_ascii_digit()).trim_start_matches(['.', ' ', '-', '_']);
+        // The title may be kept with its version, the part may have it, or both.
+        let one = |x: &str, y: &str| names::same(x, y) || port.title_fit(x, y) >= 0.9;
+        let is = |x: &str, y: &str| [a, plain].iter().any(|a| one(x, a)) && one(y, b);
+        (is(&read.title, &read.artist) || is(&read.artist, &read.title)).then_some(())
+    };
+    [Some(&about.title), about.file_name.as_ref()].into_iter().flatten().find_map(two)?;
+    Some(Reading { title: read.artist.clone(), artist: read.title.clone(), aliases: vec![] })
+}
+/// [`confirmed`] for the names of a file in either order. `None` as well if there are songs for both.
+pub fn confirmed_either<'a>(port: &dyn LyricsPort, about: &TitleQuestion, read: &Reading, found: &'a [LyricCandidate], duration_ms: u32) -> Option<(String, String, &'a LyricCandidate)> {
+    let this = confirmed(port, about, read, found, duration_ms);
+    let other = turned(port, about, read).and_then(|r| confirmed(port, about, &r, found, duration_ms));
+    if this.is_some() && other.is_some() { None } else { this.or(other) }
 }
 
 /// The name of a song that nothing has listened to, with the database entry that confirms it: title and artist must
@@ -107,7 +145,10 @@ pub fn confirmed<'a>(port: &dyn LyricsPort, about: &TitleQuestion, read: &Readin
     let own = TitleQuestion { uploader: None, ..about.clone() };
     let own = own.texts();
     if titled().any(|x| canonical_artist(&own, &x.artist).is_some_and(|n| !names::same(&n, &read.title) && !one(&n, &read.artist))) { return None }
-    Some((canonical_title(&texts, &c.title).unwrap_or_else(|| read.title.clone()), artist, c))
+    let title = self::titled(Some(about), &canonical_title(&texts, &c.title).unwrap_or_else(|| read.title.clone()));
+    // Of a cover, all this tells what is sung, but not by whom.
+    if performer(port, Some(about), &artist) != artist { return None }
+    Some((title, artist, c))
 }
 
 #[cfg(test)]
@@ -126,6 +167,7 @@ mod tests {
         let r = reading(&a, &about("櫻ノ詩 Full", "someone")).unwrap();
         assert_eq!((r.artist.as_str(), r.aliases), ("", vec![("櫻ノ詩".into(), "someone".into()), ("櫻ノ詩 Full".into(), String::new())]));
         assert_eq!(reading(&a, &about("someone - 櫻ノ詩", "someone")).unwrap().artist, "someone");
+        assert_eq!(reading(&TitleAnswer { title: Some("Tin Harbor".into()), artist: Some("Tin Harbor".into()), ..Default::default() }, &about("Tin Harbor - Under Cover", "Tin Harbor")), None);
         assert_eq!(reading(&TitleAnswer { title: Some("Track 01".into()), ..Default::default() }, &about("Track 01", "")), None);
     }
 
@@ -171,7 +213,8 @@ mod tests {
         }
         wrong.dedup();
         assert!(wrong.is_empty(), "{wrong:#?}");
-        assert_eq!(stored, 64);
+        // Three more are covers, of which only the original singer is known.
+        assert_eq!(stored, 61);
     }
 
     #[test]

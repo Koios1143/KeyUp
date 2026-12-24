@@ -3,6 +3,13 @@ use kara_core::*;
 use kara_ml::{MlError, Quality, Work};
 use std::time::Duration;
 
+#[path = "review_tests.rs"]
+mod review;
+#[path = "fix_tests.rs"]
+mod fix;
+#[path = "file_tests.rs"]
+mod file;
+
 fn state(j: &ImportJob, s: Stage) -> StageState { j.stages.iter().find(|x| x.stage == s).unwrap().state }
 fn only_song(r: &Rig) -> Song { let l = r.p.library().list(); assert_eq!(l.len(), 1); (*l[0]).clone() }
 
@@ -634,7 +641,8 @@ async fn waiting_for_the_network_frees_the_queue_and_can_be_cut_short() {
     assert_eq!(r.end(&good).await.state, JobState::Done);
     assert!(r.p.get(&bad[0]).unwrap().finished_at.is_none());
     let t = std::time::Instant::now();
-    r.p.retry(&bad[0]).unwrap();
+    // On a busy computer the wait can be over by now; then it is running already.
+    if let Err(e) = r.p.retry(&bad[0]) { assert_eq!(e.code, ErrorCode::Conflict) }
     // The same link again has the same effect as "try now".
     r.p.submit(request("https://example.com/bad1"), None).unwrap();
     for i in &bad { assert_eq!(r.end(i).await.state, JobState::Done) }

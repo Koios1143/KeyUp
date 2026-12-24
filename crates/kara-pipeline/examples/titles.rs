@@ -89,7 +89,7 @@ async fn search(set: &[Case], said: &[Option<TitleAnswer>], rules: &[(String, Op
     for ((c, a), r) in set.iter().zip(said).zip(rules) {
         let about = TitleQuestion { title: c.title.clone(), uploader: Some(c.uploader.clone()), ..Default::default() };
         let read = a.as_ref().and_then(|a| naming::reading(a, &about)).unwrap_or_else(|| Reading { title: r.0.clone(), artist: r.1.clone().unwrap_or_default(), aliases: vec![] });
-        let q = LyricQuery { title: read.title.clone(), artist: read.artist.clone(), album: None, duration_ms: 0, lang: Lang::Unknown, aliases: read.aliases.clone(), providers: providers.clone() };
+        let q = LyricQuery { title: read.title.clone(), artist: read.artist.clone(), album: None, duration_ms: 0, lang: Lang::Unknown, aliases: read.aliases.clone(), providers: providers.clone(), exact: false };
         let found = match naming::look_up(&port, &q, Some(&about), &CancellationToken::new()).await {
             Ok(f) => f,
             Err(e) if e.code == ErrorCode::RateLimited => { println!("stopped after {} titles: {e}", rows.len()); break }

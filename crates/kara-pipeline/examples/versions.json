@@ -1,0 +1,963 @@
+[
+{
+"g": "live",
+"title": "Mara Quill - Paper Lanterns (Live at Rivergate)",
+"uploader": "Mara Quill",
+"duration_ms": 272000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Paper Lanterns (Live at Rivergate)",
+"stored": "Mara Quill",
+"right": 2,
+"found": [
+[
+"Paper Lanterns (Live)",
+"Mara Quill",
+271000
+],
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+],
+[
+"Paper Lanterns",
+"Tin Harbor",
+271000
+]
+],
+"original": null
+},
+{
+"g": "live",
+"title": "林海晴《紙飛機的夏天》演唱會現場版",
+"uploader": "音樂現場",
+"duration_ms": 301000,
+"titles": [
+"紙飛機的夏天"
+],
+"artists": [
+"林海晴"
+],
+"shown": "紙飛機的夏天 (演唱會現場版)",
+"stored": "林海晴",
+"right": 2,
+"found": [
+[
+"纸飞机的夏天 (Live)",
+"林海晴",
+300000
+],
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+],
+[
+"纸飞机的夏天",
+"周小北",
+300000
+]
+],
+"original": null
+},
+{
+"g": "live",
+"title": "ミナト灯 - 夜のプリズム / THE FIRST TAKE",
+"uploader": "THE FIRST TAKE",
+"duration_ms": 251000,
+"titles": [
+"夜のプリズム"
+],
+"artists": [
+"ミナト灯"
+],
+"shown": "夜のプリズム (THE FIRST TAKE)",
+"stored": "ミナト灯",
+"right": 1,
+"found": [
+[
+"夜のプリズム",
+"ミナト灯",
+236000
+],
+[
+"夜のプリズム",
+"別の歌手",
+251000
+]
+],
+"original": null
+},
+{
+"g": "remix",
+"title": "Mara Quill - Paper Lanterns (Kestrel Remix)",
+"uploader": "Night Tapes",
+"duration_ms": 214000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Paper Lanterns (Kestrel Remix)",
+"stored": "Mara Quill",
+"right": 1,
+"found": [
+[
+"Paper Lanterns (Kestrel Remix)",
+"Mara Quill",
+213000
+],
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+],
+[
+"Paper Lanterns (Tolk Remix)",
+"Mara Quill",
+240000
+]
+],
+"original": null
+},
+{
+"g": "remix",
+"title": "林海晴 - 紙飛機的夏天 (DJ版)",
+"uploader": "舞曲頻道",
+"duration_ms": 198000,
+"titles": [
+"紙飛機的夏天"
+],
+"artists": [
+"林海晴"
+],
+"shown": "紙飛機的夏天 (DJ版)",
+"stored": "林海晴",
+"right": 2,
+"found": [
+[
+"纸飞机的夏天 (DJ版)",
+"林海晴",
+198000
+],
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+]
+],
+"original": null
+},
+{
+"g": "cover",
+"title": "Mara Quill - Paper Lanterns (Cover by Jo Fenn)",
+"uploader": "Jo Fenn",
+"duration_ms": 231000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Jo Fenn",
+"Mara Quill",
+null
+],
+"shown": "Paper Lanterns (Cover by Jo Fenn)",
+"stored": "Jo Fenn",
+"right": 1,
+"found": [
+[
+"Paper Lanterns",
+"Mara Quill",
+231000
+],
+[
+"Paper Moon",
+"Jo Fenn",
+231000
+]
+],
+"original": "Mara Quill"
+},
+{
+"g": "cover",
+"title": "【歌ってみた】夜のプリズム / ミナト灯【covered by しおり】",
+"uploader": "しおり",
+"duration_ms": 236000,
+"titles": [
+"夜のプリズム"
+],
+"artists": [
+"しおり",
+"ミナト灯",
+null
+],
+"shown": "夜のプリズム (歌ってみた) (covered by しおり)",
+"stored": "しおり",
+"right": 1,
+"found": [
+[
+"夜のプリズム",
+"ミナト灯",
+236000
+],
+[
+"夜のプリズム (Remix)",
+"ミナト灯",
+236000
+]
+],
+"original": "ミナト灯"
+},
+{
+"g": "cover",
+"title": "紙飛機的夏天 - 林海晴【翻唱】",
+"uploader": "小北唱歌",
+"duration_ms": 245000,
+"titles": [
+"紙飛機的夏天"
+],
+"artists": [
+"林海晴",
+"小北唱歌",
+null
+],
+"shown": "紙飛機的夏天 (翻唱)",
+"stored": "",
+"right": 1,
+"found": [
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+],
+[
+"夏天",
+"林海晴",
+245000
+]
+],
+"original": "林海晴"
+},
+{
+"g": "cover",
+"title": "Paper Lanterns - Mara Quill (Acoustic Cover)",
+"uploader": "Dana Reed",
+"duration_ms": 228000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill",
+"Dana Reed",
+null
+],
+"shown": "Paper Lanterns (Acoustic Cover)",
+"stored": "",
+"right": 2,
+"found": [
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+],
+[
+"Paper Lanterns (Acoustic)",
+"Mara Quill",
+190000
+]
+],
+"original": "Mara Quill"
+},
+{
+"g": "acoustic",
+"title": "Mara Quill - Paper Lanterns (Acoustic Version)",
+"uploader": "Mara Quill",
+"duration_ms": 190000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Paper Lanterns (Acoustic Version)",
+"stored": "Mara Quill",
+"right": 2,
+"found": [
+[
+"Paper Lanterns (Acoustic)",
+"Mara Quill",
+190000
+],
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+],
+[
+"Paper Lantern",
+"Lou",
+190000
+]
+],
+"original": null
+},
+{
+"g": "acoustic",
+"title": "林海晴 - 紙飛機的夏天 (不插電)",
+"uploader": "林海晴官方頻道",
+"duration_ms": 230000,
+"titles": [
+"紙飛機的夏天"
+],
+"artists": [
+"林海晴"
+],
+"shown": "紙飛機的夏天 (不插電)",
+"stored": "林海晴",
+"right": 2,
+"found": [
+[
+"纸飞机的夏天 (不插电版)",
+"林海晴",
+229000
+],
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+]
+],
+"original": null
+},
+{
+"g": "tv",
+"title": "ミナト灯「夜のプリズム」(TV Size)",
+"uploader": "アニメチャンネル",
+"duration_ms": 90000,
+"titles": [
+"夜のプリズム"
+],
+"artists": [
+"ミナト灯"
+],
+"shown": "夜のプリズム (TV Size)",
+"stored": "ミナト灯",
+"right": 1,
+"found": [
+[
+"夜のプリズム",
+"ミナト灯",
+245000
+],
+[
+"夜のプリズム",
+"別の歌手",
+90000
+],
+[
+"夜のプリズム (Instrumental)",
+"ミナト灯",
+90000
+]
+],
+"original": null
+},
+{
+"g": "tv",
+"title": "TVアニメ「星の庭」ノンクレジットOP / ミナト灯「夜のプリズム」",
+"uploader": "星の庭 公式",
+"duration_ms": 90000,
+"titles": [
+"夜のプリズム"
+],
+"artists": [
+"ミナト灯"
+],
+"shown": "夜のプリズム",
+"stored": "ミナト灯",
+"right": 1,
+"found": [
+[
+"夜のプリズム",
+"ミナト灯",
+245000
+],
+[
+"星の庭",
+"別の歌手",
+90000
+],
+[
+"プリズム",
+"他",
+91000
+]
+],
+"original": null
+},
+{
+"g": "tv",
+"title": "ミナト灯 - 夜のプリズム (Full ver.)",
+"uploader": "anime songs",
+"duration_ms": 245000,
+"titles": [
+"夜のプリズム"
+],
+"artists": [
+"ミナト灯"
+],
+"shown": "夜のプリズム",
+"stored": "ミナト灯",
+"right": 1,
+"found": [
+[
+"夜のプリズム",
+"ミナト灯",
+245000
+],
+[
+"夜のプリズム (TV Size)",
+"ミナト灯",
+90000
+]
+],
+"original": null
+},
+{
+"g": "language",
+"title": "林海晴 - 夜のプリズム 中文版 (夜的稜鏡)",
+"uploader": "林海晴",
+"duration_ms": 236000,
+"titles": [
+"夜のプリズム",
+"夜的稜鏡"
+],
+"artists": [
+"林海晴"
+],
+"shown": "夜のプリズム (中文版)",
+"stored": "林海晴",
+"right": 1,
+"found": [
+[
+"夜的棱镜",
+"林海晴",
+236000
+],
+[
+"夜のプリズム",
+"ミナト灯",
+236000
+]
+],
+"original": null
+},
+{
+"g": "language",
+"title": "ミナト灯 - 紙飛行機の夏 (Japanese Version)",
+"uploader": "ミナト灯",
+"duration_ms": 245000,
+"titles": [
+"紙飛行機の夏"
+],
+"artists": [
+"ミナト灯"
+],
+"shown": "紙飛行機の夏 (Japanese Version)",
+"stored": "ミナト灯",
+"right": 1,
+"found": [
+[
+"紙飛行機の夏",
+"ミナト灯",
+245000
+],
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+]
+],
+"original": null
+},
+{
+"g": "language",
+"title": "林海晴 - 紙飛機的夏天 (粵語版)",
+"uploader": "林海晴",
+"duration_ms": 247000,
+"titles": [
+"紙飛機的夏天"
+],
+"artists": [
+"林海晴"
+],
+"shown": "紙飛機的夏天 (粵語版)",
+"stored": "林海晴",
+"right": 1,
+"found": [
+[
+"纸飞机的夏天 (粤语版)",
+"林海晴",
+247000
+],
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+]
+],
+"original": null
+},
+{
+"g": "words",
+"title": "Tin Harbor - Paper Lanterns 2.0 (New Lyrics)",
+"uploader": "Tin Harbor",
+"duration_ms": 229000,
+"titles": [
+"Paper Lanterns 2.0",
+"Paper Lanterns"
+],
+"artists": [
+"Tin Harbor"
+],
+"shown": "Paper Lanterns 2.0",
+"stored": "Tin Harbor",
+"right": 1,
+"found": [
+[
+"Paper Lanterns 2.0",
+"Tin Harbor",
+229000
+],
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+]
+],
+"original": null
+},
+{
+"g": "same name",
+"title": "Tin Harbor - Paper Lanterns",
+"uploader": "Tin Harbor",
+"duration_ms": 203000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Tin Harbor"
+],
+"shown": "Paper Lanterns",
+"stored": "Tin Harbor",
+"right": 1,
+"found": [
+[
+"Paper Lanterns",
+"Tin Harbor",
+203000
+],
+[
+"Paper Lanterns",
+"Mara Quill",
+203000
+],
+[
+"Paper Lanterns",
+"Lou",
+228000
+]
+],
+"original": null
+},
+{
+"g": "same name",
+"title": "周小北 - 夏天",
+"uploader": "周小北",
+"duration_ms": 212000,
+"titles": [
+"夏天"
+],
+"artists": [
+"周小北"
+],
+"shown": "夏天",
+"stored": "周小北",
+"right": 1,
+"found": [
+[
+"夏天",
+"周小北",
+212000
+],
+[
+"夏天",
+"林海晴",
+212000
+],
+[
+"夏天的风",
+"周小北",
+212000
+]
+],
+"original": null
+},
+{
+"g": "remake",
+"title": "林海晴 - 紙飛機的夏天 (2024 版)",
+"uploader": "林海晴",
+"duration_ms": 251000,
+"titles": [
+"紙飛機的夏天"
+],
+"artists": [
+"林海晴"
+],
+"shown": "紙飛機的夏天 (2024 版)",
+"stored": "林海晴",
+"right": 2,
+"found": [
+[
+"纸飞机的夏天 (2024版)",
+"林海晴",
+251000
+],
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+]
+],
+"original": null
+},
+{
+"g": "remake",
+"title": "Mara Quill - Paper Lanterns (Mara's Version)",
+"uploader": "Mara Quill",
+"duration_ms": 233000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Paper Lanterns (Mara's Version)",
+"stored": "Mara Quill",
+"right": 2,
+"found": [
+[
+"Paper Lanterns (Mara's Version)",
+"Mara Quill",
+233000
+],
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+]
+],
+"original": null
+},
+{
+"g": "inst",
+"title": "林海晴 - 紙飛機的夏天 (伴奏)",
+"uploader": "KTV 伴奏",
+"duration_ms": 245000,
+"titles": [
+"紙飛機的夏天"
+],
+"artists": [
+"林海晴"
+],
+"shown": "紙飛機的夏天 (伴奏)",
+"stored": "林海晴",
+"right": 1,
+"found": [
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+],
+[
+"纸飞机的夏天",
+"周小北",
+245000
+]
+],
+"original": null
+},
+{
+"g": "inst",
+"title": "Paper Lanterns - Mara Quill (Inst.)",
+"uploader": "Backing Tracks",
+"duration_ms": 228000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Paper Lanterns (Inst.)",
+"stored": "Mara Quill",
+"right": 1,
+"found": [
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+],
+[
+"Paper Lanterns",
+"Lou",
+228000
+]
+],
+"original": null
+},
+{
+"g": "speed",
+"title": "Mara Quill - Paper Lanterns (sped up)",
+"uploader": "tempo",
+"duration_ms": 182000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Paper Lanterns (sped up)",
+"stored": "Mara Quill",
+"right": 2,
+"found": [
+[
+"Paper Lanterns (sped up)",
+"Mara Quill",
+182000
+],
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+]
+],
+"original": null
+},
+{
+"g": "speed",
+"title": "Mara Quill - Paper Lanterns slowed + reverb",
+"uploader": "late hours",
+"duration_ms": 274000,
+"titles": [
+"Paper Lanterns"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Paper Lanterns (slowed + reverb)",
+"stored": "Mara Quill",
+"right": 1,
+"found": [
+[
+"Paper Lanterns",
+"Mara Quill",
+228000
+],
+[
+"Slowed",
+"Reverb",
+274000
+]
+],
+"original": null
+},
+{
+"g": "medley",
+"title": "林海晴 - 金曲串燒 (紙飛機的夏天 / 夏天的雨 / 舊車站)",
+"uploader": "林海晴",
+"duration_ms": 612000,
+"titles": [
+"金曲串燒"
+],
+"artists": [
+"林海晴"
+],
+"shown": "金曲串燒",
+"stored": "林海晴",
+"right": 1,
+"found": [
+[
+"金曲串烧",
+"林海晴",
+610000
+],
+[
+"纸飞机的夏天",
+"林海晴",
+245000
+]
+],
+"original": null
+},
+{
+"g": "name",
+"title": "Tin Harbor - Live Forever",
+"uploader": "Tin Harbor",
+"duration_ms": 228000,
+"titles": [
+"Live Forever"
+],
+"artists": [
+"Tin Harbor"
+],
+"shown": "Live Forever",
+"stored": "Tin Harbor",
+"right": 1,
+"found": [
+[
+"Live Forever",
+"Tin Harbor",
+228000
+],
+[
+"Forever",
+"Tin Harbor",
+228000
+],
+[
+"Live Forever (Live)",
+"Tin Harbor",
+260000
+]
+],
+"original": null
+},
+{
+"g": "name",
+"title": "Mara Quill - Cover Me (Official Video)",
+"uploader": "Mara Quill",
+"duration_ms": 229000,
+"titles": [
+"Cover Me"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Cover Me",
+"stored": "Mara Quill",
+"right": 1,
+"found": [
+[
+"Cover Me",
+"Mara Quill",
+229000
+],
+[
+"Me",
+"Mara Quill",
+229000
+],
+[
+"Cover Me",
+"Lou",
+229000
+]
+],
+"original": null
+},
+{
+"g": "name",
+"title": "Tin Harbor - Under Cover",
+"uploader": "Tin Harbor",
+"duration_ms": 201000,
+"titles": [
+"Under Cover"
+],
+"artists": [
+"Tin Harbor"
+],
+"shown": "Under Cover",
+"stored": "Tin Harbor",
+"right": 1,
+"found": [
+[
+"Under Cover",
+"Tin Harbor",
+201000
+],
+[
+"Under",
+"Tin Harbor",
+201000
+]
+],
+"original": null
+},
+{
+"g": "name",
+"title": "Lou - Remix My Heart (Live)",
+"uploader": "Lou",
+"duration_ms": 240000,
+"titles": [
+"Remix My Heart"
+],
+"artists": [
+"Lou"
+],
+"shown": "Remix My Heart (Live)",
+"stored": "Lou",
+"right": 1,
+"found": [
+[
+"Remix My Heart (Live)",
+"Lou",
+241000
+],
+[
+"Remix My Heart",
+"Lou",
+205000
+],
+[
+"My Heart",
+"Lou",
+240000
+]
+],
+"original": null
+},
+{
+"g": "name",
+"title": "Mara Quill - Demo Tape Summer",
+"uploader": "Mara Quill",
+"duration_ms": 199000,
+"titles": [
+"Demo Tape Summer"
+],
+"artists": [
+"Mara Quill"
+],
+"shown": "Demo Tape Summer",
+"stored": "Mara Quill",
+"right": 1,
+"found": [
+[
+"Demo Tape Summer",
+"Mara Quill",
+199000
+],
+[
+"Summer",
+"Mara Quill",
+199000
+]
+],
+"original": null
+}
+]

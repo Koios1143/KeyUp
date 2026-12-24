@@ -14,11 +14,15 @@ mod pipeline;
 pub mod ports;
 mod names;
 mod post;
+#[doc(hidden)]
+pub mod sections;
 mod stages;
 #[cfg(test)]
 mod testing;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod version_tests;
 mod turns;
 
 pub use adapters::Stack;
@@ -27,4 +31,4 @@ pub use error::{PipelineError, Result};
 pub use jobs::LyricsChoice;
 pub use lang::{LangBy, SongLanguage};
 pub use library::{Library, Problem, ProblemKind, StorageStats, new_id, validate_chart};
-pub use pipeline::{Pipeline, PipelineConfig, PipelineEvent, UploadResolver, uploads_in};
+pub use pipeline::{OnAir, Pipeline, PipelineConfig, PipelineEvent, UploadResolver, uploads_in};

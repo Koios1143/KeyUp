@@ -51,6 +51,9 @@ pub struct JobRecord {
     /// Stages that have to run again because the user has changed what they depend on.
     #[serde(default)]
     pub redo: Vec<Stage>,
+    /// Works on a copy of the song, which replaces its lyrics at the end.
+    #[serde(default)]
+    pub draft: bool,
     /// For another computer: its user is asked, nobody here.
     #[serde(default)]
     pub passive: bool,
@@ -67,6 +70,10 @@ pub struct JobRecord {
     /// What the user decided about missing models, for this song.
     #[serde(default)]
     pub models: Option<ModelAnswer>,
+    /// What the user has answered about models for this song, and the models that were in question. Without others,
+    /// the question does not come again.
+    #[serde(default)]
+    pub answered: Option<Answered>,
     /// The open question about models; what is shown is in `job.needs_models`.
     #[serde(default)]
     pub asked: Option<Asked>,
@@ -113,8 +120,10 @@ impl JobRecord {
     /// `stages` are the ones to run. The job lists all stages of the mode, the others as skipped.
     pub fn new(what: JobKind, mode: ImportMode, stages: &[Stage], now: f64) -> Self {
         let stages = of_mode(mode).iter().map(|s| StageStatus { stage: *s, state: if stages.contains(s) { StageState::Pending } else { StageState::Skipped }, progress: 0.0, done: None, total: None }).collect();
-        Self { what, song_ms: None, ready_sent: false, playlists: vec![], renamed: false, relisten: false, redo: vec![], passive: false, expected: None, used: None, interrupted: 0, closed: false, models: None, asked: None, lang: None, told: None, job: ImportJob { needs_info: None, review: None, needs_models: None, notes: vec![], host: None, mode, temporary: false, id: crate::library::new_id(), song_id: None, title: String::new(), artist: String::new(), thumbnail: None, state: JobState::Queued, stages, progress: 0.0, eta_ms: None, error: None, requested_by: None, created_at: now, finished_at: None } }
+        Self { what, song_ms: None, ready_sent: false, playlists: vec![], renamed: false, relisten: false, redo: vec![], draft: false, passive: false, answered: None, expected: None, used: None, interrupted: 0, closed: false, models: None, asked: None, lang: None, told: None, job: ImportJob { needs_info: None, review: None, needs_models: None, notes: vec![], host: None, mode, temporary: false, id: crate::library::new_id(), song_id: None, title: String::new(), artist: String::new(), thumbnail: None, state: JobState::Queued, stages, progress: 0.0, eta_ms: None, error: None, requested_by: None, created_at: now, finished_at: None } }
     }
+    /// The song that the stages work on.
+    pub fn subject(&self) -> Option<String> { self.job.song_id.as_deref().map(|s| if self.draft { crate::library::draft_of(s) } else { s.into() }) }
     pub fn stage(&self, s: Stage) -> &StageStatus { self.job.stages.iter().find(|x| x.stage == s).unwrap_or(&NOT_LISTED) }
     pub fn stage_mut(&mut self, s: Stage) -> &mut StageStatus {
         let i = self.job.stages.iter().position(|x| x.stage == s).unwrap_or_else(|| {
@@ -186,9 +195,17 @@ impl JobRecord {
         false
     }
     /// Forgets the question about models and the answer, so that it is asked again if it still matters.
-    pub fn forget_models(&mut self) { (self.models, self.asked, self.lang, self.told, self.job.needs_models) = (None, None, None, None, None) }
+    pub fn forget_models(&mut self) { self.answered = None; (self.models, self.asked, self.lang, self.told, self.job.needs_models) = (None, None, None, None, None) }
+    /// The user wants something that only models can do.
+    pub fn do_with_models(&mut self) {
+        if self.models == Some(ModelAnswer::LyricsOnly) { self.models = None }
+        self.answered.take_if(|a| a.answer == ModelAnswer::LyricsOnly);
+    }
     pub fn fail(&mut self, e: ApiError) { self.job.error.get_or_insert(e); }
 }
+/// See `JobRecord::answered`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Answered { pub answer: ModelAnswer, pub models: Vec<String> }
 const NOT_LISTED: StageStatus = StageStatus { stage: Stage::Package, state: StageState::Skipped, progress: 0.0, done: None, total: None };
 fn of_mode(m: ImportMode) -> &'static [Stage] { match m { ImportMode::Full => &STAGES, ImportMode::Simple => &SIMPLE } }
 fn index(s: Stage) -> usize { STAGES.iter().position(|x| *x == s).unwrap_or(0) }

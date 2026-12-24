@@ -25,6 +25,8 @@ pub enum PipelineEvent {
 /// Maps `ImportSource::Upload` to the stored file.
 pub type UploadResolver = Arc<dyn Fn(&str) -> Option<PathBuf> + Send + Sync>;
 
+pub type OnAir = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
 pub struct PipelineConfig {
     /// Holds `jobs/` and `stage_times.json`.
     pub data_dir: PathBuf,
@@ -77,6 +79,8 @@ pub struct Pipeline {
     pub(crate) adding: Arc<Mutex<()>>,
     /// Searches by hand that are running, by song.
     pub(crate) searches: Mutex<HashMap<String, (u64, CancellationToken)>>,
+    /// Tells whether somebody is singing a song at the moment, see [`Pipeline::watch_songs`].
+    pub(crate) on_air: RwLock<Option<OnAir>>,
     /// Held while a conflict is resolved.
     resolving: Mutex<()>,
     /// A stage that reports nothing for this long has hung.
@@ -93,7 +97,7 @@ impl Pipeline {
         let records = store.load()?;
         let p = Arc::new(Self {
             library, media, lyrics, engine, settings: RwLock::new(cfg.import), eta: Eta::load(cfg.data_dir.join("stage_times.json")), uploads: cfg.uploads, store,
-            jobs: Default::default(), events: broadcast::channel(1024).0, downloads: Turns::new(DOWNLOADS), quick: Turns::new(1), models: Turns::new(cfg.parallel.clamp(1, 4) as usize), seq: AtomicU64::new(0), naming: Default::default(), adding: Default::default(), searches: Default::default(), resolving: Default::default(), patience_ms: AtomicU64::new(30 * 60_000),
+            jobs: Default::default(), events: broadcast::channel(1024).0, downloads: Turns::new(DOWNLOADS), quick: Turns::new(1), models: Turns::new(cfg.parallel.clamp(1, 4) as usize), seq: AtomicU64::new(0), naming: Default::default(), adding: Default::default(), searches: Default::default(), on_air: Default::default(), resolving: Default::default(), patience_ms: AtomicU64::new(30 * 60_000),
         });
         for mut r in records {
             let mut resume = !r.finished();
@@ -107,6 +111,7 @@ impl Pipeline {
             if resume { tracing::info!(job = %j.id, "continuing an interrupted import"); p.start(j) }
         }
         p.sweep();
+        p.sweep_drafts();
         p.recover_reviews();
         Ok(p)
     }
@@ -116,6 +121,9 @@ impl Pipeline {
     /// Applies to stages that start from now on.
     pub fn configure(&self, s: ImportSettings) { *self.settings.write().unwrap_or_else(|e| e.into_inner()) = s }
     pub(crate) fn settings(&self) -> ImportSettings { self.settings.read().unwrap_or_else(|e| e.into_inner()).clone() }
+    /// New lyrics for a song wait until nobody sings it any more.
+    pub fn watch_songs(&self, f: OnAir) { *self.on_air.write().unwrap_or_else(|e| e.into_inner()) = Some(f) }
+    pub(crate) fn sung_now(&self, song: &str) -> bool { let f = self.on_air.read().unwrap_or_else(|e| e.into_inner()).clone(); f.is_some_and(|f| f(song)) }
     /// Slow receivers lose old events (`Lagged`); read the current state again in that case.
     pub fn subscribe(&self) -> broadcast::Receiver<PipelineEvent> { self.events.subscribe() }
     pub(crate) fn emit(&self, e: PipelineEvent) { let _ = self.events.send(e); }
@@ -187,6 +195,8 @@ impl Pipeline {
     pub fn reprocess(self: &Arc<Self>, song_id: &str, stages: &[Stage], requested_by: Option<String>) -> Result<ImportJob> {
         if stages.is_empty() || stages.contains(&Stage::Fetch) { return Err(PipelineError::invalid("choose at least one stage other than fetch")) }
         let simple = self.library.require(song_id)?.mode == ImportMode::Simple;
+        // Somebody wants it done again, perhaps with better models this time.
+        self.library.save_work(song_id, stages::MODELS, &None::<crate::jobs::Answered>)?;
         if stages.contains(&Stage::Lyrics) { stages::review::forget_choice(&self.library, song_id)? }
         if simple && stages.iter().all(|s| SIMPLE.contains(s)) { return self.song_job(song_id, JobKind::Reprocess, ImportMode::Simple, &[stages, &[Stage::Package]].concat(), requested_by) }
         let mut stages = stages.to_vec();
@@ -243,7 +253,7 @@ impl Pipeline {
         self.name_jobs(&song, None);
         for j in self.all() {
             let mut mine = false;
-            self.change(&j, true, |r| if !r.finished() && r.job.song_id.as_deref() == Some(&song.id) { r.renamed = true; r.relisten |= relisten; mine = true });
+            self.change(&j, true, |r| if !r.finished() && r.job.song_id.as_deref() == Some(&song.id) { mine = true; if !r.draft { r.renamed = true; r.relisten |= relisten } });
             if mine { return Ok(lock(&j.rec).job.clone()) }
         }
         let mut again = BY_NAME.to_vec();
@@ -285,9 +295,10 @@ impl Pipeline {
         r.job.artist = song.artist.clone();
         r.job.requested_by = requested_by;
         r.song_ms = Some(song.duration_ms);
+        r.answered = self.library.work::<Option<crate::jobs::Answered>>(song_id, stages::MODELS)?.flatten();
         self.enqueue(r)
     }
-    fn enqueue(self: &Arc<Self>, r: JobRecord) -> Result<ImportJob> {
+    pub(crate) fn enqueue(self: &Arc<Self>, r: JobRecord) -> Result<ImportJob> {
         // Not accepted unless it is on disk.
         self.store.save(&r)?;
         let job = r.job.clone();
@@ -327,7 +338,7 @@ impl Pipeline {
 
     /// What the user has changed must not be lost because another part of the import failed.
     fn leftover(self: &Arc<Self>, j: &Job) {
-        let (id, redo, by, passive, mode) = { let r = lock(&j.rec); if r.job.state != JobState::Failed || r.redo.is_empty() { return } (r.job.song_id.clone(), r.redo.clone(), r.job.requested_by.clone(), r.passive, r.job.mode) };
+        let (id, redo, by, passive, mode) = { let r = lock(&j.rec); if r.job.state != JobState::Failed || r.redo.is_empty() || r.draft { return } (r.job.song_id.clone(), r.redo.clone(), r.job.requested_by.clone(), r.passive, r.job.mode) };
         let Some(id) = id.filter(|s| self.library.get(s).is_some()) else { return };
         self.change(j, true, |r| r.redo.clear());
         if let Err(e) = self.song_job_for(&id, JobKind::Reprocess, mode, &redo, by, None, passive) { tracing::warn!(song = %id, error = %e, "cannot apply the answer") }
@@ -406,7 +417,7 @@ impl Pipeline {
             if self.library.get(s).is_none() { return Err(PipelineError::not_found("song")) }
             if self.active_songs().contains(s) { return Err(PipelineError::new(ErrorCode::Conflict, "this song is being processed")) }
         }
-        if let Some(m) = mode { r.set_mode(m) }
+        if let Some(m) = mode.filter(|_| !r.draft) { r.set_mode(m) }
         r.interrupted = 0;
         r.forget_models();
         r.rewind();
@@ -424,7 +435,14 @@ impl Pipeline {
         for j in others.into_iter().filter(|o| o.id != j.id).chain([j.clone()]) {
             let Some(q) = asked(&j).filter(fits) else { continue };
             if answer == ModelAnswer::Download { self.engine.permit(&q.items.iter().map(|i| i.id.clone()).collect::<Vec<_>>()) }
-            else { self.change(&j, true, |r| r.models = Some(answer)) }
+            else {
+                // Also for later work on the song.
+                let mut known = lock(&j.rec).answered.clone().filter(|a| a.answer == answer).unwrap_or(crate::jobs::Answered { answer, models: vec![] });
+                for i in q.items { if !known.models.contains(&i.id) { known.models.push(i.id) } }
+                let song = lock(&j.rec).job.song_id.clone().filter(|s| self.library.get(s).is_some());
+                if let Some(s) = song { self.library.save_work(&s, stages::MODELS, &known)? }
+                self.change(&j, true, |r| { r.models = Some(answer); r.answered = Some(known) })
+            }
             j.wake.notify_one();
         }
         Ok(lock(&j.rec).job.clone())
@@ -581,7 +599,9 @@ impl Pipeline {
     /// [`Self::save_chart`] for an editor that opened revision `expected` (see [`Library::chart_revision`]).
     /// Fails with `conflict` if the chart has changed since. Returns the new revision.
     pub fn save_chart_if(&self, chart: Chart, expected: Option<&str>) -> Result<(Arc<Song>, String)> {
+        let old = self.library.chart(&chart.song_id).ok();
         let revision = self.library.save_chart_if(&chart, expected)?;
+        if old.is_none_or(|o| o.lines != chart.lines || o.notes != chart.notes) { stages::note_edit(&self.library, &chart.song_id)? }
         // The editor may have added what was missing, such as times tapped by hand, or removed it.
         self.library.update(&chart.song_id, |s| {
             let r = &mut s.readiness;
@@ -624,6 +644,7 @@ impl Pipeline {
         chart.notes = crate::post::map_notes(&chart.lines, std::mem::take(&mut chart.notes));
         crate::post::tidy(&mut chart, song.duration_ms);
         let revision = self.library.save_chart_if(&chart, Some(&seen))?;
+        stages::note_edit(&self.library, song_id)?;
         self.library.save_conflicts(song_id, &all)?;
         self.refresh(song_id, Some(all.iter().filter(|c| !c.resolved).count() as u32))?;
         Ok((all, revision))

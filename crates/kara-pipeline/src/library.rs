@@ -17,6 +17,12 @@ pub(crate) const WORK: &str = "work";
 pub(crate) const STAGING: &str = ".import-";
 /// A song that is being replaced; needed again only if that fails half-way.
 const OLD: &str = ".old-";
+/// New lyrics for a song in the library are prepared in `<root>/.drafts/<id>`, a copy without the media files, so
+/// that the song can be sung as it was until they are finished. The copy is a song with the id `<id>~fix`.
+const DRAFTS: &str = ".drafts";
+const DRAFT: &str = "~fix";
+pub(crate) fn draft_of(id: &str) -> String { format!("{id}{DRAFT}") }
+pub(crate) fn is_draft(id: &str) -> bool { id.ends_with(DRAFT) }
 
 /// song.json on disk: the song plus the package version.
 #[derive(Serialize)]
@@ -56,6 +62,7 @@ pub struct StorageStats {
 pub struct Library {
     root: PathBuf,
     songs: RwLock<HashMap<String, Arc<Song>>>,
+    drafts: RwLock<HashMap<String, Arc<Song>>>,
     /// Serialises changes to one package; stages run in parallel and the API edits as well.
     locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     problems: Mutex<Vec<Problem>>,
@@ -69,11 +76,21 @@ impl Library {
     pub fn open(root: impl Into<PathBuf>) -> Result<Arc<Self>> {
         let root = root.into();
         fs::create_dir_all(&root)?;
-        let lib = Arc::new(Self { root, songs: Default::default(), locks: Default::default(), problems: Default::default(), adopting: Default::default(), archives: Arc::new(tokio::sync::Semaphore::new(1)) });
+        let lib = Arc::new(Self { root, songs: Default::default(), drafts: Default::default(), locks: Default::default(), problems: Default::default(), adopting: Default::default(), archives: Arc::new(tokio::sync::Semaphore::new(1)) });
         lib.recover();
         lib.rescan()?;
+        for e in fs::read_dir(lib.root.join(DRAFTS)).into_iter().flatten().flatten() {
+            let id = draft_of(&e.file_name().to_string_lossy());
+            match lib.read_song(&id) {
+                Ok(s) => { write(&lib.drafts).insert(id, Arc::new(s)); }
+                // Never finished, so nothing depends on it.
+                Err(_) => { let _ = fs::remove_dir_all(e.path()); }
+            }
+        }
         Ok(lib)
     }
+    fn shelf(&self, id: &str) -> &RwLock<HashMap<String, Arc<Song>>> { if is_draft(id) { &self.drafts } else { &self.songs } }
+    pub(crate) fn drafts(&self) -> Vec<String> { read(&self.drafts).keys().cloned().collect() }
     pub fn root(&self) -> &Path { &self.root }
 
     /// Finishes what a crash interrupted.
@@ -106,7 +123,7 @@ impl Library {
 
     fn read_song(&self, id: &str) -> Result<Song, Problem> {
         let p = |kind, detail: String| Problem { song_id: id.into(), kind, detail };
-        let path = self.root.join(id).join(SONG);
+        let path = self.dir(id).map_err(|e| p(ProblemKind::Unreadable, e.to_string()))?.join(SONG);
         let bytes = fs::read(&path).map_err(|e| p(if e.kind() == std::io::ErrorKind::NotFound { ProblemKind::Incomplete } else { ProblemKind::Unreadable }, e.to_string()))?;
         let mut v: Value = serde_json::from_slice(&bytes).map_err(|e| p(ProblemKind::Unreadable, e.to_string()))?;
         let version = v.get("version").and_then(Value::as_u64).unwrap_or(1) as u32;
@@ -134,7 +151,7 @@ impl Library {
         v.sort_by(|a, b| b.added_at.total_cmp(&a.added_at).then_with(|| a.id.cmp(&b.id)));
         v
     }
-    pub fn get(&self, id: &str) -> Option<Arc<Song>> { read(&self.songs).get(id).cloned() }
+    pub fn get(&self, id: &str) -> Option<Arc<Song>> { read(self.shelf(id)).get(id).cloned() }
     pub fn require(&self, id: &str) -> Result<Arc<Song>> { self.get(id).ok_or_else(|| PipelineError::not_found(format_args!("song {id}"))) }
     pub fn find_by_source(&self, platform: Platform, external_id: &str) -> Option<Arc<Song>> {
         read(&self.songs).values().find(|s| s.source.platform == platform && s.source.external_id.as_deref() == Some(external_id)).cloned()
@@ -143,7 +160,11 @@ impl Library {
 
     /// Folder of a song. Fails for ids that are not a plain folder name.
     pub fn dir(&self, id: &str) -> Result<PathBuf> {
-        if valid_id(id) { Ok(self.root.join(id)) } else { Err(PipelineError::invalid("invalid song id")) }
+        match id.strip_suffix(DRAFT) {
+            Some(song) if valid_id(song) => Ok(self.root.join(DRAFTS).join(song)),
+            None if valid_id(id) => Ok(self.root.join(id)),
+            _ => Err(PipelineError::invalid("invalid song id")),
+        }
     }
     /// A file in the package, for serving. `name` must be a plain file name that belongs to the package.
     pub fn file(&self, id: &str, name: &str) -> Result<PathBuf> {
@@ -155,7 +176,8 @@ impl Library {
     /// The best available file for a stem; `lead` may be an alias of `vocals`.
     pub fn stem(&self, song: &Song, kind: StemKind) -> Option<PathBuf> {
         let a = song.stems.get(kind.key())?;
-        let p = self.dir(&song.id).ok()?.join(&a.path);
+        // A draft uses the recordings of its song.
+        let p = self.dir(song.id.strip_suffix(DRAFT).unwrap_or(&song.id)).ok()?.join(&a.path);
         (valid_file(&a.path) && p.is_file()).then_some(p)
     }
 
@@ -214,7 +236,7 @@ impl Library {
     fn store(&self, song: Song) -> Result<Arc<Song>> {
         write_json(&self.dir(&song.id)?.join(SONG), &SongFile { version: PACKAGE_VERSION, song: &song })?;
         let song = Arc::new(song);
-        write(&self.songs).insert(song.id.clone(), song.clone());
+        write(self.shelf(&song.id)).insert(song.id.clone(), song.clone());
         Ok(song)
     }
     /// Atomic read-modify-write of song.json.
@@ -233,14 +255,17 @@ impl Library {
     /// Deletes a package, or the leftovers of an unfinished one.
     pub fn delete(&self, id: &str) -> Result<()> {
         let dir = self.dir(id)?;
+        if !is_draft(id) && self.get(&draft_of(id)).is_some() { self.delete(&draft_of(id))? }
         let l = self.lock_for(id);
         let _l = lock(&l);
-        let known = write(&self.songs).remove(id);
+        let known = write(self.shelf(id)).remove(id);
         if !dir.exists() { return if known.is_some() { Ok(()) } else { Err(PipelineError::not_found(format_args!("song {id}"))) } }
         // song.json first: if a player still holds an audio file open, the song is gone from the list anyway.
-        match fs::remove_file(dir.join(SONG)) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => { if let Some(s) = known { write(&self.songs).insert(id.into(), s); } return Err(e.into()) } _ => {} }
+        match fs::remove_file(dir.join(SONG)) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => { if let Some(s) = known { write(self.shelf(id)).insert(id.into(), s); } return Err(e.into()) } _ => {} }
         if let Err(e) = remove_dir_retry(&dir) { tracing::warn!(song = id, error = %e, "some files are in use and remain until the next clean-up") }
         lock(&self.locks).remove(id);
+        // Only if this was the last one.
+        if is_draft(id) { let _ = fs::remove_dir(self.root.join(DRAFTS)); }
         Ok(())
     }
 
@@ -395,12 +420,20 @@ pub(crate) fn read_json<T: DeserializeOwned>(p: &Path) -> Result<Option<T>> {
     }
 }
 /// Writes to a temporary file, syncs, then renames. A crash leaves either the old or the new file.
-pub(crate) fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<()> {
+pub(crate) fn write_json<T: Serialize>(p: &Path, v: &T) -> Result<()> { write_bytes(p, &serde_json::to_vec(v)?) }
+/// Copies a file in the same way. Without a source, the target goes too.
+pub(crate) fn copy_part(from: &Path, to: &Path) -> Result<()> {
+    match fs::read(from) {
+        Ok(b) => write_bytes(to, &b),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match fs::remove_file(to) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()), _ => Ok(()) },
+        Err(e) => Err(e.into()),
+    }
+}
+fn write_bytes(p: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(d) = p.parent() { fs::create_dir_all(d)? }
-    let bytes = serde_json::to_vec(v)?;
     // Unique, because two tasks may write the same file at once.
     let tmp = p.with_extension(format!("{}.tmp", uuid::Uuid::now_v7().simple()));
-    let r = (|| { let mut f = fs::File::create(&tmp)?; f.write_all(&bytes)?; f.sync_all()?; drop(f); rename_retry(&tmp, p) })();
+    let r = (|| { let mut f = fs::File::create(&tmp)?; f.write_all(bytes)?; f.sync_all()?; drop(f); rename_retry(&tmp, p) })();
     if let Err(e) = r { let _ = fs::remove_file(&tmp); return Err(e.into()) }
     Ok(())
 }
@@ -414,7 +447,7 @@ pub(crate) fn rename_retry(from: &Path, to: &Path) -> std::io::Result<()> {
         }
     }
 }
-fn remove_dir_retry(d: &Path) -> std::io::Result<()> {
+pub(crate) fn remove_dir_retry(d: &Path) -> std::io::Result<()> {
     let mut wait = 10;
     loop { match fs::remove_dir_all(d) { Err(_) if d.exists() && wait < 200 => { std::thread::sleep(std::time::Duration::from_millis(wait)); wait *= 2 } r => return r } }
 }
