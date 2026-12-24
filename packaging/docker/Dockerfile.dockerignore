@@ -1,0 +1,12 @@
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!workers
+!scripts
+!web
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache

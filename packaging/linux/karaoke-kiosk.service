@@ -1,0 +1,22 @@
+[Unit]
+Description=Karaoke stage on this display
+After=systemd-user-sessions.service karaoke.service sound.target
+Wants=karaoke.service
+Conflicts=getty@tty1.service
+
+[Service]
+User=karaoke-kiosk
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+UtmpIdentifier=tty1
+UtmpMode=user
+# EnvironmentFile 內可用 KARAOKE_KIOSK_URL 指定其他主機
+EnvironmentFile=-/etc/karaoke.env
+ExecStart=/usr/local/bin/karaoke-kiosk
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical.target

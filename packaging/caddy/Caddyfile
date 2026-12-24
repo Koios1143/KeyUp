@@ -1,0 +1,11 @@
+# 反向代理，自動申請憑證。單獨使用：
+#   KARAOKE_DOMAIN=karaoke.example.com caddy run --config Caddyfile
+# 伺服器要允許這個網域：--allow-host karaoke.example.com，或在設定填寫公開網址。
+{$KARAOKE_DOMAIN:localhost} {
+	# 歌曲檔案支援分段讀取，不要再壓縮或緩衝
+	@text not path /api/v1/songs/*/files/*
+	encode @text zstd gzip
+	reverse_proxy {$KARAOKE_UPSTREAM:127.0.0.1:7800} {
+		flush_interval -1
+	}
+}

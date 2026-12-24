@@ -1,0 +1,11 @@
+# 疊在 docker-compose.yml 上使用：
+# docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d
+services:
+  karaoke:
+    image: karaoke-server:cuda
+    build: { context: ., dockerfile: Dockerfile.cuda }
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - { driver: nvidia, count: 1, capabilities: [gpu] }

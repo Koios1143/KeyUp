@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-karaoke-song">
+    <comment>Karaoke songs</comment>
+    <comment xml:lang="zh_TW">歌曲檔</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.kara"/>
+  </mime-type>
+</mime-info>

@@ -1,0 +1,53 @@
+name: build
+on:
+  push: { tags: ["v*"] }
+  workflow_dispatch:
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - uses: dtolnay/rust-toolchain@1.96
+        with: { targets: wasm32-unknown-unknown, components: clippy }
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - run: npm install -g pnpm@12 && sed -i '/^storeDir:/d' web/pnpm-workspace.yaml apps/desktop/pnpm-workspace.yaml
+      - run: bash scripts/build-wasm.sh
+      - run: pnpm install --frozen-lockfile && pnpm check && pnpm test && pnpm build
+        working-directory: web
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --locked
+
+  package:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      # 用較舊的 Ubuntu 建置，產生的檔案才能在更多發行版執行
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file
+      - uses: dtolnay/rust-toolchain@1.96
+        with: { targets: wasm32-unknown-unknown }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: ". -> target" }
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - shell: bash
+        run: npm install -g pnpm@12 && sed -i.bak '/^storeDir:/d' web/pnpm-workspace.yaml apps/desktop/pnpm-workspace.yaml
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build.ps1
+      - if: runner.os != 'Windows'
+        run: scripts/build.sh
+      # 目前沒有程式碼簽章。取得憑證後，在這裡提供 WINDOWS_CERTIFICATE、APPLE_CERTIFICATE 等密鑰，做法見 docs/INSTALL.md
+      - uses: actions/upload-artifact@v4
+        with: { name: "karaoke-${{ runner.os }}-${{ runner.arch }}", path: dist/, if-no-files-found: error }

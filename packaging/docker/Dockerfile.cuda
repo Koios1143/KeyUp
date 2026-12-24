@@ -1,0 +1,6 @@
+# 使用 NVIDIA 顯示卡處理匯入。先建好一般映像檔，再執行：
+#   docker build -f packaging/docker/Dockerfile.cuda -t karaoke-server:cuda packaging/docker
+# CUDA 函式庫包含在第一次使用時下載的 PyTorch 裡，主機只需要驅動程式與 NVIDIA Container Toolkit。
+ARG BASE=karaoke-server:latest
+FROM ${BASE}
+ENV NVIDIA_VISIBLE_DEVICES=all NVIDIA_DRIVER_CAPABILITIES=compute,utility,video

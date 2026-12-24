@@ -1,0 +1,33 @@
+# 由 install.sh 安裝。手動安裝：放到 /etc/systemd/system/，然後 systemctl enable --now karaoke
+[Unit]
+Description=Karaoke server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=karaoke
+Group=karaoke
+SupplementaryGroups=audio
+Environment=KARAOKE_DATA=/var/lib/karaoke KARAOKE_HEADLESS=true KARAOKE_SCENARIO=server
+# 自訂選項放在這個檔案，例如 KARAOKE_PORT=8080
+EnvironmentFile=-/etc/karaoke.env
+ExecStart=/usr/local/bin/karaoke-server
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGTERM
+
+StateDirectory=karaoke
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+LimitRTPRIO=80
+
+[Install]
+WantedBy=multi-user.target
