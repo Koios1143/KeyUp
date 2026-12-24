@@ -1,0 +1,464 @@
+mod common;
+use common::*;
+use kara_core::*;
+use kara_dsp::Scorer;
+
+const N: Difficulty = Difficulty::Normal;
+
+fn show(name: &str, r: &ScoreResult) {
+    let b = &r.breakdown;
+    println!(
+        "{name:<28} {:5.1} {:?} bonus {:.1} | pitch {:3.0} stab {:3.0} expr {:3.0} rhy {:3.0} long {:3.0} tech {:3.0} | combo {} cov {:.2}",
+        r.total, r.rank, r.bonus, b.pitch, b.stability, b.expression, b.rhythm, b.long_tone, b.technique, r.max_combo, r.coverage
+    );
+}
+fn constant(chart: &Chart, midi: impl Fn(usize) -> Option<f32>) -> Vec<PitchFrame> {
+    let n = chart.notes.last().unwrap().end_ms as usize / 10 + 60;
+    (0..n).map(|i| { let m = midi(i); PitchFrame { t_ms: i as f64 * 10.0, midi: m, confidence: if m.is_some() { 0.95 } else { 0.0 }, rms_db: if m.is_some() { -20.0 } else { -75.0 } } }).collect()
+}
+
+#[test]
+fn perfect_singer() {
+    for seed in 1..=8 {
+        let (c, f0) = song(seed, 24);
+        let frames = sing(&c, &f0, &PERFECT, seed);
+        for d in [Difficulty::Easy, N, Difficulty::Hard] {
+            let r = score(&c, Some(&f0), 0, d, &frames);
+            show("perfect", &r);
+            assert!(r.total >= 97.0 && r.total <= 100.0 && r.coverage > 0.99);
+            assert!(r.lines.len() == 24 && r.lines.iter().all(|l| matches!(l.judge, Judge::Perfect | Judge::Great)));
+        }
+        let r = score(&c, None, 0, N, &frames);
+        show("perfect, no reference", &r);
+        assert!(r.total >= 97.0);
+    }
+}
+
+/// Real audio through the detector, not simulated frames.
+#[test]
+fn sung_audio() {
+    let (c, _) = song(4, 6);
+    let sr = 44100.0;
+    let at = |t: f32| c.notes.iter().find(|n| (n.start_ms..n.end_ms).contains(&((t * 1000.0) as u32))).map_or(f32::NAN, |n| n.midi);
+    let wander = |t: f32| 0.1 * (5.0 * t).sin() + if t % 3.0 > 2.0 { 0.35 * (2.0 * std::f32::consts::PI * 5.8 * t).sin() } else { 0.0 };
+    let mut x = voice(sr, c.lines[5].end_ms as f32 / 1000.0 + 0.5, |t| (at(t) + wander(t), 0.5));
+    add_noise(&mut x, 0.002, 1);
+    let run = |shift: f64| {
+        let mut s = Scorer::new(&c, Part::A, 0, N);
+        detect(sr, &x).into_iter().for_each(|f| drop(s.push(f.to_frame(shift, 1.0))));
+        s.finish()
+    };
+    let r = run(0.0);
+    show("audio", &r);
+    assert!(r.breakdown.pitch > 98.0 && r.breakdown.rhythm > 97.0 && r.breakdown.stability > 90.0 && r.total > 90.0);
+    let median: f32 = r.lines.iter().map(|l| l.timing_ms).sum::<f32>() / 6.0;
+    assert!(median.abs() <= 10.0, "timestamps are off by {median} ms");
+}
+
+#[test]
+fn good_amateur_and_poor_singer() {
+    let mut all = 0.0;
+    for seed in 1..=12 {
+        let (c, f0) = song(seed, 24);
+        let r = score(&c, Some(&f0), 0, N, &sing(&c, &f0, &AMATEUR, seed));
+        show("amateur", &r);
+        // A lucky or unlucky take may leave the 80-92 band slightly; the average may not.
+        assert!((78.0..=94.0).contains(&r.total));
+        all += r.total / 12.0;
+        let easy = score(&c, Some(&f0), 0, Difficulty::Easy, &sing(&c, &f0, &AMATEUR, seed));
+        let hard = score(&c, Some(&f0), 0, Difficulty::Hard, &sing(&c, &f0, &AMATEUR, seed));
+        assert!(easy.total > r.total && r.total > hard.total);
+        let p = score(&c, Some(&f0), 0, N, &sing(&c, &f0, &POOR, seed));
+        show("poor", &p);
+        assert!(p.total < 60.0 && p.total > 15.0);
+    }
+    println!("amateur average {all:.1}");
+    assert!((82.0..=90.0).contains(&all));
+}
+
+#[test]
+fn cheats_do_not_score() {
+    for seed in 1..=8 {
+        let (c, f0) = song(seed, 24);
+        let s = |f: Vec<PitchFrame>| score(&c, Some(&f0), 0, N, &f);
+        let r = s(constant(&c, |_| None));
+        show("silence", &r);
+        assert_eq!((r.total, r.bonus, r.max_combo), (0.0, 0.0, 0));
+        assert!(r.coverage > 0.99 && r.lines.iter().all(|l| l.tip == Tip::NotSung && l.judge == Judge::Miss));
+
+        // The most favourable constant pitch for this song.
+        let r = (50..75).map(|m| s(constant(&c, |_| Some(m as f32)))).max_by(|a, b| a.total.total_cmp(&b.total)).unwrap();
+        show("best constant hum", &r);
+        assert!(r.total < 40.0);
+
+        // Reads the words on one pitch, with the right rhythm.
+        let sung: Vec<bool> = sing(&c, &f0, &PERFECT, seed).iter().map(|f| f.midi.is_some()).collect();
+        let r = s(constant(&c, |i| sung.get(i).copied().unwrap_or(false).then_some(62.0)));
+        show("monotone", &r);
+        assert!(r.total < 55.0);
+
+        // Right notes, but switching octave every 80–300 ms.
+        for period in [8, 15, 30] {
+            let mut f = sing(&c, &f0, &PERFECT, seed);
+            for (i, x) in f.iter_mut().enumerate() {
+                x.midi = x.midi.map(|m| m + if (i / period) % 2 == 0 { 0.0 } else { 12.0 });
+            }
+            let r = s(f);
+            show("octave jumping", &r);
+            assert!(r.total < 55.0);
+        }
+
+        // Fast sweeping across the whole range.
+        let r = s(constant(&c, |i| Some(57.0 + 8.0 + 8.0 * (i as f32 * 0.35).sin())));
+        show("siren", &r);
+        assert!(r.total < 25.0);
+
+        // Leaked guide vocal, far quieter than a few lines actually sung badly.
+        let mut f = sing(&c, &f0, &PERFECT, seed);
+        for x in &mut f {
+            let on = ((x.t_ms / 8000.0) as u32).is_multiple_of(3);
+            if on { x.midi = x.midi.map(|_| 50.3); x.rms_db = -18.0 } else { x.rms_db -= 26.0 }
+        }
+        let r = s(f);
+        show("quiet leak between shouting", &r);
+        assert!(r.total < 35.0);
+    }
+}
+
+#[test]
+fn octave_and_key() {
+    let (c, f0) = song(3, 16);
+    let base = score(&c, Some(&f0), 0, N, &sing(&c, &f0, &PERFECT, 3)).total;
+    for (key, sung) in [(0i8, -12.0f32), (0, 12.0), (-3, -3.0), (4, -8.0)] {
+        let r = score(&c, Some(&f0), key, N, &sing(&c, &f0, &Style { transpose: sung, ..PERFECT }, 3));
+        assert!((r.total - base).abs() < 1.0, "key {key} sung {sung}: {}", r.total);
+    }
+    let r = score(&c, Some(&f0), 0, N, &sing(&c, &f0, &Style { transpose: 1.5, ..PERFECT }, 3));
+    assert!(r.total < 30.0);
+    // The key can change in the middle of a song.
+    let mut s = Scorer::new(&c, Part::A, 0, N).with_reference(&f0);
+    let frames = sing(&c, &f0, &PERFECT, 3);
+    let half = c.lines[8].start_ms as f64 - 300.0;
+    for f in &frames {
+        let mut f = f.clone();
+        if f.t_ms > half { s.set_key(2); f.midi = f.midi.map(|m| m + 2.0); }
+        s.push(f);
+    }
+    assert!((s.finish().total - base).abs() < 1.0);
+}
+
+#[test]
+fn live_updates_match_the_result() {
+    let (c, f0) = song(5, 12);
+    let frames = sing(&c, &f0, &AMATEUR, 5);
+    let mut s = Scorer::new(&c, Part::A, 0, N).with_reference(&f0);
+    let mut live = vec![];
+    for f in &frames {
+        live.extend(s.push(f.clone()).map(|l| (f.t_ms, l)));
+    }
+    let r = s.finish();
+    let seconds = frames.len() as f32 / 100.0;
+    let rate = live.len() as f32 / seconds;
+    assert!((4.0..=8.0).contains(&rate), "{rate} updates per second");
+    let ids: Vec<&Id> = live.iter().filter_map(|l| l.1.last_line.as_ref().map(|x| &x.line_id)).collect();
+    assert_eq!(ids, c.lines.iter().map(|l| &l.id).collect::<Vec<_>>());
+    for (t, l) in &live {
+        if let Some(x) = &l.last_line {
+            let end = c.lines.iter().find(|y| y.id == x.line_id).unwrap().end_ms as f64;
+            assert!(t - end < 230.0, "line result {} ms late", t - end);
+        }
+    }
+    let last = &live.last().unwrap().1;
+    assert!((last.total - r.total).abs() < 0.5, "{} vs {}", last.total, r.total);
+    let hits: usize = live.iter().map(|l| l.1.techniques.len()).sum();
+    assert_eq!(hits, r.techniques.len());
+    assert_eq!(live.iter().map(|l| l.1.combo).max().unwrap(), r.max_combo);
+}
+
+#[test]
+fn deterministic_and_frame_rate_independent() {
+    let (c, f0) = song(6, 16);
+    let frames = sing(&c, &f0, &AMATEUR, 6);
+    let a = score(&c, Some(&f0), 0, N, &frames);
+    assert_eq!(a, score(&c, Some(&f0), 0, N, &frames));
+    let half: Vec<PitchFrame> = frames.iter().step_by(2).cloned().collect();
+    let b = score(&c, Some(&f0), 0, N, &half);
+    assert!((a.total - b.total).abs() < 2.5, "{} vs {}", a.total, b.total);
+}
+
+#[test]
+fn seeking_replaces_old_singing() {
+    let (c, f0) = song(7, 12);
+    let good = sing(&c, &f0, &PERFECT, 7);
+    let bad = sing(&c, &f0, &Style { transpose: 1.4, ..PERFECT }, 7);
+    let (a, b) = (c.lines[4].start_ms as f64 - 400.0, c.lines[6].start_ms as f64 - 400.0);
+    let mut s = Scorer::new(&c, Part::A, 0, N).with_reference(&f0);
+    let mut relive = 0;
+    for f in &bad[..(b / 10.0) as usize] {
+        let m = if f.t_ms < a { good[(f.t_ms / 10.0) as usize].midi } else { f.midi };
+        s.push(PitchFrame { midi: m, ..f.clone() });
+    }
+    s.seek(a);
+    for f in good.iter().filter(|f| f.t_ms >= a) {
+        relive += s.push(f.clone()).is_some_and(|l| l.last_line.is_some()) as u32;
+    }
+    let r = s.finish();
+    let clean = score(&c, Some(&f0), 0, N, &good);
+    assert_eq!(relive, 8);
+    assert!((r.total - clean.total).abs() < 1.0, "{} vs {}", r.total, clean.total);
+
+    // Going back without calling seek works too, and the reverse: a bad retake counts.
+    let mut s = Scorer::new(&c, Part::A, 0, N).with_reference(&f0);
+    good.iter().for_each(|f| drop(s.push(f.clone())));
+    bad.iter().filter(|f| f.t_ms >= a && f.t_ms < b).for_each(|f| drop(s.push(f.clone())));
+    let r = s.finish();
+    assert!(r.total < clean.total - 6.0);
+    assert!(r.lines[4].score < 40.0 && r.lines[7].score > 90.0 && r.coverage > 0.99);
+}
+
+#[test]
+fn stopping_or_skipping_lowers_coverage_only() {
+    let (c, f0) = song(8, 20);
+    let good = sing(&c, &f0, &PERFECT, 8);
+    let r = score(&c, Some(&f0), 0, N, &good[..good.len() * 2 / 5]);
+    show("stopped early", &r);
+    assert!((0.3..0.5).contains(&r.coverage) && r.total > 90.0 && r.lines.len() < 10);
+    let skipped: Vec<PitchFrame> = good.iter().filter(|f| f.t_ms < 20_000.0 || f.t_ms > 50_000.0).cloned().collect();
+    let r = score(&c, Some(&f0), 0, N, &skipped);
+    assert!((0.4..0.9).contains(&r.coverage) && r.total > 90.0);
+    let none = score(&c, Some(&f0), 0, N, &[]);
+    assert_eq!((none.total, none.coverage, none.trace.len()), (0.0, 0.0, 0));
+}
+
+#[test]
+fn only_the_right_notes_count() {
+    let (mut c, f0) = song(9, 12);
+    let good = sing(&c, &f0, &PERFECT, 9);
+    // Singer A is silent in B's lines and in background lines; neither may cost points.
+    for (i, l) in c.lines.iter_mut().enumerate() {
+        match i % 4 { 1 => l.part = Part::B, 2 => l.background = true, 3 => l.part = Part::All, _ => {} }
+    }
+    for n in &mut c.notes { n.part = c.lines[n.line.unwrap() as usize].part }
+    let mine = |t: f64| c.lines.iter().enumerate().any(|(i, l)| matches!(i % 4, 0 | 3) && t > l.start_ms as f64 - 200.0 && t < l.end_ms as f64 + 200.0);
+    let frames: Vec<PitchFrame> = good.iter().map(|f| if mine(f.t_ms) { f.clone() } else { PitchFrame { midi: None, confidence: 0.0, ..f.clone() } }).collect();
+    let r = score(&c, Some(&f0), 0, N, &frames);
+    show("part A of a duet", &r);
+    assert!(r.total > 94.0 && r.lines.len() == 6 && r.coverage > 0.99);
+
+    // Badly transcribed notes with low confidence cost little.
+    let (mut c, f0) = song(9, 12);
+    for n in c.notes.iter_mut().step_by(5) { n.midi += 3.0; n.confidence = 0.12 }
+    let unsure = score(&c, Some(&f0), 0, N, &good).total;
+    for n in c.notes.iter_mut().step_by(5) { n.confidence = 0.9 }
+    let sure = score(&c, Some(&f0), 0, N, &good).total;
+    println!("wrong notes at low confidence {unsure:.1}, at high confidence {sure:.1}");
+    assert!(unsure > 93.0 && sure < unsure - 6.0);
+
+    // Offset, and a melody without lyrics.
+    let (mut c, f0) = song(9, 12);
+    c.offset_ms = 300;
+    let late: Vec<PitchFrame> = good.iter().map(|f| PitchFrame { t_ms: f.t_ms + 300.0, ..f.clone() }).collect();
+    assert!(score(&c, None, 0, N, &late).total > 96.0);
+    c.offset_ms = 0;
+    c.lines.clear();
+    c.notes.iter_mut().for_each(|n| n.line = None);
+    let r = score(&c, Some(&f0), 0, N, &good);
+    assert!(r.total > 96.0 && r.lines.len() == 12 && r.lines[0].line_id == "segment-1");
+    c.notes.clear();
+    let r = score(&c, None, 0, N, &good);
+    assert_eq!((r.total, r.coverage, r.lines.len()), (0.0, 0.0, 0));
+}
+
+#[test]
+fn tips_and_measurements() {
+    let (c, f0) = song(10, 12);
+    let clean = Style { vibrato: (0.0, 0.0), scoops: 0.0, note_sd: 3.0, timing_sd: 0.0, ..PERFECT };
+    let common = |r: &ScoreResult, tip: Tip| r.lines.iter().filter(|l| l.tip == tip).count();
+    let run = |f: &[PitchFrame]| score(&c, Some(&f0), 0, N, f);
+    let shifted = |st: f32| sing(&c, &f0, &Style { transpose: st, ..clean.clone() }, 10);
+    let r = run(&shifted(-0.6));
+    assert!(common(&r, Tip::Flat) >= 10 && r.lines.iter().all(|l| (l.cents_offset + 60.0).abs() < 8.0), "{:?}", r.lines);
+    assert!(common(&run(&shifted(0.6)), Tip::Sharp) >= 10);
+    assert!(common(&run(&shifted(0.0)), Tip::Accurate) >= 11);
+
+    for (ms, tip) in [(90.0, Tip::LateStart), (-90.0, Tip::EarlyStart)] {
+        let f: Vec<PitchFrame> = shifted(0.0).iter().map(|f| PitchFrame { t_ms: f.t_ms + ms, ..f.clone() }).collect();
+        let r = run(&f);
+        println!("{ms} ms: {:?}", r.lines.iter().map(|l| (l.timing_ms, l.tip)).collect::<Vec<_>>());
+        assert!(r.lines.iter().all(|l| (l.timing_ms - ms as f32).abs() <= 25.0));
+        assert!(common(&r, tip) >= 6);
+    }
+    let cut: Vec<PitchFrame> = shifted(0.0).into_iter().map(|mut f| {
+        let n = c.notes.iter().find(|n| f.t_ms >= n.start_ms as f64 && f.t_ms < n.end_ms as f64);
+        if n.is_none_or(|n| n.end_ms - n.start_ms > 400 && f.t_ms > n.start_ms as f64 + 0.5 * (n.end_ms - n.start_ms) as f64) { f.midi = None }
+        f
+    }).collect();
+    let r = run(&cut);
+    assert!(common(&r, Tip::DroppedTail) >= 8, "{:?}", r.lines.iter().map(|l| l.tip).collect::<Vec<_>>());
+    let quiet: Vec<PitchFrame> = shifted(0.0).into_iter().map(|mut f| { f.midi = None; f.confidence = 0.0; f.rms_db = -58.0; f }).collect();
+    assert_eq!(common(&run(&quiet), Tip::TooQuiet), 12);
+}
+
+#[test]
+fn techniques_are_found() {
+    let (c, f0) = song(11, 24);
+    let count = |r: &ScoreResult, k: Technique| r.techniques.iter().filter(|t| t.kind == k).count();
+    let plain = Style { vibrato: (0.0, 0.0), scoops: 0.0, ..PERFECT };
+    let r = score(&c, Some(&f0), 0, N, &sing(&c, &f0, &plain, 1));
+    assert_eq!([Technique::Vibrato, Technique::Scoop, Technique::Fall, Technique::Kobushi].map(|k| count(&r, k)), [0; 4], "{:?}", r.techniques);
+    assert!(count(&r, Technique::Hold) >= 5);
+    let r = score(&c, Some(&f0), 0, N, &sing(&c, &f0, &Style { vibrato: (1.0, 80.0), scoops: 1.0, ..PERFECT }, 1));
+    println!("vibrato {} of 24, scoops {} of 24", count(&r, Technique::Vibrato), count(&r, Technique::Scoop));
+    assert!(count(&r, Technique::Vibrato) >= 22 && count(&r, Technique::Scoop) >= 20);
+    // Vibrato must not cost pitch or stability.
+    assert!(r.breakdown.pitch > 96.0 && r.breakdown.stability > 94.0);
+
+    // A fall after the last note of each line, and a turn inside it.
+    let mut f = sing(&c, &f0, &plain, 1);
+    for l in 0..24u32 {
+        let n = c.notes.iter().rfind(|n| n.line == Some(l)).unwrap();
+        let end = n.end_ms as usize / 10;
+        if l % 2 == 0 {
+            for i in 0..18 { f[end - 2 + i].midi = Some(n.midi - 0.2 * i as f32); f[end - 2 + i].confidence = 0.8; f[end - 2 + i].rms_db = -30.0 }
+        } else {
+            let a = n.start_ms as usize / 10 + 40;
+            for i in 0..14 { f[a + i].midi = Some(n.midi + 2.0 * (std::f32::consts::PI * i as f32 / 14.0).sin()) }
+        }
+    }
+    let r = score(&c, Some(&f0), 0, N, &f);
+    println!("falls {}, turns {}", count(&r, Technique::Fall), count(&r, Technique::Kobushi));
+    assert!(count(&r, Technique::Fall) >= 10 && count(&r, Technique::Kobushi) >= 10);
+}
+
+#[test]
+fn trace_and_odd_input() {
+    let (c, _) = song(12, 4);
+    let mut s = Scorer::new(&c, Part::A, 0, N);
+    for i in 0..500 {
+        s.push(PitchFrame { t_ms: i as f64 * 10.0, midi: Some(60.5), confidence: 1.0, rms_db: -20.0 });
+    }
+    for t in [f64::NAN, f64::INFINITY, -50.0, 1e18] {
+        s.push(PitchFrame { t_ms: t, midi: Some(f32::NAN), confidence: f32::NAN, rms_db: f32::NAN });
+    }
+    s.seek(f64::NAN);
+    let r = s.finish();
+    assert_eq!((r.trace_hop_ms, r.trace.len(), r.trace[100]), (20.0, 250, 6050));
+}
+
+/// A delay nobody measured (wireless microphone, Bluetooth speaker) or a singer who drags all the
+/// time: the notes are still right, only the rhythm is not.
+#[test]
+fn constant_delay_costs_rhythm_only() {
+    for seed in 1..=4 {
+        let (c, f0) = song(seed, 12);
+        let good = sing(&c, &f0, &PERFECT, seed);
+        let late = |ms: f64| {
+            let f: Vec<PitchFrame> = good.iter().map(|f| PitchFrame { t_ms: f.t_ms + ms, ..f.clone() }).collect();
+            let r = score(&c, Some(&f0), 0, N, &f);
+            show(&format!("{ms:+} ms"), &r);
+            r
+        };
+        let base = late(0.0);
+        for ms in [30.0, 50.0] {
+            assert!(base.total - late(ms).total < 3.0);
+        }
+        for ms in [100.0, 150.0, 200.0] {
+            let r = late(ms);
+            assert!(r.breakdown.pitch > 96.0 && r.breakdown.long_tone > 96.0 && r.breakdown.expression > 90.0, "{ms} ms");
+            assert!(r.breakdown.rhythm < 70.0 && r.total > 80.0 && r.total < base.total - 1.0, "{ms} ms: {}", r.total);
+        }
+        assert!(late(200.0).lines.iter().all(|l| (l.timing_ms - 200.0).abs() <= 30.0));
+        assert!(late(700.0).total < 50.0);
+        // Looking for a delay must not find one in other singing.
+        let (other, g) = song(seed + 20, 12);
+        assert!(score(&c, Some(&f0), 0, N, &sing(&other, &g, &PERFECT, 1)).total < 30.0);
+    }
+    // While singing, everything after the first lines is judged with the delay known.
+    let (c, f0) = song(5, 12);
+    let mut s = Scorer::new(&c, Part::A, 0, N).with_reference(&f0);
+    let lines: Vec<LineScore> = sing(&c, &f0, &PERFECT, 5).into_iter().filter_map(|f| s.push(PitchFrame { t_ms: f.t_ms + 200.0, ..f }).and_then(|l| l.last_line)).collect();
+    assert!(lines.len() >= 11 && lines[3..].iter().all(|l| l.score > 75.0), "{:?}", lines.iter().map(|l| l.score).collect::<Vec<_>>());
+}
+
+/// Notes of ordinary singers move by 10 to 25 cents; that is not wobbling.
+#[test]
+fn natural_movement_is_steady() {
+    let (c, _) = song(13, 12);
+    let bend = |cents: f32| {
+        let f = constant(&c, |i| c.notes.iter().find(|n| (n.start_ms / 10..n.end_ms / 10).contains(&(i as u32))).map(|n| {
+            // `cents` is the standard deviation of a straight glide through the note.
+            n.midi + cents / 100.0 * 12f32.sqrt() * ((i as f32 * 10.0 - n.start_ms as f32) / (n.end_ms - n.start_ms) as f32 - 0.5)
+        }));
+        score(&c, None, 0, N, &f).breakdown.stability
+    };
+    let (still, usual, loose) = (bend(0.0), bend(20.0), bend(55.0));
+    println!("stability: still {still:.0}, usual {usual:.0}, loose {loose:.0}");
+    assert!(still > 99.0 && usual > 97.0 && loose < 75.0);
+}
+
+/// `chart` with every `n`-th note moved by three semitones, as a transcription error would.
+fn with_errors(chart: &Chart, n: usize) -> Chart {
+    let mut c = chart.clone();
+    c.notes.iter_mut().step_by(n).for_each(|x| x.midi += if x.midi > 62.0 { -3.0 } else { 3.0 });
+    c
+}
+#[test]
+fn wrong_notes_in_the_chart_do_not_cost_a_correct_singer() {
+    for seed in 0..4 {
+        let (right, f0) = song(seed, 16);
+        let wrong = with_errors(&right, 4);
+        let take = sing(&right, &f0, &PERFECT, seed);
+        let clean = score(&right, Some(&f0), 0, N, &take).total;
+        let known = score(&wrong, Some(&f0), 0, N, &take).total;
+        let blind = score(&wrong, None, 0, N, &take).total;
+        assert!(known > clean - 6.0 && known > blind + 10.0, "{seed}: right chart {clean}, wrong {known}, without the line {blind}");
+        // Following the bars on the screen is right as well.
+        let bars = score(&wrong, Some(&f0), 0, N, &sing(&wrong, &f0, &PERFECT, seed)).total;
+        assert!(bars > 90.0, "{seed}: {bars}");
+        // It is no gift to singers who are off everywhere.
+        for up in [-3.0, -1.0, 1.0, 3.0] {
+            let off = Style { transpose: up, ..PERFECT };
+            let [a, b] = [&right, &wrong].map(|c| score(c, Some(&f0), 0, N, &sing(&right, &f0, &off, seed)).total);
+            assert!(b < a + 5.0, "{seed}, {up:+}: {a} on the right chart, {b} on the wrong one");
+        }
+    }
+}
+#[test]
+fn a_line_of_another_song_is_no_excuse() {
+    let (c, f0) = song(1, 12);
+    let (other, foreign) = song(9, 12);
+    let mut foreign = F0Track { rms_db: f0.rms_db.clone(), ..foreign };
+    foreign.cents.resize(f0.cents.len(), 0);
+    let good = sing(&c, &f0, &PERFECT, 3);
+    let [own, else_] = [&f0, &foreign].map(|f| score(&c, Some(f), 0, N, &good).total);
+    assert!((own - else_).abs() < 2.0, "{own} {else_}");
+    assert!(score(&c, Some(&foreign), 0, N, &sing(&other, &foreign, &PERFECT, 3)).total < 25.0);
+}
+#[test]
+fn guessed_notes_hardly_count() {
+    let (c, f0) = song(2, 12);
+    // Only guesses: still an ordinary score.
+    let mut all = c.clone();
+    all.notes.iter_mut().for_each(|n| n.confidence = 0.25);
+    let take = sing(&c, &f0, &PERFECT, 5);
+    assert!(score(&all, Some(&f0), 0, N, &take).total > 90.0);
+    // A few wrong guesses do no harm, even without the original to compare with.
+    let mut few = with_errors(&c, 6);
+    few.notes.iter_mut().step_by(6).for_each(|n| n.confidence = 0.25);
+    let [a, b] = [&c, &few].map(|x| score(x, None, 0, N, &take).total);
+    assert!(b > a - 4.0, "{a} {b}");
+}
+/// Notes of 70 to 120 ms, sung with ordinary glides.
+#[test]
+fn quick_notes_are_judged_fairly() {
+    let (mut c, _) = song(0, 1);
+    let line = c.notes[0].clone();
+    let steps = [0.0, 2.0, 4.0, 2.0, 5.0, 4.0, 2.0, 0.0, -1.0, 0.0];
+    let mut t = 1000;
+    c.notes = (0..80).map(|i| { let ms = [70, 90, 110, 120][i % 4]; t += ms; Note { start_ms: t - ms, end_ms: t, midi: 60.0 + steps[i % 10], token: None, ..line.clone() } }).collect();
+    c.lines[0].end_ms = t;
+    let f0 = F0Track { hop_ms: 10.0, cents: (0..t / 10 + 100).map(|s| c.notes.iter().find(|n| (n.start_ms..n.end_ms).contains(&(s * 10))).map_or(0, |n| (n.midi * 100.0) as u16)).collect(), rms_db: vec![-15; t as usize / 10 + 100] };
+    let run = |up: f32| score(&c, Some(&f0), 0, N, &sing(&c, &f0, &Style { transpose: up, ..PERFECT }, 1)).breakdown.pitch;
+    let (right, semitone, three) = (run(0.0), run(1.0), run(3.0));
+    assert!(right > 85.0 && semitone < 35.0 && three < 20.0, "{right} {semitone} {three}");
+}

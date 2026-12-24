@@ -1,0 +1,12 @@
+[package]
+name = "kara-dsp"
+description = "Pitch detection, scoring and bleed cancellation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+kara-core.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
