@@ -1,9 +1,8 @@
 <script lang="ts">
-  import { Plus, Trash2 } from '@lucide/svelte';
+  import { Plus } from '@lucide/svelte';
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
   import Button from '@/lib/ui/Button.svelte';
-  import IconButton from '@/lib/ui/IconButton.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
@@ -16,6 +15,7 @@
   import { party } from '@/pages/remote/party.svelte';
   import GuardChoice from '@/lib/ui/GuardChoice.svelte';
   import Meter from './Meter.svelte';
+  import MicRow from './MicRow.svelte';
   let { stage, open = $bindable(false) }: { stage: Stage; open?: boolean } = $props();
   let devs = $state.raw<{ id: string; label: string }[]>([]), busy = $state(false), bad = $state(false), wait: ReturnType<typeof setTimeout> | undefined;
   const o = $derived(stage.micOpts), engine = $derived(stage.engine instanceof BrowserEngine ? stage.engine : null), secure = window.isSecureContext, denied = $derived(stage.st.mics.some((m) => m.status === 'denied')), ms = (v: number) => `${Math.round(v)} ms`, db = (v: number) => `${v > 0 ? '+' : ''}${v} dB`;
@@ -37,14 +37,7 @@
   {:else}
     {#if denied}<p class="bad">{t('stage.mic.denied_hint')}</p><div><Button wide onclick={() => void engine.setMics(o)}>{t('stage.ready.mic_on')}</Button></div>{/if}
     {#each o.mics as m, i (i)}{const st = $derived(stage.st.mics[i]?.status ?? 'off')}
-      <section>
-        <header><h3>{t('stage.mic.singer_n', { n: i + 1 })}</h3><span class={['dim', { bad: st !== 'on' && st !== 'starting' && st !== 'off' }]}>{t(`stage.mic.${st}`)}</span><IconButton label={t('stage.mic.remove')} onclick={() => save({ mics: o.mics.filter((_, k) => k !== i) })}><Trash2 size={20} /></IconButton></header>
-        <Meter db={stage.levels[i]?.db} label={t('stage.mic.gain')} />
-        <label class="dev"><span>{t('stage.mic.device')}</span><select value={m.deviceId} onchange={(e) => edit(i, { foreign: false, deviceId: e.currentTarget.value, label: devs.find((d) => d.id === e.currentTarget.value)?.label ?? '' })}><option value="">{t('stage.mic.fallback')}</option>{#each devs as d (d.id)}<option value={d.id}>{d.label || t('stage.mic.device')}</option>{/each}{#if m.deviceId && !devs.some((d) => d.id === m.deviceId)}<option value={m.deviceId}>{m.label || t('stage.mic.missing')}</option>{/if}</select></label>
-        <Slider label={t('stage.mic.gain')} min={-24} max={24} step={1} value={m.gainDb} format={db} oninput={(v) => edit(i, { gainDb: v }, true)} />
-        <h3>{t('stage.fx.title')}</h3><VoiceFxPanel value={stage.fxOf(i)} available={engine.fx} monitor={stage.role === 'singer' ? undefined : o.monitor} onchange={(fx) => stage.setFx(i, fx)} />
-        <details><summary>{t('stage.mic.capture')}</summary><p class="dim">{t('stage.mic.process_hint')}</p><Toggle label={t('stage.mic.echo')} checked={m.echoCancellation} onchange={(on) => edit(i, { echoCancellation: on })} /><Toggle label={t('stage.mic.noise')} checked={m.noiseSuppression} onchange={(on) => edit(i, { noiseSuppression: on })} /><Toggle label={t('stage.mic.agc')} checked={m.autoGainControl} onchange={(on) => edit(i, { autoGainControl: on })} /><Slider label={t('stage.mic.channel')} min={1} max={8} step={1} value={m.channel + 1} format={String} onchange={(v) => edit(i, { channel: v - 1 })} /></details>
-      </section>
+      <MicRow index={i} mic={m} {devs} fx={stage.fxOf(i)} available={engine.fx} monitor={stage.role === 'singer' ? undefined : o.monitor} note={t(`stage.mic.${st}`)} bad={st !== 'on' && st !== 'starting' && st !== 'off'} onedit={(p, later) => edit(i, p, later)} onfx={(fx) => stage.setFx(i, fx)} onremove={() => save({ mics: o.mics.filter((_, k) => k !== i) })}>{#snippet meter()}<Meter db={stage.levels[i]?.db} label={t('stage.mic.gain')} />{/snippet}</MicRow>
     {:else}<p class="dim">{t('stage.mic.none')}</p>{/each}
     {#if o.mics.length < MAX_MICS}<Button wide onclick={() => save({ mics: [...o.mics, defaultMic()] })}><Plus size={20} />{t('stage.mic.add')}</Button>{/if}
     <section class="all">
@@ -62,6 +55,5 @@
 </Sheet>
 
 <style>
-  section { padding: 6px 0 18px; display: grid; gap: 10px; } section + section, .all { border-top: 1px solid var(--line); padding-top: 14px; } header { display: flex; align-items: center; gap: 12px; } h3 { font-size: var(--t); font-weight: 700; } header h3 { flex: 1; } p { font-size: var(--t-sm); } .bad { color: var(--bad); } .act { display: flex; gap: 8px; } .take { display: grid; justify-items: start; gap: 8px; padding: 14px 0 18px; } .take small { font-size: var(--t-sm); }
-  .dev { display: grid; gap: 6px; font-weight: 700; font-size: var(--t-sm); } select { width: 100%; height: var(--ctl); padding: 0 14px; border: 0; border-radius: var(--radius); background: var(--fill); font-weight: 500; } option { background: #17171a; } summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; font-size: var(--t-sm); cursor: pointer; color: var(--ink-2); }
+  section { padding: 6px 0 18px; display: grid; gap: 10px; } section + section, .all { border-top: 1px solid var(--line); padding-top: 14px; } .all { margin-top: 20px; } h3 { font-size: var(--t); font-weight: 700; } p { font-size: var(--t-sm); } .bad { color: var(--bad); } .act { display: flex; gap: 8px; } .take { display: grid; justify-items: start; gap: 8px; padding: 14px 0 18px; } .take small { font-size: var(--t-sm); }
 </style>

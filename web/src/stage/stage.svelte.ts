@@ -1,5 +1,5 @@
 import { untrack } from 'svelte';
-import { api, ApiFail, upkeep, type Badge, type Chart, type F0Track, type LiveScore, type MonitorMode, type Part, type Performance, type PitchFrame, type Profile, type QueueItem, type Room, type ScoreResult, type Transport, type VoiceFx } from '@/lib/api';
+import { api, ApiFail, upkeep, type Badge, type Chart, type F0Track, type LiveScore, type MonitorMode, type Part, type Performance, type PitchFrame, type Profile, type QueueItem, type Room, type ScoreResult, type SingerSlot, type Transport, type VoiceFx } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { rtc, stageKind } from '@/lib/rtc';
 import { room } from '@/lib/state/room.svelte';
@@ -11,13 +11,13 @@ import { Track } from './chart/hits';
 import { prepare, type PLine, type Prepared } from './chart/prepare';
 import { BrowserEngine } from './engine/browser';
 import { isSeek, type Wire, wirePosition } from './engine/clock';
-import { DEFAULT_MICS, defaultMic, loadMics, savedMics, saveMics, type MicOptions } from './engine/mics';
+import { DEFAULT_MICS, defaultMic, loadMics, savedMics, saveMics, serverMics, type MicOptions } from './engine/mics';
 import { NativeEngine } from './engine/native';
 import { recordable, type Voiced } from './engine/take';
 import type { EngineState, Singer, StageEngine } from './engine/types';
 import { assignParts, giveMics, shareMic, splitChart, splits, type Cast, type MicSlot } from './parts';
 import { party } from '@/pages/remote/party.svelte';
-import { sharesMic } from '@/app/queue/queue';
+import { sharesMic, swapMics } from '@/app/queue/queue';
 
 export type Role = 'host' | 'mirror' | 'singer' | 'native';
 export type Notice = { id: number; kind: 'queue' | 'reaction' | 'guard' | 'tune'; text: string; who: Profile | null };
@@ -67,6 +67,16 @@ export class Stage {
     // 設定可能比麥克風晚到。還沒開麥克風時只給延遲，不觸發授權提示
     const e = this.engine; if (e instanceof BrowserEngine) void e.setMics(e.micOptions.mics.length ? this.micOpts : { ...this.micOpts, mics: [] }); } } catch { /* 只有擁有者讀得到，其他人用預設值 */ } }
   /** 所有人共用一路收音，分不出誰在唱：只算一次，每個人得到同一個分數。 */
+  /** 這首歌把兩支麥克風對調，只用在這個瀏覽器自己的麥克風。 */ swappedFor = $state<string | null>(null);
+  /** 兩個人拿反了麥克風時對調；null 為不需要或不能。 */
+  readonly swap = $derived.by(() => {
+    const i = room.current; if (!i || this.shared || room.room?.mode !== 'local' || i.singers.length !== 2) return null;
+    const l = swapMics($state.snapshot(i.singers) as SingerSlot[], room.room.mics); if (l) return () => room.send({ type: 'update_item', item_id: i.id, key: null, rate: null, scoring: null, singers: l });
+    const [a, b] = this.singers, own = (s?: Singer) => s?.source === 'local' && s.mic !== undefined && this.micSlots.some((m) => m.index === s.mic);
+    return this.role === 'host' && own(a) && own(b) && a.mic !== b.mic ? () => { this.swappedFor = this.swappedFor === i.id ? null : i.id; } : null;
+  });
+  /** 可以在這個畫面換演唱者。線上房間裡每個人各自演唱，不從這裡換。 */
+  get recastable() { const i = room.current; return !!i && this.role !== 'mirror' && this.role !== 'singer' && room.room?.mode === 'local'; }
   get shared() { const r = room.room; return r?.mode === 'local' && (!!r.shared_mic || sharesMic(r.current?.singers ?? []) || (this.sharedFor !== null && this.sharedFor === r.current?.id)); }
   /** 主機沒有設定麥克風、只用這個瀏覽器的麥克風時，在這裡決定這首歌要不要共用；值是待唱項目的 id。 */
   sharedFor = $state<string | null>(null);
@@ -94,7 +104,7 @@ export class Stage {
     $effect(() => { void mics; void phase; untrack(() => this.allowMics()); });
     $effect(() => { if (!keeps) untrack(() => { if (this.agreed.size) { this.agreed = new Set(); this.record(); } }); });
     // 演唱者或麥克風改變
-    const cast = $derived(JSON.stringify([room.current?.singers.map((s) => [s.part, s.profile?.id, s.mic_id, s.member_id]), room.room?.mode, this.shared, room.room?.mode === 'local' ? null : room.room?.members.map((m) => [m.id, m.mic, m.connected, m.order])]));
+    const cast = $derived(JSON.stringify([room.current?.singers.map((s) => [s.part, s.profile?.id, s.mic_id, s.member_id]), room.room?.mode, this.shared, this.swappedFor, room.room?.mode === 'local' ? null : room.room?.members.map((m) => [m.id, m.mic, m.connected, m.order])]));
     $effect(() => { void cast; void this.st.mics; untrack(() => this.recast()); });
     $effect(() => { const list = rtc.phoneMics; untrack(() => this.syncPhones(list)); });
     const micKey = $derived(JSON.stringify(room.room?.mics?.map((m) => [m.id, m.gain_db, m.fx]) ?? []));
@@ -169,6 +179,7 @@ export class Stage {
     const r = room.room, item = room.current; if (!r || !item || item.id !== this.item?.id || (!this.chart && !force)) return;
     const cast: Cast[] = assignParts(item, r), on = (i: number) => this.st.mics[i]?.status === 'on', phones = [...this.phones].filter(([, p]) => p.off).map(([memberId, p]) => ({ index: p.index, id: null, profileId: r.members.find((m) => m.id === memberId)?.profile?.id ?? null, memberId }));
     const next = this.role === 'host' || this.role === 'singer' ? this.shared ? shareMic(cast, { mics: this.micSlots.filter((m) => on(m.index)), phones }) : giveMics(cast, { online: this.role === 'singer', me: room.memberId, mics: this.micSlots.filter((m) => on(m.index)), phones }) : cast.map(({ micId: _, ...s }) => ({ ...s, source: 'remote' as const }));
+    const [x, y] = next; if (this.swappedFor === item.id && next.length === 2 && x.source === 'local' && y.source === 'local') [x.mic, y.mic] = [y.mic, x.mic];
     const key = this.slotsKey(next); if (!force && key === this.tookSlots) return; this.tookSlots = key;
     const chart = this.chart && splits(item, r, next.length) ? splitChart(this.chart, next.length) : this.chart; if (!this.prep || splits(item, r, next.length)) { this.prep = chart ? prepare(chart) : null; this.raw = chart; }
     const old = this.tracks; this.singers = next; this.tracks = this.prep && this.scored ? this.voices.map((s) => old.find((x) => x.part === s.part && x.scorePart === s.scorePart) ?? new Track(s.part, s.scorePart, this.prep!)) : []; if (!force) this.sing(true); this.record(); if (!force) void this.consent();
@@ -255,7 +266,7 @@ export class Stage {
   /** 這台裝置自己存的設定優先，其次是系統設定裡的麥克風，最後是預設麥克風。 */
   private setMicSource() {
     const own = savedMics(), list = (room.room?.mics ?? []).filter((m) => m.enabled).slice(0, 4); if (own || !list.length || this.role === 'singer') { this.micOpts = own ? loadMics() : { ...this.micOpts, mics: [defaultMic()] }; this.micSlots = this.micOpts.mics.map((_, index) => ({ index, id: list[index]?.id ?? null, profileId: list[index]?.profile_id ?? null })); return; }
-    this.micOpts = { ...this.micOpts, mics: list.map((m) => ({ ...defaultMic(), deviceId: m.device_id === 'default' ? '' : m.device_id, foreign: true, label: m.label, channel: m.channel, gainDb: m.gain_db, fx: fullFx(m.fx) })) }; this.micSlots = list.map((m, index) => ({ index, id: m.id, profileId: m.profile_id ?? null }));
+    this.micOpts = { ...this.micOpts, mics: serverMics(list) }; this.micSlots = list.map((m, index) => ({ index, id: m.id, profileId: m.profile_id ?? null }));
   }
   /** 這支麥克風在伺服器的設定，手機遙控也看得到；沒有就是只屬於這台裝置。 */
   serverMic(i: number) { const id = this.role === 'host' ? this.micSlots[i]?.id : null; return id ? (room.room?.mics.find((m) => m.id === id) ?? null) : null; }
@@ -272,8 +283,6 @@ export class Stage {
     this.micOpts = { ...this.micOpts, mics }; if (gain) void e.setMics(this.micOpts);
   }
   async setMics(o: MicOptions) { this.micOpts.mics.forEach((m, i) => { const s = this.serverMic(i), x = o.mics[i]; if (s && o.mics.length === this.micOpts.mics.length && x && x.gainDb !== s.gain_db) room.send({ type: 'set_mic_gain', mic_id: s.id, gain_db: x.gainDb }); }); this.micOpts = o; this.micSlots = o.mics.map((_, index) => ({ index, id: this.micSlots[index]?.id ?? null, profileId: this.micSlots[index]?.profileId ?? null })); saveMics(o); if (this.engine instanceof BrowserEngine) await this.engine.setMics(o); }
-  /** 已經接上、正在當麥克風的手機。 */
-  get phoneNames(): string[] { const r = room.room, ids = [...new Set([...rtc.phoneMics.map((x) => x.memberId), ...(r?.phone_mics ?? []).map((x) => x.member_id)])]; return ids.map((id) => r?.members.find((m) => m.id === id)?.profile?.name ?? t('stage.phone.open')); }
   private syncPhones(list: typeof rtc.phoneMics) {
     const e = this.engine; if (!(e instanceof BrowserEngine)) return; for (const [id, p] of this.phones) if (!list.some((x) => x.memberId === id)) { p.off?.(); this.phones.delete(id); }
     for (const x of list) if (!this.phones.has(x.memberId)) { let index = PHONE; while ([...this.phones.values()].some((p) => p.index === index)) index++; const p: { index: number; off: (() => void) | null } = { index, off: null }; this.phones.set(x.memberId, p); void e.addMicStream(index, x.stream, x.latencyMs).then((off) => { if (this.phones.get(x.memberId) === p) { p.off = off; this.recast(); } else off(); }); } this.recast();

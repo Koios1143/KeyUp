@@ -8,9 +8,9 @@ const pale = (c: string) => /^#[0-9a-f]{6}$/i.test(c) && [1, 3, 5].every((i) => 
 export function singerColors(theme: string[], singers: number): Record<Part, string> {
   return Object.fromEntries(PARTS.map((k, i) => { const c = theme[i] ?? '#ffffff'; return [k, k === 'a' && singers > 1 && pale(c) ? FIRST : c]; })) as Record<Part, string>;
 }
-/** 兩顆圓點疊在一起時各自往旁邊移多少（-1 到 1）；高低差超過 `room` 就不移。 */
-export function sideways(ys: (number | null)[], i: number, room: number): number {
-  const y = ys[i]; if (y === null) return 0; let k = 0, left = 0, right = 0;
-  ys.forEach((o, j) => { if (j === i || o === null) return; const near = Math.max(0, 1 - Math.abs(o - y) / room); k = Math.max(k, near); if (near > 0) j < i ? left++ : right++; });
-  return k ? (Math.min(1, k * 1.6) * (left - right)) / Math.max(1, left + right) : 0;
+/** 兩個人的圓點靠近時合成一顆，從 `mid` 分成上下兩半，各是一個人的顏色。差不到 `room` 時完全合一，第一位在上面，和後面的線一致；差得夠多才照實際高低，中間不來回換。 */
+export function halves(ys: (number | null)[], up: number, room: number): { up: number; mid: number; ys: [number, number] } | null {
+  const [a, b] = ys; if (ys.length !== 2 || a === null || b === null) return null;
+  const d = Math.abs(a - b), mid = (a + b) / 2, k = Math.max(0, Math.min(1, (d / room - 1) / 1.4));
+  return { up: d < room ? 0 : d > room * 1.4 ? (a < b ? 0 : 1) : up, mid, ys: [mid + (a - mid) * k, mid + (b - mid) * k] };
 }

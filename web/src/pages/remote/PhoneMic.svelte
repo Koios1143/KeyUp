@@ -35,7 +35,7 @@
   {:else}<p class="warn">{t('remote.mic.insecure_none')}</p>{/if}
 {/snippet}
 
-{#if session.info?.features.microphone === false && !rtc.use.phoneMic}<p>{t('remote.mic.off_by_host')}</p>
+{#if !session.phoneMic && !rtc.use.phoneMic}<p>{t('remote.mic.off_by_host')}</p>
 {:else if session.info?.native_audio && !isOnline(room.room) && !direct}<p>{t('remote.mic.native')}</p>
 {:else if !isSecureContext}
   <h3>{t('remote.mic.insecure')}</h3><p class="dim">{t('remote.mic.insecure_why')}</p>{#if !isOnline(room.room)}<p>{t('remote.mic.same_net')}</p>{/if}

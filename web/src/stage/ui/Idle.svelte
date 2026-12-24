@@ -19,7 +19,7 @@
 <div class={['idle', { qr: phones }]}>
   <section>
     {#if first}
-      <p class="dim">{t('stage.idle.next')}</p><h1>{first.song.title}</h1><p class="art cut">{[first.song.artist, first.requested_by ? t('stage.by', { name: first.requested_by.name }) : ''].filter(Boolean).join('，')}</p>
+      <p class="dim">{t('stage.idle.next')}</p><h1>{first.song.title}</h1><p class="art cut">{[first.song.artist, first.requested_by ? t('stage.by', { name: first.requested_by.name }) : ''].filter(Boolean).join(t('common.sep.comma'))}</p>
       <div class="act"><span data-primary><Button variant="primary" onclick={() => { void stage.unlock(); room.send({ type: 'play' }); }}><Play size={20} fill="currentColor" />{t('stage.idle.start')}</Button></span><Button href="/">{t('stage.idle.choose')}</Button></div>
       {#if q.length > 1}<ol>{#each q.slice(1, 4) as x (x.id)}<li><Cover song={x.song} size={44} /><span class="cut">{x.song.title}</span><small class="cut dim">{x.requested_by?.name ?? x.song.artist}</small></li>{/each}</ol>{#if q.length > 4}<p class="dim num">{t('stage.idle.queue', { n: q.length })}</p>{/if}{/if}
     {:else}
@@ -27,7 +27,7 @@
     {/if}
     {#if stage.role === 'mirror'}<p class="dim">{t('stage.mirror')}</p>{/if}
   </section>
-  {#if phones}<aside><Logo word size={Math.round(Math.min(72, Math.max(26, vh * 0.034)))} /><Qr />{#if stage.role === 'host'}<PhoneLink {stage} label />{/if}</aside>{/if}
+  {#if phones}<aside><Logo word size={Math.round(Math.min(72, Math.max(26, vh * 0.034)))} /><Qr />{#if stage.role === 'host'}<PhoneLink label />{/if}</aside>{/if}
   <span class="out"><Button variant="ghost" onclick={onleave}><LogOut size={20} />{t('stage.leave')}</Button></span>
 </div>
 

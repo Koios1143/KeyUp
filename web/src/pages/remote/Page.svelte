@@ -34,6 +34,7 @@
   import PhoneMic from './PhoneMic.svelte';
   import { Playhead } from './playhead.svelte';
   import Singers from './Singers.svelte';
+  import SingNow from './SingNow.svelte';
 
   const head = new Playhead(), cur = $derived(room.current), tr = $derived(room.transport), song = $derived(cur?.song ?? null), phase = $derived(room.room?.phase ?? 'idle'), can = $derived(party.can), live = $derived(room.online);
   let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), hit = $state<ReactionId | null>(null), box = $state<HTMLElement>(), lock = $state(readLock());
@@ -75,7 +76,7 @@
     <section class="now">
       <header>
         <a class="cut" href="/room">{room.room.name}<span class="num">{room.room.code}</span></a>
-        {#if session.info?.features.microphone !== false || rtc.use.phoneMic || room.room.mics.length}<button type="button" class={['mic', { on: phoneOn }]} aria-label={t('remote.mic.open')} onclick={() => (micOpen = true)}><i style:transform="scaleY({rtc.use.phoneMic ? rtc.level : 0})"></i>{#if rtc.use.phoneMic && !phoneOn}<MicOff size={20} />{:else}<Mic size={20} />{/if}<span>{t('common.mic')}</span></button>{/if}
+        {#if session.phoneMic || rtc.use.phoneMic || room.room.mics.length}<button type="button" class={['mic', { on: phoneOn }]} aria-label={t('remote.mic.open')} onclick={() => (micOpen = true)}><i style:transform="scaleY({rtc.use.phoneMic ? rtc.level : 0})"></i>{#if rtc.use.phoneMic && !phoneOn}<MicOff size={20} />{:else}<Mic size={20} />{/if}<span>{t('common.mic')}</span></button>{/if}
         {#if mediaSupported || (song && session.me)}<IconButton label={t('remote.more')} onclick={() => (more = true)}><Ellipsis /></IconButton>{/if}
       </header>
       {#if !live}<p class="note" role="status">{t('common.offline')}</p>{:else if room.room.feedback?.active.length}<p class="note" role="status">{t('remote.guard.active')}</p>{:else if !stage}<p class="note" role="status">{t('remote.no_stage')}</p>{:else if why}<p class="note">{why}</p>{/if}
@@ -87,7 +88,8 @@
         <div class="ctl">
           <div class="title">
             <h1>{song.title}</h1><p class="dim cut">{song.artist}</p>
-            <button type="button" class="who" aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 4) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join('、') || t('remote.singers_none')}</span></button>
+            <button type="button" class="who" aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 4) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || t('remote.singers_none')}</span></button>
+            <SingNow />
           </div>
           {#if phase === 'result'}<div class="mid"><p role="status">{t('remote.result')}</p><Button variant="primary" onclick={() => cut({ type: 'dismiss_result' })}>{t('remote.next_song')}<SkipForward size={20} /></Button></div>
           {:else}

@@ -3,7 +3,7 @@ import type { Hit, Track } from '../chart/hits';
 import { paragraphAt, visibleNotes, type Prepared } from '../chart/prepare';
 import { feel, type Feel } from './feel';
 import { JUDGE } from '@/lib/ui/judge';
-import { sideways } from './colors';
+import { halves } from './colors';
 
 export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean };
 type Flash = { part: Part; text: string; weak: boolean; at: number; judge: Judge | null; /** 連續第幾個 PERFECT */ run: number };
@@ -21,7 +21,7 @@ const HALO = [[9, 0.1], [5.4, 0.16], [2.6, 0.36]] as const;
 
 /** 音高譜。預設只有細線和代表歌聲的點。 */
 export class LaneView {
-  private g: CanvasRenderingContext2D; private w = 0; private h = 0; private dpr = 1; private p: Prepared | null = null; private o: LaneOptions | null = null; private rows: Row[] = []; private words = new Map<Note, string>(); private em = Infinity; private flashes: Flash[] = []; private fade: [CanvasGradient, CanvasGradient] | null = null; private blank = true; private lastT = NaN; private still = 0; private ghost: { t: number; m: number }[] = []; private grip = new Map<Part, number>(); private runs = new Map<Part, number>();
+  private g: CanvasRenderingContext2D; private w = 0; private h = 0; private dpr = 1; private p: Prepared | null = null; private o: LaneOptions | null = null; private rows: Row[] = []; private words = new Map<Note, string>(); private em = Infinity; private flashes: Flash[] = []; private fade: [CanvasGradient, CanvasGradient] | null = null; private blank = true; private lastT = NaN; private still = 0; private ghost: { t: number; m: number }[] = []; private grip = new Map<Part, number>(); private runs = new Map<Part, number>(); private up = 0;
   constructor(private canvas: HTMLCanvasElement) { this.g = canvas.getContext('2d')!; }
   resize(w: number, h: number, dpr: number) {
     const W = Math.round(w * dpr), H = Math.round(h * dpr); if (W === this.canvas.width && H === this.canvas.height) return; this.canvas.width = W; this.canvas.height = H; this.w = W; this.h = H; this.dpr = dpr; const e = W * 0.12, l = this.g.createLinearGradient(0, 0, e, 0), r = this.g.createLinearGradient(W - e, 0, W, 0); for (const [g, a, b] of [[l, 1, 0], [r, 0, 1]] as const) { g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, `rgba(0,0,0,${b})`); } this.fade = [l, r];
@@ -51,7 +51,7 @@ export class LaneView {
       const y0 = row.y * h, H = row.h * h, pad = H * (o.words ? 0.2 : 0.14), Y = (m: number) => y0 + H - pad - ((m - row.low) / (row.high - row.low)) * (H - 2 * pad), th = (o.prefs.style === 'bars' ? Math.min(15, (H / u) * 0.07) : o.words ? 5.6 : 4.6) * u, notes = row.part && row.part !== 'all' ? vis.filter((n) => n.part === row.part || n.part === 'all') : vis;
       if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
       if (o.words) this.labels(notes, t, X, Y, th, u, H); if (this.ghost.length && row.tracks[0]) this.line(this.ghost, X, Y, o.colors[row.tracks[0].part], 2.6 * u, 0.5);
-      for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u); this.sung(notes, row, X, Y, th, u, t); const at = row.tracks.map((k) => { const v = voice(k, t); return v && Y(v.m); }); row.tracks.forEach((k, i) => this.dot(k, t, dt, x0, X, Y, y0, H, u, sideways(at, i, 24 * u) * 11 * u));
+      for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
     }
     // 兩側淡出直接在畫布上做，比 CSS mask 省
     if (this.fade) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = this.fade[0]; g.fillRect(0, 0, w * 0.12, h); g.fillStyle = this.fade[1]; g.fillRect(w * 0.88, 0, w * 0.12, h); g.globalCompositeOperation = 'source-over'; } if (o.prefs.show_judge) this.judge(x0, u);
@@ -90,15 +90,27 @@ export class LaneView {
   private labels(ns: Note[], t: number, X: (t: number) => number, Y: (m: number) => number, th: number, u: number, H: number) { const g = this.g, o = this.o!, f = Math.max(13 * u, Math.min(40 * u, H * 0.11, (X(1000) - X(0)) * (this.em / 1000))); g.font = `900 ${f}px ${o.stack}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = f * 0.14; for (const n of ns) { const s = this.words.get(n); if (!s) continue; const on = t >= n.start_ms, now = on && t < n.end_ms, x = X(n.start_ms), y = Y(n.midi) - th - f * 0.22; g.globalAlpha = on && !now ? 0.5 : now ? 1 : 0.88; g.strokeText(s, x, y); g.fillStyle = now ? o.solo ? (this.rows[0]?.tracks.length > 1 || this.rows.length > 1 ? o.colors.all : o.colors.a) : o.colors[n.part] : '#fff'; g.fillText(s, x, y); } g.globalAlpha = 1; }
   private line(pts: { t: number; m: number }[], X: (t: number) => number, Y: (m: number) => number, color: string, width: number, alpha: number) { const g = this.g; g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = width; g.beginPath(); let q: { t: number; m: number } | null = null; for (const a of pts) { if (Number.isNaN(a.m)) { q = null; continue; } const x = X(a.t); if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) g.lineTo(x, Y(a.m)); else g.moveTo(x, Y(a.m)); q = a; } g.stroke(); g.globalAlpha = 1; }
   /** 剛唱過的歌聲。 */
-  private trail(k: Track, t: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number) {
+  private trail(k: Track, t: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number, thin: boolean) {
     const g = this.g, o = this.o!, tr = k.trail, color = o.colors[k.part], keep = (y: number) => Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, y));
-    if (o.prefs.show_tail) { const w = 3.4 * u; let q = null as { t: number; m: number } | null, from = tr.length; while (from > 0 && tr[from - 1].t > t - TAIL_MS) from--;
-      g.beginPath(); for (let i = from; i < tr.length; i++) { const a = tr[i]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) g.lineTo(X(a.t), keep(Y(a.m))); else g.moveTo(X(a.t), keep(Y(a.m))); q = a; } this.halo(w, u * 0.8); q = null; g.strokeStyle = color; g.lineWidth = w; // 歌聲分四段漸淡，避免每一小段各描一次
+    if (o.prefs.show_tail) { const w = (thin ? 2.4 : 3.4) * u; let q = null as { t: number; m: number } | null, from = tr.length; while (from > 0 && tr[from - 1].t > t - TAIL_MS) from--;
+      g.beginPath(); for (let i = from; i < tr.length; i++) { const a = tr[i]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) g.lineTo(X(a.t), keep(Y(a.m))); else g.moveTo(X(a.t), keep(Y(a.m))); q = a; } this.halo(w, u * (thin ? 0.5 : 0.8)); q = null; g.strokeStyle = color; g.lineWidth = w; // 歌聲分四段漸淡，避免每一小段各描一次
       for (let b = 0; b < 4; b++) { g.globalAlpha = 0.34 + b * 0.2; g.beginPath(); const hi = t - TAIL_MS * (1 - (b + 1) / 4); for (; from < tr.length && tr[from].t <= hi + (b === 3 ? 1e9 : 0); from++) { const a = tr[from]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) { g.moveTo(X(q.t), keep(Y(q.m))); g.lineTo(X(a.t), keep(Y(a.m))); } q = a; } g.stroke(); } g.globalAlpha = 1; }
   }
-  private dot(k: Track, t: number, dt: number, x0: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number, aside: number) {
-    const g = this.g, o = this.o!, color = o.colors[k.part], keep = (y: number) => Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, y)), last = voice(k, t);
-    if (last) { let on = 0; if (!o.still) for (const [n, h] of k.hits) if (n.start_ms <= t && t < n.end_ms + 70) on = Math.max(on, feel(n, h, t).on); const was = this.grip.get(k.part) ?? 0, grip = was + (on - was) * (1 - Math.exp(-dt / (on > was ? 45 : 130))); this.grip.set(k.part, grip); const y = keep(Y(last.m)), x = (o.prefs.show_tail ? X(last.t) : x0) + aside, big = 1 + 0.45 * grip; g.fillStyle = 'rgba(0,0,0,.4)'; for (const r of [11, 9]) { g.beginPath(); g.arc(x, y, r * u * big, 0, 7); g.fill(); } g.fillStyle = color; g.beginPath(); g.arc(x, y, 7 * u * big, 0, 7); g.fill(); if (grip > 0.02 && color !== '#ffffff') { g.globalAlpha = grip; g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 3.4 * u, 0, 7); g.fill(); g.globalAlpha = 1; } }
+  /** 正在唱的位置。唱準時變大並發出柔和的光。兩個人唱同一個音時合成一顆，上下各一半顏色，和後面的線一致。 */
+  private dots(row: Row, t: number, dt: number, x0: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number) {
+    const g = this.g, o = this.o!, multi = row.tracks.length > 1, ball = (x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); };
+    const all = row.tracks.map((k) => {
+      const last = voice(k, t); if (!last) return null; let on = 0; if (!o.still) for (const [n, h] of k.hits) if (n.start_ms <= t && t < n.end_ms + 70) on = Math.max(on, feel(n, h, t).on);
+      const was = this.grip.get(k.part) ?? 0, grip = was + (on - was) * (1 - Math.exp(-dt / (on > was ? 45 : 130))); this.grip.set(k.part, grip);
+      return { x: o.prefs.show_tail ? X(last.t) : x0, y: Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, Y(last.m))), r: (multi ? 6.4 : 7) * u * (1 + 0.45 * grip), grip, color: o.colors[k.part] };
+    });
+    const cut = halves(all.map((v) => v && v.y), this.up, 5 * u); if (cut) { this.up = cut.up; all.forEach((v, i) => { v!.y = cut.ys[i]; }); }
+    g.fillStyle = '#000'; for (const v of all) if (v) { g.globalAlpha = 0.16; ball(v.x, v.y, v.r + 3.4 * u); g.globalAlpha = 0.3; ball(v.x, v.y, v.r + 1.5 * u); }
+    all.forEach((v, i) => {
+      if (!v) return; if (cut) { g.save(); g.beginPath(); if (i === cut.up) g.rect(0, 0, this.w, cut.mid); else g.rect(0, cut.mid, this.w, this.h); g.clip(); }
+      g.fillStyle = v.color; if (v.grip > 0.02) for (const [add, a] of [[11, 0.05], [8, 0.07], [5.4, 0.1], [3, 0.14]]) { g.globalAlpha = a * v.grip; ball(v.x, v.y, v.r + add * u); } g.globalAlpha = 1; ball(v.x, v.y, v.r); if (cut) g.restore();
+    });
+    g.globalAlpha = 1;
   }
   /** 判定：和歌詞一樣的粗體字與柔和陰影，沒有邊框，依等級上色。PERFECT 由左到右染成金色，並飛出幾點火花；連續 PERFECT 顯示次數。 */
   private judge(x0: number, u: number) {

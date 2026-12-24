@@ -20,7 +20,7 @@ export async function roomApi(method: string, path: string, body: unknown): Prom
   if (path === '/guests') { const p: Profile = { ...profiles[3], id: `lg${tonight.length + 1}`, name: `訪客 ${tonight.length + 1}` }; tonight.unshift(p); return p; }
   if (path.startsWith('/guests/')) { const i = tonight.findIndex((p) => path.endsWith(p.id)); tonight[i] = { ...tonight[i], name: (body as { name: string }).name }; for (const q of [room.room!.current, ...room.room!.queue]) for (const s of q?.singers ?? []) if (s.profile?.id === tonight[i].id) s.profile = tonight[i]; return tonight[i]; }
   if (path === '/auth/guest' && method === 'GET') return { name: '訪客 1' };
-  if (path === '/auth/guest') { const name = (body as { name?: string }).name ?? '訪客 1'; return { token: 'mock', me: { profile: { ...profiles[3], id: `g${Date.now()}`, name }, singer: { auto_key: true, guide_level: 0.2, fill_in: true, save_recordings: false, public_scores: true }, ui: {}, favorites: [], pin_weak: false } as unknown as Me }; }
+  if (path === '/auth/guest') { const name = (body as { name?: string }).name ?? '訪客 1'; return { token: 'mock', me: { profile: { ...profiles[3], id: `g${Date.now()}`, name }, singer: { guide_level: 0.2, fill_in: true, save_recordings: false, public_scores: true }, ui: {}, favorites: [], pin_weak: false } as unknown as Me }; }
   if (path === '/rooms' && method === 'POST') { const b = body as { name: string; mode: Room['mode'] }; return { ...structuredClone(plain(room.room!)), id: 'new', code: '583021', is_local: false, name: b.name, mode: b.mode, host: 'm1', queue: [], current: null, phase: 'idle' }; }
   if (/^\/rooms\/\w+\/code$/.test(path)) { await wait(120); const x = room.room!; x.code = String(100000 + Math.floor(Math.random() * 900000)); return plain(x); }
   if (/^\/rooms\/\w+\/recorded$/.test(path)) return room.current?.singers.flatMap((s) => (s.profile ? [s.profile.id] : [])) ?? [];
@@ -34,6 +34,7 @@ export function roomSend(m: ClientMessage): boolean {
   if (m.type === 'play') { at(pos); tr.playing = true; x.phase = 'singing'; } else if (m.type === 'pause') { at(pos); tr.playing = false; } else if (m.type === 'restart') { at(0); tr.playing = true; } else if (m.type === 'seek') at(m.position_ms);
   else if (m.type === 'set_key') tr.key = m.key; else if (m.type === 'set_rate') { at(pos); tr.rate = m.rate; } else if (m.type === 'set_mix') tr.mix = m.mix; else if (m.type === 'set_fill_in') tr.fill_in = m.on;
   else if (m.type === 'set_mic_gain' || m.type === 'set_mic_fx' || m.type === 'assign_mic') { const c = x.mics.find((y) => y.id === m.mic_id); if (c) { if (m.type === 'set_mic_gain') c.gain_db = m.gain_db; else if (m.type === 'set_mic_fx') c.fx = m.fx; else c.profile_id = m.profile_id; } }
+  else if (m.type === 'sing_now') { const me = x.members.find((y) => y.id === room.memberId), c = x.current; if (me?.profile && c) { const s = m.replace ? c.singers.find((y) => y.part === m.replace) : null; if (s) Object.assign(s, { profile: me.profile, member_id: me.id }); else c.singers.push({ part: (['a', 'b', 'c', 'd'] as const)[c.singers.length], profile: me.profile, member_id: me.id, mic_id: x.mics[c.singers.length]?.id ?? null }); } }
   else if (m.type === 'set_mode') x.mode = m.mode;
   else if (m.type === 'set_feedback_guard') x.feedback.setting = m.on;
   else if (m.type === 'move_item') { const i = x.queue.findIndex((q) => q.id === m.item_id), [it] = x.queue.splice(i, 1); if (it) x.queue.splice(m.index, 0, it); }
@@ -56,6 +57,7 @@ export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) 
   if (Q.has('noimport')) r.party.can_import = 'members';
   if (Q.has('nostage')) r.members = r.members.filter((m) => m.kind !== 'stage');
   if (Q.has('long') && r.current) r.current = item(14, p[2]);
+  if (Q.has('pair') && r.current) r.current.singers = [2, 1].map((n, i) => ({ part: (['a', 'b'] as const)[i], profile: p[n], member_id: `m${n + 1}`, mic_id: r.mics[i]?.id ?? null }));
   const phase = Q.get('phase'); if (phase) { r.phase = phase as Room['phase']; if (phase !== 'singing') r.transport.playing = false; }
   const mode = Q.get('online'); if (mode !== null) {
     Object.assign(r, { is_local: false, code: '583021', name: '週五晚上', mode: mode || 'chain', host: 'm1' }); const lat = [null, 48, 96, 210];
