@@ -114,9 +114,9 @@ pub struct Pipeline { submit(ImportRequest), cancel(id), subscribe() -> broadcas
 | probe | | `{torch, cuda, device, vram_total_mb, vram_free_mb}` |
 | ensure_models | `{ids, mirror?}` | `{paths}`，回報下載進度 |
 | separate | `{input, out_dir, model, karaoke_model?, stems}` | `{files:{instrumental,vocals,lead,backing}}` 48k FLAC，長度等於輸入 |
-| transcribe | `{input(人聲), lang?, model, hint?}` | `{lang, segments:[HeardSegment]}` |
-| align | `{input(主唱), lang, model, lines:[{id,text,tokens:[..],start_ms?,end_ms?}]}` | `{lines:[{id,tokens:[{start_ms,end_ms,confidence}]}]}` |
-| melody | `{input(主唱), f0_model, note_model, bpm?}` | `{f0:{hop_ms,cents,rms_db}, notes:[Note 不含 line/token], bpm?, beats_ms?}` |
+| transcribe | `{input(人聲), lang?, model}` | `{lang, segments:[HeardSegment]}` |
+| align | `{input(主唱；有不確定的行時再對一次完整人聲), lang, model, lines:[{id,text,tokens:[..],start_ms?,end_ms?}]}` | `{lines:[{id,tokens:[{start_ms,end_ms,confidence}]}]}` |
+| melody | `{input(主唱), f0_model, note_model, bpm?}` | `{f0:{hop_ms,cents,rms_db}, notes:[Note 不含 line/token], bpm?, beats_ms?, talk_ms?:[[起,迄]]}`（`talk_ms`：在講話或饒舌、不是在唱的時段；沒有偵測模型時是 null） |
 | detect_language | `{input}` | `{lang, confidence}` |
 | unload | | 釋放 VRAM |
 
@@ -206,7 +206,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 ## 運算主機（2026-12-24）
 情境：聚會現場的筆電沒有顯示卡，接上喇叭、麥克風和螢幕；家裡有顯示卡的電腦負責跑模型。
 - 現場電腦執行**自己的**伺服器（房間、待唱清單、手機遙控、播放、麥克風、評分全在本機，延遲不受網路影響），只有需要模型的匯入交給 `ModelSettings.compute_host`。
-- 配對：運算主機在「設定 → 分享運算」開啟並產生一次性 6 位數配對碼（10 分鐘有效、錯 5 次作廢）；現場電腦輸入網址＋配對碼換到長期 token（只存雜湊，可列出與撤銷，權限僅限運算工作與已授權的歌單，不能讀帳號、設定、錄音）。預設關閉。只接受 https 或 Tailscale／私人網段。
+- 配對：運算主機在「設定 → 多台分工」開啟並產生一次性 6 位數配對碼（10 分鐘有效、錯 5 次作廢）；現場電腦輸入網址＋配對碼換到長期 token（只存雜湊，可列出與撤銷，權限僅限運算工作與已授權的歌單，不能讀帳號、設定、錄音）。預設關閉。只接受 https 或 Tailscale／私人網段。
 - API（`/api/v1/compute`，token 驗證）：`POST /pair`、`GET /status`（名稱、版本、GPU、排隊數）、`POST /jobs`（ImportRequest；檔案先用下方的續傳端點上傳）、`GET /jobs/{id}`、`GET /jobs/{id}/events`（SSE，可續傳）、`DELETE /jobs/{id}`、`GET /jobs/{id}/archive`（`.kara`，支援 Range 續傳）、`GET /playlists`、`GET /playlists/{id}/songs`（曲庫同步用，附 fingerprint）、`GET /songs/{id}/archive`。
 - 現場端：匯入工作照常出現在本機進度清單（`JobState` 對應遠端狀態，標示在哪台處理）；完成後下載 `.kara` 並匯入本機曲庫。斷線自動重試與續傳；連不上時可選等待、改用簡易模式、或用本機 light 級。已在本機的歌不受影響。
 - **出門前同步**：從運算主機選歌單「全部下載到這台」，顯示總大小、可續傳、略過已有的歌。
@@ -217,10 +217,31 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 
 ### 運算主機：擁有者端點（畫面用，一般登入且限擁有者）
 型別在 kara-core `import.rs`：`ComputeStatus`、`ComputePlaylist`、`ComputeSync`、`ComputeShare`、`ComputeClient`；`JobState::WaitingForHost`、`ImportJob.host`。
-- 現場電腦：`POST /compute/host {url, code}` → `ComputeStatus`（配對碼錯誤或過期＝forbidden，連不上＝offline）；`GET`、`DELETE /compute/host`（中斷連線，連得到時一併撤銷對方的 token）；`GET /compute/host/playlists` → `ComputePlaylist[]`；`POST /compute/host/sync {playlist_ids}`（也用來續傳）、`GET`（→ `ComputeSync | null`）、`DELETE`（停止並保留已下載的歌）。
+- 現場電腦：`POST /compute/host {url, code?, for?, download?}` → `ComputeStatus`（配對碼錯誤或過期＝forbidden，連不上＝offline）；`GET`、`DELETE /compute/host`（中斷連線，連得到時一併撤銷對方的 token）；`GET /compute/host/playlists` → `ComputePlaylist[]`；`POST /compute/host/sync {playlist_ids}`（也用來續傳）、`GET`（→ `ComputeSync | null`）、`DELETE`（停止並保留已下載的歌）。
 - `prefer` 用 `PATCH /settings`；token 缺少或為空字串時保留原值，不得經由 PATCH 改 `url` 而沿用舊 token（換網址必須重新配對）。
-- 運算主機：`GET`、`PATCH /compute/share {enabled?, keep?, playlists?}`、`POST /compute/share/code`、`DELETE /compute/share/clients/{id}` → 皆回 `ComputeShare`。`enabled=false` 時所有 token 端點一律拒絕。
+- 運算主機：`GET`、`PATCH /compute/share {enabled?, process?, library?, keep?, playlists?}`、`POST /compute/share/code`、`DELETE /compute/share/clients/{id}` → 皆回 `ComputeShare`。`enabled=false` 時所有 token 端點一律拒絕。
 - `POST /imports/{id}/retry` 另接受 `{local:true}`；工作在 `waiting_for_host` 時也可以帶 `mode` 或 `local`，對應「等待、簡易模式、在這台處理」。遠端已送出的工作要一併取消。
+
+## 多台分工（2026-12-24）
+每台自己決定兩件事：歌曲存放在這台或另一台（`AppSettings.library_host`）、新歌由這台或另一台處理（`models.compute_host`）。兩者可以是同一台、不同台，或都留在這台，幾台都可以。演唱、麥克風與評分永遠在現場那台。
+- `POST /compute/host` 的 `for` 是 `["process","library"]` 的任意組合，省略時為 `["process"]`。已為另一個用途配對過同一個網址時，可以省略 `code`，兩個用途共用憑證。
+- 分享端的 `process`、`library` 分別開放；沒有開放的用途回 `feature_disabled`。`library` 開放所有非暫時的歌，所以會取代歌單勾選。
+- 還沒下載的歌以 `Song.away=true` 列在現場的曲庫：`playable=false`、沒有音檔、歌詞與影片。點歌時先下載，完成後自動加入待唱清單，保留當時選的 key、插播與演唱者。`download=all` 會在背景抓完所有歌。
+- 連接後新增的歌自動送到歌曲庫。連接前就有的歌要由擁有者按下送出（`POST /compute/library/sync {older:true}`）。
+- 下載工作是一般的 `ImportJob`，`library_song` 是要下載的那一首，待唱清單與匯入頁據此顯示「下載中」。歌曲庫連不上時狀態是 `waiting_for_host`，恢復後自動繼續；不能改用簡易模式或在這台處理。
+- 衝突規則：兩邊都改過時保留這台的版本；正在播放的歌不替換；刪除這台的檔案後變回 `away`；歌曲庫刪除的歌，下載過的保留、沒下載的從清單移除。
+- 歌曲庫也可以設定自己的 `compute_host`，把新歌再轉交出去。`ComputeStatus.path` 列出經過的電腦。請求帶 `via`，最多經過 4 台；指回自己回 `invalid_input`，連成圈回 `conflict`。
+- 現場端：`GET`、`DELETE /compute/library`，`POST /compute/library/sync`，`PATCH /settings {library_host:{download}}`。分享端（token）：`GET`、`POST /compute/songs`，`GET /compute/songs/{id}/archive`、`/cover`，`POST /compute/songs/{id}/confirm {title, artist}`。
+
+## 被分到和聲的主唱（2026-12-24）
+分離模型偶爾把主唱的句子放進和聲音軌，那幾句就沒有音高也沒有導唱。分析旋律前先用歌詞的時間逐句檢查：正式歌詞句（不含標示為和聲的句子）在主唱音軌大多沒有聲音、在和聲音軌有聲音時，把那段搬回主唱音軌，前後各 30 ms 淡入淡出。失敗只記錄警告，不影響這首歌完成。
+- 之前處理過的歌要重新分析旋律才會套用。
+- 兩人同時唱不同旋律時仍然只有一條音高線。
+
+## 短版與漏句的歌詞（2026-12-24）
+- 錄音是短版、只找得到完整版歌詞時，用聽到的內容找出唱了哪幾句，其他句子不放進歌裡。從中間開始、中間剪掉一段的也可以；每一段各自換算歌詞庫的時間。
+- 對齊模型把句子放錯時，前後的句子都符合歌詞庫的時間才改用歌詞庫的時間。頭尾的句子只有一邊可以參考，所以緊鄰的四句中至少三句要符合，而且間隔不超過 15 秒。
+- 人聲聽不懂、改用唱和停的位置配對歌詞時，如果另一個來源在有人聲的空檔有歌詞，就補進來。
 
 ## 清單錯誤碼、派對規則與歌單封面（2026-12-24）
 - 錯誤碼：重複點歌 `queue_duplicate`、每人上限 `queue_limit`、清單已滿 `queue_full`、暫停點歌 `queue_locked`、歌曲未完成 `song_not_ready`、房間已滿 `room_full`；HTTP 狀態皆 409。`conflict` 只用於真正的版本衝突。
@@ -260,6 +281,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 ## 設定頁的維護端點（2026-12-24）
 除另外註明外限擁有者。欄位細節見執行中伺服器的 `/api/v1/docs`。
 - 工具：`GET /tools?check=true`（帶 `check` 才上網查新版）、`POST /tools/{id}/update`（背景執行，進度在 `updating`）、`POST /tools/{id}/rollback`。`id` 為 `GET /tools` 列出的代號。
+- 處理方式：`GET /models/options`（成員；首次設定時依設定碼規則）回傳 `ModelOptions`：三個預設（`fast`、`balanced`、`best`）各自代表的 `tier`、`overrides`、`split_backing`，每項工作可選的模型，以及不能選的原因 `blocked`。內容依硬體而不同。選用預設就是把這三個欄位存進 `PATCH /settings`。設定更新或首次設定時，這台不能執行的組合、不認得的模型、做不了那項工作的模型都回 `invalid_input`，不會儲存。
 - 模型：`GET /models/tiers`（成員）列出各等級用到的模型、總大小與最大 VRAM；`DELETE /models/{id}/download` 停止下載，已下載的部分保留。
 - 空間：`GET /storage` 回 `{categories:[{id,bytes}], total, library_free, data_free}`。網頁把 `id` 合併成歌曲、模型與工具、錄音、輪播背景、暫存、其他；不認識的 `id` 算入其他。
 - 曲庫：`POST /library/rescan` 重新讀取資料夾，回 `{songs}`。只移除確定已經刪掉的歌曲，並一併從各房間的清單拿掉。曲庫資料夾有一個記號檔 `.kara-library`：資料夾讀不到、變空，或同一個位置換成別的資料夾（例如外接硬碟沒接上）時保留全部歌曲。從設定更換 `library_path` 時以新的資料夾為準。
@@ -267,6 +289,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - `GET /songs?q=` 的每個詞可以是文字、拼音或拼音首字母、注音（ㄇㄅㄔ、ㄇㄛˋㄅㄢ、末ㄅㄔ 都能找到「末班車」，不看聲調，多音字的讀法都算）、羅馬字、韓文初聲。只有首字時從歌名或歌手的開頭比對。
 - API 憑證：`GET·POST /tokens`、`DELETE /tokens/{id}`，成員管理自己的。`POST {name, scope, expires_days?}` 的回應含 `token`，只顯示這一次。`scope`：`read` 只能讀取與觀看，`control` 等同成員；擁有者的憑證也沒有擁有者權限。需要 `features.public_api`，關閉時全部失效。
 - 麥克風：音量調整是 WebSocket 的 `set_mic_gain {mic_id, gain_db}`（−60 至 24 dB）。`GET /audio/status` 的 `levels` 是每支麥克風的即時音量，`monitor` 是實際的監聽方式（所有人可讀，遙控頁用來說明哪些效果聽不到）；主機沒有使用原生音訊引擎時整個回應為 null。
+- 點歌前先確認：`ui.confirm_add`，預設開啟，每位使用者可以自己關閉。
 - 模型開關：`models.split_backing`（主唱與和聲分離）、`models.read_titles`（以語言模型讀標題），預設都開啟。
 
 - 網頁的歌詞顯示：`theme.font` 為 `noto-sans`、`serif`、`kai`、`system`（`web/src/lib/ui/lyricFont.ts`，不認識的值用黑體）。譜面的中文讀音存拼音，`lyrics.chinese_reading` 為 `zhuyin` 時顯示前才轉成注音；各頁一律用 `web/src/lib/ui/reading.ts` 的 `readings()` 決定要不要顯示。
@@ -394,7 +417,7 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 - 設定 `ImportSettings.confirm: always | unsure | never`，預設 `always`。`unsure` 只在 `doubts` 不為空時詢問。
 - `ImportJob.review: SongReview | null`，歌詞來源一選定就出現（約 10 秒），聽過之後更新同一筆：
   `{ title, artist, lang, duration_ms, lyrics: { origin, external_id, title, artist, duration_ms, lines, preview: 最多 6 行, has_line_sync, has_word_sync, has_translation } | null, others: LyricCandidate[], guesses: SongGuess[], heard: bool, doubts: Doubt[] }`
-- `Doubt`：`title_unsure`、`artist_unsure`、`no_lyrics`、`length_differs`、`low_match`、`other_version`、`lang_unsure`、`changed_after_confirm`。頁面用一句話說明原因，不顯示百分比。TV size 或剪短的版本本身不是疑點。
+- `Doubt`：`title_unsure`、`artist_unsure`、`no_lyrics`、`no_voice`（整首沒有人聲，不再問語言與歌詞）、`length_differs`、`low_match`、`other_version`、`lang_unsure`、`changed_after_confirm`。頁面用一句話說明原因，不顯示百分比。TV size 或剪短的版本本身不是疑點。
 - `POST /imports/{id}/confirm { title?, artist?, lang?, lyrics?, candidate?: {origin, external_id} }`：沒有欄位代表全部正確。只有改動影響到的步驟會重跑，不重跑分離。`POST /imports/confirm { ids }`：一次確認多首，回傳每首結果。權限：匯入的人與擁有者。
 - 使用者確認過的歌名與歌手，之後任何步驟都不可覆寫。確認後若聽寫明顯不支持這份歌詞，加上 `changed_after_confirm` 再問一次，最多一次。
 - `Song.confirmed: bool`（舊歌與 `.kara` 匯入為 true）。未確認的歌不出現在歌曲庫、搜尋與隨機播放，只在匯入頁的「需要你確認」；處理完成也不刪除，重新啟動後仍在。
@@ -429,3 +452,18 @@ Svelte 5（runes）＋ TypeScript ＋ Vite，SPA。路由與骨架在 `web/src/a
 **留在這台電腦上的備份**：每天最多一份，保留 7 份，內容沒變就不做，不含音高軌跡所以很小。每次還原前另存完整的一份，保留 3 份、最多 30 天；它提到的錄音到那時才清理。兩者都放在 `<資料夾>/backups`，硬碟壞掉時會一起不見，所以仍要自己下載一份。剩餘空間不到 1 GB 時不做。
 
 **檔案格式**（`format` 1）：gzip 的 JSON Lines。第一行 `{product:"keyup", format, app, created_at, private}`，接著依序是 `settings`、`song`（只有歌名、歌手與來源）、`account`、`image`、`playlist`、`performance`，最後 `end` 記錄筆數；少一筆、順序不對、後面多了東西都算損壞。只新增欄位時不改 `format`，讀取時略過不認得的欄位。上限：檔案 1 GB、解開後 2 GB、一行 8 MB、5,000 個帳號、50 萬筆成績、5 萬份歌單。音高軌跡合計最多 512 MB，新的優先。圖片重新編碼後才使用。
+
+## 講話與饒舌的句子（2026-12-24，使用者要求）
+
+- `Line.spoken = true` 表示這一句是用說的。匯入時由 `melody` 回傳的 `talk_ms` 判斷：一句裡有聲音的時間至少 90% 在 `talk_ms` 內，而且音高穩定的比例低於 0.3。不確定的句子維持當成唱歌。
+- 沒有對應歌詞的講話不產生音符。沒有安裝人聲偵測模型（例如輕量模式）時沒有 `talk_ms`，所有句子都當成唱歌。
+- 舞台不畫講話句子的音高線與歌聲，只顯示歌詞和判定。
+- 評分不看音高：60% 是該說話時有沒有出聲，40% 是停頓後有沒有準時開始。總分依時間長度和唱歌的句子合計。
+- 歌詞編輯可以手動切換「講話」；已經匯入的歌曲要重跑 `melody` 才會自動標記。
+
+## 舞台上的多位歌手（2026-12-24，使用者要求）
+
+- 每支麥克風各自偵測音高、畫線與評分。共用一支麥克風時只有一條音高、一個分數。
+- 兩位以上時，第一位歌手的主題顏色若接近白色，改用 `#ffae7d`，以免和還沒唱的音符同色。歌曲沒有分部時，歌詞用「全部」的顏色。
+- 兩個圓點重疊時左右錯開，高低不變。三位以上，或兩位同時唱不同的音時，音高譜分成多列。
+- 手機可以在舞台開啟前先打開麥克風，舞台開啟後自動連線；線上房間不行，因為那裡只接自己的舞台。準備畫面與待機畫面的「用手機當麥克風」會顯示 `/r/{code}?mic=1` 的 QR。

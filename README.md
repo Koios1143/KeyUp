@@ -45,6 +45,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/
 
 ## 可以調整的功能
 
+- **多台分工**：演唱、存放歌曲、處理新歌可以放在同一台，也可以分給兩台、三台或更多。初始設定時選擇，之後在設定 →「多台分工」更改。
 - **輪播背景**：歌曲沒有影片也沒有封面時，舞台輪播你準備的圖片與影片。在設定 →「外觀」加入檔案，可以調整每張圖片的秒數與使用時機。沒有加入檔案時是單色背景。
 - **防嘯叫**：在設定 →「音訊」或手機遙控選「自動、開、關」。自動是人聲從喇叭播出時開啟，用耳機時關閉。它能降低嘯叫，但不保證不發生；發生時請讓麥克風遠離喇叭，或調低音量。
 - **換新房號**：房號被不認識的人知道時，在房間頁或設定 →「網路與手機」更換。已經在裡面的人不受影響。
@@ -59,7 +60,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/
 | 顯示卡 | 不需要，但匯入較慢 | NVIDIA，8 GB 以上 |
 | 硬碟 | 30 GB | 60 GB 以上，SSD |
 
-匯入和演唱可以分開：沒有好顯示卡的電腦一樣能播放與評分，匯入可以交給[家裡另一台電腦](docs/INSTALL.md#家裡的電腦負責運算)。選預設的四種語言時，模型約為 2.0 GB（輕量）、9.0 GB（標準）、16.9 GB（最佳）。標準與最佳另外需要 Python 環境，有 NVIDIA 顯示卡時約下載 2.3 GB，沒有時約 0.5 GB。
+匯入和演唱可以分開：沒有好顯示卡的電腦一樣能播放與評分，匯入和存放歌曲都可以交給[其他電腦](docs/INSTALL.md#多台電腦分工)。選預設的四種語言時，有 NVIDIA 顯示卡時模型約為 8.2 GB（快速）、9.0 GB（均衡）或 16.9 GB（最佳），另外要下載約 2.3 GB 的 Python 環境；只用處理器時約為 2.2 GB。每種方式都會分開主唱與和聲，音高才不會跟到和聲。只用處理器時，分離大約要花歌曲長度三倍的時間（八核心處理器）。
 
 手機要當麥克風時，瀏覽器規定必須使用 https 網址，設定方法見 [docs/INSTALL.md](docs/INSTALL.md#https-與手機麥克風)。只點歌和遙控不需要。
 
@@ -102,31 +103,32 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/
 
 程式碼採用 MIT 或 Apache-2.0。安裝檔不含任何模型；選擇後才從原作者的頁面下載，各有自己的授權。**預設組合供個人使用**，標示「否」的模型不在可商用的組合裡。
 
-| 工作 | 模型 | 等級 | 授權 | 可商用 |
+| 工作 | 模型 | 用在 | 授權 | 可商用 |
 |---|---|---|---|---|
-| 人聲分離 | [Mel-Band RoFormer (Kim)](https://huggingface.co/KimberleyJSN/melbandroformer)，輕量用 [ONNX 版](https://huggingface.co/chibifire/mel-band-roformer-onnx) | 輕量、標準 | MIT | 是 |
+| 人聲分離 | [HT-Demucs FT](https://github.com/facebookresearch/demucs) | 快速 | MIT | 是 |
+| 人聲分離 | [Mel-Band RoFormer (Kim)](https://huggingface.co/KimberleyJSN/melbandroformer)，只用處理器時用 [ONNX 版](https://huggingface.co/chibifire/mel-band-roformer-onnx) | 均衡 | MIT | 是 |
 | 人聲分離 | [BS-RoFormer Leap Xe](https://huggingface.co/pcunwa/BS-Roformer-Leap) | 最佳 | 作者未標示 | 否 |
-| 主唱與和聲 | [BS-RoFormer Karaoke (anvuew)](https://huggingface.co/anvuew/karaoke_bs_roformer) | 標準、最佳 | GPL-3.0 | 否（註 1） |
-| 歌詞辨識與對時 | [Omnilingual CTC 1B v2](https://github.com/facebookresearch/omnilingual-asr) | 輕量 | Apache-2.0 | 是 |
-| 歌詞辨識 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf)、[Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（英文） | 標準、最佳 | Apache-2.0 | 是 |
+| 主唱與和聲 | [BS-RoFormer Karaoke (anvuew)](https://huggingface.co/anvuew/karaoke_bs_roformer) | 全部 | GPL-3.0 | 否（註 1） |
+| 歌詞辨識與對時 | [Omnilingual CTC 1B v2](https://github.com/facebookresearch/omnilingual-asr) | 快速、均衡（處理器） | Apache-2.0 | 是 |
+| 歌詞辨識 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf)、[Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（英文） | 全部（顯示卡） | Apache-2.0 | 是 |
 | 歌詞辨識 | [FireRedASR2](https://huggingface.co/FireRedTeam/FireRedASR2-AED)（台語） | 最佳 | Apache-2.0 | 是 |
 | 歌詞辨識 | [Whisper](https://huggingface.co/openai/whisper-large-v3) | 自行選用 | Apache-2.0 | 是 |
-| 歌詞對時 | [MMS forced aligner](https://huggingface.co/MahmoudAshraf/mms-300m-1130-forced-aligner) | 標準、最佳 | CC-BY-NC-4.0 | **禁止** |
-| 歌詞對時 | [w2v-BERT lyrics](https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc) | 標準、最佳 | MIT | 是 |
+| 歌詞對時 | [MMS forced aligner](https://huggingface.co/MahmoudAshraf/mms-300m-1130-forced-aligner) | 全部（顯示卡） | CC-BY-NC-4.0 | **禁止** |
+| 歌詞對時 | [w2v-BERT lyrics](https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc) | 全部（顯示卡） | MIT | 是 |
 | 歌詞對時 | [wav2vec2 日文](https://huggingface.co/jonatasgrosman/wav2vec2-large-xlsr-53-japanese)、[HuBERT](https://huggingface.co/facebook/hubert-large-ls960-ft)（英文） | 最佳 | Apache-2.0 | 是 |
-| 音高與音符 | [SwiftF0](https://github.com/lars76/swift-f0) | 輕量 | MIT | 是（註 2） |
-| 音高、音符、節拍 | [RMVPE](https://huggingface.co/lj1995/VoiceConversionWebUI)、[GAME](https://github.com/openvpi/GAME)、[Beat This!](https://github.com/CPJKU/beat_this) | 標準、最佳 | MIT | 是 |
-| 語音偵測、語言 | [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD)、[FireRedLID](https://huggingface.co/FireRedTeam/FireRedLID)（只有最佳，加選粵語時） | 標準、最佳 | Apache-2.0 | 是 |
-| 讀影片標題 | [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)，以 [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）執行 | 標準、最佳 | Apache-2.0 | 是 |
+| 音高與音符 | [SwiftF0](https://github.com/lars76/swift-f0) | 快速、均衡（處理器） | MIT | 是（註 2） |
+| 音高、音符、節拍 | [RMVPE](https://huggingface.co/lj1995/VoiceConversionWebUI)、[GAME](https://github.com/openvpi/GAME)、[Beat This!](https://github.com/CPJKU/beat_this) | 全部（顯示卡） | MIT | 是 |
+| 語音偵測、語言 | [FireRedVAD](https://huggingface.co/FireRedTeam/FireRedVAD)、[FireRedLID](https://huggingface.co/FireRedTeam/FireRedLID)（最佳，加選粵語時） | 全部（顯示卡） | Apache-2.0 | 是 |
+| 讀影片標題 | [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF)，以 [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT）執行 | 全部（顯示卡） | Apache-2.0 | 是 |
 
 - 註 1：GPL-3.0 本身不禁止商業使用，這裡保守地不列入可商用的組合。
 - 註 2：作者說明部分訓練資料不允許商業使用，影響尚無定論。
 
 **用在營業場所或公開服務時**，避開標示「否」與「禁止」的模型：
 
-- 輕量：使用的模型都可商用。不要另外安裝 MMS，因為輕量的模型失敗時，會改用已安裝的其他模型。
-- 標準：在設定 →「模型」→「進階」關閉「分開主唱與和聲」，並在「各項工作的模型」把每種語言的歌詞對時都改成 w2v-BERT lyrics。已經下載過 MMS 時要刪除，因為對時會使用所有已安裝的對時模型。
-- 最佳：英文對時會加上 MMS，只改設定無法避開，請改用標準。
+- 只用處理器：在設定 →「模型」關閉「分開主唱與和聲」。不要另外安裝 MMS，因為模型失敗時會改用已安裝的其他模型。
+- 有顯示卡，選快速或均衡：在設定 →「模型」→「進階」關閉「分開主唱與和聲」，並在「各項工作的模型」把每種語言的歌詞對時都改成 w2v-BERT lyrics。已經下載過 MMS 時要刪除，因為對時會使用所有已安裝的對時模型。
+- 最佳：英文對時會加上 MMS，只改設定無法避開，請改用快速或均衡。
 
 下載前的清單會列出每個模型的授權，請以清單為準。另外要自行取得歌曲、歌詞與公開演出的授權。YouTube 的服務條款不允許下載影片，請自行判斷是否使用網址匯入。
 

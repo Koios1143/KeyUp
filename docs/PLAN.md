@@ -39,13 +39,14 @@ JOYSOUND 在 2026 年 11 月推出 [X1 GOLD](https://x1gold.joysound.com/)，標
 | 語言偵測 | Qwen3-ASR；選了粵語和其他語言，或選了多種語言但沒有 Qwen3-ASR 時用 [FireRedLID](https://huggingface.co/FireRedTeam/FireRedLID) | 20 首歌對 18 首與 19 首；Qwen3-ASR 會把粵語當成華語 | Apache-2.0 |
 | 英文辨識（標準用 Nano 版） | [Cohere Transcribe 2.0](https://huggingface.co/CohereLabs/cohere-transcribe-2.0) | 20 首歌錯字率 18.4%，Qwen 21.8%（獨立測試） | Apache-2.0 |
 | 人聲分離 | [BS-Roformer Leap Xe](https://huggingface.co/pcunwa/BS-Roformer-Leap) | 標準版在 MVSep 為人聲 11.72（討論串引用）；Xe 版的分數未能從原始頁面確認。MVSep 榜上更高的單一模型（124 bands，12.33）未確認能否下載 | 未標示 |
+| 快速分離 | [HT-Demucs FT](https://github.com/facebookresearch/demucs) | 以 Leap Xe 的結果為準，人聲 8.5 dB、Kim 14.4 dB（1 首）；處理最快，品質最低 | MIT |
 | 分離備援 | [Kim Mel-Band RoFormer](https://huggingface.co/KimberleyJSN/melbandroformer) | SDR 10.98，有 ONNX | MIT |
 | 主唱與和聲分離 | [anvuew karaoke BS-RoFormer](https://huggingface.co/anvuew/karaoke_bs_roformer) | 主唱 SDR 10.23 | GPL-3.0 |
 | 逐字對時 | 英文用 w2v-BERT lyrics，其他語言用 MMS_FA。最佳等級再加其他對時模型（日文 wav2vec2、英文 HuBERT 與 MMS_FA、其餘 w2v-BERT），取中位數 | 本專案的比較見 `workers/ml/BENCHMARK.md`。[Encore](https://github.com/EncoreKaraoke/Encore/blob/main/docs/arch/04-alignment.md) 測試 MMS_FA，±300 ms 內：華 97%、韓 92.5%；樣本只有 1–4 首 | MMS 為 CC-BY-NC-4.0，禁止商用；其他為 MIT 或 Apache-2.0 |
 | 參考旋律 | RMVPE 加 [GAME 1.0.3](https://github.com/openvpi/GAME/releases) | Vocadito F1 0.862；GAME 音高準確率 94.9%（作者數據） | MIT |
 | 輕量等級（無 Python）的辨識與對時 | Omnilingual CTC 1B v2（int8 ONNX，1 GB） | v1（365 MB）對歌聲大多只輸出空白，全精度版也一樣 | Apache-2.0 |
 | 讀標題 | [Qwen3.5-2B](https://huggingface.co/unsloth/Qwen3.5-2B-GGUF) Q4_K_M（1.28 GB），以 llama.cpp 執行 | 歌名與歌手都對：自製 80 題 69 題，規則 38 題；其中 20 題在提示詞定稿後才寫，15 題對 10 題。用它的字詞搜尋（未計 QQ 音樂），80 題找到 79 題，73 題排第一 | Apache-2.0；llama.cpp 為 MIT |
-| 即時音高 | MPM，畫線與評分共用 | 延遲 20.9 ms；真人歌聲 50 音分內 97.2%，與 SwiftF0 的 97.1% 相近，不必多加模型 | 自行實作 |
+| 即時音高 | MPM，畫線與評分共用 | 延遲 20.9 ms；真人歌聲 50 音分內 96.5%，漏音時每分鐘的八度跳動由 98.7 次降到 31.5 次。喇叭漏音又沒有消除時不夠準（人聲大 10 dB 時 76.5%）；SwiftF0 只聽到當下 32 ms、每次 3 ms，同一份素材有 95.4%，幾乎不會認錯八度，但音分誤差較大（約 7.5 對 4.2）。下一步可以用它決定八度、由 MPM 給精確音高 | 自行實作 |
 
 - 分離比換模型更重要：同一個 Qwen 模型聽英文歌，直接聽原曲錯 60.8%，先分離人聲、再切掉無聲段，降到 20.5%。
 - 不用 Qwen3-ForcedAligner 當主要對時：在 20 首英文歌上，逐句對時有一成的字誤差超過 1 秒。
@@ -136,7 +137,7 @@ web/             TypeScript、Svelte：舞台、點歌、手機遙控
 apps/desktop     Tauri 2 桌面程式；之後 Android 與 iOS
 ```
 
-- **每個功能都可開關：** 收音、評分、影片、遙控、線上房間、GPU 匯入各自獨立。弱機器可以只播放，由另一台負責匯入。
+- **每個功能都可開關：** 收音、評分、影片、遙控、線上房間、GPU 匯入各自獨立。弱機器可以只播放，由另一台處理新歌、存放歌曲，或兩者都交出去。
 - **API：** 介面能做的事，REST 和 WebSocket 都能做，附 OpenAPI 文件。
 - **歌曲包：** 一個資料夾，含音軌、影片、歌詞與音高 JSON、來源與可信度。可匯出 TTML、增強 LRC、ASS、UltraStar。
 - **輪播背景：** 歌曲沒有影片也沒有封面時，舞台輪播擁有者準備的圖片與影片。屬於主機，不屬於歌曲，也不進 `.kara`。
