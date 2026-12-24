@@ -35,7 +35,7 @@ export default {
   info: {
     load_failed: '无法加载歌曲', edit: '编辑歌词与音高', practice: '练习', edit_meta: '修改信息', field: { title: '歌名', artist: '歌手', tags: '标签', tags_hint: '用逗号分隔' }, title_required: '请输入歌名。',
     about: '歌曲信息', album: '专辑', year: '年份', key: '调性', tags: '标签', source: '来源', uploader: '上传者', added: '加入时间', open_source: '打开来源页面', platform: { youtube: 'YouTube', bilibili: 'Bilibili', local: '本机文件', other: '其他' },
-    state: '制作状态', ready: { stems: '伴奏与人声分离', lyrics: '歌词', timing: '逐字对齐', melody: '音高谱', video: '视频' }, done: '完成', missing: '没有', processing: '处理中 {n}%', lyric_source: '歌词来源', trust: { lyrics: '歌词准确度', timing: '对齐准确度', melody: '音高准确度', high: '高', mid: '中，建议抽查', low: '低，建议检查' }, conflicts: '{n} 处歌词待确认', resolve: '处理',
+    state: '制作状态', ready: { stems: '伴奏与人声分离', lyrics: '歌词', timing: '逐字对齐', melody: '音高谱', video: '视频' }, done: '完成', missing: '没有', lyric_source: '歌词来源', trust: { lyrics: '歌词准确度', timing: '对齐准确度', melody: '音高准确度', high: '高', mid: '中，建议抽查', low: '低，建议检查' }, conflicts: '{n} 处歌词待确认', resolve: '处理',
     once: '这首歌只点一次，唱完后会删除。', upgrade: '用完整模式重新处理', upgrade_text: '会分离人声和伴奏、逐字对齐并生成音高谱。完成后可以评分、练习，也能调整原唱音量。处理需要几分钟，期间仍可演唱。', sync: '歌词显示', synced: '跟随音乐变色', static: '可滚动的文字',
     sections: '段落', range: '音域', scores: '成绩', best: '个人最佳', recent: '最近演唱', ranking: '查看排行', no_scores: '你还没有唱过这首歌。', full_range: '最低 {low}，最高 {high}', export: '导出歌词', reprocess: '重新处理', delete: '删除歌曲', deleted: '已删除“{title}”', delete_text: '会删除“{title}”的音轨、视频、歌词和音高谱，无法恢复。演唱记录会保留。',
     redo: { text: '只重做所选步骤，其他内容保留。', warn: '会替换你手动修改过的对齐或音高。', start: '开始处理', started: '已开始重新处理', view: '查看进度', separate: '重新分离人声与伴奏', align: '重新逐字对齐', melody: '重新生成音高谱' },

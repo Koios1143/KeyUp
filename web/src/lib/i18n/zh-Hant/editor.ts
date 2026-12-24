@@ -32,7 +32,7 @@ export default {
   info: {
     load_failed: '無法載入歌曲', edit: '編輯歌詞與音高', practice: '練習', edit_meta: '修改資料', field: { title: '歌名', artist: '歌手', tags: '標籤', tags_hint: '用逗號分隔' }, title_required: '請輸入歌名。',
     about: '歌曲資料', album: '專輯', year: '年份', key: '調性', tags: '標籤', source: '來源', uploader: '上傳者', added: '加入時間', open_source: '開啟來源頁面', platform: { youtube: 'YouTube', bilibili: 'Bilibili', local: '本機檔案', other: '其他' },
-    state: '製作狀態', ready: { stems: '伴奏與人聲分離', lyrics: '歌詞', timing: '逐字對時', melody: '音高譜', video: '影片' }, done: '完成', missing: '沒有', processing: '處理中 {n}%', lyric_source: '歌詞來源', trust: { lyrics: '歌詞正確度', timing: '對時準確度', melody: '音高準確度', high: '高', mid: '中，建議抽查', low: '低，建議檢查' }, conflicts: '{n} 處歌詞待確認', resolve: '處理',
+    state: '製作狀態', ready: { stems: '伴奏與人聲分離', lyrics: '歌詞', timing: '逐字對時', melody: '音高譜', video: '影片' }, done: '完成', missing: '沒有', lyric_source: '歌詞來源', trust: { lyrics: '歌詞正確度', timing: '對時準確度', melody: '音高準確度', high: '高', mid: '中，建議抽查', low: '低，建議檢查' }, conflicts: '{n} 處歌詞待確認', resolve: '處理',
     once: '這首歌只點一次，唱完後會刪除。', upgrade: '用完整模式重新處理', upgrade_text: '會分離人聲與伴奏、逐字對時並產生音高譜。完成後可以評分、練習，也能調整原唱音量。處理需要幾分鐘，期間仍可演唱。', sync: '歌詞顯示', synced: '跟著音樂變色', static: '可以捲動的文字',
     sections: '段落', range: '音域', scores: '成績', best: '個人最佳', recent: '最近演唱', ranking: '查看排行', no_scores: '你還沒有唱過這首歌。', full_range: '最低 {low}，最高 {high}', export: '匯出歌詞', reprocess: '重新處理', delete: '刪除歌曲', deleted: '已刪除「{title}」', delete_text: '會刪除「{title}」的音軌、影片、歌詞與音高譜，無法復原。演唱紀錄會保留。',
     redo: { text: '只重做選取的步驟，其他內容保留。', warn: '會取代你手動修改過的對時或音高。', start: '開始處理', started: '已開始重新處理', view: '查看進度', separate: '重新分離人聲與伴奏', align: '重新逐字對時', melody: '重新產生音高譜' },

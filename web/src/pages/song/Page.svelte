@@ -22,6 +22,7 @@
   import { trust } from './editor/words';
   import AddButton from '../remote/AddButton.svelte';
   import Reprocess from './Reprocess.svelte';
+  import { jobLine } from '../import/line';
   import WrongLyrics from './WrongLyrics.svelte';
 
   let { params }: { params: Record<string, string> } = $props();
@@ -54,7 +55,6 @@
   async function keep() { if (!song) return; busy = true; try { song = await api.patchSong(song.id, { temporary: false }); toast(t('import.kept', { title: song.title })); } catch (x) { fail(x); } busy = false; }
   /** 簡易模式的歌補做分離、辨識與音高。 */
   async function upgrade() { if (!song) return; busy = true; try { job = await api.reprocess(song.id, ['separate', 'transcribe', 'verify', 'align', 'melody']); upgrading = false; toast(t('editor.info.redo.started'), 'info', { label: t('editor.info.redo.view'), run: () => go('/import') }); } catch (x) { fail(x); } busy = false; }
-  const jobText = (j: ImportJob) => (j.state === 'waiting_for_gpu' ? t('editor.source.gpu') : j.state === 'downloading_model' ? t('import.model_dl') : t('editor.info.processing', { n: Math.round(j.progress * 100) }));
   async function del() { if (!song) return; busy = true; try { await api.deleteSong(song.id); toast(t('editor.info.deleted', { title: song.title })); go('/', true); } catch (x) { fail(x); } busy = false; }
   const fail = (e: unknown) => toast(t(`error.${e instanceof ApiFail ? e.code : 'internal'}`), 'bad');
 </script>
@@ -103,7 +103,7 @@
       {/if}
       <section>
         <h2>{t('editor.info.state')}</h2>
-        {#if job}<p class="job" role="status">{jobText(job)}<i style:--p={job.progress}></i></p>{/if}
+        {#if job}<p class="job" role="status">{jobLine(job)}<i style:--p={job.progress}></i></p>{/if}
         {#if simple}<p class="mode"><b>{t('import.simple')}</b>{t('import.simple_hint')}</p>{#if member && !job}<p class="up"><Button onclick={() => (upgrading = true)}>{t('editor.info.upgrade')}</Button></p>{/if}{/if}
         {#if song.quality.conflicts && member && !simple}<p class="warn"><span>{t('editor.info.conflicts', { n: song.quality.conflicts })}</span><a href="/songs/{song.id}/edit">{t('editor.info.resolve')}</a></p>{/if}
         <dl>{#each READY.filter((r) => !simple || r === 'lyrics' || r === 'video') as r (r)}{const q = $derived(simple ? null : r === 'lyrics' || r === 'timing' || r === 'melody' ? trust(song.quality[r]) : null)}<div><dt>{t(`editor.info.ready.${r}`)}</dt><dd class={{ no: !song.readiness[r], low: song.readiness[r] && q === 'low' }}>{song.readiness[r] ? (q ? `${t(`editor.info.trust.${r as 'lyrics' | 'timing' | 'melody'}`)}${t(`editor.info.trust.${q}`)}` : t('editor.info.done')) : t('editor.info.missing')}</dd></div>{/each}

@@ -1,24 +1,20 @@
 <script lang="ts">
   import { ChevronDown, Ellipsis, ListPlus, RotateCw, X } from '@lucide/svelte';
-  import type { ErrorCode, ImportJob, StageStatus } from '@/lib/api';
+  import type { ErrorCode, ImportJob } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
-  import { bytes } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Needs from './Needs.svelte';
-  import { eta } from './parse';
+  import { count, jobLine } from './line';
   import { isSimple, modelFailed } from './progress';
   import { enqueue, imports, isLive, ready } from './store.svelte';
   let { job }: { job: ImportJob } = $props();
   let open = $state(false), bad = $state(false);
-  const on = $derived(isLive(job)), idle = $derived(job.state === 'queued'), can = $derived(ready(job)), at = $derived(job.stages.find((s) => s.state === 'running'));
+  const on = $derived(isLive(job)), idle = $derived(job.state === 'queued'), can = $derived(ready(job));
   const simple = $derived(isSimple(job)), host = $derived(job.host ?? null), stuck = $derived(job.state === 'waiting_for_host'), once = $derived(job.temporary), steps = $derived(job.stages.filter((s) => s.state !== 'skipped')), unsure = $derived(job.state === 'done' && !!job.song_id && !simple && !!imports.doubt[job.song_id]);
   $effect(() => { if (job.state === 'done' && job.song_id && !simple) imports.check(job.song_id); });
-  const count = (s: StageStatus) => (s.done != null && s.total ? t('import.count', { done: s.done, total: s.total }) : '');
-  const left = $derived.by(() => { if (!on || job.state !== 'running' || !job.eta_ms) return ''; const e = eta(job.eta_ms); return t('import.eta', { t: t(`import.eta_${e.unit}`, { n: e.n }) }); });
-  const needs = () => { const q = job.needs_models, size = bytes((q?.items ?? []).reduce((n, i) => n + i.bytes, 0)); return q?.lang && q.lang !== 'unknown' && q.lang !== 'other' ? t('import.need.line_lang', { lang: t(`common.lang.${q.lang}`), size }) : t('import.need.line', { size }); };
-  const line = $derived(stuck ? t('import.waiting_host', { name: host ?? t('import.host') }) : job.state === 'queued' ? t('import.queued') : job.state === 'waiting_for_gpu' ? t('import.waiting_gpu') : job.state === 'waiting_for_models' ? needs() : job.state === 'downloading_model' ? t('import.model_dl') : job.state === 'cancelled' ? t('error.cancelled') : job.state === 'failed' ? t(`error.${job.error?.code ?? 'internal'}`) : job.state === 'done' ? t('import.done') : job.library_song ? t('import.fetching') : [at ? (at.stage === 'fetch' && !at.progress ? t('import.reading') : t(`import.stage.${at.stage}`)) : '', at ? count(at) : '', left].filter(Boolean).join('　'));
+  const line = $derived(jobLine(job));
   const FIX: Partial<Record<ErrorCode, { text: string; href: string }>> = $derived({ source_needs_login: { text: t('import.fix.cookies'), href: '/settings/import?f=cookies' }, source_tool_outdated: { text: t('import.fix.tool'), href: '/settings/import' }, model_missing: { text: t('import.fix.models'), href: '/settings/models?f=models' }, gpu_out_of_memory: { text: t('import.fix.smaller'), href: '/settings/models?f=tier' }, disk_full: { text: t('import.fix.space'), href: '/settings/library?f=usage' }, lyrics_not_found: { text: t('import.fix.lyrics'), href: `/songs/${job.song_id}/edit` } });
   const fix = $derived(job.state === 'failed' && job.error ? FIX[job.error.code] : undefined), allowed = $derived(fix && (session.isOwner || (job.error?.code === 'lyrics_not_found' && job.song_id)) ? fix : undefined);
 </script>
