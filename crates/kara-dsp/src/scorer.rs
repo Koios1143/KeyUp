@@ -120,7 +120,9 @@ struct LineEval {
     score: Option<LineScore>,
 }
 
+/// Errors in cents. Full credit up to `full_cents`, none from `zero_cents`; a semitone is 100.
 struct Limits {
+    full_cents: f32,
     zero_cents: f32,
     wobble: f32,
 }
@@ -410,9 +412,9 @@ impl Scorer {
 
     fn limits(&self) -> Limits {
         match self.difficulty {
-            Difficulty::Easy => Limits { zero_cents: 120.0, wobble: 85.0 },
-            Difficulty::Normal => Limits { zero_cents: 95.0, wobble: 72.0 },
-            Difficulty::Hard => Limits { zero_cents: 70.0, wobble: 58.0 },
+            Difficulty::Easy => Limits { full_cents: 70.0, zero_cents: 200.0, wobble: 115.0 },
+            Difficulty::Normal => Limits { full_cents: 50.0, zero_cents: 150.0, wobble: 95.0 },
+            Difficulty::Hard => Limits { full_cents: 35.0, zero_cents: 95.0, wobble: 72.0 },
         }
     }
 
@@ -599,7 +601,7 @@ impl Scorer {
                 _ => *c,
             }).collect()
         };
-        let credit = |c: &f32| falloff(c.abs(), 35.0, lim.zero_cents);
+        let credit = |c: &f32| falloff(c.abs(), lim.full_cents, lim.zero_cents);
         let pitch = if raw.is_empty() { 0.0 } else { cents.iter().map(credit).sum::<f32>() / (count - excused) };
         let as_written = if raw.is_empty() { 0.0 } else { written.iter().map(credit).sum::<f32>() / (count - excused) };
         let voiced = raw.len() as f32 / count;
@@ -785,7 +787,7 @@ impl Scorer {
         let tip = if voiced < 0.25 {
             // Sound without a usable pitch at a low level: sing up. Otherwise nobody sang.
             if quiet && level > -65.0 { Tip::TooQuiet } else { Tip::NotSung }
-        } else if score >= 90.0 && timing.abs() < 50.0 {
+        } else if score >= 90.0 && timing.abs() < 50.0 && cents.abs() < 40.0 {
             Tip::Accurate
         } else {
             // The aspect that cost the most.

@@ -100,7 +100,7 @@ impl Rank {
     }
 }
 impl Judge {
-    pub fn from_score(s: f32) -> Self { if s >= 90.0 { Self::Perfect } else if s >= 75.0 { Self::Great } else if s >= 50.0 { Self::Good } else { Self::Miss } }
+    pub fn from_score(s: f32) -> Self { if s >= 85.0 { Self::Perfect } else if s >= 70.0 { Self::Great } else if s >= 50.0 { Self::Good } else { Self::Miss } }
 }
 impl ScoreBreakdown {
     pub fn weighted(&self) -> f32 {

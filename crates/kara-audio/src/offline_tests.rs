@@ -355,9 +355,11 @@ fn real_scorer_likes_good_singing_with_key_change() {
         assert!(ev.iter().any(|e| matches!(e, AudioEvent::Live { .. })));
         ev.into_iter().find_map(|e| if let AudioEvent::Ended { mut results } = e { results.pop() } else { None }).expect("result").result
     };
-    let (good, bad) = (score(2.0), score(3.0));
+    let (good, semitone, tone) = (score(2.0), score(3.0), score(4.0));
     assert!(good.breakdown.pitch > 90.0, "{good:?}");
-    assert!(bad.breakdown.pitch < 40.0, "{:?}", bad.breakdown);
+    // Normal gives half credit at a semitone and none at a whole tone.
+    assert!(semitone.breakdown.pitch < 55.0, "{:?}", semitone.breakdown);
+    assert!(tone.breakdown.pitch < 15.0, "{:?}", tone.breakdown);
 }
 
 #[test]

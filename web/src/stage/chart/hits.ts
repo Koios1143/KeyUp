@@ -2,7 +2,7 @@ import type { Note, Part, PitchFrame } from '@/lib/api/types';
 import { noteNear, visibleNotes, type Prepared } from './prepare';
 
 /** 誤差（半音）→ 0–1 的準確度，只用來決定音符上色，不是正式分數。 */
-export const credit = (semitones: number) => { const c = Math.abs(semitones); return c <= 0.35 ? 1 : Math.max(0, 1 - (c - 0.35) / 0.85); };
+export const credit = (semitones: number) => { const c = Math.abs(semitones); return c <= 0.5 ? 1 : Math.max(0, 1.5 - c); };
 
 /** 決定要把歌聲移幾個八度畫在譜上。唱得高或低一個八度都算對，但不能每一格亂跳，所以要連續一段時間才換。 */
 export class OctaveFold {
