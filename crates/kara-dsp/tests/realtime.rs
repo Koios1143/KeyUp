@@ -26,17 +26,21 @@ fn detector_and_canceller_do_not_allocate_and_are_fast() {
     let x = voice(sr, 4.0, |t| (57.0 + (t * 3.0).floor(), 0.5));
     let (l, r) = backing(sr, 4.0, 1);
 
-    let mut d = PitchDetector::new(sr);
-    let mut out = Vec::with_capacity(d.max_frames(x.len()));
-    let before = ALLOCS.load(Relaxed);
-    let t = Instant::now();
-    for c in x.chunks(128) {
-        d.push(c, &mut out);
-    }
-    let took = t.elapsed();
-    assert_eq!(ALLOCS.load(Relaxed), before, "PitchDetector allocated");
-    let per_hop = took.as_secs_f64() * 1e6 / out.len() as f64;
-    println!("PitchDetector: {per_hop:.1} µs per 10 ms hop");
+    let detector = |name: &str, mut d: PitchDetector| {
+        let mut out = Vec::with_capacity(d.max_frames(x.len()));
+        let before = ALLOCS.load(Relaxed);
+        let t = Instant::now();
+        for c in x.chunks(128) {
+            d.push(c, &mut out);
+        }
+        let took = t.elapsed();
+        assert_eq!(ALLOCS.load(Relaxed), before, "{name} allocated");
+        let per_hop = took.as_secs_f64() * 1e6 / out.len() as f64;
+        println!("{name}: {per_hop:.1} µs per 10 ms hop, answers {:.1} ms late", d.latency_ms());
+        per_hop
+    };
+    let per_hop = detector("PitchDetector::new", PitchDetector::new(sr));
+    let per_hop_ear = detector("PitchDetector::listening", PitchDetector::listening(sr));
 
     let mut c = BleedCanceller::new(sr, 300.0);
     let mut mic = x.clone();
@@ -68,7 +72,7 @@ fn detector_and_canceller_do_not_allocate_and_are_fast() {
 
     // Generous in debug builds and on busy machines; the printed numbers are the real result.
     if !cfg!(debug_assertions) {
-        assert!(per_hop < 300.0 && per_block < 4000.0);
+        assert!(per_hop < 300.0 && per_hop_ear < 2000.0 && per_block < 4000.0);
     }
 
     voice_chain(&x);

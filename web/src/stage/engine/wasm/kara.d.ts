@@ -45,6 +45,10 @@ export class PitchDetector {
     frames(): Float64Array;
     latencyMs(): number;
     /**
+     * For microphones: also uses a small network, which finds the singer below music and noise.
+     */
+    static listening(sample_rate: number): PitchDetector;
+    /**
      * NaN when unvoiced.
      */
     midi(i: number): number;
@@ -190,6 +194,7 @@ export interface InitOutput {
     readonly pitchdetector_confidence: (a: number, b: number) => number;
     readonly pitchdetector_frames: (a: number) => [number, number];
     readonly pitchdetector_latencyMs: (a: number) => number;
+    readonly pitchdetector_listening: (a: number) => number;
     readonly pitchdetector_midi: (a: number, b: number) => number;
     readonly pitchdetector_new: (a: number) => number;
     readonly pitchdetector_push: (a: number, b: number, c: number) => number;

@@ -217,7 +217,7 @@ pub enum Cleaning {
 /// Microphone audio (starting `LEAD` seconds early) through the live chain, as kara-audio runs it
 /// apart from its extra "far louder than the leak" shortcut. Times count from the end of the lead.
 pub fn live(mic: &[f32], p: &Playback, guide: Option<&Clip>, how: Cleaning) -> Vec<RawPitch> {
-    let (mut det, mut can, mut guard) = (PitchDetector::new(SR), BleedCanceller::new(SR, 350.0), BleedGuard::new());
+    let (mut det, mut can, mut guard) = (PitchDetector::listening(SR), BleedCanceller::new(SR, 350.0), BleedGuard::new());
     let mut gdet = PitchDetector::new(SR);
     guard.set_latency_ms(can.latency_ms());
     let mut voice = vec![0.0; mic.len()];

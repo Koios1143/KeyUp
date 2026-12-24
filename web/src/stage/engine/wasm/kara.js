@@ -97,6 +97,12 @@ if (Symbol.dispose) BleedCanceller.prototype[Symbol.dispose] = BleedCanceller.pr
  * Streaming pitch detection, one frame per 10 ms.
  */
 export class PitchDetector {
+    static __wrap(ptr) {
+        const obj = Object.create(PitchDetector.prototype);
+        obj.__wbg_ptr = ptr;
+        PitchDetectorFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -131,6 +137,15 @@ export class PitchDetector {
     latencyMs() {
         const ret = wasm.pitchdetector_latencyMs(this.__wbg_ptr);
         return ret;
+    }
+    /**
+     * For microphones: also uses a small network, which finds the singer below music and noise.
+     * @param {number} sample_rate
+     * @returns {PitchDetector}
+     */
+    static listening(sample_rate) {
+        const ret = wasm.pitchdetector_listening(sample_rate);
+        return PitchDetector.__wrap(ret);
     }
     /**
      * NaN when unvoiced.

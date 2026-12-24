@@ -6,7 +6,7 @@
 
 | 型別 / 函式 | 說明 |
 |---|---|
-| `PitchDetector` | MPM（NSDF，FFT 計算），任何取樣率，每 10 ms 一格，65–1100 Hz。`push` 不配置記憶體，前提是 `out` 已預留 `max_frames(n)`。 |
+| `PitchDetector` | MPM（NSDF，FFT 計算），任何取樣率，每 10 ms 一格，65–1100 Hz。`listening` 給麥克風用：加上內建的 SwiftF0 小模型（90 KB，見 `NOTICE.md`），由它決定八度、從漏音和雜訊裡找出歌聲，MPM 給精確音高；約用一個核心的 3%。`push` 不配置記憶體，前提是 `out` 已預留 `max_frames(n)`。 |
 | `PitchDetector::set_expected` | 一支麥克風收到好幾個人或回音時使用：最多四個音高（不分八度）。混音裡聽得到就回報它，否則照常回報最清楚的聲音；不會憑空產生。 |
 | `RawPitch` | `t_ms` 是分析視窗中心，從 `new`／`reset` 起算的輸入音訊時間。`to_frame(origin_ms, rate)` 換成歌曲時間。 |
 | `Scorer` | `new` → 可選 `with_reference(&F0Track)`、`with_rate(速度)` → 每格 `push` → `finish`。 |

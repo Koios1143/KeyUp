@@ -21,6 +21,8 @@ const HISTORY: usize = 300;
 /// Extra weight of the residual during replay: blocks with singing in them are nearly ignored.
 const REPLAY_CAUTION: f32 = 50.0;
 const DELAY_RATE: f32 = 8000.0;
+/// Resonances of the room lift single notes this far above the usual leakage, in dB.
+const REACH_MARGIN: f32 = 6.0;
 
 /// Levels of the last few blocks (about 30 ms).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,6 +38,39 @@ pub struct BleedState {
     pub near_end_db: f32,
     /// Bulk speaker-to-microphone delay, once found.
     pub delay_ms: Option<f32>,
+}
+
+/// How loud the playback arrives in the microphone at most. The canceller explains part of any voice
+/// with the reference, most of it when guide and singer sing in unison. Its estimate alone cannot
+/// tell headphones from speakers; the level the microphone falls back to while music plays can.
+struct Reach {
+    /// Loudest and quietest playback, in dB, in steps of 50 ms. Covers any playback delay.
+    recent: [(f32, f32); 8],
+    step: usize,
+    seconds: f32,
+    /// Leakage relative to playback in dB; unknown at first.
+    ratio: Option<f32>,
+}
+impl Reach {
+    const NEW: Self = Self { recent: [(-120.0, -120.0); 8], step: 0, seconds: 0.0, ratio: None };
+    fn push(&mut self, mic_db: f32, music_db: f32, seconds: f32) {
+        let r = &mut self.recent[self.step];
+        *r = if self.seconds == 0.0 { (music_db, music_db) } else { (r.0.max(music_db), r.1.min(music_db)) };
+        self.seconds += seconds;
+        if self.seconds >= 0.05 {
+            (self.seconds, self.step) = (0.0, (self.step + 1) % self.recent.len());
+        }
+        let quietest = self.recent.iter().fold(0.0, |a: f32, r| a.min(r.1));
+        if quietest > -50.0 {
+            let now = mic_db - quietest;
+            // Rises by 0.5 dB per second, in case somebody turns up the speakers.
+            self.ratio = Some(self.ratio.map_or(now, |r| (r + 0.5 * seconds).min(now)));
+        }
+    }
+    fn limit_db(&self) -> f32 {
+        let loudest = self.recent.iter().fold(-120.0, |a: f32, r| a.max(r.0));
+        self.ratio.map_or(0.0, |r| loudest + r + REACH_MARGIN)
+    }
 }
 
 /// `process` is allocation-free. Output is delayed by [`BleedCanceller::latency_samples`].
@@ -83,6 +118,8 @@ pub struct BleedCanceller {
     fit: (f32, f32, f32),
     settled: usize,
     delay: DelayFinder,
+    pow_music: f32,
+    reach: Reach,
 }
 
 impl BleedCanceller {
@@ -135,6 +172,8 @@ impl BleedCanceller {
             fit: (0.0, 0.0, 0.0),
             settled: 0,
             delay: DelayFinder::new(sr, max_delay_ms),
+            pow_music: 0.0,
+            reach: Reach::NEW,
             fft,
         };
         s.prior();
@@ -183,10 +222,11 @@ impl BleedCanceller {
         (self.pos, self.line_pos, self.align) = (0, 0, 0);
         (self.pow_mic, self.pow_echo, self.pow_res, self.slow_mic, self.slow_res) = (0.0, 0.0, 0.0, 0.0, 0.0);
         self.delay.reset();
+        (self.pow_music, self.reach) = (0.0, Reach::NEW);
     }
 
     pub fn state(&self) -> BleedState {
-        let (mic_db, echo_db, residual_db) = (power_db(self.pow_mic), power_db(self.pow_echo), power_db(self.pow_res));
+        let (mic_db, echo_db, residual_db) = (power_db(self.pow_mic), power_db(self.pow_echo).min(self.reach.limit_db()), power_db(self.pow_res));
         BleedState {
             mic_db,
             echo_db,
@@ -305,13 +345,20 @@ impl BleedCanceller {
         (pm, pe, pr) = (pm * k, pe * k, pr * k);
 
         // Never output more than came in; fade between the two to avoid clicks.
-        let target = if pr > pm * 1.1 { 1.0 } else { 0.0 };
+        // An estimate louder than the playback can be in this microphone is the singer's own voice:
+        // take out only as much as could be leakage.
+        let spare = 1.0 - 10f32.powf((self.reach.limit_db() - power_db(self.pow_echo)) / 20.0).min(1.0);
+        let target = if pr > pm * 1.1 { 1.0 } else { spare };
         for i in 0..n {
             let b = self.bypass + (target - self.bypass) * (i + 1) as f32 * k;
             self.out[i] = self.time[n + i] + b * self.echo[i];
         }
         self.bypass = target;
+        let pr = if spare > 0.0 { self.out.iter().map(|v| v * v).sum::<f32>() * k } else { pr };
+        let music = self.refs.iter().flatten().map(|v| v * v).sum::<f32>() * 0.5 * k;
         self.update_levels(pm, pe, pr);
+        self.pow_music += 0.25 * (music - self.pow_music);
+        self.reach.push(power_db(self.pow_mic), power_db(self.pow_music), n as f32 / self.sr);
         if self.slow_res > 2.0 * self.slow_mic && self.slow_mic > 1e-9 {
             self.reset_filter();
             self.slow_res = self.slow_mic;
@@ -617,7 +664,7 @@ impl BleedGuard {
         if state.echo_db < -65.0 || state.echo_db < state.residual_db - 25.0 {
             return false;
         }
-        if state.near_end_db < 7.0 {
+        if state.near_end_db < 5.0 {
             return true;
         }
         let at = mic.t_ms - state.delay_ms.unwrap_or(0.0) as f64 - self.extra_ms;
@@ -625,7 +672,7 @@ impl BleedGuard {
             let d = (midi - g).abs() % 12.0;
             d.min(12.0 - d) < 0.4
         });
-        matches && state.near_end_db < 15.0
+        matches && state.near_end_db < 10.0
     }
     /// The frame with its pitch removed if it is leakage.
     pub fn apply(&self, mut mic: RawPitch, state: &BleedState) -> RawPitch {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FromWorker, ToWorker, Voice } from './analysis.worker';
 
 class FakeScorer { static all: FakeScorer[] = []; freed = false; done = false; frames = 0; constructor(public chart: string, public part: string, public key: number) { FakeScorer.all.push(this); } push() { this.frames++; return undefined; } setKey(k: number) { this.key = k; } setRate() {} seek() {} finish() { this.done = true; return JSON.stringify({ total: FakeScorer.all.indexOf(this) }); } free() { this.freed = true; } }
-vi.mock('./dsp', () => ({ loadDsp: async () => ({ wasm: true, scorer: FakeScorer, bleed: null, detector: () => ({ push: () => 0, reset() {} }) }), parseLive: JSON.parse }));
+vi.mock('./dsp', () => ({ loadDsp: async () => ({ wasm: true, scorer: FakeScorer, bleed: null, detector: () => ({ push: () => 0, reset() {} }), voice: () => ({ push: () => 0, reset() {} }) }), parseLive: JSON.parse }));
 const out: FromWorker[] = [], scope = { postMessage: (m: FromWorker) => void out.push(m), onmessage: null as ((e: { data: ToWorker }) => void) | null };
 vi.stubGlobal('self', scope);
 

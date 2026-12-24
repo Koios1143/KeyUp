@@ -32,6 +32,10 @@ impl PitchDetector {
     pub fn new(sample_rate: f32) -> Self {
         Self { inner: dsp::PitchDetector::new(sample_rate), frames: Vec::with_capacity(64) }
     }
+    /// For microphones: also uses a small network, which finds the singer below music and noise.
+    pub fn listening(sample_rate: f32) -> Self {
+        Self { inner: dsp::PitchDetector::listening(sample_rate), frames: Vec::with_capacity(64) }
+    }
     /// Feed mono samples (any length). Returns how many frames are now readable; frames of the
     /// previous call are discarded.
     pub fn push(&mut self, mono: &[f32]) -> usize {

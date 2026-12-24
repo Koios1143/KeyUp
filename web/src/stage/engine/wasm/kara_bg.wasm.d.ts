@@ -19,6 +19,7 @@ export const fxPreset: (a: number, b: number) => [number, number, number, number
 export const pitchdetector_confidence: (a: number, b: number) => number;
 export const pitchdetector_frames: (a: number) => [number, number];
 export const pitchdetector_latencyMs: (a: number) => number;
+export const pitchdetector_listening: (a: number) => number;
 export const pitchdetector_midi: (a: number, b: number) => number;
 export const pitchdetector_new: (a: number) => number;
 export const pitchdetector_push: (a: number, b: number, c: number) => number;

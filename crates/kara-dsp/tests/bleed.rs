@@ -249,3 +249,41 @@ fn delay_stays_while_somebody_sings_over_it() {
     }
     assert!(seen.iter().all(|d| (d - 140.0).abs() < 4.0), "{:?}", seen.iter().fold((f32::MAX, 0.0f32), |a, d| (a.0.min(*d), a.1.max(*d))));
 }
+
+/// With headphones almost nothing leaks, but the canceller still finds a loose match between the singer and the guide they follow.
+/// The guard must not take that for leakage: this once cut most of the line.
+#[test]
+fn headphones_keep_a_singer_who_follows_the_guide() {
+    let tune = |t: f32| 60.0 + [0.0, 3.0, 5.0, 7.0, 5.0, 2.0][(t / 0.45) as usize % 6];
+    let guide = voice(SR, 16.0, |t| (tune(t), 1.2));
+    let sung = voice(SR, 16.0, |t| (if t % 4.0 > 3.4 { f32::NAN } else { tune(t - 0.03) + human(t) * 0.5 }, 1.0));
+    for below in [22.0f32, 38.0] {
+        let s = scene(SR, 16.0, Some(&guide), 50.0, 8);
+        let leak = rms(&sung) / rms(&s.echo) * 10f32.powf(-below / 20.0);
+        let mut mic: Vec<f32> = s.echo.iter().zip(&sung).map(|(e, v)| leak * e + v).collect();
+        add_noise(&mut mic, 1e-4, 8);
+        let mut c = BleedCanceller::new(SR, 300.0);
+        let (mut dm, mut dg, mut guard) = (PitchDetector::new(SR), PitchDetector::new(SR), BleedGuard::new());
+        guard.set_latency_ms(c.latency_ms());
+        let (mut kept, mut all, mut a, mut b) = (0, 0, vec![], vec![]);
+        for i in 0..mic.len() / 128 {
+            let at = i * 128..(i + 1) * 128;
+            let mut m = mic[at.clone()].to_vec();
+            c.process_stereo(&mut m, &s.l[at.clone()], &s.r[at.clone()]);
+            a.clear();
+            b.clear();
+            dg.push(&guide[at], &mut b);
+            b.iter().for_each(|g| guard.push_guide(g));
+            dm.push(&m, &mut a);
+            for f in &a {
+                let t = ((f.t_ms - c.latency_ms()) / 1000.0) as f32;
+                if t < 1.0 || !(0.15..3.25).contains(&(t % 4.0)) { continue; }
+                all += 1;
+                kept += guard.apply(*f, &c.state()).midi.is_some_and(|m| (m - tune(t - 0.03)).abs() < 1.0) as u32;
+            }
+        }
+        let share = kept as f32 / all as f32;
+        println!("leakage {below} dB below the voice: kept {:.1}%", share * 100.0);
+        assert!(share > 0.8);
+    }
+}

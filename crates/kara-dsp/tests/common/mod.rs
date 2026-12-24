@@ -57,7 +57,7 @@ pub fn voice(sr: f32, seconds: f32, contour: impl Fn(f32) -> (f32, f32)) -> Vec<
 }
 
 pub fn detect(sr: f32, audio: &[f32]) -> Vec<RawPitch> {
-    let mut d = PitchDetector::new(sr);
+    let mut d = PitchDetector::listening(sr);
     let mut out = vec![];
     for c in audio.chunks(128) {
         d.push(c, &mut out);

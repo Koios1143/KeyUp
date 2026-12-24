@@ -4,6 +4,7 @@
 
 mod analysis;
 mod bleed;
+mod ear;
 mod fft;
 mod pitch;
 mod scorer;

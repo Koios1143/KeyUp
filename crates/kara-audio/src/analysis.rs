@@ -88,59 +88,6 @@ pub(crate) struct Slot {
     pub external: bool,
 }
 
-/// How loud the playback arrives in the microphone at most. The echo canceller also cancels a voice
-/// in unison with the guide, e.g. with headphones; a microphone far louder than the leakage ever was
-/// can only be the singer.
-struct Leak {
-    mic: f32,
-    music: f32,
-    /// Loudest and quietest playback, in dB, in steps of 50 ms. Covers any playback delay.
-    recent: [(f32, f32); 8],
-    step: usize,
-    quanta: usize,
-    /// Leakage relative to playback in dB; unknown at first.
-    ratio: Option<f32>,
-}
-impl Default for Leak {
-    fn default() -> Self {
-        Self { mic: 0.0, music: 0.0, recent: [(-120.0, -120.0); 8], step: 0, quanta: 0, ratio: None }
-    }
-}
-impl Leak {
-    const STEP: usize = SAMPLE_RATE as usize / 20 / QUANTUM;
-    fn push(&mut self, mic: &[f32], music: &[f32]) {
-        let power = |v: f32, n: usize| v / n.max(1) as f32;
-        // 40 ms smoothing.
-        let k = QUANTUM as f32 / (SAMPLE_RATE as f32 * 0.04);
-        self.mic += (power(mic.iter().map(|s| s * s).sum(), mic.len()) - self.mic) * k;
-        self.music += (power(music.iter().map(|s| s * s).sum(), music.len()) - self.music) * k;
-        let music = self.music_db();
-        let r = &mut self.recent[self.step];
-        *r = if self.quanta == 0 { (music, music) } else { (r.0.max(music), r.1.min(music)) };
-        self.quanta += 1;
-        if self.quanta == Self::STEP {
-            (self.quanta, self.step) = (0, (self.step + 1) % self.recent.len());
-        }
-        let quietest = self.recent.iter().fold(0.0, |a: f32, r| a.min(r.1));
-        if quietest > -50.0 {
-            let now = self.mic_db() - quietest;
-            // Rises by 0.5 dB per second, in case somebody turns up the speakers.
-            self.ratio = Some(self.ratio.map_or(now, |r| (r + 0.5 * QUANTUM as f32 / SAMPLE_RATE as f32).min(now)));
-        }
-    }
-    fn mic_db(&self) -> f32 {
-        10.0 * self.mic.max(1e-12).log10()
-    }
-    fn music_db(&self) -> f32 {
-        10.0 * self.music.max(1e-12).log10()
-    }
-    fn is_singer(&self) -> bool {
-        let loudest = self.recent.iter().fold(-120.0, |a: f32, r| a.max(r.0));
-        let mic = self.mic_db();
-        mic > -50.0 && self.ratio.is_some_and(|r| mic > loudest + r + 12.0)
-    }
-}
-
 struct Mic {
     id: String,
     part: Part,
@@ -156,7 +103,6 @@ struct Mic {
     detector: PitchDetector,
     canceller: BleedCanceller,
     guard: BleedGuard,
-    leak: Leak,
     judge: Option<Box<dyn Judge>>,
     /// Song time expected next, and the pass it belongs to.
     last: Option<(f64, u32)>,
@@ -350,10 +296,9 @@ impl Analysis {
                             origin: None,
                             trips: [0.0; TRIPS],
                             sang: 0,
-                            detector: PitchDetector::new(SAMPLE_RATE as f32),
+                            detector: PitchDetector::listening(SAMPLE_RATE as f32),
                             canceller: BleedCanceller::new(SAMPLE_RATE as f32, 350.0),
                             guard: BleedGuard::new(),
-                            leak: Leak::default(),
                             judge: None,
                             last: None,
                             voiced_until: 0,
@@ -539,7 +484,6 @@ impl Analysis {
         m.level.peak_db = peak.max(m.level.peak_db - 0.03);
         let mut delay = 0;
         if clean {
-            m.leak.push(&buf, &tap.music);
             m.canceller.process(&mut buf, &tap.music);
             delay = m.canceller.latency_samples();
         }
@@ -548,7 +492,7 @@ impl Analysis {
         for k in 0..self.raw.len() {
             let m = &mut self.mics[i];
             let mut r = self.raw[k];
-            if clean && !m.leak.is_singer() {
+            if clean {
                 r = m.guard.apply(r, &m.canceller.state());
             }
             (m.level.rms_db, m.level.midi) = (r.rms_db, r.midi);

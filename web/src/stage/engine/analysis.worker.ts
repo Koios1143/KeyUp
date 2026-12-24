@@ -84,7 +84,7 @@ function onMic(index: number, frame: number, data: Float32Array) {
 }
 function addMic(index: number, port: MessagePort) {
   if (!dsp) return; mics.get(index)?.port.close();
-  mics.set(index, { port, det: dsp.detector(sr), bleed: dsp.bleed ? new dsp.bleed(sr, 300) : null, next: -1, origin: 0, peak: -120, midi: null, count: 0, voicedUntil: 0, rt: null, record: null });
+  mics.set(index, { port, det: dsp.voice(sr), bleed: dsp.bleed ? new dsp.bleed(sr, 300) : null, next: -1, origin: 0, peak: -120, midi: null, count: 0, voicedUntil: 0, rt: null, record: null });
   port.onmessage = (e: MessageEvent<{ frame: number; data: Float32Array }>) => onMic(index, e.data.frame, e.data.data);
 }
 const freeScorers = () => { for (const s of scorers.values()) s.free(); scorers.clear(); };

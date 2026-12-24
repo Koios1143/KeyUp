@@ -1,4 +1,4 @@
-import type { MonitorMode, VoiceFx } from '@/lib/api/types';
+import type { MicConfig, MonitorMode, VoiceFx } from '@/lib/api/types';
 import { DEFAULT_FX, fullFx } from '@/lib/ui/voice-fx/fx';
 import type { MicState } from './types';
 import type { Mark } from './clock';
@@ -25,6 +25,8 @@ export const guardOn = (o: Pick<MicOptions, 'monitor' | 'feedbackGuard'>, room: 
 export const defaultMic = (): MicSetup => ({ deviceId: '', label: '', channel: 0, gainDb: 0, echoCancellation: false, noiseSuppression: false, autoGainControl: false, fx: { ...DEFAULT_FX } });
 export const DEFAULT_MICS: MicOptions = { mics: [defaultMic()], monitor: 'off', monitorLevel: 0.7, cancelBleed: true, roundTripMs: null, feedbackGuard: null };
 export const MAX_MICS = 4;
+/** 系統設定裡的麥克風，換成這個瀏覽器用的格式。 */
+export const serverMics = (list: MicConfig[]): MicSetup[] => list.map((m) => ({ ...defaultMic(), deviceId: m.device_id === 'default' ? '' : m.device_id, foreign: true, label: m.label, channel: m.channel, gainDb: m.gain_db, fx: fullFx(m.fx) }));
 const KEY = 'kara_stage_mics';
 export const savedMics = () => { try { return localStorage.getItem(KEY) !== null; } catch { return false; } };
 export function loadMics(): MicOptions { try { const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Partial<Omit<MicOptions, 'monitor'>> & { monitor?: MonitorMode | boolean }) | null; if (s) return { ...DEFAULT_MICS, ...s, monitor: typeof s.monitor === 'boolean' ? (s.monitor ? 'software' : 'off') : (s.monitor ?? 'off'), mics: (s.mics ?? []).slice(0, MAX_MICS).map((m) => ({ ...defaultMic(), ...m, fx: fullFx(m.fx) })) }; } catch { /* 用預設 */ } return structuredClone(DEFAULT_MICS); }
