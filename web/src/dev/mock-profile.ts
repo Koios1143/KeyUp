@@ -79,7 +79,8 @@ export function profileMock({ songs, profiles, performances, me, stats }: World)
     if (flag('fail') && /^\/(profiles|performances|songs\/[^/]+\/leaderboard)/.test(p)) throw fail('offline', 0);
     if (p === '/songs/simple1') return { ...songs[4], id: 'simple1', title: '港口晚風', artist: '夜行電台', mode: 'simple' };
     if (p === '/auth/login') { const x = all.find((y) => y.id === b.profile_id); if (!x) throw fail('not_found', 404); if (x.has_pin && b.pin !== '1234') throw fail('unauthorized', 401); me.profile = x; signed = true; return auth(); }
-    if (p === '/auth/guest') { me.profile = { ...profiles[3], id: 'g1', name: b.name!, has_pin: false }; all.push(me.profile); signed = true; return auth(); }
+    if (p === '/auth/guest' && method === 'GET') return { name: '訪客 1' };
+    if (p === '/auth/guest') { me.profile = { ...profiles[3], id: 'g1', name: b.name ?? '訪客 1', has_pin: false }; all.push(me.profile); signed = true; return auth(); }
     if (p === '/auth/logout') { signed = false; return undefined; }
     if (p === '/profiles' && method === 'POST') { if (all.some((x) => x.name === b.name && x.role !== 'guest')) throw fail('conflict', 409); const x: Profile = { ...profiles[1], id: `n${all.length}`, name: b.name!, role: 'member', has_pin: !!b.pin, level: 1, title: null, card: { layout: 'banner', color: '#a8dfe8', pattern: 'plain', badges: [] } }; all.push(x); me.profile = x; signed = true; return auth(); }
     if (p === '/profiles') return all.filter((x) => x.role !== 'guest' || x.pending);

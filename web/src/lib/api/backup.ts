@@ -14,7 +14,7 @@ export type BackupPreview = {
   accounts: { id: string; name: string; here: boolean; performances: number }[]; /** 備份裡會併入目前擁有者的帳號 */ you: string | null; replace: BackupEffect; merge: BackupEffect;
   /** 會改變的設定名稱。`machine` 是屬於那台電腦的 */ settings: { party: string[]; machine: string[] };
 };
-export type Restored = { effect: BackupEffect; settings: string[]; undo: BackupCopy };
+export type Restored = { effect: BackupEffect; settings: string[]; /** 可以復原的那一份 */ undo: BackupCopy | null };
 
 export const backup = {
   url: `${BASE}/backup`,

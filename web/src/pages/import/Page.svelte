@@ -4,13 +4,17 @@
   import { go, router } from '@/app/router.svelte';
   import type { ErrorCode, SearchHit } from '@/lib/api';
   import { t } from '@/lib/i18n';
+  import { mine } from '@/lib/songs/best.svelte';
+  import Level from '@/lib/songs/Level.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
   import { clock } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
+  import Rank from '@/lib/ui/Rank.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
+  import { songOf, wantSongs } from '../profile/songs.svelte';
   import { importClosed } from './allowed';
   import Archive from './Archive.svelte';
   import Batch from './Batch.svelte';
@@ -27,6 +31,8 @@
   const online = $derived(session.info?.features.online_import !== false), views = new Intl.NumberFormat('zh-Hant', { notation: 'compact' });
   const codes = $derived(Object.values(im.errors) as ErrorCode[]), runnable = $derived(im.drafts.filter((d) => !d.blocked)), blank = $derived(im.drafts.filter((d) => d.nameless).length), siteErrors = $derived((Object.entries(im.errors) as [Site, ErrorCode][]).filter(([p]) => im.site === 'all' || im.site === p)), denied = $derived(codes.includes('forbidden') || codes.includes('unauthorized'));
 
+  // 曲庫裡已有的歌顯示難度與自己的評級。
+  $effect(() => { const ids = im.shown.flatMap((h) => (h.song_id ? [h.song_id] : [])); if (ids.length) { wantSongs(ids); mine.want(); } });
   onMount(() => {
     // ?q= 來自選歌頁；title、text、url 來自手機的「分享」。
     const p = router.query, list = p.get('playlist'), shared = [p.get('q'), p.get('url'), p.get('text')].filter(Boolean).join(' ') || p.get('title') || '';
@@ -34,8 +40,8 @@
     if (shared) { take(shared); go('/import', true); } else if (matchMedia('(hover: hover)').matches) input?.focus({ preventScroll: true });
     return session.me ? im.use() : undefined;
   });
-  /** 單一網址放進準備清單；多個網址或播放清單先展開再勾選；其他當作搜尋。 */
-  function take(text: string) { const u = urls(text); if (u.length > 1 || (u[0] && listKind(u[0]) === 'list')) { im.resolve(u); im.q = ''; } else if (u.length) { im.addUrls(u); im.q = ''; } else if (text.trim()) { im.q = text.trim().slice(0, 200); if (online) im.search(im.q); } }
+  /** 單一網址直接開始，歌名與歌詞之後再核對；同時屬於播放清單的先放進準備清單；多個網址或播放清單先展開再勾選；其他當作搜尋。 */
+  function take(text: string) { const u = urls(text); if (u.length > 1 || (u[0] && listKind(u[0]) === 'list')) { im.resolve(u); im.q = ''; } else if (u.length) { im.addUrls(u); im.q = ''; const d = im.drafts.find((x) => x.key === u[0]); if (d && !d.blocked && !d.list) void start(d); } else if (text.trim()) { im.q = text.trim().slice(0, 200); if (online) im.search(im.q); } }
   function onpaste(e: ClipboardEvent) {
     if (!session.me || document.querySelector('dialog[open]')) return; const el = e.target as HTMLElement, field = /^(INPUT|TEXTAREA)$/.test(el.tagName) && el !== input;
     if (field || !e.clipboardData) return; if (e.clipboardData.files.length) { e.preventDefault(); im.addFiles(fromList(e.clipboardData.files)); return; }
@@ -96,10 +102,10 @@
             <div role="status">{#each im.waiting as p (p)}<p class="wait">{t('import.searching_site', { p: siteName(p) })}{#if p === 'youtube'}<span>{t('import.slow_site')}</span>{/if}</p>{/each}</div>
             {#each siteErrors.filter(([, c]) => c !== 'tools_missing') as [p, code] (p)}<p class="warn">{code === 'source_unavailable' || code === 'internal' ? t('import.site_down', { p: siteName(p) }) : t('import.one_failed', { p: siteName(p), e: t(`error.${code}`) })}</p>{/each}
             {#if im.shown.length}<p class="how">{t('import.how')}</p><ul class="hits">
-                {#each im.shown as h (h.url)}{const job = $derived(im.jobOf(h.url))}
+                {#each im.shown as h (h.url)}{const job = $derived(im.jobOf(h.url))}{const s = $derived(h.song_id ? songOf(h.song_id) : null)}{const rank = $derived(h.song_id ? mine.rank(h.song_id) : undefined)}
                   <li><a class="pic" href={h.url} target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">{#if h.thumbnail}<img src={h.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).style.visibility = 'hidden')} />{/if}{#if h.duration_ms}<span class="num">{clock(h.duration_ms)}</span>{/if}</a>
-                    <div class="tx"><b title={h.title}>{h.title}</b><small class="num">{[siteName(h.platform), h.uploader, h.views ? t('import.views', { n: views.format(h.views) }) : ''].filter(Boolean).join('，')}</small></div>
-                    <div class="go">{#if h.song_id}<span class="ok">{t('import.in_library')}</span><Button onclick={() => enqueue(h.song_id!, h.title)}><ListPlus size={20} />{t('import.add')}</Button>
+                    <div class="tx"><b title={h.title}>{h.title}</b><small class="num">{#if rank}<span class="sr">{t('songs.best')} </span><Rank {rank} size={15} />{' '}{/if}{[siteName(h.platform), h.uploader, h.views ? t('import.views', { n: views.format(h.views) }) : ''].filter(Boolean).join('，')}</small></div>
+                    <div class="go">{#if h.song_id}{#if s}<span class="lv"><Level song={s} /></span>{/if}<span class="ok">{t('import.in_library')}</span><Button onclick={() => enqueue(h.song_id!, h.title)}><ListPlus size={20} />{t('import.add')}</Button>
                       {:else if job && isLive(job)}<span class="dim num">{job.temporary ? t('import.preparing') : t('import.importing')} {Math.round(job.progress * 100)}%</span>
                       {:else}<IconButton label="{t('import.edit')}：{h.title}" onclick={() => editHit(h)}><Pencil size={20} /></IconButton><Button busy={asking === h.url} onclick={() => playOnce(h)}>{t('import.once')}</Button><Button onclick={() => startHit(h)}>{t('import.keep_new')}</Button>{/if}</div></li>
                 {/each}</ul>
@@ -128,7 +134,7 @@
   .fill { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; margin: 4px 12px 2px 0; } .fill input { min-width: 0; min-height: var(--ctl); padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); caret-color: var(--accent); } .fill input:focus { outline: 0; border-color: rgb(255 255 255 / .6); }
   .exp { min-height: 32px; margin-left: 10px; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; } a.exp { display: inline-grid; align-items: center; min-height: var(--ctl); margin: 0; }
   .hits { margin-top: 10px; } .hits li { display: grid; grid-template-columns: calc(176px * var(--scale)) minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 10px 0; } .pic { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; background: var(--fill); } .pic img { width: 100%; height: 100%; object-fit: cover; } .pic span { position: absolute; right: 6px; bottom: 6px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .78); font-size: 14px; font-weight: 700; }
-  .hits .tx b { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .go { display: flex; align-items: center; gap: 8px; }
+  .hits .tx b { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .go { display: flex; align-items: center; gap: 8px; } .lv { margin-right: 6px; font-size: calc(18px * var(--scale)); }
   .wait { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px; font-size: var(--t-sm); font-weight: 700; } .wait::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: beat 1s ease-in-out infinite alternate; } .wait span { color: var(--ink-2); font-weight: 400; } @keyframes beat { to { opacity: .25; } }
   .skel .tx { gap: 10px; } .skel i { height: 16px; border-radius: 5px; background: var(--fill); } .skel i:last-child { width: 45%; }
   .drop { position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; background: rgb(6 6 7 / .86); pointer-events: none; } .drop::before { content: ''; position: absolute; inset: 20px; border: 2px dashed rgb(255 255 255 / .5); border-radius: 24px; } .drop p { font-size: var(--t-xl); font-weight: 900; }

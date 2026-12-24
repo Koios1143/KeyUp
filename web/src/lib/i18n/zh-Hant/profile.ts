@@ -17,8 +17,8 @@ export default {
     title: '選擇使用者', create: '建立帳號', guest: '以訪客身分使用', back: '返回', has_pin: '需要 PIN', empty: '這台主機還沒有帳號', load_failed: '無法載入使用者', scroll: '使用者',
     pin_title: '輸入 PIN', pin_wrong: 'PIN 不正確', pin_clear: '刪除一個數字', pin_ok: '登入', pin_count: '已輸入 {n} 位', pin_text: 'PIN', pin_letters: '使用一般鍵盤', pin_digits: '使用數字鍵盤', locked: '嘗試次數過多，請稍後再試。', host_only: '這個帳號沒有設定 PIN，只能在主機上登入。',
     name: '名稱', name_hint: '最多 24 個字', name_need: '請輸入名稱', name_taken: '這個名稱已經有人使用', color: '顏色', custom: '自訂顏色', optional: '頭像與 PIN（選填）', avatar: '選擇頭像', avatar_change: '更換頭像', avatar_remove: '移除頭像', pin: 'PIN', pin_hint: '4 位以上的數字。從其他裝置登入時需要輸入。', pin_bad: 'PIN 是 {n} 位以上的數字', code: '房號', code_hint: '從外部網路加入時需要。房號顯示在舞台上。', code_bad: '房號不正確', submit: '建立', part_failed: '帳號已建立，但頭像或顏色沒有存成。請到個人頁再試一次。', disabled: '這台主機不開放建立帳號，請聯絡擁有者。', outside: '從外部網路不能建立帳號。請連上主機所在的網路再建立，或請擁有者協助。',
-    create_off: '主機已關閉建立帳號的功能', guest_off: '主機已關閉訪客功能',
-    guest_title: '以訪客身分使用', guest_hint: '訪客可以點歌、演唱和評分。超過 24 小時沒有使用，成績與收藏就會刪除。', guest_submit: '開始使用', convert_title: '轉為帳號', convert_hint: '這次的成績、收藏和徽章都會保留。', convert_submit: '轉為帳號',
+    create_off: '主機已關閉建立帳號的功能',
+    guest_name: '訪客名稱（選填）', guest_hint: '訪客可以點歌、演唱和評分。超過 24 小時沒有使用，成績與收藏就會刪除。', convert_title: '轉為帳號', convert_hint: '這次的成績、收藏和徽章都會保留。', convert_submit: '轉為帳號',
   },
   page: {
     badge_got: '取得徽章：{names}', badge_many: '取得 {n} 個徽章', badge_open: '查看',

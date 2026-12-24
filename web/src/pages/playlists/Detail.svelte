@@ -8,15 +8,16 @@
   import { api, ApiFail, fileUrl, type ErrorCode, type Playlist, type PlaylistItem, type Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { canEdit, canManage, coversOf, duplicates, isReady, moved, putBack, visibility } from '@/lib/playlists';
+  import { mine } from '@/lib/songs/best.svelte';
+  import SongLine from '@/lib/songs/SongLine.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { socket } from '@/lib/state/socket';
   import { toast } from '@/lib/state/toast.svelte';
   import AddToPlaylist from '@/lib/ui/AddToPlaylist.svelte';
   import Button from '@/lib/ui/Button.svelte';
-  import Cover from '@/lib/ui/Cover.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
-  import { clock, keyText } from '@/lib/ui/format';
+  import { keyText } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { spatial } from '@/lib/ui/spatial';
@@ -44,6 +45,7 @@
   }
   $effect(() => { const id = params.id; list = null; error = null; picking = false; sel = new Set(); void load(id); });
   onMount(() => {
+    mine.want();
     let timer: ReturnType<typeof setTimeout>; const later = () => { clearTimeout(timer); timer = setTimeout(() => load(params.id, true), 300); };
     const a = socket.on('playlist_changed', (m) => { if (m.playlist_id === params.id) later(); }), b = socket.on('job', ({ job }) => { if (list?.items.some((i) => i.job?.id === job.id)) list = { ...list, items: list.items.map((i) => (i.job?.id === job.id ? { ...i, job } : i)) }; });
     return () => { a(); b(); clearTimeout(timer); };
@@ -75,7 +77,7 @@
 
   function toggle(id: string) { const s = new Set(sel); if (!s.delete(id)) s.add(id); sel = s; }
   const songsOf = (l: PlaylistItem[]): Song[] => l.flatMap((i) => (i.song ? [i.song] : []));
-  const line = (i: PlaylistItem) => i.song ? [i.song.artist, i.key != null ? t('queue.key_tag', { k: keyText(i.key) }) : ''].filter(Boolean).join('，') : i.job?.artist;
+  const line = (s: Song, i: PlaylistItem) => [s.artist || t('songs.no_artist'), i.key != null ? t('queue.key_tag', { k: keyText(i.key) }) : ''].filter(Boolean).join('，');
   const move = spatial(() => root);
   function onkeydown(e: KeyboardEvent) { if (e.key === 'Escape' && picking && !document.querySelector('dialog[open]')) { e.preventDefault(); picking = false; sel = new Set(); return; } move(e); }
 </script>
@@ -127,9 +129,9 @@
         {#snippet row(i, n)}{const title = $derived(i.song?.title ?? i.job?.title ?? '')}{const on = $derived(sel.has(i.id))}
           <button type="button" class={["open", { on: picking && on }]} role={picking ? 'checkbox' : undefined} aria-checked={picking ? on : undefined} aria-label={picking ? t('playlists.select_one', { title }) : t('playlists.more', { title })} onclick={() => (picking ? toggle(i.id) : (menu = i.id))}>
             {#if picking}<i class={{ on }}>{#if on}<Check size={16} strokeWidth={3} />{/if}</i>{:else}<span class="num n">{n + 1}</span>{/if}
-            {#if i.song}<Cover song={i.song} size={48} />{:else}<span class="ph">{#if i.job?.thumbnail}<img src={i.job.thumbnail} alt="" referrerpolicy="no-referrer" />{/if}</span>{/if}
-            <span class="txt"><b class="cut">{title}</b><small class="cut num">{line(i)}</small>{#if i.job && i.job.state !== 'done'}<small class={["job num", { bad: i.job.state === 'failed' }]}>{i.job.state === 'failed' ? t('playlists.failed') : jobText(i.job)}{#if i.job.state !== 'failed'}<u style:--p={i.job.progress}></u>{/if}</small>{:else if i.song && !isReady(i)}<small class="job">{t('playlists.not_ready')}</small>{/if}</span>
-            {#if i.song}<span class="num dim len">{clock(i.song.duration_ms)}</span>{/if}
+            {#snippet state()}{#if i.job && i.job.state !== 'done'}<small class={["job num", { bad: i.job.state === 'failed' }]}>{i.job.state === 'failed' ? t('playlists.failed') : jobText(i.job)}{#if i.job.state !== 'failed'}<u style:--p={i.job.progress}></u>{/if}</small>{:else if i.song && !isReady(i)}<small class="job">{t('playlists.not_ready')}</small>{/if}{/snippet}
+            {#if i.song}<SongLine song={i.song} note={line(i.song, i)} children={state} />
+            {:else}<span class="ph">{#if i.job?.thumbnail}<img src={i.job.thumbnail} alt="" referrerpolicy="no-referrer" />{/if}</span><span class="txt"><b class="cut">{title}</b><small class="cut num">{i.job?.artist}</small>{@render state()}</span>{/if}
           </button>
           {#if !picking}
             {#if i.song}<IconButton label="{t('songs.add')}：{title}" disabled={!isReady(i) || !!can.add} onclick={() => enqueue([i])}><Plus size={22} /></IconButton>{/if}
@@ -153,11 +155,11 @@
   .back { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl); font-weight: 700; color: var(--ink-2); } .back:hover { color: var(--ink); }
   .hero { display: flex; align-items: end; gap: 32px; margin: 12px 0 32px; } .cover { width: calc(200px * var(--scale)); flex: none; } .about { flex: 1; } h1 { font-size: var(--t-2xl); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; } .about > p { margin-top: 8px; color: var(--ink-2); } .about .warn { color: var(--warn); } .small { font-size: var(--t-sm); } .act { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 20px; }
   .icons { display: flex; gap: 8px; } .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 60px; margin-bottom: 6px; } .picking { position: sticky; top: var(--nav-h); z-index: 6; background: var(--bg); } .gap { flex: 1; } .tools > b { font-weight: 700; } .dup { display: flex; align-items: center; font-size: var(--t-sm); color: var(--ink-2); }
-  .open { flex: 1; display: flex; align-items: center; gap: 14px; min-height: 52px; text-align: left; } .open:hover b { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; } .n { width: 28px; text-align: right; color: var(--ink-3); flex: none; } .txt { flex: 1; } b { font-weight: 700; } .txt b, small { display: block; } small { font-size: var(--t-xs); color: var(--ink-2); } .len { flex: none; font-size: var(--t-sm); }
+  .open { flex: 1; display: flex; align-items: center; gap: 14px; min-height: 52px; text-align: left; } .open:hover :global(.txt > b) { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; } .n { width: 28px; text-align: right; color: var(--ink-3); flex: none; } .txt { flex: 1; } b { font-weight: 700; } .txt b, small { display: block; } small { font-size: var(--t-xs); color: var(--ink-2); }
   i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--fill-3); flex: none; } i.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .ph { display: block; width: 48px; height: 48px; border-radius: var(--radius); background: var(--fill-2); overflow: hidden; flex: none; } .ph img { width: 100%; height: 100%; object-fit: cover; } .job { position: relative; max-width: 260px; padding-bottom: 5px; } .job u { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--ink) calc(var(--p) * 100%), var(--fill-2) 0); } .bad { color: var(--bad); }
   main :global(ol > li) { content-visibility: auto; contain-intrinsic-size: auto 68px; }
   @media (max-width: 759px) {
-    .bg { height: 380px; } .hero { flex-direction: column; align-items: center; text-align: center; gap: 18px; margin: 4px 0 20px; } .about { width: 100%; } .cover { width: 168px; } h1 { font-size: 26px; } .act { justify-content: center; } .icons { width: 100%; justify-content: center; } .n, .len { display: none; } .open { gap: 12px; } .picking { top: 0; margin: 0 calc(var(--gut) * -1) 6px; padding: 8px var(--gut); } .picking > :global(*) { order: 2; } .picking > b, .picking > :global(b + *) { order: 0; } .picking > .gap { order: 0; flex: 1 0 70px; } .picking > .done { order: 1; }
+    .bg { height: 380px; } .hero { flex-direction: column; align-items: center; text-align: center; gap: 18px; margin: 4px 0 20px; } .about { width: 100%; } .cover { width: 168px; } h1 { font-size: 26px; } .act { justify-content: center; } .icons { width: 100%; justify-content: center; } .n, .more { display: none; } .open { gap: 12px; } .picking { top: 0; margin: 0 calc(var(--gut) * -1) 6px; padding: 8px var(--gut); } .picking > :global(*) { order: 2; } .picking > b, .picking > :global(b + *) { order: 0; } .picking > .gap { order: 0; flex: 1 0 70px; } .picking > .done { order: 1; }
   }
 </style>

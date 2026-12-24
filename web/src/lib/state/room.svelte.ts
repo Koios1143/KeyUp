@@ -43,22 +43,22 @@ class RoomState {
   onerror(f: (code: string) => void) { this.watchers.add(f); return () => { this.watchers.delete(f); }; }
   private watchers = new Set<(code: string) => void>();
   /** 回傳有沒有送出。 */
-  enqueue(song: Pick<Song, 'id' | 'title'>, opts: { next?: boolean; key?: number | null; singers?: SingerSlot[]; /** 只唱副歌 */ chorus?: boolean } = {}) {
+  enqueue(song: Pick<Song, 'id' | 'title'>, opts: { next?: boolean; key?: number | null; singers?: SingerSlot[] } = {}) {
     if (this.room?.members.find((m) => m.id === this.memberId)?.kind === 'viewer') { toast(t('queue.reason.viewer'), 'bad'); return false; }
     if (this.outside) { toast(this.why, 'bad'); return false; }
-    this.expect(song.id, song.title, opts.next ? 'songs.queued_next' : 'songs.queued', opts.chorus); this.send({ type: 'enqueue', song_id: song.id, key: opts.key ?? null, next: opts.next ?? false, singers: opts.singers ?? [] }); queueMicrotask(() => this.settle()); return true;
+    this.expect(song.id, song.title, opts.next ? 'songs.queued_next' : 'songs.queued'); this.send({ type: 'enqueue', song_id: song.id, key: opts.key ?? null, next: opts.next ?? false, singers: opts.singers ?? [] }); queueMicrotask(() => this.settle()); return true;
   }
   /** 送出但還沒在清單裡看到的點歌。伺服器可能拒絕（已達上限、清單鎖定），看到了才說「已點」。 */
-  private awaited: { song: string; title: string; key: 'songs.queued' | 'songs.queued_next'; until: number; /** 點的時候沒有歌在播放或排隊，會馬上開始 */ first: boolean; /** 點歌訊息不能指定長度，看到歌之後再改 */ chorus: boolean }[] = [];
+  private awaited: { song: string; title: string; key: 'songs.queued' | 'songs.queued_next'; until: number; /** 點的時候沒有歌在播放或排隊，會馬上開始 */ first: boolean; }[] = [];
   private known = new Set<string>();
   private get items() { const c = this.current; return c ? [c, ...this.queue] : this.queue; }
-  private expect(song: string, title: string, key: 'songs.queued' | 'songs.queued_next', chorus = false) {
+  private expect(song: string, title: string, key: 'songs.queued' | 'songs.queued_next') {
     if (!this.awaited.length) this.known = new Set(this.items.map((x) => x.id)); if (!this.online) toast(t('common.sent_later', { title }));
-    this.awaited.push({ chorus, first: !this.items.length, song, title, key, until: this.online ? performance.now() + CONFIRM_MS : Infinity });
+    this.awaited.push({ first: !this.items.length, song, title, key, until: this.online ? performance.now() + CONFIRM_MS : Infinity });
   }
   private settle() {
     const now = performance.now(); this.awaited = this.awaited.filter((a) => a.until > now); if (!this.awaited.length) return;
-    for (const x of this.items) if (!this.known.has(x.id)) { this.known.add(x.id); const i = this.awaited.findIndex((a) => a.song === x.song.id); if (i >= 0) { const [a] = this.awaited.splice(i, 1), n = this.queue.findIndex((y) => y.id === x.id) + 1; if (a.chorus) this.send({ type: 'update_item', item_id: x.id, key: null, rate: null, chorus_only: true, scoring: null, singers: null }); if (a.first && location.pathname === '/stage') continue; /* 舞台會直接顯示這首歌 */ toast(t(n ? a.key : 'songs.queued_now', { title: a.title, n })); } }
+    for (const x of this.items) if (!this.known.has(x.id)) { this.known.add(x.id); const i = this.awaited.findIndex((a) => a.song === x.song.id); if (i >= 0) { const [a] = this.awaited.splice(i, 1), n = this.queue.findIndex((y) => y.id === x.id) + 1; if (a.first && (location.pathname === '/stage' || document.documentElement?.classList?.contains('no-chrome'))) continue; /* 已在舞台或正要進去，會直接顯示這首歌 */ toast(t(n ? a.key : 'songs.queued_now', { title: a.title, n })); } }
   }
   /** 剛連上：斷線期間別人點的歌不算，補送的點歌從現在開始等。 */
   private rejoined() { this.known = new Set(this.items.map((x) => x.id)); const until = performance.now() + CONFIRM_MS; for (const a of this.awaited) a.until = until; }

@@ -20,6 +20,5 @@
 <div class="mix">{#each KEYS.filter((k) => has[k]) as k (k)}<Slider label={k === 'instrumental' && !files.instrumental ? t('stage.dock.music') : t(`common.${k}`)} value={mix[k]} max={1.2} step={0.01} format={(v) => `${Math.round(v * 100)}%`} {disabled} oninput={(v) => set(k, v)} />{/each}</div>
 {#if !has.lead && song}<p class="dim">{t(song.mode === 'simple' ? 'stage.dock.simple_hint' : 'stage.dock.no_stems')}</p>{/if}
 {#if has.lead}<Toggle label={t('remote.fill_in')} hint={t('remote.fill_in_hint')} checked={room.transport?.fill_in ?? false} {disabled} onchange={(on) => room.send({ type: 'set_fill_in', on })} />{/if}
-{#if song?.sections.some((s) => s.kind === 'chorus')}<Toggle label={t('queue.chorus_only')} checked={room.transport?.chorus_only ?? false} {disabled} onchange={(on) => room.send({ type: 'set_chorus_only', on })} />{/if}
 
 <style>p { font-size: var(--t-sm); padding: 6px 0; } .mix { display: grid; gap: 14px 32px; margin: 14px 0 6px; } @media (min-width: 560px) { .mix { grid-template-columns: 1fr 1fr; } }</style>

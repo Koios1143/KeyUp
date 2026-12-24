@@ -4,7 +4,7 @@
   import type { ImportJob } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import Button from '@/lib/ui/Button.svelte';
-  import { brief, confirmMany, editOf, relyriced } from './confirm.svelte';
+  import { brief, confirm, confirmMany, discard, editOf, relyriced, sendable } from './confirm.svelte';
   import ReviewSong from './ReviewSong.svelte';
   import { reviews } from './reviews.svelte';
   /** 加入歌曲庫前大致核對歌名、歌手與歌詞。一次展開一首，確認後展開下一首。 */
@@ -12,7 +12,7 @@
   /** undefined：還沒選過，展開第一首；null：全部收合。 */
   let opened = $state<string | null | undefined>(undefined); const cur = $derived(opened === null ? null : ((list.find((j) => j.id === opened) ?? list[0])?.id ?? null));
   /** 有疑點的歌不預先選取。改過勾選的以使用者為準。 */
-  let picks = $state.raw<Map<string, boolean>>(new Map()); const on = (j: ImportJob) => picks.get(j.id) ?? !j.review!.doubts.length, picked = $derived(list.filter(on));
+  let picks = $state.raw<Map<string, boolean>>(new Map()); const on = (j: ImportJob) => picks.get(j.id) ?? !j.review!.doubts.length, /** 沒有歌名或歌手的要先展開填寫。 */ ok = (j: ImportJob) => sendable(j.review!, editOf(j.id)), able = $derived(list.filter(ok)), picked = $derived(able.filter(on));
   const pick = (l: ImportJob[], v: boolean) => (picks = new Map([...picks, ...l.map((j) => [j.id, v] as const)]));
   const shown = $derived(all ? list : list.slice(0, Math.max(LIMIT, list.findIndex((j) => j.id === cur) + 1)));
   onMount(() => { if (reviews.jump) { reviews.jump = false; root?.scrollIntoView({ block: 'start' }); } });
@@ -26,7 +26,7 @@
     (at?.querySelector<HTMLElement>(id && !touch ? 'input[name=title]' : '.toggle') ?? root)?.focus({ preventScroll: true }); if (id) at?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
   /** 這首確認或移除之前先記住下一首。 */
-  const after = (j: ImportJob) => { const i = list.findIndex((x) => x.id === j.id); return (list[i + 1] ?? list[i - 1])?.id; };
+  async function then(j: ImportJob, act: (j: ImportJob) => Promise<boolean>) { const i = list.findIndex((x) => x.id === j.id), next = (list[i + 1] ?? list[i - 1])?.id; if ((await act(j)) && next) await show(next); }
   async function many() { busy = true; await confirmMany(picked); busy = false; await tick(); if (list.length) root?.focus({ preventScroll: true }); }
 </script>
 
@@ -34,18 +34,18 @@
   <section id="confirm" bind:this={root} tabindex="-1" aria-label={t('import.review.title')}>
     <header><h2>{t('import.review.title')}<span class="num">{list.length}</span></h2></header>
     <p>{t('import.review.hint')}</p>
-    {#if list.length > 1}<div class="top"><label><input type="checkbox" checked={picked.length === list.length} indeterminate={picked.length > 0 && picked.length < list.length} disabled={busy} onchange={() => pick(list, picked.length < list.length)} />{t('import.batch.all')}</label><Button {busy} disabled={!picked.length} onclick={many}>{picked.length ? t('import.review.confirm_n', { n: picked.length }) : t('import.review.confirm_none')}</Button></div>{/if}
+    {#if list.length > 1}<div class="top"><label><input type="checkbox" checked={able.length > 0 && picked.length === able.length} indeterminate={picked.length > 0 && picked.length < able.length} disabled={busy || !able.length} onchange={() => pick(able, picked.length < able.length)} />{t('import.batch.all')}</label><Button {busy} disabled={!picked.length} onclick={many}>{picked.length ? t('import.review.confirm_n', { n: picked.length }) : t('import.review.confirm_none')}</Button></div>{/if}
     <ul class={{ many: list.length > 1 }}>
       {#each shown as j (j.id)}
         {const r = $derived(j.review!), e = $derived(editOf(j.id)), here = $derived(cur === j.id), why = $derived(brief(r, e)), name = $derived(e.title ?? (r.title || j.title))}
         <li data-id={j.id} class={{ here }}>
-          {#if list.length > 1}<label class="ck"><input type="checkbox" aria-label={t('import.review.pick', { title: name })} checked={on(j)} disabled={busy} onchange={(x) => pick([j], x.currentTarget.checked)} /></label>{/if}
+          {#if list.length > 1}<label class="ck"><input type="checkbox" aria-label={t('import.review.pick', { title: name })} checked={on(j) && ok(j)} disabled={busy || !ok(j)} onchange={(x) => pick([j], x.currentTarget.checked)} /></label>{/if}
           <button class="toggle" aria-expanded={here} onclick={() => show(here ? null : j.id, j.id)}>
             {#if !here}<span class="pic">{#if j.thumbnail}<img src={j.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={bad} />{:else}<b aria-hidden="true">{[...name][0] ?? ''}</b>{/if}</span>{/if}
             <span class="tx">{#if here}<small class="num">{work(j)}</small>{:else}<b class="cut">{name}</b><small class="cut">{e.artist ?? r.artist}</small>{#if why}<small class="warn">{why}</small>{:else}<small class="cut">{source(j)}</small>{/if}{/if}</span>
             {#if !here}<small class="num st">{work(j)}</small>{/if}<ChevronDown size={22} style="transition:transform .2s;transform:rotate({here ? 180 : 0}deg)" /><span class="sr">{t(here ? 'import.review.fold' : 'import.review.unfold', { title: name })}</span>
           </button>
-          {#if here}<div class="full"><ReviewSong job={j} onleave={() => { const n = after(j); return () => (n ? show(n) : undefined); }} /></div>{/if}
+          {#if here}<div class="full"><ReviewSong job={j} onsend={() => then(j, confirm)} ondrop={() => then(j, discard)} /></div>{/if}
         </li>
       {/each}
     </ul>

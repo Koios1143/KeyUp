@@ -1,10 +1,11 @@
 import { del, get, patch, post, put, request, tagged, type Page } from './client';
-import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricCandidate, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelTier, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
+import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelTier, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
 
 export * from './client';
 export * from './compute';
 export * from './upkeep';
 export * from './backup';
+export * from './fix';
 export type * from './types';
 
 export type SongQuery = { q?: string; lang?: string; sort?: 'recent' | 'title' | 'artist' | 'played' | 'added' | 'difficulty'; filter?: 'favorites' | 'review' | 'unsung'; limit?: number; cursor?: string | null };
@@ -29,8 +30,6 @@ export const api = {
   f0: (id: string) => get<F0Track>(`/songs/${id}/f0`),
   conflicts: (id: string) => get<LyricConflict[]>(`/songs/${id}/conflicts`),
   resolveConflict: (id: string, cid: string, use_heard: boolean, tag: string | null) => tagged<LyricConflict[]>('POST', `/songs/${id}/conflicts/${cid}`, { body: { use_heard }, ifMatch: tag }),
-  lyricCandidates: (id: string) => get<LyricCandidate[]>(`/songs/${id}/lyrics/candidates`),
-  applyLyrics: (id: string, b: { origin: string; external_id: string } | { text: string }, tag: string | null) => request<ImportJob>('POST', `/songs/${id}/lyrics/apply`, { body: b, ifMatch: tag }),
   reprocess: (id: string, stages: Stage[]) => post<ImportJob>(`/songs/${id}/reprocess`, { stages }),
   leaderboard: (id: string) => get<Performance[]>(`/songs/${id}/leaderboard`),
 
@@ -43,7 +42,7 @@ export const api = {
 
   /** 一段文字中的多個連結，或播放清單網址，展開成可勾選的影片（最多 200 首）。 */
   /** 核對後加入歌曲庫。只送改過的欄位；空的代表全部正確。 */
-  confirmImport: (id: string, b: ConfirmRequest = {}) => post<ImportJob>(`/imports/${id}/confirm`, b),
+  confirmImport: (id: string, b: Partial<ConfirmRequest> = {}) => post<ImportJob>(`/imports/${id}/confirm`, b),
   confirmImports: (ids: string[]) => post<ConfirmResult[]>('/imports/confirm', { ids }),
   /** 只回傳結果；選定後用 confirmImport 套用。 */
   searchLyrics: (id: string, b: LyricSearch) => post<LyricSearchResult>(`/imports/${id}/search`, b),
@@ -88,7 +87,13 @@ export const api = {
   createProfile: (b: { name: string; pin?: string }) => post<Auth>('/profiles', b),
   login: (profile_id: string, pin?: string) => post<Auth>('/auth/login', { profile_id, pin }),
   /** 從外部網路加入時，room 必須是正確的房號。 */
-  guest: (name: string, room?: string) => post<Auth>('/auth/guest', { name, ...(room ? { room } : {}) }),
+  /** 沒有名稱時由伺服器取名，例如「訪客 1」。 */
+  guest: (name: string, room?: string) => post<Auth>('/auth/guest', { ...(name ? { name } : {}), ...(room ? { room } : {}) }),
+  /** 在主機上替現場的人加入的訪客。不發憑證，不影響自己的登入。 */
+  guests: () => get<Profile[]>('/guests'),
+  addGuest: () => post<Profile>('/guests', {}),
+  renameGuest: (id: string, name: string) => patch<Profile>(`/guests/${id}`, { name }),
+  nextGuest: (room?: string) => get<{ name: string }>(`/auth/guest${room ? `?room=${encodeURIComponent(room)}` : ''}`),
   logout: () => post<void>('/auth/logout'),
   me: () => get<Me>('/me'),
   patchMe: (p: unknown) => patch<Me>('/me', p),

@@ -38,8 +38,8 @@
   async function restore(e: SubmitEvent) {
     e.preventDefault(); if (!p || busy || nothing) return; if (locked && !pin) { fail(t('settings.backup.pin_need')); return; } busy = true; error = null; const code = pin || undefined;
     try {
-      await backup.restore({ id: p.id, mode, settings: rules, machine_settings: machine, you: you || undefined, pin: code });
-      open = false; toast(t('settings.backup.done'), 'info', { label: t('settings.undo'), run: () => void undo(code) }); await renew();
+      const r = await backup.restore({ id: p.id, mode, settings: rules, machine_settings: machine, you: you || undefined, pin: code });
+      open = false; toast(t('settings.backup.done'), 'info', r.undo ? { label: t('settings.undo'), run: () => void undo(code) } : undefined); await renew();
     } catch (x) { fail(errorText(x, RESTORE_ERRORS)); }
     pin = ''; busy = false;
   }
@@ -61,7 +61,7 @@
     <div class="mode"><Choice label={t('settings.backup.mode')} value={mode} options={(['merge', 'replace'] as const).map((v) => ({ value: v, label: t(`settings.backup.${v}.l`), hint: t(`settings.backup.${v}.h`) }))} onchange={choose} /></div>
     <h4>{t('settings.backup.changes')}</h4>
     {#if effect.length}<ul class="fx">{#each effect as x (x.text)}<li class={{ bad: x.bad }}>{x.text}</li>{/each}</ul>{:else}<p class="dim">{t('settings.backup.same')}</p>{/if}
-    {#if !p.you && p.accounts.length}<div class="you"><span><b>{t('settings.backup.you')}</b><small>{t('settings.backup.you_h')}</small></span><Pick label={t('settings.backup.you')} value={you} options={[{ value: '', label: t('settings.none') }, ...p.accounts.map((a) => ({ value: a.id, label: a.name }))]} onchange={(v) => (you = v)} /></div>{/if}
+    {#if !p.you && p.accounts.some((a) => !a.here)}<div class="you"><span><b>{t('settings.backup.you')}</b><small>{t('settings.backup.you_h')}</small></span><Pick label={t('settings.backup.you')} value={you} options={[{ value: '', label: t('settings.none') }, ...p.accounts.filter((a) => !a.here).map((a) => ({ value: a.id, label: a.name }))]} onchange={(v) => (you = v)} /></div>{/if}
     {#if p.settings.party.length}<Toggle label={t('settings.backup.rules')} hint={t('settings.backup.rules_h', { n: p.settings.party.length })} bind:checked={rules} />{/if}
     {#if p.settings.machine.length}<Toggle label={t('settings.backup.machine')} hint={t('settings.backup.machine_h', { n: p.settings.machine.length })} bind:checked={machine} />{/if}
     <form id="restore" bind:this={form} onsubmit={restore}>{#if locked}<Field label={t('settings.backup.pin')} type="password" inputmode="numeric" autocomplete="off" maxlength={32} bind:value={pin} {error} />{:else if error}<p class="bad" role="alert">{error}</p>{/if}</form>

@@ -30,13 +30,13 @@ export function queueSend(m: ClientMessage): boolean {
     case 'enqueue_playlist': void api.playlist(m.playlist_id).then((l) => { let list = l.items.filter((i) => i.song?.readiness.playable); if (m.shuffle) list = list.toSorted(() => Math.random() - 0.5); let ok = 0, last: ErrorCode | null = null; for (const i of list) { const e = insert(i.song!, i.key ?? null, false); if (e) last = e; else ok++; } if (!ok) refuse(last ?? 'song_not_ready'); }); return true;
     case 'dequeue': { const i = at(m.item_id); if (i < 0) return refuse('not_found'); if (can.remove(x.queue[i])) return refuse('forbidden'); remember(); x.queue.splice(i, 1); return true; }
     case 'move_item': { if (no(can.reorder)) return refuse('forbidden'); const i = at(m.item_id); if (i < 0) return refuse('not_found'); remember(); const [it] = x.queue.splice(i, 1); x.queue.splice(m.index, 0, it); return true; }
-    case 'play_now': { if (no(can.playNow)) return refuse('forbidden'); const i = at(m.item_id); if (i < 0) return refuse('not_found'); const [it] = x.queue.splice(i, 1); if (x.current) x.history.unshift({ item: x.current, skipped: true, finished_at: Date.now(), performances: [] }); x.current = it; x.phase = 'singing'; x.transport = { ...x.transport, playing: true, position_ms: 0, at: Date.now(), key: it.key, rate: it.rate, chorus_only: it.chorus_only }; return true; }
+    case 'play_now': { if (no(can.playNow)) return refuse('forbidden'); const i = at(m.item_id); if (i < 0) return refuse('not_found'); const [it] = x.queue.splice(i, 1); if (x.current) x.history.unshift({ item: x.current, skipped: true, finished_at: Date.now(), performances: [] }); x.current = it; x.phase = 'singing'; x.transport = { ...x.transport, playing: true, position_ms: 0, at: Date.now(), key: it.key, rate: it.rate }; return true; }
     case 'shuffle_queue': if (no(can.reorder)) return refuse('forbidden'); remember(); x.queue = x.queue.toSorted(() => Math.random() - 0.5); return true;
     case 'clear_queue': if (no(can.clear)) return refuse('forbidden'); remember(); x.queue = []; return true;
     case 'undo_queue': { const old = undo.pop(); if (!old) return refuse('not_found'); x.queue = [...old, ...x.queue.filter((q) => !old.some((o) => o.id === q.id))]; x.can_undo = undo.length > 0; return true; }
     case 'lock_queue': if (no(can.lock)) return refuse('forbidden'); x.queue_locked = m.on; return true;
     case 'save_queue': { if (no(can.save)) return refuse('forbidden'); const items = m.history ? x.history.map((h) => h.item).toReversed() : x.queue, uniq = [...new Map(items.map((q) => [q.song.id, q])).values()]; void (async () => { const l = await api.createPlaylist({ name: m.name, shared: false, collaborative: false }); for (const q of uniq) await api.addToPlaylist(l.id, q.song.id, q.key || null); emit({ type: 'playlist_changed', playlist_id: l.id }); })(); return true; }
-    case 'update_item': { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (!q) return refuse('not_found'); if (can.edit(q)) return refuse('forbidden'); if (m.key != null) q.key = m.key; if (m.rate != null) q.rate = m.rate; if (m.chorus_only != null) q.chorus_only = m.chorus_only; if (m.scoring != null) q.scoring = m.scoring; if (m.singers) q.singers = m.singers; return true; }
+    case 'update_item': { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (!q) return refuse('not_found'); if (can.edit(q)) return refuse('forbidden'); if (m.key != null) q.key = m.key; if (m.rate != null) q.rate = m.rate; if (m.scoring != null) q.scoring = m.scoring; if (m.singers) q.singers = m.singers; return true; }
     default: return false;
   }
 }
@@ -47,7 +47,7 @@ export function setupQueue(s: Song[], p: Profile[], who: Me, item: Make) {
   if (Q.has('openparty')) Object.assign(r.party, { can_insert: 'everyone', can_reorder: 'everyone', can_skip: 'everyone' });
   if (Q.has('longq')) r.queue = Array.from({ length: 60 }, (_, i) => ({ ...item(i % s.length, p[i % 3]), id: `l${i}` }));
   if (Q.has('busy')) {
-    r.queue.push({ ...item(9, p[0]), id: 'q9' }); Object.assign(r.queue[0], { key: -2, rate: 1.1, chorus_only: true, scoring: false });
+    r.queue.push({ ...item(9, p[0]), id: 'q9' }); Object.assign(r.queue[0], { key: -2, rate: 1.1, scoring: false });
     setTimeout(async () => {
       await api.importSong({ source: { type: 'url', url: 'https://example.com/3' }, mode: 'simple', temporary: true });
       await api.importBatch([5, 11].map((i) => ({ source: { type: 'url', url: `https://example.com/b${i}` }, title: s[i].title, artist: s[i].artist, mode: 'full', temporary: false })), 'pl1'); await api.addToPlaylist('pl1', 'song1'); await api.addToPlaylist('pl1', 'song3', -2);

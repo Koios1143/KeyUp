@@ -35,7 +35,7 @@
       <h3>{t('stage.fx.title')}</h3><VoiceFxPanel value={fullFx(m.fx)} monitor={stage.nativeMonitor} onchange={(fx) => room.send({ type: 'set_mic_fx', mic_id: m.id, fx })} /></section>{/each}
   {:else if !secure}<p>{t('stage.mic.insecure')}</p>
   {:else}
-    {#if denied}<p class="bad">{t('stage.mic.denied_hint')}</p>{/if}
+    {#if denied}<p class="bad">{t('stage.mic.denied_hint')}</p><div><Button wide onclick={() => void engine.setMics(o)}>{t('stage.ready.mic_on')}</Button></div>{/if}
     {#each o.mics as m, i (i)}{const st = $derived(stage.st.mics[i]?.status ?? 'off')}
       <section>
         <header><h3>{t('stage.mic.singer_n', { n: i + 1 })}</h3><span class={['dim', { bad: st !== 'on' && st !== 'starting' && st !== 'off' }]}>{t(`stage.mic.${st}`)}</span><IconButton label={t('stage.mic.remove')} onclick={() => save({ mics: o.mics.filter((_, k) => k !== i) })}><Trash2 size={20} /></IconButton></header>

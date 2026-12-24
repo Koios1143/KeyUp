@@ -17,7 +17,6 @@
   import Minimap from './editor/Minimap.svelte';
   import Offset from './editor/Offset.svelte';
   import Shortcuts from './editor/Shortcuts.svelte';
-  import Sources from './editor/Sources.svelte';
   import { Editor, type Panel } from './editor/store.svelte';
   import TapBar from './editor/TapBar.svelte';
   import type { SnapMode } from './editor/time';
@@ -38,8 +37,10 @@
   $effect(() => { const e = ed; if (!e || !e.guide || !e.player.playing) return; e.synth.start(() => ({ list: e.doc.notes, offset: e.doc.offset_ms }), () => e.player.now(), () => e.player.rate); return () => e.synth.stop(); });
   const back = $derived(`/songs/${params.id}`);
   const run: Do = (a, o) => !!ed && perform(ed, a, { caret, ...o });
-  function leave() { if (ed?.dirty) leaving = true; else go(back); }
-  async function saveAndLeave() { if (await ed?.save()) go(back); else leaving = false; }
+  /** 整份歌詞不對時離開編輯器，到「歌詞不對」。 */
+  const wrong = $derived(`${back}/lyrics`); let dest = $state<string | null>(null);
+  function leave(to = back) { dest = to; if (ed?.dirty) leaving = true; else go(to); }
+  async function saveAndLeave() { if (await ed?.save()) go(dest ?? back); else leaving = false; }
   function edit() { if (!ed) return; ed.panel = 'lyrics'; requestAnimationFrame(() => { const el = ed?.token ? document.getElementById('tok-text') : input; if (el instanceof HTMLInputElement) { el.focus(); el.select(); } }); }
   function addLine(ms: number) { if (ed) ed.panel = 'lyrics'; requestAnimationFrame(() => lines?.add(ms)); }
 
@@ -54,7 +55,7 @@
     if (run(a, { big: e.shiftKey, fine: e.altKey })) e.preventDefault();
   }
   const onkeyup = (e: KeyboardEvent) => { if (ed?.tap && e.code === 'Space') { e.preventDefault(); ed.tapUp(); } };
-  const tabs = $derived<{ value: Panel; label: string }[]>([{ value: 'lyrics', label: t('editor.tab.lyrics') }, ...(ed?.simple ? [] : [{ value: 'conflicts' as Panel, label: ed?.pending.length ? t('editor.tab.conflicts_n', { n: ed.pending.length }) : t('editor.tab.conflicts') }]), { value: 'sources', label: t('editor.tab.sources') }, ...(phone && !ed?.untimed ? [{ value: 'offset' as Panel, label: t('editor.tab.offset') }] : [])]);
+  const tabs = $derived<{ value: Panel; label: string }[]>([{ value: 'lyrics', label: t('editor.tab.lyrics') }, ...(ed?.simple ? [] : [{ value: 'conflicts' as Panel, label: ed?.pending.length ? t('editor.tab.conflicts_n', { n: ed.pending.length }) : t('editor.tab.conflicts') }]), ...(phone && !ed?.untimed ? [{ value: 'offset' as Panel, label: t('editor.tab.offset') }] : [])]);
   const status = $derived(!ed ? '' : ed.job && ed.job.state !== 'failed' ? t(ed.simple ? 'editor.source.percent_simple' : 'editor.source.percent', { n: Math.round(ed.job.progress * 100) }) : ed.saving ? t('editor.saving') : ed.dirty ? t('editor.unsaved') : ed.savedAt ? t('editor.saved') : '');
 </script>
 
@@ -62,7 +63,7 @@
 <svelte:head><title>{t('editor.title')}{ed?.song ? `：${ed.song.title}` : ''}</title></svelte:head>
 
 {#snippet panel(e: Editor)}
-  {#if e.panel === 'lyrics'}<Lines ed={e} bind:this={lines} bind:input />{:else if e.panel === 'conflicts'}<Conflicts ed={e} />{:else if e.panel === 'offset'}<Offset ed={e} />{:else}<Sources ed={e} />{/if}
+  {#if e.panel === 'lyrics'}<Lines ed={e} bind:this={lines} bind:input onwrong={() => leave(wrong)} />{:else if e.panel === 'conflicts'}<Conflicts ed={e} />{:else}<Offset ed={e} />{/if}
 {/snippet}
 
 {#if session.isPending}<Empty title={t('profile.pending.title')} hint={t('error.approval_pending')}><Button href={back}>{t('common.back')}</Button></Empty>
@@ -70,11 +71,11 @@
 {:else if !ed || ed.phase === 'loading'}<div class="wait" role="status">{t('common.loading')}</div>
 {:else if ed.phase === 'failed'}<Empty title={t('editor.load_failed')} hint={t(`error.${ed.error}`)}><Button onclick={() => ed?.load()}>{t('common.retry')}</Button><Button variant="ghost" href={back}>{t('common.back')}</Button></Empty>
 {:else if ed.phase === 'missing'}
-  <main class="missing"><header><IconButton label={t('common.back')} onclick={() => go(back)}><ArrowLeft /></IconButton><h1 class="cut">{ed.song?.title}</h1></header><h2>{t('editor.missing')}</h2><p class="dim">{t(ed.simple ? 'editor.missing_simple' : 'editor.missing_hint')}</p><Sources {ed} /></main>
+  <main class="missing"><header><IconButton label={t('common.back')} onclick={() => go(back)}><ArrowLeft /></IconButton><h1 class="cut">{ed.song?.title}</h1></header><h2>{t('editor.missing')}</h2><p class="dim">{t(ed.simple ? 'editor.missing_simple' : 'editor.missing_hint')}</p>{#if ed.job}<p role="status">{status}</p>{:else}<Button variant="primary" href={wrong}>{t('editor.wrong.add')}</Button>{/if}</main>
 {:else}
   <main class={{ phone }}>
     <header>
-      <IconButton label={t('common.back')} onclick={leave}><ArrowLeft /></IconButton>
+      <IconButton label={t('common.back')} onclick={() => leave()}><ArrowLeft /></IconButton>
       <div class="name"><h1 class="cut">{ed.song?.title}</h1><p class="cut">{ed.song?.artist}{#if status}<span role="status">{status}</span>{/if}</p></div>
       <span class="grp"><IconButton label={ed.undoLabel ? t('editor.undo', { what: ed.undoLabel }) : t('editor.undo_none')} disabled={!ed.undoLabel || !!ed.tap} onclick={() => ed?.undo()}><Undo2 size={22} /></IconButton><IconButton label={ed.redoLabel ? t('editor.redo', { what: ed.redoLabel }) : t('editor.redo_none')} disabled={!ed.redoLabel || !!ed.tap} onclick={() => ed?.redo()}><Redo2 size={22} /></IconButton></span>
       {#if !phone && !ed.untimed}
@@ -85,7 +86,7 @@
       {/if}
       <Button variant="primary" busy={ed.saving} disabled={!ed.dirty || !!ed.tap} onclick={() => run('save')}>{t('common.save')}</Button>
     </header>
-    <aside aria-label={t('editor.panel')}><div class="tabs"><Segmented label={t('editor.panel')} bind:value={ed.panel} options={tabs} /></div><div class="scroll">{@render panel(ed)}</div></aside>
+    <aside aria-label={t('editor.panel')}>{#if tabs.length > 1}<div class="tabs"><Segmented label={t('editor.panel')} bind:value={ed.panel} options={tabs} /></div>{/if}<div class="scroll">{@render panel(ed)}</div></aside>
     {#if !phone && ed.untimed}
       <section class="plain"><h2>{t('editor.untimed.title')}</h2><p>{t('editor.untimed.text')}</p><Button disabled={!!ed.tap || !ed.player.sources.length} onclick={() => run('tap')}>{t('editor.tap.start')}</Button></section>
       <footer>{#if ed.tap}<TapBar {ed} />{:else}<Transport {ed} {run} />{/if}</footer>
@@ -95,7 +96,7 @@
     {:else}<footer><Transport {ed} {run} compact /></footer>{/if}
   </main>
   <Shortcuts bind:open={help} simple={ed.simple} />
-  <Sheet bind:open={leaving} title={t('editor.leave.title')} center><p>{t('editor.leave.text')}</p>{#snippet footer()}<Button variant="danger" onclick={() => { ed?.discard(); go(back); }}>{t('editor.leave.discard')}</Button><Button onclick={() => go(back)}>{t('editor.leave.keep')}</Button><Button variant="primary" busy={ed?.saving} onclick={saveAndLeave}>{t('editor.leave.save')}</Button>{/snippet}</Sheet>
+  <Sheet bind:open={leaving} title={t('editor.leave.title')} center><p>{t('editor.leave.text')}</p>{#snippet footer()}<Button variant="danger" onclick={() => { ed?.discard(); go(dest ?? back); }}>{t('editor.leave.discard')}</Button><Button onclick={() => go(dest ?? back)}>{t('editor.leave.keep')}</Button><Button variant="primary" busy={ed?.saving} onclick={saveAndLeave}>{t('editor.leave.save')}</Button>{/snippet}</Sheet>
   <Sheet bind:open={() => !!ed?.stale, (v) => { if (!v && ed?.stale) ed.useStale(true); }} title={t('editor.stale.title')} center><p>{t('editor.stale.text', { time: ed.stale ? new Date(ed.stale.at).toLocaleString('zh-Hant', { dateStyle: 'medium', timeStyle: 'short' }) : '' })}</p>{#snippet footer()}<Button variant="danger" onclick={() => ed?.useStale(false)}>{t('editor.stale.drop')}</Button><Button variant="primary" onclick={() => ed?.useStale(true)}>{t('editor.stale.use')}</Button>{/snippet}</Sheet>
 {/if}
 {#if ed}<Sheet bind:open={() => !!ed?.clash, (v) => { if (!v && ed) ed.clash = null; }} title={t('editor.clash.title')} center><p>{t('editor.clash.text')}</p><p class="num diff">{t('editor.clash.diff', { lines: ed.clash?.lines ?? 0, notes: ed.clash?.notes ?? 0 })}</p>{#snippet footer()}<Button variant="ghost" onclick={() => { if (ed) ed.clash = null; }}>{t('common.cancel')}</Button><Button onclick={() => ed?.takeTheirs()}>{t('editor.clash.theirs')}</Button><Button variant="primary" busy={ed?.saving} onclick={() => ed?.takeMine()}>{t('editor.clash.mine')}</Button>{/snippet}</Sheet>{/if}

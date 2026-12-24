@@ -11182,6 +11182,19 @@ zopfli 0.8.4
    limitations under the License.
 
 ================================================================================
+Microsoft Visual C++ 執行階段（只在 Windows 版）/ Microsoft Visual C++ Runtime (Windows only)
+================================================================================
+
+msvcp140*.dll、vcruntime140*.dll，放在程式旁邊，供 ONNX Runtime、llama.cpp 與 PyTorch 使用。
+檔案未經修改，來自建置所用的 Visual Studio 的 VC\Redist 資料夾，依 Microsoft Visual Studio 授權條款的可轉散發程式碼規定隨附。著作權屬於 Microsoft Corporation。
+
+msvcp140*.dll and vcruntime140*.dll are placed next to the program for ONNX Runtime, llama.cpp and PyTorch.
+Unmodified files from the VC\Redist folder of the Visual Studio used for the build, distributed as Distributable Code under the Microsoft Visual Studio licence terms. Copyright (c) Microsoft Corporation. All rights reserved.
+
+    https://learn.microsoft.com/visualstudio/releases/2026/redistribution
+    https://visualstudio.microsoft.com/license-terms/
+
+================================================================================
 工具（不包含在成品裡）/ Tools (not included)
 ================================================================================
 

@@ -6,7 +6,7 @@ import { NsdfDetector } from './detector';
 import { guardOn, matchDevice } from './mics';
 import { FillIn } from './fillin';
 import { flacFrame } from './flac';
-import { choruses, Splice, type Rule } from './timeline';
+import { Splice } from './timeline';
 import type { Chart, Part } from '@/lib/api/types';
 
 describe('timeline', () => {
@@ -39,20 +39,17 @@ describe('server transport', () => {
   it('ignores echoes of our own reports after a loop', () => { expect(isSeek(wire(20000, 1000), 1100, 10050, [wire(19000, 0), null])).toBe(false); expect(isSeek(wire(5100, 1000), 1000, 5000, [])).toBe(false); });
 });
 
-describe('loops and chorus only', () => {
+describe('loops', () => {
   /** 把片段展開成每個取樣對應的歌曲位置，取音量較大的一邊。 */
   const play = (s: Splice, v: number, n: number) => { const pos = new Array<number>(n).fill(NaN), g = new Array<number>(n).fill(0), sum = new Array<number>(n).fill(0); s.read(v, n, (o, song, len, a, b) => { for (let i = 0; i < len; i++) { const k = a + ((b - a) * i) / len; sum[o + i] += k; if (k > g[o + i]) { g[o + i] = k; pos[o + i] = song + i; } } }); return { pos, sum }; };
-  const none: Rule = { loop: null, regions: [] };
-  it('is the identity without rules', () => { const s = new Splice(500, none), r = play(s, 0, 1000); expect(r.pos[0]).toBe(500); expect(r.pos[999]).toBe(1499); expect(s.frame(200)).toBe(700); expect(s.end(5000)).toBe(4500); });
+  it('is the identity without rules', () => { const s = new Splice(500, null), r = play(s, 0, 1000); expect(r.pos[0]).toBe(500); expect(r.pos[999]).toBe(1499); expect(s.frame(200)).toBe(700); expect(s.end(5000)).toBe(4500); });
   it('loops exactly and keeps the level through the crossfade', () => {
-    const s = new Splice(10000, { loop: [10000, 20000], regions: [] }); const all: number[] = [], lv: number[] = []; for (let v = 0; v < 25600; v += 128) { const r = play(s, v, 128); all.push(...r.pos); lv.push(...r.sum); }
+    const s = new Splice(10000, [10000, 20000]); const all: number[] = [], lv: number[] = []; for (let v = 0; v < 25600; v += 128) { const r = play(s, v, 128); all.push(...r.pos); lv.push(...r.sum); }
     expect(all[10000]).toBe(10000); expect(all[9000]).toBe(19000); expect(all[15000]).toBe(15000); expect(all[20000]).toBe(10000); expect(Math.min(...lv)).toBeGreaterThan(0.99); expect(Math.max(...lv)).toBeLessThan(1.01); expect(s.end(1e9)).toBeNull();
   });
-  it('gives the same result whatever the block size', () => { const a = new Splice(0, { loop: [4000, 12000], regions: [] }), b = new Splice(0, { loop: [4000, 12000], regions: [] }), x: number[] = [], y: number[] = []; for (let v = 0; v < 30720; v += 128) x.push(...play(a, v, 128).pos); for (let v = 0; v < 30720; v += 1024) y.push(...play(b, v, 1024).pos); expect(x).toEqual(y); });
-  it('reads overlapping windows the way the stretcher does', () => { const a = new Splice(0, { loop: [0, 9600], regions: [] }); let ok = true; for (let v = -7200; v < 40000; v += 100) { const r = play(a, v, 7200); for (let i = 0; i < 7200; i += 50) if (v + i >= 0 && Number.isNaN(r.pos[i])) ok = false; } expect(ok).toBe(true); });
-  it('plays choruses back to back and then ends', () => { const s = new Splice(Splice.entry({ loop: null, regions: [[1000, 31000], [60000, 90000]] }, 0), { loop: null, regions: [[1000, 31000], [60000, 90000]] }); expect(s.frame(0)).toBe(1000); play(s, 0, 40000); expect(s.frame(30000)).toBe(60000); expect(s.end(1e6)).toBe(60000); });
-  it('accepts a new loop ahead of the playhead but not behind it', () => { const s = new Splice(0, none); play(s, 0, 48000); expect(s.setRule({ loop: [0, 96000], regions: [] }, 47000)).toBe(true); expect(s.setRule({ loop: [0, 20000], regions: [] }, 47000)).toBe(false); });
-  it('merges choruses that touch', () => { expect(choruses([{ kind: 'chorus', start_ms: 1000, end_ms: 2000 }, { kind: 'chorus', start_ms: 2100, end_ms: 3000 }, { kind: 'verse', start_ms: 4000, end_ms: 5000 }])).toEqual([[48000, 144000]]); });
+  it('gives the same result whatever the block size', () => { const a = new Splice(0, [4000, 12000]), b = new Splice(0, [4000, 12000]), x: number[] = [], y: number[] = []; for (let v = 0; v < 30720; v += 128) x.push(...play(a, v, 128).pos); for (let v = 0; v < 30720; v += 1024) y.push(...play(b, v, 1024).pos); expect(x).toEqual(y); });
+  it('reads overlapping windows the way the stretcher does', () => { const a = new Splice(0, [0, 9600]); let ok = true; for (let v = -7200; v < 40000; v += 100) { const r = play(a, v, 7200); for (let i = 0; i < 7200; i += 50) if (v + i >= 0 && Number.isNaN(r.pos[i])) ok = false; } expect(ok).toBe(true); });
+  it('accepts a new loop ahead of the playhead but not behind it', () => { const s = new Splice(0, null); play(s, 0, 48000); expect(s.setLoop([0, 96000], 47000)).toBe(true); expect(s.setLoop([0, 20000], 47000)).toBe(false); });
 });
 
 describe('decoding', () => {

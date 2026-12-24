@@ -1,5 +1,5 @@
-import { api, ApiFail, get, type Chart, type ErrorCode, type F0Track, type ImportJob, type LyricCandidate, type LyricConflict, type Song, type Tagged } from '@/lib/api';
-import { t, type Key } from '@/lib/i18n';
+import { api, ApiFail, get, type Chart, type ErrorCode, type F0Track, type ImportJob, type LyricConflict, type Song, type Tagged } from '@/lib/api';
+import { t } from '@/lib/i18n';
 import { toast } from '@/lib/state/toast.svelte';
 import { dropDraft, fingerprint, readDraft, writeDraft, type Draft } from './draft';
 import { History } from './history';
@@ -17,11 +17,9 @@ type Sel = { line: string | null; toks: ReadonlySet<number>; notes: ReadonlySet<
 const NONE: ReadonlySet<number> = new Set();
 const EMPTY: Doc = { lines: [], notes: [], offset_ms: 0, beats_ms: [], conflicts: [] };
 const pref = (k: string, v?: string) => { try { if (v === undefined) return localStorage.getItem(`kara_ed_${k}`); localStorage.setItem(`kara_ed_${k}`, v); } catch { /* 略 */ } return null; };
-export type Panel = 'lyrics' | 'conflicts' | 'sources' | 'offset';
+export type Panel = 'lyrics' | 'conflicts' | 'offset';
 /** 別人存的版本與不同處。`again`：仍要套用自己的內容時執行；省略時是儲存。 */
 export type Clash = { chart: Chart; tag: string | null; lines: number; notes: number; again?: () => Promise<unknown> };
-/** 還沒有歌詞時的版本。 */
-const NO_CHART = '""';
 /** 壓縮後的回應可能帶弱 ETag。 */
 const same = (a: string | null, b: string | null) => a?.replace(/^W\//, '') === b?.replace(/^W\//, '');
 
@@ -34,10 +32,10 @@ export class Editor {
   view = $state.raw<View>({ t0: 0, scale: 0.09, m1: 76, row: 14 }); width = $state(1000);
   tool = $state<'select' | 'draw'>('select'); snap = $state<SnapMode>((pref('snap') as SnapMode) || 'edge'); ripple = $state(false); withNotes = $state(pref('with') === '1'); follow = $state(true); guide = $state(false);
   panel = $state<Panel>('lyrics'); tap = $state.raw<TapSession | null>(null); tapCount = $state(0); tapLatency = $state(Number(pref('latency') ?? 0) || 0);
-  saving = $state(false); savedAt = $state(0); clash = $state.raw<Clash | null>(null); stale = $state.raw<Draft | null>(null); job = $state.raw<ImportJob | null>(null); candidates = $state.raw<LyricCandidate[] | null>(null);
+  saving = $state(false); savedAt = $state(0); clash = $state.raw<Clash | null>(null); stale = $state.raw<Draft | null>(null); job = $state.raw<ImportJob | null>(null);
   undoLabel = $state<string | undefined>(); redoLabel = $state<string | undefined>(); private saved = $state.raw<Doc>(EMPTY);
   readonly player = new Player(); readonly synth = new Synth();
-  private history = new History<Doc, Sel>(EMPTY); private base = ''; private tag: string | null = null; private version = 1; private savedConflicts: readonly LyricConflict[] = []; private dragging = false;
+  private history = new History<Doc, Sel>(EMPTY); private base = ''; private version = 1; private savedConflicts: readonly LyricConflict[] = []; private dragging = false;
   private draftTimer?: ReturnType<typeof setTimeout>; private poll?: ReturnType<typeof setTimeout>; private abort = new AbortController(); private warned = false; private dead = false;
 
   constructor(readonly id: string) {}
@@ -58,7 +56,7 @@ export class Editor {
     try {
       const [song, got, conflicts, f0] = await Promise.all([api.song(this.id), api.chartAt(this.id).catch((e) => { if (e instanceof ApiFail && e.code === 'not_found') return null; throw e; }), api.conflicts(this.id).catch(() => []), api.f0(this.id).catch(() => null)]);
       if (this.dead) return; this.song = song; this.f0 = f0?.cents ? f0 : null; this.player.setSong(song);
-      if (!got?.data.lines) { this.tag = got ? got.tag : NO_CHART; this.phase = 'missing'; return; }
+      if (!got?.data.lines) { this.phase = 'missing'; return; }
       this.adopt(got.data, got.tag, conflicts); const d = readDraft(this.id);
       if (d) { if (d.base === this.base) this.restore(d); else this.stale = d; }
       this.line = this.doc.lines[0]?.id ?? null; this.frame(); this.phase = 'ready'; if (this.pending.length) this.panel = 'conflicts';
@@ -67,7 +65,7 @@ export class Editor {
     } catch (e) { if (this.dead) return; this.error = e instanceof ApiFail ? e.code : 'internal'; this.phase = 'failed'; }
   }
   /** 以伺服器版本為起點，清空復原紀錄。 */
-  private adopt(chart: Chart, tag: string | null, conflicts: readonly LyricConflict[]) { this.base = fingerprint(chart); this.tag = tag; this.version = chart.version; this.savedConflicts = conflicts; this.doc = fromChart(chart, conflicts); this.saved = this.doc; this.history = new History<Doc, Sel>(this.doc); this.labels(); }
+  private adopt(chart: Chart, tag: string | null, conflicts: readonly LyricConflict[]) { this.base = fingerprint(chart); this.version = chart.version; this.savedConflicts = conflicts; this.doc = fromChart(chart, conflicts); this.saved = this.doc; this.history = new History<Doc, Sel>(this.doc); this.labels(); }
   private restore(d: Draft) { this.push(t('editor.op.restore'), fromChart(d.chart, d.conflicts)); toast(t('editor.draft_restored'), 'info', { label: t('editor.discard'), run: () => this.discard() }); }
   useStale(keep: boolean) { const d = this.stale; this.stale = null; if (d && keep) this.restore(d); else dropDraft(this.id); }
   discard() { this.push(t('editor.op.discard'), this.saved); clearTimeout(this.draftTimer); dropDraft(this.id); }
@@ -156,7 +154,7 @@ export class Editor {
       let tag = now.tag;
       for (const c of todo) { const r = await api.resolveConflict(this.id, c.id, c.use_heard, tag).catch((e) => { if (e instanceof ApiFail && e.code === 'not_found') return null; throw e; }); if (r) tag = r.tag; }
       if (todo.length) { now = await api.chartAt(this.id); if (tag && !same(now.tag, tag)) { this.conflict(now); return false; } this.base = fingerprint(now.data); this.savedConflicts = doc.conflicts; }
-      const { data: res, tag: saved } = await api.saveChart(this.id, toChart(doc, this.id, now.data.version), now.tag); this.base = fingerprint(res); this.tag = saved; this.version = res.version; this.savedConflicts = doc.conflicts; this.saved = doc; this.savedAt = Date.now(); this.clash = null; this.history.seal();
+      const { data: res } = await api.saveChart(this.id, toChart(doc, this.id, now.data.version), now.tag); this.base = fingerprint(res); this.version = res.version; this.savedConflicts = doc.conflicts; this.saved = doc; this.savedAt = Date.now(); this.clash = null; this.history.seal();
       if (this.history.present === doc) dropDraft(this.id); else this.keep(); return true;
     } catch (e) {
       if (e instanceof ApiFail && e.code === 'conflict') { const c = await api.chartAt(this.id).catch(() => null); if (c) { this.conflict(c); return false; } }
@@ -168,17 +166,9 @@ export class Editor {
   async takeMine() { const c = this.clash; if (!c?.again) { await this.save(true); return; } this.clash = null; await c.again(); }
   /** 改用別人的版本；自己的內容仍可用復原找回。 */
   async takeTheirs() { const c = this.clash; if (!c) return; if (this.phase === 'missing') { this.clash = null; await this.load(); return; } const conflicts = await api.conflicts(this.id).catch(() => this.savedConflicts); this.clash = null; this.replace(c.chart, c.tag, conflicts, t('editor.op.theirs')); }
-  private replace(chart: Chart, tag: string | null, conflicts: readonly LyricConflict[], label: string) { const doc = fromChart(chart, conflicts); this.base = fingerprint(chart); this.tag = tag; this.version = chart.version; this.savedConflicts = conflicts; this.saved = doc; this.dragging = false; this.push(label, doc); this.line ??= doc.lines[0]?.id ?? null; }
+  private replace(chart: Chart, tag: string | null, conflicts: readonly LyricConflict[], label: string) { const doc = fromChart(chart, conflicts); this.base = fingerprint(chart); this.version = chart.version; this.savedConflicts = conflicts; this.saved = doc; this.dragging = false; this.push(label, doc); this.line ??= doc.lines[0]?.id ?? null; }
 
-  // ── 更換歌詞來源 ──
-  async loadCandidates() { try { this.candidates = await api.lyricCandidates(this.id); } catch (e) { this.candidates = []; toast(t(`error.${e instanceof ApiFail ? e.code : 'internal'}` as Key), 'bad'); } }
-  /** 歌詞已被別人改過時顯示選擇，回傳 `clash`。 */
-  async applyLyrics(b: { origin: string; external_id: string } | { text: string }, tag = this.tag): Promise<boolean | 'clash'> {
-    try { this.track(await api.applyLyrics(this.id, b, tag)); return true; } catch (e) {
-      if (e instanceof ApiFail && e.code === 'conflict') { const now = await api.chartAt(this.id).catch(() => null); if (now) { this.conflict(now, () => this.applyLyrics(b, now.tag)); return 'clash'; } }
-      toast(t(`error.${e instanceof ApiFail ? e.code : 'internal'}` as Key), 'bad'); return false;
-    }
-  }
+  // ── 處理中的歌 ──
   /** 追蹤重新對時的進度，完成後載入新的譜面。 */
   track(job: ImportJob) {
     this.job = job; clearTimeout(this.poll);
@@ -186,7 +176,7 @@ export class Editor {
       let j: ImportJob; try { j = await get<ImportJob>(`/imports/${job.id}`); } catch (e) { if (this.dead) return; if (e instanceof ApiFail && !e.retryable) { this.job = null; toast(t(`error.${e.code}`), 'bad'); return; } this.poll = setTimeout(next, 3000); return; }
       if (this.dead) return; this.job = j;
       if (j.state === 'done') { try { const [now, conflicts, song] = await Promise.all([api.chartAt(this.id), api.conflicts(this.id).catch(() => []), api.song(this.id)]); this.song = song; if (this.phase === 'missing') { await this.load(); } else this.replace(now.data, now.tag, conflicts, t('editor.op.source')); this.job = null; toast(t('editor.source.done')); this.panel = this.pending.length ? 'conflicts' : 'lyrics'; } catch { this.poll = setTimeout(next, 3000); } }
-      else if (j.state !== 'failed' && j.state !== 'cancelled') this.poll = setTimeout(next, 1200);
+      else if (j.state === 'failed' || j.state === 'cancelled') { this.job = null; if (j.state === 'failed') toast(t(`error.${j.error?.code ?? 'internal'}`), 'bad'); } else this.poll = setTimeout(next, 1200);
     };
     this.poll = setTimeout(next, 800);
   }

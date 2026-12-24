@@ -1,7 +1,7 @@
 <script lang="ts">
   import { BookmarkPlus, Ellipsis, ExternalLink, FileDown, FileText, Heart, MicVocal, Package, Pencil, RefreshCw, Target, Trash2 } from '@lucide/svelte';
   import { go } from '@/app/router.svelte';
-  import { api, ApiFail, BASE, fileUrl, get, type ErrorCode, type ImportJob, type Lang, type Performance, type Song, type VocalRange } from '@/lib/api';
+  import { api, ApiFail, BASE, fileUrl, get, type ErrorCode, type ImportJob, type Performance, type Song, type VocalRange } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { suggestKey } from '@/lib/state/keyfit';
   import { room } from '@/lib/state/room.svelte';
@@ -20,11 +20,12 @@
   import { trust } from './editor/words';
   import AddButton from '../remote/AddButton.svelte';
   import Reprocess from './Reprocess.svelte';
+  import WrongLyrics from './WrongLyrics.svelte';
 
   let { params }: { params: Record<string, string> } = $props();
   let song = $state.raw<Song | null>(null), error = $state<ErrorCode | null>(null), mine = $state.raw<Performance[]>([]), range = $state.raw<VocalRange | null>(null), job = $state.raw<ImportJob | null>(null), key = $state(0);
-  let more = $state(false), redo = $state(false), remove = $state(false), exporting = $state(false), packing = $state(false), listing = $state(false), upgrading = $state(false), busy = $state(false), editing = $state(false), form = $state({ title: '', artist: '', lang: 'zh' as Lang, tags: '' });
-  const LANGS: Lang[] = ['zh', 'yue', 'nan', 'ja', 'en', 'ko', 'other', 'unknown'], FORMATS = ['lrc', 'elrc', 'ttml', 'ass', 'srt', 'ultrastar'] as const, READY = ['stems', 'lyrics', 'timing', 'melody', 'video'] as const;
+  let more = $state(false), redo = $state(false), remove = $state(false), exporting = $state(false), packing = $state(false), listing = $state(false), upgrading = $state(false), busy = $state(false), editing = $state(false), form = $state({ title: '', artist: '', tags: '' });
+  const FORMATS = ['lrc', 'elrc', 'ttml', 'ass', 'srt', 'ultrastar'] as const, READY = ['stems', 'lyrics', 'timing', 'melody', 'video'] as const;
   const ACTIVE = ['queued', 'running', 'waiting_for_gpu', 'waiting_for_host', 'waiting_for_models', 'downloading_model'], simple = $derived(song?.mode === 'simple');
   const member = $derived(!!session.me && !session.isGuest), canDelete = $derived(session.isOwner || (member && song?.added_by === session.me?.profile.id)), fav = $derived(song ? session.isFavorite(song.id) : false);
   const best = $derived(mine.reduce<Performance | null>((b, p) => (p.score && p.score.total > (b?.score?.total ?? -1) ? p : b), null)), fit = $derived(suggestKey(song?.range, range));
@@ -43,11 +44,10 @@
 
   function add(next = false) { if (song) addSong(song, { next, key }); }
   function practice() { if (!song) return; room.enqueue(song, { next: true, key }); go(`/stage?song=${encodeURIComponent(song.id)}&practice=1`); }
-  function edit() { if (!song) return; form = { title: song.title, artist: song.artist, lang: song.lang, tags: song.tags.join('、') }; editing = true; more = false; requestAnimationFrame(() => document.getElementById('f-title')?.focus()); }
-  /** 儲存名稱；`search` 時再用新的名稱找一次歌詞。分離與音高都保留。 */
-  async function save(search = false) {
-    if (!song || !form.title.trim()) return; busy = true; const id = song.id;
-    try { song = await api.patchSong(song.id, { title: form.title.trim(), artist: form.artist.trim(), lang: form.lang, tags: [...new Set(form.tags.split(/[,，、]/).map((x) => x.trim()).filter(Boolean))] }); if (search) { job = await api.reprocess(id, ['lyrics']); toast(t('editor.info.searching', { title: song.title })); } editing = false; } catch (x) { fail(x); } busy = false;
+  function edit() { if (!song) return; form = { title: song.title, artist: song.artist, tags: song.tags.join('、') }; editing = true; more = false; requestAnimationFrame(() => document.getElementById('f-title')?.focus()); }
+  async function save() {
+    if (!song || !form.title.trim()) return; busy = true;
+    try { song = await api.patchSong(song.id, { title: form.title.trim(), artist: form.artist.trim(), tags: [...new Set(form.tags.split(/[,，、]/).map((x) => x.trim()).filter(Boolean))] }); editing = false; } catch (x) { fail(x); } busy = false;
   }
   async function keep() { if (!song) return; busy = true; try { song = await api.patchSong(song.id, { temporary: false }); toast(t('import.kept', { title: song.title })); } catch (x) { fail(x); } busy = false; }
   /** 簡易模式的歌補做分離、辨識與音高。 */
@@ -67,10 +67,9 @@
         <form onsubmit={(e) => { e.preventDefault(); void save(); }}>
           <label>{t('editor.info.field.title')}<input id="f-title" class="big" bind:value={form.title} maxlength="300" required aria-invalid={!form.title.trim()} autocomplete="off" /></label>{#if !form.title.trim()}<small class="bad" role="alert">{t('editor.info.title_required')}</small>{/if}
           <label>{t('editor.info.field.artist')}<input bind:value={form.artist} maxlength="300" autocomplete="off" /></label>
-          <label>{t('editor.info.field.lang')}<select bind:value={form.lang}>{#each LANGS as l (l)}<option value={l}>{t(`common.lang.${l}`)}</option>{/each}</select></label>
           <label>{t('editor.info.field.tags')}<input bind:value={form.tags} placeholder={t('editor.info.field.tags_hint')} autocomplete="off" /></label>
-          <div class="act"><Button variant="primary" type="submit" {busy} disabled={!form.title.trim()}>{t('common.save')}</Button><Button disabled={busy || !!job || !form.title.trim()} onclick={() => save(true)}>{t('editor.info.search_again')}</Button><Button variant="ghost" onclick={() => (editing = false)}>{t('common.cancel')}</Button></div>
-          <p class="dim sm">{t(simple ? 'editor.info.search_simple' : 'editor.info.search_hint')}</p>
+          <div class="act"><Button variant="primary" type="submit" {busy} disabled={!form.title.trim()}>{t('common.save')}</Button><Button variant="ghost" onclick={() => (editing = false)}>{t('common.cancel')}</Button></div>
+          <div class="wrong"><p class="dim sm">{t('editor.wrong.lead')}</p><WrongLyrics {song} /></div>
         </form>
       {:else}
         <h1>{song.title}</h1><p class="artist">{song.artist}</p><p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}</p>
@@ -120,7 +119,7 @@
   </main>
   <Sheet bind:open={more} title={song.title} center><div class="menu">
     {#if session.me}<Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button>{/if}
-    {#if member}<Button variant="ghost" onclick={edit}><Pencil size={20} />{t('editor.info.edit_meta')}</Button><Button variant="ghost" disabled={!!job} onclick={() => { more = false; if (simple) upgrading = true; else redo = true; }}><RefreshCw size={20} />{t(simple ? 'editor.info.upgrade' : 'editor.info.reprocess')}</Button>{/if}
+    {#if member}<Button variant="ghost" onclick={edit}><Pencil size={20} />{t('editor.info.edit_meta')}</Button>{/if}<WrongLyrics {song} onpick={() => (more = false)} />{#if member}<Button variant="ghost" disabled={!!job} onclick={() => { more = false; if (simple) upgrading = true; else redo = true; }}><RefreshCw size={20} />{t(simple ? 'editor.info.upgrade' : 'editor.info.reprocess')}</Button>{/if}
     {#if !simple}<Button variant="ghost" href="/songs/{song.id}/ranking"><MicVocal size={20} />{t('editor.info.ranking')}</Button>{/if}{#if member && song.readiness.playable}<Button variant="ghost" onclick={() => { more = false; packing = true; }}><Package size={20} />{t('playlists.exp.title')}</Button>{/if}{#if song.readiness.lyrics}<Button variant="ghost" onclick={() => { more = false; exporting = true; }}><FileText size={20} />{t('editor.info.export')}</Button>{/if}
     {#if canDelete}<Button variant="danger" onclick={() => { more = false; remove = true; }}><Trash2 size={20} />{t('editor.info.delete')}</Button>{/if}</div></Sheet>
   <Sheet bind:open={exporting} title={t('editor.info.export')} center><ul class="menu">{#each FORMATS as f (f)}<li><a class="dl" href="{BASE}/songs/{song.id}/export?format={f}" download>{t(`editor.format.${f}`)}<FileDown size={18} /></a></li>{/each}</ul></Sheet>
@@ -137,7 +136,7 @@
   .hero { position: sticky; top: calc(var(--nav-h) + 28px); align-self: start; min-height: calc(100dvh - var(--nav-h) - var(--bar-h) - 76px); display: grid; align-content: end; text-shadow: 0 1px 18px rgb(0 0 0 / .5); }
   h1 { font-size: clamp(30px, calc(4.4vw * var(--scale)), calc(72px * var(--scale))); line-height: 1.12; letter-spacing: -.02em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 4; line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .06em; } .artist { font-size: calc(22px * var(--scale)); font-weight: 700; margin-top: 10px; overflow-wrap: anywhere; } .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; color: var(--ink-2); }
   .key { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 30px; } .act { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; } .rest { display: inline-flex; align-items: center; gap: inherit; }
-  form { display: grid; gap: 14px; max-width: 560px; text-shadow: none; } form label { display: grid; gap: 6px; font-weight: 700; } input, form select { min-height: 48px; padding: 0 16px; border: 1px solid var(--fill-3); border-radius: 12px; background: rgb(6 6 7 / .55); font-weight: 500; } input:focus, form select:focus { outline: 0; border-color: #fff; } input::placeholder { color: var(--ink-3); } .big { font-size: calc(26px * var(--scale)); font-weight: 900; min-height: 60px; } option { background: #17171a; } .bad { color: var(--bad); }
+  .wrong { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; } form { display: grid; gap: 14px; max-width: 560px; text-shadow: none; } form label { display: grid; gap: 6px; font-weight: 700; } input { min-height: 48px; padding: 0 16px; border: 1px solid var(--fill-3); border-radius: 12px; background: rgb(6 6 7 / .55); font-weight: 500; } input:focus { outline: 0; border-color: #fff; } input::placeholder { color: var(--ink-3); } .big { font-size: calc(26px * var(--scale)); font-weight: 900; min-height: 60px; } .bad { color: var(--bad); }
   .info section + section { margin-top: 30px; padding-top: 26px; border-top: 1px solid var(--line); } h2 { margin-bottom: 12px; } h3 { font-size: var(--t-sm); margin: 18px 0 2px; color: var(--ink-2); } small, .sm { font-size: var(--t-xs); color: var(--ink-2); font-weight: 500; }
   .best { display: inline-flex; align-items: center; gap: 18px; } .best b { display: block; font-size: 28px; font-weight: 900; line-height: 1.1; } .best small { display: block; } ol a { display: grid; grid-template-columns: minmax(0, 1fr) auto 64px 44px; align-items: center; gap: 14px; min-height: 44px; } ol b { text-align: right; } ol a > :global(b:last-child) { text-align: right; } ol a:hover, .more a:hover { text-decoration: underline; text-underline-offset: 4px; } .more { margin-top: 8px; font-weight: 700; } .more a, .warn a { display: inline-flex; align-items: center; min-height: 44px; }
   .track { position: relative; height: 22px; } .track::before { content: ''; position: absolute; inset: 10px 0 auto; height: 2px; background: var(--line); } .track i { position: absolute; border-radius: 3px; transition: left .25s var(--ease), right .25s var(--ease); } i.full { top: 10px; height: 2px; background: var(--ink-3); } i.it { top: 5px; height: 5px; background: var(--ink); } i.me { top: 13px; height: 5px; background: var(--b); } .leg { display: flex; flex-wrap: wrap; gap: 2px 22px; font-size: var(--t-sm); margin: 8px 0 2px; } .leg span { display: flex; align-items: center; gap: 8px; } u { width: 12px; height: 4px; border-radius: 2px; } u.it { background: var(--ink); } u.me { background: var(--b); }

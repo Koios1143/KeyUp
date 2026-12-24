@@ -1,7 +1,12 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { t } from '@/lib/i18n';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Stepper from '@/lib/ui/Stepper.svelte';
+  import Choice from './Choice.svelte';
+  import { langNames } from './downloads';
+  import { lacking, modeOf, remember, remembered, SOURCES } from './lyricMode';
+  import { models } from './modelStore.svelte';
   import Row from './Row.svelte';
   import { limited, proxyOk } from './proxy';
   import { label } from './sections';
@@ -9,7 +14,12 @@
   import Switch from './Switch.svelte';
   import TextRow from './TextRow.svelte';
   import YtDlp from './YtDlp.svelte';
-  const s = $derived(store.s!), i = $derived(s.import), ALL = ['lrclib', 'amll', 'netease', 'qq', 'kugou'] as const, HEIGHTS = ['720', '1080', '1440', '2160'] as const;
+  const s = $derived(store.s!), i = $derived(s.import), HEIGHTS = ['720', '1080', '1440', '2160'] as const;
+  const mode = $derived(modeOf(i.lyric_providers)), away = $derived(!!s.models.compute_host), tier = $derived(models.plan?.tier ?? s.models.tier), lack = $derived(models.plan && models.list ? lacking(models.plan, models.list) : null);
+  // 聽寫需要模型，選了才查詢是否已安裝；由另一台電腦處理時以那台為準。
+  $effect(() => { if (mode === 'listen' && !away) return untrack(() => { void models.refresh(); return models.use(); }); });
+  function setMode(v: 'search' | 'listen') { if (v === mode) return; if (v === 'listen') remember(i.lyric_providers); store.save({ import: { lyric_providers: v === 'listen' ? [] : remembered() } }); }
+  function source(p: string, on: boolean) { remember(i.lyric_providers); store.save({ import: { lyric_providers: SOURCES.filter((x) => (x === p ? on : i.lyric_providers.includes(x))) } }); }
   const path = (v: string) => (v && !/^([a-z]:[\\/]|\/|\\\\)/i.test(v) ? t('settings.path_invalid') : null);
 </script>
 
@@ -21,9 +31,21 @@
 <Row id="jobs"><Stepper label={label('jobs')} min={1} max={8} value={s.models.parallel_jobs} onchange={(v) => store.save({ models: { parallel_jobs: v } })} /></Row>
 
 <h3>{t('settings.import.sources')}</h3>
-<Row id="providers" stack>
-  <ul>{#each ALL as p (p)}<li><label><input type="checkbox" checked={i.lyric_providers.includes(p)} onchange={(e) => { const on = e.currentTarget.checked; store.save({ import: { lyric_providers: ALL.filter((x) => (x === p ? on : i.lyric_providers.includes(x))) } }); }} /><span><b>{t(`settings.import.${p}`)}</b>{#if p !== 'lrclib' && p !== 'amll'}<small>{t('settings.import.unofficial')}</small>{/if}</span></label></li>{/each}</ul>
-</Row>
+<Row id="lyric_mode" stack><Choice label={label('lyric_mode')} value={mode} options={(['search', 'listen'] as const).map((v) => ({ value: v, label: t(`settings.import.lyrics_${v}`), hint: t(`settings.import.lyrics_${v}_h`) }))} onchange={setMode} /></Row>
+{#if mode === 'search'}
+  <Row id="providers" stack>
+    <ul>{#each SOURCES as p (p)}<li><label><input type="checkbox" checked={i.lyric_providers.includes(p)} onchange={(e) => source(p, e.currentTarget.checked)} /><span><b>{t(`settings.import.${p}`)}</b>{#if p !== 'lrclib' && p !== 'amll'}<small>{t('settings.import.unofficial')}</small>{/if}</span></label></li>{/each}</ul>
+  </Row>
+{:else}
+  <div class="about" id="s-providers">
+    {#if !away}
+      {#if tier === 'off'}<p class="warn">{t('settings.import.listen_off')} <a href="/settings/models?f=tier">{t('settings.import.listen_tier')}</a></p>
+      {:else if lack?.langs.length}<p class="warn">{t(lack.coming ? 'settings.import.listen_coming' : 'settings.import.listen_missing', { langs: langNames(lack.langs) })} <a href="/settings/models?f=models">{t(lack.coming ? 'settings.import.listen_progress' : 'settings.import.listen_get')}</a></p>
+      {:else if tier === 'light'}<p class="warn">{t('settings.import.listen_light')} <a href="/settings/models?f=tier">{t('settings.import.listen_tier')}</a></p>{/if}
+    {/if}
+    <p>{t('settings.import.listen_note')}</p>
+  </div>
+{/if}
 
 <h3>{t('settings.import.connection')}</h3>
 <TextRow id="cookies" value={i.cookies_file ?? ''} placeholder={t('settings.import.cookies_ph')} note={i.cookies_file ? t('settings.import.cookies_warn') : null} check={path} onsave={(v) => store.save({ import: { cookies_file: v || null } }, { errors: { invalid_input: t('settings.path_invalid') } })} />
@@ -31,5 +53,6 @@
 <YtDlp />
 
 <style>
+  .about { display: grid; gap: 6px; padding: 0 0 14px; font-size: var(--t-xs); color: var(--ink-2); } .about p { max-width: 60ch; } .warn { color: var(--warn); } .about a { display: inline-block; padding: 12px 0; margin: -12px 0; text-decoration: underline; text-underline-offset: 3px; }
   ul { display: grid; } label { display: flex; align-items: center; gap: 14px; min-height: var(--ctl); cursor: pointer; } input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); } b { font-weight: 700; } small { font-size: var(--t-xs); color: var(--ink-2); margin-left: 12px; }
 </style>

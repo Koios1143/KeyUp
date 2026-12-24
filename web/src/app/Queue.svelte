@@ -4,11 +4,12 @@
   import { api, ApiFail, fileUrl } from '@/lib/api';
   import type { QueueItem } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
+  import { mine } from '@/lib/songs/best.svelte';
+  import SongLine from '@/lib/songs/SongLine.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
-  import Cover from '@/lib/ui/Cover.svelte';
   import { clock, keyText } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
@@ -20,7 +21,7 @@
   import History from './queue/History.svelte';
   import Item from './queue/Item.svelte';
   import { levelOf } from '@/pages/remote/permissions';
-  import { leftMs, schedule, singerNames, whyText } from './queue/queue';
+  import { isMine, leftMs, schedule, singerNames, whyText } from './queue/queue';
   import SaveForm from './queue/SaveForm.svelte';
   import { queue } from './queue/state.svelte';
 
@@ -31,12 +32,14 @@
   const coming = $derived(queue.jobs.filter((j) => j.temporary && !list.some((q) => q.song.id === j.song_id)));
   const clockTick = () => { now = Date.now(); left = leftMs(room.room, room.position()); };
 
-  onMount(() => { clockTick(); const id = setInterval(clockTick, 1000), off = queue.watch(); return () => { clearInterval(id); off(); }; });
+  /** 評級是自己的成績，只在自己演唱的歌上顯示。 */
+  const rankOf = (q: QueueItem) => (isMine(q, session.me?.profile.id) ? mine.rank(q.song.id) : null);
+  onMount(() => { mine.want(); clockTick(); const id = setInterval(clockTick, 1000), off = queue.watch(); return () => { clearInterval(id); off(); }; });
   $effect(() => { void [list, cur?.id, room.transport?.playing]; clockTick(); });
   // 設定中的歌已開始播或被刪除時回到清單。
   $effect(() => { if (open && !item) open = null; });
 
-  const tags = (q: QueueItem) => [plan.starts[q.id] ? hhmm(plan.starts[q.id]) : '', singerNames(q), q.key ? t('queue.key_tag', { k: keyText(q.key) }) : '', q.rate !== 1 ? t('queue.rate_tag', { n: Math.round(q.rate * 100) }) : '', q.chorus_only ? t('queue.chorus_tag') : '', q.scoring ? '' : t('queue.no_score_tag')].filter(Boolean);
+  const tags = (q: QueueItem) => [plan.starts[q.id] ? hhmm(plan.starts[q.id]) : '', singerNames(q), q.key ? t('queue.key_tag', { k: keyText(q.key) }) : '', q.rate !== 1 ? t('queue.rate_tag', { n: Math.round(q.rate * 100) }) : '', q.scoring ? '' : t('queue.no_score_tag')].filter(Boolean);
   async function back() { const id = open; open = null; await tick(); root?.querySelector<HTMLElement>(`[data-item="${id}"]`)?.focus(); }
   function remove(q: QueueItem) { queue.remove(q.id); open = null; toast(t('queue.removed', { title: q.song.title })); }
   /** 只有擁有者能改設定。伺服器會立刻重排，可以復原。 */
@@ -72,15 +75,14 @@
       {#if locked}<p class="note"><Lock size={18} /><span><b>{t('queue.locked')}</b>{can.add ? t('queue.locked_guest') : t(levelOf(room.room, 'can_lock') === 'owner' ? 'queue.locked_owner' : 'queue.locked_member')}</span>{#if !can.lock}<Button variant="ghost" onclick={() => room.send({ type: 'lock_queue', on: false })}>{t('queue.unlock')}</Button>{/if}</p>{/if}
       {#if can.view}<p class="note">{whyText(can.view, room.room)}</p>{/if}
 
-      {#if cur}<div class="now"><Cover song={cur.song} size={48} /><div><b class="cut">{cur.song.title}</b><small class="cut num">{[room.room?.phase === 'ready' ? t('queue.ready') : room.transport?.playing ? t('queue.now') : t('queue.paused'), singerNames(cur), t('queue.left', { t: clock(left) })].filter(Boolean).join('，')}</small></div></div>{/if}
+      {#if cur}<div class="now"><SongLine song={cur.song} rank={rankOf(cur)} length={false} note={[room.room?.phase === 'ready' ? t('queue.ready') : room.transport?.playing ? t('queue.now') : t('queue.paused'), singerNames(cur), t('queue.left', { t: clock(left) })].filter(Boolean).join('，')} /></div>{/if}
       {#if list.length}
         <Sortable items={list} label={(q) => t('remote.move', { title: q.song.title })} canMove={() => !can.reorder && list.length > 1} onmove={(q, to) => queue.move(q.id, to)} canRemove={(q) => !can.remove(q)} onremove={remove}>
           {#snippet row(q, i)}{const job = $derived(queue.jobOf(q.song.id))}
             <button type="button" class="open" data-item={q.id} aria-label="{t('queue.open_item', { title: q.song.title })}，{tags(q).join('，')}" onclick={() => (open = q.id)}>
-              <Cover song={q.song} size={48} />
-              <span class="txt"><b class="cut">{q.song.title}</b><small class="tags num">{#each tags(q) as x, n (n)}<span>{x}</span>{/each}</small>{#if job || !q.song.readiness.playable}<small class="job num">{job ? jobText(job) : t('queue.processing')}{#if job}<i style:--p={job.progress}></i>{/if}</small>{/if}</span>
+              <SongLine song={q.song} rank={rankOf(q)} note={tags(q).join('，')} length={false}>{#if job || !q.song.readiness.playable}<small class="job num">{job ? jobText(job) : t('queue.processing')}{#if job}<i style:--p={job.progress}></i>{/if}</small>{/if}</SongLine>
             </button>
-            {#if !can.reorder && i > 0}<span class="wide"><IconButton label="{t('queue.play_next')}：{q.song.title}" onclick={() => queue.move(q.id, 0)}><ArrowUpToLine size={20} /></IconButton></span>{/if}
+            {#if !can.reorder && i > 0}<span class="wide"><IconButton label="{t('queue.play_next')}：{q.song.title}" onclick={() => queue.move(q.id, 0)}><ArrowUpToLine size={20} /></IconButton></span>{:else if !can.reorder && list.length > 1}<span class="wide hold"></span>{/if}
             {#if !can.remove(q)}<span class="wide"><IconButton label="{t('queue.remove')}：{q.song.title}" onclick={() => remove(q)}><X size={20} /></IconButton></span>{/if}
             <span class="slim"><IconButton label={t('queue.open_item', { title: q.song.title })} onclick={() => (open = q.id)}><Ellipsis size={20} /></IconButton></span>
           {/snippet}
@@ -112,9 +114,10 @@
   .bar { display: flex; align-items: center; margin: 12px -10px 6px 0; min-height: var(--ctl); } .bar p { flex: 1; } .bar b, .bar small { display: block; line-height: 1.4; } .bar b { font-size: var(--t-sm); }
   .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0; } .ask p { flex: 1 1 200px; } .ask small { display: block; }
   .note { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: var(--t-sm); color: var(--ink-2); } .note span { flex: 1; } .note b { display: block; color: var(--ink); } .note :global(svg) { flex: none; }
-  .now { display: flex; align-items: center; gap: 12px; padding: 10px 0 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); } .now div { flex: 1; } .now b, .now small { display: block; }
-  .open { flex: 1; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 52px; } .open:hover b { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
-  .txt { flex: 1; } .txt b, .txt small { display: block; } .txt .tags { display: flex; flex-wrap: wrap; column-gap: 10px; } .tags span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; } .job { position: relative; padding-bottom: 5px; } .job i { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--ink) calc(var(--p) * 100%), var(--fill-2) 0); }
+  .now { display: flex; align-items: center; gap: 12px; padding: 10px 0 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
+  .open { flex: 1; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 52px; } .open:hover :global(.txt > b) { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+  .txt { flex: 1; } .txt b, .txt small { display: block; } .job { position: relative; padding-bottom: 5px; } .job i { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--ink) calc(var(--p) * 100%), var(--fill-2) 0); }
+  .hold { flex: none; width: var(--ctl); }
   .queue :global(.in) { gap: 6px; } .queue :global(.grip) { margin-right: 2px; }
   h3 { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); font-size: var(--t); } h3.first { margin-top: 0; padding-top: 6px; border: 0; } .hint { font-size: var(--t-sm); } li { display: flex; align-items: center; gap: 12px; padding: 8px 0; } img, .ph { width: 48px; height: 48px; border-radius: var(--radius); object-fit: cover; background: var(--fill-2); flex: none; }
   .none { display: grid; justify-items: center; gap: 4px; padding: 48px 0; text-align: center; } .none :global(.b) { margin-top: 14px; }

@@ -9,13 +9,18 @@ import { presetFx } from '@/lib/ui/voice-fx/fx';
 
 const Q = new URLSearchParams(location.search);
 let profiles: Profile[] = [];
+const tonight: Profile[] = [];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** 回傳 undefined 代表交給原本的處理。 */
 export async function roomApi(method: string, path: string, body: unknown): Promise<unknown> {
   if (Q.has('plain') && path.endsWith('/chart')) return { offset_ms: 0, notes: [], lines: Array.from({ length: 24 }, (_, i) => ({ id: `t${i}`, start_ms: 0, end_ms: 0, background: false, tokens: [{ text: `沒有時間的示範歌詞第 ${i + 1} 行`, start_ms: 0, end_ms: 0 }] })) };
   if (path === '/auth/guest' && Q.has('outside') && (body as { room?: string }).room !== '482715') throw new ApiFail({ code: 'room_code_required', message: '', retryable: false }, 403);
-  if (path === '/auth/guest') { const name = (body as { name: string }).name; return { token: 'mock', me: { profile: { ...profiles[3], id: `g${Date.now()}`, name }, singer: { auto_key: true, guide_level: 0.2, fill_in: true, save_recordings: false, public_scores: true }, ui: {}, favorites: [], pin_weak: false } as unknown as Me }; }
+  if (path === '/guests' && method === 'GET') return [...tonight];
+  if (path === '/guests') { const p: Profile = { ...profiles[3], id: `lg${tonight.length + 1}`, name: `訪客 ${tonight.length + 1}` }; tonight.unshift(p); return p; }
+  if (path.startsWith('/guests/')) { const i = tonight.findIndex((p) => path.endsWith(p.id)); tonight[i] = { ...tonight[i], name: (body as { name: string }).name }; for (const q of [room.room!.current, ...room.room!.queue]) for (const s of q?.singers ?? []) if (s.profile?.id === tonight[i].id) s.profile = tonight[i]; return tonight[i]; }
+  if (path === '/auth/guest' && method === 'GET') return { name: '訪客 1' };
+  if (path === '/auth/guest') { const name = (body as { name?: string }).name ?? '訪客 1'; return { token: 'mock', me: { profile: { ...profiles[3], id: `g${Date.now()}`, name }, singer: { auto_key: true, guide_level: 0.2, fill_in: true, save_recordings: false, public_scores: true }, ui: {}, favorites: [], pin_weak: false } as unknown as Me }; }
   if (path === '/rooms' && method === 'POST') { const b = body as { name: string; mode: Room['mode'] }; return { ...structuredClone(plain(room.room!)), id: 'new', code: '583021', is_local: false, name: b.name, mode: b.mode, host: 'm1', queue: [], current: null, phase: 'idle' }; }
   if (/^\/rooms\/\w+\/code$/.test(path)) { await wait(120); const x = room.room!; x.code = String(100000 + Math.floor(Math.random() * 900000)); return plain(x); }
   if (/^\/rooms\/\w+\/recorded$/.test(path)) return room.current?.singers.flatMap((s) => (s.profile ? [s.profile.id] : [])) ?? [];
@@ -27,7 +32,7 @@ const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 export function roomSend(m: ClientMessage): boolean {
   const x = room.room; if (!x) return false; const tr = x.transport, now = Date.now(), pos = room.position(), at = (p: number) => { tr.position_ms = p; tr.at = now; };
   if (m.type === 'play') { at(pos); tr.playing = true; x.phase = 'singing'; } else if (m.type === 'pause') { at(pos); tr.playing = false; } else if (m.type === 'restart') { at(0); tr.playing = true; } else if (m.type === 'seek') at(m.position_ms);
-  else if (m.type === 'set_key') tr.key = m.key; else if (m.type === 'set_rate') { at(pos); tr.rate = m.rate; } else if (m.type === 'set_mix') tr.mix = m.mix; else if (m.type === 'set_fill_in') tr.fill_in = m.on; else if (m.type === 'set_chorus_only') tr.chorus_only = m.on;
+  else if (m.type === 'set_key') tr.key = m.key; else if (m.type === 'set_rate') { at(pos); tr.rate = m.rate; } else if (m.type === 'set_mix') tr.mix = m.mix; else if (m.type === 'set_fill_in') tr.fill_in = m.on;
   else if (m.type === 'set_mic_gain' || m.type === 'set_mic_fx' || m.type === 'assign_mic') { const c = x.mics.find((y) => y.id === m.mic_id); if (c) { if (m.type === 'set_mic_gain') c.gain_db = m.gain_db; else if (m.type === 'set_mic_fx') c.fx = m.fx; else c.profile_id = m.profile_id; } }
   else if (m.type === 'set_mode') x.mode = m.mode;
   else if (m.type === 'set_feedback_guard') x.feedback.setting = m.on;

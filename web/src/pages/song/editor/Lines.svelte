@@ -9,7 +9,7 @@
   import { lineText } from './model';
   import type { Editor } from './store.svelte';
 
-  let { ed, input = $bindable() }: { ed: Editor; input?: HTMLInputElement } = $props();
+  let { ed, input = $bindable(), onwrong }: { ed: Editor; input?: HTMLInputElement; /** 整份歌詞不對 */ onwrong: () => void } = $props();
   let list = $state<HTMLOListElement>(), adding = $state<number | null>(null), draft = $state('');
   const o = $derived(ed.doc.offset_ms), at = $derived(ed.player.at - o), playing = $derived(ed.player.playing), conflicts = $derived(new Set(ed.pending.map((c) => c.line_id)));
   $effect(() => { const id = ed.line; if (id) requestAnimationFrame(() => list?.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' })); });
@@ -24,6 +24,7 @@
   const pick = (id: string) => { ed.pickLine(id); const l = ed.current; if (l && !ed.untimed && !ed.player.playing) ed.player.seek(Math.max(0, l.start_ms + o)); };
 </script>
 
+<div class="wrong"><span class="dim">{t('editor.wrong.lead')}</span><Button variant="ghost" disabled={!!ed.tap} onclick={onwrong}>{t('editor.wrong.title')}</Button></div>
 {#if !ed.doc.lines.length}<p class="none dim">{t('editor.no_lines')}</p>{/if}
 <ol bind:this={list}>
   {#each ed.doc.lines as l (l.id)}{const on = $derived(l.id === ed.line)}
@@ -43,6 +44,7 @@
 </div>
 
 <style>
+  .wrong { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-right: -12px; font-size: var(--t-sm); }
   li { border-top: 1px solid var(--line); content-visibility: auto; contain-intrinsic-size: auto 48px; scroll-margin: 60px 0; } li:first-child { border-top: 0; } .on { content-visibility: visible; } .row { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 7px 0; text-align: left; }
   .plain { grid-template-columns: minmax(0, 1fr) auto; }
   .time { color: var(--ink-3); font-size: var(--t-xs); } .txt { line-height: 1.45; overflow-wrap: anywhere; } .back { opacity: .72; } .on .txt { font-weight: 700; } .live .time { color: var(--ink); font-weight: 700; } .row:hover .txt { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }

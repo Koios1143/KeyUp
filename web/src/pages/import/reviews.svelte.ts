@@ -22,6 +22,7 @@ class Reviews {
     const i = this.jobs.findIndex((x) => x.id === j.id);
     if (!waiting(j)) { if (i >= 0) this.jobs = this.jobs.toSpliced(i, 1); } else if (i >= 0) this.jobs = this.jobs.with(i, j); else { this.jobs = [...this.jobs, j]; this.arrived(j); }
   }
+  forget(id: string) { this.jobs = this.jobs.filter((j) => j.id !== id); }
   /** 這個分頁開始的匯入。離開匯入頁後需要核對時，用一則通知帶回去。直接點唱的歌不通知。 */
   expect(j: ImportJob) { this.expected.add(j.id); }
   private get busy() { return !this.nav || quiet(this.nav.path()); }

@@ -1,16 +1,12 @@
 import type { HistoryItem, ImportJob, MicConfig, Part, Profile, QueueItem, Room, SingerSlot, Song } from '@/lib/api/types';
 import { t } from '@/lib/i18n';
 import { levelOf, permissions, type PartyRule } from '@/pages/remote/permissions';
-import { choruses, SR } from '@/stage/engine/timeline';
 
 /** 兩首歌之間：倒數（派對規則的 start_countdown_s）加上成績畫面（show_result_ms）。 */
 const READY_MS = 4000, RESULT_MS = 12000;
 
-/** 這首歌實際會播多久，已計入速度與只唱副歌。 */
-export function playMs(q: Pick<QueueItem, 'song' | 'rate' | 'chorus_only'>) {
-  const part = q.chorus_only ? choruses(q.song.sections).reduce((n, [a, b]) => n + ((b - a) / SR) * 1000, 0) : 0;
-  return (part || q.song.duration_ms) / (q.rate || 1);
-}
+/** 這首歌實際會播多久，已計入速度。 */
+export function playMs(q: Pick<QueueItem, 'song' | 'rate'>) { return q.song.duration_ms / (q.rate || 1); }
 export type Plan = { starts: Record<string, number>; end: number; total: number };
 /** 每首預計開始的時間。`left` 是目前這首剩下的毫秒數，沒有在播就是 0。 */
 export function schedule(queue: QueueItem[], now: number, left: number, resultMs = RESULT_MS, readyMs = READY_MS): Plan {
@@ -21,8 +17,7 @@ export function schedule(queue: QueueItem[], now: number, left: number, resultMs
 /** 目前這首剩下多久。成績畫面視為已結束。 */
 export function leftMs(room: Room | null, position: number) {
   const c = room?.current; if (!c || room.phase === 'result' || room.phase === 'idle') return 0;
-  const rest = c.chorus_only ? choruses(c.song.sections).reduce((n, [a, b]) => n + Math.max(0, (b / SR) * 1000 - Math.max((a / SR) * 1000, position)), 0) : 0;
-  return Math.max(0, rest || c.song.duration_ms - position) / (c.rate || 1);
+  return Math.max(0, c.song.duration_ms - position) / (c.rate || 1);
 }
 export const singerNames = (q: QueueItem) => q.singers.map((s) => s.profile?.name).filter(Boolean).join('、') || q.requested_by?.name || '';
 
@@ -30,7 +25,11 @@ const PARTS: Part[] = ['a', 'b', 'c', 'd'];
 /** 加入或移除一位演唱者；至少保留一位，最多四位。沒有變化時回傳 null。 */
 export function toggleSinger(list: SingerSlot[], p: Profile, member: string | null): SingerSlot[] | null {
   const now = list.filter((s) => s.profile), has = now.some((s) => s.profile?.id === p.id);
-  if (has) return now.length > 1 ? now.filter((s) => s.profile?.id !== p.id) : null;
+  // 移除後往前遞補，否則會空著 A 部沒有人唱。
+  if (has) {
+    const left = now.filter((s) => s.profile?.id !== p.id), order = left.map((s) => s.part).sort();
+    return left.length ? left.map((s) => ({ ...s, part: PARTS[order.indexOf(s.part)] })) : null;
+  }
   if (now.length >= PARTS.length) return null;
   return [...now, { part: PARTS.find((x) => !now.some((s) => s.part === x)) ?? 'a', profile: p, mic_id: sharesMic(now) ? now[0].mic_id : null, member_id: member }];
 }
@@ -46,7 +45,6 @@ export function shareMic(l: SingerSlot[], on: boolean, mics: MicConfig[]): Singe
 export const againKey = (h: HistoryItem, me: string | undefined) => (me && h.item.singers.length === 1 && h.item.singers[0].profile?.id === me ? h.item.key : null);
 
 export const canScore = (s: Song) => s.mode !== 'simple' && s.readiness.melody;
-export const hasChorus = (s: Song) => s.sections.some((x) => x.kind === 'chorus');
 
 export type Why = 'viewer' | 'offline' | 'item' | 'remove' | 'insert' | 'skip' | 'reorder' | 'clear' | 'lock' | 'save';
 export type QueueCan = {
@@ -77,3 +75,5 @@ export const whyText = (w: Why | 'locked', room: Room | null) => (w === 'locked'
 export const working = (j: ImportJob) => j.state !== 'done' && j.state !== 'failed' && j.state !== 'cancelled';
 /** 送出一批點歌後，實際多了幾首（已經開始播的也算）。 */
 export function countAdded(before: Set<string>, room: Room | null) { return [room?.current, ...(room?.queue ?? [])].filter((q) => q && !before.has(q.id)).length; }
+/** 自己是演唱者之一。 */
+export const isMine = (q: Pick<QueueItem, 'singers'>, me: string | undefined) => !!me && q.singers.some((s) => s.profile?.id === me);

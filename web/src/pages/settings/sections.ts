@@ -14,7 +14,7 @@ export const SECTIONS: Section[] = [
   { id: 'scoring', icon: Gauge, items: ['f_scoring', 'difficulty'] },
   { id: 'models', icon: Boxes, items: ['hardware', 'tier', 'languages', 'compute', 'prefer', 'offline', 'models', 'wait_vram', 'min_vram', 'split_backing', 'read_titles', 'overrides', 'mirror', 'python'], words: '語言 台語 粵語 下載 GPU VRAM AI 運算主機 遠端 筆電 離線' },
   { id: 'share', icon: Share2, items: ['share_on', 'share_code', 'share_clients', 'share_lists', 'share_keep'], words: '運算主機 配對 遠端 GPU' },
-  { id: 'import', icon: Download, items: ['confirm', 'height', 'keep_original', 'providers', 'jobs', 'cookies', 'proxy', 'ytdlp'] },
+  { id: 'import', icon: Download, items: ['confirm', 'height', 'keep_original', 'lyric_mode', 'providers', 'jobs', 'cookies', 'proxy', 'ytdlp'] },
   { id: 'personal', icon: UserRound, open: true, href: '/me?f=all', items: [], links: [own('auto_key', 'profile.singer.auto_key', 'profile.singer.auto_key_hint'), own('fill_in', 'profile.singer.fill_in', 'profile.singer.fill_in_hint'), own('guide', 'profile.singer.guide', 'profile.singer.guide_hint'), own('record', 'profile.singer.record', 'profile.singer.record_hint'), own('public', 'profile.singer.public', 'profile.singer.public_hint'), own('fx', 'profile.singer.fx', 'profile.singer.fx_hint'), own('pin', 'profile.singer.pin')] },
   { id: 'appearance', icon: Palette, open: true, items: ['preset', 'colors', 'glass_opacity', 'glass_blur', 'radius', 'density', 'motion', 'pitch_style', 'pitch_height', 'seconds_ahead', 'tail', 'grid', 'judge', 'lyric_layout', 'lyric_scale', 'lyric_font', 'ruby', 'chinese_reading', 'roman', 'translation', 'outline', 'idle_opacity', 'backdrop', 'subtitles', 'dim', 'clean_video', 'stage_layout', 'bg_on', 'bg_when', 'bg_seconds', 'bg_shuffle', 'bg_files', 'theme_file', 'ui_reset', 'ui_default'] },
   { id: 'network', icon: Wifi, items: ['lan', 'urls', 'room_code', 'https', 'public_url', 'ice', 'port', 'https_port'], words: 'QR 憑證 Tailscale 通道 tunnel ICE STUN TURN 線上房間 通話' },
@@ -25,7 +25,7 @@ export const SECTIONS: Section[] = [
   { id: 'about', icon: Info, open: true, items: ['version', ...('karaDesktop' in globalThis ? (['desktop'] as const) : []), 'licenses'] },
 ];
 /** 個別項目的搜尋詞，例如以前的名稱。 */
-const WORDS: Partial<Record<ItemId, string>> = { fair_queue: '公平排隊 大家輪流 輪唱 round robin fair queue', ...Object.fromEntries((['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_clear', 'can_lock', 'can_import'] as const).map((k) => [k, '權限 訪客 成員 擁有者 管理員'])) };
+const WORDS: Partial<Record<ItemId, string>> = { lyric_mode: 'ASR 辨識 聽寫 語音辨識 模型 自創曲 transcribe speech', fair_queue: '公平排隊 大家輪流 輪唱 round robin fair queue', ...Object.fromEntries((['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_clear', 'can_lock', 'can_import'] as const).map((k) => [k, '權限 訪客 成員 擁有者 管理員'])) };
 export const label = (id: ItemId) => t(`settings.items.${id}.l` as Key);
 export const hint = (id: ItemId) => t(`settings.items.${id}.h` as Key);
 

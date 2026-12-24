@@ -6,11 +6,11 @@
 import { release, type AudioWorkletProcessorLike } from './capture.worklet';
 import 'signalsmith-stretch';
 import type { Mark } from './clock';
-import { MIN_LOOP, Splice, SR, type Range } from './timeline';
+import { MIN_LOOP, Splice, SR, type Loop } from './timeline';
 
 export const CHUNK = 65536;
 export type ToPlayer =
-  | { t: 'open'; stems: number; frames: number; regions: Range[] }
+  | { t: 'open'; stems: number; frames: number }
   | { t: 'pcm'; stem: number; index: number; data: Int16Array; upto: number }
   | { t: 'end'; stem: number; frames: number }
   | { t: 'close' }
@@ -18,7 +18,7 @@ export type ToPlayer =
   | { t: 'seek'; pos: number }
   | { t: 'tune'; rate: number; key: number }
   | { t: 'slew'; k: number }
-  | { t: 'region'; loop: [number, number] | null; chorus: boolean }
+  | { t: 'loop'; loop: [number, number] | null }
   | { t: 'gain'; g: number[] }
   | { t: 'fill'; level: number; to: number }
   | { t: 'link'; port: MessagePort }
@@ -47,9 +47,9 @@ class Player extends Base {
   // @ts-expect-error 覆寫成存取器
   get port(): MessagePort { const s = this as unknown as { _p?: object }; return (s._p ??= { postMessage() {}, onmessage: null }) as MessagePort; }
   private out: MessagePort; private link: MessagePort | null = null;
-  private stems: Stem[] = []; private total = 0; private regions: Range[] = [];
-  private splice = new Splice(0, { loop: null, regions: [] });
-  private loop: [number, number] | null = null; private chorus = false;
+  private stems: Stem[] = []; private total = 0;
+  private splice = new Splice(0, null);
+  private loop: [number, number] | null = null;
   private want = false; private running = false; private starved = false; private dead = false;
   private head = 0; private tunes: Tune[] = [{ n: 0, v: 0, rate: 1, semis: 0, st: false }];
   private startAt = 0; private env = 0; private xf = 0; private stopping = false; private onStop: (() => void) | null = null;
@@ -70,8 +70,8 @@ class Player extends Base {
   private handle(m: ToPlayer) {
     switch (m.t) {
       case 'open':
-        this.stems = Array.from({ length: m.stems }, () => ({ chunks: [], ready: 0, frames: -1 })); this.total = m.frames; this.regions = m.regions;
-        this.want = this.running = this.starved = this.dead = this.stopping = false; this.onStop = null; this.loop = null; this.chorus = false; this.fill = 0; this.env = 0; this.xf = 0; this.head = 0; this.place(0); this.markStop('seek'); break;
+        this.stems = Array.from({ length: m.stems }, () => ({ chunks: [], ready: 0, frames: -1 })); this.total = m.frames;
+        this.want = this.running = this.starved = this.dead = this.stopping = false; this.onStop = null; this.loop = null; this.fill = 0; this.env = 0; this.xf = 0; this.head = 0; this.place(0); this.markStop('seek'); break;
       case 'pcm': { const s = this.stems[m.stem]; if (s) { s.chunks[m.index] = m.data; s.ready = m.upto; } break; }
       case 'end': { const s = this.stems[m.stem]; if (s) { s.frames = m.frames; s.ready = Infinity; } if (this.stems.every((x) => x.frames >= 0)) this.total = Math.max(...this.stems.map((x) => x.frames)); break; }
       case 'close': this.stems = []; this.want = this.running = false; this.env = 0; break;
@@ -80,7 +80,7 @@ class Player extends Base {
       case 'seek': { const from = this.songMs(this.headNow()); const s = Math.max(0, (m.pos * SR) / 1000); this.dead = false; this.jump(() => { this.place(s); this.markStop('seek', from); }); break; }
       case 'tune': if (m.rate !== this.rate || m.key !== this.key) { this.rate = m.rate; this.key = m.key; this.retune(); } break;
       case 'slew': if (m.k !== this.slew) { this.slew = m.k; this.retune(); } break;
-      case 'region': this.region(m.loop, m.chorus); break;
+      case 'loop': this.setLoop(m.loop); break;
       case 'gain': this.target = m.g; break;
       case 'fill': this.fill = m.level; this.fillTo = m.to; break;
       case 'link': this.link = m.port; m.port.onmessage = (e: MessageEvent<ToPlayer>) => this.handle(e.data); break;
@@ -89,11 +89,11 @@ class Player extends Base {
   }
 
   // ---- 位置 ----
-  private rule() {
+  private range(): Loop {
     const a = this.loop && Math.round((this.loop[0] * SR) / 1000), b = this.loop && Math.min(Math.round((this.loop[1] * SR) / 1000), this.total);
-    return { loop: a !== null && b !== null && b - a >= MIN_LOOP ? ([a, b] as Range) : null, regions: this.chorus ? this.regions : [] };
+    return a !== null && b !== null && b - a >= MIN_LOOP ? [a, b] : null;
   }
-  private place(song: number) { const r = this.rule(); this.splice = new Splice(Splice.entry(r, Math.round(Math.min(song, Math.max(0, this.total)))), r); this.head = 0; this.announced = -1; }
+  private place(song: number) { const r = this.range(); this.splice = new Splice(Splice.entry(r, Math.round(Math.min(song, Math.max(0, this.total)))), r); this.head = 0; this.announced = -1; }
   private seg(n: number): Tune { let t = this.tunes[0]; for (const x of this.tunes) if (x.n <= n) t = x; return t; }
   private vAt(n: number) { const t = this.seg(n); return t.v + (n - t.n) * t.rate; }
   private headNow() { return this.running && currentFrame >= this.startAt ? this.vAt(currentFrame) : this.head; }
@@ -126,11 +126,11 @@ class Player extends Base {
     this.tunes = this.tunes.filter((t) => t.n < n && t.n >= now.n); this.tunes.push({ n, v, rate, semis: this.key, st });
     if (n <= this.announcedAt) this.announced = -1; this.mark(n, this.songMs(v), rate, 'tune');
   }
-  private region(loop: [number, number] | null, chorus: boolean) {
-    if (JSON.stringify(loop) === JSON.stringify(this.loop) && chorus === this.chorus) return;
-    this.loop = loop; this.chorus = chorus; if (!this.stems.length) return;
+  private setLoop(loop: [number, number] | null) {
+    if (JSON.stringify(loop) === JSON.stringify(this.loop)) return;
+    this.loop = loop; if (!this.stems.length) return;
     const v = this.headNow();
-    if (this.dead || !this.splice.setRule(this.rule(), v)) { const s = this.splice.frame(v), from = this.songMs(v); this.jump(() => { this.place(s); this.markStop('seek', from); }); } else this.announced = -1;
+    if (this.dead || !this.splice.setLoop(this.range(), v)) { const s = this.splice.frame(v), from = this.songMs(v); this.jump(() => { this.place(s); this.markStop('seek', from); }); } else this.announced = -1;
   }
   private ready(v: number, ahead: number) { const need = this.splice.frame(v) + ahead; return this.stems.every((s) => s.ready >= Math.min(need, this.total)); }
 

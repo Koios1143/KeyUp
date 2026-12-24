@@ -4,12 +4,13 @@
  * 簡易模式：`demo-simple`（有逐句時間）、`demo-plain`（只有文字）、`demo-once`（一次性點歌）。
  * 網址參數：?clash（存檔時已被別人更新）、?noaudio、?nochart、?fail（載入失敗）、?deny（存檔被拒）。
  */
-import { ApiFail, type Chart, type F0Track, type ImportJob, type Line, type LyricCandidate, type LyricConflict, type MockIo, type Note, type Song } from '@/lib/api';
+import { ApiFail, type Chart, type F0Track, type ImportJob, type Line, type ConfirmRequest, type LyricConflict, type LyricSearch, type ReviewLyrics, type MockIo, type Note, type Song } from '@/lib/api';
+import { reviewOf, searchLyrics } from './mock-confirm';
 import { fingerprint } from '@/pages/song/editor/draft';
 import { tokenize } from '@/pages/song/editor/tokenize';
 
 type World = { songs: Song[]; unhandled: symbol; chartOf: (s: Song) => Chart };
-type Pack = { song: Song; chart: Chart; conflicts: LyricConflict[]; f0?: F0Track; urls?: Record<string, string> };
+type Pack = { song: Song; chart: Chart; conflicts: LyricConflict[]; f0?: F0Track; urls?: Record<string, string>; edited?: boolean; fixed?: Partial<ReviewLyrics>; /** 上次「歌詞不對」套用之前的內容 */ before?: Pick<Pack, 'song' | 'chart' | 'conflicts' | 'edited' | 'fixed'> };
 const flag = (k: string) => new URLSearchParams(location.search).has(k);
 const rand = (seed: number) => () => { seed = (seed * 48271) % 2147483647; return seed / 2147483647; };
 const ZH = ['站前的鐘停在九點四十', '我把車票折成一半', '你說下一班就回來', '街燈一盞一盞亮起', '雨還沒有決定要不要下', '如果列車晚一點開', '我們就多說一句話', '讓末班車慢慢走', '讓城市替我們保留', '這一段沒有說完的路', '你站在月台那一頭', '我揮手你沒有看見', '後來我也學會等待', '等一盞燈等一個人', '等雨停了再出發'];
@@ -73,11 +74,10 @@ export function editorMock(w: World) {
   const pack = (id: string): Pack | null => {
     const old = packs.get(id); if (old) return old; const s = w.songs.find((x) => x.id === id); let p = demo(id);
     if (!p && s) { const c = structuredClone(w.chartOf(s)), beat = 60000 / (s.bpm ?? 100); if (c.beats_ms.length < 2) c.beats_ms = Array.from({ length: Math.floor(s.duration_ms / beat) }, (_, i) => Math.round(14000 % beat + i * beat)); p = { song: s, chart: c, conflicts: Array.from({ length: s.quality.conflicts }, (_, k) => { const l = c.lines[k * 3 + 1], t = l.tokens[2]; return { id: `c${k}`, line_id: l.id, start_ms: t.start_ms, end_ms: t.end_ms, source_text: t.text, heard_text: ['燈', '走', '裡'][k % 3], use_heard: false, confidence: 0.4 + k * 0.25, resolved: false }; }) }; }
-    if (p) packs.set(id, p); return p;
+    if (p) { p.edited = flag('edited'); if (flag('listed')) p.song = { ...p.song, quality: { ...p.song.quality, needs_review: true } }; packs.set(id, p); } return p;
   };
   const f0 = (p: Pack) => (p.f0 ??= voice(p.chart.notes, p.song.duration_ms, 3));
   const publicSong = (p: Pack): Song => { p.urls ??= flag('noaudio') ? {} : render(f0(p), p.chart.beats_ms, 55, p.song.duration_ms); return { ...p.song, stems: Object.fromEntries(Object.entries(p.urls).filter(([k]) => k === 'original' || p.song.mode !== 'simple').map(([k, path]) => [k, { path, mime: 'audio/wav', bytes: p.song.duration_ms * 90, gain_db: 0 }])), readiness: { ...p.song.readiness, lyrics: p.chart.lines.length > 0 } }; };
-  const candidates = (p: Pack): LyricCandidate[] => { const lrc = p.chart.lines.filter((l) => !l.background).slice(0, 12).map((l) => l.tokens.map((t) => t.text).join('')).join('\n'), d = p.song.duration_ms, c = (origin: LyricCandidate['origin'], score: number | null, word: boolean, line: boolean, dur: number, preview = lrc): LyricCandidate => ({ origin, external_id: `${origin}-1`, title: p.song.title, artist: p.song.artist, duration_ms: dur, has_line_sync: line, has_word_sync: word, match_score: score, preview }); return [c('lrclib', 0.93, false, true, d), c('amll', 0.89, true, true, d + 700), c('netease', 0.71, false, true, d + 14000), c('kugou', 0.32, false, false, d - 32000, '另一首同名的歌\n內容不同'), c('qq', null, false, true, d)]; };
   const makeJob = (id: string, p: Pack, text?: string): ImportJob => { const job: ImportJob = { id: `ed${jobs.size}`, song_id: id, title: p.song.title, artist: p.song.artist, state: 'running', mode: p.song.mode, temporary: p.song.temporary, progress: 0.05, notes: [], stages: [], created_at: Date.now() }; jobs.set(job.id, { job, at: Date.now(), id, text }); return job; };
   /** 只處理編輯器相關的路徑，其餘回傳 `unhandled`。 */
   return async (method: string, path: string, body: unknown, io: MockIo): Promise<unknown> => {
@@ -90,14 +90,21 @@ export function editorMock(w: World) {
     if (!sub) { if (method === 'DELETE') { const i = w.songs.findIndex((s) => s.id === id); if (i >= 0) w.songs.splice(i, 1); packs.delete(id); return undefined; } if (method === 'PATCH') { p.song = { ...p.song, ...(body as Partial<Song>) }; const s = w.songs.find((x) => x.id === id); if (s) Object.assign(s, body); } return publicSong(p); }
     // 與伺服器相同：版本不符就不寫入。`?clash` 模擬別人剛好存了新版本。
     const other = () => { clashed = true; p.chart = { ...p.chart, lines: p.chart.lines.map((l, i) => (i === 2 ? { ...l, translations: { 'zh-Hant': '別人加上的翻譯' } } : l)) }; }, tag = () => `"${fingerprint(p.chart)}"`;
-    if (sub === '/lyrics/apply' && flag('clash') && !clashed) other();
     if (io.tag !== null && (method === 'PUT' || method === 'POST') && io.tag !== tag()) throw new ApiFail({ code: 'conflict', message: 'mock', retryable: false }, 409);
-    if (sub === '/chart') { if (flag('nochart') && !jobs.size) throw new ApiFail({ code: 'not_found', message: 'mock', retryable: false }, 404); if (method === 'PUT') { if (flag('deny')) throw new ApiFail({ code: 'forbidden', message: 'mock', retryable: false }, 403); p.chart = structuredClone(body as Chart); io.tag = tag(); return structuredClone(p.chart); } if (flag('clash') && packs.has(id) && localStorage.getItem(`kara_draft:${id}`) && !clashed) other(); io.tag = tag(); return structuredClone(p.chart); }
+    if (sub === '/chart') { if (flag('nochart') && !jobs.size) throw new ApiFail({ code: 'not_found', message: 'mock', retryable: false }, 404); if (method === 'PUT') { if (flag('deny')) throw new ApiFail({ code: 'forbidden', message: 'mock', retryable: false }, 403); p.edited = true; p.chart = structuredClone(body as Chart); io.tag = tag(); return structuredClone(p.chart); } if (flag('clash') && packs.has(id) && localStorage.getItem(`kara_draft:${id}`) && !clashed) other(); io.tag = tag(); return structuredClone(p.chart); }
     if (sub === '/f0') return f0(p);
     if (sub === '/conflicts') return structuredClone(p.conflicts);
     if (sub.startsWith('/conflicts/')) { const c = p.conflicts.find((x) => x.id === sub.split('/')[2]); if (c) { c.use_heard = (body as { use_heard: boolean }).use_heard; c.resolved = true; } p.song = { ...p.song, quality: { ...p.song.quality, conflicts: p.conflicts.filter((x) => !x.resolved).length } }; io.tag = tag(); return p.conflicts; }
-    if (sub === '/lyrics/candidates') return candidates(p);
-    if (sub === '/lyrics/apply') return makeJob(id, p, (body as { text?: string }).text ?? candidates(p).find((c) => c.external_id === (body as { external_id: string }).external_id)?.preview);
+    // 「歌詞不對」。`?edited`：手動修改過；`?listed`：列在待檢查；`?noname`：沒有歌手也沒有歌詞。
+    if (sub === '/review') { const v = reviewOf(p.song, 0); v.doubts = []; v.lang = p.song.lang; if (flag('noname')) { v.artist = ''; v.lyrics = null; v.others = []; } else if (p.fixed) Object.assign(v.lyrics!, p.fixed); return { review: v, edited: !!p.edited, can_undo: !!p.before, job_id: [...jobs.values()].find((x) => x.id === id && x.job.state === 'running')?.job.id ?? null }; }
+    if (sub === '/lyrics/search') return searchLyrics(null, p.song, body as LyricSearch);
+    if (sub === '/fix') {
+      const b = body as ConfirmRequest, words = !!(b.lyrics || b.candidate || b.lang); await new Promise((r) => setTimeout(r, 400)); if (p.edited && words && !b.discard_edits) throw new ApiFail({ code: 'conflict', message: 'mock', retryable: false }, 409);
+      p.before = structuredClone({ song: p.song, chart: p.chart, conflicts: p.conflicts, edited: p.edited, fixed: p.fixed }); const next = { title: b.title ?? p.song.title, artist: b.artist ?? p.song.artist, lang: b.lang ?? p.song.lang, quality: { ...p.song.quality, needs_review: false } }; p.song = { ...p.song, ...next }; Object.assign(w.songs.find((x) => x.id === id) ?? {}, next); if (!words) return { song: publicSong(p), job: null };
+      const f = b.candidate ? [...reviewOf(p.song, 0).others, ...(await searchLyrics(null, p.song, { query: '' }, 0)).candidates].find((c) => c.external_id === b.candidate!.external_id) : null, text = b.lyrics ?? f?.preview; p.edited = false; p.fixed = f ? { origin: f.origin, external_id: f.external_id, preview: f.preview, duration_ms: f.duration_ms } : { origin: b.lyrics ? 'user' : 'model', external_id: '', ...(text ? { preview: text } : {}) };
+      return { song: publicSong(p), job: makeJob(id, p, text) };
+    }
+    if (sub === '/fix/undo') { for (const x of jobs.values()) if (x.id === id && x.job.state === 'running') x.job = { ...x.job, state: 'cancelled' }; const o = p.before; if (!o) throw new ApiFail({ code: 'not_found', message: 'mock', retryable: false }, 404); Object.assign(p, o, { before: undefined }); Object.assign(w.songs.find((x) => x.id === id) ?? {}, { title: o.song.title, artist: o.song.artist }); return { song: publicSong(p), job: null }; }
     if (sub === '/reprocess') { const s = (body as { stages: string[] }).stages; if (!s.length || s.includes('fetch')) throw new ApiFail({ code: 'invalid', message: 'mock', retryable: false } as never, 400); if (p.song.mode === 'simple' && s.includes('separate')) p.song = { ...p.song, mode: 'full', readiness: { ...p.song.readiness, stems: true, melody: true } }; return makeJob(id, p); }
     if (sub === '/leaderboard') return [];
     return w.unhandled;

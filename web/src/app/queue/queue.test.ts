@@ -3,22 +3,23 @@ import type { HistoryItem, Member, MicConfig, PartySettings, Profile, QueueItem,
 import { againKey, countAdded, leftMs, playMs, queueCan, schedule, shareMic, sharesMic, toggleSinger, whyText } from './queue';
 
 const who = (id: string, role = 'member') => ({ id, name: id, role }) as Profile;
-const item = (id: string, o: Partial<QueueItem> = {}, ms = 200000) => ({ id, song: { id: `s-${id}`, duration_ms: ms, sections: [{ kind: 'chorus', start_ms: 60000, end_ms: 90000 }, { kind: 'chorus', start_ms: 150000, end_ms: 180000 }] }, requested_by: who('p1'), singers: [], key: 0, rate: 1, chorus_only: false, ...o }) as unknown as QueueItem;
+const item = (id: string, o: Partial<QueueItem> = {}, ms = 200000) => ({ id, song: { id: `s-${id}`, duration_ms: ms }, requested_by: who('p1'), singers: [], key: 0, rate: 1, ...o }) as unknown as QueueItem;
 const party = (o: Partial<PartySettings> = {}) => ({ can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_clear: 'members', can_lock: 'members', can_import: 'everyone', ...o }) as PartySettings;
 const mem = (id: string, role: string, kind = 'remote') => ({ id, kind, order: 0, mic: false, connected: true, profile: who(`p-${id}`, role) }) as unknown as Member;
 const mk = (o: Partial<Room> = {}) => ({ code: '4827', is_local: true, mode: 'local', phase: 'singing', host: 'm', members: [mem('m', 'member'), mem('g', 'guest'), mem('v', 'member', 'viewer')], queue: [], current: item('now'), queue_locked: false, party: party(), ...o }) as unknown as Room;
 
 describe('time estimates', () => {
-  it('rate and chorus only change the length', () => { expect(playMs(item('a'))).toBe(200000); expect(playMs(item('a', { rate: 1.25 }))).toBe(160000); expect(playMs(item('a', { chorus_only: true }))).toBe(60000); expect(playMs({ ...item('a', { chorus_only: true }), song: { ...item('a').song, sections: [] } })).toBe(200000); });
+  it('only the rate changes the length', () => { expect(playMs(item('a'))).toBe(200000); expect(playMs(item('a', { rate: 1.25 }))).toBe(160000); });
   it('adds what is left, the result screen and the countdown', () => { const p = schedule([item('a'), item('b')], 1000, 50000, 12000); expect(p.starts).toEqual({ a: 1000 + 50000 + 16000, b: 1000 + 50000 + 16000 + 200000 + 16000 }); expect(p.end).toBe(p.starts.b + 200000); expect(p.total).toBe(400000); });
   it('no result screen when nothing is playing', () => { expect(schedule([item('a')], 0, 0, 12000).starts.a).toBe(4000); expect(schedule([], 5, 0).end).toBe(5); });
-  it('time left of the current song', () => { expect(leftMs(mk(), 50000)).toBe(150000); expect(leftMs(mk({ current: item('n', { rate: 0.5 }) }), 100000)).toBe(200000); expect(leftMs(mk({ current: item('n', { chorus_only: true }) }), 75000)).toBe(45000); expect(leftMs(mk({ phase: 'result' }), 0)).toBe(0); expect(leftMs(mk(), 999999)).toBe(0); expect(leftMs(null, 0)).toBe(0); });
+  it('time left of the current song', () => { expect(leftMs(mk(), 50000)).toBe(150000); expect(leftMs(mk({ current: item('n', { rate: 0.5 }) }), 100000)).toBe(200000); expect(leftMs(mk({ phase: 'result' }), 0)).toBe(0); expect(leftMs(mk(), 999999)).toBe(0); expect(leftMs(null, 0)).toBe(0); });
 });
 describe('singers', () => {
   const s = (id: string, part: string) => ({ part, profile: who(id) }) as SingerSlot;
   it('fills the first free part, keeps at least one, at most four', () => {
     expect(toggleSinger([s('x', 'b')], who('y'), 'm1')?.map((v) => [v.profile?.id, v.part, v.member_id ?? null])).toEqual([['x', 'b', null], ['y', 'a', 'm1']]);
     expect(toggleSinger([s('x', 'a'), s('y', 'b')], who('x'), null)?.map((v) => v.profile?.id)).toEqual(['y']); expect(toggleSinger([s('x', 'a')], who('x'), null)).toBeNull();
+    expect(toggleSinger([s('x', 'a'), s('z', 'c'), s('y', 'b')], who('x'), null)?.map((v) => [v.profile?.id, v.part])).toEqual([['z', 'b'], ['y', 'a']]);
     expect(toggleSinger(['a', 'b', 'c', 'd'].map((p) => s(p, p)), who('z'), null)).toBeNull(); expect(toggleSinger([{ part: 'a' } as SingerSlot], who('y'), null)?.length).toBe(1);
   });
   it('one microphone for everyone', () => {

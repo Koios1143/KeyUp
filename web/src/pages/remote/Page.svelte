@@ -17,6 +17,7 @@
   import { clock, keyText } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
+  import WrongLyrics from '../song/WrongLyrics.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Stepper from '@/lib/ui/Stepper.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
@@ -75,7 +76,7 @@
       <header>
         <a class="cut" href="/room">{room.room.name}<span class="num">{room.room.code}</span></a>
         {#if session.info?.features.microphone !== false || rtc.use.phoneMic || room.room.mics.length}<button type="button" class={['mic', { on: phoneOn }]} aria-label={t('remote.mic.open')} onclick={() => (micOpen = true)}><i style:transform="scaleY({rtc.use.phoneMic ? rtc.level : 0})"></i>{#if rtc.use.phoneMic && !phoneOn}<MicOff size={20} />{:else}<Mic size={20} />{/if}<span>{t('common.mic')}</span></button>{/if}
-        {#if mediaSupported}<IconButton label={t('remote.more')} onclick={() => (more = true)}><Ellipsis /></IconButton>{/if}
+        {#if mediaSupported || (song && session.me)}<IconButton label={t('remote.more')} onclick={() => (more = true)}><Ellipsis /></IconButton>{/if}
       </header>
       {#if !live}<p class="note" role="status">{t('common.offline')}</p>{:else if room.room.feedback?.active.length}<p class="note" role="status">{t('remote.guard.active')}</p>{:else if !stage}<p class="note" role="status">{t('remote.no_stage')}</p>{:else if why}<p class="note">{why}</p>{/if}
 
@@ -118,9 +119,10 @@
 
 <Sheet bind:open={micOpen} title={t('remote.mic.title')}><PhoneMic /><div class="hostmics"><Mics /><Guard /></div></Sheet>
 <Sheet bind:open={singers} title={t('remote.singers')}><Singers /></Sheet>
-<Sheet bind:open={more} title={t('remote.more')} center><Toggle label={t('remote.lockscreen')} hint={t('remote.lockscreen_hint')} checked={lock} onchange={setLock} /></Sheet>
+<Sheet bind:open={more} title={t('remote.more')} center>{#if song}<div class="wrong"><WrongLyrics {song} onpick={() => (more = false)} /></div>{/if}{#if mediaSupported}<Toggle label={t('remote.lockscreen')} hint={t('remote.lockscreen_hint')} checked={lock} onchange={setLock} />{/if}</Sheet>
 
 <style>
+  .wrong { margin: 0 0 8px calc(-20px * var(--scale)); }
   .hostmics { margin-top: 24px; border-top: 1px solid var(--line); } .hostmics :global(h2) { margin: 18px 0 4px; font-size: var(--t-lg); }
   .remote { position: relative; min-height: 100%; padding: 0 var(--gut) calc(84px + env(safe-area-inset-bottom)); overflow: clip; }
   .bg { position: absolute; inset: 0 0 auto; height: min(62dvh, 560px); background-size: cover; background-position: center; -webkit-mask: linear-gradient(#000 45%, transparent); mask: linear-gradient(#000 45%, transparent); animation: show .5s var(--ease); } @keyframes show { from { opacity: 0; } }

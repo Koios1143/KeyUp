@@ -1,15 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiFail, useMock, type Chart, type ImportJob, type LyricConflict, type MockIo } from '@/lib/api';
+import { ApiFail, useMock, type Chart, type LyricConflict, type MockIo } from '@/lib/api';
 import { fingerprint } from './draft';
 import * as L from './lyrics';
-import { lineText } from './model';
 import { Editor } from './store.svelte';
 
 /** 與伺服器相同的規則：帶了版本而版本不同時回 409，不寫入。 */
 class Server {
   chart: Chart | null = { song_id: 's', version: 1, offset_ms: 0, beats_ms: [], downbeats_ms: [], notes: [], lines: ['燈還亮著', '等下一班'].map((x, i) => line(`l${i}`, x, 1000 + i * 3000)) };
   conflicts: LyricConflict[] = [{ id: 'c0', line_id: 'l0', start_ms: 1600, end_ms: 1900, source_text: '亮', heard_text: '量', use_heard: false, confidence: 0.5, resolved: false }];
-  log: string[] = []; jobs = 0;
+  log: string[] = [];
   /** 在下一個要求到達前執行，模擬別人剛好存檔。 */
   before: ((what: string) => void) | null = null;
   tag = () => (this.chart ? `"${fingerprint(this.chart)}"` : '""');
@@ -22,7 +21,6 @@ class Server {
     if (p === '/chart') { if (method === 'PUT') this.chart = structuredClone(body as Chart); if (!this.chart) throw fail('not_found', 404); io.tag = this.tag(); return structuredClone(this.chart); }
     if (p === '/conflicts') return structuredClone(this.conflicts);
     if (p.startsWith('/conflicts/')) { const heard = (body as { use_heard: boolean }).use_heard; this.conflicts = this.conflicts.map((c) => ({ ...c, use_heard: heard, resolved: true })); this.chart!.lines[0].tokens[2].text = heard ? '量' : '亮'; io.tag = this.tag(); return this.conflicts; }
-    if (p === '/lyrics/apply') { this.jobs++; return { id: 'j', song_id: 's', state: 'running', progress: 0 } as ImportJob; }
     if (path === '/imports') return [];
     throw fail('not_found', 404);
   };
@@ -56,19 +54,5 @@ describe('two people editing one song', () => {
     rename('我的'); s.someoneElse('甲'); expect(await ed.save()).toBe(false); s.someoneElse('乙');
     await ed.takeMine(); expect(ed.clash).not.toBeNull(); expect(texts(s)).toEqual(['燈還亮著', '等下一班', '甲', '乙']);
     await ed.takeMine(); expect(ed.clash).toBeNull(); expect(texts(s)).toEqual(['燈還亮著', '我的']);
-  });
-  it('asks before replacing lyrics that someone changed, and can go on', async () => {
-    s.someoneElse('別人'); expect(await ed.applyLyrics({ text: '新歌詞' })).toBe('clash'); expect(s.jobs).toBe(0); expect(ed.clash?.lines).toBe(1);
-    await ed.takeMine(); expect(s.jobs).toBe(1); expect(ed.clash).toBeNull(); expect(ed.job?.id).toBe('j');
-  });
-  it('keeps their version when chosen, without starting a job', async () => {
-    s.someoneElse('別人'); await ed.applyLyrics({ text: '新歌詞' }); await ed.takeTheirs();
-    expect(s.jobs).toBe(0); expect(ed.dirty).toBe(false); expect(ed.doc.lines.map(lineText)).toContain('別人');
-    expect(await ed.applyLyrics({ text: '新歌詞' })).toBe(true); expect(s.jobs).toBe(1);
-  });
-  it('notices lyrics added while there were none', async () => {
-    ed.dispose(); s.chart = null; ed = new Editor('s'); await ed.load(); expect(ed.phase).toBe('missing');
-    s.someoneElse('別人'); expect(await ed.applyLyrics({ text: '新歌詞' })).toBe('clash'); expect(s.jobs).toBe(0);
-    await ed.takeTheirs(); expect(ed.phase).toBe('ready'); expect(ed.doc.lines.map(lineText)).toEqual(['別人']);
   });
 });

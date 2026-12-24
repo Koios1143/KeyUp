@@ -10,7 +10,7 @@ import { columns, compute, fromRms } from './peaks';
 import { TapSession } from './tap';
 import { edges, firstVisible, fit, gridAt, longest, msOf, snap, xOf, zoomAt } from './time';
 import { diffText, segment, tokenize } from './tokenize';
-import { matchWords, sniff, trust } from './words';
+import { sniff, trust } from './words';
 import copy from '@/lib/i18n/zh-Hant/editor';
 
 const tok = (text: string, a: number, b: number) => ({ text, start_ms: a, end_ms: b, ruby: null, roman: null, confidence: 0.9 });
@@ -151,7 +151,7 @@ describe('格式與用詞', () => {
     expect(sniff('第一句\n第二句')).toBe('plain'); expect(sniff('[00:12.30]第一句')).toBe('lrc'); expect(sniff('[00:12.30]<00:12.30>第<00:12.60>一')).toBe('elrc'); expect(sniff('<?xml version="1.0"?><tt xmlns="x">')).toBe('ttml');
     expect(sniff('[Script Info]\nTitle: x')).toBe('ass'); expect(sniff('1\n00:00:12,300 --> 00:00:14,000\n句')).toBe('srt'); expect(sniff('[1200,3000](1200,300,0)字')).toBe('yrc'); expect(sniff('#TITLE:x\n#BPM:120')).toBe('ultrastar');
   });
-  it('沒有分數時不說符合', () => { expect(matchWords(null)).toBe('unknown'); expect(matchWords(0.93)).toBe('good'); expect(matchWords(0.3)).toBe('low'); expect(trust(0.5)).toBe('low'); });
+  it('分數低時建議檢查', () => { expect(trust(0.5)).toBe('low'); });
 });
 describe('版本指紋', () => {
   it('內容相同則相同，任何修改都不同', () => {

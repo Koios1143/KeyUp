@@ -7,7 +7,7 @@ import { DEFAULT_FX, presetFx } from '@/lib/ui/voice-fx/fx';
 import { apply, type Patch } from '@/pages/settings/patch';
 import { preset } from '@/pages/settings/presets';
 import { announceBackgrounds, backgroundState } from './mock-backgrounds';
-import { asks, reviewOf, searchLyrics, settle } from './mock-confirm';
+import { asks, nameless, reviewOf, searchLyrics, settle } from './mock-confirm';
 import { real } from './mock-library';
 import { mockExtra, mockPlan } from './mock-plan';
 import { UNHANDLED } from './mock-profile';
@@ -66,11 +66,13 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
   const job = (id: string, title: string, artist: string, at: number, x: Partial<ImportJob> = {}, order = ORDER): ImportJob => ({ id, song_id: null, title, artist, thumbnail: null, state: 'running', progress: 0, eta_ms: 150000, created_at: at, notes: [], stages: order.map((stage) => ({ stage, state: 'pending', progress: 0 })), mode: order.length > 3 ? 'full' : 'simple', temporary: false, ...x });
   const SIMPLE: Stage[] = ['fetch', 'lyrics', 'package'], order = (r: { mode?: string }) => (r.mode === 'simple' ? SIMPLE : ORDER);
   const step = (j: ImportJob, p: number) => { const all = j.stages.map((s) => s.stage), f = p * all.length; j.progress = p; j.eta_ms = (1 - p) * 60000; j.stages = all.map((stage, i) => ({ stage, state: f >= i + 1 ? 'done' : f > i ? 'running' : 'pending', progress: Math.min(1, Math.max(0, f - i)), ...(stage === 'align' && f > i && f < i + 1 ? { done: Math.round((f - i) * 48), total: 48 } : {}) })); if (f >= (all.length > 3 ? 2 : 3)) j.song_id ??= songs[(j.created_at | 0) % 8 & 7]?.id ?? 'song0'; if (p >= 1) { j.state = 'done'; j.finished_at = Date.now(); j.eta_ms = null; } };
+  // ?nohear：沒有安裝任何能聽寫的模型。
+  if (flag('nohear')) for (const m of models) if (m.tasks.some((k) => k.startsWith('asr') || k === 'vad')) m.state = 'missing';
   if (!setup && jobs.length < 2) {
     const thumb = (i: number) => songs[i].cover!.path; Object.assign(jobs[0], { thumbnail: thumb(9), stages: job('', '', '', 0).stages }); step(jobs[0], 0.7);
     jobs.push(job('j2', '夏の終わりの駅', '青木ミナ', now - 1e4, { notes: ['title_by_rules'], state: 'waiting_for_gpu', thumbnail: thumb(1), eta_ms: null }), job('j3', '一部需要登入才能觀看而且標題非常長的現場演唱會完整版影片', '', now - 2e4, { state: 'failed', error: { code: 'source_needs_login', message: '', retryable: false } }), job('j4', 'Paper Lanterns', 'North Harbour', now - 9e4, { thumbnail: thumb(2) }), job('j6', '港邊的燈', '蔡明峰', now - 15e3, { state: 'downloading_model', thumbnail: thumb(4), eta_ms: null }), job('j5', '半島的雨', '何詠琪', now - 12e4, { state: 'failed', thumbnail: thumb(5), error: { code: 'gpu_out_of_memory', message: '', retryable: true } }));
     if (flag('need')) for (let i = 0; i < 3; i++) jobs.push(job(`need${i}`, ['家後', '傷心酒店', '浪子回頭'][i], ['江蕙', '江蕙、施文彬', '茄子蛋'][i], Date.now() + i * 1000, { state: 'waiting_for_models', progress: 0.35, eta_ms: null, needs_models: { items: [{ id: 'firered-asr2-aed', name: 'FireRedASR2-AED', bytes: 4.732 * GB }], lang: 'nan', can_use_installed: i < 2, can_skip: true, error: i ? null : { code: 'offline', message: '', retryable: true } } }));
-    if (flag('confirm')) { const n = Number(new URLSearchParams(location.search).get('confirm')) || 6; for (let i = 0; i < n; i++) { const x = songs[(i + (real ? 0 : 10)) % songs.length], j = job(`c${i}`, x.title, x.artist, now - 6e5 + i * 1000, { thumbnail: x.cover?.path, requested_by: i % 5 === 3 ? 'p4' : me.profile.id }); step(j, i % 3 === 1 ? 1 : 0.3 + (i % 5) * 0.05); j.song_id = x.id; j.review = reviewOf(x, i, flag('nolyrics')); jobs.push(j); } }
+    if (flag('confirm')) { const n = Number(new URLSearchParams(location.search).get('confirm')) || 6; for (let i = 0; i < n; i++) { const x = songs[(i + (real ? 0 : 10)) % songs.length], j = job(`c${i}`, x.title, x.artist, now - 6e5 + i * 1000, { thumbnail: x.cover?.path, requested_by: i % 5 === 3 ? 'p4' : me.profile.id }); step(j, i % 3 === 1 ? 1 : 0.3 + (i % 5) * 0.05); j.song_id = x.id; j.review = reviewOf(x, i, flag('nolyrics')); if (flag('noinfo') && !i) { j.review = nameless(j.review); j.title = 'track01'; j.thumbnail = null; } jobs.push(j); } }
     if (s.models.compute_host) Object.assign(jobs[0], { host: s.models.compute_host.name }); if (down) Object.assign(jobs.find((j) => j.id === 'j2')!, { state: 'waiting_for_host', host: '家裡的電腦' });
     const done = jobs.find((j) => j.id === 'j4')!; step(done, 1); done.song_id = 'song2';
     // 等待確認的歌不重複出現在進度清單。

@@ -18,7 +18,6 @@
   {#if simple}<p class="dim">{t('stage.dock.simple_hint')}</p>{:else if !has.lead}<p class="dim">{t('stage.dock.no_stems')}</p>{/if}
   <div class="fx"><Button onclick={onmic}>{t('stage.dock.mic')}</Button></div>
   {#if has.lead}<Toggle label={t('stage.dock.fill')} hint={t('stage.dock.fill_hint')} disabled={!can} checked={tr.fill_in} onchange={(on) => room.send({ type: 'set_fill_in', on })} />{/if}
-  {#if room.current?.song.sections.some((s) => s.kind === 'chorus')}<Toggle label={t('stage.dock.chorus')} disabled={!can} checked={tr.chorus_only} onchange={(on) => room.send({ type: 'set_chorus_only', on })} />{/if}
   <div class="loop" role="group" aria-label={t('stage.dock.loop')}><b>{t('stage.dock.loop')}<small class="num">{#if loop}{clock(loop[0])}–{clock(loop[1])}{:else if from !== null}{t('stage.dock.loop_from', { a: clock(from) })}{/if}</small></b>
     <span>{#if loop || from !== null}<Button variant="ghost" onclick={onclear}>{t('stage.dock.loop_off')}</Button>{/if}{#if !loop}<Button onclick={from === null ? ona : onb}>{from === null ? t('stage.dock.loop_a') : t('stage.dock.loop_b')}</Button>{/if}</span></div>
 {/if}

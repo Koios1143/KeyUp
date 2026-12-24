@@ -1,6 +1,4 @@
 /** 把分數換成一看就懂的說法。 */
-export type Match = 'good' | 'fair' | 'low' | 'unknown';
-export const matchWords = (v?: number | null): Match => (v == null ? 'unknown' : v >= 0.85 ? 'good' : v >= 0.6 ? 'fair' : 'low');
 export type Trust = 'high' | 'mid' | 'low';
 export const trust = (v: number): Trust => (v >= 0.9 ? 'high' : v >= 0.8 ? 'mid' : 'low');
 export type Format = 'plain' | 'lrc' | 'elrc' | 'ttml' | 'ass' | 'srt' | 'yrc' | 'ultrastar';

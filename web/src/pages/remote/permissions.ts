@@ -9,7 +9,7 @@ export type Can = {
   /** 派對規則是否允許這個人。自己點或自己唱的歌另外判斷 */ may: (rule: PartyRule) => boolean;
   /** 點歌、反應、調整自己的麥克風 */ control: boolean;
   /** 播放；準備中與成績畫面會影響別人，限制和 adjust、disrupt 相同 */ play: boolean;
-  /** 暫停、Key、速度、混音、自動補原唱、只唱副歌 */ adjust: boolean;
+  /** 暫停、Key、速度、混音、自動補原唱 */ adjust: boolean;
   /** 切歌、重唱、跳段、循環 */ disrupt: boolean;
   /** 成員以上、主機的畫面、線上房間的主持人 */ manage: boolean;
   /** 改模式 */ admin: boolean;

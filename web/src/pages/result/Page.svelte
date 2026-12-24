@@ -16,6 +16,7 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
   import { PARTS, WEIGHT } from '../profile/stats';
   import Confirm from '../settings/Confirm.svelte';
+  import WrongLyrics from '../song/WrongLyrics.svelte';
   import Attempts from './Attempts.svelte';
   import PitchMap from './PitchMap.svelte';
   import ShareSheet from './ShareSheet.svelte';
@@ -70,7 +71,7 @@
         <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}{#if mates.length}<span>{t('profile.result.with', { names: mates.map((x) => x.name).join('、') })}</span>{/if}</p>
         {#if score && score.coverage < 0.3}<p class="warn">{t('profile.result.partial')}</p>{/if}
         {#if songGone}<p class="dim gone">{t('profile.result.song_gone')}</p>{/if}
-        <div class="act">{#if !songGone}<Button variant="primary" href={stage()}><MicVocal size={20} />{t('profile.result.again')}</Button>{/if}{#if perf.recording}<Button onclick={toggle}>{#if playing}<Pause size={20} />{t('profile.result.pause')}{:else}<Play size={20} />{t('profile.result.play')}{/if}</Button>{/if}{#if score}<Button onclick={() => (sharing = true)}><Share2 size={20} />{t('profile.result.share')}</Button>{#if !songGone}<Button variant="ghost" href="/songs/{perf.song_id}/ranking"><Trophy size={20} />{t('profile.result.ranking')}</Button>{/if}{/if}</div>
+        <div class="act">{#if !songGone}<Button variant="primary" href={stage()}><MicVocal size={20} />{t('profile.result.again')}</Button>{/if}{#if perf.recording}<Button onclick={toggle}>{#if playing}<Pause size={20} />{t('profile.result.pause')}{:else}<Play size={20} />{t('profile.result.play')}{/if}</Button>{/if}{#if score}<Button onclick={() => (sharing = true)}><Share2 size={20} />{t('profile.result.share')}</Button>{#if !songGone}<Button variant="ghost" href="/songs/{perf.song_id}/ranking"><Trophy size={20} />{t('profile.result.ranking')}</Button>{/if}{/if}{#if song && !songGone}<WrongLyrics {song} />{/if}</div>
         {#if canDelete}<div class="act">{#if perf.recording}<Button variant="ghost" onclick={() => (askRecord = true)}><Trash2 size={18} />{t('profile.result.record_remove')}</Button>{/if}<Button variant="ghost" onclick={() => (askAll = true)}><Trash2 size={18} />{t('profile.result.remove')}</Button></div>{/if}
       </div>
       <div class="side">{#if who}<a href={mine ? '/me' : `/u/${who.id}`} aria-label={who.name}><ProfileCard profile={who} layout="banner" size="md" /></a>{/if}

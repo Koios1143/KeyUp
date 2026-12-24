@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { api, ApiFail, type ImportJob, type LyricCandidate, type SongReview } from '@/lib/api';
+import { api, ApiFail, songFix, type ImportJob, type LyricCandidate, type SongReview } from '@/lib/api';
 import { session } from '@/lib/state/session.svelte';
 import { toasts } from '@/lib/state/toast.svelte';
-import { bodyOf, confirm, confirmMany, discard, doubtsOn, Edit, editOf, firstLines, firstTime, langUnsure, renamed, search } from './confirm.svelte';
+import { bodyOf, brief, confirm, confirmMany, discard, doubtsOn, Edit, editOf, firstLines, firstTime, langUnsure, needsArtist, renamed, search, sendable } from './confirm.svelte';
 import { reviews, waiting } from './reviews.svelte';
+import { missingToHear } from './listening.svelte';
 import { imports } from './store.svelte';
 
 const review = (x: Partial<SongReview> = {}): SongReview => ({ title: '巷口', artist: '小島', lang: 'zh', duration_ms: 200000, lyrics: null, others: [], guesses: [], heard: false, doubts: [], query: '巷口 小島', can_transcribe: true, original: 'original.flac', ...x });
@@ -59,4 +60,26 @@ test('離開匯入頁後用一則通知帶回去；直接點唱的與演唱時�
   reviews.expect(job('n1')); reviews.expect(job('n2')); reviews.put(job('n1')); reviews.put(job('n2')); reviews.put(job('n3')); vi.advanceTimersByTime(1500);
   expect(toasts.items).toHaveLength(1); expect(toasts.items[0].text).toContain('2'); toasts.items[0].action!.run(); expect(go).toHaveBeenCalledWith('/import');
   path = '/stage'; reviews.expect(job('n4')); reviews.put(job('n4')); vi.advanceTimersByTime(1500); expect(toasts.items).toHaveLength(1); end?.(); void imports;
+});
+test('重跑時換成新的工作，舊的離開清單', async () => {
+  imports.jobs = []; const j = job('old', { state: 'done' }); imports.put(j); editOf('old').title = '新歌名'; vi.spyOn(api, 'confirmImport').mockResolvedValue({ ...j, id: 'new', state: 'running', review: null });
+  expect(await confirm(j)).toBe(true); expect(reviews.mine).toEqual([]); expect(imports.jobs.map((x) => x.id)).toEqual(['new']); expect(editOf('old').title).toBeNull(); imports.jobs = [];
+});
+test('聽寫要下載的項目：有任何能聽這個語言的模型就不用', () => {
+  const item = (id: string, tasks: string[], state = 'missing') => ({ id, name: id, tasks, state, bytes: 1 }) as never, plan = { items: [item('sep', ['separation']), item('asr', ['asr.ja', 'asr.zh']), item('vad', ['vad']), item('python-env', [])] };
+  expect(missingToHear(plan, [], 'ja').map((i) => i.id)).toEqual(['asr', 'vad', 'python-env']); expect(missingToHear(plan, [{ state: 'ready', tasks: ['asr.ja'] }], 'ja')).toEqual([]); expect(missingToHear(plan, [{ state: 'ready', tasks: ['asr.ja'] }], 'zh')).toHaveLength(3); expect(missingToHear(plan, [], 'nan')).toEqual([]);
+});
+test('檔案沒有歌曲資訊：歌名必填，歌手要填或明確選擇「歌手不明」', () => {
+  const r = review({ title: '', artist: '' }), e = new Edit(); expect(sendable(r, e)).toBe(false); expect(brief(r, e)).toBe('需要填入歌名');
+  e.title = '新歌'; expect(sendable(r, e)).toBe(false); expect(needsArtist(r, e)).toBe(true); expect(brief(r, e)).toBe('需要填入歌手');
+  e.unknown = true; expect(sendable(r, e)).toBe(true); expect(bodyOf(r, e)).toEqual({ title: '新歌', artist: '' });
+  e.artist = '某人'; e.unknown = false; expect(bodyOf(r, e)).toEqual({ title: '新歌', artist: '某人' });
+});
+test('一次確認時略過沒有歌名或歌手的歌', async () => {
+  reviews.set([job('ok'), job('bare', { review: review({ title: '', artist: '' }) })]); const all = vi.spyOn(api, 'confirmImports').mockResolvedValue([]), one = vi.spyOn(api, 'confirmImport');
+  await confirmMany(reviews.mine); expect(all).toHaveBeenCalledWith(['ok']); expect(one).not.toHaveBeenCalled();
+});
+test('歌曲庫裡的歌用自己的方式搜尋', async () => {
+  const find = vi.spyOn(songFix, 'search').mockResolvedValue({ candidates: [other], failed: [] }), own = vi.spyOn(api, 'searchLyrics');
+  await search({ id: 'song:s1', song_id: 's1', mode: 'full', review: review(), find: (b) => songFix.search('s1', b) }); expect(find).toHaveBeenCalledWith('s1', { query: '巷口 小島' }); expect(own).not.toHaveBeenCalled(); expect(editOf('song:s1').found?.candidates).toEqual([other]);
 });

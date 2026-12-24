@@ -224,6 +224,8 @@ class Imports {
   async load() { try { const list = await api.imports(); reviews.set(list); this.jobs = list.sort((a, b) => b.created_at - a.created_at); list.forEach((j) => { if (j.song_id && ready(j)) this.mark(j); }); this.failed = false; } catch { this.failed = true; } this.loaded = true; this.poll(); }
   /** WebSocket 之外的保險：有進行中的工作時每 3 秒讀一次。 */
   private poll() { clearTimeout(this.timer); if (this.users && (this.failed || this.jobs.some(live))) this.timer = setTimeout(() => this.load(), 3000); }
+  /** 工作換了一個新的，舊的不再顯示。 */
+  forget(id: string) { reviews.forget(id); this.jobs = this.jobs.filter((j) => j.id !== id); }
   async cancel(j: ImportJob) { try { await api.cancelImport(j.id); if (live(j)) { this.put({ ...j, state: 'cancelled', error: null, eta_ms: null }); toast(t('import.cancelled', { title: j.title })); } } catch (e) { toast(codeText(e), 'bad'); } this.load(); }
   async retry(j: ImportJob) { try { const n = await api.retryImport(j.id); if (n.id !== j.id) this.jobs = this.jobs.filter((x) => x.id !== j.id); this.put(n); this.poll(); } catch (e) { toast(codeText(e), 'bad'); } }
 }

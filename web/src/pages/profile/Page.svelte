@@ -8,6 +8,7 @@
   import Button from '@/lib/ui/Button.svelte';
   import { markOf } from '@/lib/ui/card/color';
   import { patternUrl } from '@/lib/ui/card/pattern';
+  import Level from '@/lib/songs/Level.svelte';
   import Cover from '@/lib/ui/Cover.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
   import { errorText } from '@/lib/api/error';
@@ -101,7 +102,7 @@
           {#if badges.length}<section><h2>{t('profile.page.badges')}</h2><Badges {badges} /></section>{/if}
         {/if}
         {#if mine}
-          <section><h2>{t('profile.page.favorites')}</h2>{#if favs.length}<ul class="favs">{#each favs.slice(0, favN) as f (f)}{const s = $derived(songOf(f))}{#if s}<li><a href="/songs/{s.id}"><Cover song={s} wide /><b class="cut">{s.title}</b><small class="cut">{s.artist}</small></a></li>{/if}{/each}</ul>{#if favs.length > favN}<div class="more"><Button variant="ghost" onclick={() => (favN += 24)}>{t('profile.page.more')}</Button></div>{/if}{:else}<p class="dim">{t('profile.page.no_favorites')}</p>{/if}</section>
+          <section><h2>{t('profile.page.favorites')}</h2>{#if favs.length}<ul class="favs">{#each favs.slice(0, favN) as f (f)}{const s = $derived(songOf(f))}{#if s}<li><a href="/songs/{s.id}"><Cover song={s} wide /><b class="cut">{s.title}</b><small><span class="cut">{s.artist}</span><Level song={s} /></small></a></li>{/if}{/each}</ul>{#if favs.length > favN}<div class="more"><Button variant="ghost" onclick={() => (favN += 24)}>{t('profile.page.more')}</Button></div>{/if}{:else}<p class="dim">{t('profile.page.no_favorites')}</p>{/if}</section>
           <section id="prefs" style:scroll-margin-top="calc(var(--nav-h) + 24px)"><h2>{t('profile.page.settings')}</h2><Prefs me={session.me!} bind:open={pin} /></section>
         {/if}
       </div>
@@ -121,6 +122,6 @@
   .more { margin: 8px 0 0 -20px; } .rt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 16px; } .rt b { font-size: var(--t-lg); } .none > :global(div) { min-height: 26vh; } .wait { min-height: 60vh; }
   .guest { display: flex; align-items: center; justify-content: space-between; gap: 24px 48px; } .guest h2 { margin-bottom: 6px; } .guest p { max-width: 62ch; }
   .art { display: grid; gap: 6px; } .art a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; padding: 7px 0; font-weight: 700; } .art a:hover { color: var(--me); } .art .num { color: var(--ink-2); font-weight: 500; } .art i { grid-column: 1 / -1; height: 8px; border-radius: 0 4px 4px 0; background: var(--me); }
-  .favs { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(180px * var(--scale)), 1fr)); gap: 24px 18px; } .favs b, .favs small { display: block; } .favs b { font-weight: 700; margin-top: 8px; } .favs small { font-size: var(--t-xs); color: var(--ink-2); }
+  .favs { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(180px * var(--scale)), 1fr)); gap: 24px 18px; } .favs b, .favs small { display: block; } .favs b { font-weight: 700; margin-top: 8px; } .favs small { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; font-size: var(--t-xs); color: var(--ink-2); } .favs small :global(b) { margin: 0; font-size: 16px; font-weight: 900; }
   @media (max-width: 899px) { header { grid-template-columns: minmax(0, 1fr); gap: 22px; padding-top: calc(28px + var(--top)); } .banner { height: 330px; } .two { grid-template-columns: minmax(0, 1fr); gap: 48px; } .guest { flex-direction: column; align-items: flex-start; } main { padding-bottom: calc(var(--bar-h) + 120px + env(safe-area-inset-bottom)); } .favs { grid-template-columns: repeat(2, minmax(0, 1fr)); } section + section { margin-top: 44px; padding-top: 36px; } }
 </style>

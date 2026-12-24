@@ -14,7 +14,7 @@
 
   let { params }: { params: Record<string, string> } = $props();
   const NAME = 'kara_guest_name', code = $derived(params.code.trim());
-  let r = $state.raw<Room | null>(null), error = $state<string | null>(null), busy = $state(false), other = $state(false), name = $state(remembered()), need = $state(false);
+  let r = $state.raw<Room | null>(null), error = $state<string | null>(null), busy = $state(false), other = $state(false), name = $state(remembered()), nextName = $state('');
   const me = $derived(session.me?.profile ?? null), guests = $derived(session.info?.features.guests !== false && session.info?.features.accounts !== undefined);
   const people = $derived.by(() => { const seen = new Set<string>(); return (r?.members ?? []).filter((m) => m.connected && m.profile && !seen.has(m.profile.id) && seen.add(m.profile.id)); });
   // 名稱由 # 帶入（從 http 換到 https 時），不會送到伺服器記錄。
@@ -24,12 +24,14 @@
   const known = $derived(!!me);
   async function load(c: string) { r = null; error = null; if (!session.me) return; try { const x = await api.room(c); if (c === code) r = x; } catch (e) { if (c === code) error = e instanceof ApiFail ? e.code : 'internal'; } }
   $effect(() => { void known; const c = code; if (!untrack(() => busy)) void load(c); });
+  // 名稱留空時會得到的名稱。讀不到時欄位只是沒有提示。
+  $effect(() => { const c = code; if ((!known || other) && guests) api.nextGuest(c).then((x) => { if (c === code) nextName = x.name; }, () => (nextName = '')); });
   async function join() {
-    if (busy || (me && !r)) return; const asGuest = !me || other, n = name.trim(); if (asGuest && !n) { need = true; return; } busy = true;
+    if (busy || (me && !r)) return; const asGuest = !me || other, n = name.trim(); busy = true;
     try {
-      if (asGuest) { session.signIn(await api.guest(n, code)); try { localStorage.setItem(NAME, n); } catch { /* 私密瀏覽 */ } }
+      if (asGuest) { session.signIn(await api.guest(n, code)); try { if (n) localStorage.setItem(NAME, n); else localStorage.removeItem(NAME); } catch { /* 私密瀏覽 */ } }
       const at = r ?? await api.room(code);
-      if (import.meta.env.MODE !== 'mock') room.enter(at.code, { name: n || null, kind: 'remote' });
+      if (import.meta.env.MODE !== 'mock') room.enter(at.code, { name: n || (session.me?.profile.name ?? null), kind: 'remote' });
       // 線上房間先到房間頁加入通話；在現場的人直接選歌。
       const mic = router.query.get('mic') === '1'; go(mic ? '/remote?mic=1' : isOnline(at) ? '/room' : '/', true); toast(t('room.join.joined', { name: at.name }));
     } catch (e) { error = e instanceof ApiFail ? e.code : 'internal'; } busy = false;
@@ -54,7 +56,7 @@
         {#if me && !other}
           <Button type="submit" variant="primary" wide {busy}>{t('room.join.as', { name: me.name })}</Button>{#if guests}<Button variant="ghost" onclick={() => (other = true)}>{t('room.join.other')}</Button>{/if}
         {:else if guests}
-          <Field bind:value={name} label={t('room.join.name')} hint={t('room.join.name_hint')} error={need && !name.trim() ? t('room.join.name_need') : null} maxlength={24} autocomplete="nickname" enterkeyhint="go" /><Button type="submit" variant="primary" wide {busy}>{t('room.join.go')}</Button><Button variant="ghost" href={next}>{t('room.join.sign_in')}</Button>
+          <Field bind:value={name} label={t('room.join.name')} hint={t('room.join.name_hint')} placeholder={nextName} maxlength={24} autocomplete="nickname" enterkeyhint="go" /><Button type="submit" variant="primary" wide {busy}>{t('room.join.go')}</Button><Button variant="ghost" href={next}>{t('room.join.sign_in')}</Button>
         {:else}<p>{t('room.join.no_guests')}</p><Button variant="primary" wide href={next}>{t('room.join.sign_in')}</Button>{/if}
       </form>
     {/if}

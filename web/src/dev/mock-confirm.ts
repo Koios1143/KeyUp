@@ -1,4 +1,4 @@
-/** 匯入確認的示範資料。?confirm（6 首等待核對，可寫 ?confirm=40）、?confirm&nolyrics（全部找不到歌詞）。搜尋「沒有」找不到歌詞，「失敗」有兩個來源沒有回應。歌詞皆為自行撰寫。 */
+/** 匯入確認的示範資料。?confirm（6 首等待核對，可寫 ?confirm=40）、?confirm&nolyrics（全部找不到歌詞）、?confirm&noinfo（第一首沒有歌曲資訊）。搜尋「沒有」找不到歌詞，「失敗」有兩個來源沒有回應。歌詞皆為自行撰寫。 */
 import type { ConfirmMode, ConfirmRequest, Doubt, ImportJob, LyricCandidate, LyricOrigin, LyricSearch, LyricSearchResult, Song, SongReview } from '@/lib/api';
 
 const WORDS = [
@@ -24,11 +24,13 @@ export function reviewOf(s: Song, i: number, bare = false): SongReview {
   const r: SongReview = { title: s.title, artist: s.artist, lang: s.lang, duration_ms: s.duration_ms, lyrics: { ...rest, duration_ms: s.duration_ms, lines: 38, first_line_ms: 14200, has_translation: i % 4 === 1 }, others: [candidate(s, i, 'qq', { duration_ms: s.duration_ms + 900 }), candidate(s, i, 'amll', { has_word_sync: true, title: `${s.title}（Live）`, duration_ms: s.duration_ms + 31000 }), candidate(s, i, 'kugou', { artist: '其他歌手', has_line_sync: false, duration_ms: s.duration_ms - 26000, preview: other(s) })], guesses: [], heard: i % 2 === 0, doubts: [...k.doubts], query: `${s.title} ${s.artist}`, can_transcribe: true, original: s.stems.original?.path ?? null };
   k.make?.(r, s); return r;
 }
+/** 檔案沒有任何歌曲資訊（?noinfo）。 */
+export const nameless = (r: SongReview): SongReview => ({ ...r, title: '', artist: '', lyrics: null, others: [], guesses: [], query: '', doubts: ['title_unsure', 'artist_unsure', 'no_lyrics'], file_name: 'track01.flac', first_voice_ms: 21400 });
 /** 設定決定要不要問。 */
 export const asks = (r: SongReview, mode: ConfirmMode) => mode === 'always' || (mode === 'unsure' && r.doubts.length > 0);
-export async function searchLyrics(j: ImportJob, s: Song, b: LyricSearch): Promise<LyricSearchResult> {
-  await new Promise((r) => setTimeout(r, 1200)); const q = b.query ?? `${b.title ?? j.review?.title ?? ''} ${b.artist ?? j.review?.artist ?? ''}`; if (j.review) j.review.query = q.trim();
+export async function searchLyrics(j: ImportJob | null, s: Song, b: LyricSearch, wait = 1200): Promise<LyricSearchResult> {
+  await new Promise((r) => setTimeout(r, wait)); const q = b.query ?? `${b.title ?? j?.review?.title ?? ''} ${b.artist ?? j?.review?.artist ?? ''}`; if (j?.review) j.review.query = q.trim();
   const failed: LyricSearchResult['failed'] = q.includes('失敗') ? [{ origin: 'qq', code: 'rate_limited' }, { origin: 'kugou', code: 'source_unavailable' }] : [];
   return q.includes('沒有') ? { candidates: [], failed } : { candidates: [candidate(s, 3, 'lrclib', { external_id: 'found-1', title: b.title ?? s.title, artist: b.artist ?? s.artist }), candidate(s, 3, 'netease', { external_id: 'found-2', has_word_sync: true, duration_ms: s.duration_ms - 1200 }), ...(failed.length ? [] : [candidate(s, 0, 'qq', { external_id: 'found-3', artist: '其他歌手', duration_ms: s.duration_ms + 62000, preview: other(s) })])], failed };
 }
-export function settle(j: ImportJob, b: ConfirmRequest = {}): ImportJob { if (j.review) Object.assign(j, { title: b.title ?? j.review.title, artist: b.artist ?? j.review.artist, review: null }); return j; }
+export function settle(j: ImportJob, b: Partial<ConfirmRequest> = {}): ImportJob { if (j.review) Object.assign(j, { title: b.title ?? j.review.title, artist: b.artist ?? j.review.artist, review: null }); return j; }
