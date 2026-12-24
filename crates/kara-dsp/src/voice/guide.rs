@@ -52,7 +52,7 @@ impl VoiceGuide {
     /// Without `bpm`, the tempo comes from the beats in the chart.
     pub fn new(chart: Option<&Chart>, key: Option<&str>, bpm: Option<f32>) -> Self {
         let off = chart.map_or(0.0, |c| c.offset_ms as f64);
-        let mut notes: Vec<_> = chart.iter().flat_map(|c| &c.notes).filter(|n| n.end_ms > n.start_ms && n.midi.is_finite()).map(|n| (n.start_ms as f64 + off, n.end_ms as f64 + off, n.midi)).collect();
+        let mut notes: Vec<_> = chart.iter().flat_map(|c| c.sung_notes()).filter(|n| n.end_ms > n.start_ms && n.midi.is_finite()).map(|n| (n.start_ms as f64 + off, n.end_ms as f64 + off, n.midi)).collect();
         notes.sort_by(|a, b| a.0.total_cmp(&b.0));
 
         // Mean deviation from the tempered scale, on a circle of one semitone.

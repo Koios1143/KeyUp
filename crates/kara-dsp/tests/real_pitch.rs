@@ -20,6 +20,8 @@ struct Tally {
     octave: u32,
     other: u32,
     abs_cents: f64,
+    /// Leaps of more than five semitones between neighbouring frames, where the annotation has none.
+    leaps: u32,
 }
 impl Tally {
     fn add(&mut self, truth: Option<f32>, got: Option<f32>) {
@@ -54,13 +56,14 @@ impl Tally {
         self.octave += o.octave;
         self.other += o.other;
         self.abs_cents += o.abs_cents;
+        self.leaps += o.leaps;
         self
     }
     fn show(&self, name: &str) {
         let p = |a: u32, b: u32| 100.0 * a as f64 / b.max(1) as f64;
         println!(
-            "{name:<34} voiced found {:5.1}  false alarm {:5.1} | within 50 c {:5.1} | of detected: octave {:4.2} other {:4.2} | mean {:4.1} c",
-            p(self.recall, self.sung), p(self.alarm, self.silent), p(self.right, self.sung), p(self.octave, self.recall), p(self.other, self.recall), self.abs_cents / self.right.max(1) as f64
+            "{name:<34} voiced found {:5.1}  false alarm {:5.1} | within 50 c {:5.1} | of detected: octave {:4.2} other {:4.2} | mean {:4.1} c | leaps/min {:5.1}",
+            p(self.recall, self.sung), p(self.alarm, self.silent), p(self.right, self.sung), p(self.octave, self.recall), p(self.other, self.recall), self.abs_cents / self.right.max(1) as f64, self.leaps as f64 / (self.sung.max(1) as f64 / 6000.0)
         );
     }
 }
@@ -68,6 +71,12 @@ impl Tally {
 fn compare(c: &Clip, out: &[RawPitch], shift_ms: f64, up: f32, stretch: f64) -> Tally {
     let mut t = Tally::default();
     out.iter().for_each(|f| t.add(c.truth(f.t_ms * stretch + shift_ms).map(|m| m + up), f.midi));
+    for w in out.windows(2) {
+        let at = |f: &RawPitch| c.truth(f.t_ms * stretch + shift_ms);
+        if let (Some(a), Some(b), Some(x), Some(y)) = (w[0].midi, w[1].midi, at(&w[0]), at(&w[1])) {
+            t.leaps += ((a - b).abs() > 5.0 && (x - y).abs() < 3.0) as u32;
+        }
+    }
     t
 }
 fn total(v: impl Iterator<Item = Tally>) -> Tally {

@@ -146,3 +146,60 @@ fn expected_pitch_is_found_among_other_voices() {
     // Another octave of the melody stays where it was sung.
     assert!(hits(&right, &[72.0], 60.0) > 0.95 && hits(&right, &[48.0], 60.0) > 0.95);
 }
+
+/// Mains hum or a bass from the speakers makes two, three and four periods look as good as one. The pitch must not leap
+/// between them.
+#[test]
+fn hum_does_not_make_the_pitch_leap() {
+    let mut leaps = 0;
+    let (mut right, mut all) = (0, 0);
+    for midi in [52.0f32, 57.0, 61.0, 66.0, 71.0] {
+        let mut x = voice(48000.0, 2.0, |t| (midi + 0.3 * (2.0 * PI * 5.5 * t).sin(), 0.5));
+        let level = rms(&x);
+        for (i, v) in x.iter_mut().enumerate() {
+            let t = i as f32 / 48000.0;
+            *v += 0.5 * level * ((2.0 * PI * 60.0 * t).sin() + 0.7 * (2.0 * PI * 120.0 * t).sin() + 0.4 * (2.0 * PI * 180.0 * t).sin());
+        }
+        add_noise(&mut x, 0.2 * level, midi as u64);
+        let out: Vec<f32> = detect(48000.0, &x)[8..].iter().filter_map(|f| f.midi).collect();
+        leaps += out.windows(2).filter(|w| (w[0] - w[1]).abs() > 5.0).count();
+        right += out.iter().filter(|m| (*m - midi).abs() < 0.8).count();
+        all += out.len();
+    }
+    println!("{leaps} leaps, {right} of {all} frames right");
+    assert!(leaps <= 4 && right as f32 > 0.97 * all as f32 && all > 850);
+}
+/// A real leap of an octave is followed within a few frames.
+#[test]
+fn octave_leaps_are_followed() {
+    for (a, b) in [(50.0f32, 62.0f32), (62.0, 50.0), (69.0, 57.0), (57.0, 69.0)] {
+        let x = voice(48000.0, 1.0, |t| (if t < 0.5 { a } else { b }, 0.5));
+        let out = detect(48000.0, &x);
+        let late = out.iter().filter(|f| f.t_ms > 500.0).position(|f| f.midi.is_some_and(|m| (m - b).abs() < 0.5)).unwrap();
+        println!("{a} to {b}: {late} frames");
+        assert!(late <= 6);
+        assert!(out.iter().filter(|f| f.t_ms > 580.0 && f.t_ms < 960.0).all(|f| (f.midi.unwrap() - b).abs() < 0.5));
+    }
+}
+
+/// The line that suppresses stray octaves must not hold a clean voice back when the melody jumps.
+#[test]
+fn a_clean_jump_is_seen_at_once() {
+    let sr = 48000.0f64;
+    for (a, b) in [(60.0, 67.0), (67.0, 60.0), (60.0, 64.0), (64.0, 55.0), (72.0, 65.0)] {
+        let mut phase = 0.0f64;
+        let x: Vec<f32> = (0..48000)
+            .map(|i| {
+                let m: f64 = if i < 24000 { a } else { b };
+                phase += 440.0 * 2f64.powf((m - 69.0) / 12.0) / sr;
+                let p = phase * std::f64::consts::TAU;
+                ((p.sin() + 0.5 * (2.0 * p).sin() + 0.25 * (3.0 * p).sin()) * 0.15) as f32
+            })
+            .collect();
+        let mut out = vec![];
+        PitchDetector::new(sr as f32).push(&x, &mut out);
+        let times = |m: f64| out.iter().filter(move |f| f.midi.is_some_and(|v| (v as f64 - m).abs() < 0.3)).map(|f| f.t_ms).collect::<Vec<_>>();
+        let seen = (times(a).last().unwrap() + times(b)[0]) / 2.0 - 500.0;
+        assert!(seen.abs() < 9.0, "{a} -> {b}: seen {seen:+.1} ms off");
+    }
+}

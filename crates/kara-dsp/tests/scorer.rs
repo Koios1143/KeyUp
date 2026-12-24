@@ -478,3 +478,72 @@ fn octave_slips_of_the_detector_are_folded() {
     let [a, b] = [&good, &slips].map(|f| score(&c, Some(&f0), 0, N, f).total);
     assert!(b > a - 3.0, "{a} {b}");
 }
+
+/// Said lines: only the time counts, whatever the pitch.
+#[test]
+fn said_lines_count_the_time() {
+    let (mut c, _) = song(5, 12);
+    // Every third line is rapped: words of 180 ms with a pause in the middle.
+    for l in (0..12).step_by(3) {
+        let line = &mut c.lines[l];
+        line.spoken = Some(true);
+        let mut t = line.start_ms;
+        while t + 180 <= line.end_ms {
+            let k = line.tokens.len();
+            line.tokens.push(Token { text: "x".into(), start_ms: t, end_ms: t + 180, ruby: None, roman: None, confidence: 1.0 });
+            t += if k % 7 == 6 { 480 } else { 180 };
+        }
+    }
+    let f0 = {
+        let (_, mut f0) = song(5, 12);
+        for l in c.lines.iter().filter(|l| l.is_spoken()) {
+            for i in l.start_ms / 10..l.end_ms / 10 {
+                let said = l.tokens.iter().any(|t| (t.start_ms..t.end_ms - 30).contains(&(i * 10)));
+                f0.cents[i as usize] = if said { 5000 + (i * 37 % 700) as u16 } else { 0 };
+            }
+        }
+        f0
+    };
+    let said = |ms: u32, shift: i64| {
+        let at = ms as i64 - shift;
+        c.lines.iter().filter(|l| l.is_spoken()).flat_map(|l| &l.tokens).any(|t| (t.start_ms as i64..t.end_ms as i64 - 40).contains(&at))
+    };
+    // Sings the sung lines right, and does `talk` in the others.
+    let run = |talk: &dyn Fn(u32) -> Option<f32>| {
+        let mut s = Scorer::new(&c, Part::A, 0, N).with_reference(&f0);
+        let end = c.lines.last().unwrap().end_ms + 600;
+        for t in (0..end).step_by(10) {
+            let in_rap = c.lines.iter().any(|l| l.is_spoken() && t + 350 >= l.start_ms && t < l.end_ms + 350);
+            let midi = if in_rap { talk(t) } else { c.sung_notes().find(|n| (n.start_ms..n.end_ms).contains(&t)).map(|n| n.midi) };
+            s.push(PitchFrame { t_ms: t as f64, midi, confidence: if midi.is_some() { 0.9 } else { 0.0 }, rms_db: if midi.is_some() { -20.0 } else { -70.0 } });
+        }
+        s.finish()
+    };
+    let lines = |r: &ScoreResult| { let v: Vec<f32> = r.lines.iter().filter(|x| c.lines.iter().any(|l| l.id == x.line_id && l.is_spoken())).map(|x| x.score).collect(); v.iter().sum::<f32>() / v.len() as f32 };
+    let wild = |t: u32| 45.0 + (t / 10 * 7 % 130) as f32 / 10.0;
+    let good = run(&|t| said(t, 0).then(|| wild(t)));
+    let late = run(&|t| said(t, 300).then(|| wild(t)));
+    let hum = run(&|_| Some(55.0));
+    let none = run(&|_| None);
+    for (n, r) in [("rap, any pitch", &good), ("rap, 0.3 s late", &late), ("humming through", &hum), ("silent in the rap", &none)] {
+        show(n, r);
+        println!("    said lines {:.1}", lines(r));
+    }
+    assert!(good.total >= 95.0 && lines(&good) >= 95.0 && good.breakdown.pitch > 97.0);
+    assert!(lines(&late) < 65.0 && lines(&hum) < 75.0 && lines(&none) == 0.0);
+    assert!(none.total < good.total - 15.0 && none.breakdown.pitch > 97.0);
+    assert!(good.lines.len() == 12 && good.coverage > 0.99);
+    // Nothing but rap.
+    let mut all = c.clone();
+    all.lines.retain(|l| l.is_spoken());
+    all.notes.clear();
+    let mut s = Scorer::new(&all, Part::A, 0, N).with_reference(&f0);
+    let mut live = 0.0;
+    for t in (0..all.lines.last().unwrap().end_ms + 600).step_by(10) {
+        let midi = said(t, 0).then(|| wild(t));
+        if let Some(l) = s.push(PitchFrame { t_ms: t as f64, midi, confidence: 0.9, rms_db: if midi.is_some() { -20.0 } else { -70.0 } }) { live = l.total }
+    }
+    let r = s.finish();
+    show("nothing but rap", &r);
+    assert!(r.total >= 95.0 && live >= 95.0 && r.lines.iter().all(|l| l.judge == Judge::Perfect));
+}

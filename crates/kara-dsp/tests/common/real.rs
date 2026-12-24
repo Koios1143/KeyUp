@@ -160,7 +160,7 @@ pub fn chart(c: &Clip, up: f32, rate: f64) -> Chart {
     for &(a, b, m) in &c.notes {
         let (a, b) = (a * rate, b * rate);
         if a - last > 350.0 * rate || lines.last().is_some_and(|l| a - l.start_ms as f64 > 6000.0) {
-            lines.push(Line { id: format!("L{}", lines.len()), start_ms: a as u32, end_ms: b as u32, part: Part::A, background: false, tokens: vec![], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 });
+            lines.push(Line { id: format!("L{}", lines.len()), start_ms: a as u32, end_ms: b as u32, part: Part::A, background: false, spoken: None, tokens: vec![], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 });
         }
         let i = lines.len() - 1;
         lines[i].end_ms = b as u32;

@@ -26,7 +26,7 @@ pub fn analyze_range(notes: &[Note]) -> Option<VocalRange> {
 /// Below this mean confidence the melody is too uncertain for a precise number.
 const SURE_MELODY: f32 = 0.8;
 
-/// 1–10 from range, extremes, leaps, note density and long notes. Background lines are ignored.
+/// 1–10 from range, extremes, leaps, note density and long notes. Background and spoken lines are ignored.
 /// A chart without notes returns 1.
 pub fn estimate_difficulty(chart: &Chart) -> f32 {
     let Some(p) = difficulty_parts(chart) else { return 1.0 };
@@ -36,12 +36,7 @@ pub fn estimate_difficulty(chart: &Chart) -> f32 {
 
 /// What makes the song hard, each 0–1: the terms of `estimate_difficulty`. `None` without usable notes.
 pub fn difficulty_parts(chart: &Chart) -> Option<DifficultyParts> {
-    let mut notes: Vec<&Note> = chart
-        .notes
-        .iter()
-        .filter(usable)
-        .filter(|n| n.line.and_then(|l| chart.lines.get(l as usize)).is_none_or(|l| !l.background))
-        .collect();
+    let mut notes: Vec<&Note> = chart.sung_notes().filter(usable).collect();
     notes.sort_by_key(|n| n.start_ms);
     let owned: Vec<Note> = notes.iter().map(|n| (*n).clone()).collect();
     let range = analyze_range(&owned)?;
@@ -103,11 +98,10 @@ pub fn transpose_notes(notes: &mut [Note], semitones: i8) {
 }
 /// Outline of the melody for song lists: 64 equal parts of the song, one character each. `0`–`z` (base 36) is where the
 /// median pitch of that part lies between the lowest and the highest note, `.` is a part without notes.
-/// `None` without usable notes. Background lines are ignored.
+/// `None` without usable notes. Background and spoken lines are ignored.
 pub fn contour(chart: &Chart, duration_ms: u32) -> Option<String> {
     const PARTS: usize = 64;
-    let lead = |n: &&Note| n.line.and_then(|l| chart.lines.get(l as usize)).is_none_or(|l| !l.background);
-    let notes: Vec<&Note> = chart.notes.iter().filter(usable).filter(lead).filter(|n| n.start_ms < duration_ms).collect();
+    let notes: Vec<&Note> = chart.sung_notes().filter(usable).filter(|n| n.start_ms < duration_ms).collect();
     let (low, high) = notes.iter().fold((f32::MAX, f32::MIN), |(a, b), n| (a.min(n.midi), b.max(n.midi)));
     if notes.is_empty() {
         return None;

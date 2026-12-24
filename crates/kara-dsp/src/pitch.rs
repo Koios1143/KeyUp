@@ -14,8 +14,23 @@ const VOICE_ON: f32 = 0.78;
 const VOICE_OFF: f32 = 0.62;
 /// Cost per octave of lag: a peak at twice the period must be clearly better to win.
 const OCTAVE_COST: f32 = 0.05;
-/// Bonus for staying near the previous pitch. Smaller than `OCTAVE_COST` so a wrong octave cannot lock in.
-const CONTINUITY: f32 = 0.035;
+/// Noise, hum and music in the microphone lower all peaks and make their heights random, so then a longer lag has to be
+/// better by more.
+const DOUBT_COST: f32 = 0.5;
+/// A voice does not leap an octave and back within 10 ms, but its period also shows at two, three and four times its
+/// length, and noise or music in the microphone lets one or the other win. So every peak carries what speaks for the
+/// line that leads to it, and a leap costs this much.
+///
+/// In a clean voice the peaks can be trusted at once, so there a leap costs only the first part of it. The full cost
+/// is reached when the best peak is this much lower than a perfect one.
+const LEAP: f32 = 0.4;
+const LEAP_CLEAN: f32 = 0.0;
+const LEAP_DOUBT: f32 = 0.08;
+/// What a line has gathered counts this much one frame later, so a wrong start is given up soon.
+const MEMORY: f32 = 0.9;
+/// Movement within one frame that is free, and that costs a full leap, in semitones.
+const GLIDE: (f32, f32) = (1.0, 4.0);
+const LINES: usize = 10;
 const SINC_HALF: usize = 8;
 /// An expected pitch counts as found within this many semitones, any octave,
 const NEAR: f32 = 1.0;
@@ -68,7 +83,9 @@ pub struct PitchDetector {
     gate_db: f32,
     floor_db: f32,
     voiced: bool,
-    prev_midi: Option<f32>,
+    /// Lines followed so far: pitch and what speaks for it.
+    lines: [(f32, f32); LINES],
+    line_count: usize,
     since_voiced: u32,
     expected: [f32; 4],
 }
@@ -122,7 +139,8 @@ impl PitchDetector {
             gate_db: -64.0,
             floor_db: -75.0,
             voiced: false,
-            prev_midi: None,
+            lines: [(0.0, 0.0); LINES],
+            line_count: 0,
             since_voiced: 0,
             expected: [f32::NAN; 4],
         }
@@ -159,7 +177,7 @@ impl PitchDetector {
         (self.hist_pos, self.phase, self.fill, self.base) = (0, 0, 0, 0);
         self.next_end = self.window as f64;
         self.voiced = false;
-        self.prev_midi = None;
+        self.line_count = 0;
         self.floor_db = -75.0;
     }
 
@@ -228,12 +246,11 @@ impl PitchDetector {
             let midi = hz_to_midi(hz);
             frame.midi = Some(midi);
             frame.confidence = ((clarity - 0.55) / 0.4).clamp(0.05, 1.0);
-            self.prev_midi = Some(midi);
             self.since_voiced = 0;
         } else {
             self.since_voiced += 1;
             if self.since_voiced > 8 {
-                self.prev_midi = None;
+                self.line_count = 0;
             }
         }
         frame
@@ -265,7 +282,13 @@ impl PitchDetector {
         // Skip the lobe around lag zero.
         let start = (1..self.max_lag).find(|&i| n[i] < 0.2 || n[i] > n[i - 1])?.max(self.min_lag);
         let mut best: Option<(usize, f32)> = None;
+        let mut lines = [(0.0f32, f32::NEG_INFINITY); LINES];
+        let mut count = 0;
         let mut wanted: Option<(usize, f32)> = None;
+        let top = (start..=self.max_lag).filter(|&i| n[i] >= n[i - 1] && n[i] > n[i + 1]).map(|i| n[i]).fold(0.0f32, f32::max);
+        let doubt = (1.0 - top).max(0.0);
+        let cost = OCTAVE_COST + DOUBT_COST * doubt;
+        let leap = LEAP * (LEAP_CLEAN + doubt / LEAP_DOUBT).min(1.0);
         for i in start..=self.max_lag {
             if n[i] < 0.4 || n[i] < n[i - 1] || n[i] <= n[i + 1] {
                 continue;
@@ -285,16 +308,22 @@ impl PitchDetector {
             {
                 wanted = Some((i, height));
             }
-            let mut score = height.min(1.0) - OCTAVE_COST * (i as f32 / self.min_lag as f32).log2();
-            if let Some(p) = self.prev_midi {
-                let midi = hz_to_midi(self.rate as f32 / i as f32);
-                if (midi - p).abs() < 2.5 {
-                    score += CONTINUITY;
-                }
-            }
+            let midi = hz_to_midi(self.rate as f32 / i as f32);
+            let past = self.lines[..self.line_count].iter().map(|l| l.1 - leap * (((midi - l.0).abs() - GLIDE.0) / (GLIDE.1 - GLIDE.0)).clamp(0.0, 1.0)).fold(f32::NEG_INFINITY, f32::max);
+            let score = height.min(1.0) - cost * (i as f32 / self.min_lag as f32).log2() + if self.line_count > 0 { MEMORY * past } else { 0.0 };
             if best.is_none_or(|b| score > b.1) {
                 best = Some((i, score));
             }
+            // Keep the strongest.
+            let at = if count < LINES { count += 1; count - 1 } else { (0..LINES).min_by(|a, b| lines[*a].1.total_cmp(&lines[*b].1)).unwrap_or(0) };
+            if score > lines[at].1 {
+                lines[at] = (midi, score);
+            }
+        }
+        if let Some((_, top)) = best {
+            // Relative to the best, so that nothing grows without end.
+            lines[..count].iter_mut().for_each(|l| l.1 -= top);
+            (self.lines, self.line_count) = (lines, count);
         }
         let (lag, _) = wanted.or(best)?;
         let mut pos = lag as f32;

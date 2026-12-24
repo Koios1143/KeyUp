@@ -92,7 +92,7 @@ fn singer_is_preserved_and_pitch_recovers() {
         let after = accuracy(&detect(SR, &out), truth, c.latency_ms(), 5000.0);
         println!("voice {ratio:+} dB vs leakage: leakage down {reduction:.1} dB while singing, pitch accuracy {:.1}% -> {:.1}%", before * 100.0, after * 100.0);
         let (least, right) = if ratio > 3.0 { (8.0, 0.95) } else if ratio > -3.0 { (11.0, 0.94) } else { (14.0, 0.8) };
-        assert!(reduction > least && after > right && after > before + 0.4);
+        assert!(reduction > least && after > right && 1.0 - after < 0.35 * (1.0 - before));
     }
 }
 

@@ -98,7 +98,7 @@ pub fn song(seed: u64, lines: usize) -> (Chart, F0Track) {
             loud.push((t, t + ms, db));
             t += ms;
         }
-        out.push(Line { id: format!("L{l}"), start_ms: start, end_ms: t, part: Part::A, background: false, tokens: vec![], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 });
+        out.push(Line { id: format!("L{l}"), start_ms: start, end_ms: t, part: Part::A, background: false, spoken: None, tokens: vec![], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 });
         t += 700;
     }
     let hop = 10.0;

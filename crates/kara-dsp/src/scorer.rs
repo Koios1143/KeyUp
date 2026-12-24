@@ -39,6 +39,13 @@ const GUESS_WEIGHT: f32 = 0.1;
 /// Frames this far below the singer's usual level are treated as leakage.
 const LEVEL_RANGE_DB: f32 = 28.0;
 const TRACE_HOP_MS: f64 = 20.0;
+/// Words that are said or rapped are cut into parts of about this length, and at pauses.
+const SAID_MS: f64 = 900.0;
+const SAID_PAUSE_MS: f64 = 150.0;
+/// Consonants interrupt the voice for up to this many slots.
+const CONSONANT: usize = 12;
+/// For spoken lines: being there with the words, and starting them on time.
+const SAID_THERE: f32 = 0.6;
 
 #[derive(Clone, Copy)]
 struct Slot {
@@ -58,6 +65,8 @@ struct SNote {
     weight: f32,
     /// The original singer's pitch line does not support this note, see `SUPPORT`.
     doubtful: bool,
+    /// Part of a line that is said, not sung: `midi` is NaN, and only the time counts.
+    spoken: bool,
     /// Silence before this note, or how the previous one leads into it.
     gap_before: f64,
     prev: Option<(f32, f64)>,
@@ -180,13 +189,13 @@ impl Scorer {
             let (a, b) = span(n.start, n.end);
             (a..b).filter(|s| melody.get(*s).is_some_and(|m| (m - n.midi).abs() <= SUPPORT_RANGE)).count() as f32 / (b - a) as f32
         };
-        let notes = || self.lines.iter().flat_map(|l| &l.notes);
+        let notes = || self.lines.iter().flat_map(|l| &l.notes).filter(|n| !n.spoken);
         let all: f32 = notes().map(SNote::ms).sum();
         // A line that has nothing to do with the chart is no witness.
         if notes().map(|n| support(n) * n.ms()).sum::<f32>() < 0.4 * all {
             return self;
         }
-        for n in self.lines.iter_mut().flat_map(|l| &mut l.notes) {
+        for n in self.lines.iter_mut().flat_map(|l| &mut l.notes).filter(|n| !n.spoken) {
             let x = support(n);
             n.doubtful = x < SUPPORT;
             n.weight *= DOUBT_WEIGHT + (1.0 - DOUBT_WEIGHT) * (x / SUPPORT).min(1.0);
@@ -377,7 +386,7 @@ impl Scorer {
     /// The constant offset that explains the singing in these lines best; 0 unless it is large,
     /// clear, and the singing fits the melody at all. Octaves do not matter here.
     fn find_lag(&self, lines: std::ops::Range<usize>) -> i64 {
-        let notes = || self.lines[lines.clone()].iter().flat_map(|l| &l.notes);
+        let notes = || self.lines[lines.clone()].iter().flat_map(|l| &l.notes).filter(|n| !n.spoken);
         if notes().count() < 8 {
             return 0;
         }
@@ -429,6 +438,11 @@ impl Scorer {
 
         // One octave for the whole line. The previous line's choice wins near-ties.
         let habit = self.lines[..li].iter().rev().find_map(|l| l.eval.as_ref().map(|e| e.octave)).unwrap_or(0);
+        if line.notes[0].spoken {
+            let notes: Vec<NoteEval> = present.iter().map(|&(i, fed)| self.judge_said(line, i, fed, &track)).collect();
+            let score = self.line_score(line, &notes, &track);
+            return Some(LineEval { notes, chunks: vec![], techniques: vec![], octave: habit, score });
+        }
         let mut octave = (f32::NEG_INFINITY, 0);
         for o in [0, -12, 12, -24, 24] {
             let mut fit = 0.0;
@@ -462,6 +476,39 @@ impl Scorer {
         let chunks = self.loudness(line, &present, &track);
         let score = self.line_score(line, &notes, &track);
         Some(LineEval { notes, chunks, techniques, octave, score })
+    }
+
+    /// Said words: is there a voice where the words are, and does it start with them after a pause? The pitch does
+    /// not matter.
+    fn judge_said(&self, line: &SLine, index: usize, fed: f32, track: &Track) -> NoteEval {
+        let n = &line.notes[index];
+        let (a, b) = (((n.start / SLOT_MS).round()) as i64, ((n.end / SLOT_MS).round()) as i64);
+        let len = (b - a).max(1);
+        let there = |s: i64| track.talks(s);
+        let lag = self.lag;
+        let mut onset = None;
+        let mut shift = lag;
+        if n.gap_before >= SAID_PAUSE_MS {
+            let after = len.min(20);
+            let before = ((n.gap_before / SLOT_MS) as i64).clamp(5, 15);
+            let share = |from: i64, to: i64| (from..to).filter(|s| there(*s)).count() as f32 / (to - from) as f32;
+            // Early or late by up to 0.2 s: farther than that it is another word.
+            let best = (-20..=20)
+                .map(|d| lag + d)
+                .map(|d| (d, share(a + d, a + d + after), share(a + d - before, a + d)))
+                .map(|(d, post, pre)| (d, post, pre, post - pre - 0.002 * (d - lag).abs() as f32))
+                .max_by(|x, y| x.3.total_cmp(&y.3));
+            // Whoever hums on through the pause does not start at all.
+            let start = best.filter(|x| x.1 >= 0.5 && x.2 <= 0.5).map(|x| x.0);
+            shift = start.unwrap_or(lag);
+            onset = Some(start.map(|d| d as f32 * SLOT_MS as f32));
+        }
+        // Where the original singer pauses within the words, nobody has to say anything.
+        let hop = |s: i64| self.melody_at(s).is_nan() && (1..=CONSONANT as i64).all(|k| self.melody_at(s - k).is_nan() || self.melody_at(s + k).is_nan());
+        let wanted: Vec<i64> = (a..b).filter(|s| self.melody.is_empty() || !hop(*s)).collect();
+        let wanted = if wanted.len() as i64 * 3 >= len { wanted } else { (a..b).collect() };
+        let voiced = wanted.iter().filter(|s| there(**s + shift)).count() as f32 / wanted.len() as f32;
+        NoteEval { index, fed, pitch: ((voiced - 0.3) / 0.5).clamp(0.0, 1.0), cents: 0.0, voiced, head: 1.0, tail_lost: false, onset, steady: None, held: None }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -713,7 +760,8 @@ impl Scorer {
         let pitch = avg(&|e| Some(e.pitch)).unwrap_or(0.0);
         let rhythm = avg(&|e| e.onset.map(|o| o.map_or(0.0, |d| on_time(d) * gate(e.pitch)))).unwrap_or(pitch);
         let steady = avg(&|e| e.steady.map(|s| s * gate(e.pitch))).unwrap_or(pitch);
-        let score = (100.0 * (0.74 * pitch + 0.13 * rhythm + 0.13 * steady)).clamp(0.0, 100.0);
+        let said = line.notes[0].spoken;
+        let score = if said { 100.0 * (SAID_THERE * pitch + (1.0 - SAID_THERE) * rhythm) } else { 100.0 * (0.74 * pitch + 0.13 * rhythm + 0.13 * steady) }.clamp(0.0, 100.0);
         let voiced = avg(&|e| Some(e.voiced)).unwrap_or(0.0);
         let cents = avg(&|e| (e.voiced > 0.3).then_some(e.cents)).unwrap_or(0.0);
         let mut late: Vec<f32> = notes.iter().filter_map(|e| e.onset.flatten()).collect();
@@ -753,7 +801,7 @@ impl Scorer {
                 (if timing <= -45.0 { 0.25 + (1.0 - rhythm) * 0.5 } else { 0.0 }, Tip::EarlyStart),
                 (slow * 0.7, Tip::SlowSlide),
                 (share(&|e| e.tail_lost) * 0.8, Tip::DroppedTail),
-                ((1.0 - steady) * 0.45, Tip::Unstable),
+                (if said { 0.0 } else { (1.0 - steady) * 0.45 }, Tip::Unstable),
                 (share(&|e| e.voiced < 0.7 && !e.tail_lost) * 0.6, Tip::ShortNote),
                 (if quiet { 0.5 } else { 0.0 }, Tip::TooQuiet),
             ];
@@ -761,6 +809,7 @@ impl Scorer {
             match causes[0] {
                 (w, tip) if w > 0.08 => tip,
                 _ if score >= 75.0 => Tip::Accurate,
+                _ if said => Tip::ShortNote,
                 _ if cents < 0.0 => Tip::Flat,
                 _ => Tip::Sharp,
             }
@@ -770,7 +819,9 @@ impl Scorer {
 
     /// (total, bonus, breakdown)
     fn total<'a>(&self, evals: impl Iterator<Item = (&'a SLine, &'a LineEval)> + Clone) -> (f32, f32, ScoreBreakdown) {
-        let notes = || evals.clone().flat_map(|(l, e)| e.notes.iter().map(move |n| (&l.notes[n.index], n)));
+        let every = || evals.clone().flat_map(|(l, e)| e.notes.iter().map(move |n| (&l.notes[n.index], n)));
+        let notes = || every().filter(|(n, _)| !n.spoken);
+        let said = self.said(every());
         /// (value, weight) of a note, or `None` when it says nothing about the aspect.
         type Aspect<'a> = &'a dyn Fn(&SNote, &NoteEval) -> Option<(f32, f32)>;
         let avg = |f: Aspect| {
@@ -783,7 +834,12 @@ impl Scorer {
             }
             (w > 0.0).then(|| (s / w) as f32)
         };
-        let Some(pitch) = avg(&|n, e| Some((e.pitch, n.weight * e.fed))) else { return (0.0, 0.0, ScoreBreakdown::default()) };
+        let Some(pitch) = avg(&|n, e| Some((e.pitch, n.weight * e.fed))) else {
+            // Nothing but rap: there is no pitch to judge, so everything follows the time.
+            let v = said.map_or(0.0, |s| s.0) * 100.0;
+            let b = ScoreBreakdown { pitch: v, stability: v, expression: v, rhythm: v, long_tone: v, technique: 0.0 };
+            return (v, 0.0, if said.is_some() { b } else { ScoreBreakdown::default() });
+        };
         // Everything below only counts for notes sung at the right pitch; a steady wrong note is
         // still a wrong note. Aspects a song offers no material for take the pitch score.
         let stability = avg(&|n, e| e.steady.map(|s| (s * gate(e.pitch), n.weight))).unwrap_or(pitch);
@@ -808,7 +864,8 @@ impl Scorer {
         }
         let sustained = notes().filter(|(n, _)| n.ms() >= 600.0).count() as f32;
         let line_count = evals.clone().count() as f32;
-        let expected = (0.45 * sustained + 0.15 * line_count).max(1.0);
+        let sung_lines = evals.clone().filter(|(l, _)| !l.notes[0].spoken).count() as f32;
+        let expected = (0.45 * sustained + 0.15 * sung_lines).max(1.0);
         let technique = (points / expected).min(1.0);
 
         let b = ScoreBreakdown {
@@ -822,7 +879,25 @@ impl Scorer {
         let perfect = evals.filter(|(_, e)| e.score.as_ref().is_some_and(|s| s.judge == Judge::Perfect)).count() as f32 / line_count.max(1.0);
         let skill = ((pitch - 0.72) / 0.23).clamp(0.0, 1.0);
         let bonus = skill * (2.5 * (vibratos / expected).min(1.0) + 2.5 * ((perfect - 0.3) / 0.6).clamp(0.0, 1.0));
-        ((b.weighted() + bonus).clamp(0.0, 100.0), bonus, b)
+        let sung = (b.weighted() + bonus).clamp(0.0, 100.0);
+        // Said lines count as much as they are long. They show in the rhythm.
+        let Some((v, share)) = said else { return (sung, bonus, b) };
+        let mix = |x: f32| (1.0 - share) * x + share * v * 100.0;
+        (mix(sung), bonus * (1.0 - share), ScoreBreakdown { rhythm: mix(b.rhythm), ..b })
+    }
+
+    /// Credit for the said lines, and their share of everything that was played.
+    fn said<'a>(&self, notes: impl Iterator<Item = (&'a SNote, &'a NoteEval)> + Clone) -> Option<(f32, f32)> {
+        let time = |spoken: bool| notes.clone().filter(|(n, _)| n.spoken == spoken).map(|(n, e)| n.ms() * e.fed).sum::<f32>();
+        let (said, sung) = (time(true), time(false));
+        if said <= 0.0 {
+            return None;
+        }
+        let spoken = || notes.clone().filter(|(n, _)| n.spoken);
+        let there = spoken().map(|(n, e)| e.pitch * n.ms() * e.fed).sum::<f32>() / said;
+        let starts: Vec<f32> = spoken().filter_map(|(_, e)| e.onset.map(|o| o.map_or(0.0, on_time) * gate(e.pitch))).collect();
+        let time = if starts.is_empty() { there } else { mean(&starts) };
+        Some((SAID_THERE * there + (1.0 - SAID_THERE) * time, said / (said + sung)))
     }
 
     fn expression<'a>(&self, chunks: impl Iterator<Item = &'a Chunk> + Clone, pitch: f32) -> f32 {
@@ -886,6 +961,8 @@ struct Track {
     v: Vec<f32>,
     /// Voiced frames dropped for being far below the singer's level.
     gated: usize,
+    /// Slots with a voice, short consonants included. Only for lines that are said.
+    talk: Vec<bool>,
 }
 impl Track {
     fn new(s: &Scorer, line: &SLine) -> Self {
@@ -923,7 +1000,24 @@ impl Track {
             }
             high - low < 8.0
         });
-        Self { from, v, gated }
+        let mut talk = vec![];
+        if line.notes[0].spoken {
+            talk = v.iter().map(|x| !x.is_nan()).collect();
+            let mut last: Option<usize> = None;
+            for i in 0..v.len() {
+                if v[i].is_nan() {
+                    continue;
+                }
+                if let Some(l) = last.filter(|l| i - l <= CONSONANT) {
+                    talk[l..i].fill(true);
+                }
+                last = Some(i);
+            }
+        }
+        Self { from, v, gated, talk }
+    }
+    fn talks(&self, slot: i64) -> bool {
+        usize::try_from(slot - self.from).ok().and_then(|i| self.talk.get(i)).copied().unwrap_or(false)
     }
     fn at(&self, slot: i64) -> f32 {
         usize::try_from(slot - self.from).ok().and_then(|i| self.v.get(i)).copied().unwrap_or(f32::NAN)
@@ -1009,7 +1103,7 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
                     .max_by_key(|x| (x.1, std::cmp::Reverse(x.0)))
                     .map(|x| x.0),
             };
-            if line.is_some_and(|l| chart.lines[l].background) {
+            if line.is_some_and(|l| chart.lines[l].background || chart.lines[l].is_spoken()) {
                 return None;
             }
             let confidence = if n.confidence.is_finite() { n.confidence.clamp(0.0, 1.0) } else { 0.0 };
@@ -1049,6 +1143,7 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
             midi: n.2,
             weight: if n.3 < GUESS { GUESS_WEIGHT } else { n.3 },
             doubtful: false,
+            spoken: false,
             gap_before: 1000.0,
             prev: None,
             gap_after: 1000.0,
@@ -1064,6 +1159,26 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
         }
         l.end = l.notes.iter().map(|n| n.end).fold(0.0, f64::max);
     }
+    for l in chart.lines.iter().filter(|l| l.is_spoken() && !l.background && mine(l.part) && l.end_ms > l.start_ms) {
+        let mut parts: Vec<(f64, f64)> = vec![];
+        for t in l.tokens.iter().filter(|t| t.end_ms > t.start_ms && !t.text.trim().is_empty()) {
+            let (a, b) = (t.start_ms as f64 + offset, t.end_ms as f64 + offset);
+            match parts.last_mut() {
+                Some(p) if a - p.1 < SAID_PAUSE_MS && b - p.0 <= SAID_MS => p.1 = p.1.max(b),
+                _ => parts.push((a, b)),
+            }
+        }
+        if parts.is_empty() {
+            parts.push((l.start_ms as f64 + offset, l.end_ms as f64 + offset));
+        }
+        parts.retain(|p| p.1 > 0.0 && p.1 - p.0 >= 30.0);
+        let notes: Vec<SNote> = parts
+            .into_iter()
+            .map(|(start, end)| SNote { start, end, midi: f32::NAN, weight: (end - start) as f32, doubtful: false, spoken: true, gap_before: 1000.0, prev: None, gap_after: 1000.0, next_midi: None })
+            .collect();
+        let end = notes.iter().map(|n| n.end).fold(0.0, f64::max);
+        lines.push(SLine { id: l.id.clone(), start: notes.first().map_or(0.0, |n| n.start), end, notes, eval: None });
+    }
     lines.retain(|l| !l.notes.is_empty());
     lines.sort_by(|a, b| a.end.total_cmp(&b.end).then(a.start.total_cmp(&b.start)));
 
@@ -1076,10 +1191,11 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
     for w in order.windows(2) {
         let (a, b) = (w[0], w[1]);
         let gap = (b.2 - a.3).max(0.0);
+        let known = |midi: f32| !midi.is_nan();
         let n = &mut lines[a.0].notes[a.1];
-        (n.gap_after, n.next_midi) = (gap, Some(b.4));
+        (n.gap_after, n.next_midi) = (gap, Some(b.4).filter(|m| known(*m)));
         let n = &mut lines[b.0].notes[b.1];
-        (n.gap_before, n.prev) = (gap, Some((a.4, a.3 - a.2)));
+        (n.gap_before, n.prev) = (gap, Some((a.4, a.3 - a.2)).filter(|p| known(p.0)));
     }
     lines
 }
