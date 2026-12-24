@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-close-stage"
+description = "Enables the close_stage command without any pre-configured scope."
+commands.allow = ["close_stage"]
+
+[[permission]]
+identifier = "deny-close-stage"
+description = "Denies the close_stage command without any pre-configured scope."
+commands.deny = ["close_stage"]

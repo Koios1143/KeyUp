@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "targets": ["app", "dmg"],
+    "fileAssociations": [
+      { "ext": ["kara"], "name": "Karaoke Songs", "role": "Editor", "rank": "Owner", "exportedType": { "identifier": "dev.karaoke.song", "conformsTo": ["public.data"] } },
+      { "name": "Media", "role": "Viewer", "rank": "Alternate", "contentTypes": ["public.audio", "public.movie"], "ext": [] }
+    ]
+  }
+}

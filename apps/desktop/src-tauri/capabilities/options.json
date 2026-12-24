@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "options-page",
+  "description": "Desktop options window shipped with the app.",
+  "windows": ["options"],
+  "permissions": ["allow-desktop-state", "allow-desktop-set", "allow-show-join", "allow-open-folder", "allow-choose-data-dir"]
+}

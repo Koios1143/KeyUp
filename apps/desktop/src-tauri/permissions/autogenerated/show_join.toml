@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-join"
+description = "Enables the show_join command without any pre-configured scope."
+commands.allow = ["show_join"]
+
+[[permission]]
+identifier = "deny-show-join"
+description = "Denies the show_join command without any pre-configured scope."
+commands.deny = ["show_join"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-options"
+description = "Enables the show_options command without any pre-configured scope."
+commands.allow = ["show_options"]
+
+[[permission]]
+identifier = "deny-show-options"
+description = "Denies the show_options command without any pre-configured scope."
+commands.deny = ["show_options"]

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>桌面程式選項</title>
+    <link rel="stylesheet" href="style.css" />
+    <style>
+      main { gap: 28px; padding: 32px; }
+      h1 { font-size: 24px; } h2 { font-size: 16px; font-weight: 700; margin-bottom: 4px; }
+      label { display: grid; grid-template-columns: 1fr auto; gap: 2px 20px; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+      label b { font-weight: 700; } label small { grid-column: 1; font-size: 14px; color: var(--ink-2); text-wrap: pretty; }
+      input[type='checkbox'] { appearance: none; grid-area: 1 / 2 / span 2; width: 48px; height: 28px; border-radius: 14px; background: #3a3a40; position: relative; cursor: pointer; transition: background .18s; }
+      input[type='checkbox']::after { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 22px; border-radius: 50%; background: #fff; transition: transform .18s, background .18s; }
+      input[type='checkbox']:checked { background: #fff; } input[type='checkbox']:checked::after { transform: translateX(20px); background: #08080a; }
+      select { font: inherit; height: 44px; max-width: 260px; padding: 0 14px; border: 0; border-radius: 10px; background: #26262b; color: var(--ink); }
+      .path { font-size: 14px; margin-bottom: 14px; }
+      @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>桌面程式選項</h1>
+      <section>
+        <h2>執行</h2>
+        <label><b>登入時啟動</b><input type="checkbox" data-key="autostart" role="switch" /></label>
+        <label><b>顯示系統匣圖示</b><small>關閉視窗後繼續執行，從圖示的選單結束。</small><input type="checkbox" data-key="tray" role="switch" /></label>
+        <label><b>匯入或演唱時不讓電腦睡眠</b><small>螢幕關閉的時間仍依照系統設定。</small><input type="checkbox" data-key="keep_awake" role="switch" /></label>
+      </section>
+      <section>
+        <h2>舞台</h2>
+        <label><b>啟動後開啟舞台</b><small>這台電腦專門用來唱歌時適合開啟。</small><input type="checkbox" data-key="stage_on_start" role="switch" /></label>
+        <label><b>全螢幕</b><input type="checkbox" data-key="stage_fullscreen" role="switch" /></label>
+        <label><b>使用獨立視窗</b><small>接了第二個螢幕時，主視窗留著點歌。</small><input type="checkbox" data-key="stage_separate" role="switch" /></label>
+        <label id="display-row" hidden><b>顯示器</b><select id="display"></select></label>
+      </section>
+      <section>
+        <h2>資料夾</h2>
+        <p class="path text" id="data"></p>
+        <div class="actions"><button id="open">開啟</button><button id="move">更改</button><button id="logs">開啟記錄檔</button></div>
+        <p id="error" role="alert" hidden></p>
+      </section>
+    </main>
+    <script src="options.js"></script>
+  </body>
+</html>

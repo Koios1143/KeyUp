@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-import-failed"
+description = "Enables the import_failed command without any pre-configured scope."
+commands.allow = ["import_failed"]
+
+[[permission]]
+identifier = "deny-import-failed"
+description = "Denies the import_failed command without any pre-configured scope."
+commands.deny = ["import_failed"]

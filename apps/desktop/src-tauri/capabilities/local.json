@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local-pages",
+  "description": "Start screen and join window shipped with the app. The web interface gets its own capability at run time.",
+  "windows": ["main", "join"],
+  "permissions": ["allow-boot-state", "allow-retry-start", "allow-join-info", "allow-open-settings", "allow-open-folder", "allow-choose-data-dir", "allow-open-firewall-settings"]
+}

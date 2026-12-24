@@ -1,0 +1,59 @@
+[workspace]
+
+[package]
+name = "karaoke-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "Desktop shell for the karaoke server"
+
+[[bin]]
+name = "karaoke"
+path = "src/main.rs"
+
+[features]
+default = ["embedded"]
+# The real server. Without it the app can only attach to a server given by KARAOKE_DESKTOP_URL (development).
+embedded = ["dep:kara-server", "dep:kara-ml"]
+
+[dependencies]
+kara-core = { path = "../../../crates/kara-core" }
+kara-server = { path = "../../../crates/kara-server", optional = true }
+kara-ml = { path = "../../../crates/kara-ml", optional = true }
+tauri = { version = "2.13", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = { version = "2.5", features = ["deep-link"] }
+tauri-plugin-autostart = "2.7"
+tauri-plugin-deep-link = "2.6"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-opener = "2.7"
+keepawake = "0.6"
+anyhow = "1"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "time", "net", "sync"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+rfd = { version = "0.18", default-features = false }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+# Same versions as tauri itself; used to hand a .kara file to the import page.
+webview2-com = "0.39"
+windows-core = "0.62"
+windows = { version = "0.62", features = ["Win32_Networking_NetworkListManager", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
+
+[build-dependencies]
+tauri-build = "2.8"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = "symbols"
+panic = "unwind"
