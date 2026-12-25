@@ -164,6 +164,8 @@ export function setText(doc: Doc, lineId: string, text: string, origin: LyricOri
   const next = repairLine({ ...line, tokens: retime(line.tokens, texts, line.start_ms, line.end_ms), origin, confidence: 1 }), d = swap(doc, lineId, next);
   return { ...d, notes: relink(d, next) };
 }
+/** 使用者聽過，時間沒有問題。 */
+export const confirmLine = (doc: Doc, lineId: string): Doc => { const l = find(doc, lineId); return !l || (l.confidence === 1 && l.tokens.every((t) => t.confidence === 1)) ? doc : swap(doc, lineId, { ...l, confidence: 1, tokens: l.tokens.map((t) => (t.confidence === 1 ? t : { ...t, confidence: 1 })) }); };
 export type TokenPatch = { text?: string; ruby?: string | null; roman?: string | null };
 export function setToken(doc: Doc, lineId: string, tokId: number, p: TokenPatch): Doc {
   const line = find(doc, lineId), t = line?.tokens.find((x) => x.id === tokId); if (!line || !t) return doc;
@@ -261,7 +263,9 @@ export function applyTaps(doc: Doc, taps: readonly Tap[]): Doc {
     const T = l.tokens.map((t) => { const x = m.get(t.id); return x ? { ...t, start_ms: Math.max(0, Math.round(x.start)), end_ms: Math.max(0, Math.round(x.end)), confidence: 1 } : t; });
     // 沒敲到的字夾在敲過的字之間：縮進空隙。
     const tokens = T.map((t, i) => { const nx = T.slice(i + 1).find((_, k) => m.has(T[i + 1 + k].id)), hi = m.has(t.id) ? Infinity : (nx?.start_ms ?? Infinity), a = Math.max(cur, Math.min(t.start_ms, hi)), b = Math.max(a, Math.min(t.end_ms, nx?.start_ms ?? Infinity)); cur = b; return { ...t, start_ms: a, end_ms: b }; });
-    return repairLine({ ...l, tokens, start_ms: tokens[0]?.start_ms ?? l.start_ms, end_ms: tokens.at(-1)?.end_ms ?? l.end_ms });
+    // 整句的把握跟著敲過的字一起更新，全部敲完就不再列為不確定。
+    const confidence = Math.max(l.confidence, tokens.reduce((n, x) => n + x.confidence, 0) / Math.max(1, tokens.length));
+    return repairLine({ ...l, tokens, confidence, start_ms: tokens[0]?.start_ms ?? l.start_ms, end_ms: tokens.at(-1)?.end_ms ?? l.end_ms });
   });
   const lanes = new Map<string, ELine>(), out: ELine[] = [];
   for (let l of doc.lines.map((_, i) => lines[i])) {

@@ -1,6 +1,6 @@
 import type { F0Track, Part, Section } from '@/lib/api/types';
 import { noteName } from '@/lib/ui/format';
-import { laneOf, lineText, type Doc, type ELine, type ENote, type EToken } from './model';
+import { laneOf, lineText, SURE, type Doc, type ELine, type ENote, type EToken } from './model';
 import { columns, type Peaks } from './peaks';
 import { firstVisible, longest, midiOf, msOf, stamp, xOf, yOf, type View } from './time';
 
@@ -78,7 +78,7 @@ function line(c: CanvasRenderingContext2D, s: Scene, l: ELine, lane: Lane, X: (n
 function token(c: CanvasRenderingContext2D, s: Scene, t: EToken, a: number, b: number, y: number, h: number, col: string, on: boolean, W: number) {
   if (b < GUT || a > GUT + W) return; const sel = s.toks.has(t.id), w = b - a;
   c.fillStyle = col; c.globalAlpha = sel ? 1 : on ? 0.26 : 0.14; round(c, a + 0.5, y + 1, w - 1, h - 2, 5); c.fill(); c.globalAlpha = 1;
-  if (t.confidence < 0.6 && !sel) { c.fillStyle = s.pal.warn; for (let x = a + 4; x < b - 5; x += 7) c.fillRect(x, y + h - 5, 4, 2); }
+  if (t.confidence < SURE && !sel) { c.fillStyle = s.pal.warn; for (let x = a + 4; x < b - 5; x += 7) c.fillRect(x, y + h - 5, 4, 2); }
   c.fillStyle = sel ? '#0b0b0d' : '#fff'; label(c, t.text.trim(), a + 4, y + h / 2, w - 8, true);
 }
 function note(c: CanvasRenderingContext2D, s: Scene, n: ENote, X: (n: number) => number, o: number) {

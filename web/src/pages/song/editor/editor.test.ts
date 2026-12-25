@@ -4,7 +4,7 @@ import { fingerprint } from './draft';
 import { History } from './history';
 import { action, SHEET } from './keys';
 import * as L from './lyrics';
-import { difference, flatten, fromChart, lineText, problems, toChart, untimed, type Doc } from './model';
+import { difference, doubtful, flatten, fromChart, lineText, problems, toChart, untimed, type Doc } from './model';
 import * as N from './notes';
 import { columns, compute, fromRms } from './peaks';
 import { TapSession } from './tap';
@@ -92,6 +92,12 @@ describe('notes', () => {
 
 describe('tap', () => {
   it('writes each press as a start and keeps order', () => { const d = doc(), s = new TapSession(d, 'l1'); [900, 1300, 1800, 3000].forEach((t) => s.press(t)); s.release(3200); expect(s.current.text).toBe('home '); const r = L.applyTaps(d, s.result()); expect(times(r, 'l1')).toEqual([[900, 1300], [1300, 1800], [1800, 3000]]); expect(at(r, 'l2').tokens[0]).toMatchObject({ start_ms: 3000, end_ms: 3200 }); ok(r); });
+  it('is sure of a line once all of it is tapped or confirmed', () => {
+    const d = doc(), low = { ...d, lines: d.lines.map((l) => ({ ...l, confidence: 0.3, tokens: l.tokens.map((x) => ({ ...x, confidence: 0.3 })) })) }, line = (x: Doc) => x.lines.find((l) => l.id === 'l1')!;
+    const s = new TapSession(low, 'l1'); s.press(900); s.release(1000); const some = L.applyTaps(low, s.result()); expect(line(some).confidence).toBeLessThan(0.6);
+    [1300, 1800, 3000].forEach((x) => s.press(x)); s.release(3200); expect(doubtful(line(L.applyTaps(low, s.result())))).toBe(false);
+    const r = L.confirmLine(low, 'l1'); expect(line(r).confidence).toBe(1); expect(line(r).tokens.every((x) => x.confidence === 1)).toBe(true); expect(line(r).start_ms).toBe(line(low).start_ms); expect(L.confirmLine(r, 'l1')).toBe(r); expect(r.lines.filter((l) => l.confidence < 0.6)).toHaveLength(low.lines.length - 1);
+  });
   it('early release leaves a gap, back undoes a press', () => { const s = new TapSession(doc(), 'l1'); s.press(1000); s.release(1200); s.press(1500); expect(s.result()[0].end).toBe(1200); expect(s.back()).toBe(0); expect(s.index).toBe(1); });
   it('pushes or trims the following line', () => { const d = doc(), s = new TapSession(d, 'l1'); [2000, 2900, 3400].forEach((t) => s.press(t)); s.release(3900); ok(L.applyTaps(d, s.result())); });
   it('subtracts offset and latency', () => { const s = new TapSession(L.setOffset(doc(), 200), 'l1', 200, 50); s.press(1250); expect(s.result()[0].start).toBe(1000); });
