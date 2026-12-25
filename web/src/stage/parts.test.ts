@@ -26,6 +26,13 @@ describe('microphones', () => {
   it('prefers the phone of the singer', () => { expect(give(two, [mic(0)], [{ ...mic(8, null, 'y'), memberId: 'm' }])).toEqual([0, 8]); });
   it('does not score two people singing the same part from one microphone', () => { expect(give(two, [mic(0)])).toEqual([0, null]); });
   it('shares one microphone in a duet', () => { expect(give(assignParts(item([slot('a', 'x'), slot('b', 'y')], 2), room('local')), [mic(0)])).toEqual([0, 0]); });
+  it('sings online on the stage of the account, whichever device asked for the song', () => {
+    const r = { mode: 'turns', members: [{ id: 'phone', kind: 'remote' }, { id: 'laptop', kind: 'singer' }, { id: 'other', kind: 'singer', p: 'y' }].map((m, order) => ({ ...m, connected: true, mic: false, order, profile: who(m.p ?? 'x') })) } as unknown as Room;
+    const as = (me: string, slots: SingerSlot[], phones: MicSlot[] = []) => giveMics(assignParts(item(slots), r), { online: true, me, mics: [mic(0)], phones }).map((s) => [s.source, s.mic ?? null, s.memberId]);
+    for (const member_id of ['phone', 'closed-tab', null]) expect(as('laptop', [slot('a', 'x', { member_id })])).toEqual([['local', 0, 'laptop']]);
+    expect(as('other', [slot('a', 'x', { member_id: 'phone' })])).toEqual([['remote', null, 'laptop']]);
+    expect(as('laptop', [slot('a', 'x', { member_id: 'phone' })], [mic(8, null, 'x')])).toEqual([['local', 8, 'laptop']]);
+  });
   it('marks other members as remote online', () => { expect(giveMics(assignParts(item([]), room('chain', ['m1', 'm2'])), { online: true, me: 'm2', mics: [mic(0)], phones: [] }).map((s) => s.source)).toEqual(['remote', 'local']); });
 });
 describe('one microphone for everybody', () => {

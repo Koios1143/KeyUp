@@ -5,12 +5,15 @@
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { lanUrl } from '@/pages/remote/address';
+  import { isLoopback } from '@/pages/room/invite';
   import { qrPath } from '@/pages/room/qr';
 
   /** 手機當麥克風的 QR 碼與步驟。`early`：舞台還沒開啟，手機要等開唱才會接上。 */
   let { early = false }: { early?: boolean } = $props();
   const base = $derived(lanUrl(session.info)), url = $derived(base && room.room ? `${base.replace(/\/$/, '')}/r/${room.room.code}?mic=1` : null), code = $derived(url ? qrPath(url) : null);
   const native = $derived(!!session.info?.native_audio), allowed = $derived(session.phoneMic && session.info?.features.phone_remote !== false);
+  /** 缺哪一項就帶到那一項設定。 */
+  const missing = $derived.by(() => { const f = session.info?.features; return f?.microphone === false ? 'scenario?f=f_microphone' : f?.phone_mic === false ? 'scenario?f=f_phone_mic' : f?.phone_remote === false ? 'scenario?f=f_phone_remote' : `network?f=${session.info?.urls.some((u) => !isLoopback(new URL(u).hostname)) ? 'https' : 'lan'}`; });
   /** 已經接上、正在當麥克風的手機。 */
   const names = $derived([...new Set([...rtc.phoneMics.map((x) => x.memberId), ...(room.room?.phone_mics ?? []).map((x) => x.member_id)])].map((id) => room.room?.members.find((m) => m.id === id)?.profile?.name ?? t('stage.phone.open')));
 </script>
@@ -22,7 +25,7 @@
   <p class="dim">{t(native ? 'stage.phone.native' : 'stage.phone.about')}</p>
 {:else}
   <p>{t('stage.phone.off')}</p>
-  {#if session.isOwner}<div class="go"><Button variant="primary" href="/settings/network">{t('stage.phone.settings')}</Button></div>{:else}<p class="dim">{t('stage.phone.ask_owner')}</p>{/if}
+  {#if session.isOwner}<div class="go"><Button variant="primary" href="/settings/{missing}">{t('common.settings')}</Button></div>{:else}<p class="dim">{t('stage.phone.ask_owner')}</p>{/if}
 {/if}
 
 <style>

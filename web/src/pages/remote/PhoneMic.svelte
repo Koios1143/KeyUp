@@ -35,6 +35,8 @@
   {:else}<p class="warn">{t('remote.mic.insecure_none')}</p>{/if}
 {/snippet}
 
+{#snippet away()}<p>{t('remote.mic.far_away')}</p><div class="go"><Button wide href="/room">{t('remote.mic.far_go')}</Button></div>{/snippet}
+
 {#if !session.phoneMic && !rtc.use.phoneMic}<p>{t('remote.mic.off_by_host')}</p>
 {:else if session.info?.native_audio && !isOnline(room.room) && !direct}<p>{t('remote.mic.native')}</p>
 {:else if !isSecureContext}
@@ -42,10 +44,10 @@
   {@render where()}
 {:else if on && closed}
   <p class="bad" role="alert">{t(`remote.mic.direct.closed.${closed}`)}</p>
-  {#if closed === 'not_local'}{@render where()}{/if}
+  {#if closed === 'not_local'}{@render where()}{@render away()}{/if}
   <div class="go"><Button variant={closed === 'not_local' ? 'soft' : 'primary'} wide onclick={() => { rtc.stopPhoneMic(); void rtc.startPhoneMic(); }}>{t('common.retry')}</Button></div><Button wide onclick={() => rtc.stopPhoneMic()}>{t('remote.mic.disable')}</Button>
 {:else if !on}
-  {#if far}<h3>{t('remote.mic.far')}</h3><p>{t('remote.mic.far_why')}</p>{@render where()}<hr />{/if}
+  {#if far}<h3>{t('remote.mic.far')}</h3><p>{t('remote.mic.far_why')}</p>{@render where()}{@render away()}<hr />{/if}
   <p class="dim">{t(direct ? 'remote.mic.direct.what' : 'remote.mic.what')}</p>
   {#if rtc.mic === 'error' && rtc.micError}<p class="bad" role="alert">{t(`remote.mic.error.${rtc.micError}`)}</p>{:else if rtc.mic === 'asking'}<p role="status">{t('remote.mic.asking')}</p>{:else if !direct && !rtc.target}<p class="warn">{t(isOnline(room.room) ? 'remote.mic.no_stage' : 'remote.mic.early')}</p>{/if}
   <div class="go"><Button variant={far ? 'soft' : 'primary'} wide busy={rtc.mic === 'asking'} disabled={!direct && !rtc.target && isOnline(room.room)} onclick={() => { rtc.setMuted(mode === 'hold'); void rtc.startPhoneMic(); }}><Mic size={20} />{t('remote.mic.enable')}</Button></div>

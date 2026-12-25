@@ -72,7 +72,7 @@ If you only use Simple mode, which has no vocal separation or scoring, you need 
 
 The Python environment supports Windows x64, Linux x86_64 and Macs with Apple silicon. Other platforms, such as ARM NAS devices, Windows on ARM and Intel Macs, cannot use Fast, Balanced or Best on a graphics card. They can leave song processing to [another computer](#sharing-work-between-computers) or use Simple mode.
 
-Neither the installer nor the Docker image contains models. The licence of each model is shown under Settings → "Models". The default sets for graphics cards are for personal use: they include models under GPL-3.0 and models that do not allow commercial use, and Best also has one whose author states no licence. For use in a business, see [Models and licences](../README.md#models-and-licences).
+Neither the installer nor the Docker image contains models. The licence of each model is shown under Settings → "Models". The default sets for graphics cards are for personal use: they include a model that does not allow commercial use, and Best also has one whose author states no licence. For use in a business, see [Models and licences](../README.md#models-and-licences).
 
 For many computers, `karaoke-<version>-windows-x64-setup.exe /S` installs silently and `/D=D:\Apps\Karaoke` sets the location. `/D` must be the last argument.
 

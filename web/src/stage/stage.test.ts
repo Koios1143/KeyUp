@@ -79,6 +79,11 @@ describe('Stage', () => {
       await next(); expect(st().micAllowed).toBe(false); expect(e.micOptions.mics).toEqual([]); e.set({ mics: [] });
       await on({ microphone: true, scoring: true }); st().allowMics(); expect(st().micAllowed).toBe(false); room.room!.phase = 'result'; st().allowMics(); await flush(); expect(e.micOptions.mics).toHaveLength(1);
     });
+    it('leaves the microphones of an online room alone, they belong to the singers', async () => {
+      await on({ microphone: false, scoring: true }); const r = mkRoom({ is_local: false, mode: 'turns', current: { ...mkRoom().current!, singers: [{ ...who('a', 'a'), member_id: 'phone' }] as never }, members: [{ id: 'phone', kind: 'remote', connected: true, order: 0, profile: { id: 'a' } }, { id: 'm1', kind: 'singer', connected: true, order: 1, profile: { id: 'a' } }] as never });
+      const e = await start(r); s.setup('singer'); await flush(); expect(st().micAllowed).toBe(true); expect(e.micOptions.mics).toHaveLength(1); s.recast(); expect((s as unknown as { mute: boolean }).mute).toBe(true);
+      e.set({ mics: [{ index: 0, label: '', status: 'on' as const }] }); s.recast(); expect(e.cast.at(-1)!.singers[0]).toMatchObject({ source: 'local', mic: 0, memberId: 'm1' }); expect((s as unknown as { mute: boolean }).mute).toBe(false);
+    });
     it('waits until the result of a skipped song is handed over', async () => { const e = await start(); await on({ microphone: false, scoring: true }); room.room!.phase = 'ready'; room.room!.current = { ...mkRoom().current!, id: 'q2' }; st().allowMics(); expect(st().micAllowed).toBe(true); await s.open(room.current); expect(st().micAllowed).toBe(false); expect(e.loads.at(-1)!.src.song.id).toBe('s1'); });
   });
 

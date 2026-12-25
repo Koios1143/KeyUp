@@ -19,7 +19,7 @@ export default {
   login: {
     title: '选择用户', create: '创建账号', guest: '以访客身份使用', back: '返回', has_pin: '需要 PIN', empty: '这台主机还没有账号', load_failed: '无法加载用户', scroll: '用户',
     pin_title: '输入 PIN', pin_wrong: 'PIN 不正确', pin_clear: '删除一个数字', pin_ok: '登录', pin_count: '已输入 {n} 位', pin_text: 'PIN', pin_letters: '使用普通键盘', pin_digits: '使用数字键盘', locked: '尝试次数过多，请稍后再试。', host_only: '这个账号没有设置 PIN，只能在主机上登录。',
-    name: '名称', name_hint: '最多 24 个字', name_need: '请输入名称', name_taken: '这个名称已经有人使用', color: '颜色', custom: '自定颜色', optional: '头像与 PIN（选填）', avatar: '选择头像', avatar_change: '更换头像', avatar_remove: '移除头像', pin: 'PIN', pin_hint: '4 位以上的数字。从其他设备登录时需要输入。', pin_bad: 'PIN 是 {n} 位以上的数字', code: '房号', code_hint: '从外部网络加入时需要。房号显示在舞台上。', code_bad: '房号不正确', submit: '创建', part_failed: '账号已创建，但头像或颜色没有保存成功。请到个人页再试一次。', disabled: '这台主机不允许创建账号，请联系所有者。', outside: '通过外部网络不能创建账号。请连接主机所在的网络后再创建，或请所有者协助。',
+    name: '名称', name_hint: '最多 24 个字', name_need: '请输入名称', name_taken: '这个名称已经有人使用', color: '颜色', custom: '自定颜色', optional: '头像与 PIN（选填）', avatar: '选择头像', avatar_change: '更换头像', avatar_remove: '移除头像', pin: 'PIN', pin_hint: '{n} 位以上的数字。从其他设备登录时需要输入。', pin_bad: 'PIN 是 {n} 位以上的数字', code: '房号', code_hint: '从外部网络加入时需要。房号显示在舞台上。', code_bad: '房号不正确', submit: '创建', part_failed: '账号已创建，但头像或颜色没有保存成功。请到个人页再试一次。', disabled: '这台主机不允许创建账号，请联系所有者。', outside: '通过外部网络不能创建账号。请连接主机所在的网络后再创建，或请所有者协助。',
     create_off: '主机已关闭创建账号的功能',
     guest_name: '访客名称（选填）', guest_hint: '访客可以点歌、演唱和评分。超过 24 小时未使用，成绩和收藏就会被删除。', convert_title: '转为账号', convert_hint: '这次的成绩、收藏和徽章都会保留。', convert_submit: '转为账号',
   },

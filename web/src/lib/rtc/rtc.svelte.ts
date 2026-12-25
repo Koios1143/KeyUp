@@ -104,7 +104,7 @@ export class Rtc {
     addEventListener('online', net); const vis = () => { if (!document.hidden && this.use.phoneMic && this.mic === 'on') void this.lockScreen(); }; document.addEventListener('visibilitychange', vis);
     this.stops.push(() => { clearInterval(tick); clearInterval(meter); removeEventListener('online', net); document.removeEventListener('visibilitychange', vis); });
   }
-  private stop() { if (this.busy) return; for (const s of this.stops.splice(0)) s(); for (const id of [...this.entries.keys()]) this.drop(id); this.voices.close(); this.apply(0); this.settled = { delay: 0, lowSince: null }; this.heardMs = null; this.asked = false; }
+  private stop() { if (this.busy) return; this.unrelay(this.relayed); this.relayed = null; for (const s of this.stops.splice(0)) s(); for (const id of [...this.entries.keys()]) this.drop(id); this.voices.close(); this.apply(0); this.settled = { delay: 0, lowSince: null }; this.heardMs = null; this.asked = false; }
 
   /** 播放畫面開啟時呼叫。接受手機麥克風；在線上房間同時加入通話。回傳關閉函式。 */
   openStage(engine?: EngineHook) {
@@ -222,7 +222,7 @@ export class Rtc {
   private get playing() { const r = this.link.room(); return !!r && r.phase === 'singing' && r.transport.playing; }
   private status() {
     const t = this.link.now(), p = this.playing ? (this.engine?.position?.() ?? null) : null;
-    const m: PeerData = { k: 'st', d: Math.round(this.delay), c: Math.round(this.micDev.captureMs), m: this.muted || this.mic !== 'on', t, p }; for (const e of this.entries.values()) e.peer.send(m);
+    const m: PeerData = { k: 'st', d: Math.round(this.delay), c: Math.round(this.micDev.captureMs + (this.relayed ? (this.entries.get(this.relayed.id)?.latency ?? 0) : 0)), m: this.muted || this.mic !== 'on', t, p }; for (const e of this.entries.values()) e.peer.send(m);
   }
   private data(from: string, d: PeerData) {
     const e = this.entries.get(from); if (!e) return;
@@ -236,9 +236,21 @@ export class Rtc {
   }
   /** 舞台引擎的麥克風可能比通話晚開（重新整理後自動恢復也是），開了就拿來傳送。還沒開就如實告訴房間，合唱才不會等一個沒有聲音的人。 */
   private syncMic() {
+    if (this.relay()) return;
     if (!this.inCall || this.mic === 'on' || this.mic === 'asking') return; const s = this.use.stage ? this.engine?.micStream?.() : null;
     if (s?.getAudioTracks().some((t) => t.readyState === 'live')) this.useStream(s); else this.tellMic(false);
   }
+  /** 在線上房間用自己的手機當麥克風：手機只連到自己的舞台，由舞台轉給其他人。回傳是否正在轉送。 */
+  private relay() {
+    const r = this.link.room(), phone = this.use.stage && this.inCall && isOnline(r) ? this.phoneMics[0] : undefined, was = this.relayed;
+    if (phone && phone.stream !== was?.stream) {
+      // 用複本傳送，在這裡靜音才不會連評分也停掉。
+      const copy = new MediaStream(phone.stream.getAudioTracks().map((x) => x.clone())); this.relayed = { stream: phone.stream, id: phone.memberId, copy, own: was ? was.own : this.mic === 'on' }; this.useStream(copy); this.unrelay(was);
+    } else if (!phone && was) { this.relayed = null; this.unrelay(was); if (was.own && this.use.call) void this.micOn(); else this.micOff(); }
+    return !!phone;
+  }
+  private unrelay(x: Rtc['relayed']) { for (const t of x?.copy.getTracks() ?? []) t.stop(); }
+  private relayed: { stream: MediaStream; id: string; copy: MediaStream; /** 之前自己的麥克風是不是開著 */ own: boolean } | null = null;
   private async tick() {
     this.syncMic(); this.heed(); this.guard();
     await Promise.all([...this.entries].map(async ([id, e]) => {

@@ -87,7 +87,8 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
+        // 外部連結由視窗的 on_new_window 開啟。套件自己的點擊處理要另外的權限，網頁沒有，會讓左鍵點連結沒有反應。
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().arg("--autostart").app_name(kara_core::PRODUCT_NAME).build())
         .invoke_handler(tauri::generate_handler![

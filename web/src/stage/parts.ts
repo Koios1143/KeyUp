@@ -1,5 +1,5 @@
 import type { Chart, Part, QueueItem, Room } from '@/lib/api/types';
-import { performers } from '@/lib/rtc/delays';
+import { performerFor, performers } from '@/lib/rtc/delays';
 import type { Singer } from './engine/types';
 
 const ORDER = ['a', 'b', 'c', 'd'] as const satisfies readonly Part[];
@@ -12,6 +12,7 @@ export function assignParts(item: QueueItem, room: Room): Cast[] {
   let slots = item.singers.slice(0, 4).map((s) => ({ part: s.part, profile: s.profile ?? null, memberId: s.member_id ?? null, micId: s.mic_id ?? null }));
   if (room.mode !== 'local' && (room.mode === 'chain' || !slots.length) && room.mode !== 'turns') slots = performers(room).filter((m) => m.mic).slice(0, 4).map((m, i) => ({ part: slots.find((s) => s.memberId === m.id)?.part ?? ORDER[i], profile: m.profile ?? null, memberId: m.id, micId: null }));
   if (!slots.length) slots = [{ part: 'a', profile: item.requested_by ?? null, memberId: null, micId: null }];
+  if (room.mode !== 'local') slots = slots.map((s) => ({ ...s, memberId: performerFor({ profile: s.profile, member_id: s.memberId }, room)?.id ?? s.memberId }));
   const used = new Set<Part>(), split = splits(item, room, slots.length), duet = item.song.parts > 1 && slots.length > 1;
   return slots.map((s) => { const own = ORDER.find((p) => p === s.part && !used.has(p)) ?? ORDER.find((p) => !used.has(p)) ?? 'd'; used.add(own); return { part: own, scorePart: split ? own : duet ? s.part : 'all', profile: s.profile, source: 'none' as const, memberId: s.memberId, micId: s.micId }; });
 }
@@ -19,7 +20,8 @@ export type MicSlot = { index: number; id: string | null; profileId: string | nu
 /** 決定誰用哪支麥克風。手機麥克風優先給本人，其次是指定的麥克風，最後依序分配。 */
 export function giveMics(cast: Cast[], opts: { online: boolean; me: string | null; mics: MicSlot[]; phones: MicSlot[] }): Singer[] {
   const { online, me, mics, phones } = opts, free = new Set([...phones, ...mics]), got = new Map<Cast, MicSlot>(), take = (s: Cast, m?: MicSlot) => { if (m && free.has(m) && !got.has(s)) { free.delete(m); got.set(s, m); } }, clean = ({ micId: _, ...s }: Cast): Singer => s;
-  if (online) return cast.map((s) => clean(s.memberId === me ? (mics[0] ? { ...s, source: 'local', mic: mics[0].index } : { ...s, source: 'none' }) : { ...s, source: 'remote' }));
+  // 線上房間只唱自己的部分。接進來的手機一定是同一個帳號的（`micTarget`），拿著手機就是要用它唱。
+  if (online) { const own = phones[0] ?? mics[0]; return cast.map((s) => clean(s.memberId === me ? (own ? { ...s, source: 'local', mic: own.index } : { ...s, source: 'none' }) : { ...s, source: 'remote' })); }
   for (const s of cast) take(s, phones.find((p) => (s.memberId && p.memberId === s.memberId) || (s.profile && p.profileId === s.profile.id)));
   for (const s of cast) take(s, mics.find((m) => s.micId && m.id === s.micId)); for (const s of cast) take(s, mics.find((m) => s.profile && m.profileId === s.profile.id)); for (const s of cast) take(s, [...free].find((m) => !m.profileId || !cast.some((c) => c.profile?.id === m.profileId)));
   return cast.map((s) => { let m = got.get(s); // 只有一支麥克風的合唱：輪流拿著唱，各自只算自己的句子

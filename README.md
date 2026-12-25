@@ -144,7 +144,7 @@ Pitch detection, scoring, echo cancelling and howling suppression were measured 
 
 KeyUp's own code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice.
 
-**The models are not included, and the default presets are for personal use.** They are downloaded from their authors when you choose them, each under its own licence. Some do not allow commercial use (MMS forced aligner, CC-BY-NC-4.0), some are GPL-3.0 (the lead and backing split), and one states no licence (BS-RoFormer Leap Xe, in Best). The app shows every licence before downloading. The [full table](README.zh-TW.md#模型與授權) lists them, with what to change for a venue or public service.
+**The models are not included, and the default presets are for personal use.** They are downloaded from their authors when you choose them, each under its own licence. One does not allow commercial use (MMS forced aligner, CC-BY-NC-4.0), and one states no licence, so ask its author first (BS-RoFormer Leap Xe, in Best). The lead and backing split is GPL-3.0: commercial use is allowed, but passing the model on to others comes with the GPL's conditions. The app shows every licence before downloading. The [full table](README.zh-TW.md#模型與授權) lists them, with what to change for a venue or public service.
 
 FFmpeg, yt-dlp, Deno and uv are separate programs, also downloaded when needed. Third-party packages and their licences are in [`web/public/licenses.txt`](web/public/licenses.txt).
 

@@ -16,7 +16,7 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   import Logo from '@/lib/ui/Logo.svelte';
-  import { pinOk } from '@/lib/ui/pin';
+  import { PIN_MIN, pinOk } from '@/lib/ui/pin';
   import { bytes } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import { glide } from '@/lib/ui/motion';
@@ -113,7 +113,7 @@
   async function enter() { if (!d.setupCode.trim() || busy) return; busy = true; if (await check()) await show('scenario'); busy = false; }
   async function show(s: Step) { d.step = s; error = null; await tick(); scrollTo(0, 0); head?.focus({ preventScroll: true }); }
   function next() {
-    if (d.step === 'owner') { pinError = (pin || remote) && !pinOk(pin, 6) ? t('profile.login.pin_bad', { n: 6 }) : null; if (pinError) return; lost = false; d.hadPin = !!pin; }
+    if (d.step === 'owner') { pinError = (pin || remote) && !pinOk(pin) ? t('profile.login.pin_bad', { n: PIN_MIN }) : null; if (pinError) return; lost = false; d.hadPin = !!pin; }
     if (d.step === 'split') { const a = hostOk(hosts.library, songsAt === 'other'), b = hostOk(hosts.work, workAt === 'other'); if (!a || !b) return; }
     if (d.step === 'model') { d.ids = []; if (!d.later && !full && todo.length) { sheet = true; return; } }
     onward();

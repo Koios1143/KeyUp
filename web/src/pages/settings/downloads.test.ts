@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { DownloadPlan, PlanItem } from '@/lib/api';
-import { action, added, purpose, removable, toGet } from './downloads';
+import { action, added, noncommercial, purpose, removable, toGet, unlicensed } from './downloads';
 
 const item = (id: string, state: PlanItem['state'], x: Partial<PlanItem> = {}): PlanItem => ({ id, kind: 'model', name: id, tasks: [], languages: [], bytes: 1, approximate: false, license: 'MIT', commercial_use: true, homepage: '', state, progress: 0, ...x });
 test('增加語言只列多出來而且還沒安裝的項目', () => {
@@ -19,4 +19,8 @@ test('用途合併相同種類的工作', () => {
 test('按鈕以模型數量為準', () => {
   const tool = item('uv', 'missing', { kind: 'tool' });
   expect(action([item('a', 'missing'), tool])).toBe('下載 1 個模型'); expect(action([tool])).toBe('下載 1 項工具');
+});
+test('只有明文禁止的授權才算不可商用，沒寫授權的另外提醒', () => {
+  const x = (license: string, commercial_use: boolean) => { const i = item('a', 'ready', { license, commercial_use }); return [noncommercial(i), unlicensed(i)]; };
+  expect(x('CC-BY-NC-4.0', false)).toEqual([true, false]); expect(x('unspecified', false)).toEqual([false, true]); expect(x('GPL-3.0', true)).toEqual([false, false]);
 });

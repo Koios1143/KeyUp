@@ -9,7 +9,7 @@
   import ColorPick from '@/lib/ui/card/ColorPick.svelte';
   import CropSheet from '@/lib/ui/card/CropSheet.svelte';
   import Field from '@/lib/ui/Field.svelte';
-  import { pinOk } from '@/lib/ui/pin';
+  import { PIN_MIN, pinOk } from '@/lib/ui/pin';
   import ProfileCard from '@/lib/ui/ProfileCard.svelte';
 
   /** 建立帳號，或把目前的訪客轉為帳號（`convert`）。 */
@@ -23,7 +23,7 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault(); error = {}; const n = name.trim();
-    if (!n) return void (error = { name: t('profile.login.name_need') }); if (pin && !pinOk(pin, 4)) return void (error = { pin: t('profile.login.pin_bad', { n: 4 }) });
+    if (!n) return void (error = { name: t('profile.login.name_need') }); if (pin && !pinOk(pin)) return void (error = { pin: t('profile.login.pin_bad', { n: PIN_MIN }) });
     busy = true;
     try { session.signIn(await api.createProfile({ name: n, ...(pin ? { pin } : {}) })); }
     catch (x) { const c = x instanceof ApiFail ? x.code : 'internal'; error = c === 'conflict' ? { name: t('profile.login.name_taken') } : { all: c === 'forbidden' ? t('profile.login.outside') : c === 'feature_disabled' ? t('profile.login.disabled') : t(`error.${c}`) }; busy = false; return; }
@@ -43,7 +43,7 @@
     <Field label={t('profile.login.name')} bind:value={name} maxlength={24} autocomplete="off" spellcheck={false} autofocus error={error.name} />
     <fieldset><legend>{t('profile.login.color')}</legend><ColorPick bind:value={color} /></fieldset>
     <details bind:open={more}><summary>{t('profile.login.optional')}<ChevronDown size={20} /></summary>
-      <div class="opt"><Field label={t('profile.login.pin')} bind:value={pin} type="password" inputmode="numeric" pattern="[0-9]*" maxlength={32} autocomplete="new-password" hint={t('profile.login.pin_hint')} error={error.pin} />
+      <div class="opt"><Field label={t('profile.login.pin')} bind:value={pin} type="password" inputmode="numeric" pattern="[0-9]*" maxlength={32} autocomplete="new-password" hint={t('profile.login.pin_hint', { n: PIN_MIN })} error={error.pin} />
         <div class="av"><Button onclick={() => picker?.click()}>{t(avatar ? 'profile.login.avatar_change' : 'profile.login.avatar')}</Button>{#if avatar}<Button variant="ghost" onclick={() => (avatar = null)}>{t('profile.login.avatar_remove')}</Button>{/if}</div></div>
     </details>
     {#if error.all}<p class="bad" role="alert">{error.all}</p>{/if}

@@ -37,7 +37,7 @@ class Updates {
     if (!this.now) { this.now = { auto: true, can_install: false, state: 'unknown' }; void this.read(); setTimeout(() => void this.read(), 40_000); }
     const v = this.waiting, p = o.path();
     if (!v || v === this.#told || p.startsWith('/stage') || p.startsWith('/settings')) return;
-    this.#told = v; toast(t('settings.update.found', { v }), 'info', { label: t('settings.update.view'), run: () => o.go('/settings/about') });
+    this.#told = v; toast(t('settings.update.found', { v }), 'info', { label: t('settings.update.view'), run: () => o.go('/settings/about?f=version') });
   }
 }
 export const updates = new Updates();

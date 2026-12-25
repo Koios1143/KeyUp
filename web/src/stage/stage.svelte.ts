@@ -36,7 +36,7 @@ export class Stage {
   live = $state<Partial<Record<Part, LiveScore>>>({}); results = $state.raw<Performance[] | null>(null); badges = $state.raw<{ profile: string; badge: Badge }[]>([]); levels = $state<Record<number, { db: number; midi: number | null }>>({});
   problem = $state<'audio' | null>(null);
   /** 這首歌是否評分。簡易模式的歌，或點歌時選擇不評分的，只有音樂、影片與歌詞。 */
-  scored = $state(true); /** 主機允許使用麥克風。演唱中改變時，下一首才套用。 */ micAllowed = $state(session.info?.features.microphone !== false); simple = $state(false); offset = $state(0);
+  scored = $state(true); /** 主機允許使用麥克風。演唱中改變時，下一首才套用。 */ micAllowed = $state(session.microphone); simple = $state(false); offset = $state(0);
   noChart = $state(false); pos = $state(0); notices = $state.raw<Notice[]>([]); micOpts = $state.raw<MicOptions>(structuredClone(DEFAULT_MICS)); asked = $state(false);
   autoplay = $state(true); resultMs = $state(12000); videoOffset = $state(0); /** 收現場聲音的麥克風，永遠不播放。 */ roomMic = $state(false); /** 畫面比聲音晚出現多少毫秒；歌詞、音高與影片提前這麼多。 */ screenDelay = $state(0); nativeMonitor = $state<MonitorMode | undefined>(undefined); readyAt = $state(0); held = $state(false); resultAt = $state(0);
   /** 練習：循環中的句子索引、目前是示範還是演唱、上一遍的結果。 */
@@ -100,7 +100,7 @@ export class Stage {
     $effect(() => { const tr = room.transport, p = phase, e = this.engine, up = this.st.status; void up; if (tr && e) { void [tr.playing, tr.position_ms, tr.at, tr.rate, tr.key, tr.mix.lead, tr.mix.instrumental, tr.mix.backing, tr.mix.mic, tr.loop_ms, tr.fill_in]; untrack(() => this.follow(tr, p === 'singing')); } });
     $effect(() => { const up = room.online; untrack(() => { if (!up) this.cut(); }); });
     // 主機關閉或開啟麥克風：不在演唱中才套用。關閉錄音則立即停止，已經錄下的也不上傳
-    const mics = $derived(session.info?.features.microphone !== false), keeps = $derived(session.info?.features.recording !== false);
+    const mics = $derived(session.microphone), keeps = $derived(session.info?.features.recording !== false);
     $effect(() => { void mics; void phase; untrack(() => this.allowMics()); });
     $effect(() => { if (!keeps) untrack(() => { if (this.agreed.size) { this.agreed = new Set(); this.record(); } }); });
     // 演唱者或麥克風改變
@@ -254,15 +254,18 @@ export class Stage {
   // ---- 麥克風 ----
   /** 主機的麥克風開關。`fresh`：剛換到新的歌；否則演唱中與上一首還沒交出成績時先不動。 */
   private allowMics(fresh = false) {
-    const on = session.info?.features.microphone !== false; if (on === this.micAllowed || (!fresh && (room.room?.phase === 'singing' || (this.item && this.item.id !== room.current?.id)))) return;
+    const on = session.microphone; if (on === this.micAllowed || (!fresh && (room.room?.phase === 'singing' || (this.item && this.item.id !== room.current?.id)))) return;
     this.micAllowed = on; if (this.engine instanceof BrowserEngine) void this.initMics(this.engine);
   }
   /** 使用者在瀏覽器改成允許時會通知，要留著才收得到。 */
   private micRight: PermissionStatus | null | undefined;
   private async initMics(e: BrowserEngine) {
     if (!this.opts.mics || !this.micAllowed) { this.micOpts = { ...this.micOpts, mics: [] }; if (this.st.mics.length) await e.setMics(this.micOpts); return; }
-    this.setMicSource(); const mine = session.me?.singer.fx; if (mine && !this.micSlots[0]?.id && this.micOpts.mics[0]) this.micOpts = { ...this.micOpts, mics: this.micOpts.mics.map((m, i) => (i ? m : { ...m, fx: fullFx(mine) })) }; const p = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).catch(() => null); this.micRight = p; if (p) p.onchange = () => { if (p.state === 'granted' && this.engine === e && this.st.mics.some((m) => m.status === 'denied')) void e.setMics(this.micOpts); }; if (p?.state === 'granted' && this.engine === e) await e.setMics(this.micOpts);
+    this.setMicSource(); const mine = session.me?.singer.fx; if (mine && !this.micSlots[0]?.id && this.micOpts.mics[0]) this.micOpts = { ...this.micOpts, mics: this.micOpts.mics.map((m, i) => (i ? m : { ...m, fx: fullFx(mine) })) }; const p = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).catch(() => null); this.micRight = p; if (p) p.onchange = () => { if (p.state === 'granted' && this.engine === e && this.st.mics.some((m) => m.status === 'denied')) void e.setMics(this.micOpts); }; if ((p?.state === 'granted' || rtc.mic === 'on') && this.engine === e) await e.setMics(this.micOpts); // 有些瀏覽器每次都回答「要詢問」，但通話已經開著麥克風就是允許了
   }
+  /** 線上房間輪到自己唱，麥克風卻沒有開。開唱後也要看得到按鈕，否則整首歌都沒有分數。 */
+  get mute() { return this.role === 'singer' && this.scored && this.singers.some((s) => s.source === 'none' && s.memberId === room.memberId) && !this.st.mics.some((m) => m.status === 'starting'); }
+  get micDenied() { return this.st.mics.some((m) => m.status === 'denied'); }
   /** 這台裝置自己存的設定優先，其次是系統設定裡的麥克風，最後是預設麥克風。 */
   private setMicSource() {
     const own = savedMics(), list = (room.room?.mics ?? []).filter((m) => m.enabled).slice(0, 4); if (own || !list.length || this.role === 'singer') { this.micOpts = own ? loadMics() : { ...this.micOpts, mics: [defaultMic()] }; this.micSlots = this.micOpts.mics.map((_, index) => ({ index, id: list[index]?.id ?? null, profileId: list[index]?.profile_id ?? null })); return; }

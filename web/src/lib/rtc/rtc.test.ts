@@ -30,6 +30,7 @@ describe('delays', () => {
   it('picks singers per mode', () => {
     const m = [mem('a', 1), mem('b', 0), mem('c', 2, 'singer', { mic: false }), mem('d', 3, 'remote')]; expect(performers(mk('chain', m)).map((x) => x.id)).toEqual(['b', 'a', 'c']); expect(singersOf(mk('chain', m))).toEqual(['b', 'a']);
     const cur = { singers: [{ part: 'a', member_id: 'c' }, { part: 'b', profile: { id: 'p-a' } }] } as unknown as Room['current']; expect(singersOf(mk('turns', m, { current: cur }))).toEqual(['a', 'c']); expect(singersOf(mk('turns', m, { current: null }))).toEqual([]);
+    const asked = { singers: [{ part: 'a', member_id: 'd', profile: { id: 'p-a' } }] } as unknown as Room['current']; expect(singersOf(mk('turns', m, { current: asked }))).toEqual(['a']);
   });
 });
 
