@@ -41,8 +41,9 @@
   <Button disabled={!!can.playNow} onclick={() => { queue.playNow(q.id); onback(); }}><Play size={20} />{t('queue.play_now')}</Button>
   <Button disabled={!!can.reorder || index === 0} onclick={() => { queue.move(q.id, 0); onback(); }}><ArrowUpToLine size={20} />{index === 0 ? t('queue.is_next') : t('queue.play_next')}</Button>
   <Button variant="ghost" onclick={() => (adding = true)}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button>
-  {#if mayKeep(q.song)}<Button variant="ghost" onclick={() => keepSong(q.song)}><LibraryBig size={20} />{t('songs.web.keep_now')}</Button>{/if}
   <Button variant="ghost" disabled={!!gone} onclick={onremove}><Trash2 size={20} />{t('queue.remove')}</Button>
+  <!-- 放最後：按了之後會消失，不能讓刪除移到手指底下 -->
+  {#if mayKeep(q.song)}<Button variant="ghost" onclick={() => keepSong(q.song)}><LibraryBig size={20} />{t('songs.web.keep_now')}</Button>{/if}
 </div>
 {#if why.length}<p class="why">{why.map((w) => whyText(w, room.room)).join('')}</p>{/if}
 

@@ -116,7 +116,7 @@
   {:else if lib.q && !canImport()}<Empty title={t('songs.no_match', { q: lib.q.trim() })}><Button onclick={() => { lib.q = ''; lib.load(); }}>{t('songs.clear')}</Button></Empty>
   {:else if web.waiting}<Empty title={t('songs.web.searching')} hint={t('songs.no_match', { q: lib.q.trim() })} />
   {:else if web.shown && !web.failed}<Empty title={t('songs.web.none', { q: lib.q.trim() })} hint={t('import.none_hint')} />
-  {:else if lib.q}<Empty title={isLink ? t('songs.import_link') : t('songs.no_match', { q: lib.q.trim() })}><Button variant="primary" href={online}>{isLink ? t('songs.import_now') : t('songs.search_online')}</Button></Empty>
+  {:else if lib.q}<Empty title={isLink ? t('songs.import_link') : t('songs.no_match', { q: lib.q.trim() })} hint={web.failed ? t('songs.web.failed_h', { p: web.failed }) : undefined}><Button variant="primary" href={online}>{isLink ? t('songs.import_now') : t('songs.search_online')}</Button></Empty>
   {:else if lib.filter === 'all' && !lib.lang && !canImport()}<Empty title={t('songs.empty')}>{#if !session.me}<Button variant="primary" href="/login">{t('common.sign_in')}</Button>{/if}</Empty>
   {:else if lib.filter === 'all' && !lib.lang}<Empty title={t('songs.empty')} hint={t('songs.empty_hint')}><div class="first"><Button variant="primary" href="/import">{t('songs.first')}</Button><Getting /></div></Empty>
   {:else}<Empty title={t('common.songs_count', { n: 0 })}><Button onclick={() => { lib.filter = 'all'; lib.lang = ''; lib.load(); }}>{t('songs.filter.all')}</Button></Empty>{/if}

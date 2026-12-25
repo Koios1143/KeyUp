@@ -1,5 +1,7 @@
 import type { Relay, SingerSlot, Song } from '@/lib/api';
 import { prefs } from '@/lib/state/prefs.svelte';
+import { toast } from '@/lib/state/toast.svelte';
+import { tooLong } from '@/pages/import/allowed';
 
 /** 點歌時的選擇。`singers` 只在選了自己以外的人，或一次選了好幾個人時才有；沒有時由伺服器照點歌的人安排。 */
 export type Who = { singers?: SingerSlot[]; relay?: Relay | null };
@@ -11,6 +13,8 @@ class AskAdd {
   /** 直接點歌時，連按或按住按鍵只算一次。 */
   private last = { id: '', at: -Infinity };
   want(song: Ask['song'], opts: { next?: boolean; key?: number | null }, run: Ask['run']) {
+    // 太長的歌伺服器不會收，先說原因，不必選完人才知道
+    const long = tooLong(song.duration_ms); if (long) { toast(long, 'bad'); return; }
     if (prefs.ui.confirm_add) this.now = { song, next: !!opts.next, key: opts.key ?? null, run }; else { const at = performance.now(), again = this.last.id === song.id && at - this.last.at < REPEAT_MS; this.last = { id: song.id, at }; if (!again) run(); }
   }
   /** `always` 為 true 時，以後不再詢問。 */

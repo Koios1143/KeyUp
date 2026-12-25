@@ -11,6 +11,7 @@
   import ProfileCard from '@/lib/ui/ProfileCard.svelte';
   import Rank from '@/lib/ui/Rank.svelte';
   import { keepSong, mayKeep } from '@/pages/import/keep';
+  import { MIN_COVERAGE } from '@/pages/leaderboard/ranking';
   import WrongLyrics from '@/pages/song/WrongLyrics.svelte';
   import type { Stage } from '../stage.svelte';
   let { stage, onleave }: { stage: Stage; onleave: () => void } = $props();
@@ -19,7 +20,7 @@
   const p = $derived<Performance | undefined>(list[Math.min(picked, list.length - 1)]), s = $derived(p?.score), still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion');
   const k = $derived(still ? 1 : 1 - (1 - Math.min(1, Math.max(0, now - start) / COUNT_MS)) ** 4), left = $derived(Math.ceil((stage.resultMs - (now - stage.resultAt)) / 1000)), counting = $derived(stage.autoplay && !stay && room.queue.length > 0 && left > 0);
   $effect(() => { void p?.id; start = now = performance.now(); let raf = requestAnimationFrame(function f(n) { now = n; if (n - start < COUNT_MS + 50) raf = requestAnimationFrame(f); }); const id = setInterval(() => (now = performance.now()), 250); return () => { cancelAnimationFrame(raf); clearInterval(id); }; });
-  const profile = (x: Performance) => stage.singers.find((v) => v.profile?.id === x.profile_id || v.part === x.part)?.profile ?? null, usable = $derived((s?.coverage ?? 1) >= 0.5), badges = $derived(stage.badges.filter((x) => x.profile === p?.profile_id).map((x) => ({ id: x.badge.id, ...badgeText(x.badge) })));
+  const profile = (x: Performance) => stage.singers.find((v) => v.profile?.id === x.profile_id || v.part === x.part)?.profile ?? null, usable = $derived((s?.coverage ?? 1) >= MIN_COVERAGE), badges = $derived(stage.badges.filter((x) => x.profile === p?.profile_id).map((x) => ({ id: x.badge.id, ...badgeText(x.badge) })));
   // 與之前的成績比較；查不到就不顯示
   $effect(() => { const x = p; before = null; place = null; known = false; if (!x?.score) return; const total = x.score.total; void api.leaderboard(x.song_id).then((b) => { if (p?.id !== x.id) return; const others = b.filter((y) => y.id !== x.id && !(y.profile_id && y.profile_id === x.profile_id)); place = 1 + others.filter((y) => (y.score?.total ?? 0) > total).length; }).catch(() => {}); if (x.profile_id) void api.performances(x.profile_id).then((l) => { if (p?.id !== x.id) return; const old = l.filter((y) => y.song_id === x.song_id && y.id !== x.id && y.sung_at < x.sung_at && y.score); before = old.length ? Math.max(...old.map((y) => y.score!.total)) : null; known = true; }).catch(() => {}); });
   /** 有錄音的那一份成績。成績頁會顯示同一次演唱的所有人，可以聽錄音和匯出影片。 */

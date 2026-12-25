@@ -42,13 +42,14 @@ impl Outline {
         let (mut out, mut who, mut turn, mut since, mut count) = (String::with_capacity(self.lines.len()), None::<usize>, 0u32, 0usize, 0usize);
         let mut sung = vec![0u32; n];
         let mut last: Option<Span> = None;
+        let sections = self.sung_sections() >= n;
         for l in &self.lines {
             if l.background { out.push(who.map_or(parts[0], |w| parts[w]).letter()); continue; }
             if self.duet && l.all { out.push('*'); last = Some(*l); continue; }
             let next = match (who, order) {
                 (None, RelayOrder::Random) => random(n),
                 (None, _) => 0,
-                (Some(w), RelayOrder::Section) => if self.new_section(last, l, count) { count = 0; (w + 1) % n } else { w },
+                (Some(w), RelayOrder::Section) => if self.new_section(sections, last, l, count) { count = 0; (w + 1) % n } else { w },
                 (Some(w), _) if turn < TURN_MS => w,
                 (Some(w), RelayOrder::Random) => {
                     let least = sung.iter().min().copied().unwrap_or(0);
@@ -70,9 +71,12 @@ impl Outline {
         }
         out
     }
-    fn new_section(&self, last: Option<Span>, l: &Span, count: usize) -> bool {
+    fn section(&self, l: &Span) -> usize { self.sections.iter().filter(|s| **s <= l.start + LATE_MS).count() }
+    /// 有歌詞的段落有幾個。比人數少時不能照段落換人，否則有人整首都沒得唱。
+    fn sung_sections(&self) -> usize { self.lines.iter().filter(|l| !l.background && !(self.duet && l.all)).map(|l| self.section(l)).collect::<std::collections::HashSet<_>>().len() }
+    fn new_section(&self, sections: bool, last: Option<Span>, l: &Span, count: usize) -> bool {
         let Some(p) = last else { return false };
-if self.sections.len() > 1 { let of = |l: &Span| self.sections.iter().filter(|s| **s <= l.start + LATE_MS).count(); return of(&p) != of(l); }
+        if sections && self.sections.len() > 1 { return self.section(&p) != self.section(l); }
         count >= VERSE || l.start.saturating_sub(p.end) >= BREAK_MS
     }
     /// 自己分配的內容：不認得或已經不在的人，改由每句輪流補上。長度不同時全部重新分配。
@@ -175,6 +179,8 @@ mod tests {
         // 段落的開頭常比第一句早一點，或晚幾百毫秒
         assert_eq!(Outline::new(&l, &[sec(0), sec(11_000), sec(20_200)]).plan(RelayOrder::Section, &AB, |_| 0), "aaabbaaa");
         assert_eq!(Outline::new(&l, &[]).plan(RelayOrder::Section, &AB, |_| 0), "aaaabbbb");
+        // 所有歌詞都在同一段時，照段落換人會有人整首沒得唱
+        assert_eq!(Outline::new(&l, &[sec(0), sec(90_000)]).plan(RelayOrder::Section, &AB, |_| 0), "aaaabbbb");
     }
     #[test]
     fn random_is_fair() {
