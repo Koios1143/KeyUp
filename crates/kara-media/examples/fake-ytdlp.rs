@@ -33,7 +33,8 @@ fn main() {
         std::process::exit(2);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(home.join("calls.log")) {
-        let _ = writeln!(f, "{}", args.join("\u{1f}"));
+        // In one piece: the audio and the video are fetched at the same time.
+        let _ = f.write_all(format!("{}\n", args.join("\u{1f}")).as_bytes());
     }
     let variant = after("--extractor-args").unwrap_or_default();
     if let Some(info) = after("--load-info-json") {
