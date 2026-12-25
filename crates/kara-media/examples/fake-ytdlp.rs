@@ -119,6 +119,11 @@ fn download(home: &Path, info: &str, format: &str, variant: &str) {
         eprintln!("ERROR: unable to download video data: HTTP Error 403: Forbidden");
         std::process::exit(1);
     }
+    // Like Bilibili in December 2026: the page still reads, only a newer version gets the file.
+    if info.contains("BV1oldrefuse") && std::fs::read_to_string(home.join("version.txt")).is_ok_and(|v| v.trim() == "2026.12.12") {
+        eprintln!("ERROR: unable to download video data: HTTP Error 403: Forbidden");
+        std::process::exit(1);
+    }
     if info.contains("diskfulldi1") {
         let _ = std::fs::write("media.webm.part", vec![0; 100]);
         eprintln!("ERROR: unable to write data: [Errno 28] No space left on device");

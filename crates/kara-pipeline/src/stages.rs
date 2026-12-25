@@ -143,8 +143,8 @@ fn retry_after(s: Stage, e: &PipelineError, tries: usize, temporary: bool) -> Op
         ErrorCode::Offline | ErrorCode::RateLimited if temporary => 3,
         // The rest of the song should not wait long for lyrics.
         ErrorCode::Offline | ErrorCode::RateLimited => if s == Stage::Lyrics { 2 } else { RETRIES.len() },
-        // A video that was removed looks much the same as a site with a problem.
-        ErrorCode::SourceUnavailable if s == Stage::Fetch => 2,
+        // A video that was removed looks much the same as a site with a problem, and a refused file may work a moment later.
+        ErrorCode::SourceUnavailable | ErrorCode::SourceToolOutdated if s == Stage::Fetch => 2,
         _ => 0,
     };
     // Tests wait milliseconds, but the longest wait stays far longer than anything a busy computer adds.

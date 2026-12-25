@@ -215,8 +215,8 @@ struct Inner {
 #[derive(Clone)]
 pub struct Tools(Arc<Inner>);
 
-/// Older releases have a TLS problem in their self-updater and fail on today's sites.
-const MIN_YTDLP: (i64, i64, i64) = (2026, 10, 21);
+/// Bilibili refuses every download of older releases (403 or 567), although its pages still read.
+const MIN_YTDLP: (i64, i64, i64) = (2026, 12, 12);
 const MAX_YTDLP_AGE_DAYS: i64 = 60;
 const AUTO_UPDATE_EVERY: Duration = Duration::from_secs(6 * 3600);
 

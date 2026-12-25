@@ -151,7 +151,7 @@ async fn song_survives_a_missing_video() {
     let yt = b.youtube();
     let f = yt.fetch(&watch("novideonov1"), &FetchOptions::default(), &|_| {}).await.unwrap();
     assert!(f.audio.is_file() && f.video.is_none());
-    assert_eq!(f.video_error.unwrap().code, ErrorCode::SourceUnavailable);
+    assert_eq!(f.video_error.unwrap().code, ErrorCode::SourceToolOutdated);
     // Not treated as complete later on.
     assert!(b.cache.get(Platform::Youtube, "novideonov1", true, 1080).is_none());
     assert!(b.cache.get(Platform::Youtube, "novideonov1", false, 1080).is_some());
@@ -439,6 +439,23 @@ async fn tools_install_update_roll_back_and_pin() {
     t.pin(Tool::YtDlp, None, &|_| {}, &c).await.unwrap();
     assert_eq!(t.update(Tool::YtDlp, &|_| {}, &c).await.unwrap().version, "2026.12.20");
     assert_eq!(std::fs::read_dir(d.path().join("yt-dlp")).unwrap().count(), 2, "only current and previous are kept");
+}
+
+/// The page still reads with the old version, only the file is refused.
+#[tokio::test]
+async fn a_refused_download_updates_ytdlp_and_tries_again() {
+    let d = tempfile::tempdir().unwrap();
+    let files = Files::default();
+    let base = serve(files.clone()).await;
+    let c = CancellationToken::new();
+    let t = managed_tools(d.path(), &base);
+    publish(&files, "2026.12.12", "2026.12.12", false);
+    t.install(Tool::YtDlp, None, &|_| {}, &c).await.unwrap();
+    publish(&files, "2026.12.20", "2026.12.20", false);
+    let s = BilibiliSource::new(t.clone(), MediaCache::open(d.path().join("cache")).unwrap(), SourceConfig::default()).unwrap();
+    let m = s.fetch("https://www.bilibili.com/video/BV1oldrefuse", &FetchOptions { video: false, ..Default::default() }, &|_| {}).await.unwrap();
+    assert!(m.audio.is_file());
+    assert_eq!(t.locate(Tool::YtDlp).await.unwrap().version, "2026.12.20");
 }
 
 #[tokio::test]
