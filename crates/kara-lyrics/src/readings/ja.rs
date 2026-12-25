@@ -55,9 +55,22 @@ pub struct Word {
 }
 
 /// Morphological analysis with readings. Falls back to one word per run when the
-/// dictionary is missing; check [`available`] to tell.
+/// dictionary is missing; check [`available`] to tell. A space ends a word: `今 上を` is not 今上.
 pub fn analyze(text: &str) -> Vec<Word> {
-    let mut words = Vec::new();
+    let mut words: Vec<Word> = Vec::new();
+    let mut at = 0;
+    for part in text.split_inclusive(char::is_whitespace) {
+        let body = part.trim_end_matches(char::is_whitespace);
+        if !body.is_empty() {
+            words.extend(analyze_part(body).into_iter().map(|w| Word { start: w.start + at, ..w }));
+        }
+        at += part.chars().count();
+    }
+    words
+}
+
+fn analyze_part(text: &str) -> Vec<Word> {
+    let mut words: Vec<Word> = Vec::new();
     let offsets: Vec<usize> = text.char_indices().map(|(b, _)| b).chain([text.len()]).collect();
     let char_at = |byte: usize| offsets.partition_point(|&o| o < byte);
     let tokens = match SEGMENTER.as_ref() {
@@ -296,7 +309,9 @@ pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
 fn plausible(surface: &str, reading: &str) -> bool {
     let p = furigana(surface, reading);
     let kanji = surface.chars().filter(|c| is_han(*c)).count();
+    // A reading over more than the kanji does not end like the word is written (始まり is not はじまる).
     p.iter().filter(|x| x.1.is_some()).count() == kanji
+        && p.iter().filter(|x| x.1.is_some()).map(|x| x.0).sum::<usize>() == kanji
         && (kanji > 1 || {
             let c = surface.chars().find(|c| is_han(*c));
             c.is_some_and(|c| p.iter().find_map(|x| x.1.as_ref()).is_some_and(|r| variants(c, true, false).contains(r)))
@@ -308,18 +323,33 @@ pub fn to_kana(text: &str) -> String {
     analyze(text).iter().flat_map(|w| w.reading.chars()).filter(|c| is_kana(*c)).collect()
 }
 
-/// Replaces dictionary readings by the one actually sung. `heard` is what the speech model
-/// wrote for this line. A reading is replaced only when the words around it line up.
-pub fn apply_heard(words: &mut [Word], heard: &str) {
-    let hk: Vec<char> = to_kana(heard).chars().collect();
+/// What another text has in the place of one word.
+struct Placed {
+    kana: String,
+    /// Matching kana right before and after it; `None` at an edge of the line.
+    before: Option<usize>,
+    after: Option<usize>,
+}
+
+impl Placed {
+    fn anchored(&self, need: usize) -> bool {
+        let ok = |n: Option<usize>| n.is_none_or(|n| n >= need);
+        ok(self.before) && ok(self.after) && self.before.unwrap_or(0) + self.after.unwrap_or(0) >= need
+    }
+}
+
+/// Lines `hk` up with the readings of `words`. One entry per word, `None` for words without kanji
+/// and where the texts do not line up.
+fn place(words: &[Word], hk: &[char]) -> Vec<Option<Placed>> {
+    let mut out: Vec<Option<Placed>> = words.iter().map(|_| None).collect();
     if hk.is_empty() {
-        return;
+        return out;
     }
     // Flat reading with owner word per char.
     let flat: Vec<(char, usize)> = words.iter().enumerate().flat_map(|(i, w)| w.reading.chars().filter(|c| is_kana(*c)).map(move |c| (c, i))).collect();
     let (n, m) = (flat.len(), hk.len());
     if n == 0 {
-        return;
+        return out;
     }
     let mut d = vec![vec![0u32; m + 1]; n + 1];
     for (i, row) in d.iter_mut().enumerate() {
@@ -350,13 +380,13 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
             j -= 1;
         }
     }
-    for (wi, w) in words.iter_mut().enumerate() {
+    for (wi, w) in words.iter().enumerate() {
         if !w.surface.chars().any(is_han) {
             continue;
         }
         let Some(a) = flat.iter().position(|f| f.1 == wi) else { continue };
         let b = a + flat[a..].iter().take_while(|f| f.1 == wi).count();
-        // Contiguously matched kana on each side; a line edge counts when the heard text ends there too.
+        // Contiguously matched kana on each side; a line edge counts when the other text ends there too.
         let before = (0..a).rev().take_while(|&k| pair[k].is_some() && (k + 1 == a || pair[k + 1].is_some_and(|x| pair[k] == Some(x.wrapping_sub(1))))).count();
         let after = (b..n).take_while(|&k| pair[k].is_some() && (k == b || pair[k - 1].is_some_and(|x| pair[k] == Some(x + 1)))).count();
         let from = if a == 0 { Some(0) } else { pair[a - 1].map(|x| x + 1) };
@@ -365,17 +395,60 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
         if from >= to || to - from > 10 {
             continue;
         }
-        let span: String = hk[from..to].iter().collect();
+        out[wi] = Some(Placed { kana: hk[from..to].iter().collect(), before: (a > 0).then_some(before), after: (b < n).then_some(after) });
+    }
+    out
+}
+
+/// Kana that sound the same, written one way.
+fn by_sound(kana: &str) -> String {
+    kana.chars().map(|c| match c { 'ぢ' => 'じ', 'づ' => 'ず', 'を' => 'お', c => c }).collect()
+}
+
+/// Corrects dictionary readings with what the speech model wrote for this line (`heard`) and the
+/// romanisation that came with the lyrics (`roman`). A reading is replaced only when the words
+/// around it line up. Romanisations are often made by a program and have mistakes of their own, so
+/// one only decides how much proof a heard reading needs, and fills in words the dictionary lacks.
+pub fn correct(words: &mut [Word], heard: Option<&str>, roman: Option<&str>) {
+    let roman: Vec<Option<String>> = match roman {
+        Some(r) => {
+            let spoken: Vec<Word> = words
+                .iter()
+                .map(|w| Word { reading: if w.particle { w.reading.replace('は', "わ").replace('へ', "え") } else { by_sound(&w.reading) }, ..w.clone() })
+                .collect();
+            let kana: Vec<char> = by_sound(&from_romaji(r)).chars().collect();
+            place(&spoken, &kana).into_iter().map(|p| p.filter(|p| p.anchored(1)).map(|p| p.kana)).collect()
+        }
+        None => vec![None; words.len()],
+    };
+    for (w, r) in words.iter_mut().zip(&roman) {
+        if let Some(r) = r
+            && !w.known
+            && plausible(&w.surface, r)
+        {
+            w.reading = r.clone();
+        }
+    }
+    let Some(heard) = heard else { return };
+    let hk: Vec<char> = to_kana(heard).chars().collect();
+    let placed = place(words, &hk);
+    for ((w, p), r) in words.iter_mut().zip(placed).zip(&roman) {
+        let Some(p) = p else { continue };
+        let span = p.kana.clone();
         if span == w.reading {
             continue;
         }
-        let edge = |free: bool, count: usize, need: usize| free || count >= need;
-        let anchored = |need: usize| edge(a == 0, before, need) && edge(b == n, after, need) && before + after >= need;
+        let anchored = |need: usize| p.anchored(need);
+        let need = match r {
+            Some(r) if *r == by_sound(&span) => 1,
+            Some(r) if *r == by_sound(&w.reading) => 3,
+            _ => 2,
+        };
         let special = SPECIAL.iter().find(|(s, _)| *s == w.surface || (w.surface.starts_with(s) && s.chars().count() + 1 >= w.surface.chars().count())).map(|x| x.1);
         let known = special.is_some_and(|rs| rs.contains(&span.as_str()));
         let all_kanji = w.surface.chars().all(is_han);
         if (known && anchored(1))
-            || (anchored(2) && plausible(&w.surface, &span))
+            || (anchored(need) && plausible(&w.surface, &span))
             || (anchored(3) && all_kanji && w.len >= 2 && span.chars().count() >= 2 && similarity(&span, &w.reading) < 0.35)
         {
             w.reading = span;
@@ -396,6 +469,38 @@ const ROMAJI: &[(&str, &str)] = &[
     ("ば", "ba"), ("び", "bi"), ("ぶ", "bu"), ("べ", "be"), ("ぼ", "bo"), ("ぱ", "pa"), ("ぴ", "pi"), ("ぷ", "pu"), ("ぺ", "pe"), ("ぽ", "po"), ("ゔ", "vu"),
     ("ぁ", "a"), ("ぃ", "i"), ("ぅ", "u"), ("ぇ", "e"), ("ぉ", "o"), ("ゃ", "ya"), ("ゅ", "yu"), ("ょ", "yo"), ("ゎ", "wa"),
 ];
+
+/// Hiragana of a romanised line, written per syllable (`ha ji ma ri`) or per word (`hajimari`).
+/// Words that are not romaji are left out.
+fn from_romaji(text: &str) -> String {
+    fn word(w: &str) -> Option<String> {
+        let mut out = String::new();
+        let mut rest = w;
+        while let Some(c) = rest.chars().next() {
+            let next = rest[c.len_utf8()..].chars().next();
+            if c == 'n' && !next.is_some_and(|x| "aiueoy".contains(x)) {
+                out.push('ん');
+                rest = &rest[1..];
+            } else if c.is_ascii_alphabetic() && !"aiueo".contains(c) && (next.is_none_or(|x| x == c) || rest.starts_with("tch")) {
+                out.push('っ');
+                rest = &rest[1..];
+            } else if matches!(c, '\'' | '-') {
+                rest = &rest[1..];
+            } else {
+                // Several kana share a spelling; take the usual one.
+                let rare = |k: &str| k.starts_with(['ぢ', 'づ', 'ゐ', 'ゑ', 'を', 'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゃ', 'ゅ', 'ょ', 'ゎ']) || k == "うぉ";
+                let (k, r) = ROMAJI.iter().filter(|(k, _)| !rare(k)).chain(SPELLINGS).filter(|(_, r)| rest.starts_with(r)).max_by_key(|(_, r)| r.len())?;
+                out.push_str(k);
+                rest = &rest[r.len()..];
+            }
+        }
+        Some(out)
+    }
+    text.to_lowercase().split(|c: char| !c.is_ascii_alphabetic() && !matches!(c, '\'' | '-')).filter_map(word).collect()
+}
+
+/// Spellings other than the ones [`romaji`] writes.
+const SPELLINGS: &[(&str, &str)] = &[("を", "wo"), ("し", "si"), ("ふ", "hu"), ("じ", "zi")];
 
 /// Hepburn without macrons (とうきょう → toukyou), the spelling singers can follow kana by
 /// kana. `parts` are consecutive kana pieces; each gets its own romaji, and っ takes the
@@ -488,12 +593,49 @@ mod tests {
         let line = "この運命を信じて";
         let read = |heard: &str| {
             let mut w = analyze(line);
-            apply_heard(&mut w, heard);
+            correct(&mut w, Some(heard), None);
             w.iter().find(|w| w.surface == "運命").map(|w| w.reading.clone()).unwrap_or_default()
         };
         assert_eq!(read("この運命を信じて"), "うんめい");
         assert_eq!(read("このさだめを信じて"), "さだめ");
         assert_eq!(read("ほんにゃらさだめらら"), "うんめい");
         assert_eq!(read("このうんめえを信じて"), "うんめい");
+    }
+    fn read(line: &str, word: &str, heard: Option<&str>, roman: Option<&str>) -> String {
+        let mut w = analyze(line);
+        correct(&mut w, heard, roman);
+        w.iter().find(|w| w.surface == word).map(|w| w.reading.clone()).unwrap_or_default()
+    }
+    #[test]
+    fn a_space_ends_a_word() {
+        assert_eq!(read("今 上を向くの", "上", None, None), "うえ");
+        assert_eq!(read("今 上を向くの", "今", None, None), "いま");
+        let w = analyze(" 今　上を");
+        assert_eq!(w.iter().map(|w| (w.start, w.surface.as_str())).collect::<Vec<_>>(), [(1, "今"), (3, "上"), (4, "を")]);
+    }
+    #[test]
+    fn a_heard_reading_must_end_like_the_word() {
+        assert_eq!(read("始まりの合図だ", "始まり", Some("始まるのアイズが"), None), "はじまり");
+        assert_eq!(read("たまに思うの なるべくなら", "思う", Some("たまにさいのなるべくなら"), None), "おもう");
+        assert_eq!(read("もう行くから", "行く", Some("もうゆくから"), None), "ゆく");
+    }
+    #[test]
+    fn reads_romaji() {
+        assert_eq!(from_romaji("ha ji ma ri no a i zu da"), "はじまりのあいずだ");
+        assert_eq!(from_romaji("ki n jo u wo mu ku no"), "きんじょうをむくの");
+        assert_eq!(from_romaji("Kitto matchi, kon'ya no shinbun"), "きっとまっちこんやのしんぶん");
+        assert_eq!(from_romaji("a t ta xylophone"), "あった");
+    }
+    #[test]
+    fn romanisation_weighs_heard_readings_but_does_not_replace_the_dictionary() {
+        // The source has 今上 wrong; nobody heard that.
+        assert_eq!(read("今 上を向くの", "上", None, Some("ki n jo u wo mu ku no")), "うえ");
+        // Two matching kana on one side are enough, unless the source agrees with the dictionary.
+        let line = "この家に";
+        assert_eq!(read(line, "家", Some("このうちに"), None), read(line, "家", None, None));
+        assert_eq!(read(line, "家", Some("このうちに"), Some("ko no u chi ni")), "うち");
+        let line = "この家には";
+        assert_eq!(read(line, "家", Some("このうちには"), None), "うち");
+        assert_eq!(read(line, "家", Some("このうちには"), Some("ko no i e ni wa")), "いえ");
     }
 }

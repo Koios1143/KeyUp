@@ -3,7 +3,7 @@
 use crate::{Library, Pipeline, PipelineConfig, PipelineError, Result, ports::*};
 use async_trait::async_trait;
 use kara_core::{GuessSource, SongGuess, AppSettings, ErrorCode, ImportSettings, Lang, Line, LyricCandidate, LyricOrigin, NeededItem, Platform, Token};
-use kara_lyrics::{AnnotateOptions, Cancel, ChineseScript, LyricsConfig, LyricsError, LyricsService, RawLyrics, Reason, SongQuery, SyncLevel, VerifyOptions, annotate_with, service::user_lyrics};
+use kara_lyrics::{AnnotateOptions, Cancel, ChineseScript, LyricsConfig, LyricsError, LyricsService, RawLyrics, Reason, SongQuery, SyncLevel, VerifyOptions, annotate_with, roman_of, service::user_lyrics};
 use kara_media::{FetchOptions, FetchPhase, MediaCache, MediaError, MediaInfo, SourceConfig, Sources, Tool, Tools, ToolsOptions, decode};
 use kara_ml::{GateConfig, GpuGate, HeardSegment, MlEngine, MlError, ModelStore, Router, TaskCtx, TaskEvent, TitleQuestion, ToolProvider, worker::WorkerPaths};
 use std::{path::{Path, PathBuf}, sync::{Arc, RwLock}, time::Duration};
@@ -241,7 +241,10 @@ fn to_sheet(mut r: RawLyrics, origin: LyricOrigin, id: &str) -> Result<Sheet> {
     if r.lines.is_empty() && !r.instrumental { return Err(PipelineError::new(ErrorCode::LyricsNotFound, "no lines in these lyrics")) }
     Ok(Sheet { origin, external_id: id.into(), lang: r.lang.unwrap_or_default(), duration_ms: r.duration_ms, has_line_sync: r.sync >= SyncLevel::Line, has_word_sync: r.sync == SyncLevel::Word, text: r.plain_text(), same_artist: false, raw: serde_json::to_value(&r)? })
 }
-fn annotate(lines: &mut [Line], lang: Lang, heard: Option<&[Option<String>]>) { annotate_with(lines, &AnnotateOptions { lang, heard, ..Default::default() }) }
+fn annotate(lines: &mut [Line], lang: Lang, heard: Option<&[Option<String>]>, source: Option<&RawLyrics>) {
+    let roman = source.map(|r| roman_of(lines, r));
+    annotate_with(lines, &AnnotateOptions { lang, heard, roman: roman.as_deref(), ..Default::default() })
+}
 
 #[async_trait]
 impl LyricsPort for Lyrics {
@@ -283,10 +286,11 @@ impl LyricsPort for Lyrics {
     fn parse(&self, text: &str, origin: LyricOrigin) -> Result<Sheet> { to_sheet(user_lyrics(text)?, origin, "") }
     fn verify(&self, s: &Sheet, heard: &[HeardSegment], lang: Lang, duration_ms: u32, cancel: &CancellationToken) -> Result<Verified> {
         let c = cancel.clone();
-        let mut v = kara_lyrics::verify_with(&raw(s)?, heard, lang, &VerifyOptions { duration_ms: Some(duration_ms), cancel: Cancel::when(move || c.is_cancelled()), ..Default::default() });
+        let source = raw(s)?;
+        let mut v = kara_lyrics::verify_with(&source, heard, lang, &VerifyOptions { duration_ms: Some(duration_ms), cancel: Cancel::when(move || c.is_cancelled()), ..Default::default() });
         // Says nothing about the lyrics.
         if v.reason == Reason::Cancelled { return Err(PipelineError::cancelled()) }
-        annotate(&mut v.lines, lang, Some(&v.heard));
+        annotate(&mut v.lines, lang, Some(&v.heard), Some(&source));
         let verdict = match v.verdict { kara_lyrics::Verdict::Accept => Verdict::Accept, kara_lyrics::Verdict::Patch => Verdict::Patch, kara_lyrics::Verdict::Reject => Verdict::Reject };
         Ok(Verified { verdict, score: v.score, fit: v.fit, cut: v.is_cut(), unsure: v.reason == Reason::WeakRecognition, lines: v.lines, conflicts: v.conflicts })
     }
@@ -296,17 +300,17 @@ impl LyricsPort for Lyrics {
         // Times from the source are plausible, not proven.
         let sure = match r.sync { SyncLevel::Word => 0.6, SyncLevel::Line => 0.3, SyncLevel::None => 0.0 };
         for l in &mut lines { l.confidence = sure; for t in &mut l.tokens { t.confidence = sure } }
-        annotate(&mut lines, lang, None);
+        annotate(&mut lines, lang, None, Some(&r));
         Ok(lines)
     }
     fn heard_lines(&self, heard: &[HeardSegment], lang: Lang) -> Result<Vec<Line>> {
         let mut l = kara_lyrics::from_heard(heard, lang);
-        annotate(&mut l, lang, None);
+        annotate(&mut l, lang, None, None);
         Ok(l)
     }
     fn retext(&self, line: &mut Line, text: &str, lang: Lang) {
         line.tokens = vec![Token { text: text.trim().into(), start_ms: line.start_ms, end_ms: line.end_ms, ruby: None, roman: None, confidence: 0.5 }];
-        annotate(std::slice::from_mut(line), lang, None);
+        annotate(std::slice::from_mut(line), lang, None, None);
     }
     fn detect_lang(&self, text: &str) -> Lang { kara_lyrics::detect_language(text).lang }
 }
