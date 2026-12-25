@@ -48,7 +48,35 @@ LangString KaraFileType 1041 "曲ファイル"
         ${EndIf}
       ${LoopUntil} $R0 <> 0
     ${EndIf}
+    !insertmacro KARA_WAIT_FREE "$INSTDIR\${MAINBINARYNAME}.exe"
   ${EndIf}
+!macroend
+; 程式結束後，防毒軟體可能還在掃描執行檔。Tauri 接下來只檢查一次，查到就停在「權限不足」，所以先等檔案沒有人使用，最多 20 秒。
+!macro KARA_WAIT_FREE FILE
+  StrCpy $R1 0
+  ${Do}
+    StrCpy $R3 0
+    !insertmacro RestartManager_StartSession $R2
+    ${If} $R2 != ""
+      !insertmacro RestartManager_RegisterFile $R2 "${FILE}"
+      ${If} $0 = 0
+        System::Call 'RSTRTMGR::RmGetList(i $R2, *i .r1, *i 0, p 0, *i .r3) i .r0'
+        ; 234 是 ERROR_MORE_DATA：有程式正在使用。
+        ${If} $0 = 234
+          StrCpy $R3 1
+        ${EndIf}
+      ${EndIf}
+      !insertmacro RestartManager_EndSession $R2
+    ${EndIf}
+    ${If} $R3 = 1
+      IntOp $R1 $R1 + 1
+      ${If} $R1 >= 40
+        StrCpy $R3 0
+      ${Else}
+        Sleep 500
+      ${EndIf}
+    ${EndIf}
+  ${LoopUntil} $R3 = 0
 !macroend
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro KARA_QUIT_APP
