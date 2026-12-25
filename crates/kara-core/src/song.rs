@@ -246,9 +246,17 @@ impl Chart {
         for ((l, p), ms) in sung { let m = main.entry(l).or_insert((p, ms)); if ms > m.1 { *m = (p, ms); } }
         self.notes.retain(|n| n.line.is_none_or(|l| main.get(&l).is_none_or(|m| m.0 == n.part)));
     }
-    /// 要唱準的音：不含背景和聲，也不含用說的句子。
+    /// 每個音有沒有歌詞可唱。沒有歌詞的段落常是切碎當樂器用的人聲，照著唱沒有意義。
+    /// 整首沒有歌詞，或有句子還沒對時，就無法判斷，全部算有。
+    pub fn has_words(&self) -> impl Fn(&Note) -> bool + '_ {
+        let mut main = self.lines.iter().filter(|l| !l.background).peekable();
+        let known = main.peek().is_some() && main.all(|l| l.end_ms > l.start_ms);
+        move |n| !known || n.line.is_some() || self.lines.iter().any(|l| n.start_ms < l.end_ms && l.start_ms < n.end_ms)
+    }
+    /// 要唱準的音：不含背景和聲、用說的句子，也不含沒有歌詞的地方。
     pub fn sung_notes(&self) -> impl Iterator<Item = &Note> {
-        self.notes.iter().filter(|n| n.line.and_then(|l| self.lines.get(l as usize)).is_none_or(|l| !l.background && !l.is_spoken()))
+        let words = self.has_words();
+        self.notes.iter().filter(move |n| words(n) && n.line.and_then(|l| self.lines.get(l as usize)).is_none_or(|l| !l.background && !l.is_spoken()))
     }
 }
 impl StemKind {

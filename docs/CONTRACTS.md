@@ -288,6 +288,7 @@ The optional model `melband-roformer-duet` (task `separation.duet`, 630 MB, need
 - Parts from the source of the lyrics or from a person are kept. For each of their lines the voice in which it is found more clearly gives the notes.
 - Without such parts nobody is guessed: lines are `all`. Only lines with different words at the same time get `a` (whoever starts) and `b`, each with its own times and notes. A voice keeps its part in later overlaps for as long as it is certainly the same one; otherwise the next overlap starts with `a` again. `song.parts` is 1 if there is no such overlap.
 - An `all` line has notes for `a` and `b`, as with a man and a woman, if both are about equally loud and sing different notes. A quieter second voice is a harmony. Without a part line near it, `a` and `b` name no person.
+- Notes away from the lyrics (`Note.line` is null and no line covers them) stay in the chart but are not shown and not scored: they are mostly chopped vocals used as an instrument. If the song has no lyrics, or some lines have no time yet, all notes count (`Chart::has_words`).
 - If it is not clear whose line it is, the notes of an overlap have a confidence below 0.1 and are not scored.
 
 ## Japanese readings chosen by listening (2026-12-25)

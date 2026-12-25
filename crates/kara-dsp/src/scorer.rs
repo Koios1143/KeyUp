@@ -1281,9 +1281,11 @@ fn clean_runs(v: &mut [f32], slip: &dyn Fn(usize, usize) -> bool) {
 fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
     let offset = chart.offset_ms as f64;
     let mine = |p: Part| part == Part::All || p == Part::All || p == part;
+    let words = chart.has_words();
     let mut notes: Vec<(f64, f64, f32, f32, Option<usize>, Part)> = chart
         .notes
         .iter()
+        .filter(|n| words(n))
         .filter(|n| mine(n.part) && n.end_ms > n.start_ms && n.midi.is_finite() && n.midi > 0.0)
         .filter_map(|n| {
             let line = match n.line.map(|l| l as usize).filter(|l| *l < chart.lines.len()) {
@@ -1311,7 +1313,7 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
         .collect();
     notes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
 
-    // Notes without lyrics are grouped by pauses.
+    // In a song without lyrics, the notes are grouped by pauses.
     type Key = (Option<usize>, usize, Option<Part>);
     let mut keys: Vec<Key> = Vec::with_capacity(notes.len());
     let mut group = 0;

@@ -39,7 +39,7 @@ export function prepare(raw: Chart): Prepared {
   for (const b of loose) lines.push({ ...b, index: 0, slot: 0, paragraph: 0, under: [], lastNote: 0 });
   lines.sort((a, b) => a.start_ms - b.start_ms).forEach((l, i) => { l.index = i; });
   const said = chart.lines.filter((l) => l.spoken && !l.background).map((l): [number, number] => [l.start_ms, l.end_ms]);
-  const notes = chart.notes.filter((n) => n.end_ms > n.start_ms && !(n.line != null && chart.lines[n.line]?.spoken)).sort((a, b) => a.start_ms - b.start_ms), paragraphs: Paragraph[] = [];
+  const words = hasWords(moved), notes = chart.notes.filter((n) => n.end_ms > n.start_ms && words(n) && !(n.line != null && chart.lines[n.line]?.spoken)).sort((a, b) => a.start_ms - b.start_ms), paragraphs: Paragraph[] = [];
   let end = -Infinity, prev = -1; const busy: number[] = [];
   for (const l of lines) {
     if (l.start_ms - end >= GAP_MS || !paragraphs.length) { paragraphs.push({ start: l.start_ms, end: l.end_ms, first: l.index, last: l.index, low: 0, high: 0 }); prev = -1; busy.length = 0; }
@@ -55,6 +55,12 @@ export function prepare(raw: Chart): Prepared {
   let overlapping = false; for (let i = 1; i < notes.length && !overlapping; i++) for (let j = i - 1; j >= Math.max(0, i - 4); j--) if (notes[j].part !== notes[i].part && notes[j].end_ms > notes[i].start_ms + 60 && Math.abs(notes[j].midi - notes[i].midi) > 0.5) { overlapping = true; break; }
   const last = lines.reduce((a, l) => Math.max(a, l.end_ms), 0);
   return { chart, lines, notes, paragraphs, parts: [...new Set([...lines.map((l) => l.part), ...notes.map((n) => n.part)])], overlapping, rivals: rivalsOf(chart, notes), said, text, end: Math.max(last, m), ends };
+}
+
+/** 這個音有沒有歌詞可唱，規則和 kara-core 的 `Chart::has_words` 相同：沒有歌詞的段落常是切碎當樂器用的人聲，不顯示也不評分。整首沒有歌詞或還沒對時就全部算有。 */
+export function hasWords(c: Pick<Chart, 'lines'>): (n: Note) => boolean {
+  const main = c.lines.filter((l) => !l.background), known = main.length > 0 && main.every((l) => l.end_ms > l.start_ms);
+  return (n) => !known || n.line != null || c.lines.some((l) => n.start_ms < l.end_ms && l.start_ms < n.end_ms);
 }
 
 /** 兩個音高差幾個半音，不管八度。 */

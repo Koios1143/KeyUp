@@ -725,3 +725,21 @@ fn notes_without_lyrics_have_parts_too() {
     let (r, a) = (run(&duet, None, Part::All, &frames).1, run(&alone, None, Part::All, &frames).1);
     assert_eq!((r.total, r.max_combo, r.coverage, r.lines.len()), (a.total, a.max_combo, a.coverage, a.lines.len()));
 }
+
+#[test]
+fn chopped_vocals_between_the_lines_do_not_count() {
+    let (c, f0) = song(2, 12);
+    let mut cut = c.clone();
+    let end = c.lines.iter().map(|l| l.end_ms).max().unwrap() + 2_000;
+    for i in 0..100 {
+        cut.notes.push(Note { start_ms: end + i * 180, end_ms: end + i * 180 + 150, midi: 70.0, line: None, token: None, ..c.notes[0].clone() });
+    }
+    let frames = sing(&c, &f0, &PERFECT, 2);
+    let (r, plain) = (run(&cut, None, Part::All, &frames).1, run(&c, None, Part::All, &frames).1);
+    assert_eq!((r.total, r.coverage, r.lines.len()), (plain.total, plain.coverage, plain.lines.len()));
+    assert_eq!(cut.sung_notes().count(), c.sung_notes().count());
+    // Without lyrics nothing tells them apart.
+    cut.lines.clear();
+    cut.notes.iter_mut().for_each(|n| (n.line, n.token) = (None, None));
+    assert_eq!(cut.sung_notes().count(), cut.notes.len());
+}

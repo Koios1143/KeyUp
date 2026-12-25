@@ -22,6 +22,10 @@ describe('chart windowing', () => {
     }
   });
   it('binary search', () => { expect(above([1, 2, 2, 5], 2)).toBe(3); expect(above([], 2)).toBe(0); });
+  it('leaves out notes away from the lyrics, unless there are no lyrics to go by', () => {
+    const away = note(5000, 6000), on = note(1000, 2000), notes = (...l: Line[]) => prepare(chart(l, [on, away])).notes.map((n) => n.start_ms);
+    expect(notes(line('x', 1000, 2000))).toEqual([1000]); expect(notes()).toEqual([1000, 5000]); expect(notes(line('x', 1000, 2000), line('y', 0, 0))).toEqual([1000, 5000]);
+  });
   it('applies the user offset once', () => { const p = prepare(chart([line('x', 1000, 2000)], [note(1000, 2000)], 250)); expect(p.lines[0].start_ms).toBe(1250); expect(p.lines[0].tokens[0].end_ms).toBe(2250); expect(p.notes[0].start_ms).toBe(1250); expect(p.chart.offset_ms).toBe(0); });
 });
 
