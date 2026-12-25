@@ -4,6 +4,7 @@ use anyhow::{Context, bail};
 use axum_server::tls_rustls::RustlsConfig;
 use kara_core::{HttpsMode, PRODUCT_NAME};
 use rcgen::*;
+use serde::{Deserialize, Serialize};
 use std::{net::IpAddr, path::{Path, PathBuf}, time::Duration};
 use time::OffsetDateTime;
 
@@ -12,6 +13,7 @@ impl Paths {
     pub fn new(data: &Path) -> Self { Self { dir: data.join("tls") } }
     pub fn ca(&self) -> PathBuf { self.dir.join("ca.crt") }
     fn ca_key(&self) -> PathBuf { self.dir.join("ca.key") }
+    fn fixed(&self) -> PathBuf { self.dir.join("fixed.json") }
 }
 fn write_secret(p: &Path, s: &str) -> std::io::Result<()> { write_private(p, s.as_bytes()) }
 /// 只有執行伺服器的使用者可以讀取。
@@ -48,6 +50,26 @@ fn ca(paths: &Paths, hosts: &[String]) -> anyhow::Result<(String, KeyPair)> {
 }
 /// 為目前的位址簽發葉憑證（PEM 鏈與私鑰）。只留在記憶體，每次啟動重發。
 pub fn issue(data: &Path, ips: &[IpAddr], hosts: &[String]) -> anyhow::Result<(String, String)> {
+    // Apple 裝置不接受超過 398 天的憑證。
+    sign(data, ips, hosts, 390).map(|(c, k, _)| (c, k))
+}
+
+#[derive(Serialize, Deserialize)]
+struct Fixed { cert: String, key: String, /** Unix 秒 */ until: i64 }
+/// 固定的葉憑證：沒有、讀不出來或已經到期時才產生。手機略過警告時只信任當下那一張，換了就連不上；
+/// 所以位址改變也不重發，名稱不符同樣由那次略過涵蓋。
+pub fn fixed(data: &Path, ips: &[IpAddr], hosts: &[String]) -> anyhow::Result<(String, String)> {
+    let file = Paths::new(data).fixed();
+    let old = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Fixed>(&b).ok());
+    if let Some(f) = old && f.until > OffsetDateTime::now_utc().unix_timestamp() { return Ok((f.cert, f.key)); }
+    // 使用者自己安裝的憑證機構，Apple 的上限是 825 天。
+    let (cert, key, until) = sign(data, ips, hosts, 820)?;
+    let f = Fixed { cert, key, until };
+    write_private(&file, &serde_json::to_vec(&f)?).context("fixed.json")?;
+    Ok((f.cert, f.key))
+}
+
+fn sign(data: &Path, ips: &[IpAddr], hosts: &[String], days: u64) -> anyhow::Result<(String, String, i64)> {
     let paths = Paths::new(data);
     let (ca_pem, ca_key) = ca(&paths, hosts)?;
     let mut p = CertificateParams::default();
@@ -63,11 +85,10 @@ pub fn issue(data: &Path, ips: &[IpAddr], hosts: &[String]) -> anyhow::Result<(S
     p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     p.use_authority_key_identifier_extension = true;
     p.not_before = OffsetDateTime::now_utc() - Duration::from_secs(86_400);
-    // Apple 裝置不接受超過 398 天的憑證。
-    p.not_after = OffsetDateTime::now_utc() + Duration::from_secs(390 * 86_400);
+    p.not_after = OffsetDateTime::now_utc() + Duration::from_secs(days * 86_400);
     let key = KeyPair::generate()?;
     let leaf = p.signed_by(&key, &Issuer::from_ca_cert_pem(&ca_pem, ca_key)?)?;
-    Ok((format!("{}{}", leaf.pem(), ca_pem), key.serialize_pem()))
+    Ok((format!("{}{}", leaf.pem(), ca_pem), key.serialize_pem(), p.not_after.unix_timestamp()))
 }
 
 fn tailscale_bin() -> PathBuf {
@@ -97,9 +118,10 @@ pub async fn load(app: &App) -> anyhow::Result<RustlsConfig> {
     let n = app.settings().network.clone();
     let (cert, key) = match n.https {
         HttpsMode::Off => bail!("https is off"),
-        HttpsMode::SelfSigned => {
+        mode @ (HttpsMode::SelfSigned | HttpsMode::Fixed) => {
+            let make = if mode == HttpsMode::Fixed { fixed } else { issue };
             let (data, ips, hosts) = (app.cfg.data_dir.clone(), app.net.addresses(), app.net.names());
-            tokio::task::spawn_blocking(move || issue(&data, &ips, &hosts)).await??
+            tokio::task::spawn_blocking(move || make(&data, &ips, &hosts)).await??
         }
         HttpsMode::Custom => {
             let read = |p: &Option<String>| -> anyhow::Result<String> { let p = p.as_deref().context("no_cert")?; std::fs::read_to_string(p).with_context(|| p.to_string()) };
@@ -121,6 +143,28 @@ pub async fn load(app: &App) -> anyhow::Result<RustlsConfig> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_fixed_certificate_never_changes_until_it_expires() {
+        let d = std::env::temp_dir().join(format!("kara-tls-{}", crate::util::hex(&crate::util::random_bytes::<6>())));
+        let (home, hotspot): (IpAddr, IpAddr) = ("192.168.1.8".parse().unwrap(), "10.42.0.1".parse().unwrap());
+        let host = ["box".to_string()];
+        let first = fixed(&d, &[home], &host).unwrap();
+        // 重開、換網路、改用過其他模式
+        assert_eq!(fixed(&d, &[home], &host).unwrap(), first);
+        assert_eq!(fixed(&d, &[hotspot], &["other".to_string()]).unwrap(), first);
+        assert_ne!(issue(&d, &[home], &host).unwrap(), first);
+        assert_eq!(fixed(&d, &[home], &host).unwrap(), first);
+        // 到期或檔案壞掉
+        let file = Paths::new(&d).fixed();
+        let mut f: Fixed = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        f.until = OffsetDateTime::now_utc().unix_timestamp() - 1;
+        std::fs::write(&file, serde_json::to_vec(&f).unwrap()).unwrap();
+        let second = fixed(&d, &[home], &host).unwrap();
+        assert_ne!(second, first);
+        std::fs::write(&file, b"{").unwrap();
+        assert_ne!(fixed(&d, &[home], &host).unwrap(), second);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
     #[test]
     fn tailscale_status() {
         let s = br#"{"Self":{"DNSName":"Box.tail1.ts.net."},"CertDomains":["Box.tail1.ts.net"]}"#;

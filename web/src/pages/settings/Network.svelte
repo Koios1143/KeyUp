@@ -54,12 +54,12 @@
 
 <h3>{t('settings.net.https_title')}</h3>
 <Row id="https" stack note={tls?.error ? t('settings.net.err', { e: why(tls.error) }) : null}>
-  <Choice label={label('https')} value={mode} options={(['off', 'self_signed', 'tailscale', 'custom'] as HttpsMode[]).map((v) => ({ value: v, label: t(`settings.net.${v}.l`), hint: t(`settings.net.${v}.h`), tag: tls?.active && v === n.https && v !== 'off' ? t('settings.net.active') : undefined }))} onchange={https} />
+  <Choice label={label('https')} value={mode} options={(['off', 'fixed', 'self_signed', 'tailscale', 'custom'] as HttpsMode[]).map((v) => ({ value: v, label: t(`settings.net.${v}.l`), hint: t(`settings.net.${v}.h`), tag: tls?.active && v === n.https && v !== 'off' ? t('settings.net.active') : undefined }))} onchange={https} />
   {#if mode === 'custom'}
     <form onsubmit={(e) => { e.preventDefault(); useCert(); }}><Field label={t('settings.net.cert')} placeholder={t('settings.net.cert_ph')} spellcheck="false" bind:value={cert} /><Field label={t('settings.net.key')} placeholder={t('settings.net.key_ph')} spellcheck="false" bind:value={key} />
       {#if cert.trim() !== (n.cert_path ?? '') || key.trim() !== (n.key_path ?? '') || n.https !== 'custom'}<div><Button variant="primary" type="submit" disabled={!cert.trim() || !key.trim()}>{t('settings.apply')}</Button></div>{/if}</form>
   {:else if mode === 'tailscale'}<p class="more">{tls?.tailscale_name ? t('settings.net.ts_name', { name: tls.tailscale_name }) : t('settings.net.ts_none')}</p>
-  {:else if mode === 'self_signed' && tls?.ca_url}
+  {:else if (mode === 'self_signed' || mode === 'fixed') && tls?.ca_url}
     {const ca = $derived((session.info?.urls.find((u) => !u.includes('//localhost')) ?? location.origin) + tls.ca_url)}
     <div class="cert"><h4>{t('settings.net.install')}</h4>
       <Segmented label={t('settings.net.install')} bind:value={os} options={tls.instructions.map((i) => ({ value: i.platform, label: t(`settings.net.${i.platform}`) }))} />

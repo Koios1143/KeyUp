@@ -234,6 +234,7 @@ docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker
 
 | 方法 | 適合 | 做法 |
 |---|---|---|
+| 固定憑證 | 不想在手機安裝任何東西 | 在設定 →「網路與手機」→「HTTPS 模式」選「固定憑證」。只在第一次啟用時產生，重開或換網路都不會改變，到期（約兩年）才換。手機第一次開啟時略過瀏覽器的警告；也可以安裝憑證。要重新產生時，關閉程式並刪除 `tls/fixed.json` |
 | 內建自簽憑證 | 只在家裡使用 | 「主機接電視」與「架設伺服器」預設開啟，「自己使用」要到設定 →「網路與手機」→「HTTPS 模式」開啟。網址是 `https://<IP>:7843`。每支手機要安裝一次憑證，畫面上有步驟 |
 | Tailscale | 不想安裝憑證，或要在外面連回家 | 主機與手機都加入 Tailscale，在設定選擇 Tailscale。憑證由 Tailscale 提供 |
 | Caddy | 有自己的網域 | 見下方 |

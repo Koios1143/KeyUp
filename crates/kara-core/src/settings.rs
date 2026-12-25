@@ -172,7 +172,7 @@ model! {
         pub token: String,
     }
 }
-model! { pub enum HttpsMode { Off, SelfSigned, Custom, Tailscale } }
+model! { pub enum HttpsMode { Off, /** 隨位址與啟動重發 */ SelfSigned, /** 第一次啟用時產生一張，之後一直用同一張 */ Fixed, Custom, Tailscale } }
 model! {
     /// 格式與瀏覽器的 RTCIceServer 相同。
     pub struct IceServer { pub urls: Vec<String>, #[serde(default)] pub username: Option<String>, #[serde(default)] pub credential: Option<String> }

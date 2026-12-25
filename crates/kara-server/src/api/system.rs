@@ -188,7 +188,7 @@ pub async fn qr(Q(q): Q<QrText>) -> ApiResult<Response> {
 pub async fn tls(State(app): State<AppState>, auth: Auth) -> Json<Value> {
     let n = app.settings().network.clone();
     let ca = tls::Paths::new(&app.cfg.data_dir).ca();
-    let self_signed = n.https == HttpsMode::SelfSigned && ca.exists();
+    let self_signed = matches!(n.https, HttpsMode::SelfSigned | HttpsMode::Fixed) && ca.exists();
     let owner = auth.role() == Some(Role::Owner) || auth.peer.local;
     let steps = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     let instructions = if !self_signed { json!([]) } else { json!([
@@ -208,7 +208,7 @@ pub async fn tls(State(app): State<AppState>, auth: Auth) -> Json<Value> {
 }
 /// 只提供公開憑證；私鑰永遠不會經由網路送出。
 pub async fn ca(State(app): State<AppState>) -> ApiResult<Response> {
-    if app.settings().network.https != HttpsMode::SelfSigned { return Err(AppError::not_found("certificate")); }
+    if !matches!(app.settings().network.https, HttpsMode::SelfSigned | HttpsMode::Fixed) { return Err(AppError::not_found("certificate")); }
     let pem = tokio::fs::read(tls::Paths::new(&app.cfg.data_dir).ca()).await?;
     Ok(([(header::CONTENT_TYPE, "application/x-x509-ca-cert"), (header::CONTENT_DISPOSITION, "attachment; filename=\"karaoke-ca.crt\"")], pem).into_response())
 }

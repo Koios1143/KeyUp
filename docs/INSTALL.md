@@ -235,6 +235,7 @@ You can set this up before singing. Open the stage, choose "Use a phone as a mic
 
 | Method | Good for | How |
 |---|---|---|
+| Fixed certificate | Nothing to install on phones | Choose "Fixed certificate" under Settings → "Network" → "HTTPS mode". It is created once and stays the same after restarts and network changes, until it expires after about two years. Accept the browser warning the first time on each phone, or install the certificate. To create a new one, close the program and delete `tls/fixed.json` |
 | Built-in self-signed certificate | Use at home only | On by default for "Connected to a TV" and "As a server". For "Just me", turn it on under Settings → "Network" → "HTTPS mode". The address is `https://<IP>:7843`. Each phone installs the certificate once, with steps on the screen |
 | Tailscale | No certificate to install, or connecting home from outside | Add both the host and the phones to Tailscale and choose Tailscale in the settings. Tailscale provides the certificate |
 | Caddy | You have a domain | See below |
