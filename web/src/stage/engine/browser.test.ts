@@ -23,7 +23,7 @@ describe('BrowserEngine', () => {
   describe('with only one voice of a duet as the guide', () => {
     const a = (path: string, gain_db = 0) => ({ path, gain_db }), duet = { song: { id: 's', duration_ms: 1000, sections: [], stems: { instrumental: a('i'), vocals: a('v'), lead: a('l'), backing: a('b'), male: a('m', -20), female: a('f') } } as never, chart: null }, mix = { instrumental: 1, lead: 0.5, backing: 0.5, mic: 1 };
     let gains: number[][];
-    beforeEach(async () => { gains = []; vi.spyOn(e as never, 'play' as never).mockImplementation(((m: { t: string; g: number[] }) => { if (m.t === 'gain') gains.push(m.g); }) as never); });
+    beforeEach(async () => { gains = []; vi.spyOn(e as unknown as { play(m: { t: string; g: number[] }): void }, 'play').mockImplementation((m) => { if (m.t === 'gain') gains.push(m.g); }); });
     afterEach(() => { files.held = null; });
     it('swaps the lead for that voice, silently, and leaves the backing vocals out', async () => {
       const p = e.load(duet, opts); ready(); await p; e.setTune({ mix }); expect(gains.at(-1)).toEqual([1, 0.5, 0.5]); files.held = [];
