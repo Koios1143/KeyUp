@@ -1,6 +1,7 @@
 name: build
 on:
-  push: { tags: ["v*"] }
+  push: { branches: [main] }
+  pull_request:
   workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
@@ -23,8 +24,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
+  # 安裝檔只在手動執行時建置，下載後用 scripts/release.py 簽章並發佈
   package:
-    needs: test
+    if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:

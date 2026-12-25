@@ -56,6 +56,8 @@ if want desktop; then
   find "$CARGO_TARGET_DIR/release/bundle" -type f \( -name "*_${version}_*.deb" -o -name "*_${version}_*.AppImage" -o -name "*_${version}_*.dmg" \) | while read -r f; do
     cp "$f" "$out/karaoke-$version-$os-$arch.${f##*.}"
   done
+  # 自動更新用的檔案：macOS 更新時換掉整個 .app，不使用磁碟映像。
+  if [ "$os" = macos ]; then tar -czf "$out/karaoke-$version-$os-$arch.app.tar.gz" -C "$CARGO_TARGET_DIR/release/bundle/macos" KeyUp.app; fi
 fi
 
 cd "$out"
