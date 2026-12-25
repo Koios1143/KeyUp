@@ -3,14 +3,16 @@
 
 ; 歌曲檔 .kara 是這個程式自己的格式，沒有其他程式使用時才設為預設。
 
+!include "${__FILEDIR__}\look.nsh"
+
 !define KARA_PROGID "Karaoke.Media"
 !define KARA_ARCHIVE "Karaoke.Archive"
 
 ; 第一頁說明安裝程式不含什麼、之後會下載什麼。1028 為繁體中文，2052 為簡體中文，1033 為英文，1041 為日文。
-LangString KaraWelcome 1028 "會安裝到目前的使用者，不需要系統管理員權限，也不會加入開機啟動。$\r$\n$\r$\n安裝檔只包含程式本身。之後使用時才從原作者的網站下載：$\r$\n$\r$\n• WebView2：現在，只在這台電腦沒有時$\r$\n• FFmpeg、yt-dlp、Deno：第一次匯入歌曲時$\r$\n• Python 環境：選擇「標準」或「最佳」時，約 0.5 至 2.3 GB$\r$\n• 模型：在設定步驟選擇等級後，約 2 至 17 GB$\r$\n$\r$\n只使用簡易模式時不需要 Python 環境和模型。"
-LangString KaraWelcome 1033 "Installs for the current user only. Administrator rights are not needed, and nothing is added to startup.$\r$\n$\r$\nThis installer contains only the app. The rest is downloaded from its original publishers when needed:$\r$\n$\r$\n• WebView2: now, only if this PC does not have it$\r$\n• FFmpeg, yt-dlp, Deno: on the first import$\r$\n• Python environment: for the Standard and Max tiers, about 0.5 to 2.3 GB$\r$\n• Models: after you choose a tier during setup, about 2 to 17 GB$\r$\n$\r$\nSimple mode needs neither Python nor models."
-LangString KaraWelcome 2052 "会安装到当前用户，不需要管理员权限，也不会加入开机启动。$\r$\n$\r$\n安装包只包含程序本身。之后使用时才从原作者的网站下载：$\r$\n$\r$\n• WebView2：现在，仅在这台电脑没有时$\r$\n• FFmpeg、yt-dlp、Deno：第一次导入歌曲时$\r$\n• Python 环境：选择“标准”或“最佳”时，约 0.5 至 2.3 GB$\r$\n• 模型：在设置步骤选择等级后，约 2 至 17 GB$\r$\n$\r$\n只使用简易模式时不需要 Python 环境和模型。"
-LangString KaraWelcome 1041 "現在のユーザーにインストールします。管理者権限は不要で、スタートアップには登録しません。$\r$\n$\r$\nこのインストーラーに含まれるのはアプリ本体だけです。次のものは必要になったときに配布元からダウンロードします。$\r$\n$\r$\n• WebView2：このPCにない場合のみ、今すぐ$\r$\n• FFmpeg、yt-dlp、Deno：最初に曲を追加するとき$\r$\n• Python環境：「標準」または「最高」を選んだとき、約0.5～2.3 GB$\r$\n• モデル：初期設定で品質を選んだあと、約2～17 GB$\r$\n$\r$\nかんたんモードだけならPython環境もモデルも不要です。"
+LangString KaraWelcome 1028 "會安裝到目前的使用者，不需要系統管理員權限，也不會加入開機啟動。$\r$\n$\r$\n安裝檔只包含程式本身。之後使用時才從原作者的網站下載：$\r$\n$\r$\n• WebView2：現在，只在這台電腦沒有時$\r$\n• FFmpeg、yt-dlp、Deno：第一次匯入歌曲時$\r$\n• Python 環境：有 NVIDIA 顯示卡時，約 2.3 GB$\r$\n• 模型：在設定步驟選擇處理方式後，約 1.4 至 17 GB$\r$\n$\r$\n只使用簡易模式時不需要 Python 環境和模型。"
+LangString KaraWelcome 1033 "Installs for the current user only. Administrator rights are not needed, and nothing is added to startup.$\r$\n$\r$\nThis installer contains only the app. The rest is downloaded from its original publishers when needed:$\r$\n$\r$\n• WebView2: now, only if this PC does not have it$\r$\n• FFmpeg, yt-dlp, Deno: on the first import$\r$\n• Python environment: with an NVIDIA graphics card, about 2.3 GB$\r$\n• Models: after you choose how songs are processed, about 1.4 to 17 GB$\r$\n$\r$\nSimple mode needs neither Python nor models."
+LangString KaraWelcome 2052 "会安装到当前用户，不需要管理员权限，也不会加入开机启动。$\r$\n$\r$\n安装包只包含程序本身。之后使用时才从原作者的网站下载：$\r$\n$\r$\n• WebView2：现在，仅在这台电脑没有时$\r$\n• FFmpeg、yt-dlp、Deno：第一次导入歌曲时$\r$\n• Python 环境：有 NVIDIA 显卡时，约 2.3 GB$\r$\n• 模型：在设置步骤选择处理方式后，约 1.4 至 17 GB$\r$\n$\r$\n只使用简易模式时不需要 Python 环境和模型。"
+LangString KaraWelcome 1041 "現在のユーザーにインストールします。管理者権限は不要で、スタートアップには登録しません。$\r$\n$\r$\nこのインストーラーに含まれるのはアプリ本体だけです。次のものは必要になったときに配布元からダウンロードします。$\r$\n$\r$\n• WebView2：このPCにない場合のみ、今すぐ$\r$\n• FFmpeg、yt-dlp、Deno：最初に曲を追加するとき$\r$\n• Python環境：NVIDIA GPUがある場合、約2.3 GB$\r$\n• モデル：初期設定で処理方法を選んだあと、約1.4～17 GB$\r$\n$\r$\nかんたんモードだけならPython環境もモデルも不要です。"
 LangString KaraFileType 1028 "歌曲檔"
 LangString KaraFileType 2052 "歌曲文件"
 LangString KaraFileType 1033 "song"
