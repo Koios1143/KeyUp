@@ -74,7 +74,7 @@ cargo run --manifest-path src-tauri/Cargo.toml -- --data-dir ../../.cache/deskto
 - 手機不適合執行伺服器與匯入流程，手機 App 只會是連到主機的外殼。相較於 PWA，多出來的是：不需要安裝憑證就能收音、自動尋找主機（mDNS）、分享選單。
 - 桌面程式不能直接編譯成手機版：系統匣、單一執行、全域視窗管理都不存在。要另外建立 `apps/mobile`，只放啟動畫面（輸入網址、掃描 QR、列出找到的主機）與同一份 `web/dist`。
 - 網頁從 `http://tauri.localhost` 載入，不是主機的來源。需要讓 `web/src/lib/api/client.ts` 的 `BASE` 與 WebSocket 位址可以設定，並在主機加上 `--allow-origin http://tauri.localhost`。
-- iOS 的 WKWebView 收音有尚未解決的問題回報（見 docs/PLAN.md 第 8 節），需要付費的開發者帳號才能安裝到手機。
+- iOS 的 WKWebView 收音有尚未解決的問題回報，需要付費的開發者帳號才能安裝到手機。
 
 Android 需要的環境：
 

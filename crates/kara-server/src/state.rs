@@ -166,4 +166,4 @@ impl App {
     pub fn spawn(&self, f: impl Future<Output = ()> + Send + 'static) { self.tasks.spawn(f); }
 }
 fn new_setup_code() -> String { (0..8).map(|_| char::from(b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ"[random_below(31) as usize])).collect() }
-pub fn print_setup_code(code: &str) { println!("\n  首次設定碼：{code}\n  從其他裝置開啟網頁設定時需要輸入。\n"); }
+pub fn print_setup_code(code: &str) { println!("\n  Setup code 首次設定碼：{code}\n  Enter it when you open the setup page on another device. 從其他裝置開啟網頁設定時需要輸入。\n"); }

@@ -1,4 +1,4 @@
-//! 新歌加入曲庫前的核對，見 docs/CONTRACTS.md 的「匯入確認」。
+//! 新歌加入曲庫前的核對，見 docs/CONTRACTS.md 的「Confirming imports」。
 //! 核對的內容有歌詞的前幾行，不寫進記錄檔。
 use super::{Body, imports::{can_import, find}};
 use crate::{error::{ApiResult, AppError}, library, security::Auth, services::active, state::{App, AppState}, util::{clean_text, is_id}};

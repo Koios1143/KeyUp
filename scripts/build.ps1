@@ -79,7 +79,7 @@ try {
         Step '伺服器'
         Invoke-Tool cargo @('build', '--release', '--locked', '-p', 'kara-server')
         $zip = Join-Path $Out "karaoke-server-$version-windows-$arch.zip"
-        Compress-Archive -Force -DestinationPath $zip -Path (@($runtime.FullName) + @((Join-Path $target 'release/karaoke-server.exe'), (Join-Path $root 'docs/INSTALL.md'), (Join-Path $root 'packaging/windows/kiosk.ps1'), (Join-Path $root 'web/public/licenses.txt')))
+        Compress-Archive -Force -DestinationPath $zip -Path (@($runtime.FullName) + @((Join-Path $target 'release/karaoke-server.exe'), (Join-Path $root 'docs/INSTALL.md'), (Join-Path $root 'docs/INSTALL.zh-TW.md'), (Join-Path $root 'packaging/windows/kiosk.ps1'), (Join-Path $root 'web/public/licenses.txt')))
     }
 
     if ('desktop' -notin $Skip) {

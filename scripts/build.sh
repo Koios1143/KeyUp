@@ -43,7 +43,7 @@ if want server; then
   cargo build --release --locked -p kara-server
   stage="$CARGO_TARGET_DIR/server-package/karaoke-server"
   rm -rf "$stage"; mkdir -p "$stage"
-  cp "$CARGO_TARGET_DIR/release/karaoke-server" docs/INSTALL.md web/public/licenses.txt "$stage/"
+  cp "$CARGO_TARGET_DIR/release/karaoke-server" docs/INSTALL.md docs/INSTALL.zh-TW.md web/public/licenses.txt "$stage/"
   cp packaging/unix/install.sh "$stage/"
   if [ "$os" = linux ]; then cp packaging/linux/karaoke.service packaging/linux/kiosk.sh packaging/linux/karaoke-kiosk.service "$stage/"; fi
   tar -czf "$out/karaoke-server-$version-$os-$arch.tar.gz" -C "$(dirname "$stage")" karaoke-server

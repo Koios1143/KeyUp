@@ -75,11 +75,11 @@ karaoke-server.exe --demo --port 7801 --data .cache/demo-<名稱>
 - `ProfileStats.xp` 是目前這一級累積的量，`xp_next_level` 是這一級需要的量，兩者相除就是進度。
 - 訪客帶著自己的憑證呼叫 `POST /profiles` 會就地變成成員，成績保留。
 - 不評分的演唱不留紀錄，也沒有經驗值。同意錄音的人例外：會有一筆 `score` 為 null 的紀錄，讓錄音有地方附加。
-- 誰會被錄音見 `docs/CONTRACTS.md` 的「錄音的同意與刪除」，規則在 `src/recording.rs`。麥克風之間的串音無法分開：站得很近時，別人的聲音仍可能進到同意者的麥克風。
+- 誰會被錄音見 `docs/CONTRACTS.md` 的「Recording consent and deletion, feature switches」，規則在 `src/recording.rs`。麥克風之間的串音無法分開：站得很近時，別人的聲音仍可能進到同意者的麥克風。
 - `GET /songs/{id}/leaderboard?since=<毫秒>` 只算這個時間之後的成績。
 - 演唱紀錄列表的 `score.trace` 是空的，單筆查詢才有。
 - 沒有 PIN 的擁有者只能在主機上登入。
-- 來源、房號、核准、PIN、播放權限與各種數量上限，見 `docs/CONTRACTS.md` 的「來源、帳號與權限規則」。
+- 來源、房號、核准、PIN、播放權限與各種數量上限，見 `docs/CONTRACTS.md` 的「Origins, accounts and permissions」。
 
 **匯入**
 - YouTube 與 Bilibili 以外的網站、主機上的檔案路徑，只有擁有者能匯入。`party.can_import` 不允許時，匯入、上傳與解析網址都收到 `forbidden`。數量限制只套用在訪客。
@@ -105,7 +105,7 @@ karaoke-server.exe --demo --port 7801 --data .cache/demo-<名稱>
 - `GET /tools?check=true` 查新版，`POST /tools/{id}/update` 在背景更新，進度在 `updating`；`rollback` 換回上一版。
 - `GET /storage` 各類檔案的大小，`POST /library/rescan` 重新讀取曲庫，`GET /models/tiers` 各等級使用的模型，`DELETE /models/{id}/download` 停止下載。
 - API 憑證（`/tokens`）只有在 `features.public_api` 開啟時有效，建立時顯示一次。`read` 只能讀取與觀看；`control` 等同成員。擁有者建立的憑證也沒有擁有者權限，也不能管理帳號與憑證。
-- 備份與還原（`/backup`）：格式、PIN 的取捨與兩種還原方式見 docs/CONTRACTS.md「備份與還原」。`backup.rs` 負責檔案與套用，`api/backup.rs` 負責上傳、確認與設定。每天的備份由 `lib.rs` 的 `maintenance` 每小時檢查一次。資料庫多了和帳號有關的欄位或表格時，要一起加到 `backup.rs`。
+- 備份與還原（`/backup`）：格式、PIN 的取捨與兩種還原方式見 docs/CONTRACTS.md「Backup and restore」。`backup.rs` 負責檔案與套用，`api/backup.rs` 負責上傳、確認與設定。每天的備份由 `lib.rs` 的 `maintenance` 每小時檢查一次。資料庫多了和帳號有關的欄位或表格時，要一起加到 `backup.rs`。
 
 ## 運算主機
 

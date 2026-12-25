@@ -48,7 +48,7 @@
 
 ## 安裝（Windows）
 
-還沒有公開的下載版本，請先[自行建置](docs/INSTALL.md#自行建置)，會產生相同的安裝檔。
+還沒有公開的下載版本，請先[自行建置](docs/INSTALL.zh-TW.md#自行建置)，會產生相同的安裝檔。
 
 1. 執行 `karaoke-<版本>-windows-x64-setup.exe`。不需要系統管理員權限。
    安裝檔還沒有數位簽章，Windows 可能顯示「Windows 已保護您的電腦」。確認檔案來源後，選「其他資訊」→「仍要執行」。
@@ -56,11 +56,11 @@
 3. 選擇演唱語言與模型等級，確認清單後下載。
 4. 選擇喇叭與麥克風，完成設定，匯入第一首歌。
 
-逐步說明見 [docs/INSTALL.md](docs/INSTALL.md)。安裝檔只有程式本身，模型、FFmpeg、yt-dlp 和 Python 環境在需要時才下載，大小見[會下載什麼](docs/INSTALL.md#會下載什麼)。
+逐步說明見 [docs/INSTALL.zh-TW.md](docs/INSTALL.zh-TW.md)。安裝檔只有程式本身，模型、FFmpeg、yt-dlp 和 Python 環境在需要時才下載，大小見[會下載什麼](docs/INSTALL.zh-TW.md#會下載什麼)。
 
 不想安裝：解壓縮 `karaoke-<版本>-windows-x64-portable.zip`，執行 `karaoke.exe`。資料放在同一個資料夾的 `data`，可以整個搬走。
 
-macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/INSTALL.md)。
+macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md](docs/INSTALL.zh-TW.md)。
 
 ## 三種使用情境
 
@@ -91,9 +91,9 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.md](docs/
 | 顯示卡 | 不需要，但匯入較慢 | NVIDIA，8 GB 以上 |
 | 硬碟 | 30 GB | 60 GB 以上，SSD |
 
-匯入和演唱可以分開：沒有好顯示卡的電腦一樣能播放與評分，匯入和存放歌曲都可以交給[其他電腦](docs/INSTALL.md#多台電腦分工)。選預設的四種語言時，有 NVIDIA 顯示卡時模型約為 8.2 GB（快速）、9.0 GB（均衡）或 16.9 GB（最佳），另外要下載約 2.3 GB 的 Python 環境；只用處理器時約為 2.2 GB。每種方式都會分開主唱與和聲，音高才不會跟到和聲。只用處理器時，分離大約要花歌曲長度三倍的時間（八核心處理器）。
+匯入和演唱可以分開：沒有好顯示卡的電腦一樣能播放與評分，匯入和存放歌曲都可以交給[其他電腦](docs/INSTALL.zh-TW.md#多台電腦分工)。選預設的四種語言時，有 NVIDIA 顯示卡時模型約為 8.2 GB（快速）、9.0 GB（均衡）或 16.9 GB（最佳），另外要下載約 2.3 GB 的 Python 環境；只用處理器時約為 2.2 GB。每種方式都會分開主唱與和聲，音高才不會跟到和聲。只用處理器時，分離大約要花歌曲長度三倍的時間（八核心處理器）。
 
-手機要當麥克風時，瀏覽器規定必須使用 https 網址，設定方法見 [docs/INSTALL.md](docs/INSTALL.md#https-與手機麥克風)。只點歌和遙控不需要。
+手機要當麥克風時，瀏覽器規定必須使用 https 網址，設定方法見 [docs/INSTALL.zh-TW.md](docs/INSTALL.zh-TW.md#https-與手機麥克風)。只點歌和遙控不需要。
 
 ## 更新
 
@@ -172,4 +172,4 @@ yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，mac
 ./scripts/build.ps1         # 建置全部，成品在 dist/
 ```
 
-架構與約定見 [docs/PLAN.md](docs/PLAN.md) 和 [docs/CONTRACTS.md](docs/CONTRACTS.md)。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。
+架構與約定見 [docs/CONTRACTS.md](docs/CONTRACTS.md)（英文）。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。

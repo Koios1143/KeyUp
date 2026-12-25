@@ -1,4 +1,4 @@
-//! 新歌加入曲庫前的核對：docs/CONTRACTS.md「匯入確認」。
+//! 新歌加入曲庫前的核對：docs/CONTRACTS.md「Confirming imports」。
 mod common;
 use common::*;
 use kara_core::Role;

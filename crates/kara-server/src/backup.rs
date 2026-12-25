@@ -1,7 +1,7 @@
 //! 帳號、頭像、成績、最愛、歌單與設定的備份。歌曲另有 `.kara`。
 //!
 //! 檔案是 gzip 壓縮的 JSON Lines：第一行是檔頭，接著依固定順序每行一筆，最後一行記錄筆數。
-//! 逐行讀寫，所以再大的檔案也不會整份放進記憶體。格式與取捨見 docs/CONTRACTS.md「備份與還原」。
+//! 逐行讀寫，所以再大的檔案也不會整份放進記憶體。格式與取捨見 docs/CONTRACTS.md「Backup and restore」。
 //!
 //! 檔案內容一律不信任：先整份檢查，再於同一個交易裡套用，任何錯誤都全部回復。預覽就是真的套用一次再回復，數字因此不會不準。
 use crate::{badges, db::{enum_parse, enum_str}, error::{ApiResult, AppError}, images, library, performances::{self, Facts, level_of}, playlists, profiles, settings, util::{clean_text, hex, is_color, is_id, new_id, now_ms, random_bytes}};

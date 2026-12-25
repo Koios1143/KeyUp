@@ -1,4 +1,4 @@
-//! The question to the person who adds a song: docs/CONTRACTS.md, 匯入確認.
+//! The question to the person who adds a song: docs/CONTRACTS.md, Confirming imports.
 use super::*;
 use crate::archive::Control;
 use kara_core::{CandidateRef, ConfirmMode, ConfirmRequest, Doubt, LyricSearch, SongReview};

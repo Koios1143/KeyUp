@@ -47,7 +47,7 @@ The first start asks how you will use it, creates the owner account, and lists e
 | GPU | None, but importing is slow | NVIDIA, 8 GB or more |
 | Disk | 30 GB | 60 GB or more, SSD |
 
-The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.md](docs/INSTALL.md) (Traditional Chinese).
+The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.md](docs/INSTALL.md).
 
 ## What it does
 
@@ -111,7 +111,7 @@ apps/desktop           Desktop app (Tauri 2)
 
 ## Building from source
 
-You need Rust 1.92, Node.js 22.12 and pnpm 11 or newer, plus Visual Studio Build Tools on Windows. The other systems' packages are listed in [docs/INSTALL.md](docs/INSTALL.md#自行建置).
+You need Rust 1.92, Node.js 22.12 and pnpm 11 or newer, plus Visual Studio Build Tools on Windows. The other systems' packages are listed in [docs/INSTALL.md](docs/INSTALL.md#building-from-source).
 
 ```powershell
 ./scripts/dev.ps1 -Demo     # server and web app with synthetic demo songs
@@ -122,10 +122,7 @@ On macOS and Linux, use `scripts/build.sh`.
 
 ## Guides
 
-These are in Traditional Chinese.
-
 - [Install and deploy](docs/INSTALL.md): desktop, server, Docker, HTTPS for phone microphones, several computers, amplifiers and kiosks.
-- [Plan](docs/PLAN.md): goals, model choices and how scoring works.
 - [Contracts](docs/CONTRACTS.md): files, REST and WebSocket API, the audio engine.
 - [Design](DESIGN.md): the rules the interface follows.
 

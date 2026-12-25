@@ -1,314 +1,317 @@
-# 安裝與部署
+# Install and deploy
 
-## 快速安裝（Windows）
+English | [繁體中文](INSTALL.zh-TW.md)
 
-需要 Windows 10 或 11、網路，以及 30 GB 以上的可用空間。沒有顯示卡也能用，但製作歌曲比較慢。
+## Quick install (Windows)
 
-1. **安裝**：點兩下 `karaoke-<版本>-windows-x64-setup.exe`，依畫面按「下一步」。
-   出現「Windows 已保護您的電腦」時，確認檔案來源可信，再按「其他資訊」→「仍要執行」。
-2. **開啟 KeyUp，選擇使用情境**：接電視給大家唱，選「主機接電視」；只在這台電腦唱，選「自己使用」。
-3. **建立擁有者帳號**：輸入名稱。PIN 是 6 位以上的數字；要讓手機連線就請設定。
-4. **選擇演唱語言與模型**：使用標示「建議」的等級即可。選擇設定完成後下載，下一步會列出全部項目與大小，確認後才開始。
-5. **選擇喇叭與麥克風**，完成設定。Windows 詢問是否允許網路連線時，要用手機點歌就按「允許」。
-6. **匯入第一首歌**：按「匯入歌曲」，貼上 YouTube 或 Bilibili 網址，或選擇電腦裡的音檔。第一次要等模型與 Python 環境下載完成，依網速可能很久。
-7. **手機點歌**：手機連到同一個 Wi-Fi，掃描畫面上的 QR 碼。
+You need Windows 10 or 11, an internet connection and at least 30 GB of free space. KeyUp also works without a graphics card, but making songs takes longer.
 
-不想等下載時，匯入可以選「簡易模式」：不去人聲、不評分，也不需要模型。
+1. **Install.** Run `karaoke-<version>-windows-x64-setup.exe` and follow the steps.
+   If "Windows protected your PC" appears, make sure you trust where the file came from, then choose "More info" → "Run anyway".
+2. **Open KeyUp and choose how you will use it.** Choose "Connected to a TV" for singing together, or "Just me" for singing on this computer only.
+3. **Create the owner account.** Enter a name. The PIN has 6 digits or more. Set one if phones will connect.
+4. **Choose song languages and how songs are processed.** The option marked "Recommended" is a good choice. If you choose to download after setup, the next step lists every item and its size, and nothing downloads until you confirm.
+5. **Choose speakers and microphones,** then finish setup. When Windows asks about network access, choose "Allow" if you want to add songs from phones.
+6. **Import the first song.** Choose "Import songs" and paste a YouTube or Bilibili link, or choose an audio file on the computer. The first song waits for the models and the Python environment, which can take a long time on a slow connection.
+7. **Add songs from a phone.** Connect the phone to the same Wi-Fi and scan the QR code on the screen.
 
-遇到問題請看 [README 的常見問題](../README.zh-TW.md#常見問題)。
+If you do not want to wait for downloads, import in "Simple mode". It keeps the vocals, has no scoring and needs no models.
 
-> **還沒有實際測試**：全新電腦的完整安裝、真實的麥克風、喇叭、擴大機、手機與 iPhone、macOS 與 Linux 桌面版、Docker 容器。伺服器版在 Linux、macOS 的安裝步驟與專用主機的步驟，也沒有實際執行的紀錄。
+If something does not work, see [Troubleshooting](#troubleshooting).
 
-## 詳細說明
+> **Not tested yet:** a complete install on a clean computer, real microphones, speakers, amplifiers, phones and iPhones, the macOS and Linux desktop apps, and the Docker container. The server install steps for Linux and macOS and the kiosk steps have not been run either.
 
-- [Windows 桌面版](#windows-桌面版)
-- [macOS 與 Linux 桌面版](#macos-與-linux-桌面版)
-- [伺服器版](#伺服器版)
-- [Docker 與 NAS](#docker-與-nas)
-- [HTTPS 與手機麥克風](#https-與手機麥克風)
-- [家裡的電腦負責運算](#多台電腦分工)
-- [接擴大機或包廂](#接擴大機或包廂)
-- [專用主機](#專用主機)
-- [手機](#手機)
-- [自行建置](#自行建置)
-- [數位簽章](#數位簽章)
+## Contents
 
-## Windows 桌面版
+- [Windows desktop app](#windows-desktop-app)
+- [macOS and Linux desktop apps](#macos-and-linux-desktop-apps)
+- [Server](#server)
+- [Docker and NAS](#docker-and-nas)
+- [HTTPS and phone microphones](#https-and-phone-microphones)
+- [Sharing work between computers](#sharing-work-between-computers)
+- [Amplifiers and karaoke rooms](#amplifiers-and-karaoke-rooms)
+- [Kiosk](#kiosk)
+- [Phones](#phones)
+- [Building from source](#building-from-source)
+- [Code signing](#code-signing)
+- [Troubleshooting](#troubleshooting)
 
-安裝檔只安裝到目前的使用者（`%LOCALAPPDATA%\KeyUp`），不需要系統管理員權限，也不會安裝服務或修改防火牆。畫面使用系統內建的 Microsoft Edge WebView2；Windows 11 已內建，Windows 10 沒有時安裝程式會向微軟下載。
+## Windows desktop app
 
-模型需要的 Microsoft Visual C++ 執行階段已經附在程式旁邊（`msvcp140*.dll`、`vcruntime140*.dll`），不必另外安裝。使用 zip 版時請完整解壓縮，不要只拿出 exe。
+The installer only installs for the current user, in `%LOCALAPPDATA%\KeyUp`. It needs no administrator rights, installs no services and does not change the firewall. The interface uses the Microsoft Edge WebView2 that is part of Windows 11. On Windows 10, the installer downloads it from Microsoft if it is missing.
 
-### 會下載什麼
+The Microsoft Visual C++ runtime that the models need is included next to the program (`msvcp140*.dll`, `vcruntime140*.dll`), so you do not have to install it. When you use the zip, extract all of it, not only the exe.
 
-安裝檔只有程式本身。其他東西在需要時才從原作者的網站下載，放在資料夾的 `tools`、`worker-env`、`models`：
+### What gets downloaded
 
-| 項目 | 何時 | 大小（約） |
+The installer only contains the program. Everything else is downloaded from its author's site when it is needed, into the `tools`, `worker-env` and `models` folders:
+
+| Item | When | Size (approx.) |
 |---|---|---|
-| WebView2 | 安裝時，只在電腦沒有時 | 2 MB 的安裝程式，再由它下載 |
-| FFmpeg、yt-dlp、Deno | 第一次匯入、搜尋或播放需要時 | 合計 150 MB |
-| Python 環境（含 uv） | 有 NVIDIA 顯示卡時需要，隨模型一起下載 | 有 NVIDIA 顯示卡 2.3 GB，沒有 0.5 GB。安裝時要有 9 GB 以上的可用空間 |
-| 模型 | 首次設定選擇處理方式後，或在設定的「模型」下載 | 見下表 |
+| WebView2 | During installation, only if missing | A 2 MB installer, which downloads the rest |
+| FFmpeg, yt-dlp, Deno | The first time importing, searching or playing needs them | 150 MB in total |
+| Python environment (with uv) | Together with the models, on computers with an NVIDIA graphics card | 2.3 GB with an NVIDIA card, 0.5 GB without. Installing needs at least 9 GB of free space |
+| Models | After you choose a processing option in setup, or under Settings → "Models" | See below |
 
-模型的大小依處理方式與演唱語言而定。每種方式都會分開主唱與和聲。預設語言是華語、日文、韓文、英文：
+The size of the models depends on the processing option and the song languages. Every option separates lead and backing vocals. The default languages are Mandarin, Japanese, Korean and English:
 
-| 處理方式 | 模型（預設四種語言） | 加上工具與 Python 環境（NVIDIA） | 說明 |
+| Option | Models (4 default languages) | With tools and Python environment (NVIDIA) | Notes |
 |---|---|---|---|
-| 快速、均衡（只用處理器） | 約 1.4、2.2 GB | 再加約 0.2 GB | 不需要 Python 環境。歌詞辨識較弱，分離約需歌曲長度三倍的時間 |
-| 快速 | 8.2 GB | 約 10.7 GB | 顯示卡記憶體約 4 GB 以上 |
-| 均衡 | 9.0 GB | 約 11.4 GB | 顯示卡記憶體約 4 GB 以上 |
-| 最佳 | 16.9 GB | 約 19.4 GB | 顯示卡記憶體約 8 GB、電腦記憶體 16 GB 以上 |
+| Fast, Balanced (CPU only) | about 1.4 and 2.2 GB | about 0.2 GB more | No Python environment. Lyrics recognition is weaker, and separation takes about three times the length of the song |
+| Fast | 8.2 GB | about 10.7 GB | About 4 GB of video memory or more |
+| Balanced | 9.0 GB | about 11.4 GB | About 4 GB of video memory or more |
+| Best | 16.9 GB | about 19.4 GB | About 8 GB of video memory and 16 GB of memory or more |
 
-- 加選台語或粵語：快速與均衡不增加。最佳加台語多 4.7 GB，加粵語多 3.6 GB，兩者都加為 25.2 GB。
-- 少選語言可以減少下載。例如只選華語：均衡 5.7 GB、最佳 10.1 GB。
-- 使用顯示卡的數字包含讀影片標題的語言模型（1.3 GB），可以在設定 →「模型」→「進階」關閉。
-- 其他語言的歌仍可匯入，缺少模型時會先詢問是否下載。
+- Adding Taiwanese Hokkien or Cantonese does not change the size of Fast and Balanced. In Best, Taiwanese adds 4.7 GB and Cantonese adds 3.6 GB. With both, the total is 25.2 GB.
+- Fewer languages mean smaller downloads. With Mandarin only, Balanced is 5.7 GB and Best is 10.1 GB.
+- The sizes for graphics cards include the language model that reads video titles (1.3 GB). You can turn it off under Settings → "Models" → "Advanced".
+- Songs in other languages can still be imported. If a model is missing, KeyUp asks before downloading it.
 
-只使用簡易模式（不去人聲、不評分）時，不需要 Python 環境和模型，只需要工具。
+If you only use Simple mode, which has no vocal separation or scoring, you need the tools but not the Python environment or the models.
 
-Python 環境支援 Windows x64、Linux x86_64 和 Apple 晶片的 Mac。其他平台（例如 ARM 的 NAS、Windows ARM、Intel Mac）不能使用標準與最佳，可以把製作歌曲交給[另一台電腦](#多台電腦分工)，或使用簡易模式。
+The Python environment supports Windows x64, Linux x86_64 and Macs with Apple silicon. Other platforms, such as ARM NAS devices, Windows on ARM and Intel Macs, cannot use Fast, Balanced or Best on a graphics card. They can leave song processing to [another computer](#sharing-work-between-computers) or use Simple mode.
 
-安裝檔和 Docker 映像檔都不含模型。每個模型的授權顯示在設定 →「模型」。標準與最佳的預設組合供個人使用，其中有 GPL-3.0、禁止商用的模型，最佳還有作者未標示授權的模型；要用在營業場所，請見 [README 的「模型與授權」](../README.zh-TW.md#模型與授權)。
+Neither the installer nor the Docker image contains models. The licence of each model is shown under Settings → "Models". The default sets for graphics cards are for personal use: they include models under GPL-3.0 and models that do not allow commercial use, and Best also has one whose author states no licence. For use in a business, see [Models and licences](../README.md#models-and-licences).
 
-大量安裝：`karaoke-<版本>-windows-x64-setup.exe /S` 靜默安裝，`/D=D:\Apps\Karaoke` 指定位置（必須是最後一個參數）。
+For many computers, `karaoke-<version>-windows-x64-setup.exe /S` installs silently and `/D=D:\Apps\Karaoke` sets the location. `/D` must be the last argument.
 
-### 資料放在哪裡
+### Where the data is
 
-依序採用第一個符合的：
+KeyUp uses the first of these that applies:
 
-1. `karaoke.exe --data-dir <資料夾>`
-2. 環境變數 `KARAOKE_DATA`
-3. 執行檔旁邊有名為 `portable` 的檔案：使用同一個資料夾的 `data`
-4. 在程式裡選過的資料夾（記在 `%LOCALAPPDATA%\karaoke\location.json`）
+1. `karaoke.exe --data-dir <folder>`
+2. The environment variable `KARAOKE_DATA`
+3. A file named `portable` next to the program: `data` in the same folder
+4. The folder chosen in the program, which is saved in `%LOCALAPPDATA%\karaoke\location.json`
 5. `%LOCALAPPDATA%\karaoke`
 
-伺服器版只看 `--data`、`KARAOKE_DATA` 和預設位置，不讀 4。
+The server only looks at `--data`, `KARAOKE_DATA` and the default location. It does not read number 4.
 
-| 內容 | 位置 | 說明 |
+| Content | Location | Notes |
 |---|---|---|
-| `library/` | 可在設定另外指定 | 歌曲，每首約 100–300 MB（估計，依影片畫質而定） |
-| `models/` | 環境變數 `KARAOKE_MODELS` 可另外指定 | 模型，可重新下載 |
-| `worker-env/`、`worker/`、`tools/` | | Python 環境與工具，可重新下載 |
-| `cache/` | | 下載暫存，可能有數 GB，關閉程式後可以刪除 |
-| `karaoke.db`、`settings.json` | | 帳號、成績、設定。**先關閉程式，再備份這兩個檔案和 `library`** |
-| `backgrounds/`、`avatars/`、`recordings/` | | 輪播背景、使用者的圖片、錄音。需要時一起備份 |
-| `tls/` | | 自簽憑證。刪除後手機要重新安裝憑證 |
-| `desktop.json` | | 視窗位置、舞台螢幕 |
-| `logs/` | | `desktop.log`、`crash-*.log` |
+| `library/` | Can be moved in the settings | Songs, about 100–300 MB each (an estimate that depends on the video quality) |
+| `models/` | Can be moved with `KARAOKE_MODELS` | Models, can be downloaded again |
+| `worker-env/`, `worker/`, `tools/` | | Python environment and tools, can be downloaded again |
+| `cache/` | | Temporary downloads, possibly several GB. You can delete it while the program is closed |
+| `karaoke.db`, `settings.json` | | Accounts, scores and settings. **Close the program before you back up these two files and `library`** |
+| `backgrounds/`, `avatars/`, `recordings/` | | Rotating backgrounds, users' pictures and recordings. Back them up if you need them |
+| `tls/` | | The self-signed certificate. If you delete it, phones have to install the certificate again |
+| `desktop.json` | | Window position and stage display |
+| `logs/` | | `desktop.log`, `crash-*.log` |
 
-### 防火牆
+### Firewall
 
-選擇「自己使用」時只有本機能連線，不會出現詢問。開放區域網路後，Windows 會自己詢問是否允許。程式不會替你新增規則。選了「取消」之後要改：Windows 安全性 → 防火牆與網路保護 → 允許應用程式通過防火牆 → 勾選 `karaoke` 的「私人」。
+With "Just me", only this computer can connect and Windows does not ask anything. After you turn on access from the local network, Windows asks whether to allow it. KeyUp never adds a rule for you. If you chose "Cancel" and want to change it, go to Windows Security → Firewall & network protection → Allow an app through firewall, and tick "Private" for `karaoke`.
 
-Wi-Fi 如果設定為「公用網路」，允許私人網路的規則不會生效。到 設定 → 網路和網際網路 → Wi-Fi → 內容，改為「私人」。
+If your Wi-Fi is set as a public network, a rule for private networks has no effect. Change it to "Private" under Settings → Network & internet → Wi-Fi → properties.
 
-### 開啟檔案與連結
+### Opening files and links
 
-點兩下 `.kara` 歌曲檔會開啟匯入頁並列出裡面的歌，確認後才匯入。程式已經開著時會用同一個視窗。
+Double-clicking a `.kara` song file opens the import page and lists the songs in it. They are only imported after you confirm. If the program is already open, the same window is used.
 
-安裝後，在影音檔按右鍵 →「開啟檔案」會出現這個程式，選擇後直接匯入。原本的預設播放器不會改變。
+After installation, KeyUp appears under "Open with" when you right-click an audio or video file, and choosing it imports the file. Your default player does not change.
 
-免安裝版不會寫入登錄檔，所以沒有以上兩項，請把檔案拖進視窗。
+The portable version does not write to the registry, so it has neither of these. Drag files into the window instead.
 
-`karaoke://` 連結可以從捷徑或其他程式開啟指定頁面：`karaoke://stage`、`karaoke://options`、`karaoke://join/<房號>`、`karaoke://import?url=<網址>`。連結只會開啟頁面，不會自動開始匯入。
+`karaoke://` links open a page from a shortcut or another program: `karaoke://stage`, `karaoke://options`, `karaoke://join/<room code>`, `karaoke://import?url=<address>`. A link only opens the page. It never starts an import.
 
-### 桌面程式選項
+### Desktop options
 
-在程式裡按 `Ctrl+,`，或從「執行」開啟 `karaoke://options`。以下預設都關閉：
+Press `Ctrl+,` in the program, or open `karaoke://options` from the Run dialog. These are all off by default:
 
-- 登入 Windows 時啟動
-- 顯示系統匣圖示：關閉視窗後繼續執行，從圖示的選單結束
-- 啟動後開啟舞台
+- Start when you sign in to Windows
+- Show a tray icon: KeyUp keeps running after you close the window, and you quit from the icon's menu
+- Open the stage at launch
 
-匯入或演唱時電腦不會睡眠，可以在同一個地方關閉。螢幕關閉的時間依照系統設定，只有舞台正在演唱時會保持開啟。
+The computer does not go to sleep while importing or singing. You can turn this off in the same place. The display turns off according to the system settings and only stays on while someone is singing on the stage.
 
-### 命令列
+### Command line
 
-| 參數 | 說明 |
+| Argument | Description |
 |---|---|
-| `--data-dir <資料夾>` | 使用其他資料夾 |
-| `--port <埠號>` | 覆寫設定的埠號，0 為自動選擇 |
-| `--autostart` | 登入時啟動用。主視窗縮到工作列；開啟系統匣圖示時不顯示 |
-| `--quit` | 讓執行中的程式正常結束 |
+| `--data-dir <folder>` | Use another folder |
+| `--port <port>` | Override the port in the settings. 0 chooses one automatically |
+| `--autostart` | For starting at sign-in. The main window is minimised to the taskbar, or hidden when the tray icon is on |
+| `--quit` | Close the running program properly |
 
-## macOS 與 Linux 桌面版
+## macOS and Linux desktop apps
 
-| 系統 | 檔案 | 說明 |
+| System | File | Notes |
 |---|---|---|
-| macOS 12+ | `.dmg` | 尚未簽章與公證。第一次開啟會被擋下，到 系統設定 → 隱私權與安全性 → 強制打開 |
-| Debian、Ubuntu 22.04+ | `.deb` | `sudo apt install ./karaoke-*.deb` |
-| 其他 Linux | `.AppImage` | `chmod +x` 後執行；需要 WebKitGTK 4.1 |
+| macOS 12+ | `.dmg` | Not signed or notarised yet. The first launch is blocked. Allow it under System Settings → Privacy & Security → Open Anyway |
+| Debian, Ubuntu 22.04+ | `.deb` | `sudo apt install ./karaoke-*.deb` |
+| Other Linux | `.AppImage` | Run it after `chmod +x`. Needs WebKitGTK 4.1 |
 
-這兩個平台的版本由 GitHub Actions 設定檔產生，**尚未在實機上測試**。系統需求與畫面操作依文件撰寫，實際情況可能不同。Linux 的網頁元件對影片與音訊的支援較弱，遇到問題時請改用伺服器版加 Chromium。
+These builds come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
 
-## 伺服器版
+## Server
 
-一個執行檔，網頁介面包含在裡面。
+A single program that includes the web interface.
 
-**Linux（systemd）**
+**Linux (systemd)**
 
 ```sh
-tar xzf karaoke-server-<版本>-linux-x64.tar.gz
+tar xzf karaoke-server-<version>-linux-x64.tar.gz
 cd karaoke-server
 sudo ./install.sh
 ```
 
-會建立 `karaoke` 使用者與服務，資料在 `/var/lib/karaoke`。額外選項寫在 `/etc/karaoke.env`，例如 `KARAOKE_PORT=8080`，然後 `sudo systemctl restart karaoke`。移除：`sudo ./install.sh --uninstall`。
+This creates a `karaoke` user and a service, with the data in `/var/lib/karaoke`. Put extra options in `/etc/karaoke.env`, for example `KARAOKE_PORT=8080`, then run `sudo systemctl restart karaoke`. To remove it, run `sudo ./install.sh --uninstall`.
 
-**macOS**：解壓縮後執行 `./install.sh`，不要用 sudo。
+**macOS:** extract the archive and run `./install.sh` without sudo.
 
-**Windows**：解壓縮後執行 `karaoke-server.exe --headless`。zip 裡的 DLL 要和它放在同一個資料夾。
+**Windows:** extract the archive and run `karaoke-server.exe --headless`. Keep the DLLs from the zip in the same folder.
 
-首次設定只能在主機上進行，或在其他裝置輸入主控台顯示的設定碼。看不到設定碼時：`journalctl -u karaoke | grep 設定碼`。
+The first setup only works on the host itself, or on another device after entering the setup code from the console. To find the code, run `journalctl -u karaoke | grep "Setup code"`.
 
-全部選項：`karaoke-server --help`。
+For every option, run `karaoke-server --help`.
 
-| 環境變數 | 說明 |
+| Environment variable | Description |
 |---|---|
-| `KARAOKE_DATA`、`KARAOKE_MODELS` | 資料夾、模型資料夾 |
-| `KARAOKE_PORT`、`KARAOKE_HTTPS_PORT` | 埠號，預設 7800、7843 |
-| `KARAOKE_BIND` | 監聽位址，例如 `0.0.0.0` |
-| `KARAOKE_SCENARIO` | 首次啟動的情境：`console`、`personal`、`server` |
-| `KARAOKE_HEADLESS` | `true` 時在主控台顯示設定碼 |
-| `KARAOKE_ALLOW_HOST` | 額外允許的網域，以逗號分隔 |
-| `KARAOKE_TRUSTED_PROXY` | 在另一台電腦或容器裡的反向代理，以逗號分隔，例如 `192.168.1.5`。只填代理本身的位址，不要填整個網段 |
-| `KARAOKE_SHARED_ADDRESS` | 很多人共用的位址，以逗號分隔。來自這些位址的連線一律視為外部。Compose 用它標出 Docker 的閘道；純 TCP 通道在另一台電腦或容器時，也要填通道的位址 |
-| `KARAOKE_UNTRUSTED_LOOPBACK` | `true` 時，從本機位址來的連線不視為主機本人。使用純 TCP 通道時必須設定 |
+| `KARAOKE_DATA`, `KARAOKE_MODELS` | Data folder and models folder |
+| `KARAOKE_PORT`, `KARAOKE_HTTPS_PORT` | Ports, 7800 and 7843 by default |
+| `KARAOKE_BIND` | Address to listen on, for example `0.0.0.0` |
+| `KARAOKE_SCENARIO` | Scenario for the first launch: `console`, `personal` or `server` |
+| `KARAOKE_HEADLESS` | `true` prints the setup code in the console |
+| `KARAOKE_ALLOW_HOST` | More host names to allow, separated by commas |
+| `KARAOKE_TRUSTED_PROXY` | Reverse proxies on another computer or in a container, separated by commas, for example `192.168.1.5`. Enter only the address of the proxy, never a whole range |
+| `KARAOKE_SHARED_ADDRESS` | Addresses that many people share, separated by commas. Connections from them always count as external. Compose uses it to mark Docker's gateway. If a plain TCP tunnel runs on another computer or in a container, add its address too |
+| `KARAOKE_UNTRUSTED_LOOPBACK` | `true` means that connections from the local address do not count as the host itself. Required with plain TCP tunnels |
 
-## Docker 與 NAS
+## Docker and NAS
 
-**容器還沒有實際建置或執行過。** 需要 x86_64 的主機才能使用標準與最佳的模型。
+**The container has not been built or run yet.** Processing songs on a graphics card needs an x86_64 host.
 
-在專案根目錄執行：
+In the root of the project, run:
 
 ```sh
 docker compose -f packaging/docker/docker-compose.yml up -d --build
-docker compose -f packaging/docker/docker-compose.yml logs karaoke | grep 設定碼
+docker compose -f packaging/docker/docker-compose.yml logs karaoke | grep "Setup code"
 ```
 
-- 資料在 `data` volume。要放在指定的資料夾，把 `data:/data` 改成 `/volume1/karaoke:/data`，並確認 UID 1000 可以寫入。
-- 容器在橋接網路裡，自動偵測到的是容器的位址，QR 碼會指向錯誤的地方。請在設定 →「網路與手機」把公開網址填成 `http://<主機 IP>:7800`。
-- 不要把 7800 直接開放到網際網路。伺服器在 Docker Desktop 上看不到來源位址，也沒有 HTTPS 保護。要對外開放，請使用下方的 Caddy 或 Tailscale，並在路由器只開放 80 與 443。
-- Compose 使用固定網段 `172.30.78.0/24`，讓伺服器認得 Caddy。和你的網路重複時，把 `docker-compose.yml` 裡所有的 `172.30.78` 一起改。
-- Docker Desktop（Windows、macOS）看不到真正的來源位址，所以每個人都視為外部，家裡的手機也一樣：訪客要輸入房號（掃描畫面上的 QR 碼會自動帶入），沒有設定 PIN 的帳號不能從手機登入，所有人共用一份次數限制。Linux 主機以 IPv4 連線時沒有這個限制。
-- 沒有發布現成的映像檔，第一次會在本機編譯，需要約 10 GB 暫存空間。
+- The data is in the `data` volume. To use a folder, change `data:/data` to `/volume1/karaoke:/data` and make sure that UID 1000 can write to it.
+- The container is on a bridge network and detects its own address, so the QR code points to the wrong place. Under Settings → "Network", set "Public address" to `http://<host IP>:7800`.
+- Do not open port 7800 to the internet. On Docker Desktop the server cannot see where connections come from, and there is no HTTPS. To allow access from outside, use Caddy or Tailscale as described below, and only open ports 80 and 443 on the router.
+- Compose uses the fixed subnet `172.30.78.0/24` so that the server can recognise Caddy. If your network uses the same range, change every `172.30.78` in `docker-compose.yml`.
+- Docker Desktop (Windows, macOS) does not show the real source address, so everyone counts as external, including phones at home. Guests need the room code, which the QR code fills in for them. Accounts without a PIN cannot sign in from a phone, and everyone shares one rate limit. Linux hosts do not have this limitation over IPv4.
+- There is no published image. The first run compiles on your computer and needs about 10 GB of temporary space.
 
-使用 NVIDIA 顯示卡（主機要先安裝驅動程式與 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)）：
+With an NVIDIA graphics card, first install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host:
 
 ```sh
 docker build -f packaging/docker/Dockerfile -t karaoke-server .
 docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d --build
 ```
 
-## HTTPS 與手機麥克風
+## HTTPS and phone microphones
 
-瀏覽器只在 https 網址或本機開放麥克風。只用手機點歌與遙控不需要 https。
+Browsers only allow the microphone on https addresses or on the computer itself. Adding songs and remote control from a phone do not need https.
 
-開唱前就能設定：打開舞台，在準備畫面按「用手機當麥克風」，手機掃描 QR 碼後按「開啟麥克風」。每支手機算一位歌手。手機連不到時，畫面會帶你到「網路與手機」設定。
+You can set this up before singing. Open the stage, choose "Use a phone as a mic" on the preparation screen, scan the QR code with the phone and choose "Turn on mic". Each phone counts as one singer. If the phone cannot connect, the screen takes you to the "Network" settings.
 
-| 方法 | 適合 | 做法 |
+| Method | Good for | How |
 |---|---|---|
-| 內建自簽憑證 | 只在家裡使用 | 「主機接電視」與「架設伺服器」預設開啟，「自己使用」要到設定 →「網路與手機」→「HTTPS 模式」開啟。網址是 `https://<IP>:7843`。每支手機要安裝一次憑證，畫面上有步驟 |
-| Tailscale | 不想安裝憑證，或要在外面連回家 | 主機與手機都加入 Tailscale，在設定選擇 Tailscale。憑證由 Tailscale 提供 |
-| Caddy | 有自己的網域 | 見下方 |
+| Built-in self-signed certificate | Use at home only | On by default for "Connected to a TV" and "As a server". For "Just me", turn it on under Settings → "Network" → "HTTPS mode". The address is `https://<IP>:7843`. Each phone installs the certificate once, with steps on the screen |
+| Tailscale | No certificate to install, or connecting home from outside | Add both the host and the phones to Tailscale and choose Tailscale in the settings. Tailscale provides the certificate |
+| Caddy | You have a domain | See below |
 
 ```sh
 KARAOKE_DOMAIN=karaoke.example.com caddy run --config packaging/caddy/Caddyfile
 ```
 
-同時在設定填寫公開網址 `https://karaoke.example.com`，伺服器才會接受這個網域。Docker：`KARAOKE_DOMAIN=karaoke.example.com KARAOKE_ALLOW_HOST=karaoke.example.com docker compose -f packaging/docker/docker-compose.yml --profile https up -d`。
+Also set the public address to `https://karaoke.example.com` in the settings, or the server does not accept the domain. With Docker: `KARAOKE_DOMAIN=karaoke.example.com KARAOKE_ALLOW_HOST=karaoke.example.com docker compose -f packaging/docker/docker-compose.yml --profile https up -d`.
 
-反向代理在另一台電腦或另一個容器時，加上 `--trusted-proxy <代理的位址>`。沒有設定時，經過它的人一律當成外部的人，家裡的裝置也一樣。
+If the reverse proxy is on another computer or in another container, add `--trusted-proxy <address of the proxy>`. Without it, everyone who comes through the proxy counts as external, including devices at home.
 
-**對網際網路開放前**
+**Before you open it to the internet**
 
-- 擁有者的 PIN 至少 6 位。其他裝置連得到這台時，較短的 PIN 無法儲存。其他帳號也建議設定 PIN。
-- 建議使用會轉送訪客位址的方式，例如 Cloudflare Tunnel 或 Caddy，伺服器才能分辨每一個人。
-- 用純 TCP 通道（例如 frp、ngrok tcp）時，所有人看起來都來自同一個位址，只能共用一份次數限制。有人不斷猜房號時，新的訪客會暫時無法加入；加入過的裝置與已登入的成員不受影響。通道要在同一台電腦上執行，並且一定要加上 `--untrusted-loopback`，否則外部連線會被當成主機本人。加上之後，從本機瀏覽器開啟也需要登入。通道在另一台電腦或容器時，改用 `--shared-address <通道的位址>`，否則外部連線會被當成家裡的裝置。
-- 訪客從外面加入需要房號。房號外流時，在房間頁或設定按「換新房號」，已經在裡面的人不受影響。新帳號預設要擁有者核准，可以在設定 →「使用者」關閉「新帳號需要核准」。
-- PIN 連續輸入錯誤會鎖定，時間逐次加長。登入過的裝置不受別人輸入錯誤的影響；主機上也可以執行 `karaoke-server --reset-owner-pin` 清除擁有者的 PIN。
-- 歌曲的公開傳輸可能需要授權。
+- The owner's PIN needs at least 6 digits. A shorter one cannot be saved while other devices can reach the host. We recommend PINs for the other accounts too.
+- Use a method that forwards the visitor's address, such as Cloudflare Tunnel or Caddy, so that the server can tell people apart.
+- With a plain TCP tunnel, such as frp or ngrok tcp, everyone appears to come from the same address and shares one rate limit. While someone keeps guessing room codes, new guests cannot join for a while. Devices that have joined before and members who are signed in are not affected. Run the tunnel on the same computer and always add `--untrusted-loopback`, or external connections count as the host itself. With this option, a browser on the host has to sign in as well. If the tunnel is on another computer or in a container, use `--shared-address <address of the tunnel>` instead, or external connections count as devices at home.
+- Guests from outside need the room code. If the code leaks, choose "New room code" on the room page or in the settings. People who are already in stay in. New accounts need the owner's approval by default. You can turn off "Approve new accounts" under Settings → "Users".
+- Repeated wrong PINs lock the account for longer each time. Devices that have signed in before are not affected by someone else's mistakes. On the host, `karaoke-server --reset-owner-pin` clears the owner's PIN.
+- Streaming songs to the public may need a licence.
 
-## 多台電腦分工
+## Sharing work between computers
 
-一台電腦就能做完所有事。有其他電腦時，可以分開三項工作，之後隨時能改：
+One computer can do everything. If you have more, you can split three jobs between them and change it at any time:
 
-| 工作 | 需要什麼 |
+| Job | What it needs |
 | --- | --- |
-| 演唱：播放、麥克風、評分 | 接上螢幕、喇叭與麥克風的那台 |
-| 存放歌曲 | 硬碟空間大、常常開著的電腦 |
-| 處理新歌 | 有 NVIDIA 顯示卡的電腦 |
+| Singing: playback, microphones, scoring | The computer with the screen, speakers and microphones |
+| Storing songs | A computer with a lot of disk space that is usually on |
+| Processing new songs | A computer with an NVIDIA graphics card |
 
-每台都安裝這個程式，再到設定 →「多台分工」選擇這台的歌曲放在哪裡、新歌由誰處理。存放和處理可以是同一台，也可以不同台。歌曲庫還能把新歌轉交給第三台處理。
+Install KeyUp on each of them. Under Settings → "Other computers", choose where this computer's songs are stored and who processes new songs. One computer can do both, or two can share the jobs. The song library can also pass new songs on to a third computer.
 
-- **存放歌曲的電腦**：開啟「開放其他電腦使用」和「當作歌曲庫」，產生配對碼。
-- **處理新歌的電腦**：開啟「開放其他電腦使用」和「處理新歌」，產生配對碼。
-- **演唱的電腦**：在「歌曲存放在另一台」和「新歌由另一台處理」輸入網址和配對碼。兩者是同一台時，第二次不需要配對碼。
+- **The computer that stores songs:** turn on "Allow other computers" and "Use as song library", then create a pairing code.
+- **The computer that processes songs:** turn on "Allow other computers" and "Process new songs", then create a pairing code.
+- **The computer for singing:** enter the address and pairing code under "Store songs on another computer" and "Process new songs on another computer". If they are the same computer, the second one needs no code.
 
-演唱的電腦會列出歌曲庫的所有歌。選「全部下載」時會先在背景抓完，連不上歌曲庫也能唱；選「點歌時才下載」則節省空間，第一次點的歌要等下載完成。
+The computer for singing lists every song in the library. With "Download all", it fetches them in the background, so you can sing even when the library is offline. "Download when added" saves space, but a song has to download the first time it is added.
 
-下面以兩台為例，說明家裡的電腦負責處理、筆電帶到現場時怎麼設定。
+The example below uses two computers: one at home that processes songs, and a laptop that you take with you.
 
-### 例：家裡的電腦處理，筆電帶去唱
+### Example: process at home, sing with a laptop
 
-聚會現場的筆電沒有好的顯示卡，家裡有一台有顯示卡的電腦。兩台都安裝這個程式。現場的電腦自己負責點歌、播放、麥克風和評分，只有匯入新歌時才把工作交給家裡的電腦，所以網路慢也不影響唱歌。
+The laptop at the party has no strong graphics card, but a computer at home does. Install KeyUp on both. The laptop handles the queue, playback, microphones and scoring by itself and only sends new songs home, so a slow connection does not affect singing.
 
-**1. 讓兩台連得到**
+**1. Connect the two**
 
-建議使用 [Tailscale](https://tailscale.com/download)：兩台都安裝並登入同一個帳號，不需要設定路由器，傳輸全程加密。家裡電腦的 Tailscale 位址（`100.` 開頭）在 Tailscale 選單可以看到。只在同一個 Wi-Fi 使用時不需要這一步。
+We recommend [Tailscale](https://tailscale.com/download). Install it on both and sign in with the same account. You do not have to set up the router, and all traffic is encrypted. The home computer's Tailscale address starts with `100.` and is shown in the Tailscale menu. You can skip this step if both are always on the same Wi-Fi.
 
-不要把埠號直接開放到網際網路。程式只接受 https 網址，或 Tailscale、區域網路的位址。
+Do not open the port to the internet. The program only accepts https addresses and addresses on Tailscale or the local network.
 
-**2. 家裡的電腦**
+**2. The computer at home**
 
-1. 設定 →「網路與手機」→ 開啟「區域網路連線」。Windows 詢問時選「允許」。
-2. 設定 →「模型」→ 選擇等級與演唱語言，下載需要的模型。
-3. 設定 →「多台分工」→ 開啟「開放其他電腦使用」和「處理新歌」，產生 6 位數配對碼。配對碼 10 分鐘內有效，輸入錯誤 5 次會作廢。
-4. 在同一頁勾選要讓現場電腦下載的歌單。
-5. 出門前保持開機並接上電源。Windows 設定 → 系統 → 電源 → 把睡眠改為「永不」，回家後可以改回來。
+1. Under Settings → "Network", turn on "Local network access". Choose "Allow" when Windows asks.
+2. Under Settings → "Models", choose a processing option and the song languages, and download the models.
+3. Under Settings → "Other computers", turn on "Allow other computers" and "Process new songs", and create the 6-digit pairing code. It is valid for 10 minutes and stops working after 5 wrong attempts.
+4. On the same page, tick the playlists that the laptop may download.
+5. Before you leave, keep the computer on and plugged in. In Windows Settings → System → Power, set sleep to "Never". You can change it back when you return.
 
-**3. 現場的電腦**
+**3. The laptop**
 
-1. 首次設定選「和其他電腦分工」，或到設定 →「多台分工」→「新歌由另一台處理」，輸入家裡電腦的網址（例如 `100.101.102.103:7800`）和配對碼。
-2. 出門前在同一頁選歌單，下載到這台。下載中斷後可以繼續，已有的歌會略過。這些歌之後不需要網路。
+1. Choose "Split across computers" in setup, or go to Settings → "Other computers" → "Process new songs on another computer". Enter the home computer's address, for example `100.101.102.103:7800`, and the pairing code.
+2. Before you leave, choose playlists on the same page and download them. An interrupted download can continue, and songs you already have are skipped. These songs no longer need a connection.
 
-現場匯入新歌時，影片在家裡下載和處理，完成後把歌曲傳回來。家裡的電腦連不上時，工作會等到恢復連線後繼續；也可以改用簡易模式，或在這台處理（較慢）。
+When you import a song at the party, the video is downloaded and processed at home and the finished song is sent back. If the home computer cannot be reached, imports wait until it is back. You can also use Simple mode, or process the song on the laptop, which is slower. Songs that someone requests for the room do not wait: after 45 seconds the laptop makes them itself.
 
-不再使用時，在家裡電腦的「多台分工」移除現場的電腦。
+When you no longer need it, remove the laptop under "Other computers" on the home computer.
 
-**只開瀏覽器也可以**：現場的電腦不安裝，直接用瀏覽器開啟家裡伺服器的 https 網址。這樣影片和伴奏全程都從網路傳送，斷線就會停。長時間聚會請用上面的方法。
+**A browser alone also works.** Instead of installing KeyUp on the laptop, open the home server's https address. Video and music are then streamed all the time and stop when the connection drops. For a long party, use the method above.
 
-## 接擴大機或包廂
+## Amplifiers and karaoke rooms
 
-歌聲由擴大機直接送到喇叭，電腦只提供音樂與畫面。初始設定與設定 →「音訊」都有「麥克風怎麼接」，選一項就會一次設定監聽、效果、消除伴奏、防嘯叫與評分。
+The amplifier sends the voices straight to the speakers, and the computer only provides music and video. "Mic setup" is part of the first setup and of Settings → "Audio". One choice sets monitoring, effects, backing track removal, howling suppression and scoring together.
 
-| 接法 | 接線 | 選項 | 評分 |
+| Setup | Wiring | Option | Scoring |
 |---|---|---|---|
-| 每支麥克風一個聲道 | 麥克風 → 混音器或多聲道錄音介面 → USB → 電腦；電腦音訊輸出 → 擴大機 | 每支麥克風各有一路訊號到電腦 | 每人各自評分 |
-| 擴大機的輸出 | 擴大機 REC OUT 或 AUX OUT → 電腦線路輸入；電腦音訊輸出或 HDMI → 擴大機 | 所有麥克風混成一路訊號到電腦 | 一人獨唱可以。兩人以上得到同一個分數 |
-| 沒有訊號到電腦 | 電腦只接 HDMI 或 AUX 到擴大機；手機或電腦的麥克風放在現場 | 擴大機沒有訊號到電腦 | 較不準，全部的人同一個分數 |
-| 不評分 | 電腦只接 HDMI 或 AUX 到擴大機 | 不收音，只播放 | 無，也不會要求麥克風權限 |
+| One channel per microphone | Microphones → mixer or multichannel audio interface → USB → computer. Computer audio output → amplifier | "Amp or mixer, with a separate signal per mic" | Each singer gets their own score |
+| The amplifier's output | Amplifier REC OUT or AUX OUT → computer line in. Computer audio output or HDMI → amplifier | "Amp, with all mics mixed into one signal" | Works for one singer. Two or more get the same score |
+| No signal to the computer | The computer only connects to the amplifier over HDMI or AUX. A phone or computer microphone is placed in the room | "Amp, with no signal to the computer" | Less accurate, and everyone gets the same score |
+| No scoring | The computer only connects to the amplifier over HDMI or AUX | "Playback only, no mics" | None, and KeyUp does not ask for microphone access |
 
-- **回音與效果**：預設由擴大機加，KeyUp 不播放麥克風的聲音。只有每支麥克風各有一路訊號時，可以改由 KeyUp 加殘響與回音，這時要把擴大機的回音關小。從 REC OUT 收音時不要改用 KeyUp 的效果，聲音會繞回來。
-- **音量**：主音量調好後就不用再動，音樂與歌聲的比例在擴大機上調整。KeyUp 的輸出不會隨麥克風改變。Windows 與電視的音量也請固定。
-- **升降 Key**：請在 KeyUp 調整，不要用擴大機的變調，否則無法消除伴奏，評分也會不準。
-- **延遲**：換過接法後，在設定 →「音訊」按「開始校正」。歌詞與評分會照量到的時間對齊。不收音時改用「聲音延遲」手動調整。畫面比聲音慢時調整「畫面延遲」，只有影片不準時調整「影片時間差」。
-- **麥克風收現場聲音時**：關閉導唱，手機離喇叭 1 公尺以上。手機要能連到主機的 HTTPS 網址，見[HTTPS 與手機麥克風](#https-與手機麥克風)。包廂沒有共用網路時，用電腦的麥克風或手機的行動熱點。
-- **兩人唱不同的旋律時**，共用一路收音的分數會明顯偏低。想各自評分，請讓每支麥克風各有一路訊號。
+- **Echo and effects:** by default the amplifier adds them, and KeyUp does not play the microphones. Only when each microphone has its own signal can KeyUp add reverb and echo instead. Turn down the amplifier's echo in that case. Do not use KeyUp's effects when recording from REC OUT, because the sound loops back.
+- **Volume:** set the main volume once and leave it. Balance music and voices on the amplifier. KeyUp's output does not change with the microphones. Keep the volume of Windows and the TV fixed too.
+- **Key:** change it in KeyUp, not on the amplifier. Otherwise the backing track cannot be removed from the microphones and scoring becomes inaccurate.
+- **Latency:** after you change the wiring, choose "Calibrate" under Settings → "Audio". Lyrics and scoring follow the measured time. Without microphones, set "Sound delay" by hand. If the picture is later than the sound, change "Picture delay". If only the video is off, change "Video offset".
+- **A microphone that listens to the room:** turn off the lead vocals and keep the phone at least 1 metre from the speakers. The phone must reach the host's HTTPS address, see [HTTPS and phone microphones](#https-and-phone-microphones). If the room has no shared network, use the computer's microphone or a phone hotspot.
+- **Two singers with different melodies** on one shared signal score clearly lower. For separate scores, give each microphone its own signal.
 
-## 專用主機
+## Kiosk
 
-**Windows，已安裝桌面版**：按 `Ctrl+,` 開啟桌面程式選項，開啟「登入 Windows 時啟動」與「啟動後開啟舞台」。兩項預設都關閉。
+**Windows, with the desktop app:** press `Ctrl+,` to open the desktop options, and turn on starting at sign-in and opening the stage at launch. Both are off by default.
 
-**Windows，伺服器在另一台**：
+**Windows, with the server on another computer:**
 
 ```powershell
 ./kiosk.ps1 -Install -Url http://192.168.1.10:7800/stage
 ```
 
-登入後用 Edge 全螢幕開啟，不需要系統管理員權限，按 Alt+F4 可以離開。要完全鎖住電腦，使用 Windows 專業版的「展台」（設定 → 帳戶 → 其他使用者），選擇 Microsoft Edge 並填入同一個網址。
+Edge opens in full screen after you sign in. It needs no administrator rights, and Alt+F4 closes it. To lock the computer completely, use Kiosk in Windows Pro (Settings → Accounts → Other users), choose Microsoft Edge and enter the same address.
 
-**Linux**：安裝伺服器版後
+**Linux,** after installing the server:
 
 ```sh
 sudo apt install cage chromium
@@ -316,50 +319,71 @@ sudo ./kiosk.sh --install
 sudo reboot
 ```
 
-開機後直接顯示舞台，沒有桌面環境。要顯示另一台主機，在 `/etc/karaoke.env` 加上 `KARAOKE_KIOSK_URL=http://192.168.1.10:7800/stage`。Ubuntu 的 Chromium 是 snap 套件，在 cage 下可能無法啟動，建議使用 Debian。
+The computer starts straight into the stage, without a desktop. To show another host, add `KARAOKE_KIOSK_URL=http://192.168.1.10:7800/stage` to `/etc/karaoke.env`. Chromium on Ubuntu is a snap package and may not start under cage, so we recommend Debian.
 
-## 手機
+## Phones
 
-用瀏覽器開啟就能使用。要像 App 一樣使用：
+Open KeyUp in the browser. To use it like an app:
 
-- **iPhone**：Safari → 分享 → 加入主畫面。
-- **Android**：Chrome → 選單 → 加到主畫面。使用 https 網址時會安裝成 App，並出現在「分享」清單，可以從 YouTube 直接分享網址來匯入。
+- **iPhone:** Safari → Share → Add to Home Screen.
+- **Android:** Chrome → menu → Add to Home screen. With an https address it is installed as an app and appears in the share menu, so you can share a link from YouTube to import it.
 
-目前沒有 Android 或 iOS 安裝檔。原因與之後的做法見 [apps/desktop/README.md](../apps/desktop/README.md#手機-app)。
+There are no installers for Android or iOS. The reasons and the plan are in [apps/desktop/README.md](../apps/desktop/README.md#手機-app) (Traditional Chinese).
 
-## 自行建置
+## Building from source
 
-需要 [Rust](https://rustup.rs) 1.92 以上、[Node.js](https://nodejs.org) 22.12 以上、pnpm 11 以上。空間建議預留 15 GB；同時編譯除錯版與測試時要 25 GB 以上。
+You need [Rust](https://rustup.rs) 1.92 or newer, [Node.js](https://nodejs.org) 22.12 or newer and pnpm 11 or newer. Leave about 15 GB of free space, or 25 GB if you also build the debug version and the tests.
 
-| 系統 | 另外需要 |
+| System | Also needed |
 |---|---|
-| Windows | [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 的「使用 C++ 的桌面開發」 |
+| Windows | "Desktop development with C++" from [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) |
 | macOS | `xcode-select --install` |
-| Debian、Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file` |
+| Debian, Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file` |
 
 ```powershell
 ./scripts/build.ps1                    # Windows
-./scripts/build.ps1 -Skip desktop      # 只要伺服器
-./scripts/build.ps1 -Jobs 3            # 限制同時編譯的數量
+./scripts/build.ps1 -Skip desktop      # server only
+./scripts/build.ps1 -Jobs 3            # limit parallel compilation
 ```
 
 ```sh
-scripts/build.sh                       # macOS、Linux
+scripts/build.sh                       # macOS, Linux
 ```
 
-成品與 `SHA256SUMS.txt` 在 `dist/`。建置網頁前會執行 `scripts/licenses.mjs`，把第三方授權清單寫到 `web/public/licenses.txt`，內容包含套件、模型與工具的授權；遇到 GPL 等不允許的授權會停止。執行中的程式可以在 `/licenses.txt` 看到這份清單。
-NSIS 由 Tauri 自動下載到 `%LOCALAPPDATA%\tauri`。Windows 版附帶的 VC++ 執行階段取自這台電腦上 Visual Studio 的 `VC\Redist` 資料夾，建置時會檢查 Microsoft 的簽章並列出版本與 SHA-256。
+The results and `SHA256SUMS.txt` are in `dist/`. Before the web interface is built, `scripts/licenses.mjs` writes the third-party licences of packages, models and tools to `web/public/licenses.txt`, and stops if it finds one that is not allowed, such as GPL. A running KeyUp serves the list at `/licenses.txt`.
+Tauri downloads NSIS to `%LOCALAPPDATA%\tauri`. The VC++ runtime in the Windows builds comes from the `VC\Redist` folder of Visual Studio on the building computer. The build checks Microsoft's signature and prints the versions and SHA-256 hashes.
 
-`.github/workflows/build.yml` 可以在 GitHub 上建置三個平台，推送 `v*` 標籤或手動執行時啟動。
+`.github/workflows/build.yml` builds all three platforms on GitHub. It runs when you push a `v*` tag or start it by hand.
 
-## 數位簽章
+## Code signing
 
-目前的檔案**沒有簽章**。影響：
+The files are **not signed** at the moment. This means:
 
-- Windows SmartScreen 會警告，部分防毒軟體可能誤判。沒有免費的解決方法。
-- 無法只靠檔案本身確認來源。請用 `SHA256SUMS.txt` 核對：`Get-FileHash <檔案>`。
+- Windows SmartScreen shows a warning, and some antivirus programs may flag the files by mistake. There is no free solution.
+- The file alone does not prove where it came from. Compare it with `SHA256SUMS.txt`: `Get-FileHash <file>`.
 
-取得憑證後：
+Once you have a certificate:
 
-- **Windows**：在 `tauri.conf.json` 的 `bundle.windows` 設定 `certificateThumbprint` 和 `timestampUrl`，或用 `signCommand` 接雲端簽章服務。
-- **macOS**：需要 Apple Developer Program。設定環境變數 `APPLE_SIGNING_IDENTITY`、`APPLE_ID`、`APPLE_PASSWORD`、`APPLE_TEAM_ID`，Tauri 會自動簽章與公證。
+- **Windows:** set `certificateThumbprint` and `timestampUrl` under `bundle.windows` in `tauri.conf.json`, or use `signCommand` with a cloud signing service.
+- **macOS:** you need the Apple Developer Program. Set the environment variables `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`, and Tauri signs and notarises automatically.
+
+## Troubleshooting
+
+**A phone cannot connect**
+1. The phone and the computer must be on the same Wi-Fi, and not on a guest network.
+2. Turn on "Local network access" under Settings → "Network".
+3. If it still does not connect, go to Windows Security → Firewall & network protection → Allow an app through firewall, and tick "Private" for `karaoke`.
+
+**KeyUp says it could not start:** open the logs and check the last lines of `desktop.log`.
+
+**A folder cannot be found:** the data is on an external drive that is not connected. Connect it and try again.
+
+**The port in the address is not 7800:** KeyUp chooses another port when a different program uses 7800. Close that program and restart KeyUp, or set a fixed port in the settings.
+
+**Importing is slow or waits for the graphics card:** another program is using the video memory. Close it, or choose a smaller processing option.
+
+**The sound is late or scores are low:** choose "Calibrate" under Settings → "Audio". Bluetooth headphones have too much delay for singing.
+
+**You forgot the owner's PIN:** close the desktop app, download the server and run `karaoke-server --reset-owner-pin` on the same computer.
+
+**The program closes unexpectedly:** attach `crash-*.log` from the `logs` folder when you report the problem. Logs stay on your computer and are never sent automatically.

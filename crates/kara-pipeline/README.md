@@ -43,7 +43,7 @@
 
 - 名稱依序取自使用者、標籤、影片標題、檔名。`audio`、`track 01` 等檔名不拿去搜尋。
 - 辨識後用幾個短句反查。整首核對通過才自動填入歌名；歌手只在沒有其他同長度版本時填入。
-- 新歌進歌曲庫前要核對（`review.rs`，規則見 docs/CONTRACTS.md「匯入確認」）。`ImportJob.review` 在歌詞選定後出現，聽過後更新；
+- 新歌進歌曲庫前要核對（`review.rs`，規則見 docs/CONTRACTS.md「Confirming imports」）。`ImportJob.review` 在歌詞選定後出現，聽過後更新；
   `Pipeline::confirm` 隨時可以回答，只重跑受影響的步驟，不重跑分離。確認過的名稱在 `source.json` 記為 `by_user`，任何步驟都不可改。
   問題存在工作資料夾的 `review.json`，手動搜尋的結果在 `found.json`；`Library::list` 不含未確認的歌，`Library::unconfirmed` 才有。
 - 曲庫裡的歌事後修正歌詞（`fix.rs`）和確認共用 `Pipeline::weigh`。新歌詞在 `<曲庫>/.drafts/<id>` 的副本裡製作（不含媒體檔，代號 `<id>~fix`），

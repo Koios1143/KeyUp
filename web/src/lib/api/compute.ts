@@ -4,7 +4,7 @@ import type { ComputeLibrary, ComputePlaylist, ComputeShare, ComputeStatus, Comp
 /** 交給另一台的工作 */
 export type ComputeJob = 'process' | 'library';
 
-/** 運算主機的管理端點，只有擁有者能用（docs/CONTRACTS.md「運算主機：擁有者端點」）。 */
+/** 運算主機的管理端點，只有擁有者能用（docs/CONTRACTS.md「Compute host: owner endpoints」）。 */
 export const compute = {
   // 現場的電腦
   /** `code` 只有第一次連接那台時需要。 */

@@ -46,7 +46,7 @@ export function guess(name: string): { title: string; artist: string } {
   return m ? { artist: m[1].trim(), title: m[2].trim() } : { title: s, artist: '' };
 }
 const EMPTY = new Set('audio track untitled unknown new recording record rec voice memo sound music song video movie clip file output download test temp tmp copy img vid mov dsc final mp3 mp4 wav flac 錄音 新錄音 音檔 音訊 音樂 歌曲 歌 未命名 無標題 檔案 影片 下載 音軌 曲目 副本 複製 新增 录音 音频 音乐 未知 無題 録音 トラック'.split(' '));
-/** 檔名看不出是哪首歌：只有通用詞、數字，或隨機字串。規則見 docs/CONTRACTS.md「沒有歌曲資訊的檔案」。 */
+/** 檔名看不出是哪首歌：只有通用詞、數字，或隨機字串。規則見 docs/CONTRACTS.md「Files without song information」。 */
 export function nameless(name: string): boolean {
   const stem = split(name).stem.toLowerCase(), words = stem.split(/[\s_.()[\]-]+/).map((w) => w.replace(/^\d+|\d+$/g, '')).filter(Boolean); if (words.every((w) => EMPTY.has(w))) return true;
   const one = stem.replace(/[\s_.-]/g, ''); if (/^(.)\1+$/.test(one) || /^(asdf|qwer|zxcv)/.test(one)) return true;
