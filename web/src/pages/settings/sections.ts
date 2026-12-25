@@ -9,7 +9,7 @@ const own = (id: string, l: Key, h?: Key) => ({ id, l, h });
 
 /** 左側清單與搜尋索引。新增設定時同時加到這裡，搜尋才找得到。 */
 export const SECTIONS: Section[] = [
-  { id: 'scenario', icon: MonitorSpeaker, items: ['scenario', 'host_name', 'f_microphone', 'f_phone_mic', 'f_scoring', 'f_video', 'f_phone_remote', 'f_online_rooms', 'f_online_import', 'f_accounts', 'f_approve_accounts', 'f_guests', 'f_recording', 'f_public_api'] },
+  { id: 'scenario', icon: MonitorSpeaker, items: ['scenario', 'host_name', 'f_microphone', 'f_phone_mic', 'f_scoring', 'f_video', 'f_phone_remote', 'f_online_rooms', 'f_online_import', 'f_accounts', 'f_approve_accounts', 'f_guests', 'f_recording', 'f_public_api'], words: '線上房間 在线房间 online rooms オンラインルーム' },
   { id: 'audio', icon: AudioLines, items: ['engine', 'output', 'master', 'exclusive', 'buffer', 'wiring', 'wiring_fx', 'mics', 'fx', 'monitor', 'bleed', 'guard', 'latency', 'sound_delay', 'screen_delay', 'video_offset'], words: 'WASAPI 耳機 喇叭 mic 嘯叫 回授 擴大機 混音器 包廂 AUX REC OUT HDMI 電視 耳机 啸叫 功放 混音器 電視 headphones earphones speaker mixer amplifier feedback howling イヤホン ヘッドホン スピーカー アンプ ミキサー ハウリング テレビ' },
   { id: 'scoring', icon: Gauge, items: ['f_scoring', 'difficulty'] },
   { id: 'models', icon: Boxes, items: ['hardware', 'tier', 'languages', 'models', 'wait_vram', 'min_vram', 'split_backing', 'read_titles', 'overrides', 'mirror', 'python'], words: '語言 台語 粵語 下載 GPU VRAM AI 语言 闽南语 粤语 下载 显卡 language download graphics card 言語 ダウンロード グラフィックボード' },

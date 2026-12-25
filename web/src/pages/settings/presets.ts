@@ -13,11 +13,13 @@ export function preset(s: Scenario): SettingsPatch & { features: Features } {
   };
 }
 export const FEATURES: (keyof Features)[] = ['microphone', 'phone_mic', 'scoring', 'video', 'phone_remote', 'online_rooms', 'online_import', 'accounts', 'approve_accounts', 'guests', 'recording', 'public_api'];
+/** 畫面上是「單房間模式」，和存檔的 `online_rooms` 相反。 */
+export const flipped = (f: keyof Features) => f === 'online_rooms';
 /** 情境會影響的項目，依畫面順序。 */
 export const presetItems = (s: Scenario, now?: AppSettings) => {
   const p = preset(s);
   return [
-    ...FEATURES.map((f) => ({ id: `f_${f}` as const, on: p.features[f], now: now?.features[f] })),
+    ...FEATURES.map((f) => ({ id: `f_${f}` as const, on: p.features[f] !== flipped(f), now: now && now.features[f] !== flipped(f) })),
     { id: 'lan' as const, on: !!p.network!.lan, now: now?.network.lan }, { id: 'https' as const, on: p.network!.https !== 'off', now: now && now.network.https !== 'off' },
     { id: 'fair_queue' as const, on: !!p.party!.fair_queue, now: now?.party.fair_queue }, { id: 'bleed' as const, on: !!p.audio!.cancel_bleed, now: now?.audio.cancel_bleed },
   ];

@@ -10,6 +10,7 @@
   import { listen } from '@/app/queue/sound.svelte';
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
+  import { single } from '@/lib/state/session.svelte';
   import { soundElsewhere } from '@/lib/state/where.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
 
@@ -17,7 +18,7 @@
   function hide() { hidden = true; try { sessionStorage.setItem(HIDE, '1'); } catch { /* 私密瀏覽 */ } }
 </script>
 
-<div class="where"><span class="cut">{t('room.sound.line', { name: hostName() })}</span><button type="button" onclick={here}>{t('room.sound.go')}</button><IconButton label={t('common.close')} onclick={hide}><X size={18} /></IconButton></div>
+<div class="where"><span class="cut">{t('room.sound.line', { name: hostName() })}</span>{#if !single()}<button type="button" onclick={here}>{t('room.sound.go')}</button>{/if}<IconButton label={t('common.close')} onclick={hide}><X size={18} /></IconButton></div>
 
 <style>
   .where { display: flex; align-items: center; min-width: 0; font-size: var(--t); color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); } .cut { min-width: 0; }

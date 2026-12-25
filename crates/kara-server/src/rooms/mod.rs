@@ -506,6 +506,7 @@ impl App {
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut n = 0u64;
         let mut last = (now_ms(), std::time::Instant::now());
+        let mut playing = false;
         loop {
             tokio::select! { _ = self.shutdown.cancelled() => break, _ = every.tick() => {} }
             n += 1;
@@ -526,6 +527,8 @@ impl App {
                 let expired = { let g = r.lock(); !g.is_local && g.empty_since.is_some_and(|t| ctx.now - t > EMPTY_ROOM_MS) };
                 if expired && let Err(e) = self.close_room(&r).await { tracing::warn!("remove room: {e}"); }
             }
+            let plays = { let g = self.rooms.local().lock(); g.room.phase == RoomPhase::Singing && g.room.transport.playing };
+            if plays != playing { playing = plays; self.rooms.broadcast(&ServerMessage::HostPlaying { playing }, false); }
             if n.is_multiple_of(20) { self.save_rooms().await; self.save_voices().await; if let Ok(_g) = self.settings_lock.try_lock() { self.save_mics(); } }
         }
         self.save_rooms().await;

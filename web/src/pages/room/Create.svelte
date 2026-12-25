@@ -9,15 +9,11 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
 
   let name = $state(session.me ? t('room.create_default', { name: session.me.profile.name }) : ''), mode = $state<RoomMode>('turns'), busy = $state(false);
-  const allowed = $derived(session.info?.features.online_rooms !== false);
   async function create() { busy = true; try { const r = await api.createRoom(name.trim(), mode); room.enter(r.code, { kind: 'remote' }); if (import.meta.env.MODE === 'mock') { room.room = r; room.memberId = r.host ?? null; } scrollTo(0, 0); } catch (e) { toast(t(`error.${e instanceof ApiFail ? e.code : 'internal'}`), 'bad'); } busy = false; }
-  /** 擁有者直接在這裡開啟，不必到設定裡找。 */
-  async function turnOn() { busy = true; try { await api.patchSettings({ features: { online_rooms: true } }); await session.reload(); } catch (e) { toast(t(`error.${e instanceof ApiFail ? e.code : 'internal'}`), 'bad'); } busy = false; }
 </script>
 
 <h2>{t('room.create')}</h2>
-{#if !allowed}<p class="dim">{t('room.online_off')}{#if session.isOwner}{t('room.online_off_owner')}{/if}</p>{#if session.isOwner}<div class="act"><Button variant="primary" {busy} onclick={turnOn}>{t('room.online_turn_on')}</Button></div>{/if}
-{:else if session.isPending}<p class="dim">{t('error.approval_pending')}</p>
+{#if session.isPending}<p class="dim">{t('error.approval_pending')}</p>
 {:else if !session.me || session.isGuest}<p class="dim">{t('room.create_need_account')}</p><div class="act"><Button href="/login?next=/room">{t('common.sign_in')}</Button></div>
 {:else}
   <p class="dim">{t('room.create_hint')}</p>

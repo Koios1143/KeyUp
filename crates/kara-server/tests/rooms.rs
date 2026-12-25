@@ -511,6 +511,21 @@ async fn fifty_clients_with_one_stalled() {
     s.stop().await;
 }
 
+/// 單房間模式：打開時關閉線上房間，之後不能再開；主機的房間不受影響。
+#[tokio::test]
+async fn single_room_mode_closes_the_online_rooms() {
+    let s = start(Opts::default()).await;
+    let (o, _) = s.owner().await;
+    let (_, [a, ..], [mut w, ..]) = online(&s).await;
+    let mut local = s.ws(json!({"kind": "stage"})).await;
+    s.call(Method::PATCH, "/settings", Some(&o), json!({"features": {"online_rooms": false}})).await;
+    assert_eq!(close_code(&mut w).await, 4410);
+    assert_eq!(s.post("/rooms", Some(&a), json!({"name": "再一間"})).await.1["code"], "feature_disabled");
+    assert_eq!(s.get("/rooms", Some(&a)).await.1.as_array().unwrap().len(), 1);
+    local.send(json!({"type": "ping", "t": 1.0})).await;
+    local.until("still here", |m| m["type"] == "pong").await;
+    s.stop().await;
+}
 /// 人進了線上房間，主機的房間還在播：不必換房間也能暫停。
 #[tokio::test]
 async fn the_local_room_can_be_paused_from_another_room() {
@@ -523,6 +538,7 @@ async fn the_local_room_can_be_paused_from_another_room() {
     phone.send(Ws::enqueue("song-0")).await;
     stage.room("singing", |r| r["phase"] == "singing" && r["transport"]["playing"] == true).await;
     let code = s.post("/rooms", Some(&a), json!({"name": "線上"})).await.1["code"].as_str().unwrap().to_string();
+    let mut away = s.ws_as(json!({"kind": "remote", "room": code, "token": a}), Some("client-away-1"), &[LAN]).await;
     // 主機以外的人照派對規則，自己點的歌一律可以。
     s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"can_control": "owner"}})).await;
     let from = |t: String| { let r = s.req(Method::POST, "/rooms/local/pause").header("x-forwarded-for", LAN.1).bearer_auth(t).json(&json!({})); async move { r.send().await.unwrap().status().as_u16() } };
@@ -530,6 +546,8 @@ async fn the_local_room_can_be_paused_from_another_room() {
     assert_eq!(s.get("/rooms/local", None).await.1["transport"]["playing"], true);
     assert_eq!(from(a.clone()).await, 204);
     stage.until("pause", |m| m["type"] == "transport" && m["transport"]["playing"] == false).await;
+    // 每個房間都知道主機什麼時候在出聲。
+    away.until("host stops", |m| m["type"] == "host_playing" && m["playing"] == false).await;
     assert_eq!(s.post(&format!("/rooms/{code}/pause"), Some(&a), json!({})).await.0, 403);
     s.stop().await;
 }

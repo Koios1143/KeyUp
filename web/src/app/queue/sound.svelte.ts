@@ -4,7 +4,7 @@ import { errorText } from '@/lib/api/error';
 import { t } from '@/lib/i18n';
 import { isOnline } from '@/lib/rtc/topology';
 import { room } from '@/lib/state/room.svelte';
-import { session } from '@/lib/state/session.svelte';
+import { session, single } from '@/lib/state/session.svelte';
 import { socket } from '@/lib/state/socket';
 import { soundElsewhere } from '@/lib/state/where.svelte';
 
@@ -28,7 +28,7 @@ class Listen {
   moving = $state(false);
   /** 換頁，由 WhereSound 接上。 */ go: (to: string) => void = () => {};
   private choice = $state(get(CHOICE)); private run = 0;
-  private get applies() { return (!!room.room || room.refused === 'left') && soundElsewhere() && (innerWidth >= 760 || !!session.info?.outside); }
+  private get applies() { return !single() && (!!room.room || room.refused === 'left') && soundElsewhere() && (innerWidth >= 760 || !!session.info?.outside); }
   /** 還沒選過。 */
   get unasked() { return this.applies && !this.choice; }
   /** 不能在這台裝置播放的原因。 */

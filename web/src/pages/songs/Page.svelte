@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, Download, Plus } from '@lucide/svelte';
+  import { ChevronDown, Download, LoaderCircle, Plus } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import { askAdd } from '@/app/queue/ask.svelte';
   import { go, router } from '@/app/router.svelte';
@@ -115,7 +115,7 @@
 {#snippet empty()}
   {#if lib.failed}<Empty title={t('songs.load_failed')} hint={t(`error.${lib.failed}`)}>{#if lib.failed === 'unauthorized'}<Button variant="primary" href="/login">{t('common.sign_in')}</Button>{:else}<Button onclick={() => lib.load()}>{t('common.retry')}</Button>{/if}</Empty>
   {:else if lib.q && !canImport()}<Empty title={t('songs.no_match', { q: lib.q.trim() })}><Button onclick={() => { lib.q = ''; lib.load(); }}>{t('songs.clear')}</Button></Empty>
-  {:else if web.waiting}<Empty title={t('songs.web.searching')} hint={t('songs.no_match', { q: lib.q.trim() })} />
+  {:else if web.waiting}<Empty title={t('songs.web.searching')} hint={t('songs.no_match', { q: lib.q.trim() })}><LoaderCircle class="spin" size={32} aria-hidden="true" /></Empty>
   {:else if web.shown && !web.failed}<Empty title={t('songs.web.none', { q: lib.q.trim() })} hint={t('import.none_hint')} />
   {:else if lib.q}<Empty title={isLink ? t('songs.import_link') : t('songs.no_match', { q: lib.q.trim() })} hint={web.failed ? t('songs.web.failed_h', { p: web.failed }) : undefined}><Button variant="primary" href={online}>{isLink ? t('songs.import_now') : t('songs.search_online')}</Button></Empty>
   {:else if lib.filter === 'all' && !lib.lang && !canImport()}<Empty title={t('songs.empty')}>{#if !session.me}<Button variant="primary" href="/login">{t('common.sign_in')}</Button>{/if}</Empty>
@@ -140,7 +140,7 @@
         <h2 class="web">{t('songs.web.title')}</h2><p class="dim">{t(room.room?.party?.keep_requests ? 'songs.web.note_keep' : 'songs.web.note')}</p>
         <ul>{#each lib.web as s (s.id)}{const h = $derived(hitOf(s)!)}<li data-song={s.id}><PhoneRow song={s} onclick={() => (sheet = s)} /><span class="plus"><IconButton label="{t('songs.add')}{t('common.sep.colon')}{s.title}" disabled={!!web.job(h) || !!web.why(h)} onclick={() => web.play(h)}><Plus /></IconButton></span></li>{/each}</ul>
       {/if}
-      {#if web.waiting}<p class="find" role="status">{t('songs.web.searching')}</p>{:else if lib.q && canImport() && (web.failed || !web.shown)}{#if web.failed}<p class="find">{t('songs.web.failed_h', { p: web.failed })}</p>{/if}<Button href={online} wide>{t('songs.search_online')}</Button>{/if}
+      {#if web.waiting}<p class="find" role="status"><LoaderCircle class="spin" size={20} aria-hidden="true" />{t('songs.web.searching')}</p>{:else if lib.q && canImport() && (web.failed || !web.shown)}{#if web.failed}<p class="find">{t('songs.web.failed_h', { p: web.failed })}</p>{/if}<Button href={online} wide>{t('songs.search_online')}</Button>{/if}
     {:else if !lib.loading}{@render empty()}{/if}
   </main>
   <dialog bind:this={dlg} class="full" aria-label={sheet?.title} onclose={() => (sheet = null)}>
@@ -190,7 +190,7 @@
   }
   .phone { padding: calc(18px + env(safe-area-inset-top)) var(--gut) calc(170px + env(safe-area-inset-bottom)); } .head { display: flex; align-items: center; justify-content: space-between; margin: -4px -12px 6px 0; } .stick { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; margin: 0 calc(var(--gut) * -1); padding-inline: var(--gut); }
   li { position: relative; display: flex; align-items: center; content-visibility: auto; contain-intrinsic-size: auto 84px; } .grp { padding: 18px 0 8px; font-weight: 700; contain-intrinsic-size: auto 50px; } .stick + ul .grp:first-child { padding-top: 8px; }
-  .web { margin-top: 26px; font-size: var(--t-lg); } .web + p { margin: 2px 0 8px; font-size: var(--t-sm); } .find { padding: 18px 0; color: var(--ink-2); }
+  .web { margin-top: 26px; font-size: var(--t-lg); } .web + p { margin: 2px 0 8px; font-size: var(--t-sm); } .find { display: flex; align-items: center; gap: 10px; padding: 18px 0; color: var(--ink-2); }
   .plus { flex: none; margin-right: -12px; }
   .full { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: inherit; overflow: hidden; } .full[open] { animation: up .32s var(--ease); } @keyframes up { from { transform: translateY(100%); } } .full .bg { inset: 0 0 42%; -webkit-mask: linear-gradient(#000 40%, transparent); mask: linear-gradient(#000 40%, transparent); }
   .col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: calc(8px + env(safe-area-inset-top)) var(--gut) calc(28px + env(safe-area-inset-bottom)); overflow-y: auto; } .col header { justify-self: start; align-self: flex-start; margin-left: -8px; border-radius: 50%; background: rgb(12 12 15 / .6); }

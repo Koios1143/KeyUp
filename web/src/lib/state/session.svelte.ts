@@ -57,3 +57,5 @@ class Session {
   }
 }
 export const session = new Session();
+/** 單房間模式：只有主機的房間，不能另開線上房間。 */
+export const single = () => session.info?.features.online_rooms === false;

@@ -4,7 +4,7 @@
   import { scrollY } from 'svelte/reactivity/window';
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
-  import { session } from '@/lib/state/session.svelte';
+  import { session, single } from '@/lib/state/session.svelte';
   import { desktop, updates } from '@/lib/state/updates.svelte';
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -26,20 +26,21 @@
   $effect(() => quiet.watch()); $effect(() => away.watch(() => router.path));
   $effect(() => stageBack.watch({ path: () => router.path, go }));
   type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number; /** 有新版本 */ dot?: boolean };
+  /** 單房間模式只剩邀請人加入，不叫房間。 */ const roomName = $derived(t(single() ? 'room.nav_single' : 'common.room'));
   const links = $derived<Link[]>([
     { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || router.path.startsWith('/songs') },
     { href: '/playlists', label: t('playlists.title'), icon: ListVideo, on: router.path.startsWith('/playlists') },
     ...(canImport() ? [{ href: '/import', label: t('common.import'), icon: Download, on: router.path.startsWith('/import'), n: ask }] : []),
     // 有歌在播放或排隊時才需要遙控。
     ...(room.current || room.queue.length || router.path === '/remote' ? [{ href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' }] : []),
-    { href: '/room', label: t('common.room'), icon: Users, on: router.path.startsWith('/room') },
+    { href: '/room', label: roomName, icon: Users, on: router.path.startsWith('/room') },
     ...(session.isOwner || !session.me ? [{ href: '/settings', label: t('common.settings'), icon: Settings, on: router.path.startsWith('/settings'), dot: !!updates.waiting }] : []),
   ]);
   const tabs = $derived<Link[]>([
     { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || ['/songs', '/import'].some((p) => router.path.startsWith(p)), n: ask },
     { href: '/playlists', label: t('playlists.title'), icon: ListVideo, on: router.path.startsWith('/playlists') },
     { href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' },
-    { href: '/room', label: t('common.room'), icon: Users, on: router.path.startsWith('/room') },
+    { href: '/room', label: roomName, icon: Users, on: router.path.startsWith('/room') },
     { href: session.me ? '/me' : '/login', label: t('common.me'), icon: User, on: ['/me', '/login', '/settings'].some((p) => router.path.startsWith(p)) },
   ]);
 </script>

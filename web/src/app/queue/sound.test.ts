@@ -41,8 +41,9 @@ it.each([['never', 11_000], ['refused', 100]] as const)('cannot reach the new ro
 it('closing while it gets ready returns to the old room without a message', async () => {
   const x = await setup(); void x.listen.here(want, x.host); await vi.advanceTimersByTimeAsync(60); x.listen.close(); await vi.advanceTimersByTimeAsync(1000); expect(x.enter).toHaveBeenLastCalledWith(null, expect.anything()); expect([x.enqueue.mock.calls.length, x.go.mock.calls.length, x.listen.now, x.listen.error]).toEqual([0, 0, null, null]);
 });
-it('online rooms are off: says so and still offers the host', async () => {
-  const x = await setup({ rooms: false }); x.listen.gate(want, x.host); expect(x.listen.why).toBe('off'); await x.listen.here(want, x.host); expect(x.create).not.toHaveBeenCalled(); expect(x.listen.now).not.toBeNull(); x.listen.there(); expect(x.host).toHaveBeenCalledOnce();
+it('single room: plays on the host without asking', async () => { const x = await setup({ rooms: false }); x.listen.gate(want, x.host); expect([x.host.mock.calls.length, x.listen.now]).toEqual([1, null]); });
+it('online rooms are turned off while asking: says so and still offers the host', async () => {
+  const x = await setup(); x.listen.gate(want, x.host); x.session.info = { ...x.session.info!, features: { online_rooms: false } } as never; expect(x.listen.why).toBe('off'); await x.listen.here(want, x.host); expect(x.create).not.toHaveBeenCalled(); expect(x.listen.now).not.toBeNull(); x.listen.there(); expect(x.host).toHaveBeenCalledOnce();
 });
 it.each([null, 'guest'])('not a member (%s): signs in and carries on afterwards', async (role) => {
   const x = await setup({ role }); x.listen.gate(want, x.host); expect(x.listen.why).toBe('sign_in'); x.listen.signIn(); expect(x.go).toHaveBeenCalledWith('/login?next=%2F'); expect(x.listen.now).toBeNull();

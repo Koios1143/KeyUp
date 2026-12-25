@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Globe, Plus } from '@lucide/svelte';
+  import { Globe, LoaderCircle, Plus } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
@@ -82,7 +82,7 @@
   <!-- 搜尋時，清單最後說明上網找得怎麼樣 -->
   {#if to === lib.rows.length && (online.waiting || online.failed)}{const p = $derived(place(lib.rows.length))}
     {#if online.failed}<a class="more" href="/import?q={encodeURIComponent(lib.q.trim())}" draggable="false" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><Globe size={24 * rem} /></span>{t('songs.web.failed', { p: online.failed })}</a>
-    {:else}<p class="more" role="status" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span class="look"><Globe size={24 * rem} /></span>{t('songs.web.searching')}</p>{/if}{/if}
+    {:else}<p class="more" role="status" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><LoaderCircle class="spin" size={24 * rem} /></span>{t('songs.web.searching')}</p>{/if}{/if}
 </div>
 
 <style>
@@ -96,5 +96,5 @@
   .set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px calc(16px * var(--scale)); }
   /* 開始演唱：其他列往右退場，選中的留到最後 */
   .w :global(li), .head, .more, .open { transition: translate .5s var(--ease), opacity .22s; } .leaving :global(li[aria-selected='false']), .leaving :is(.head, .more) { translate: 180px 0; opacity: 0; } .leaving .open { opacity: 0; }
-  .more { position: absolute; top: 0; left: 64px; display: flex; align-items: center; gap: calc(16px * var(--scale)); padding: 0 calc(16px * var(--scale)) 0 calc(8px * var(--scale)); color: var(--ink); font-weight: 700; text-shadow: 0 1px 12px rgb(0 0 0 / .6); } .more span { display: grid; place-items: center; height: calc(52px * var(--scale)); aspect-ratio: 1; border-radius: var(--radius); background: rgb(7 7 9 / .62); } .look { animation: look 1.1s ease-in-out infinite alternate; } @keyframes look { to { opacity: .45; } } a.more:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .more { position: absolute; top: 0; left: 64px; display: flex; align-items: center; gap: calc(16px * var(--scale)); padding: 0 calc(16px * var(--scale)) 0 calc(8px * var(--scale)); color: var(--ink); font-weight: 700; text-shadow: 0 1px 12px rgb(0 0 0 / .6); } .more span { display: grid; place-items: center; height: calc(52px * var(--scale)); aspect-ratio: 1; border-radius: var(--radius); background: rgb(7 7 9 / .62); } a.more:hover { text-decoration: underline; text-underline-offset: 4px; }
 </style>

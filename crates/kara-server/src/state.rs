@@ -114,6 +114,10 @@ impl App {
         let wait = self.held().is_some();
         if old.audio != new.audio || (mic && !wait) || old.scenario != new.scenario { self.apply_audio().await; }
         if old.features.public_api && !new.features.public_api { for r in self.rooms.all() { r.lock().close_api(); } }
+        // 單房間模式：線上房間全部關閉，裡面的人會收到通知。
+        if old.features.online_rooms && !new.features.online_rooms {
+            for r in self.rooms.all() { if !r.is_local && let Err(e) = self.close_room(&r).await { tracing::warn!("close room: {e}"); } }
+        }
         if old.party != new.party || (old.audio.feedback_guard, old.audio.mic_wiring) != (new.audio.feedback_guard, new.audio.mic_wiring) { self.sync_rooms(); }
         if old.backgrounds != new.backgrounds { self.backgrounds_changed(); }
         if old.network != new.network || old.setup_done != new.setup_done {
