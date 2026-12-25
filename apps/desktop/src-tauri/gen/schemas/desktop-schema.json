@@ -387,6 +387,12 @@
           "markdownDescription": "Enables the join_info command without any pre-configured scope."
         },
         {
+          "description": "Enables the no_decoder command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-no-decoder",
+          "markdownDescription": "Enables the no_decoder command without any pre-configured scope."
+        },
+        {
           "description": "Enables the open_firewall_settings command without any pre-configured scope.",
           "type": "string",
           "const": "allow-open-firewall-settings",
@@ -529,6 +535,12 @@
           "type": "string",
           "const": "deny-join-info",
           "markdownDescription": "Denies the join_info command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the no_decoder command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-no-decoder",
+          "markdownDescription": "Denies the no_decoder command without any pre-configured scope."
         },
         {
           "description": "Denies the open_firewall_settings command without any pre-configured scope.",

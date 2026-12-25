@@ -22,6 +22,7 @@ const WORDS = {
   "Windows 防火牆封鎖了這個程式，手機連不上。請在防火牆設定中允許它使用私人網路。": ["Windows 防火墙阻止了此程序，手机连不上。请在防火墙设置中允许它使用专用网络。", "Windows Firewall is blocking this app, so phones can’t connect. Allow it on private networks in the firewall settings.", "Windowsファイアウォールでブロックされているため、スマホから接続できません。ファイアウォールの設定で、プライベートネットワークでの使用を許可してください。"],
   "手機要和這台電腦在同一個 Wi-Fi。如果 Windows 詢問是否允許連線，請選「允許」。": ["手机要和这台电脑连同一个 Wi-Fi。如果 Windows 询问是否允许连接，请选“允许”。", "The phone must be on the same Wi-Fi as this computer. If Windows asks about network access, choose Allow.", "スマホをこのパソコンと同じWi-Fiに接続します。Windowsから許可を求められたら「許可」を選びます。"],
   "手機要和這台電腦在同一個 Wi-Fi。連不上時，請確認路由器沒有開啟裝置隔離。": ["手机要和这台电脑连同一个 Wi-Fi。连不上时，请确认路由器没有开启 AP 隔离。", "The phone must be on the same Wi-Fi as this computer. If it can’t connect, check that the router isn’t isolating devices.", "スマホをこのパソコンと同じWi-Fiに接続します。つながらない場合は、ルーターのプライバシーセパレーターがオフか確認してください。"],
+  "手機要和這台電腦在同一個 Wi-Fi。這台電腦開著防火牆，連不上時請在終端機執行：": ["手机要和这台电脑连同一个 Wi-Fi。这台电脑开着防火墙，连不上时请在终端运行：", "The phone must be on the same Wi-Fi as this computer. A firewall is on. If the phone can’t connect, run this in a terminal:", "スマホをこのパソコンと同じWi-Fiに接続します。ファイアウォールが有効です。つながらない場合は、ターミナルで次を実行してください："],
   "無法取得加入網址": ["无法获取加入网址", "Couldn’t get the join address", "参加用URLを取得できません"],
   "伺服器沒有回應，正在重試。": ["服务器没有响应，正在重试。", "The server isn’t responding. Retrying.", "サーバーが応答しません。再試行しています。"],
   "桌面程式選項": ["桌面程序选项", "Desktop options", "デスクトップアプリの設定"],
