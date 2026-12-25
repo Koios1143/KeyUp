@@ -1,4 +1,4 @@
-import type { Member, Room, RoomMode } from '../api/types';
+import type { Member, Room, RoomMode, SingerSlot } from '../api/types';
 
 /**
  * 線上合唱的時間對齊。全部是純函式，時間單位一律是真實毫秒（不是歌曲毫秒）。
@@ -21,12 +21,22 @@ const byOrder = (a: Member, b: Member) => a.order - b.order || (a.id < b.id ? -1
 /** 能加入通話的人，依順序，最多六位。 */
 export const performers = (room: Room) => room.members.filter(isPerformer).sort(byOrder).slice(0, MAX_PERFORMERS);
 
+/**
+ * 線上房間裡這個名額由哪個畫面演唱。`member_id` 是點歌時的裝置，可能是手機遙控或已經關掉的分頁，
+ * 不能演唱時改用同一個帳號開著的舞台。沒有人能唱就是 null。
+ */
+export function performerFor(slot: Pick<SingerSlot, 'member_id' | 'profile'>, room: Room): Member | null {
+  const all = performers(room), exact = slot.member_id ? all.find((m) => m.id === slot.member_id) : undefined; if (exact) return exact;
+  const who = slot.profile?.id ?? room.members.find((m) => m.id === slot.member_id)?.profile?.id, mine = who ? all.filter((m) => m.profile?.id === who) : [];
+  return mine.find((m) => m.mic) ?? mine[0] ?? null;
+}
 /** 這首歌由誰唱，依合唱順序。 */
 export function singersOf(room: Room): string[] {
   const all = performers(room), slots = room.current?.singers ?? [];
   if (!room.current || room.mode === 'local') return [];
   if (room.mode === 'chain') return all.filter((m) => m.mic).map((m) => m.id);
-  return all.filter((m) => slots.some((s) => (s.member_id ? s.member_id === m.id : !!s.profile && s.profile.id === m.profile?.id))).map((m) => m.id);
+  const singing = new Set(slots.map((s) => performerFor(s, room)?.id));
+  return all.filter((m) => singing.has(m.id)).map((m) => m.id);
 }
 
 /** 我該延遲多少，以及每位通話對象要怎麼播放。`playing=false` 時自由交談。 */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Mic } from '@lucide/svelte';
   import { singerColors } from '../render/colors';
   import { onMount, untrack } from 'svelte';
   import type { Judge, Part, Technique } from '@/lib/api/types';
@@ -158,6 +159,7 @@
     {#if gap && !stage.practice && !dock}<p class="rest num">{gap.intro ? t('stage.intro') : t('stage.interlude')}<b>{gap.left}</b></p>{/if}
     {#if wordless && stage.noChart && layout.lyrics.visible}<p class="wordless" role="status" style:top="{(layout.lyrics.y + layout.lyrics.h * 0.5) * 100}%" style:transform="translate(-50%, calc(-50% - {lift}px))">{t('stage.no_lyrics')}</p>{/if}
     {#if stage.practice}{const pr = $derived(stage.practice)}<p class="prac" role="status" style:top="{(portrait ? 0.158 : 0.115) * 100}%"><b>{pr.listen ? t('stage.practice.listen') : t('stage.practice.sing')}</b>{#if pr.take?.score}<span class="num">{t('stage.practice.score', { n: Math.round(pr.take.score.score) })}{t('common.sep.comma')}{t(`profile.result.tip.${pr.take.score.tip}`)}</span>{/if}</p>{/if}
+    {#if stage.mute && !editing}<div class="ask"><Button variant="primary" onclick={() => { if (stage.micDenied) micOpen = true; else void stage.unlock(); }}><Mic size={20} />{t(stage.micDenied ? 'stage.ready.mic_denied' : 'stage.ready.mic_on')}</Button></div>{/if}
     {#if stage.st.status === 'loading' || stage.st.buffering}<p class="gap load" role="status">{stage.st.buffering ? t('stage.buffering') : t('common.loading')}</p>{/if}
     {#if dock}<Dock {stage} bind:panel onsongs={() => { panel = null; songsOpen = true; }} onsubs={askSubs ? answerSubs : null} {full} {loopFrom} onfull={fullscreen} onleave={leave} onmic={() => { panel = null; micOpen = true; }} onsingers={stage.recastable && room.current && !queue.can.edit(room.current) ? () => { panel = null; castOpen = true; } : null} onlead={toggleLead} onarrange={() => { panel = null; edited = layout; editing = true; }} onloop={loop} onclear={clearLoop} onpractice={practice} />{/if}
     {#if editing && edited}<LayoutEditor bind:layout={() => edited!, (v) => (edited = v)} {shape} onclose={() => (editing = false)} />{/if}
@@ -187,6 +189,7 @@
   .gap { position: absolute; left: 50%; transform: translate(-50%, -50%); font-size: var(--t-xl); font-weight: 700; color: var(--ink-2); display: flex; align-items: baseline; gap: .6em; text-shadow: 0 1px 10px rgb(0 0 0 / .6); } .load { top: 50%; }
   /* 間奏倒數放在右下角、進度線上方，不擋影片中央 */
   .rest { position: absolute; right: 3%; bottom: max(14px, 1.3vh); display: flex; align-items: baseline; gap: .5em; font-size: var(--tv); line-height: 1.2; font-weight: 700; color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); animation: rest .4s; } .rest b { color: var(--ink); min-width: 1.3em; text-align: right; } @keyframes rest { from { opacity: 0; } }
+  .ask { position: absolute; top: max(14px, 2vh); left: 50%; translate: -50%; }
   .wordless { position: absolute; left: 50%; max-width: 90%; font-size: var(--t-xl); font-weight: 700; text-align: center; text-shadow: 0 1px 10px rgb(0 0 0 / .7); }
   /* 電視從三公尺外看：1080p 時文字至少 28px */
   @media (min-width: 900px) and (min-height: 600px) { :global(:root:has(main.stage)) { --toast-bottom: 15vh; --toast-size: max(16px, 2.6vh); } .stage { --tv: max(var(--t-lg), 2.6vh); } .screen, .off, .lock, .mid { --floor: 2.6vh; --t-xs: 2.6vh; --t-sm: 2.6vh; --t: 2.6vh; --t-lg: max(calc(20px * var(--scale)), 2.9vh); font-size: var(--t); } }

@@ -9,13 +9,15 @@
   import PhoneCard from '@/stage/ui/PhoneCard.svelte';
   import Invite from '../room/Invite.svelte';
   import Mics from '../remote/Mics.svelte';
+  import { isOnline } from '@/lib/rtc/topology';
   import { stageOn } from '../remote/start';
   import SideMics from './SideMics.svelte';
 
   /** 選歌頁左側的面板：滑鼠移到把手上就展開，移開就收起。按把手（或用觸控、鍵盤）會固定展開。 */
   type Tab = 'mic' | 'phone' | 'join';
   let open = $state(false), pinned = $state(false), shown = $state(false), tab = $state<Tab>('mic'), el = $state<HTMLElement>(), wait: ReturnType<typeof setTimeout> | undefined;
-  const mics = $derived(session.info?.features.microphone !== false), elsewhere = $derived(!!session.info?.native_audio || stageOn(room.room)), tabs = $derived(([...(mics ? ['mic'] : []), ...(session.phoneMic ? ['phone'] : []), 'join'] as Tab[]).map((value) => ({ value, label: t(`songs.side.${value}`) }))), now = $derived(tabs.some((x) => x.value === tab) ? tab : 'join');
+  /** 線上房間的人各自用自己的裝置播放與收音。 */
+  const online = $derived(isOnline(room.room)), mics = $derived(session.microphone), elsewhere = $derived(!online && (!!session.info?.native_audio || stageOn(room.room))), tabs = $derived(([...(mics ? ['mic'] : []), ...(session.phoneMic ? ['phone'] : []), 'join'] as Tab[]).map((value) => ({ value, label: t(`songs.side.${value}`) }))), now = $derived(tabs.some((x) => x.value === tab) ? tab : 'join');
   const hosted = $derived(!!room.room?.mics.some((m) => m.enabled));
   // 收起的動畫結束才移除內容，試音中的麥克風同時關閉
   $effect(() => { if (open) { shown = true; return; } untrack(() => (pinned = false)); const id = setTimeout(() => (shown = false), 320); return () => clearTimeout(id); });
@@ -39,7 +41,7 @@
       <div class="body">
         {#if now === 'phone'}<PhoneCard early={!elsewhere} />
         {:else if now === 'join'}{#if room.room}<Invite room={room.room} />{:else}<p class="dim">{t('common.loading')}</p>{/if}
-        {:else if elsewhere}<Mics />{#if !hosted}<p class="dim">{t('stage.mic.none')}</p>{/if}{#if session.isOwner}<div class="more"><Button href="/settings/audio">{t(hosted ? 'songs.side.devices' : 'stage.mic.add')}</Button></div>{/if}
+        {:else if elsewhere}<Mics />{#if !hosted}<p class="dim">{t('stage.mic.none')}</p>{/if}{#if session.isOwner}<div class="more"><Button href="/settings/audio?f=mics">{t(hosted ? 'songs.side.devices' : 'stage.mic.add')}</Button></div>{/if}
         {:else}<SideMics />{/if}
       </div>
     {/if}
