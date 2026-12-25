@@ -24,12 +24,13 @@ impl Default for Config { fn default() -> Self { Self { enabled: false, process:
 struct Code { code: String, expires: f64, wrong: u32 }
 /// 準備好的下載，以及當時 song.json 的修改時間；歌曲改過就要重新準備。
 struct Ready { file: Download, stamp: Option<std::time::SystemTime>, etag: String, used: Instant }
+type Modified = [Option<std::time::SystemTime>; 2];
 #[derive(Default)]
 pub struct Share {
     code: Mutex<Option<Code>>,
     exports: Mutex<HashMap<Id, Ready>>,
     /// 每首歌的版本，以及算出它的時候兩個檔案的修改時間。
-    revs: Mutex<HashMap<Id, ([Option<std::time::SystemTime>; 2], String)>>,
+    revs: Mutex<HashMap<Id, (Modified, String)>>,
     /// 登記工作一次一個，同一個 key 才不會送出兩次。
     pub submitting: tokio::sync::Mutex<()>,
 }

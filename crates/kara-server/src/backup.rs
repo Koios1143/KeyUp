@@ -490,7 +490,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
         }
     }
     // 名稱：合併時這裡的都保留；取代時只保留不在檔案裡的。
-    let mut taken: HashSet<String> = local.iter().filter(|(id, l)| !l.guest && !(replace_all && targets.contains(id))).map(|x| x.1.name.to_lowercase()).collect();
+    let mut taken: HashSet<String> = local.iter().filter(|(id, l)| !(l.guest || replace_all && targets.contains(id))).map(|x| x.1.name.to_lowercase()).collect();
     let mut songs: HashMap<Id, Id> = HashMap::new();
     let song = |songs: &HashMap<Id, Id>, id: &Id| songs.get(id).unwrap_or(id).clone();
     // 合併時既有帳號拿到的經驗值，以及有變動的人。

@@ -128,6 +128,8 @@ pub(crate) struct Open {
 
 pub(crate) struct OutputRequest<'a> {
     pub id: &'a str,
+    /// Only WASAPI can take a device for itself.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub exclusive: bool,
     pub buffer_frames: Option<u32>,
 }

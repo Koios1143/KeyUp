@@ -104,7 +104,7 @@ pub async fn try_enqueue(app: &Arc<App>, job: &str) {
     let sid = song.clone();
     let Some(s) = app.db.read(move |c| library::get(c, &sid)).await.ok().flatten() else { return };
     let late = app.waiting().get(job).is_some_and(|l| l.iter().any(|w| now_ms() - w.since > PATIENCE_MS));
-    if !singable(&j, &s) && !(late && s.readiness.playable) { return; }
+    if !(singable(&j, &s) || late && s.readiness.playable) { return; }
     let Some(list) = app.waiting().remove(job) else { return };
     for w in list { enqueue_for(app, w, &song).await; }
     app.save_waiting().await;

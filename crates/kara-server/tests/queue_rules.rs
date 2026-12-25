@@ -29,11 +29,9 @@ async fn switching_the_rule_rearranges_the_waiting_songs() {
     host.room("singing", |r| r["phase"] == "singing").await;
     people[0].room = json!({});
     for p in &mut people { p.room = p.room("current", |r| r["phase"] == "singing" && r["queue"] == json!([])).await; }
-    let mut n = 0;
-    for (who, song) in [(0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (2, 0)] {
+    for (n, (who, song)) in [(0, 1), (0, 2), (1, 0), (1, 1), (1, 2), (2, 0)].into_iter().enumerate() {
         people[who].send(Ws::enqueue(&format!("song-{song}"))).await;
-        n += 1;
-        host.room("queued", |r| r["queue"].as_array().unwrap().len() == n).await;
+        host.room("queued", |r| r["queue"].as_array().unwrap().len() == n + 1).await;
     }
     let asked = ["A1", "A2", "B0", "B1", "B2", "C0"];
     rule(&s, &o, json!({"fair_queue": true})).await;

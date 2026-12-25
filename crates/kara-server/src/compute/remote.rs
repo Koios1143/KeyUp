@@ -288,7 +288,10 @@ impl Remote {
             Err(e) => { tracing::warn!("the compute host did not take the confirmation: {:?}", e.code); None }
         };
         let to = new.clone();
-        self.change(id, move |r| { if let Some(a) = &mut r.answer { a.sent = true; } if let Some(j) = to { r.remote_id = Some(j); } }, true).await;
+        self.change(id, move |r| {
+            if let Some(a) = &mut r.answer { a.sent = true; }
+            if let Some(j) = to { r.remote_id = Some(j); }
+        }, true).await;
         Ok(new)
     }
     /// 歌已經在這台：記下歌名與歌手，加入曲庫。

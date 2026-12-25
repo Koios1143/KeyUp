@@ -287,7 +287,8 @@ impl Pipeline {
     /// `None` if that question is not open.
     pub(crate) fn answer_name(self: &Arc<Self>, id: &str, title: &str, artist: &str, lang: Option<Lang>, lyrics: Option<&str>) -> Result<Option<ImportJob>> {
         let Ok(j) = self.job(id) else { return Ok(None) };
-        if { let r = lock(&j.rec); r.finished() || r.job.asks_name.is_none() } { return Ok(None) }
+        let over = { let r = lock(&j.rec); r.finished() || r.job.asks_name.is_none() };
+        if over { return Ok(None) }
         let (title, artist, lyrics) = (title.trim(), artist.trim(), lyrics.filter(|l| !l.trim().is_empty()));
         if title.is_empty() { return Err(PipelineError::invalid("no title")) }
         if title.chars().count().max(artist.chars().count()) > 300 { return Err(PipelineError::invalid("the name is too long")) }
