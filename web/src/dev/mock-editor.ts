@@ -78,7 +78,7 @@ export function editorMock(w: World) {
   };
   const f0 = (p: Pack) => (p.f0 ??= voice(p.chart.notes, p.song.duration_ms, 3));
   const publicSong = (p: Pack): Song => { p.urls ??= flag('noaudio') ? {} : render(f0(p), p.chart.beats_ms, 55, p.song.duration_ms); return { ...p.song, stems: Object.fromEntries(Object.entries(p.urls).filter(([k]) => k === 'original' || p.song.mode !== 'simple').map(([k, path]) => [k, { path, mime: 'audio/wav', bytes: p.song.duration_ms * 90, gain_db: 0 }])), readiness: { ...p.song.readiness, lyrics: p.chart.lines.length > 0 } }; };
-  const makeJob = (id: string, p: Pack, text?: string): ImportJob => { const job: ImportJob = { id: `ed${jobs.size}`, song_id: id, title: p.song.title, artist: p.song.artist, state: 'running', mode: p.song.mode, temporary: p.song.temporary, progress: 0.05, notes: [], stages: [], created_at: Date.now() }; jobs.set(job.id, { job, at: Date.now(), id, text }); return job; };
+  const makeJob = (id: string, p: Pack, text?: string): ImportJob => { const job: ImportJob = { id: `ed${jobs.size}`, song_id: id, title: p.song.title, artist: p.song.artist, state: 'running', mode: p.song.mode, temporary: p.song.temporary, for_room: false, progress: 0.05, notes: [], stages: [], created_at: Date.now() }; jobs.set(job.id, { job, at: Date.now(), id, text }); return job; };
   /** 只處理編輯器相關的路徑，其餘回傳 `unhandled`。 */
   return async (method: string, path: string, body: unknown, io: MockIo): Promise<unknown> => {
     const m = /^\/songs\/([^/]+)(\/.*)?$/.exec(path), mine = location.pathname.startsWith('/songs/');

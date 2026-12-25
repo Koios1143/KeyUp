@@ -19,4 +19,8 @@ playlist_id?: string | null, mode: ImportMode,
 /**
  * 一次性：唱完後自動刪除。
  */
-temporary: boolean, };
+temporary: boolean, 
+/**
+ * 替房間點的歌：沒有人守在匯入頁，所以缺少模型時不停下來等。伺服器依 `enqueue_room` 填寫，用戶端不必送。
+ */
+for_room: boolean, };

@@ -34,7 +34,7 @@
   <h1 bind:this={title}>{song.title}</h1>
   <p class={['artist', { none: !song.artist }]}>{song.artist || t('songs.no_artist')}</p>
   <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}</p>
-  {#if song.away}<p class="note">{t('songs.away')}</p>{:else if song.quality.needs_review}<p class="note">{t('songs.needs_review')}</p>{:else if song.readiness.stems && !song.readiness.melody}<p class="note">{t('songs.no_melody')}</p>{/if}
+  {#if song.away}<p class="note">{t('songs.away')}</p>{:else if song.quality.needs_review}<p class="note">{t('songs.needs_review')}</p>{:else if song.mode === 'simple'}<p class="note soft">{t('songs.simple')}</p>{:else if song.readiness.stems && !song.readiness.melody}<p class="note">{t('songs.no_melody')}</p>{/if}
 
   {#if !brief}<div class="score"><Decide {song} /></div>{/if}
   {#if song.range}
@@ -62,7 +62,7 @@
 <style>
   article { max-width: calc(620px * var(--scale)); text-shadow: 0 1px 18px rgb(0 0 0 / .5); }
   h1 { font-size: clamp(30px, calc(4.4vw * var(--scale)), calc(68px * var(--scale))); line-height: 1.12; letter-spacing: -.02em; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .06em; }
-  .artist { font-size: calc(22px * var(--scale)); font-weight: 700; margin-top: 10px; } .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; color: var(--ink-2); } .note { margin-top: 10px; color: var(--warn); }
+  .artist { font-size: calc(22px * var(--scale)); font-weight: 700; margin-top: 10px; } .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 12px; color: var(--ink-2); } .note { margin-top: 10px; color: var(--warn); } .soft { color: var(--ink); }
   .score { margin-top: 26px; }
   .range { margin-top: 24px; max-width: 440px; } .track { position: relative; height: 18px; } .track::before { content: ''; position: absolute; inset: 8px 0 auto; height: 2px; background: var(--line); } i { position: absolute; border-radius: 3px; transition: left .25s var(--ease), right .25s var(--ease); } i.it { top: 4px; height: 4px; background: var(--ink); } i.me { top: 11px; height: 4px; background: var(--b); }
   .range p { display: flex; flex-wrap: wrap; gap: 2px 22px; font-size: var(--t-sm); margin-top: 6px; } .range span { display: flex; align-items: center; gap: 8px; } u { width: 12px; height: 4px; border-radius: 2px; } u.it { background: var(--ink); } u.me { background: var(--b); }

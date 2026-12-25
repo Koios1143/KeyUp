@@ -281,4 +281,4 @@ pub fn open_with(dir: &Path, media: Arc<dyn MediaPort>, lyrics: &Arc<FakeLyrics>
 fn open(dir: &Path, script: &Arc<Script>, lyrics: &Arc<FakeLyrics>, engine: &Arc<FakeEngine>, settings: &ImportSettings) -> Arc<Pipeline> {
     open_with(dir, Arc::new(FakeMedia { script: script.clone() }), lyrics, engine, settings)
 }
-pub fn request(url: &str) -> ImportRequest { ImportRequest { source: ImportSource::Url { url: url.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: Some("ROOM".into()), playlist_id: None, mode: Default::default(), temporary: false } }
+pub fn request(url: &str) -> ImportRequest { ImportRequest { source: ImportSource::Url { url: url.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: Some("ROOM".into()), playlist_id: None, mode: Default::default(), temporary: false, for_room: false } }

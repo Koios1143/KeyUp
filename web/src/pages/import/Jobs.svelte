@@ -5,13 +5,13 @@
   import Confirm from '../settings/Confirm.svelte';
   import Job from './Job.svelte';
   import { eta } from './parse';
-  import { groups, overall, undecided, type Group } from './progress';
+  import { groups, latest, overall, type Group } from './progress';
   import { reviews } from './reviews.svelte';
   import { imports as im } from './store.svelte';
   /** 匯入進度：整體進度，再依需要決定、進行中、等待、失敗、完成分組。 */
-  /** 等這個人核對的歌已經列在「需要你確認」，這裡不重複。 */
+  /** 處理完、只等這個人核對的歌列在「需要你確認」。還在處理的留在這裡，位置才不會變。 */
   const asked = $derived(new Set(reviews.mine.map((j) => j.id)));
-  const g = $derived(groups(im.jobs.filter((j) => (j.state !== 'done' || !j.review) && (!asked.has(j.id) || undecided(j, session.isOwner))), session.isOwner)), all = $derived(overall(im.jobs)), LIMIT: Record<Group, number> = { ask: 5, running: 20, waiting: 3, failed: 5, done: 3 };
+  const g = $derived(groups(latest(im.jobs).filter((j) => j.state !== 'done' || !(j.review || asked.has(j.id))), session.isOwner)), all = $derived(overall(im.jobs)), LIMIT: Record<Group, number> = { ask: 5, running: 20, waiting: 3, failed: 5, done: 3 };
   let open = $state<Partial<Record<Group, boolean>>>({}), ask = $state(false);
   const left = $derived.by(() => { if (!all?.eta) return ''; const e = eta(all.eta); return t('import.eta', { t: t(`import.eta_${e.unit}`, { n: e.n }) }); });
 </script>

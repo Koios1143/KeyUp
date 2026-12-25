@@ -40,7 +40,7 @@ impl DemoImports {
     fn work(&self) -> std::sync::MutexGuard<'_, Vec<Work>> { self.work.lock().unwrap_or_else(|e| e.into_inner()) }
     #[allow(clippy::too_many_arguments)]
     fn start(&self, title: String, artist: String, song: Option<Id>, req: Option<ImportRequest>, mode: ImportMode, stages: Vec<Stage>, text: Option<String>, by: Option<Id>) -> ImportJob {
-        let job = ImportJob { library_song: None, needs_info: None, review: None, needs_models: None, notes: vec![], host: None,
+        let job = ImportJob { library_song: None, needs_info: None, for_room: req.as_ref().is_some_and(|r| r.for_room), asks_name: None, review: None, needs_models: None, notes: vec![], host: None,
             mode, temporary: req.as_ref().is_some_and(|r| r.temporary),
             id: new_id(), song_id: song, title, artist, thumbnail: None, state: JobState::Queued, progress: 0.0, eta_ms: Some(self.step.as_millis() as f64 * 5.0 * stages.len() as f64), error: None, requested_by: by, created_at: now_ms(), finished_at: None,
             stages: pending(&stages),
@@ -54,7 +54,7 @@ impl DemoImports {
         let job = { let mut w = self.work(); let Ok(w) = find(&mut w, id) else { return }; if w.job.state == JobState::Cancelled { return; } f(&mut w.job); w.job.clone() };
         let _ = self.events.send(ImportEvent::Job(Box::new(job)));
     }
-    fn fail(&self, id: &str, stage: usize, e: ApiError) { self.update(id, |j| { j.state = JobState::Failed; j.stages[stage].state = StageState::Failed; j.error = Some(e); j.eta_ms = None; j.finished_at = Some(now_ms()); }); }
+    fn fail(&self, id: &str, stage: usize, e: ApiError) { self.update(id, |j| { j.asks_name = None; j.state = JobState::Failed; j.stages[stage].state = StageState::Failed; j.error = Some(e); j.eta_ms = None; j.finished_at = Some(now_ms()); }); }
     async fn run(&self, id: &str) {
         let Some((req, stages, text, cancel)) = find(&mut self.work(), id).ok().map(|w| (w.req.clone(), w.stages.clone(), w.text.clone(), w.cancel.clone())) else { return };
         // 網址含 fail 會失敗，方便開發錯誤畫面。
@@ -72,6 +72,11 @@ impl DemoImports {
                     j.progress = (i as f32 + k as f32 / 5.0) / stages.len() as f32;
                     j.eta_ms = Some(self.step.as_millis() as f64 * 5.0 * (1.0 - j.progress) as f64 * stages.len() as f64);
                 });
+                // 替房間點的歌，下載到一半就先問是哪一首。
+                if k == 1 && *stage == Stage::Fetch && req.as_ref().is_some_and(|r| r.for_room && r.title.is_none()) {
+                    let guess = |title: String, artist: &str| SongGuess { title, artist: artist.into(), source: GuessSource::VideoTitle, confidence: 0.5, origin: None };
+                    self.update(id, |j| j.asks_name = Some(InfoRequest { guesses: vec![guess(j.title.clone(), if j.artist.is_empty() { "示範歌手甲" } else { &j.artist }), guess(j.title.clone(), "示範歌手乙")] }));
+                }
                 if fail && k == 2 { return self.fail(id, i, ApiError::new(ErrorCode::SourceUnavailable, "demo failure")); }
                 if k < 5 { tokio::select! { _ = cancel.cancelled() => return, _ = tokio::time::sleep(self.step) => {} } }
             }
@@ -99,7 +104,7 @@ impl DemoImports {
             };
             if let Err(e) = done { return self.fail(id, i, ApiError::new(ErrorCode::Internal, e)); }
         }
-        self.update(id, |j| { j.state = JobState::Done; j.progress = 1.0; j.eta_ms = None; j.finished_at = Some(now_ms()); });
+        self.update(id, |j| { j.asks_name = None; j.state = JobState::Done; j.progress = 1.0; j.eta_ms = None; j.finished_at = Some(now_ms()); });
     }
     /// 複製一首合成歌曲當作匯入結果。分離完先開放播放，最後補上歌詞與音高。
     async fn package(&self, job: &str, req: Option<&ImportRequest>, full: bool) -> Result<(), String> {
@@ -190,6 +195,10 @@ impl ImportService for DemoImports {
         Ok(find(&mut self.work(), id)?.job.clone())
     }
     async fn set_info(&self, id: &str, info: Option<SongInfo>) -> SvcResult<ImportJob> {
+        if find(&mut self.work(), id)?.job.asks_name.is_some() {
+            self.update(id, |j| { j.asks_name = None; if let Some(i) = info { (j.title, j.artist) = (i.title, i.artist); } });
+            return Ok(find(&mut self.work(), id)?.job.clone());
+        }
         let Some(info) = info else { return self.confirm(id, ConfirmRequest::default()).await };
         {
             let mut w = self.work();
@@ -287,7 +296,7 @@ impl ImportService for DemoImports {
         let s = self.song(song)?;
         // 簡易的歌重新處理就是升級成完整製作。
         if s.mode == ImportMode::Simple && stages.iter().any(|x| !SIMPLE.contains(x)) {
-            let req = ImportRequest { source: ImportSource::Url { url: s.source.url.unwrap_or_default() }, title: Some(s.title.clone()), artist: Some(s.artist.clone()), lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: s.temporary, lang: None, keep_video: None };
+            let req = ImportRequest { source: ImportSource::Url { url: s.source.url.unwrap_or_default() }, title: Some(s.title.clone()), artist: Some(s.artist.clone()), lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: s.temporary, for_room: false, lang: None, keep_video: None };
             return Ok(self.start(s.title, s.artist, Some(s.id), Some(req), ImportMode::Full, STAGES.to_vec(), None, by));
         }
         Ok(self.start(s.title, s.artist, Some(s.id), None, s.mode, stages, None, by))

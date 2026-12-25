@@ -56,8 +56,10 @@ pub async fn imports(app: AppState) {
         Err(e) => tracing::error!("playlist items: {e}"),
     }
     catch_up(&app).await;
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(20));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        let e = tokio::select! { _ = app.shutdown.cancelled() => return, e = rx.recv() => e };
+        let e = tokio::select! { _ = app.shutdown.cancelled() => return, _ = tick.tick() => { enqueue_ready(&app).await; continue } e = rx.recv() => e };
         match e {
             Ok(ImportEvent::Job(j)) => {
                 let running = crate::services::active(&j);
@@ -85,16 +87,24 @@ pub async fn imports(app: AppState) {
         }
     }
 }
-/// 歌曲一可以播放就加入當初指定的房間。
+/// 等這麼久還沒做到能唱（例如別的程式占著顯示卡），就先用原曲排進去，歌才不會一直不出現。
+const PATIENCE_MS: f64 = 600_000.0;
+/// 現在排進去唱起來是對的：完整模式要等伴奏分離好、有歌詞可看，簡易模式要等歌詞找過。做不到的那一步不等。
+fn singable(j: &ImportJob, s: &Song) -> bool {
+    let over = |x: Stage| j.stages.iter().find(|s| s.stage == x).is_none_or(|s| !matches!(s.state, StageState::Pending | StageState::Running));
+    s.readiness.playable && (!crate::services::active(j) || match j.mode { ImportMode::Full => (s.readiness.stems || over(Stage::Separate)) && (s.readiness.lyrics || over(Stage::Align)), ImportMode::Simple => s.readiness.lyrics || over(Stage::Lyrics) })
+}
+/// 歌曲一可以唱就加入當初指定的房間。
 pub async fn try_enqueue(app: &Arc<App>, job: &str) {
     if !app.waiting().contains_key(job) { return; }
     let Some(j) = app.services.imports.jobs().await.into_iter().find(|j| j.id == job) else { return };
     // 失敗的可以重試，登記要留著。
     if j.state == JobState::Cancelled { app.waiting().remove(job); app.save_waiting().await; return; }
-    let Some(song) = j.song_id else { return };
+    let Some(song) = j.song_id.clone() else { return };
     let sid = song.clone();
-    let ready = app.db.read(move |c| library::get(c, &sid)).await.ok().flatten().is_some_and(|s| s.readiness.playable);
-    if !ready { return; }
+    let Some(s) = app.db.read(move |c| library::get(c, &sid)).await.ok().flatten() else { return };
+    let late = app.waiting().get(job).is_some_and(|l| l.iter().any(|w| now_ms() - w.since > PATIENCE_MS));
+    if !singable(&j, &s) && !(late && s.readiness.playable) { return; }
     let Some(list) = app.waiting().remove(job) else { return };
     for w in list { enqueue_for(app, w, &song).await; }
     app.save_waiting().await;

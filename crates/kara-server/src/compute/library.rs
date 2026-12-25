@@ -44,7 +44,7 @@ fn missing() -> ApiError { ApiError::new(ErrorCode::NotFound, "the song is not i
 
 /// 把歌曲庫的歌抓到這台的請求。
 pub fn request(song: &str) -> ImportRequest {
-    ImportRequest { source: ImportSource::Library { song_id: song.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: false }
+    ImportRequest { source: ImportSource::Library { song_id: song.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: false, for_room: false }
 }
 /// 只有索引的歌。內容來自另一台電腦：限制長度，拿掉不能直接用的欄位。
 fn stub(mut s: Song) -> Song {

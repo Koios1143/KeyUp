@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import type { ImportJob, Stage, StageState } from '@/lib/api';
-import { groups, modelFailed, overall, ready } from './progress';
+import { groups, latest, modelFailed, overall, ready } from './progress';
 
-const job = (id: string, state: ImportJob['state'], x: Partial<ImportJob> = {}): ImportJob => ({ id, state, title: id, artist: '', stages: [], progress: 0, notes: [], created_at: 1000, mode: 'full', temporary: false, ...x });
+const job = (id: string, state: ImportJob['state'], x: Partial<ImportJob> = {}): ImportJob => ({ id, state, title: id, artist: '', stages: [], progress: 0, notes: [], created_at: 1000, mode: 'full', temporary: false, for_room: false, ...x });
 test('分組，等待中的先加入先處理', () => {
   const g = groups([job('a', 'queued', { created_at: 5 }), job('b', 'queued', { created_at: 2 }), job('c', 'waiting_for_gpu'), job('d', 'failed'), job('e', 'done'), job('f', 'cancelled'), job('g', 'downloading_model')]);
   expect(Object.values(g).map((l) => l.map((j) => j.id))).toEqual([[], ['c', 'g'], ['b', 'a'], ['d'], ['e', 'f']]);
@@ -10,6 +10,16 @@ test('分組，等待中的先加入先處理', () => {
 test('要使用者決定的排最前面，沒有選項的人看到的是進行中', () => {
   const need = (can: boolean) => ({ items: [{ id: 'm', name: 'M', bytes: 1 }], can_use_installed: can, can_skip: false }), l = [job('a', 'running'), job('b', 'waiting_for_models', { needs_models: need(false) }), job('c', 'waiting_for_models', { needs_models: need(true) }), job('d', 'waiting_for_models', { host: '別台', needs_models: need(false) })], ids = (o: boolean) => { const g = groups(l, o); return [g.ask.map((j) => j.id), g.running.map((j) => j.id)]; };
   expect(Object.keys(groups(l))[0]).toBe('ask'); expect(ids(true)).toEqual([['b', 'c'], ['a', 'd']]); expect(ids(false)).toEqual([['c'], ['a', 'b', 'd']]);
+});
+test('處理到一半在等別首歌時仍在進行中，順序不變', () => {
+  const l = (a: ImportJob['state'], b: ImportJob['state']) => groups([job('b', b, { created_at: 2, progress: 0.3 }), job('a', a, { created_at: 1, progress: 0.4 }), job('c', 'queued', { created_at: 3 })]);
+  for (const g of [l('running', 'queued'), l('queued', 'running'), l('waiting_for_gpu', 'queued')]) { expect(g.running.map((j) => j.id)).toEqual(['a', 'b']); expect(g.waiting.map((j) => j.id)).toEqual(['c']); }
+});
+test('同一首歌重新處理時不列出舊的結果', () => {
+  const old = job('old', 'done', { song_id: 's', created_at: 1 }), other = job('x', 'done', { song_id: 't', created_at: 1 });
+  expect(latest([old, other, job('new', 'running', { song_id: 's', created_at: 2 })]).map((j) => j.id)).toEqual(['x', 'new']);
+  // 重新處理失敗或取消時，原本的結果仍然有效。
+  expect(latest([old, job('new', 'failed', { song_id: 's', created_at: 2 })]).map((j) => j.id)).toEqual(['old', 'new']);
 });
 test('沒有進行中的工作', () => expect(overall([job('a', 'done', { finished_at: 9e5 })])).toBeNull());
 test('只計算同一批，取消的不算', () => {

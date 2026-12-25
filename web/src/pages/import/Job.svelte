@@ -7,11 +7,13 @@
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Needs from './Needs.svelte';
   import { count, jobLine } from './line';
-  import { isSimple, modelFailed } from './progress';
+  import { begun, isSimple, modelFailed } from './progress';
   import { enqueue, imports, isLive, ready } from './store.svelte';
   let { job }: { job: ImportJob } = $props();
-  let open = $state(false), bad = $state(false);
-  const on = $derived(isLive(job)), idle = $derived(job.state === 'queued'), can = $derived(ready(job));
+  let bad = $state(false);
+  /** 記在頁面狀態裡，換組時不會自己收起來。 */
+  const open = $derived(imports.opened.has(job.id));
+  const on = $derived(isLive(job)), idle = $derived(on && !begun(job)), can = $derived(ready(job));
   const simple = $derived(isSimple(job)), host = $derived(job.host ?? null), stuck = $derived(job.state === 'waiting_for_host'), once = $derived(job.temporary), steps = $derived(job.stages.filter((s) => s.state !== 'skipped')), unsure = $derived(job.state === 'done' && !!job.song_id && !simple && !!imports.doubt[job.song_id]);
   $effect(() => { if (job.state === 'done' && job.song_id && !simple) imports.check(job.song_id); });
   const line = $derived(jobLine(job));
@@ -22,7 +24,7 @@
 <li class={{ idle }}>
   <span class="pic">{#if job.thumbnail && !bad}<img src={job.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (bad = true)} />{:else}<b aria-hidden="true">{[...job.title][0] ?? ''}</b>{/if}</span>
   <div class="main">
-    <b class="cut" title={job.title}>{job.title}</b>{#if job.artist || simple || once}<small class="cut">{[job.artist, once ? t('import.once_tag') : simple ? t('import.simple') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{/if}
+    <b class="cut" title={job.title}>{job.title}</b>{#if job.artist || (simple && on) || once}<small class="cut">{[job.artist, once ? t('import.once_tag') : simple && on ? t('import.simple') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{/if}
     <p class={['num', { err: job.state === 'failed' }]} role="status">{line}</p>
     {#if on && !idle}<i class="bar" role="progressbar" aria-label={job.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress * 100)}><u style:transform="scaleX({job.progress})"></u></i>{/if}
     {#if host && on && !stuck}<small>{t(job.library_song ? 'import.from_library' : 'import.on_host', { name: host })}</small>{/if}{#if can && on}<small class="ok">{t('import.playable')}</small>{/if}{#if once && on}<small>{t('import.once_wait')}</small>{/if}{#if unsure}<small class="warn">{t('import.unsure')}</small>{/if}
@@ -36,7 +38,7 @@
     {#if allowed}<Button href={allowed.href}>{allowed.text}</Button>{/if}
     {#if job.state === 'failed' || job.state === 'cancelled'}<Button variant={allowed ? 'ghost' : 'soft'} onclick={() => imports.retry(job)}><RotateCw size={18} />{t('import.retry')}</Button>{/if}
     {#if job.state === 'done' && job.song_id && !once}<a class="more" href="/songs/{job.song_id}" aria-label="{t('import.view')}{t('common.sep.colon')}{job.title}" title={t('import.view')}><Ellipsis /></a>{/if}
-    {#if on || job.state === 'failed'}<span class="x">{#if !idle}<IconButton label="{open ? t('import.hide') : t('import.details')}{t('common.sep.colon')}{job.title}" aria-expanded={open} onclick={() => (open = !open)}><ChevronDown style="transition:transform .2s;transform:rotate({open ? 180 : 0}deg)" /></IconButton>{/if}{#if on}<IconButton label="{t('import.cancel')}{t('common.sep.colon')}{job.title}" onclick={() => imports.cancel(job)}><X /></IconButton>{/if}</span>{/if}
+    {#if on || job.state === 'failed'}<span class="x"><IconButton label="{open ? t('import.hide') : t('import.details')}{t('common.sep.colon')}{job.title}" aria-expanded={open} onclick={() => imports.toggle(job.id)}><ChevronDown style="transition:transform .2s;transform:rotate({open ? 180 : 0}deg)" /></IconButton>{#if on}<IconButton label="{t('import.cancel')}{t('common.sep.colon')}{job.title}" onclick={() => imports.cancel(job)}><X /></IconButton>{/if}</span>{/if}
   </div>
   {#if open && job.notes?.length}<p class="note">{job.notes.map((n) => t(`import.note.${n}`)).join('　')}</p>{/if}
   {#if open}<ol>{#each steps as s (s.stage)}<li class={s.state}><span>{t(`import.stage.${s.stage}`)}</span><span class="num">{s.state === 'running' ? count(s) || `${Math.round(s.progress * 100)}%` : t(`import.state.${s.state}`)}</span></li>{/each}</ol>{/if}

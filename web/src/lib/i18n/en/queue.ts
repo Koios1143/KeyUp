@@ -1,6 +1,7 @@
 import type zh from '../zh-Hant/queue';
 import type { Same } from '../index';
 export default {
+  which: { title: 'Which song is this?', hint: 'You can skip this. The song joins the queue by itself when it’s ready to sing.', own: 'None of these, enter it myself', no_artist: 'Artist not found', artist_h: 'Leave empty if you’re not sure', done: 'Song name set to “{title}”' },
   ask: { add: 'Add this song to the queue?', next: 'Play this song next?', always: 'Don’t ask again' },
   tabs: 'Queue view', waiting: 'Up next', history: 'History', empty: 'The queue is empty', empty_hint: 'Songs you add line up here.', to_songs: 'Browse songs', no_history: 'No history yet', no_history_hint: 'Songs you finish or skip are listed here, ready to add again.',
   total: '{n} {n|song|songs}, about {t}', ends: 'Ends around {t}', hour_min: '{h} hr {m} min', min: '{m} min', now: 'Now playing', ready: 'Getting ready', left: '{t} left', paused: 'Paused', at: 'Around {t}', at_label: 'Starts around {t}',

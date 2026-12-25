@@ -23,7 +23,7 @@ async fn main() -> anyhow::Result<()> {
     let dir = |k: &str, d: &str| std::env::var_os(k).map_or_else(|| PathBuf::from(d), PathBuf::from);
     let (data, models) = (dir("KARAOKE_DATA", "data"), dir("KARAOKE_MODELS", "models"));
     let mut settings = AppSettings::for_scenario(Scenario::Personal, String::new());
-    let mut req = ImportRequest { source: ImportSource::Url { url: String::new() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false };
+    let mut req = ImportRequest { source: ImportSource::Url { url: String::new() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false };
     let mut source = None;
     let (mut text, mut download) = (false, false);
     let mut to: Option<PathBuf> = None;

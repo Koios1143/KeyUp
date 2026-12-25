@@ -9,6 +9,7 @@
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
   import ConfirmAdd from './queue/ConfirmAdd.svelte';
+  import WhichSong from './queue/WhichSong.svelte';
   import Toasts from '@/lib/ui/Toasts.svelte';
   import { watchBadges } from '@/pages/profile/badge-toast';
   import { watchAccount } from './account.svelte';
@@ -55,4 +56,5 @@
   </Shell>
 {/if}
 <ConfirmAdd />
+{#if session.ready}<WhichSong />{/if}
 <Toasts />

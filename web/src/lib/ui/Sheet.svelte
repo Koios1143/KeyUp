@@ -6,6 +6,7 @@
   /** 桌機為右側面板，手機為底部面板。`center` 改為置中對話框。 */
   let { open = $bindable(false), title, center = false, children, footer }: { open?: boolean; title: string; center?: boolean; children: Snippet; footer?: Snippet } = $props();
   let el = $state<HTMLDialogElement>(), shown = $state(false);
+  // 關閉事件會晚一點才到；這段時間內又打開時不能再關掉。
   // 從按下的按鈕展開；關閉時內容留到動畫結束，操作不必等。
   $effect(() => {
     if (open) { shown = true; if (el && !el.open) { const a = document.activeElement?.getBoundingClientRect(); el.showModal(); if (a?.width && a.width < innerWidth / 2) el.style.transformOrigin = `${a.left + a.width / 2 - el.offsetLeft}px ${a.top + a.height / 2 - el.offsetTop}px`; } return; }
@@ -13,7 +14,7 @@
   });
 </script>
 
-<dialog bind:this={el} class={["glass", { center }]} aria-label={title} onclose={() => (open = false)} onclick={(e) => { if (e.target === el) open = false; }}>
+<dialog bind:this={el} class={["glass", { center }]} aria-label={title} onclose={() => { if (!el?.open) open = false; }} onclick={(e) => { if (e.target === el) open = false; }}>
   {#if open || shown}<div class="in"><header><h2>{title}</h2><IconButton label={t('common.close')} onclick={() => (open = false)}><X /></IconButton></header><div class="body">{@render children()}</div>{#if footer}<footer>{@render footer()}</footer>{/if}</div>{/if}
 </dialog>
 

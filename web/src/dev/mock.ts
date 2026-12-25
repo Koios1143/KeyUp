@@ -37,6 +37,8 @@ export const songs: Song[] = RAW.map(([title, artist, lang, sec, bpm, color], i)
   added_at: now - i * 864e5, play_count: (i * 5) % 13, last_played_at: now - i * 36e5,
 }));
 mockLibrary(songs);
+/** ?simplesong：有兩首歌是簡易模式 */
+if (new URLSearchParams(location.search).has('simplesong')) for (const i of [1, 2]) Object.assign(songs[i], { mode: 'simple', difficulty: null, range: null, readiness: { ...songs[i].readiness, stems: false, timing: false, melody: false } });
 /** ?library：有幾首歌存放在歌曲庫那台，還沒下載 */
 if (new URLSearchParams(location.search).has('library')) for (const i of [1, 4, 7]) Object.assign(songs[i], { away: true, stems: {}, readiness: { ...songs[i].readiness, playable: false, lyrics: false, timing: false, video: false } });
 const person = (id: string, name: string, color: string, role: Profile['role'], level: number): Profile => ({ id, name, role, bio: '', card: { layout: 'banner', color, pattern: 'waves', badges: ['first_song'] }, has_pin: role === 'owner', pending: false, level, created_at: now - 9e9, last_seen_at: now });
@@ -50,7 +52,7 @@ const stats: ProfileStats = { songs_sung: 214, unique_songs: 96, sing_time_ms: 4
 const features = { microphone: true, phone_mic: !new URLSearchParams(location.search).has('nophonemic'), scoring: true, video: true, phone_remote: true, online_rooms: true, online_import: true, accounts: true, guests: true, recording: true, public_api: true, approve_accounts: true };
 const info: ServerInfo = { name: '客廳', host_name: 'KeyUp', version: '0.1.0', setup_done: !location.search.includes('setup'), features, urls: ['http://192.168.1.20:7800'], secure_urls: ['https://192.168.1.20:7843'], native_audio: false, ice_servers: [] };
 const me: Me = { profile: profiles[0], singer: { guide_level: 0.2, fill_in: true, save_recordings: false, public_scores: true }, ui: DEFAULT_PREFS, favorites: ['song1', 'song3', 'song7'], failed_logins: location.search.includes('badpin') ? { count: 3, last_at: now - 36e5 } : null, pin_weak: location.search.includes('weakpin') };
-const jobs: ImportJob[] = [{ id: 'j1', song_id: 'song9', title: '紅色腳踏車', artist: '小島樂團', state: 'running', mode: 'full', temporary: false, progress: 0.46, eta_ms: 74000, created_at: now, notes: [], stages: [{ stage: 'fetch', state: 'done', progress: 1 }, { stage: 'separate', state: 'running', progress: 0.6 }, { stage: 'lyrics', state: 'done', progress: 1 }, { stage: 'transcribe', state: 'pending', progress: 0 }, { stage: 'align', state: 'pending', progress: 0 }, { stage: 'melody', state: 'pending', progress: 0 }] as ImportJob['stages'] }];
+const jobs: ImportJob[] = [{ id: 'j1', song_id: 'song9', title: '紅色腳踏車', artist: '小島樂團', state: 'running', mode: 'full', temporary: false, for_room: false, progress: 0.46, eta_ms: 74000, created_at: now, notes: [], stages: [{ stage: 'fetch', state: 'done', progress: 1 }, { stage: 'separate', state: 'running', progress: 0.6 }, { stage: 'lyrics', state: 'done', progress: 1 }, { stage: 'transcribe', state: 'pending', progress: 0 }, { stage: 'align', state: 'pending', progress: 0 }, { stage: 'melody', state: 'pending', progress: 0 }] as ImportJob['stages'] }];
 const hits = (q: string): SearchHit[] => songs.slice(0, 8).map((s, i) => ({ platform: i % 2 ? 'bilibili' : 'youtube', external_id: `x${i}`, url: `https://example.com/${i}`, title: `${q || s.title}　${s.artist}　官方影片`, uploader: s.artist, duration_ms: s.duration_ms, thumbnail: s.cover!.path, views: 120000 * (i + 1), song_id: i === 2 ? s.id : null }));
 
 export function install() {

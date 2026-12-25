@@ -6,7 +6,7 @@ export default {
   all_langs: '言語', lang: '言語', filter_label: '絞り込み', random: 'ランダム選曲',
   filter: { all: 'すべて', favorites: 'お気に入り', unsung: '未歌唱', review: '要確認' },
   difficulty: '難易度', bpm: 'BPM', duration: '長さ', range: '音域', your_range: 'あなたの音域', key_fit: 'おすすめ：{key}', key_ok: '原曲キーが合っています', key_used: 'おすすめのキー', key_unknown: '何曲か歌うと、おすすめのキーが出ます',
-  best: '自己ベスト', plays: '歌唱{n}回', never: '未歌唱', leaderboard: 'ランキング', no_scores: '成績がありません', not_ready: '処理中', no_melody: '音程データなし、採点なし', needs_review: '歌詞の確認が必要',
+  best: '自己ベスト', plays: '歌唱{n}回', never: '未歌唱', leaderboard: 'ランキング', no_scores: '成績がありません', not_ready: '処理中', simple: 'かんたんモード。音楽・動画・歌詞のみで、採点はありません', no_melody: '音程データなし、採点なし', needs_review: '歌詞の確認が必要',
   empty: 'ライブラリに曲がありません', empty_hint: 'YouTubeやBilibiliのリンクを貼り付けるか、PCの音楽ファイルを選択します。', first: '最初の曲を追加', no_match: '「{q}」に一致する曲がありません', search_online: 'オンラインで検索', import_link: 'このリンクを追加', import_now: '追加', load_failed: 'ライブラリを読み込めません',
   keys: { move: '選曲', add: '予約', next: '割り込み', search: '検索' }, preview_on: '試聴オン', preview_off: '試聴オフ', recent_added: '最近追加した曲', fits_you: 'あなたの音域に合う曲', singer: '歌う人',
   no_artist: '歌手名なし', previewing: '試聴中', preview_volume: '試聴の音量', fresh: '新着', in_queue: '予約{n}番目', now: '演奏中', more_songs: '曲を追加', estimated: '推定', sung: '{n}回歌唱', sung_more: '{n}回以上歌唱', unsung_you: 'まだ歌っていない曲です', best_here: '自己ベスト（ここでの最高得点）', top: '最高得点', someone: '削除済みのユーザー',

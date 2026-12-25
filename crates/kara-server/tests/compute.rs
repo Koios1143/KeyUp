@@ -294,6 +294,33 @@ async fn songs_from_the_other_computer_are_checked_here() {
 }
 
 #[tokio::test]
+async fn songs_for_the_room_do_not_wait_for_the_other_computer() {
+    let p = paired().await;
+    p.away.call(Method::PATCH, "/settings", Some(&p.a), json!({"party": {"autoplay": false}})).await;
+    let ask = |u: &str| json!({"source": {"type": "url", "url": format!("https://www.youtube.com/watch?v={u}")}, "enqueue_room": "local"});
+    // 對方讀到的歌名在這裡問，答案送回去。
+    let j = p.away.post("/imports", Some(&p.a), ask("room")).await.1;
+    assert!(j["host"].is_string() && j["for_room"] == true, "{j}");
+    poll("the question comes over", &p.away, &job(&j), &p.a, |v| v["asks_name"].is_object()).await;
+    let (st, v) = p.away.post(&format!("{}/info", job(&j)), Some(&p.a), json!({"title": "點的歌", "artist": "人"})).await;
+    assert_eq!((st.as_u16(), &v["asks_name"], &v["title"]), (202, &Value::Null, &json!("點的歌")), "{v}");
+    let v = poll("made there", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    assert_eq!((&v["title"], &v["asks_name"], &v["review"]), (&json!("點的歌"), &Value::Null, &Value::Null));
+    let s = song(&p.away, &v["song_id"]).await.unwrap();
+    assert_eq!((s.title.as_str(), s.confirmed), ("點的歌", true));
+    // 斷線太久就在這台做，工作編號不變，仍然會排進去。
+    p.away.app().remote.alone_ms.store(0, SeqCst);
+    p.link.set(false);
+    let j = p.away.post("/imports", Some(&p.a), ask("alone")).await.1;
+    let v = poll("made here", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    assert_eq!((&v["id"], &v["host"]), (&j["id"], &Value::Null));
+    let n = async || p.away.app().rooms.local().lock().full().queue.len();
+    until("both are queued", async || n().await == 2).await;
+    p.home.stop().await;
+    p.away.stop().await;
+}
+
+#[tokio::test]
 async fn waiting_jobs_continue_after_a_restart() {
     let p = paired().await;
     p.link.set(false);

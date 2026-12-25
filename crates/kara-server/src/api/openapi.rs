@@ -82,7 +82,7 @@ pub const OPS: &[Op] = ops! {
     post "/imports/{id}/retry" read "重試。mode 為 simple 或 full 時改用該模式重做，已完成的也可以；local 為 true 時不交給運算主機。內容可省略" [] "{mode?,local?}" => "ImportJob";
     post "/uploads" read "上傳音檔或影片，欄位名 file" [] "multipart/form-data" => "{upload_id,name}";
     post "/imports/{id}/models" read "回答缺少模型時的處理方式：download（限擁有者）、use_installed 或 lyrics_only。all 套用到其他等待中的歌，不能與 download 並用" [] "{answer,all?}" => "ImportJob";
-    post "/imports/{id}/info" read "補上歌曲資訊並重新找歌詞，或以 dismiss 維持現狀" [] "{title?,artist?,lang?,lyrics?,dismiss?}" => "ImportJob";
+    post "/imports/{id}/info" read "補上歌曲資訊並重新找歌詞，或以 dismiss 維持現狀。也用來回答 asks_name" [] "{title?,artist?,lang?,lyrics?,dismiss?}" => "ImportJob";
     get "/audio/status" read "原生音訊目前的裝置與延遲；沒有執行時為 null" [] "" => "object";
     post "/imports/batch" read "一次匯入多首，可同時加入歌單。無法開始的以失敗的工作回傳" [] "{items,playlist_id?}" => "ImportJob[]";
     post "/import/resolve" read "展開文字裡的影片與播放清單連結。detail=true 改回 {hits,links,unavailable,truncated}" ["detail"] "{text}" => "SearchHit[]";

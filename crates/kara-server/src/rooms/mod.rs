@@ -92,7 +92,7 @@ impl Rooms {
     pub fn broadcast(&self, m: &ServerMessage, lossy: bool) { for r in self.all() { r.lock().broadcast(m, lossy, None); } }
     /// 匯入進度。要核對的內容只送給看得到的人。
     pub fn broadcast_job(&self, j: ImportJob, lossy: bool) {
-        if j.review.is_none() { return self.broadcast(&ServerMessage::Job { job: j }, lossy); }
+        if j.review.is_none() && j.asks_name.is_none() { return self.broadcast(&ServerMessage::Job { job: j }, lossy); }
         for r in self.all() { r.lock().broadcast_job(&j, lossy); }
     }
 }

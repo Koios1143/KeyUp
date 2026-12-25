@@ -1,4 +1,5 @@
 export default {
+  which: { title: '這是哪首歌？', hint: '不回答也會照常處理，可以唱時自動加入待唱清單。', own: '都不是，自己輸入', no_artist: '沒有讀到歌手', artist_h: '不確定可以留空', done: '歌名已設為「{title}」' },
   ask: { add: '點這首歌？', next: '插播這首歌？', always: '以後直接點歌，不再詢問' },
   tabs: '清單內容', waiting: '待唱', history: '紀錄', empty: '待唱清單沒有歌曲', empty_hint: '點歌後會依序排在這裡。', to_songs: '選歌', no_history: '還沒有演唱紀錄', no_history_hint: '唱完或切掉的歌會列在這裡，可以再次點歌。',
   total: '{n} 首，約 {t}', ends: '預計 {t} 結束', hour_min: '{h} 小時 {m} 分', min: '{m} 分鐘', now: '正在播放', ready: '準備中', left: '剩餘 {t}', paused: '已暫停', at: '約 {t}', at_label: '預計 {t} 開始',

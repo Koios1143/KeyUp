@@ -8,7 +8,7 @@ import { missingToHear } from './listening.svelte';
 import { imports } from './store.svelte';
 
 const review = (x: Partial<SongReview> = {}): SongReview => ({ title: '巷口', artist: '小島', lang: 'zh', duration_ms: 200000, lyrics: null, others: [], guesses: [], heard: false, doubts: [], query: '巷口 小島', can_transcribe: true, original: 'original.flac', ...x });
-const job = (id: string, x: Partial<ImportJob> = {}): ImportJob => ({ id, title: '影片標題', artist: '', state: 'running', mode: 'full', temporary: false, notes: [], stages: [], progress: 0.3, created_at: 1, requested_by: 'me', review: review(), ...x });
+const job = (id: string, x: Partial<ImportJob> = {}): ImportJob => ({ id, title: '影片標題', artist: '', state: 'running', mode: 'full', temporary: false, for_room: false, notes: [], stages: [], progress: 0.3, created_at: 1, requested_by: 'me', review: review(), ...x });
 const other = { origin: 'qq', external_id: '7' } as LyricCandidate, as = (role: string) => { session.me = { profile: { id: 'me', role } } as never; };
 beforeEach(() => { as('owner'); vi.spyOn(api, 'imports').mockResolvedValue([]); });
 afterEach(() => { reviews.set([]); toasts.items = []; session.me = null; vi.restoreAllMocks(); vi.useRealTimers(); });

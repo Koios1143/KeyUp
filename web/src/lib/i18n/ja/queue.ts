@@ -1,6 +1,7 @@
 import type zh from '../zh-Hant/queue';
 import type { Same } from '../index';
 export default {
+  which: { title: 'どの曲ですか？', hint: '答えなくてもそのまま処理し、歌えるようになると自動で予約します。', own: 'どれでもない（自分で入力）', no_artist: '歌手名は不明', artist_h: 'わからない場合は空欄でかまいません', done: '曲名を「{title}」にしました' },
   ask: { add: 'この曲を予約しますか？', next: 'この曲を割り込み予約しますか？', always: '次回から確認せずに予約する' },
   tabs: 'リストの表示', waiting: '予約', history: '履歴', empty: '予約がありません', empty_hint: '予約した曲が順番に並びます。', to_songs: '選曲', no_history: '歌唱履歴がありません', no_history_hint: '歌った曲と途中で止めた曲が並び、ここからもう一度予約できます。',
   total: '{n}曲、約{t}', ends: '{t}終了予定', hour_min: '{h}時間{m}分', min: '{m}分', now: '演奏中', ready: '準備中', left: '残り{t}', paused: '一時停止中', at: '{t}ごろ', at_label: '{t}開始予定',

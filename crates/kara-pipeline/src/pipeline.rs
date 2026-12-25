@@ -152,6 +152,7 @@ impl Pipeline {
                 self.change(&j, true, |r| {
                     if let Some(l) = &request.playlist_id && !r.playlists.contains(l) { r.playlists.push(l.clone()) }
                     if request.mode == ImportMode::Full { r.set_mode(ImportMode::Full) }
+                    r.job.for_room |= request.for_room;
                     if !request.temporary && r.job.temporary { r.job.temporary = false; song = r.job.song_id.clone() }
                     if let JobKind::Import { request: first, .. } = &mut r.what { add_missing(first, &request) }
                 });
@@ -167,6 +168,7 @@ impl Pipeline {
         let title = request.title.clone().unwrap_or_else(|| match &input { MediaInput::Url(u) => u.clone(), MediaInput::File(p) => p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default() });
         let mut r = JobRecord::new(JobKind::Import { input, request: request.clone() }, request.mode, &STAGES, now());
         r.job.temporary = request.temporary;
+        r.job.for_room = request.for_room;
         r.passive = passive;
         r.playlists = request.playlist_id.into_iter().collect();
         r.job.title = title;
@@ -177,7 +179,7 @@ impl Pipeline {
 
     /// Applies what a later request for the same link said, once the song exists. Until then `fetch` takes care of it.
     pub(crate) fn take_additions(self: &Arc<Self>, j: &Job) -> Result<()> {
-        let (used, now, song) = { let r = lock(&j.rec); let JobKind::Import { request, .. } = &r.what else { return Ok(()) }; (r.used.clone(), request.clone(), r.job.song_id.clone()) };
+        let (used, now, song, named) = { let r = lock(&j.rec); let JobKind::Import { request, .. } = &r.what else { return Ok(()) }; (r.used.clone(), request.clone(), r.job.song_id.clone(), r.named) };
         let (Some(used), Some(song)) = (used, song.and_then(|s| self.library.get(&s))) else { return Ok(()) };
         let wants = Said::of(&now);
         if used == wants { return Ok(()) }
@@ -185,7 +187,11 @@ impl Pipeline {
         // What a person has confirmed is not up for the next request.
         if stages::review::answered(&self.library, &song.id) { return Ok(()) }
         let lyrics = wants.lyrics.filter(|_| used.lyrics.is_none());
-        self.set_info(&song.id, wants.title.as_deref().unwrap_or(&song.title), wants.artist.as_deref().unwrap_or(&song.artist), wants.lang, lyrics)?;
+        // "Nobody" is an answer too.
+        let artist = wants.artist.as_deref().unwrap_or(if named { "" } else { &song.artist });
+        let title = wants.title.as_deref().unwrap_or(&song.title);
+        if !(named && lyrics.is_none() && wants.lang.is_none() && self.same_name(&song.id, title, artist)?) { self.set_info(&song.id, title, artist, wants.lang, lyrics)?; }
+        if named { self.name_settled(&song.id)? }
         // Lyrics that have not been searched yet are searched with the new name anyway.
         self.change(j, true, |r| if r.stage(Stage::Lyrics).state == StageState::Pending { r.renamed = false });
         Ok(())
@@ -263,9 +269,38 @@ impl Pipeline {
     }
     /// The user does not want to name the song. `id` is a job or a song.
     pub fn dismiss_info(&self, id: &str) -> Result<()> {
+        if self.dismiss_name(id) { return Ok(()) }
         let song = self.library.require(&self.song_of(id)?.0)?;
         self.name_jobs(&song, None);
         Ok(())
+    }
+    /// Closes `ImportJob::asks_name` without an answer. False if that was not open.
+    pub fn dismiss_name(&self, id: &str) -> bool {
+        let Ok(j) = self.job(id) else { return false };
+        if lock(&j.rec).job.asks_name.is_none() { return false }
+        self.change(&j, true, |r| r.job.asks_name = None);
+        true
+    }
+    /// Answers `ImportJob::asks_name`. The song may still be on its way; then `fetch` uses the answer when it is there.
+    /// `None` if that question is not open.
+    pub(crate) fn answer_name(self: &Arc<Self>, id: &str, title: &str, artist: &str, lang: Option<Lang>, lyrics: Option<&str>) -> Result<Option<ImportJob>> {
+        let Ok(j) = self.job(id) else { return Ok(None) };
+        if { let r = lock(&j.rec); r.finished() || r.job.asks_name.is_none() } { return Ok(None) }
+        let (title, artist, lyrics) = (title.trim(), artist.trim(), lyrics.filter(|l| !l.trim().is_empty()));
+        if title.is_empty() { return Err(PipelineError::invalid("no title")) }
+        if title.chars().count().max(artist.chars().count()) > 300 { return Err(PipelineError::invalid("the name is too long")) }
+        if let Some(l) = lyrics { self.check_lyrics(l)? }
+        self.change(&j, true, |r| {
+            r.named = true;
+            (r.job.asks_name, r.job.title, r.job.artist) = (None, title.into(), artist.into());
+            if let JobKind::Import { request, .. } = &mut r.what {
+                (request.title, request.artist) = (Some(title.into()), Some(artist.into()));
+                if lang.is_some() { request.lang = lang }
+                if let Some(l) = lyrics { request.lyrics = Some(l.into()) }
+            }
+        });
+        self.take_additions(&j)?;
+        Ok(Some(lock(&j.rec).job.clone()))
     }
     /// The song of a job or itself, and who asked for it.
     pub(crate) fn song_of(&self, id: &str) -> Result<(String, Option<String>)> {
@@ -364,7 +399,7 @@ impl Pipeline {
             if more { return }
             r2.job.finished_at = Some(now());
             r2.job.eta_ms = None;
-            (r2.asked, r2.job.needs_models) = (None, None);
+            (r2.asked, r2.job.needs_models, r2.job.asks_name) = (None, None, None);
             match &r {
                 Ok(()) => { r2.job.state = JobState::Done; r2.job.progress = 1.0 }
                 Err(e) => {

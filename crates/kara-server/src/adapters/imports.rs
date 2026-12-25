@@ -121,6 +121,7 @@ impl ImportService for Importer {
         let (p, i) = (self.now(), id.to_string());
         tokio::task::spawn_blocking(move || match info {
             Some(s) => Ok(p.answer_info(&i, &s.title, &s.artist, s.lang, s.lyrics)?),
+            None if p.dismiss_name(&i) => Ok(p.get(&i)?),
             None => { p.dismiss_info(&i)?; if p.review(&i).is_some() { return Ok(p.confirm(&i, ConfirmRequest::default())?); } p.list().into_iter().rev().find(|j| j.id == i || j.song_id.as_deref() == Some(&i)).ok_or_else(|| ApiError::new(ErrorCode::NotFound, "job not found")) }
         }).await.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
     }

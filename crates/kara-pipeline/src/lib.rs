@@ -23,6 +23,8 @@ mod testing;
 mod tests;
 #[cfg(test)]
 mod version_tests;
+#[cfg(test)]
+mod party_tests;
 mod turns;
 
 pub use adapters::Stack;

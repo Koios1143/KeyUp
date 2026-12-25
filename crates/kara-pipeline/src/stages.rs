@@ -301,6 +301,8 @@ async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked, tried: Optio
     if a.stage == Stage::Fetch { lock(&j.title).take(); }
     p.change(j, true, |r| { let st = r.stage_mut(a.stage); (st.state, st.progress) = (StageState::Pending, 0.0); r.asked = Some(a.clone()) });
     let mut failed: Option<(PipelineError, tokio::time::Instant)> = None;
+    // Nobody sits in front of a list of imports at a party. The song has to reach the screen with what is there.
+    let alone = lock(&j.rec).job.for_room && a.stage != Stage::Fetch;
     let r = loop {
         // Installed by now, perhaps from the settings page.
         let Some(mut q) = request(p, j, &a).await else { break Ok(()) };
@@ -326,6 +328,13 @@ async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked, tried: Optio
                 Ok(()) if request(p, j, &a).await.is_none() => break Ok(()),
                 Ok(()) => failed = Some((PipelineError::new(ErrorCode::ModelMissing, "the download finished, but models are still missing"), tokio::time::Instant::now())),
             }
+        }
+        if alone {
+            let tried = matches!(tried, Some((ModelAnswer::UseInstalled, l)) if l == a.lang);
+            let answer = if q.can_use_installed && !tried { ModelAnswer::UseInstalled } else { ModelAnswer::LyricsOnly };
+            tracing::info!(job = %j.id, ?answer, "models are missing and nobody is there to decide");
+            p.change(j, true, |r| { (r.models, r.told) = (Some(answer), a.lang); if !r.job.notes.contains(&JobNote::WithoutModels) { r.job.notes.push(JobNote::WithoutModels) } });
+            break Ok(())
         }
         q.error = failed.as_ref().map(|f| api_error(&f.0));
         let new = { let r = lock(&j.rec); r.job.needs_models.as_ref() != Some(&q) || r.told != a.lang };
@@ -393,6 +402,9 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
     let req = { let mut r = lock(&j.rec); let q = match &r.what { JobKind::Import { request, .. } => request.clone(), _ => req }; r.used = Some(Said::of(&q)); q };
     let set = |v: &Option<String>| v.as_deref().map(str::trim).filter(|v| !v.is_empty()).map(String::from);
     let (title, artist) = (set(&req.title).unwrap_or_else(|| meta.title.clone()), set(&req.artist).unwrap_or_else(|| meta.artist.clone()));
+    // Answered before a restart. Leaving out the artist was part of the answer.
+    let named = lock(&j.rec).named;
+    let artist = if named { set(&req.artist).unwrap_or_default() } else { artist };
     let name = if set(&req.title).is_some() { Name::Sure } else if !names::known(&title, &artist) { Name::Unknown } else if meta.from_file_name { Name::Guessed } else { Name::Sure };
     // Names from the user or a file that says nothing leave nothing to read.
     let silent = |q: &TitleQuestion| name == Name::Unknown && q.tags.is_empty() && q.description.is_none();
@@ -411,20 +423,39 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
     });
     let dir = p.library.dir(&id)?;
     tokio::fs::create_dir_all(&dir).await?;
+    let local = matches!(input, MediaInput::File(_));
     let ask = settings.confirm != kara_core::ConfirmMode::Never && !lock(&j.rec).passive;
     let file_name = match &input { MediaInput::File(f) => f.file_name().map(|n| n.to_string_lossy().into_owned()), MediaInput::Url(_) => None };
     let plan = FetchPlan { input, dir, video: req.keep_video.unwrap_or(true) && settings.max_video_height > 0, settings };
     let c = ctx.clone();
-    let got: Fetched = p.media.fetch(&plan, meta, Arc::new(move |v| c.progress(v)), &ctx.cancel).await?;
+    // Someone waits for this song. What is known about it is read during the download and shown to them at once.
+    let early = lock(&j.rec).job.for_room && set(&req.title).is_none();
+    let (about, by_rules) = (meta.about.clone(), Reading { title: if name == Name::Unknown { String::new() } else { title.clone() }, artist: if artist.is_empty() { guess.clone() } else { artist.clone() }, aliases: vec![] });
+    // `Some(None)`: the model has no answer, so it is not asked again.
+    let mut read: Option<Option<Reading>> = None;
+    let got: Fetched = {
+        let fetching = p.media.fetch(&plan, meta, Arc::new(move |v| c.progress(v)), &ctx.cancel);
+        let reading = async {
+            let r = match &about { Some(q) => read_early(&p, &j, q, &ctx).await, None => None };
+            offer_name(&p, &j, r.as_ref(), &by_rules, local);
+            r
+        };
+        tokio::pin!(fetching, reading);
+        loop { tokio::select! { biased; r = &mut fetching => break r?, r = &mut reading, if early && read.is_none() => read = Some(r) } }
+    };
+    // Someone may have named the song in the meantime; `take_additions` takes care of that.
+    let (title, guess, mut aliases) = match read.clone().flatten() { Some(r) => (r.title, r.artist, r.aliases), None => (title, guess, vec![]) };
+    let was_read = about.is_some() && read.is_some();
     let (lib, adding, enqueue_room) = (p.library.clone(), p.adding.clone(), req.enqueue_room.clone());
-    let MediaMeta { platform, external_id, url, uploader, album, year, lyrics, aliases, about, .. } = got.meta.clone();
+    let MediaMeta { platform, external_id, url, uploader, album, year, lyrics, aliases: known, about, .. } = got.meta.clone();
+    if aliases.is_empty() { aliases = known }
     let (requested_by, mode, temporary) = { let r = lock(&j.rec); (r.job.requested_by.clone(), r.job.mode, r.job.temporary) };
     let source = external_id.clone().map(|x| (platform, x));
     let stored = blocking(move || {
         // Two links to one video that were downloaded at the same time: the first one to get here is the song.
         let _one = lock(&adding);
         if let Some((pf, x)) = &source && let Some(have) = lib.find_by_source(*pf, x) { let _ = std::fs::remove_dir_all(lib.dir(&id)?); return Ok(Err(have)) }
-        lib.save_work(&id, SOURCE, &SourceInfo { lyrics, aliases, about, name, file_name, title: title.clone(), artist: guess, lang: req.lang.filter(|l| *l != Lang::Unknown), ..Default::default() })?;
+        lib.save_work(&id, SOURCE, &SourceInfo { lyrics, aliases, about, name, file_name, title: title.clone(), artist: guess, read: was_read, by_user: named, lang: req.lang.filter(|l| *l != Lang::Unknown), ..Default::default() })?;
         let mut stems = std::collections::BTreeMap::new();
         stems.insert(StemKind::Original.key().to_string(), lib.asset(&id, &got.audio, got.gain_db)?);
         let video = got.video.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
@@ -594,6 +625,13 @@ async fn lyrics(p: Arc<Pipeline>, j: Arc<Job>, id: String, what: JobKind, ctx: T
 
     let info = read_title(&p, &j, &id, &ctx).await?;
     lock(&j.title).take();
+    // The download was faster than the model.
+    let late = { let r = lock(&j.rec); r.job.for_room && !r.name_asked && !r.named && matches!(&what, JobKind::Import { request, .. } if request.title.as_deref().is_none_or(|t| t.trim().is_empty())) };
+    if late {
+        let song = p.library.require(&id)?;
+        let read = if info.name(&song) == Name::Unknown { Reading::default() } else { Reading { aliases: info.aliases.clone(), ..reading_of(&info.as_read(&song)) } };
+        offer_name(&p, &j, Some(&read), &Reading::default(), song.source.platform == kara_core::Platform::Local);
+    }
     let mut sheets: Vec<Sheet> = vec![];
     if let Some(t) = &info.own { sheets.push(p.lyrics.parse(t, LyricOrigin::User)?) }
     else if info.keep { sheets.extend(old.into_iter().next().filter(|s| s.origin == LyricOrigin::User)) }
@@ -669,6 +707,36 @@ fn turn_name(p: &Arc<Pipeline>, id: &str, found: &[LyricCandidate], sheets: &mut
     p.name_jobs(&s, None);
     publish(p, s);
     Ok(())
+}
+/// Reads the title while the song is still being downloaded.
+async fn read_early(p: &Arc<Pipeline>, j: &Arc<Job>, q: &TitleQuestion, ctx: &TaskCtx) -> Option<Reading> {
+    let answer = match p.engine.read_title(q, ctx).await {
+        Ok(a) => a,
+        Err(kara_ml::MlError::Cancelled | kara_ml::MlError::Unsupported(_) | kara_ml::MlError::ModelMissing(_)) => return None,
+        Err(e) => {
+            tracing::warn!(job = %j.id, error = %e, "the title is read by rules");
+            p.change(j, true, |r| if !r.job.notes.contains(&JobNote::TitleByRules) { r.job.notes.push(JobNote::TitleByRules) });
+            return None
+        }
+    };
+    lock(&j.title).take();
+    let mut r = naming::reading(&answer, q)?;
+    r.title = naming::titled(Some(q), &r.title);
+    p.change(j, true, |x| if !x.named { x.job.title = r.title.clone() });
+    Some(r)
+}
+/// Asks the person who wants the song on the screen which one it is, once. Nothing waits for the answer.
+fn offer_name(p: &Pipeline, j: &Job, read: Option<&Reading>, rules: &Reading, local: bool) {
+    let mut names: Vec<(String, String)> = vec![];
+    // An alias without an artist is a phrase to search for, not the name of a song.
+    let all = read.into_iter().flat_map(|r| std::iter::once((r.title.clone(), r.artist.clone())).chain(r.aliases.iter().filter(|a| !a.1.trim().is_empty()).cloned())).chain([(rules.title.clone(), rules.artist.clone())]);
+    for (t, a) in all { if !t.trim().is_empty() && !names.iter().any(|n| names::same(&n.0, &t) && (names::same(&n.1, &a) || a.trim().is_empty())) { names.push((t, a)) } }
+    names.truncate(4);
+    let q = InfoRequest { guesses: names.into_iter().map(|(title, artist)| SongGuess { title, artist, source: if local { GuessSource::FileName } else { GuessSource::VideoTitle }, confidence: if read.is_some() { 0.5 } else { 0.3 }, origin: None }).collect() };
+    use kara_core::ConfirmMode::*;
+    // Another computer decides by its own settings whether to show this.
+    let ask = lock(&j.rec).passive || match p.settings().confirm { Always => true, Unsure => q.unclear(), Never => false };
+    p.change(j, true, |r| if ask && !r.name_asked && !r.named && !r.finished() { (r.name_asked, r.job.asks_name) = (true, Some(q)) });
 }
 /// Lets the title model read what is known about the song, once. Its answer replaces what the rules made of the title;
 /// they stay if there is none. Either way the name is only a guess until something confirms it.

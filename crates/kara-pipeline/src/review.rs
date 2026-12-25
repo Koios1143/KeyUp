@@ -235,7 +235,9 @@ impl Pipeline {
         if settled(&now, &st) != again || again && st.watch != watch { return Ok(()) }
         if now.title != song.title || now.artist != song.artist { (review.title, review.artist) = shown_name(&SourceInfo::read(&self.library, id)?, &now) }
         if let Some(q) = &st.query { review.query = q.clone() }
-        let quiet = mode == ConfirmMode::Unsure && review.doubts.is_empty();
+        // Whoever has named the song already is only asked about the rest.
+        let named = { let r = lock(&j.rec); r.named && !again };
+        let quiet = review.doubts.is_empty() && (mode == ConfirmMode::Unsure || named);
         if quiet && last { return self.settle(id) }
         let st = State { open: (!quiet).then_some(review), base: (now.title.clone(), now.artist.clone()), again, watch: if again { None } else { st.watch.clone() }, ..st };
         st.save(&self.library, id)?;
@@ -477,8 +479,34 @@ impl Pipeline {
         publish(self, song);
         Ok(())
     }
+    /// Whether an answer only repeats what was read. Then the name is certain now, and nothing has to be done again.
+    pub(crate) fn same_name(&self, id: &str, title: &str, artist: &str) -> Result<bool> {
+        let _one = lock(&self.naming);
+        let (info, song) = (SourceInfo::read(&self.library, id)?, self.library.require(id)?);
+        let read = info.as_read(&song);
+        if read.title != title || read.artist != artist { return Ok(false) }
+        self.library.save_work(id, SOURCE, &SourceInfo { name: Name::Sure, title: title.into(), artist: String::new(), ..info })?;
+        let s = self.library.update(id, |s| s.artist = artist.into())?;
+        self.name_jobs(&s, None);
+        publish(self, s);
+        Ok(true)
+    }
+    /// The person who asked for the song has named it. What remains of an open question is about the lyrics.
+    pub(crate) fn name_settled(&self, id: &str) -> Result<()> {
+        let _one = lock(&self.naming);
+        self.library.save_work(id, SOURCE, &SourceInfo { by_user: true, ..SourceInfo::read(&self.library, id)? })?;
+        let st = State::read(&self.library, id)?;
+        let Some(mut open) = st.open.clone() else { return Ok(()) };
+        open.doubts.retain(|d| !matches!(d, Doubt::TitleUnsure | Doubt::ArtistUnsure));
+        open.guesses.clear();
+        let st = State { open: Some(open).filter(|o| !o.doubts.is_empty()), ..st };
+        st.save(&self.library, id)?;
+        self.show_review(id, st.open.as_ref());
+        Ok(())
+    }
     /// The answer in its earlier form, see [`Pipeline::set_info`]: always looks for the lyrics again.
     pub fn answer_info(self: &Arc<Self>, id: &str, title: &str, artist: &str, lang: Option<Lang>, lyrics: Option<String>) -> Result<ImportJob> {
+        if let Some(j) = self.answer_name(id, title, artist, lang, lyrics.as_deref())? { return Ok(j) }
         let (sid, _) = self.song_of(id)?;
         let j = self.set_info(id, title, artist, lang, lyrics)?;
         let _one = lock(&self.naming);

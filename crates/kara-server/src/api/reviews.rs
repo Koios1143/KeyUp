@@ -9,7 +9,7 @@ const MAX_BATCH: usize = 200;
 
 /// 訪客只看得到自己匯入的歌。
 pub fn sees(me: Option<&Profile>, j: &ImportJob) -> bool { me.is_some_and(|p| (p.role != Role::Guest && !p.pending) || j.requested_by.as_ref() == Some(&p.id)) }
-pub fn hide(me: Option<&Profile>, j: &mut ImportJob) { if !sees(me, j) { j.review = None; } }
+pub fn hide(me: Option<&Profile>, j: &mut ImportJob) { if !sees(me, j) { (j.review, j.asks_name) = (None, None); } }
 fn own(me: &Profile, j: &ImportJob) -> bool { me.role == Role::Owner || j.requested_by.as_ref() == Some(&me.id) }
 /// 只有匯入的人與擁有者可以核對。
 async fn mine(app: &App, auth: &Auth, id: &str) -> ApiResult<ImportJob> {
@@ -22,7 +22,7 @@ async fn mine(app: &App, auth: &Auth, id: &str) -> ApiResult<ImportJob> {
 /// 訪客只能回答還沒進曲庫的歌，或自己帶來、還在問他的歌。
 /// 匯入曲庫已有的連結也會得到工作，不能因此改到別人的歌；那是成員的 `/songs/{id}/fix`。
 pub(super) async fn unsettled(app: &App, me: &Profile, j: &ImportJob) -> ApiResult<()> {
-    let asked = j.review.is_some() || j.needs_info.is_some();
+    let asked = j.review.is_some() || j.needs_info.is_some() || j.asks_name.is_some();
     settled(app, me, j, move |mine| asked && mine).await
 }
 /// 做完的工作重做會重新處理那首歌，訪客只能對自己帶來的歌這樣做。失敗的不受限。

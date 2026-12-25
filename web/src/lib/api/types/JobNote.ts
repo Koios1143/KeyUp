@@ -3,4 +3,4 @@
 /**
  * 值得讓使用者知道、但不算錯誤的事。
  */
-export type JobNote = "title_by_rules" | "after_song";
+export type JobNote = "title_by_rules" | "after_song" | "without_models";

@@ -49,6 +49,9 @@ model! {
         /// 一次性：唱完後自動刪除。
         #[serde(default)]
         pub temporary: bool,
+        /// 替房間點的歌：沒有人守在匯入頁，所以缺少模型時不停下來等。伺服器依 `enqueue_room` 填寫，用戶端不必送。
+        #[serde(default)]
+        pub for_room: bool,
     }
 }
 model! {
@@ -82,6 +85,13 @@ model! {
         pub mode: ImportMode,
         #[serde(default)]
         pub temporary: bool,
+        /// 可以唱時會自動加入點歌的房間。
+        #[serde(default)]
+        pub for_room: bool,
+        /// 替房間點的歌，一讀到影片資訊就請點歌的人確認是哪首歌，這時還在下載。第一個是目前採用的。
+        /// 不回答也會照常處理與排歌；以 POST /imports/{id}/info 回答，工作結束後為 null。
+        #[serde(default)]
+        pub asks_name: Option<InfoRequest>,
         /// 負責處理的運算主機名稱；本機處理時為 None。
         #[serde(default)]
         pub host: Option<String>,
@@ -182,6 +192,8 @@ model! {
         TitleByRules,
         /// 新的歌詞已經完成；歌正在唱，唱完才換上。
         AfterSong,
+        /// 替房間點的歌缺少模型，沒有等人決定，用已經安裝的完成。
+        WithoutModels,
     }
 }
 model! {
@@ -346,4 +358,8 @@ model! {
 model! {
     #[derive(Default)]
     pub struct InfoRequest { pub guesses: Vec<SongGuess> }
+}
+impl InfoRequest {
+    /// 讀不出歌名或歌手。`ConfirmMode::Unsure` 只在這時問。
+    pub fn unclear(&self) -> bool { self.guesses.first().is_none_or(|g| g.title.trim().is_empty() || g.artist.trim().is_empty()) }
 }

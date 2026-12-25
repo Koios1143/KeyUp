@@ -2,6 +2,7 @@ import type zh from '../zh-Hant/queue';
 import type { Same } from '../index';
 
 export default {
+  which: { title: '这是哪首歌？', hint: '不回答也会照常处理，可以唱时自动加入待唱列表。', own: '都不是，自己输入', no_artist: '没有读到歌手', artist_h: '不确定可以留空', done: '歌名已设为“{title}”' },
   ask: { add: '点这首歌？', next: '插播这首歌？', always: '以后直接点歌，不再询问' },
   tabs: '列表内容', waiting: '待唱', history: '记录', empty: '待唱列表没有歌曲', empty_hint: '点歌后会依次排在这里。', to_songs: '选歌', no_history: '还没有演唱记录', no_history_hint: '唱完或切掉的歌会显示在这里，可以再次点歌。',
   total: '{n} 首，约 {t}', ends: '预计 {t} 结束', hour_min: '{h} 小时 {m} 分', min: '{m} 分钟', now: '正在播放', ready: '准备中', left: '剩余 {t}', paused: '已暂停', at: '约 {t}', at_label: '预计 {t} 开始',

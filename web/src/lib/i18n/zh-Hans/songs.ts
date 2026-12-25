@@ -7,7 +7,7 @@ export default {
   all_langs: '全部语言', lang: '语言', filter_label: '筛选', random: '随机选歌',
   filter: { all: '全部', favorites: '收藏', unsung: '未唱过', review: '待检查' },
   difficulty: '难度', bpm: 'BPM', duration: '长度', range: '音域', your_range: '你的音域', key_fit: '建议音调 {key}', key_ok: '原调适合你', key_used: '建议的音调', key_unknown: '唱过几首歌后会建议音调',
-  best: '个人最佳', plays: '演唱 {n} 次', never: '尚未演唱', leaderboard: '排行', no_scores: '还没有成绩', not_ready: '处理中', no_melody: '没有音高谱，不评分', needs_review: '歌词待检查',
+  best: '个人最佳', plays: '演唱 {n} 次', never: '尚未演唱', leaderboard: '排行', no_scores: '还没有成绩', not_ready: '处理中', simple: '简易模式，只有音乐、视频与歌词，不评分', no_melody: '没有音高谱，不评分', needs_review: '歌词待检查',
   empty: '曲库没有歌曲', empty_hint: '粘贴 YouTube 或 Bilibili 的链接，或选择电脑里的音乐文件。', first: '导入第一首歌', no_match: '曲库里没有找到“{q}”', search_online: '在线搜索', import_link: '导入这个链接', import_now: '导入', load_failed: '无法加载曲库',
   keys: { move: '选歌', add: '点歌', next: '插播', search: '搜索' }, preview_on: '试听开', preview_off: '试听关', recent_added: '最近加入', fits_you: '适合你的音域', singer: '演唱者',
   no_artist: '未填歌手', previewing: '试听中', preview_volume: '试听音量', fresh: '新', in_queue: '待唱第 {n} 首', now: '播放中', more_songs: '导入更多歌曲', estimated: '估计', sung: '唱过 {n} 次', sung_more: '唱过 {n} 次以上', unsung_you: '你还没唱过这首歌', best_here: '个人最佳，也是这里的最高分', top: '保持最高分', someone: '已删除的用户',

@@ -10,6 +10,15 @@ import type { StageStatus } from "./StageStatus";
 
 export type ImportJob = { id: string, song_id?: string | null, title: string, artist: string, thumbnail?: string | null, state: JobState, mode: ImportMode, temporary: boolean, 
 /**
+ * 可以唱時會自動加入點歌的房間。
+ */
+for_room: boolean, 
+/**
+ * 替房間點的歌，一讀到影片資訊就請點歌的人確認是哪首歌，這時還在下載。第一個是目前採用的。
+ * 不回答也會照常處理與排歌；以 POST /imports/{id}/info 回答，工作結束後為 null。
+ */
+asks_name?: InfoRequest | null, 
+/**
  * 負責處理的運算主機名稱；本機處理時為 None。
  */
 host?: string | null, 

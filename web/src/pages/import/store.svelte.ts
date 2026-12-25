@@ -1,4 +1,5 @@
 import { askAdd } from '@/app/queue/ask.svelte';
+import { which } from '@/app/queue/which.svelte';
 import { api, ApiFail, type ErrorCode, type ImportJob, type ArchiveInfo, type ImportSource, type Lang, type ModelAnswer, type NeededItem, type OnDuplicate, type Playlist, type SearchHit, type Song } from '@/lib/api';
 import { lang, t } from '@/lib/i18n';
 import { room } from '@/lib/state/room.svelte';
@@ -31,6 +32,8 @@ class Imports {
   private started = $state.raw<Record<string, string>>({}); private uploads = new Map<string, AbortController>();
   /** 簡易模式的預設值；simples 是勾選清單中個別設定的網址。 */
   simple = $state(flag('kara_import_simple')); simples = $state.raw<Set<string>>(new Set());
+  /** 展開步驟的工作。 */
+  opened = $state.raw<Set<string>>(new Set()); toggle(id: string) { const s = new Set(this.opened); if (!s.delete(id)) s.add(id); this.opened = s; }
   /** 歌詞不可靠的歌。 */
   doubt = $state.raw<Record<string, boolean>>({});
   batch = $state.raw<Batch | null>(null); picked = $state.raw<Set<string>>(new Set()); target = $state<Target>(''); /** 從歌單進來時，這次匯入的歌都加入這張歌單。 */ into = $state.raw<Playlist | null>(null); listName = $state(''); lists = $state.raw<Playlist[]>([]); packs = $state<Pack[]>([]); tidying = $state(false);
@@ -114,13 +117,13 @@ class Imports {
       else source = d.path ? { type: 'file', path: d.path } : { type: 'url', url: d.url! };
       const own = !d.filled || d.title !== d.filled.title || d.artist !== d.filled.artist;
       const job = await api.importSong({ source, title: (own && d.title.trim()) || null, artist: (own && d.artist.trim()) || null, lang: d.lang || null, keep_video: d.keep_video ? null : false, lyrics: d.lyrics.trim() || null, enqueue_room: d.enqueue ? (room.room?.id ?? null) : null, mode: d.simple ? 'simple' : 'full', temporary: false, playlist_id: this.into?.id ?? null });
-      if (!d.enqueue) reviews.expect(job); this.put(job); if (d.url) this.started = { ...this.started, [d.url]: job.id }; this.drafts = this.drafts.filter((x) => x.key !== d.key); this.poll(); return true;
+      if (d.enqueue) which.expect(job); else reviews.expect(job); this.put(job); if (d.url) this.started = { ...this.started, [d.url]: job.id }; this.drafts = this.drafts.filter((x) => x.key !== d.key); this.poll(); return true;
     } catch (e) { d.busy = false; if ((e as Error).name !== 'AbortError') { d.error = codeText(e); if (!this.drafts.some((x) => x.key === d.key)) toast(d.error, 'bad'); } return false; }
     finally { this.uploads.delete(d.key); }
   }
   /** 一次性點歌：不留在曲庫，可以播放時由伺服器排進目前房間。 */
   async playOnce(h: SearchHit) {
-    try { const job = await api.importSong({ source: { type: 'url', url: h.url }, enqueue_room: room.room?.id ?? 'local', mode: 'simple', temporary: true }); this.started = { ...this.started, [h.url]: job.id }; this.put(job); this.poll(); toast(t('import.once_sent', { title: h.title })); }
+    try { const job = await api.importSong({ source: { type: 'url', url: h.url }, enqueue_room: room.room?.id ?? 'local', mode: 'simple', temporary: true }); this.started = { ...this.started, [h.url]: job.id }; which.expect(job); this.put(job); this.poll(); toast(t('import.once_sent', { title: h.title })); }
     catch (e) { toast(codeText(e), 'bad'); }
   }
   async keep(j: ImportJob) { try { await api.patchSong(j.song_id!, { temporary: false }); const n = { ...j, temporary: false }; this.put(n); toast(t('import.kept', { title: j.title })); } catch (e) { toast(codeText(e), 'bad'); } }

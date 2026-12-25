@@ -11,6 +11,8 @@ export type * from './types';
 export type SongQuery = { q?: string; lang?: string; sort?: 'recent' | 'title' | 'artist' | 'played' | 'added' | 'difficulty'; filter?: 'favorites' | 'review' | 'unsung'; limit?: number; cursor?: string | null };
 export type Auth = { token: string; me: Me };
 
+/** `for_room` 由伺服器填寫。 */
+export type NewImport = Omit<ImportRequest, 'for_room'>;
 export const api = {
   info: () => get<ServerInfo>('/info'),
   hardware: () => get<HardwareInfo>('/hardware'),
@@ -35,7 +37,9 @@ export const api = {
 
   search: (q: string, platform?: string, signal?: AbortSignal) => get<SearchHit[]>('/search', { q, platform }, signal),
   imports: () => get<ImportJob[]>('/imports'),
-  importSong: (r: ImportRequest) => post<ImportJob>('/imports', r),
+  importSong: (r: NewImport) => post<ImportJob>('/imports', r),
+  /** 回答 `asks_name`；`dismiss` 表示維持目前讀到的歌名。 */
+  nameImport: (id: string, b: { title: string; artist: string } | { dismiss: true }) => post<ImportJob>(`/imports/${id}/info`, b),
   cancelImport: (id: string) => del(`/imports/${id}`),
   /** mode：改用另一種模式重做；local：不等運算主機，改在這台處理。 */
   retryImport: (id: string, b: { mode?: ImportMode; local?: boolean } = {}) => post<ImportJob>(`/imports/${id}/retry`, b),
@@ -50,7 +54,7 @@ export const api = {
   answerModels: (id: string, answer: ModelAnswer, all = false) => post<ImportJob>(`/imports/${id}/models`, { answer, all }),
   resolveLinks: (text: string, signal?: AbortSignal) => request<SearchHit[]>('POST', '/import/resolve', { body: { text }, signal }),
   /** 一次匯入多首；個別失敗會反映在各自的工作上。 */
-  importBatch: (items: ImportRequest[], playlist_id?: string | null) => post<ImportJob[]>('/imports/batch', { items, playlist_id: playlist_id ?? null }),
+  importBatch: (items: NewImport[], playlist_id?: string | null) => post<ImportJob[]>('/imports/batch', { items, playlist_id: playlist_id ?? null }),
 
   /** 列表不含 items，只有 count 與 ready。 */
   playlists: () => get<Playlist[]>('/playlists'),

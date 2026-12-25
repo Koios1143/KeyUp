@@ -40,6 +40,9 @@ pub(super) struct Rec {
     /// 使用者核對後的內容。
     #[serde(default)]
     answer: Option<Answer>,
+    /// 點歌的人在下載時就確認過歌名，之後只問還有疑點的部分。
+    #[serde(default)]
+    named: bool,
     /// 替別台電腦轉交的工作：核對的內容原樣轉給那台。
     #[serde(default)]
     client: bool,
@@ -96,6 +99,8 @@ pub struct Remote {
     pub library: super::library::Library,
     /// 從歌曲庫下載的歌不必等處理中的工作。
     fetches: Semaphore,
+    /// 替房間點的歌，連不上運算主機這麼多毫秒就改在這台處理。
+    pub alone_ms: std::sync::atomic::AtomicU64,
     /// 哪些歌正在唱。
     singing: RwLock<Option<OnAir>>,
 }
@@ -107,7 +112,7 @@ impl Remote {
     pub fn new(services: &Services, db: Db, data: &std::path::Path, settings: &AppSettings) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             me: me.clone(), inner: services.imports.clone(), archives: services.archives.clone(), models: services.models.clone(), db, dir: data.join("compute"), settings: RwLock::new(settings.clone()), work: Mutex::default(),
-            events: broadcast::channel(1024).0, slots: Semaphore::new(PARALLEL), handover: Default::default(), capable: Mutex::default(), stop: CancellationToken::new(), sync: Default::default(), library: Default::default(), fetches: Semaphore::new(2), singing: Default::default(),
+            events: broadcast::channel(1024).0, slots: Semaphore::new(PARALLEL), handover: Default::default(), capable: Mutex::default(), stop: CancellationToken::new(), sync: Default::default(), library: Default::default(), fetches: Semaphore::new(2), alone_ms: 45_000.into(), singing: Default::default(),
         })
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Id, Work>> { self.work.lock().unwrap_or_else(|e| e.into_inner()) }
@@ -197,6 +202,7 @@ impl Remote {
     async fn run(&self, id: &str) {
         let Some(w) = self.get(id) else { return };
         let mut wait = Duration::from_secs(2);
+        let mut lost: Option<Instant> = None;
         loop {
             let from = Instant::now();
             let r = tokio::select! { biased; _ = w.cancel.cancelled() => return, r = self.attempt(id) => r };
@@ -205,7 +211,15 @@ impl Remote {
                 self.change(id, |r| { (r.job.state, r.job.eta_ms, r.job.finished_at) = (JobState::Failed, None, Some(now_ms())); r.job.error = Some(e); r.no_song(); }, true).await;
                 return;
             }
-            if from.elapsed() > Duration::from_secs(60) { wait = Duration::from_secs(2); }
+            if from.elapsed() > Duration::from_secs(60) { (wait, lost) = (Duration::from_secs(2), None); }
+            // 有人在現場等這首歌，不能一直等對方恢復連線：先在這台做，跑不動模型的就用簡易模式。
+            let since = *lost.get_or_insert(from);
+            if let Some(w) = self.get(id).filter(|w| w.rec.req.for_room && !w.rec.client && !matches!(w.rec.req.source, ImportSource::Library { .. }) && since.elapsed().as_millis() as u64 > self.alone_ms.load(std::sync::atomic::Ordering::Relaxed)) {
+                let mode = if self.capable().await { w.rec.req.mode } else { ImportMode::Simple };
+                tracing::info!("the compute host is away; import {id} goes on here ({mode:?})");
+                self.cancel_remote(&w.rec);
+                match self.take_over(id, ImportRequest { mode, ..w.rec.req.clone() }, w.rec.by.clone()).await { Ok(_) => return, Err(e) => tracing::warn!("import {id} cannot go on here: {e}") }
+            }
             self.change(id, |r| { (r.job.state, r.job.eta_ms) = (JobState::WaitingForHost, None); r.job.error = Some(e); }, true).await;
             tokio::select! { _ = w.cancel.cancelled() => return, _ = w.poke.notified() => {} _ = tokio::time::sleep(wait) => {} }
             wait = (wait * 2).min(Duration::from_secs(60));
@@ -294,6 +308,7 @@ impl Remote {
         if rec.client { return rec.answer.is_none() || again(r); }
         if rec.req.temporary { return false; }
         if rec.answer.is_some() { return again(r); }
+        if rec.named && r.doubts.is_empty() { return false; }
         match self.settings.read().unwrap_or_else(|e| e.into_inner()).import.confirm { ConfirmMode::Always => true, ConfirmMode::Unsure => !r.doubts.is_empty(), ConfirmMode::Never => false }
     }
     /// 匯入程式重新啟動後，會替沒核對的歌另外列一個工作；這裡已經有原本的那一個。
@@ -326,6 +341,9 @@ impl Remote {
         if let Some(s) = r.song_id.clone().filter(|s| crate::util::is_id(s)) && let Some(w) = self.lock().get_mut(id) { w.rec.remote_song = Some(s); }
         let rec = self.get(id).map(|w| w.rec);
         let review = r.review.clone().map(received).filter(|v| rec.as_ref().is_some_and(|x| self.asks(x, v)));
+        // 替別台轉交的，由那台決定要不要問。
+        let ask = |q: &InfoRequest| rec.as_ref().is_some_and(|r| r.client) || match self.settings().import.confirm { ConfirmMode::Always => true, ConfirmMode::Unsure => q.unclear(), ConfirmMode::Never => false };
+        let asks_name = r.asks_name.clone().filter(ask).map(|mut q| { q.guesses.truncate(10); for g in &mut q.guesses { g.title = g.title.chars().take(300).collect(); g.artist = g.artist.chars().take(300).collect(); } q });
         let answer = rec.and_then(|r| r.answer);
         self.quiet(id, |j| {
             j.review = review;
@@ -335,6 +353,7 @@ impl Remote {
             if !r.artist.is_empty() { j.artist = short(r.artist); }
             if let Some(a) = answer { (j.title, j.artist) = (a.title, a.artist); }
             if r.thumbnail.as_ref().is_some_and(|t| t.starts_with("https://")) { j.thumbnail = r.thumbnail; }
+            j.asks_name = asks_name;
             (j.stages, j.eta_ms, j.needs_info, j.needs_models, j.notes) = (r.stages, r.eta_ms, r.needs_info, r.needs_models, r.notes);
             j.progress = r.progress.clamp(0.0, 1.0) * WORK;
         });
@@ -393,8 +412,8 @@ impl Remote {
     async fn begin(&self, req: ImportRequest, by: Option<Id>, h: ComputeHost, client: bool, via: Vec<Id>) -> SvcResult<ImportJob> {
         let title = req.title.clone().or_else(|| match &req.source { ImportSource::File { path } => std::path::Path::new(path).file_stem()?.to_str().map(str::to_string), ImportSource::Url { url } => Some(url.clone()), ImportSource::Upload { .. } | ImportSource::Library { .. } => None }).unwrap_or_default();
         let library_song = match &req.source { ImportSource::Library { song_id } => Some(song_id.clone()), _ => None };
-        let job = ImportJob { id: new_id(), library_song, review: None, needs_models: None, notes: vec![], song_id: None, title, artist: req.artist.clone().unwrap_or_default(), thumbnail: None, state: JobState::Queued, mode: ImportMode::Full, temporary: req.temporary, host: Some(h.name), needs_info: None, stages: vec![], progress: 0.0, eta_ms: None, error: None, requested_by: by.clone(), created_at: now_ms(), finished_at: None };
-        let rec = Rec { job: job.clone(), req, by, host_url: h.url, key: new_id(), upload_id: None, remote_id: None, inner_id: None, past: vec![], replace: false, answer: None, client, via, remote_song: None };
+        let job = ImportJob { id: new_id(), library_song, review: None, needs_models: None, notes: vec![], song_id: None, title, artist: req.artist.clone().unwrap_or_default(), thumbnail: None, state: JobState::Queued, mode: ImportMode::Full, temporary: req.temporary, host: Some(h.name), needs_info: None, for_room: req.for_room, asks_name: None, stages: vec![], progress: 0.0, eta_ms: None, error: None, requested_by: by.clone(), created_at: now_ms(), finished_at: None };
+        let rec = Rec { job: job.clone(), req, by, host_url: h.url, key: new_id(), upload_id: None, remote_id: None, inner_id: None, past: vec![], replace: false, answer: None, named: false, client, via, remote_song: None };
         self.store(&rec).await;
         self.lock().insert(job.id.clone(), Work { rec, poke: Default::default(), cancel: self.stop.child_token() });
         let _ = self.events.send(ImportEvent::Job(Box::new(job.clone())));
@@ -499,7 +518,8 @@ impl ImportService for Remote {
         let j: ImportJob = host.post(&format!("/jobs/{remote}/info"), &body).await?;
         let again = info.is_some() && !active(&w.rec.job);
         self.change(id, |r| {
-            r.job.needs_info = None;
+            r.named |= info.is_some() && r.job.asks_name.is_some();
+            (r.job.needs_info, r.job.asks_name) = (None, None);
             if let Some(i) = info { (r.job.title, r.job.artist) = (i.title.clone(), i.artist.clone()); (r.req.title, r.req.artist) = (Some(i.title), Some(i.artist)); }
             // 對方改好歌詞後要重新抓一次，取代這台的歌。
             if again { (r.remote_id, r.replace) = (Some(j.id), true); (r.job.state, r.job.error, r.job.finished_at, r.job.progress) = (JobState::Queued, None, None, 0.0); }
