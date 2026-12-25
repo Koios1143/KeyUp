@@ -84,9 +84,9 @@ if self.sections.len() > 1 { let of = |l: &Span| self.sections.iter().filter(|s|
 }
 
 impl QueueItem {
-    /// 這次會錄音的人。沒有登入的人沒有成績可以掛錄音，一次性點歌不留紀錄，所以都不錄。
+    /// 這次會錄音的人。沒有登入的人沒有成績可以掛錄音，所以不錄。
     pub fn recorded(&self) -> impl Iterator<Item = &SingerSlot> {
-        let on = self.record && !self.song.temporary;
+        let on = self.record;
         self.singers.iter().filter(move |s| on && s.profile.as_ref().is_some_and(|p| !self.unrecorded.contains(&p.id)))
     }
     /// 可以採用的分配：兩個人以上，而且已經有歌詞。

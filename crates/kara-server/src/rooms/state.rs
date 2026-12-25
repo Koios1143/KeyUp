@@ -57,12 +57,15 @@ fn settle(i: &mut QueueItem, record_set: bool, mode: RoomMode, ctx: &Ctx) {
     let ids: Vec<Id> = i.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
     if !record_set {
         i.unrecorded.clear();
-        i.record = ctx.recording && !i.song.temporary && (i.relay.is_some() || ids.iter().any(|p| ctx.notes.agreed.contains(p)));
+        i.record = ctx.recording && keeps(&i.song, &ctx.party) && (i.relay.is_some() || ids.iter().any(|p| ctx.notes.agreed.contains(p)));
     }
     // 接力一開始就看得到會錄音；其他情況，沒有開啟「儲存錄音」的人不會因為換人就被錄到。
     if i.record && i.relay.is_none() && !record_set { i.unrecorded = ids.iter().filter(|p| !ctx.notes.agreed.contains(*p)).cloned().collect(); }
     i.unrecorded.retain(|p| ids.contains(p));
 }
+
+/// 點一次的歌不留紀錄，也就沒有地方放錄音；除非擁有者讓唱過的歌留在曲庫。
+fn keeps(s: &Song, party: &PartySettings) -> bool { !s.temporary || party.keep_requests }
 
 pub type Res<T> = Result<T, ApiError>;
 fn err<T>(code: ErrorCode, m: &str) -> Res<T> { Err(ApiError::new(code, m)) }
@@ -861,6 +864,7 @@ impl RoomInner {
                 let item = self.item(&item_id)?;
                 let Some(who) = profile_id else {
                     self.need_item(id, item, ctx.party.can_control)?;
+                    if on && !keeps(&item.song, &ctx.party) { return err(ErrorCode::Conflict, "this song is deleted after singing"); }
                     if on && !ctx.recording { return err(ErrorCode::FeatureDisabled, "recording is disabled in settings"); }
                     self.item_mut(&item_id)?.record = on;
                     self.prefs.entry(item_id).or_default().record_set = true;

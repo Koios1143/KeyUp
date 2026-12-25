@@ -374,7 +374,7 @@ async fn resolving_and_replacing_lyrics_check_the_version() {
 /// 擁有者打開「唱過的歌留在曲庫」後，點一次的歌唱完就留下，成績也留紀錄；唱之前移除的不留。
 #[tokio::test]
 async fn sung_requests_stay_when_the_owner_says_so() {
-    let s = start(Opts { patch: json!({"party": {"autoplay": false, "keep_requests": true}}), ..Default::default() }).await;
+    let s = start(Opts { patch: json!({"party": {"autoplay": false, "keep_requests": true}, "features": {"recording": true}}), ..Default::default() }).await;
     template(&s);
     let (o, _) = s.owner().await;
     let (g, _) = s.guest("G").await;
@@ -388,6 +388,9 @@ async fn sung_requests_stay_when_the_owner_says_so() {
     }
     let r = w.room("both queued", |r| r["queue"].as_array().unwrap().len() == 2).await;
     let last = r["queue"].as_array().unwrap().iter().find(|i| i["song"]["id"] == ids[1].as_str()).unwrap()["id"].clone();
+    // 會留下來的歌可以錄音
+    w.send(json!({"type": "set_record", "item_id": last, "on": true})).await;
+    w.room("recorded", |r| r["queue"].as_array().unwrap().iter().any(|i| i["id"] == last && i["record"] == true)).await;
     w.send(json!({"type": "dequeue", "item_id": last})).await;
     w.room("removed", |r| r["queue"].as_array().unwrap().len() == 1).await;
     w.send(json!({"type": "play"})).await;
