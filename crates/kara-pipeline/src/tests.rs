@@ -550,7 +550,7 @@ async fn dropping_the_original() {
 }
 
 #[tokio::test]
-async fn new_songs_go_before_the_rest_of_older_ones() {
+async fn a_song_is_finished_before_the_next_one_starts() {
     let r = Rig::new();
     r.script.on("separate", Act::Block);
     let a = r.import();
@@ -560,10 +560,36 @@ async fn new_songs_go_before_the_rest_of_older_ones() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(r.script.count("separate"), 1, "one model at a time");
     r.script.release();
-    r.called("transcribe", 1).await;
-    assert_eq!(r.script.count("separate"), 2, "the second song is separated first");
+    r.called("melody", 1).await;
+    assert_eq!(r.script.count("separate"), 1, "the second song waits for its turn");
     r.end(&a.id).await;
     r.end(&b.id).await;
+    assert_eq!(r.script.count("separate"), 2);
+}
+
+/// A long list for the library must not keep a party waiting.
+#[tokio::test]
+async fn songs_for_the_room_go_first() {
+    let mut r = Rig::new();
+    r.script.on("separate", Act::Block);
+    let a = r.import().id;
+    r.called("separate", 1).await;
+    let b = r.p.submit(request("https://example.com/def"), None).unwrap().id;
+    let c = r.p.submit(ImportRequest { for_room: true, ..request("https://example.com/ghi") }, None).unwrap().id;
+    r.called("search", 3).await;
+    // Long enough for both to stand in line.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    r.events();
+    r.script.release();
+    for id in [&a, &b, &c] { r.end(id).await; }
+    let mut order = vec![];
+    for e in r.events() {
+        let PipelineEvent::JobUpdated(j) = e else { continue };
+        for s in [Stage::Separate, Stage::Melody] { let x = (j.id.clone(), s); if state(&j, s) == StageState::Done && !order.contains(&x) { order.push(x) } }
+    }
+    let step = |id: &String, s| (id.clone(), s);
+    // The first song goes on once the party has what it asked for, and the list waits for both.
+    assert_eq!(order, [step(&a, Stage::Separate), step(&c, Stage::Separate), step(&c, Stage::Melody), step(&a, Stage::Melody), step(&b, Stage::Separate), step(&b, Stage::Melody)]);
 }
 
 #[test]

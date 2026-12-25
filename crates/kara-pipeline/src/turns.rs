@@ -1,5 +1,5 @@
-//! A semaphore whose waiters have priorities. New songs get their stems before older songs get the
-//! rest, because a song can be sung as soon as it is separated.
+//! A semaphore whose waiters have priorities. Songs that people at a party wait for go first, and otherwise
+//! songs are finished in the order they were asked for.
 
 use std::{collections::BTreeMap, sync::{Arc, Mutex}};
 use futures_util::future::BoxFuture;
@@ -27,6 +27,13 @@ impl Turns {
         };
         // The sender lives in the queue until it is used, so this only fails if the state is gone.
         Box::pin(async move { match rx.await { Ok(t) => t, Err(_) => std::future::pending().await } })
+    }
+}
+impl Turns {
+    /// Whether somebody who goes before this place is waiting.
+    pub fn outranked(&self, priority: u8, order: u64) -> bool {
+        let s = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        s.waiting.iter().any(|(k, tx)| (k.0, k.1) < (u8::MAX - priority, order) && !tx.is_closed())
     }
 }
 impl Drop for Turn {

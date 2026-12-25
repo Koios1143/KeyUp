@@ -50,6 +50,8 @@ pub(crate) struct Job {
     pub(crate) seq: u64,
     /// Place in the download queue, taken when the job is submitted.
     pub(crate) place: Mutex<Option<BoxFuture<'static, Turn>>>,
+    /// The models stay with a song for a moment between two steps, see [`Pipeline::keep_turn`].
+    held: Mutex<Option<(u64, Turn)>>,
     /// Waiting for the network; `wake` tries again at once.
     pub(crate) resting: AtomicBool,
     /// Keeps the title model ready until the title has been read.
@@ -347,7 +349,7 @@ impl Pipeline {
     pub(crate) fn keep_record(&self, r: JobRecord) -> Result<Arc<Job>> { self.store.save(&r)?; Ok(self.register(r)) }
     pub(crate) fn next_number(&self) -> u64 { self.seq.fetch_add(1, Relaxed) }
     fn register(&self, r: JobRecord) -> Arc<Job> {
-        let j = Arc::new(Job { id: r.job.id.clone(), rec: Mutex::new(r), cancel: CancellationToken::new(), waiting: Mutex::new(Wait::No), emitted: Default::default(), task: Default::default(), seq: self.seq.fetch_add(1, Relaxed), place: Default::default(), resting: Default::default(), title: Default::default(), wake: Default::default() });
+        let j = Arc::new(Job { id: r.job.id.clone(), rec: Mutex::new(r), cancel: CancellationToken::new(), waiting: Mutex::new(Wait::No), emitted: Default::default(), task: Default::default(), seq: self.seq.fetch_add(1, Relaxed), place: Default::default(), held: Default::default(), resting: Default::default(), title: Default::default(), wake: Default::default() });
         self.jobs.write().unwrap_or_else(|e| e.into_inner()).insert(j.id.clone(), j.clone());
         j
     }
@@ -382,12 +384,31 @@ impl Pipeline {
 
     pub(crate) fn download_turn(&self, j: &Job) -> BoxFuture<'static, Turn> {
         let simple = lock(&j.rec).job.mode == ImportMode::Simple;
-        if simple { self.quick.take(0, j.seq) } else { self.downloads.take(0, j.seq) }
+        let first = Self::rank(j);
+        if simple { self.quick.take(first, j.seq) } else { self.downloads.take(first, j.seq) }
     }
+    /// Somebody at the party waits for this song, while a list of songs for the library can take all night.
+    fn rank(j: &Job) -> u8 { lock(&j.rec).job.for_room as u8 }
+    pub(crate) fn model_turn(&self, j: &Job) -> BoxFuture<'static, Turn> {
+        if let Some((_, t)) = lock(&j.held).take() { return Box::pin(async move { t }) }
+        self.models.take(Self::rank(j), j.seq)
+    }
+    /// Between two steps that use models there is a short one that does not. Without this, the next song would
+    /// start in the gap and this one would wait for all of it.
+    pub(crate) fn keep_turn(&self, j: &Arc<Job>, turn: Turn) {
+        const MOMENT: Duration = Duration::from_secs(8);
+        if self.models.outranked(Self::rank(j), j.seq) { return }
+        let n = self.next_number();
+        *lock(&j.held) = Some((n, turn));
+        let j = j.clone();
+        tokio::spawn(async move { tokio::time::sleep(MOMENT).await; let t = { let mut h = lock(&j.held); if h.as_ref().is_some_and(|h| h.0 == n) { h.take() } else { None } }; drop(t) });
+    }
+    pub(crate) fn leave_turn(&self, j: &Job) { let t = lock(&j.held).take(); drop(t) }
 
     /// False if there is more to do, because the job was extended at the last moment.
     fn finish(&self, j: &Job, r: Result<()>) -> bool {
         lock(&j.place).take();
+        self.leave_turn(j);
         lock(&j.title).take();
         let song = lock(&j.rec).job.song_id.clone();
         let import = matches!(lock(&j.rec).what, JobKind::Import { .. });

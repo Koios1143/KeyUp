@@ -190,14 +190,12 @@ async fn stage<F: Future<Output = Result<Outcome>>>(p: &Arc<Pipeline>, j: &Arc<J
     }
 }
 async fn attempt<F: Future<Output = Result<Outcome>>>(p: &Arc<Pipeline>, j: &Arc<Job>, s: Stage, f: &impl Fn(TaskCtx) -> F) -> Result<Outcome> {
-    // Stems first: they make the next song playable, the rest only improves it.
     let turn = match s {
         Stage::Fetch => { let kept = lock(&j.place).take(); Some(kept.unwrap_or_else(|| p.download_turn(j))) }
-        Stage::Separate => Some(p.models.take(2, j.seq)),
-        Stage::Transcribe | Stage::Align | Stage::Melody => Some(p.models.take(1, j.seq)),
+        Stage::Separate | Stage::Transcribe | Stage::Align | Stage::Melody => Some(p.model_turn(j)),
         _ => None,
     };
-    let _turn = match turn {
+    let turn = match turn {
         Some(mut turn) => {
             // Only a wait that people notice counts as queued; otherwise the state would flicker between stages.
             let soon = tokio::time::timeout(Duration::from_millis(400), &mut turn).await;
@@ -222,6 +220,8 @@ async fn attempt<F: Future<Output = Result<Outcome>>>(p: &Arc<Pipeline>, j: &Arc
         _ = p.hung(j, &clock) => { stop.cancel(); Err(PipelineError::internal("no sign of progress for too long")) }
     };
     p.clear_wait(j, s);
+    // Nothing uses the models after the melody.
+    if let (Ok(Done | Skipped), Some(t), Stage::Separate | Stage::Transcribe | Stage::Align) = (&r, turn, s) { p.keep_turn(j, t) }
     let r = if j.cancel.is_cancelled() { Err(PipelineError::cancelled()) } else { r };
     let song_ms = lock(&j.rec).song_ms;
     if let (Ok(Done), Some(ms)) = (&r, song_ms) { p.eta.learn(s, clock.ms(), ms) }
@@ -299,6 +299,7 @@ async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked, tried: Optio
     const AGAIN: Duration = Duration::from_secs(300);
     // The answer may take hours.
     if a.stage == Stage::Fetch { lock(&j.title).take(); }
+    p.leave_turn(j);
     p.change(j, true, |r| { let st = r.stage_mut(a.stage); (st.state, st.progress) = (StageState::Pending, 0.0); r.asked = Some(a.clone()) });
     let mut failed: Option<(PipelineError, tokio::time::Instant)> = None;
     // Nobody sits in front of a list of imports at a party. The song has to reach the screen with what is there.
