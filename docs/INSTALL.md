@@ -150,9 +150,23 @@ The desktop app asks GitHub once a day whether there is a new version, and shows
 |---|---|---|
 | macOS 12+, Apple silicon | `.dmg` | Not signed or notarised yet. The first launch is blocked. Allow it under System Settings → Privacy & Security → Open Anyway |
 | Debian, Ubuntu 22.04+ | `.deb` | `sudo apt install ./karaoke-*.deb` |
+| Arch Linux | Built from source | See below |
 | Other Linux | `.AppImage` | Run it after `chmod +x`. Needs WebKitGTK 4.1 |
 
-These builds come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
+**Arch Linux:** build a package from this repository and install it. pacman then manages the files. To update, run `git pull` and the same commands again.
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+The package brings the GStreamer plugins that WebKitGTK needs to play song videos. With another installation method, install `gst-libav` and `gst-plugins-bad` (Debian, Ubuntu: `gstreamer1.0-libav` and `gstreamer1.0-plugins-bad`) yourself. KeyUp tells you if it finds no H.264 decoder.
+
+On Wayland, programs cannot place their windows. The stage opens on the display you chose only in full screen.
+
+KeyUp does not change the firewall. If phones cannot connect and ufw is on, run `sudo ufw allow 7800/tcp` and `sudo ufw allow 7843/tcp`. The window with the QR code shows the commands for ufw and firewalld.
+
+The app was built and started on Arch Linux with Hyprland, and the stage opened on a second display. Nobody has sung with it on Linux yet. The `.dmg`, `.deb` and `.AppImage` files come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
 
 ## Server
 
@@ -349,6 +363,7 @@ You need [Rust](https://rustup.rs) 1.92 or newer, [Node.js](https://nodejs.org) 
 | Windows | "Desktop development with C++" from [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) |
 | macOS | `xcode-select --install` |
 | Debian, Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file` |
+| Arch Linux | `sudo pacman -S --needed base-devel git rust nodejs pnpm clang alsa-lib webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg gst-libav gst-plugins-bad gst-plugins-good`. Building the WebAssembly part again also needs `rust-wasm` |
 
 ```powershell
 ./scripts/build.ps1                    # Windows
@@ -358,6 +373,7 @@ You need [Rust](https://rustup.rs) 1.92 or newer, [Node.js](https://nodejs.org) 
 
 ```sh
 scripts/build.sh                       # macOS, Linux
+scripts/build.sh --skip wasm,server --no-bundle   # only the desktop program, in target/release/karaoke
 ```
 
 The results and `SHA256SUMS.txt` are in `dist/`. Before the web interface is built, `scripts/licenses.mjs` writes the third-party licences of packages, models and tools to `web/public/licenses.txt`, and stops if it finds one that is not allowed, such as GPL. A running KeyUp serves the list at `/licenses.txt`.

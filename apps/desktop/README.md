@@ -9,7 +9,7 @@ Tauri 2。把 `kara-server` 跑在同一個程序內，視窗載入 `http://127.
 | `src/backend.rs` | 與伺服器的邊界（`Backend`、`Running`） |
 | `src/bridge.js` | 注入網頁的 `window.karaDesktop` |
 | `src/links.rs`、`src/firewall.rs`、`src/paths.rs`、`src/prefs.rs`、`src/logs.rs` | 連結與檔案、防火牆狀態、資料夾、偏好、記錄 |
-| `src/handover.rs` | 把點兩下的 `.kara` 以唯讀檔案代號交給匯入頁 |
+| `src/handover.rs` | 把點兩下的 `.kara` 交給匯入頁：Windows 用唯讀檔案代號，Linux 由程式回答網頁的選檔要求 |
 | `src/tray.rs` | 系統匣圖示，預設關閉 |
 | `windows/hooks.nsh` | 安裝與移除的附加步驟 |
 
@@ -20,7 +20,7 @@ Tauri 2。把 `kara-server` 跑在同一個程序內，視窗載入 `http://127.
 | 方法 | 說明 |
 |---|---|
 | `window` | `"main"` 或 `"stage"`（字串，不是方法） |
-| `state()` | 版本、資料夾、`displays`、`stage_display`、`stage_fullscreen`、`stage_separate`、`stage_on_start`、`stage_open`、`keep_awake`、`tray`、`autostart`、`firewall`（`allowed`、`blocked`、`undecided`、`unknown`） |
+| `state()` | 版本、資料夾、`displays`、`stage_display`、`stage_fullscreen`、`stage_separate`、`stage_on_start`、`stage_open`、`keep_awake`、`tray`、`autostart`、`firewall`（`allowed`、`blocked`、`undecided`、`ufw`、`firewalld`、`unknown`） |
 | `set(patch)` | 修改上面 `stage_*`、`keep_awake`、`tray`、`autostart`。`stage_display` 為螢幕 id 或 `"auto"`。不認得的欄位會失敗 |
 | `openStage()`、`closeStage()` | |
 | `setFullscreen(on)` | 目前這個視窗 |
@@ -93,4 +93,5 @@ pnpm tauri android build --apk --target aarch64
 - 沒有自動更新，沒有數位簽章。
 - 當機記錄只包含 Rust 的錯誤。網頁元件或顯示卡驅動造成的當機，請看 Windows 事件檢視器。
 - 更改資料夾不會搬移舊資料。
-- macOS、Linux 只有設定檔，沒有在實機上測試。
+- macOS 只有設定檔，沒有在實機上測試。Linux 在 Arch（Hyprland）上啟動過，還沒有實際唱過。
+- Wayland 不讓程式決定視窗的位置：舞台只有全螢幕時能指定螢幕，也不會記得視窗的位置。

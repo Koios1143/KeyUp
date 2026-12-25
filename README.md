@@ -38,6 +38,7 @@ Download the file for your system from [Releases](https://github.com/owenliu0924
 | `karaoke-<version>-windows-x64-portable.zip` | Unzip the whole folder and run `karaoke.exe`. Everything stays in `data` beside it |
 | `karaoke-<version>-macos-arm64.dmg` | macOS 12 or later on Apple silicon. Untested |
 | `karaoke-<version>-linux-x64.deb`, `.AppImage` | Ubuntu 22.04 or later, and other distributions. Untested |
+| [`packaging/arch`](docs/INSTALL.md#macos-and-linux-desktop-apps) | Arch Linux: build and install with `makepkg -si`. Starts and shows the stage; nobody has sung with it yet |
 | `karaoke-server-<version>-…` | Server only, opened from a browser |
 
 The first start asks how you will use it, creates the owner account, and lists every download with its size before fetching anything. The builds are not code-signed, so Windows SmartScreen shows a warning.
@@ -136,7 +137,7 @@ Pitch detection, scoring, echo cancelling and howling suppression were measured 
 
 - Amplifiers, mixers and speakers in a real room
 - Phones as microphones, and iPhones in general
-- The macOS and Linux desktop apps, and the Docker image
+- Singing with the Linux desktop app, anything on macOS, and the Docker image
 - A complete install on a clean computer
 
 ## Models and licences

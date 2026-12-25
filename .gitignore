@@ -33,3 +33,8 @@ __pycache__/
 .env
 .env.*
 cookies*.txt
+/packaging/arch/keyup/
+/packaging/arch/src/
+/packaging/arch/pkg/
+*.pkg.tar.zst
+/apps/desktop/src-tauri/gen/schemas/linux-schema.json
