@@ -154,6 +154,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md]
 | 人聲分離 | [BS-RoFormer Leap Xe](https://huggingface.co/pcunwa/BS-Roformer-Leap) | 最佳 | 作者未標示 | 未說明（註 1） |
 | 主唱與和聲 | [BS-RoFormer Karaoke (anvuew)](https://huggingface.co/anvuew/karaoke_bs_roformer) | 全部 | GPL-3.0 | 是（註 2） |
 | 男女對唱分開 | [BS-RoFormer Chorus Male-Female (Sucial)](https://huggingface.co/Sucial/Chorus_Male_Female_BS_Roformer) | 自行加裝（顯示卡） | CC-BY-NC-SA-4.0 | **禁止** |
+| 同性對唱分開 | [MelBand RoFormer Duet](https://huggingface.co/DryPaintMan/MelBandRoformer-Duet) | 自行加裝（顯示卡） | 作者未標示 | 未說明（註 1） |
 | 歌詞辨識與對時 | [Omnilingual CTC 1B v2](https://github.com/facebookresearch/omnilingual-asr) | 快速、均衡（處理器） | Apache-2.0 | 是 |
 | 歌詞辨識 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf)、[Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（英文） | 全部（顯示卡） | Apache-2.0 | 是 |
 | 歌詞辨識 | [FireRedASR2](https://huggingface.co/FireRedTeam/FireRedASR2-AED)（台語） | 最佳 | Apache-2.0 | 是 |

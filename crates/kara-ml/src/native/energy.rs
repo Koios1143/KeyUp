@@ -89,7 +89,7 @@ pub fn align(lines: &[AlignLine], phrases: &[(f32, f32)]) -> Option<Vec<AlignedL
             pos = end;
             r
         }).collect();
-        out.push(AlignedLine { id: l.id.clone(), tokens });
+        out.push(AlignedLine { id: l.id.clone(), tokens, fits: None });
     }
     Some(out)
 }

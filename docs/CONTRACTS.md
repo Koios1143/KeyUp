@@ -115,10 +115,11 @@ JSON Lines over stdio, UTF-8, one message per line. stdout may only carry protoc
 | ensure_models | `{ids, mirror?}` | `{paths}`, reports download progress |
 | separate | `{input, out_dir, model, karaoke_model?, stems}` | `{files:{instrumental,vocals,lead,backing}}` 48k FLAC, same length as the input |
 | transcribe | `{input(vocals), lang?, model}` | `{lang, segments:[HeardSegment]}` |
-| align | `{input(lead vocals; if some lines are uncertain, aligned once more against the full vocals), lang, model, lines:[{id,text,tokens:[..],start_ms?,end_ms?,kana?:[..],voice?}], voices?:{name:stem}}` | `{lines:[{id,tokens:[{start_ms,end_ms,confidence}]}]}` |
+| align | `{input(lead vocals; if some lines are uncertain, aligned once more against the full vocals), lang, model, lines:[{id,text,tokens:[..],start_ms?,end_ms?,kana?:[..],voice?}], voices?:{name:stem}, pair?:[voice 1, voice 2]}` | `{lines:[{id,tokens:[{start_ms,end_ms,confidence}],fits?:[0-1,0-1]}]}` (`fits`: how well a line with a `voice` is found in each of `pair`) |
 | score_readings | `{input, lang:"ja", model, lines:[{tokens:[{start_ms,end_ms,kana}]}], choices:[{line,tokens:[a,b],readings:[..]}]}` | `{models:[{model,exact,scores:[[..]],fit:[[..]]}]}` which reading of a word is sung, right after `align` with the same recording |
 | melody | `{input(lead vocals), f0_model, note_model, beat_model?("none": no beats), bpm?}` | `{f0:{hop_ms,cents,rms_db}, notes:[Note without line/token], bpm?, beats_ms?, talk_ms?:[[start,end]]}` (`talk_ms`: the periods of speech or rap rather than singing; null when there is no detection model) |
 | split_voices | `{input(all vocals), out_dir, model?, expected?}` | `{files:{male,female} or null, shares}` null if it is no duet of a man and a woman |
+| split_duet | `{input(all vocals), lead, out_dir, model?, spots?:[ms], expected?}` | `{files:{1,2} or null, shares, breaks:[ms]}` two voices without names, null if nobody sings a second melody in the lead; from each of `breaks` on they may have changed places |
 | detect_language | `{input}` | `{lang, confidence}` |
 | unload | | Frees VRAM |
 
@@ -278,8 +279,16 @@ The karaoke model leaves two equally loud singers together in the lead. With the
 - `Transport.guide_voice` (`male`, `female`, or null for all) and `set_guide_voice {voice}` (same rights as `set_mix`): the guide is only this voice, at the volume `mix.lead` and without the backing vocals. It is reset with the next song and ignored by songs without these stems.
 - `Song.duet` (`PATCH /songs/{id} {"duet": true|false|null}`): a person says whether it is a duet; null leaves it to the program. `false` removes the stems and the parts that were given. It takes effect with `POST /songs/{id}/reprocess {"stages": ["align", "melody"]}`.
 - `Song.duet_model` and `SongReview.duet_model`: id of the model that could split this song but is not installed. Only set if there is a hint (parts or overlapping lines in the lyrics, several artists, or `Song.duet`) and the computer has a graphics card. Nothing waits for it. After installing it, the same `reprocess` splits the song and clears the field.
-- The model is neither in the download plan nor in `unused`.
-- Two singers of the same sex cannot be told apart yet.
+- With neither duet model installed, the field names the one for a man and a woman: most duets are theirs, and it also knows who is who. It names `melband-roformer-duet` once that model has listened and found no man and woman.
+- Neither model is in the download plan or in `unused`.
+
+### Two singers of the same sex
+The optional model `melband-roformer-duet` (task `separation.duet`, 630 MB, needs a graphics card, no stated licence) separates any two voices, but it does not know whose they are, and after a long solo the voices may come out exchanged.
+- It is only tried if no man and woman were found and there is a hint, see above. It then listens to at most twenty excerpts of the lead, without harmonies, and separates the whole song only if two different notes are sung at once in them. The result is in `work/pair.json`, the voices in `work/voice-1.flac` and `work/voice-2.flac`. They are not in `song.stems`, so there is no guide voice to choose and archives do not contain them.
+- Parts from the source of the lyrics or from a person are kept. For each of their lines the voice in which it is found more clearly gives the notes.
+- Without such parts nobody is guessed: lines are `all`. Only lines with different words at the same time get `a` (whoever starts) and `b`, each with its own times and notes. A voice keeps its part in later overlaps for as long as it is certainly the same one; otherwise the next overlap starts with `a` again. `song.parts` is 1 if there is no such overlap.
+- An `all` line has notes for `a` and `b`, as with a man and a woman, if both are about equally loud and sing different notes. A quieter second voice is a harmony. Without a part line near it, `a` and `b` name no person.
+- If it is not clear whose line it is, the notes of an overlap have a confidence below 0.1 and are not scored.
 
 ## Japanese readings chosen by listening (2026-12-25)
 Furigana and romaji come from a dictionary, which gives the everyday reading: しゅんぷう for 春風, sung はるかぜ. After the first alignment the possible readings of each word are compared with the lead vocals, and one that clearly fits better replaces the dictionary's; the lyrics are then aligned once more.

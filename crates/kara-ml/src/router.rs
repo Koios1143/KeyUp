@@ -152,6 +152,11 @@ impl MlEngine for Router {
         for e in &self.current().order { match e.split_voices(req.clone(), ctx).await { Err(MlError::Unsupported(_) | MlError::ModelMissing(_)) => {} r => return r } }
         Err(MlError::Unsupported("splitting duets".into()))
     }
+    fn pair_model(&self) -> Option<String> { self.current().order.iter().find_map(|e| e.pair_model()) }
+    async fn split_pair(&self, req: PairRequest, ctx: &TaskCtx) -> Result<Option<Pair>> {
+        for e in &self.current().order { match e.split_pair(req.clone(), ctx).await { Err(MlError::Unsupported(_) | MlError::ModelMissing(_)) => {} r => return r } }
+        Err(MlError::Unsupported("splitting duets".into()))
+    }
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript> { self.run("transcribe", |c| c.transcribe, ctx, |e| { let r = req.clone(); async move { e.transcribe(r, ctx).await } }).await }
     async fn align(&self, req: AlignRequest, ctx: &TaskCtx) -> Result<Alignment> { self.run("align", |c| c.align, ctx, |e| { let r = req.clone(); async move { e.align(r, ctx).await } }).await }
     async fn score_readings(&self, req: ReadingsRequest, ctx: &TaskCtx) -> Result<Vec<ReadingScores>> { self.run("score_readings", |c| c.align, ctx, |e| { let r = req.clone(); async move { e.score_readings(r, ctx).await } }).await }

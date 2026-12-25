@@ -88,6 +88,7 @@ METHODS: dict[str, Callable[[dict, Ctx], dict]] = {
     "ensure_models": ensure_models,
     "separate": _task("separate", "input", "out_dir"),
     "split_voices": _task("voices", "input", "out_dir", name="split_voices"),
+    "split_duet": _task("duet", "input", "lead", "out_dir", name="split_duet"),
     "transcribe": _task("transcribe", "input"),
     "align": _task("align", "input", "lines"),
     "score_readings": _task("align", "input", "lines", "choices", name="readings"),

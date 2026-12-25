@@ -144,7 +144,7 @@ def load_aligner(rt: Runtime, lang: str, params: dict, ctx: Ctx, model: str | No
 
 
 def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
-    """params: input, lang, lines, voices?, model?, second_opinions? (default true), device?, wait_vram_s?, tier?
+    """params: input, lang, lines, voices?, pair?, model?, second_opinions? (default true), device?, wait_vram_s?, tier?
 
     One model sometimes slips on a held or slurred word, each on different ones. Every other
     installed alignment model for the language (two at most) is therefore asked as well, and
@@ -155,6 +155,9 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     A line may bring `voice`, the name of who sings it; without one everybody does. One path through the audio
     cannot be in two lines at once, so singers whose lines overlap also get a path of their own, over the same
     audio and over their own stem if `voices` {name: path} has it. Every line takes what fits it best.
+
+    `pair` are two stems of which nobody knows whose they are, or whether they stay the same person. Every singer is
+    looked for in both, and a line with a `voice` says in `fits` how well it was found in each.
     """
     lang, lines = p.get("lang") or "other", p.get("lines")
     if lang not in LANGS:
@@ -171,7 +174,9 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     own = {v: f for v, f in (p.get("voices") or {}).items() if v in alone}
     stems = {v: audio.load_mono(f, SR) for v, f in own.items()}
     levels = {v: activity(rt, s) for v, s in stems.items()}
-    single: dict[tuple[str, bool], list[list[dict]]] = {}
+    pair = [(f, audio.load_mono(f, SR)) for f in p.get("pair") or []] if alone else []
+    pair = [(f, s, activity(rt, s)) for f, s in pair]
+    single: dict[tuple[str, bool | int], list[list[dict]]] = {}
     for k, mid in enumerate(ids):
         sub = ctx.sub(0.02 + 0.97 * k / len(ids), 0.02 + 0.97 * (k + 1) / len(ids))
         try:
@@ -185,6 +190,11 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
                 if v in stems:
                     h = listen(rt, lang, p | {"input": own[v]}, mid, sub.sub(0.9, 1.0), stems[v])
                     single.setdefault((v, True), []).append(place(h, h.logp.astype(np.float32), levels[v], part, lang, sub))
+            for n, (f, s, loud) in enumerate(pair, 2):
+                h = listen(rt, lang, p | {"input": f}, mid, sub.sub(0.9, 1.0), s)
+                heard = h.logp.astype(np.float32)
+                for v, mine in alone.items():
+                    single.setdefault((v, n), []).append(place(h, heard, loud, [lines[i] for i in mine], lang, sub))
         except (ModelFailed, GpuOutOfMemory) as e:
             if k == 0:
                 raise
@@ -194,8 +204,14 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     ctx.progress(1.0)
     one = lambda r: r[0] if len(r) == 1 else agree(r)
     out = one(results)
-    for (v, stem), r in single.items():
-        _take_better(lines, out, alone[v], one(r), v, stem)
+    single = {k: one(r) for k, r in single.items()}
+    for (v, stem), found in single.items():
+        _take_better(lines, out, alone[v], found, v, bool(stem))
+    for v, mine in alone.items() if pair else ():
+        for i, *found in zip(mine, single[v, 2], single[v, 3]):
+            if lines[i].get("voice") == v and out[i]["tokens"]:
+                near = [f["tokens"] and abs(f["tokens"][0]["start_ms"] - out[i]["tokens"][0]["start_ms"]) < NEAR_MS for f in found]
+                out[i] = out[i] | {"fits": [round(_sure(f), 3) if ok else 0.0 for f, ok in zip(found, near)]}
     return {"lines": out, "models": used}
 
 
@@ -211,12 +227,14 @@ def _alone(lines: list[dict]) -> dict[str, list[int]]:
 
 # A path of its own has more freedom, so it has to fit clearly better.
 BETTER = 0.05
+NEAR_MS = 2000  # the same words found elsewhere are another line
+
+
+def _sure(l: dict) -> float:
+    return float(np.mean([t["confidence"] for t in l["tokens"]] or [0.0]))
 
 
 def _take_better(lines: list[dict], out: list[dict], mine: list[int], found: list[dict], voice: str, stem: bool) -> None:
-    def sure(l):
-        return float(np.mean([t["confidence"] for t in l["tokens"]] or [0.0]))
-
     def span(l):
         return l["tokens"][0]["start_ms"], l["tokens"][-1]["end_ms"]
 
@@ -227,7 +245,7 @@ def _take_better(lines: list[dict], out: list[dict], mine: list[int], found: lis
             continue
         a, b = span(new)
         # Over the common audio only where the one path had to choose between two lines.
-        if (stem or any(min(b, d) > max(a, c) for c, d in others)) and sure(new) > sure(out[i]) + BETTER:
+        if (stem or any(min(b, d) > max(a, c) for c, d in others)) and _sure(new) > _sure(out[i]) + BETTER:
             out[i] = new
 
 

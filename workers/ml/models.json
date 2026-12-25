@@ -36,7 +36,8 @@
       "beats": "beat-this",
       "vad": "firered-vad",
       "lid": "firered-lid",
-      "separation.voices": "bs-roformer-duet-sucial"
+      "separation.voices": "bs-roformer-duet-sucial",
+      "separation.duet": "melband-roformer-duet"
     },
     "standard": {
       "separation": "mel-roformer-kim",
@@ -60,7 +61,8 @@
       "beats": "beat-this",
       "vad": "firered-vad",
       "lid": "qwen3-asr-0.6b",
-      "separation.voices": "bs-roformer-duet-sucial"
+      "separation.voices": "bs-roformer-duet-sucial",
+      "separation.duet": "melband-roformer-duet"
     },
     "light": {
       "separation": "mel-roformer-kim",
@@ -248,6 +250,32 @@
           "url": "https://huggingface.co/Sucial/Chorus_Male_Female_BS_Roformer/resolve/bb174dcf93b46ac283390355c5cc9f3cef248aac/model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt",
           "bytes": 527121477,
           "sha256": "123c00786bdbc6bd462dddb35cd21fd6ae99ab8319f93f63a8abc1012e593d94"
+        }
+      ]
+    },
+    {
+      "id": "melband-roformer-duet",
+      "name": "MelBand RoFormer Duet",
+      "tasks": [
+        "separation.duet"
+      ],
+      "tier": "standard",
+      "family": "separation",
+      "bytes": 630204333,
+      "vram_mb": 1700,
+      "ram_mb": 3000,
+      "license": "unspecified",
+      "commercial_use": false,
+      "notice": "The author publishes no licence, so commercial use needs the author's permission. The user downloads it.",
+      "homepage": "https://huggingface.co/DryPaintMan/MelBandRoformer-Duet",
+      "repo": "DryPaintMan/MelBandRoformer-Duet",
+      "revision": "58e21d0ed2feff6597cede25a9c05ac9f1122424",
+      "files": [
+        {
+          "path": "model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt",
+          "url": "https://huggingface.co/DryPaintMan/MelBandRoformer-Duet/resolve/58e21d0ed2feff6597cede25a9c05ac9f1122424/model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt",
+          "bytes": 630204333,
+          "sha256": "9ae8ae1a7d2fab0a7c405fee27ac8332702a31d689de58c9fb6f63b30410832b"
         }
       ]
     },

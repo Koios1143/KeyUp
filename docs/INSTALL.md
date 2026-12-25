@@ -67,7 +67,7 @@ The size of the models depends on the processing option and the song languages. 
 - Fewer languages mean smaller downloads. With Mandarin only, Balanced is 5.7 GB and Best is 10.1 GB.
 - The sizes for graphics cards include the language model that reads video titles (1.3 GB). You can turn it off under Settings → "Models" → "Advanced".
 - Songs in other languages can still be imported. If a model is missing, KeyUp asks before downloading it.
-- The model that separates the two singers of a duet is optional and not included in these sizes. It is 527 MB, needs a graphics card and does not allow commercial use. Download it under Settings → "Models" → "Duets (optional)". For songs that are already in the library, choose "Reprocess" on the song's page afterwards.
+- The models that separate the two singers of a duet are optional and not included in these sizes. They need a graphics card: one for a man and a woman (527 MB, no commercial use) and one for two similar voices (630 MB, its author states no licence). Download them under Settings → "Models" → "Duets (optional)". For songs that are already in the library, choose "Reprocess" on the song's page afterwards.
 
 If you only use Simple mode, which has no vocal separation or scoring, you need the tools but not the Python environment or the models.
 

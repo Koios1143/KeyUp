@@ -67,6 +67,10 @@ impl WorkerEngine {
     }
     /// A model that only improves the result.
     fn optional(&self, task: &str) -> Option<ModelSpec> { self.model(task).filter(|m| self.store.is_ready(&m.id)) }
+    /// A model that would be of use here if it were installed.
+    fn to_offer(&self, task: &str) -> Option<String> {
+        self.model(task).filter(|m| self.env.accelerator() != Accelerator::Cpu && !m.files.is_empty() && !self.store.is_ready(&m.id)).map(|m| m.id)
+    }
 
     /// See [`crate::models::Manifest::for_lang`].
     fn for_lang(&self, task: &str, lang: Lang) -> Option<ModelSpec> {
@@ -177,7 +181,7 @@ struct WireSegment { start_ms: f64, end_ms: f64, text: String, #[serde(default)]
 #[derive(Deserialize)]
 struct WireTranscript { #[serde(default)] lang: Option<String>, segments: Vec<WireSegment> }
 #[derive(Deserialize)]
-struct WireAligned { id: String, tokens: Vec<WireToken> }
+struct WireAligned { id: String, tokens: Vec<WireToken>, #[serde(default)] fits: Option<[f32; 2]> }
 #[derive(Deserialize)]
 struct WireAlignment { lines: Vec<WireAligned> }
 #[derive(Deserialize)]
@@ -252,9 +256,8 @@ impl MlEngine for WorkerEngine {
         Ok(out)
     }
 
-    fn duet_model(&self) -> Option<String> {
-        self.model("separation.voices").filter(|m| self.env.accelerator() != Accelerator::Cpu && !m.files.is_empty() && !self.store.is_ready(&m.id)).map(|m| m.id)
-    }
+    fn duet_model(&self) -> Option<String> { self.to_offer("separation.voices") }
+    fn pair_model(&self) -> Option<String> { self.to_offer("separation.duet") }
     async fn split_voices(&self, req: VoicesRequest, ctx: &TaskCtx) -> Result<Option<Voices>> {
         #[derive(Deserialize)]
         struct Wire { files: Option<WireVoices> }
@@ -270,6 +273,20 @@ impl MlEngine for WorkerEngine {
         let v = Voices { male: req.out_dir.join(f.male), female: req.out_dir.join(f.female) };
         if !v.male.is_file() || !v.female.is_file() { return Err(MlError::Worker("split_voices: a stem was not written".into())) }
         Ok(Some(v))
+    }
+    async fn split_pair(&self, req: PairRequest, ctx: &TaskCtx) -> Result<Option<Pair>> {
+        #[derive(Deserialize)]
+        struct Wire { files: Option<WirePair>, #[serde(default)] breaks: Vec<f64> }
+        #[derive(Deserialize)]
+        struct WirePair { #[serde(rename = "1")] one: PathBuf, #[serde(rename = "2")] two: PathBuf }
+        if self.env.accelerator() == Accelerator::Cpu { return Err(MlError::Unsupported("splitting duets without a graphics card".into())) }
+        let m = self.optional("separation.duet").ok_or_else(|| MlError::ModelMissing("separation.duet".into()))?;
+        let p = json!({ "input": path(&req.input), "lead": path(&req.lead), "out_dir": path(&req.out_dir), "model": m.id, "spots": req.spots, "expected": req.expected });
+        let w: Wire = parse("split_duet", self.run("split_duet", p, &[&m], ctx).await?)?;
+        let Some(f) = w.files else { return Ok(None) };
+        let voices = [req.out_dir.join(f.one), req.out_dir.join(f.two)];
+        if !voices.iter().all(|v| v.is_file()) { return Err(MlError::Worker("split_duet: a voice was not written".into())) }
+        Ok(Some(Pair { voices, breaks: w.breaks.into_iter().map(ms).collect() }))
     }
 
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript> {
@@ -289,9 +306,10 @@ impl MlEngine for WorkerEngine {
         let [m] = many(self.ready(Work::Align(req.lang), ctx)?)?;
         let mut p = json!({ "input": path(&req.input), "model": m.id, "lines": req.lines });
         if !req.voices.is_empty() { p["voices"] = req.voices.iter().map(|(k, v)| (k.clone(), Value::from(path(v)))).collect::<serde_json::Map<_, _>>().into() }
+        if let Some(v) = &req.pair { p["pair"] = v.iter().map(|f| Value::from(path(f))).collect() }
         p["lang"] = lang_code(req.lang).unwrap_or_else(|| "other".into());
         let w: WireAlignment = parse("align", self.run("align", p, &[&m], ctx).await?)?;
-        let lines = w.lines.into_iter().map(|l| AlignedLine { id: l.id, tokens: l.tokens.into_iter().map(|t| AlignedToken { start_ms: ms(t.start_ms), end_ms: ms(t.end_ms), confidence: conf(t.confidence, 0.5) }).collect() }).collect();
+        let lines = w.lines.into_iter().map(|l| AlignedLine { id: l.id, tokens: l.tokens.into_iter().map(|t| AlignedToken { start_ms: ms(t.start_ms), end_ms: ms(t.end_ms), confidence: conf(t.confidence, 0.5) }).collect(), fits: l.fits }).collect();
         Ok(Alignment { lines, quality: Quality::High })
     }
 

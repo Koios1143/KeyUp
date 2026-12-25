@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Voices, VoicesRequest, MlEngine, MlError, ModelStore, Needs, Quality, Work, SeparateRequest, TaskCtx, TaskEvent, TranscribeRequest, VramProbe, gate::{GateConfig, GpuGate}, models::{EngineKind, Manifest}};
+use crate::{Pair, PairRequest, Voices, VoicesRequest, MlEngine, MlError, ModelStore, Needs, Quality, Work, SeparateRequest, TaskCtx, TaskEvent, TranscribeRequest, VramProbe, gate::{GateConfig, GpuGate}, models::{EngineKind, Manifest}};
 use async_trait::async_trait;
 use kara_core::{AppSettings, Lang, ModelTier, NeededItem, Scenario};
 use serde_json::{Value, json};
@@ -151,6 +151,7 @@ fn rig(script: impl Fn(usize, &str, &Value) -> Do + Send + Sync + 'static) -> Ri
         { "id": "sep2", "tasks": ["separation"], "tier": "standard", "family": "separation", "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
         { "id": "kar", "tasks": ["separation.karaoke"], "tier": "max", "family": "separation", "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
         { "id": "voi", "tasks": ["separation.voices"], "tier": "max", "family": "separation", "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
+        { "id": "two", "tasks": ["separation.duet"], "tier": "max", "family": "separation", "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
         { "id": "qwen", "tasks": ["asr.zh", "asr.other", "lid"], "tier": "max", "family": "qwen", "vram_mb": 7000, "vram_min_mb": 5500, "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] },
         { "id": "ears", "tasks": ["lid"], "tier": "max", "family": "ears", "vram_mb": 2000, "files": [{ "path": "m", "url": "https://h/m", "bytes": 1 }] } ],
         "defaults": { "max": { "lid": "ears", "asr.zh": "qwen" } } }"#, EngineKind::Worker).unwrap();
@@ -187,6 +188,24 @@ async fn a_duet_is_split_if_the_model_is_there() {
     assert!(matches!(ask("duet").await, Err(MlError::ModelMissing(_))));
     assert_eq!(r.engine.duet_model().as_deref(), Some("voi"));
     assert_eq!(r.engine.needs(Work::Separate).await, Needs { substitute: true, ..Default::default() }, "an import does not ask for it");
+}
+#[tokio::test]
+async fn two_voices_are_split_if_the_model_is_there() {
+    let r = rig(|_, m, p| {
+        assert_eq!((m, p["model"].as_str(), p["lead"].as_str(), &p["spots"], &p["expected"]), ("split_duet", Some("two"), Some("lead"), &json!([1200]), &json!(false)));
+        if p["input"] == "solo" { return Do::Reply(json!({"files": null, "shares": [0.01], "breaks": []})) }
+        let out = std::path::PathBuf::from(p["out_dir"].as_str().unwrap());
+        for n in ["voice-1.flac", "voice-2.flac"] { std::fs::write(out.join(n), "").unwrap() }
+        Do::Reply(json!({"files": {"1": out.join("voice-1.flac"), "2": "voice-2.flac"}, "breaks": [9050]}))
+    });
+    let dir = r.dir.path();
+    let ask = |input: &str| { let q = PairRequest { input: input.into(), lead: "lead".into(), out_dir: dir.into(), spots: vec![1200], expected: false }; async { r.engine.split_pair(q, &TaskCtx::detached()).await } };
+    assert!(matches!(ask("duet").await, Err(MlError::ModelMissing(_))));
+    assert_eq!(r.engine.pair_model().as_deref(), Some("two"));
+    std::fs::create_dir_all(dir.join("two")).unwrap();
+    std::fs::write(dir.join("two/m"), "x").unwrap();
+    assert_eq!((ask("solo").await.unwrap(), r.engine.pair_model()), (None, None));
+    assert_eq!(ask("duet").await.unwrap(), Some(Pair { voices: [dir.join("voice-1.flac"), dir.join("voice-2.flac")], breaks: vec![9050] }));
 }
 #[tokio::test]
 async fn separate_checks_the_reported_files() {

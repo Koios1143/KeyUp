@@ -3,7 +3,7 @@
 
 use crate::naming::SAME_LENGTH_MS;
 use crate::{
-    Library, PipelineError, PipelineEvent, Result, analysis, duet::{self, Levels, SINGERS, Singers, Split, Sung, VOICE_NOTES, VOICES}, lang::{LangBy, Signals, SongLanguage, chinese_hint, script}, jobs::{Asked, JobKind, LyricsChoice, Said}, pipeline::{Clock, Job, Pipeline, Wait, api_error, fresh_song_id, lock, now},
+    Library, PipelineError, PipelineEvent, Result, analysis, duet::{self, Duo, Levels, PAIR, PAIR_FILES, SINGERS, Singers, Split, Sung, VOICE_NOTES, VOICES}, lang::{LangBy, Signals, SongLanguage, chinese_hint, script}, jobs::{Asked, JobKind, LyricsChoice, Said}, pipeline::{Clock, Job, Pipeline, Wait, api_error, fresh_song_id, lock, now},
     names, naming::{self, Reading}, ports::{Fetched, FetchPlan, Judged, LyricQuery, MediaInput, MediaMeta, Named, Sheet, Verdict}, post, sections,
 };
 use futures_util::{StreamExt, stream};
@@ -12,7 +12,7 @@ use futures_util::{StreamExt, stream};
 pub(crate) mod review;
 use crate::jobs::BY_NAME;
 use kara_core::{Chart, ErrorCode, F0Track, GuessSource, ImportMode, ImportRequest, InfoRequest, JobNote, JobState, Lang, Line, LyricCandidate, LyricOrigin, ModelAnswer, ModelRequest, NeededItem, Note, PACKAGE_VERSION, Part, Readiness, Song, SongGuess, SourceRef, Stage, StageState, StemKind};
-use kara_ml::{AlignLine, AlignRequest, AlignedLine, HeardSegment, MelodyRequest, Quality, ReadingLine, ReadingsRequest, SeparateRequest, SungToken, TaskCtx, TaskEvent, TitleQuestion, TranscribeRequest, VoicesRequest, WordReadings, Work, native::energy};
+use kara_ml::{AlignLine, AlignRequest, AlignedLine, HeardSegment, MelodyRequest, PairRequest, Quality, ReadingLine, ReadingsRequest, SeparateRequest, SungToken, TaskCtx, TaskEvent, TitleQuestion, TranscribeRequest, VoicesRequest, WordReadings, Work, native::energy};
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, sync::{Arc, atomic::Ordering::Relaxed}, time::Duration};
 
@@ -630,6 +630,7 @@ async fn separate(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -
         let _ = std::fs::remove_dir_all(&tmp);
         lib.save_work(&id, VOICES, &Split::default())?;
         lib.save_work(&id, VOICE_NOTES, &Sung::default())?;
+        drop_pair(&lib, &id, Duo::default())?;
         let song = lib.update(&id, |s| { s.stems.retain(|k, _| k == StemKind::Original.key()); s.stems.extend(assets); s.readiness.stems = s.stems.contains_key(StemKind::Instrumental.key()); s.readiness.playable = true })?;
         // Leftovers of an earlier separation with more stems.
         for k in [StemKind::Lead, StemKind::Backing, StemKind::Vocals, StemKind::Male, StemKind::Female] {
@@ -658,10 +659,7 @@ async fn split_voices(p: &Arc<Pipeline>, song: Arc<Song>, ctx: &TaskCtx) -> Resu
     let tmp = dir.join(crate::library::WORK).join("voices");
     let _ = tokio::fs::remove_dir_all(&tmp).await;
     tokio::fs::create_dir_all(&tmp).await?;
-    // The bar of the stage has already been at its end.
-    let sink = ctx.clone();
-    let quiet = TaskCtx::new(ctx.cancel.clone(), move |e| if !matches!(e, TaskEvent::Progress { .. }) { sink.emit(e) }).with_installed_only(ctx.installed_only);
-    let r = p.engine.split_voices(VoicesRequest { input, out_dir: tmp.clone(), expected: said == Some(true) }, &quiet).await.map_err(PipelineError::from);
+    let r = p.engine.split_voices(VoicesRequest { input, out_dir: tmp.clone(), expected: said == Some(true) }, &without_progress(ctx)).await.map_err(PipelineError::from);
     let found = match r {
         Ok(v) => v,
         Err(e) => {
@@ -693,23 +691,97 @@ fn keep_voices(p: &Pipeline, id: &str, new: Option<(&kara_ml::Voices, f32)>, sai
         }
     }
     let both = [StemKind::Male, StemKind::Female];
+    let before = lib.require(id)?;
     let song = lib.update(id, |s| { if none { for k in both { s.stems.remove(k.key()); } } s.stems.extend(stems); s.duet_model = None })?;
     if none { for k in both { let _ = std::fs::remove_file(dir.join(name(k))); } }
-    if none || new.is_some() { lib.save_work(id, VOICE_NOTES, &Sung::default())? }
+    // Whoever they are is known now.
+    if new.is_some() { drop_pair(lib, id, Duo::default())? }
+    if new.is_some() || none && song.stems.len() < before.stems.len() { lib.save_work(id, VOICE_NOTES, &Sung::default())? }
     lib.save_work(id, VOICES, &Split { done: Some(!none), said })?;
     Ok(song)
 }
-/// The model to offer for this song: it looks like a duet that nobody could split yet.
+
+/// Two voices that nothing else tells apart, for songs in which no man and woman were found. Only tried if something
+/// says that two people sing, so that other songs do not wait. Kept in the work folder.
+async fn split_pair(p: &Arc<Pipeline>, song: &Song, lines: &[Line], at_once: &[(String, String)], ctx: &TaskCtx) -> Result<Option<([PathBuf; 2], Duo)>> {
+    let (id, said) = (song.id.clone(), song.duet);
+    let before: Duo = p.library.work(&id, PAIR)?.unwrap_or_default();
+    let old = pair_files(p, song)?;
+    if crate::library::is_draft(&id) { return Ok(old.map(|f| (f, before))) }
+    if said == Some(false) {
+        if before.done != Some(false) || before.said != said { drop_pair(&p.library, &id, Duo { done: Some(false), said, ..before })? }
+        return Ok(None);
+    }
+    let at = |id: &String| lines.iter().find(|l| l.id == *id);
+    let mut spots: Vec<u32> = at_once.iter().filter_map(|(a, b)| { let (a, b) = (at(a)?, at(b)?); Some(a.start_ms.max(b.start_ms).midpoint(a.end_ms.min(b.end_ms))) }).collect();
+    let told = !spots.is_empty();
+    if old.is_some() || before.done == Some(false) && before.said == said && (before.told || !told) { return Ok(old.map(|f| (f, before))) }
+    if song.mode == ImportMode::Simple || said != Some(true) && !told && !duet::hinted(&song.artist, lines) { return Ok(None) }
+    let [Some(input), Some(lead)] = [StemKind::Vocals, StemKind::Lead].map(|k| p.library.stem(song, k)) else { return Ok(None) };
+    // Harmonies cannot be told from a second singer.
+    if input == lead && !told && said != Some(true) { return Ok(None) }
+    // All over the song, as only a few are listened to.
+    let n = spots.len();
+    if n > 8 { spots = (0..8).map(|i| spots[i * n / 8]).collect() }
+    let tmp = p.library.dir(&id)?.join(crate::library::WORK).join("voices");
+    let _ = tokio::fs::remove_dir_all(&tmp).await;
+    tokio::fs::create_dir_all(&tmp).await?;
+    let r = p.engine.split_pair(PairRequest { input, lead, out_dir: tmp.clone(), spots, expected: said == Some(true) }, &without_progress(ctx)).await.map_err(PipelineError::from);
+    let kept = r.and_then(|found| {
+        let duo = Duo { done: Some(found.is_some()), said, told, breaks: found.as_ref().map(|f| f.breaks.clone()).unwrap_or_default() };
+        let work = p.library.dir(&id)?.join(crate::library::WORK);
+        if let Some(f) = &found { for (from, name) in f.voices.iter().zip(PAIR_FILES) { crate::library::rename_retry(from, &work.join(name))? } }
+        p.library.save_work(&id, VOICE_NOTES, &Sung::default())?;
+        p.library.save_work(&id, PAIR, &duo)?;
+        tracing::info!(song = %id, found = found.is_some(), breaks = duo.breaks.len(), "looked for two voices");
+        Ok(duo)
+    });
+    let _ = tokio::fs::remove_dir_all(&tmp).await;
+    match kept {
+        Ok(duo) => Ok(pair_files(p, song)?.map(|f| (f, duo))),
+        Err(e) if e.is_cancelled() => Err(e),
+        Err(e) => { tracing::debug!(song = %id, error = %e, "not looked for two voices"); Ok(None) }
+    }
+}
+/// The voices of a [`Duo`]. A draft uses those of its song.
+fn pair_files(p: &Pipeline, song: &Song) -> Result<Option<[PathBuf; 2]>> {
+    let id = song.id.strip_suffix(crate::library::DRAFT).unwrap_or(&song.id);
+    if p.library.work::<Duo>(id, PAIR)?.is_none_or(|d| d.done != Some(true)) { return Ok(None) }
+    let work = p.library.dir(id)?.join(crate::library::WORK);
+    Ok(Some(PAIR_FILES.map(|f| work.join(f))).filter(|f| f.iter().all(|f| f.is_file())))
+}
+fn drop_pair(lib: &Library, id: &str, now: Duo) -> Result<()> {
+    let work = lib.dir(id)?.join(crate::library::WORK);
+    for f in PAIR_FILES { let _ = std::fs::remove_file(work.join(f)); }
+    lib.save_work(id, PAIR, &now)
+}
+/// For work on a stage whose bar has already been at its end.
+fn without_progress(ctx: &TaskCtx) -> TaskCtx {
+    let sink = ctx.clone();
+    TaskCtx::new(ctx.cancel.clone(), move |e| if !matches!(e, TaskEvent::Progress { .. }) { sink.emit(e) }).with_installed_only(ctx.installed_only)
+}
+/// The model to offer for this song: it looks like a duet that nobody could split yet. The one for a man and a woman
+/// comes first, because most duets are theirs and it also knows who is who; the other one once that found nobody.
 fn duet_model(p: &Pipeline, song: &Song, lines: &[Line]) -> Result<Option<String>> {
     if song.duet == Some(false) || song.mode == ImportMode::Simple { return Ok(None) }
-    if p.library.work::<Split>(song.id.strip_suffix(crate::library::DRAFT).unwrap_or(&song.id), VOICES)?.is_some_and(|s| s.done.is_some()) { return Ok(None) }
-    Ok(p.engine.duet_model().filter(|_| song.duet == Some(true) || duet::hinted(&song.artist, lines)))
+    let told = || Ok::<_, PipelineError>(p.library.work::<Singers>(&song.id, SINGERS)?.and_then(|s| s.at_once).is_some_and(|v| !v.is_empty()));
+    if song.duet.is_none() && !duet::hinted(&song.artist, lines) && !told()? { return Ok(None) }
+    let id = song.id.strip_suffix(crate::library::DRAFT).unwrap_or(&song.id);
+    // Nobody has listened to a song that a person called no duet and then took it back.
+    let heard = |done: Option<bool>, said| done.filter(|_| said != Some(false));
+    let (named, pair) = (p.library.work::<Split>(id, VOICES)?.unwrap_or_default(), p.library.work::<Duo>(id, PAIR)?.unwrap_or_default());
+    let (named, pair) = (heard(named.done, named.said), heard(pair.done, pair.said));
+    if named == Some(true) || pair == Some(true) { return Ok(None) }
+    Ok(p.engine.duet_model().filter(|_| named.is_none()).or_else(|| p.engine.pair_model().filter(|_| pair.is_none())))
 }
 /// Both singers of a duet, if the recording was split.
 async fn levels(p: &Pipeline, song: &Song, ctx: &TaskCtx) -> Result<Option<Levels>> {
     let [Some(m), Some(f)] = [StemKind::Male, StemKind::Female].map(|k| p.library.stem(song, k)) else { return Ok(None) };
-    let (m, f) = (p.media.samples(&m, LEVEL_RATE, &ctx.cancel).await?, p.media.samples(&f, LEVEL_RATE, &ctx.cancel).await?);
-    blocking(move || Ok(Some(Levels::new(&m, &f, LEVEL_RATE)))).await
+    Ok(Some(levels_of(p, [&m, &f], ctx).await?))
+}
+async fn levels_of(p: &Pipeline, [a, b]: [&PathBuf; 2], ctx: &TaskCtx) -> Result<Levels> {
+    let (a, b) = (p.media.samples(a, LEVEL_RATE, &ctx.cancel).await?, p.media.samples(b, LEVEL_RATE, &ctx.cancel).await?);
+    blocking(move || Ok(Levels::new(&a, &b, LEVEL_RATE))).await
 }
 
 // ---- lyrics ----
@@ -1438,21 +1510,21 @@ async fn identify(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, heard: Option<&H
 fn timed(l: &Line) -> bool { l.end_ms > l.start_ms }
 
 /// Where the words are, by the aligner. Choirs are missing from the lead, so lines that it leaves open are looked for
-/// in the whole voice as well. `man` is his part if the two singers of a duet have stems.
-async fn locate(p: &Arc<Pipeline>, song: &Song, input: &std::path::Path, lines: &[Line], man: Option<Part>, ctx: &TaskCtx) -> kara_ml::Result<kara_ml::Alignment> {
+/// in the whole voice as well. `man` is his part if the two singers of a duet have stems, `pair` two voices without names.
+async fn locate(p: &Arc<Pipeline>, song: &Song, input: &std::path::Path, lines: &[Line], man: Option<Part>, pair: Option<&[PathBuf; 2]>, ctx: &TaskCtx) -> kara_ml::Result<kara_ml::Alignment> {
     let name = |p: Part| p.letter().to_string();
     let voices = man.map(|m| [(StemKind::Male, m), (StemKind::Female, Singers::other(m))]).into_iter().flatten().filter_map(|(k, part)| Some((name(part), p.library.stem(song, k)?))).collect::<std::collections::BTreeMap<_, _>>();
     let req: Vec<AlignLine> = lines.iter().filter(|l| !l.tokens.is_empty()).map(|l| AlignLine {
         id: l.id.clone(), text: text_of(l), tokens: l.tokens.iter().map(|t| t.text.clone()).collect(), start_ms: timed(l).then_some(l.start_ms), end_ms: timed(l).then_some(l.end_ms), kana: p.lyrics.unusual(l, song.lang), voice: (l.part != Part::All).then(|| name(l.part)),
     }).collect();
-    let ask = |input: PathBuf, voices| p.engine.align(AlignRequest { input, lang: song.lang, lines: req.clone(), voices }, ctx);
-    let mut found = ask(input.into(), voices).await?;
+    let ask = |input: PathBuf, voices, pair| p.engine.align(AlignRequest { input, lang: song.lang, lines: req.clone(), voices, pair }, ctx);
+    let mut found = ask(input.into(), voices, pair.cloned()).await?;
     let whole = p.library.stem(song, StemKind::Vocals).filter(|v| v != input);
     let sure = |l: &AlignedLine| l.tokens.iter().map(|t| t.confidence).sum::<f32>() / l.tokens.len().max(1) as f32;
     if let Some(i) = whole && found.lines.iter().any(|l| sure(l) < 0.5) {
-        match ask(i, Default::default()).await {
+        match ask(i, Default::default(), None).await {
             Ok(a) => for l in a.lines {
-                if let Some(f) = found.lines.iter_mut().find(|f| f.id == l.id) && f.tokens.len() == l.tokens.len() && sure(&l) > sure(f) + 0.05 { *f = l }
+                if let Some(f) = found.lines.iter_mut().find(|f| f.id == l.id) && f.tokens.len() == l.tokens.len() && sure(&l) > sure(f) + 0.05 { *f = AlignedLine { fits: f.fits, ..l } }
             },
             Err(e) if e.allows_fallback() => tracing::warn!(song = %song.id, error = %e, "lines were looked for in the lead only"),
             Err(e) => return Err(e),
@@ -1499,11 +1571,17 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
     let two = levels(&p, &song, &ctx).await?;
     let mut singers: Singers = p.library.work(&id, SINGERS)?.unwrap_or_default();
     let open = singers.open(&chart.lines);
-    if two.is_none() && open && !singers.given.is_empty() && p.library.work::<Split>(&id, VOICES)?.is_some_and(|s| s.done == Some(false)) {
+    let at_once = singers.at_once.get_or_insert_with(|| duet::at_once(&seen.lines)).clone();
+    let pair = if two.is_none() { split_pair(&p, &song, &seen.lines, &at_once, &ctx).await? } else { None };
+    let nobody = |p: &Pipeline| Ok::<_, PipelineError>(p.library.work::<Split>(&id, VOICES)?.is_some_and(|s| s.done == Some(false)) || p.library.work::<Duo>(&id, PAIR)?.is_some_and(|s| s.done == Some(false)));
+    if two.is_none() && pair.is_none() && open && !singers.given.is_empty() && nobody(&p)? {
         // Another recording, in which there are no two singers after all.
         chart.lines.iter_mut().for_each(|l| l.part = Part::A);
-        singers = Singers::default();
+        singers = Singers { at_once: Some(at_once.clone()), ..Default::default() };
     }
+    // Known before the lines are placed, and once they are, they may no longer overlap as much.
+    if pair.is_some() && open && singers.own.is_none() { duet::part_overlaps(&mut chart.lines, &at_once) }
+    let files = pair.as_ref().map(|x| &x.0);
     let man = |lines: &[Line]| two.as_ref().and_then(|t| t.man(lines));
     // Who sings what follows from where the lines are.
     let give = |lines: &mut [Line], at: &[Line]| {
@@ -1522,7 +1600,7 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
     let mut can = !by_pattern && input.is_some() && p.engine.capabilities().await.align != Quality::None;
     if can { match gate(&p, &j, Stage::Align, Work::Align(song.lang), None, &mut ctx).await { Gate::Go { .. } => {} Gate::Leave => can = false, Gate::Ask(a) => return Ok(Outcome::Ask(a)) } }
     if let Some(i) = input.clone().filter(|_| can) {
-        match locate(&p, &song, &i, &chart.lines, man(&chart.lines), &ctx).await {
+        match locate(&p, &song, &i, &chart.lines, man(&chart.lines), files, &ctx).await {
             Ok(a) => {
                 // Guessed times say nothing about sounds.
                 let new = if a.quality == Quality::High { reread(&p, &song, &i, &chart.lines, &a.lines, &ctx).await } else { Ok(None) };
@@ -1540,7 +1618,7 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
                     let mut lines = new.unwrap_or_else(|| chart.lines.clone());
                     let mut at = at;
                     for ((l, a), c) in lines.iter_mut().zip(&mut at).zip(&chart.lines) { (l.part, a.part) = (c.part, c.part) }
-                    match locate(&p, &song, &i, &lines, man(&at), &ctx).await {
+                    match locate(&p, &song, &i, &lines, man(&at), files, &ctx).await {
                         Ok(a) => (chart.lines, found) = (lines, Some(a.lines)),
                         Err(e) if e.allows_fallback() => tracing::warn!(song = %id, error = %e, "the readings stay as they are"),
                         Err(e) => return Err(e.into()),
@@ -1567,6 +1645,7 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
     let source = aligner.then(|| chart.lines.clone());
     let word_sync = p.library.work::<Evidence>(&id, EVIDENCE)?.unwrap_or_default().word_sync;
     let overlap = post::overlapping(&chart.lines);
+    let fits = found.iter().flatten().filter_map(|a| Some((a.id.clone(), a.fits?))).collect();
     for a in found.into_iter().flatten() {
         let Some(l) = chart.lines.iter_mut().find(|l| l.id == a.id && l.tokens.len() == a.tokens.len()) else { continue };
         let sure = a.tokens.iter().map(|t| t.confidence).sum::<f32>() / a.tokens.len().max(1) as f32;
@@ -1600,6 +1679,11 @@ async fn align(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> R
     p.library.save_work(&id, TIMING, &times.unwrap_or_default())?;
     if aligner || chart.lines.iter().all(timed) { let at = chart.lines.clone(); give(&mut chart.lines, &at); }
     singers.man = man(&chart.lines);
+    singers.own = match &pair {
+        Some(([a, b], duo)) => { let equal = levels_of(&p, [a, b], &ctx).await?.equal(&chart.lines); Some(duet::Owners { equal, ..duet::follow(&mut chart.lines, &fits, &duo.breaks, open) }) }
+        None => None,
+    };
+    if open && singers.own.is_some() { singers.given = chart.lines.iter().map(|l| (l.id.clone(), l.part)).collect() }
     if open && two.is_some() { singers.given = if post::count_parts(&chart.lines) > 1 { chart.lines.iter().map(|l| (l.id.clone(), l.part)).collect() } else { Default::default() } }
     p.library.save_work(&id, SINGERS, &singers)?;
     let p2 = p.clone();
@@ -1620,8 +1704,12 @@ fn compose(p: &Pipeline, j: &Job, song: &Song, seen: &Chart, mut chart: Chart) -
     if let Some(f0) = &f0 { let t: post::SourceTiming = lib.work(&song.id, TIMING)?.unwrap_or_default(); post::hold_words(&mut chart.lines, f0, &t.lines) }
     let notes = lib.work::<Vec<Note>>(&song.id, NOTES)?;
     let sung: Sung = lib.work(&song.id, VOICE_NOTES)?.unwrap_or_default();
-    let man = lib.work::<Singers>(&song.id, SINGERS)?.and_then(|s| s.man).filter(|_| sung.iter().all(|v| !v.is_empty()));
-    let map = |lines: &[Line], n: &Vec<Note>| match man { Some(m) => duet::notes(lines, m, sung.clone(), n.clone()), None => post::map_notes(lines, n.clone()) };
+    let singers = lib.work::<Singers>(&song.id, SINGERS)?.filter(|_| sung.iter().all(|v| !v.is_empty())).unwrap_or_default();
+    let map = |lines: &[Line], n: &Vec<Note>| match (singers.man, &singers.own) {
+        (Some(m), _) => duet::notes(lines, m, sung.clone(), n.clone()),
+        (_, Some(o)) => duet::pair_notes(lines, o, &sung, n.clone()),
+        _ => post::map_notes(lines, n.clone()),
+    };
     let talk = lib.work::<Option<Vec<(u32, u32)>>>(&song.id, TALK)?.flatten().zip(f0.as_ref());
     let by_hand = lib.work::<bool>(&song.id, EDITED)?.unwrap_or(false);
     if let Some((talk, f0)) = &talk {
@@ -1755,9 +1843,9 @@ async fn melody(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx) -> 
     Ok(Done)
 }
 
-/// Notes of the man and of the woman, both empty if there are no two singers.
+/// Notes of the man and of the woman, or of the two voices of a [`Duo`]. Both empty if there are no two singers.
 async fn melodies(p: &Pipeline, song: &Song, ctx: &TaskCtx) -> Result<Sung> {
-    let [Some(m), Some(f)] = [StemKind::Male, StemKind::Female].map(|k| p.library.stem(song, k)) else { return Ok(Sung::default()) };
+    let [m, f] = match [StemKind::Male, StemKind::Female].map(|k| p.library.stem(song, k)) { [Some(m), Some(f)] => [m, f], _ => match pair_files(p, song)? { Some(f) => f, None => return Ok(Sung::default()) } };
     let one = |input| p.engine.melody(MelodyRequest { input, mix: None, bpm: None, notes_only: true }, ctx);
     Ok([one(m).await?.notes, one(f).await?.notes])
 }

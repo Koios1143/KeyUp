@@ -76,7 +76,9 @@ impl Outline {
     fn sung_sections(&self) -> usize { self.lines.iter().filter(|l| !l.background && !(self.duet && l.all)).map(|l| self.section(l)).collect::<std::collections::HashSet<_>>().len() }
     fn new_section(&self, sections: bool, last: Option<Span>, l: &Span, count: usize) -> bool {
         let Some(p) = last else { return false };
-        if sections && self.sections.len() > 1 { return self.section(&p) != self.section(l); }
+        if sections && self.sections.len() > 1 {
+            return self.section(&p) != self.section(l);
+        }
         count >= VERSE || l.start.saturating_sub(p.end) >= BREAK_MS
     }
     /// 自己分配的內容：不認得或已經不在的人，改由每句輪流補上。長度不同時全部重新分配。

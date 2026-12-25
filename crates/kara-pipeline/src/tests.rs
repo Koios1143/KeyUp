@@ -595,6 +595,47 @@ async fn a_duet_has_two_parts_with_their_own_notes() {
     assert!(!s.stems.contains_key("male") && !r.p.library().dir(&s.id).unwrap().join("male.flac").exists());
 }
 
+/// Two lines at once, one for everybody after them.
+const ROUND: &str = "2000|hello world\n2500|another line\n14000|the last one";
+
+#[tokio::test]
+async fn two_singers_without_names() {
+    let r = Rig::new();
+    let import = async || { let mut q = request("https://example.com/abc"); q.lyrics = Some(ROUND.into()); r.end(&r.p.submit(q, None).unwrap().id).await; only_song(&r) };
+    let s = import().await;
+    assert_eq!((s.duet_model.as_deref(), s.parts), (Some("duo"), 1), "the usual one first");
+    { let mut v = r.script.voices.lock().unwrap(); v.insert("voice-1.flac".into(), vec![(2000, 5000), (14_000, 17_000)]); v.insert("voice-2.flac".into(), vec![(2500, 5500), (14_000, 17_000)]); }
+    let again = async |stages: &[Stage]| { r.end(&r.p.reprocess(&s.id, stages, None).unwrap().id).await; let s = only_song(&r); let c = r.p.library().chart(&s.id).unwrap(); (s, c) };
+    let both = [Stage::Align, Stage::Melody];
+    let (a, b, all) = (Part::A, Part::B, Part::All);
+    let parts = |c: &Chart| c.lines.iter().map(|l| l.part).collect::<Vec<_>>();
+    let sung = |c: &Chart, line| { let mut v: Vec<_> = c.notes.iter().filter(|n| n.line == Some(line)).map(|n| (n.part, n.midi as u32)).collect(); v.sort(); v.dedup(); v };
+    let (s, c) = again(&both).await;
+    assert_eq!((parts(&c), s.parts, s.duet_model.clone()), (vec![a, b, all], 2, None));
+    assert_eq!([0, 1, 2].map(|i| sung(&c, i)), [vec![(a, 65)], vec![(b, 69)], vec![(a, 65), (b, 69)]]);
+    assert_eq!(s.stems.len(), 4, "nobody could choose one of them");
+    let dir = r.p.library().dir(&s.id).unwrap().join("work");
+    assert!(dir.join("voice-1.flac").is_file() && dir.join("voice-2.flac").is_file());
+    // Heard once, and the same again.
+    assert_eq!((again(&both).await.1.notes, r.script.count("pair")), (c.notes.clone(), 1));
+    // Whoever says that there is one singer is right.
+    r.p.library().update(&s.id, |s| s.duet = Some(false)).unwrap();
+    let (s, c) = again(&both).await;
+    assert_eq!((parts(&c), s.parts, s.duet_model.clone(), dir.join("voice-1.flac").exists()), (vec![a; 3], 1, None, false));
+    // Nobody heard: not asked again.
+    r.p.library().update(&s.id, |s| s.duet = None).unwrap();
+    r.script.voices.lock().unwrap().insert("voice-1.flac".into(), vec![]);
+    again(&both).await;
+    assert_eq!((again(&both).await.0.duet_model.as_deref(), r.script.count("pair")), (Some("duo"), 2));
+}
+#[tokio::test]
+async fn nobody_looks_for_two_voices_without_a_reason() {
+    let r = Rig::new();
+    r.script.voices.lock().unwrap().insert("voice-1.flac".into(), vec![(2000, 5000)]);
+    r.end(&r.import().id).await;
+    assert_eq!((r.script.count("pair"), only_song(&r).parts), (0, 1));
+}
+
 #[tokio::test]
 async fn a_missing_duet_model_is_only_an_offer() {
     let r = Rig::new();

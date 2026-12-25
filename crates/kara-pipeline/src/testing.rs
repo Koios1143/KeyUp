@@ -3,7 +3,7 @@
 use crate::{Library, Pipeline, PipelineConfig, PipelineError, PipelineEvent, Result, ports::*};
 use async_trait::async_trait;
 use kara_core::*;
-use kara_ml::{Voices, VoicesRequest, AlignRequest, AlignedLine, AlignedToken, Alignment, Capabilities, HeardSegment, Melody, MelodyRequest, MlEngine, MlError, Needs, Quality, ReadingScores, ReadingsRequest, Work, SeparateOutput, SeparateRequest, TaskCtx, TaskEvent, TitleAnswer, TitleQuestion, TranscribeRequest, Transcript};
+use kara_ml::{Pair, PairRequest, Voices, VoicesRequest, AlignRequest, AlignedLine, AlignedToken, Alignment, Capabilities, HeardSegment, Melody, MelodyRequest, MlEngine, MlError, Needs, Quality, ReadingScores, ReadingsRequest, Work, SeparateOutput, SeparateRequest, TaskCtx, TaskEvent, TitleAnswer, TitleQuestion, TranscribeRequest, Transcript};
 use std::{collections::{BTreeMap, HashMap, VecDeque}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
 use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
@@ -204,6 +204,15 @@ impl MlEngine for FakeEngine {
         let [male, female] = ["male", "female"].map(|n| { let f = r.out_dir.join(n); std::fs::write(&f, n).unwrap(); f });
         Ok(Some(Voices { male, female }))
     }
+    fn pair_model(&self) -> Option<String> { (!self.script.voices.lock().unwrap().contains_key("voice-1.flac")).then(|| "two".into()) }
+    async fn split_pair(&self, r: PairRequest, _: &TaskCtx) -> Result<Option<Pair>, MlError> {
+        assert!(r.input.ends_with("vocals.flac") && r.lead.is_file());
+        if !self.script.voices.lock().unwrap().contains_key("voice-1.flac") { return Err(MlError::Unsupported("off".into())) }
+        self.script.next("pair");
+        if self.script.voices.lock().unwrap()["voice-1.flac"].is_empty() { return Ok(None) }
+        let voices = ["one", "two"].map(|n| { let f = r.out_dir.join(n); std::fs::write(&f, n).unwrap(); f });
+        Ok(Some(Pair { voices, breaks: vec![] }))
+    }
     async fn transcribe(&self, r: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript, MlError> {
         assert!(r.input.ends_with("vocals.flac") || r.input.ends_with("lead.flac"));
         self.langs.lock().unwrap().push(r.lang);
@@ -217,7 +226,7 @@ impl MlEngine for FakeEngine {
         self.script.ml("align", ctx).await?;
         assert!(r.voices.iter().all(|(v, f)| f.is_file() && r.lines.iter().any(|l| l.voice.as_ref() == Some(v))));
         if !r.voices.is_empty() { self.script.next("align voices"); }
-        let lines = r.lines.iter().enumerate().map(|(i, l)| { let s = l.start_ms.unwrap_or(2000 + i as u32 * 6000); AlignedLine { id: l.id.clone(), tokens: (0..l.tokens.len() as u32).map(|k| AlignedToken { start_ms: s + k * 700, end_ms: s + k * 700 + 600, confidence: 0.9 }).collect() } }).collect();
+        let lines = r.lines.iter().enumerate().map(|(i, l)| { let s = l.start_ms.unwrap_or(2000 + i as u32 * 6000); AlignedLine { id: l.id.clone(), tokens: (0..l.tokens.len() as u32).map(|k| AlignedToken { start_ms: s + k * 700, end_ms: s + k * 700 + 600, confidence: 0.9 }).collect(), fits: r.pair.as_ref().and(l.voice.as_ref()).map(|v| if v == "a" { [0.8, 0.3] } else { [0.3, 0.8] }) } }).collect();
         Ok(Alignment { lines, quality: Quality::High })
     }
     async fn score_readings(&self, r: ReadingsRequest, ctx: &TaskCtx) -> Result<Vec<ReadingScores>, MlError> {
@@ -229,7 +238,7 @@ impl MlEngine for FakeEngine {
         assert_eq!(r.notes_only, !(r.input.ends_with("vocals.flac") || r.input.ends_with("lead.flac")));
         self.script.ml("melody", ctx).await?;
         if r.notes_only {
-            let (name, midi) = if r.input.ends_with("male.flac") { ("male.flac", 48.0) } else { ("female.flac", 72.0) };
+            let (name, midi) = [("male.flac", 48.0), ("female.flac", 72.0), ("voice-1.flac", 65.0), ("voice-2.flac", 69.0)].into_iter().find(|n| r.input.ends_with(n.0)).unwrap();
             let notes = self.script.voices.lock().unwrap()[name].iter().map(|s| Note { start_ms: s.0, end_ms: s.1, midi, part: Part::A, line: None, token: None, confidence: 0.9 }).collect();
             return Ok(Melody { f0: F0Track { hop_ms: 10.0, cents: vec![], rms_db: vec![] }, notes, bpm: None, beats_ms: vec![], downbeats_ms: vec![], talk: None, quality: Quality::High });
         }

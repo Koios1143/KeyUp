@@ -101,6 +101,17 @@ impl SeparateOutput {
 pub struct VoicesRequest { pub input: PathBuf, pub out_dir: PathBuf, /** Somebody said that it is one, so less proof will do. */ pub expected: bool }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Voices { pub male: PathBuf, pub female: PathBuf }
+/// Vocals that may be sung by two people whom nothing else tells apart.
+#[derive(Debug, Clone)]
+pub struct PairRequest {
+    pub input: PathBuf, /** Without harmonies, which sound like a second singer. */ pub lead: PathBuf, pub out_dir: PathBuf,
+    /// Where two lines are sung at the same time.
+    pub spots: Vec<u32>,
+    pub expected: bool,
+}
+/// Nobody knows whose voices they are, and from each of `breaks` (ms) on they may have changed places.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pair { pub voices: [PathBuf; 2], pub breaks: Vec<u32> }
 
 #[derive(Debug, Clone)]
 pub struct TranscribeRequest {
@@ -130,11 +141,11 @@ pub struct AlignLine {
     pub voice: Option<String>,
 }
 #[derive(Debug, Clone)]
-pub struct AlignRequest { pub input: PathBuf, pub lang: Lang, pub lines: Vec<AlignLine>, /** Recordings of single singers, by the names in `lines`. */ pub voices: BTreeMap<String, PathBuf> }
+pub struct AlignRequest { pub input: PathBuf, pub lang: Lang, pub lines: Vec<AlignLine>, /** Recordings of single singers, by the names in `lines`. */ pub voices: BTreeMap<String, PathBuf>, /** See [`Pair`]. */ pub pair: Option<[PathBuf; 2]> }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub struct AlignedToken { pub start_ms: u32, pub end_ms: u32, #[serde(default)] pub confidence: f32 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct AlignedLine { pub id: String, pub tokens: Vec<AlignedToken> }
+pub struct AlignedLine { pub id: String, pub tokens: Vec<AlignedToken>, /** How well the line fits each voice of a [`Pair`]. */ #[serde(default)] pub fits: Option<[f32; 2]> }
 #[derive(Debug, Clone, Default)]
 pub struct Alignment { pub lines: Vec<AlignedLine>, pub quality: Quality }
 
@@ -176,6 +187,10 @@ pub trait MlEngine: Send + Sync {
     /// A stem for the man and one for the woman if the song is a duet of the two, otherwise `None`. Without the model,
     /// or where it would take minutes, this fails like any other missing model.
     async fn split_voices(&self, _: VoicesRequest, _: &TaskCtx) -> Result<Option<Voices>> { Err(MlError::Unsupported("splitting duets".into())) }
+    /// Like [`Self::duet_model`], for [`Self::split_pair`].
+    fn pair_model(&self) -> Option<String> { None }
+    /// Both voices if two people sing different notes at the same time, whoever they are. Fails like [`Self::split_voices`].
+    async fn split_pair(&self, _: PairRequest, _: &TaskCtx) -> Result<Option<Pair>> { Err(MlError::Unsupported("splitting duets".into())) }
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript>;
     async fn align(&self, req: AlignRequest, ctx: &TaskCtx) -> Result<Alignment>;
     /// Compares readings by ear, one result per model that can. Cheap right after [`Self::align`] with the same recording.

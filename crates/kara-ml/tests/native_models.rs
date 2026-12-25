@@ -105,6 +105,6 @@ async fn real_song() {
     for s in &h.segments { println!("{:>6}–{:<6} {}", s.start_ms, s.end_ms, s.text) }
     let lines: Vec<AlignLine> = h.segments.iter().take(6).enumerate().map(|(i, s)| AlignLine { id: i.to_string(), text: s.text.clone(), tokens: s.tokens.iter().map(|t| t.text.clone()).collect(), start_ms: None, end_ms: None, kana: None, voice: None }).collect();
     // Aligning what was just read has to give the same times back.
-    let a = e.align(AlignRequest { input: v, lang: h.lang, lines, voices: Default::default() }, &ctx).await.unwrap();
+    let a = e.align(AlignRequest { input: v, lang: h.lang, lines, voices: Default::default(), pair: None }, &ctx).await.unwrap();
     for (l, s) in a.lines.iter().zip(&h.segments) { println!("{:?} vs {}", l.tokens.first(), s.start_ms) }
 }

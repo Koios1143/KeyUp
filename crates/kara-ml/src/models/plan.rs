@@ -66,8 +66,8 @@ mod tests {
         let zh = ids(ModelTier::Max, &[Lang::Zh]);
         assert!(!zh.iter().any(|m| m == "wav2vec2-ja" || m == "cohere-transcribe-2"), "{zh:?}");
         assert!(zh.iter().all(|m| usual.contains(m)), "adding languages only adds models");
-        let (m, duet) = (Manifest::embedded(), "bs-roformer-duet-sucial");
-        assert!(!usual.iter().any(|i| i == duet) && m.get(duet).unwrap().is_extra(), "an offer, not a need");
+        let m = Manifest::embedded();
+        for duet in ["bs-roformer-duet-sucial", "melband-roformer-duet"] { assert!(!usual.iter().any(|i| i == duet) && m.get(duet).unwrap().is_extra(), "an offer, not a need") }
         assert!(usual.iter().all(|i| !m.get(i).unwrap().is_extra()));
     }
     #[test]

@@ -94,9 +94,9 @@ class BandSplit(nn.Module):
 
 
 class MaskEstimator(nn.Module):
-    def __init__(self, dim: int, sizes: list[int], depth: int):
+    def __init__(self, dim: int, sizes: list[int], depth: int, expansion: int = 4):
         super().__init__()
-        hidden = dim * 4
+        hidden = dim * expansion
         self.to_freqs = nn.ModuleList()
         for n in sizes:
             dims = [dim, *[hidden] * (depth - 1), n * 2]
@@ -114,7 +114,7 @@ class MaskEstimator(nn.Module):
 class BandRoformer(nn.Module):
     """Stereo in, stereo stems out, one after another in the channels. `mel_bands` selects the Mel-Band variant."""
 
-    def __init__(self, dim: int, depth: int, *, bands: list[int] | None = None, mel_bands: int = 0, hop: int = 512, heads: int = 8, dim_head: int = 64, mask_depth: int = 2, n_fft: int = 2048, stems: int = 1):
+    def __init__(self, dim: int, depth: int, *, bands: list[int] | None = None, mel_bands: int = 0, hop: int = 512, heads: int = 8, dim_head: int = 64, mask_depth: int = 2, mask_expansion: int = 4, n_fft: int = 2048, stems: int = 1):
         super().__init__()
         self.n_fft, self.hop = n_fft, hop
         t_rot, f_rot = Rotary(dim_head), Rotary(dim_head)
@@ -138,7 +138,7 @@ class BandRoformer(nn.Module):
             assert bands and sum(bands) == n_fft // 2 + 1
         sizes = [4 * b for b in bands]  # complex x stereo
         self.band_split = BandSplit(dim, sizes)
-        self.mask_estimators = nn.ModuleList(MaskEstimator(dim, sizes, mask_depth + mel) for _ in range(stems))
+        self.mask_estimators = nn.ModuleList(MaskEstimator(dim, sizes, mask_depth + mel, mask_expansion) for _ in range(stems))
         self.register_buffer("window", torch.hann_window(n_fft), persistent=False)
 
     def forward(self, audio: torch.Tensor, step=None) -> torch.Tensor:

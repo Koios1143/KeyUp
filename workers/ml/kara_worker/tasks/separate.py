@@ -33,6 +33,7 @@ ARCH = {
     "bs-roformer-leap-xe": dict(file="Xe/bs_leap_xe_voc.ckpt", chunk=881559, net=dict(dim=256, depth=16, bands=_B["xe"], hop=512)),
     "bs-roformer-karaoke-anvuew": dict(file="karaoke_bs_roformer_anvuew.ckpt", chunk=640000, net=dict(dim=256, depth=12, bands=_B["std"], hop=512)),
     "bs-roformer-duet-sucial": dict(file="model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt", chunk=352800, net=dict(dim=384, depth=8, bands=_B["std"], hop=441, stems=2)),
+    "melband-roformer-duet": dict(file="model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt", chunk=352800, net=dict(dim=384, depth=6, mel_bands=60, mask_expansion=2, hop=441, stems=2)),
     "mel-roformer-kim": dict(file="MelBandRoformer.ckpt", chunk=352800, net=dict(dim=384, depth=6, mel_bands=60, hop=441)),
 }
 
