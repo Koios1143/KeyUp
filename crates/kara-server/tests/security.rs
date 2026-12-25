@@ -210,7 +210,7 @@ async fn one_device_cannot_fill_the_room() {
 // ---- 9 匯入後點歌 ----
 #[tokio::test]
 async fn importing_into_the_queue_follows_the_queue_rules() {
-    let s = start(Opts { patch: json!({"party": {"autoplay": false, "max_per_person": 1}}), ..Default::default() }).await;
+    let s = start(Opts { patch: json!({"party": {"autoplay": false, "max_per_person": 1, "can_import": "everyone"}}), ..Default::default() }).await;
     let (o, _) = s.owner().await;
     let (g, gid) = s.guest("G").await;
     s.template();

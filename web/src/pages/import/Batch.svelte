@@ -5,6 +5,7 @@
   import Field from '@/lib/ui/Field.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Pick from '../settings/Pick.svelte';
+  import { canKeep } from './allowed';
   import Check from './Check.svelte';
   import { listKind, span } from './parse';
   import { imports as im, type Batch } from './store.svelte';
@@ -23,11 +24,11 @@
     <Check {rows} picked={im.picked} onpick={(s) => (im.picked = s)} disabled={busy} label={t('import.batch.title')}>{#snippet summary()}{t('import.batch.count', { n: chosen.length, all: b.hits.length })}{#if total}{t('common.sep.comma')}{span(total)}{/if}{#if inLib}{t('common.sep.comma')}{t('import.batch.in_library', { n: inLib })}{/if}{/snippet}
       {#snippet extra(r)}<button class="smp" type="button" aria-pressed={im.simples.has(r.key)} aria-label="{t('import.simple')}{t('common.sep.colon')}{r.title}" title={t('import.simple_hint')} disabled={busy || r.disabled || !im.picked.has(r.key) || !!r.tag} onclick={() => im.toggleSimple(r.key)}>{t('import.simple_tag')}</button>{/snippet}</Check>
     <form onsubmit={(e) => { e.preventDefault(); im.startBatch(); }}>
-      <div class="to"><b id="{id}-t">{t('import.batch.to')}</b><Pick label={t('import.batch.to')} value={im.target} disabled={busy} options={[{ value: '', label: t('import.batch.no_list') }, ...im.lists.map((l) => ({ value: l.id, label: l.name })), { value: 'new', label: t('import.batch.new_list') }]} onchange={(v) => (im.target = v)} /></div>
+      {#if canKeep()}<div class="to"><b id="{id}-t">{t('import.batch.to')}</b><Pick label={t('import.batch.to')} value={im.target} disabled={busy} options={[{ value: '', label: t('import.batch.no_list') }, ...im.lists.map((l) => ({ value: l.id, label: l.name })), { value: 'new', label: t('import.batch.new_list') }]} onchange={(v) => (im.target = v)} /></div>{/if}
       {#if im.target === 'new'}<div class="name"><Field label={t('import.batch.list_name')} maxlength={80} required disabled={busy} autocomplete="off" bind:value={im.listName} /></div>{/if}
       <Button variant="primary" type="submit" {busy} disabled={!chosen.length || (im.target === 'new' && !im.listName.trim())}>{t('import.batch.start', { n: chosen.length })}</Button>
     </form>
-    <p class="dim">{im.target ? t('import.batch.list_hint') : t('import.batch.bg_hint')}</p>
+    <p class="dim">{im.target ? t('import.batch.list_hint') : canKeep() ? t('import.batch.bg_hint') : t('import.once_only')}</p>
   {/if}
 </section>
 

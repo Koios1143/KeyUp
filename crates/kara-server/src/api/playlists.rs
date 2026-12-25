@@ -78,6 +78,8 @@ pub struct NewItem { song_id: Id, key: Option<i32> }
 pub async fn add(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(b): Body<NewItem>) -> ApiResult<(StatusCode, Json<Playlist>)> {
     open(&app, &auth, &id, Need::Edit).await?;
     let (me, pid, song) = (auth.login()?.id.clone(), id.clone(), b.song_id.clone());
+    // 放進歌單的歌會留在曲庫。
+    if super::songs::song(&app, &song).await?.temporary { super::imports::can_keep(&app, &auth)?; }
     app.db.write(move |c| db::add_song(c, &pid, &b.song_id, b.key, &me)).await?;
     super::songs::keep(&app, &song).await?;
     Ok((StatusCode::CREATED, changed(&app, &id).await?))

@@ -6,6 +6,7 @@
   import Button from '@/lib/ui/Button.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Needs from './Needs.svelte';
+  import { canKeep } from './allowed';
   import { count, jobLine } from './line';
   import { begun, isSimple, modelFailed } from './progress';
   import { enqueue, imports, isLive, ready } from './store.svelte';
@@ -14,7 +15,7 @@
   /** 記在頁面狀態裡，換組時不會自己收起來。 */
   const open = $derived(imports.opened.has(job.id));
   const on = $derived(isLive(job)), idle = $derived(on && !begun(job)), can = $derived(ready(job));
-  const simple = $derived(isSimple(job)), host = $derived(job.host ?? null), stuck = $derived(job.state === 'waiting_for_host'), once = $derived(job.temporary), steps = $derived(job.stages.filter((s) => s.state !== 'skipped')), unsure = $derived(job.state === 'done' && !!job.song_id && !simple && !!imports.doubt[job.song_id]);
+  const simple = $derived(isSimple(job)), host = $derived(job.host ?? null), stuck = $derived(job.state === 'waiting_for_host'), once = $derived(job.temporary), steps = $derived(job.stages.filter((s) => s.state !== 'skipped')), unsure = $derived(job.state === 'done' && !!job.song_id && !simple && !once && !!imports.doubt[job.song_id]);
   $effect(() => { if (job.state === 'done' && job.song_id && !simple) imports.check(job.song_id); });
   const line = $derived(jobLine(job));
   const FIX: Partial<Record<ErrorCode, { text: string; href: string }>> = $derived({ source_needs_login: { text: t('import.fix.cookies'), href: '/settings/import?f=cookies' }, source_tool_outdated: { text: t('import.fix.tool'), href: '/settings/import' }, model_missing: { text: t('import.fix.models'), href: '/settings/models?f=models' }, gpu_out_of_memory: { text: t('import.fix.smaller'), href: '/settings/models?f=tier' }, disk_full: { text: t('import.fix.space'), href: '/settings/library?f=usage' }, lyrics_not_found: { text: t('import.fix.lyrics'), href: `/songs/${job.song_id}/edit` } });
@@ -24,7 +25,7 @@
 <li class={{ idle }}>
   <span class="pic">{#if job.thumbnail && !bad}<img src={job.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => (bad = true)} />{:else}<b aria-hidden="true">{[...job.title][0] ?? ''}</b>{/if}</span>
   <div class="main">
-    <b class="cut" title={job.title}>{job.title}</b>{#if job.artist || (simple && on) || once}<small class="cut">{[job.artist, once ? t('import.once_tag') : simple && on ? t('import.simple') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{/if}
+    <b class="cut" title={job.title}>{job.title}</b>{#if job.artist || (simple && on) || once}<small class="cut">{[job.artist, once ? t('import.once_tag') : '', simple && on ? t('import.simple') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{/if}
     <p class={['num', { err: job.state === 'failed' }]} role="status">{line}</p>
     {#if on && !idle}<i class="bar" role="progressbar" aria-label={job.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.progress * 100)}><u style:transform="scaleX({job.progress})"></u></i>{/if}
     {#if host && on && !stuck}<small>{t(job.library_song ? 'import.from_library' : 'import.on_host', { name: host })}</small>{/if}{#if can && on}<small class="ok">{t('import.playable')}</small>{/if}{#if once && on}<small>{t('import.once_wait')}</small>{/if}{#if unsure}<small class="warn">{t('import.unsure')}</small>{/if}
@@ -33,7 +34,7 @@
   <div class="do">
     {#if can}<Button variant={on ? 'primary' : 'soft'} onclick={() => enqueue(job.song_id!, job.title)}><ListPlus size={20} />{t('import.add')}</Button>{/if}
     {#if stuck}{#if !simple && !job.library_song}<Button onclick={() => imports.toSimple(job)}>{t('import.to_simple')}</Button>{/if}{#if !job.library_song}<Button variant="ghost" onclick={() => imports.runHere(job)}>{t('import.run_here')}</Button>{:else}<Button onclick={() => imports.retry(job)}><RotateCw size={18} />{t('import.retry')}</Button>{/if}{/if}
-    {#if once && job.state === 'done' && job.song_id}<Button variant="ghost" onclick={() => imports.keep(job)}>{t('import.keep')}</Button>{/if}
+    {#if once && job.state === 'done' && job.song_id && !session.isGuest && canKeep()}<Button variant="ghost" onclick={() => imports.keep(job)}>{t('import.keep')}</Button>{/if}
     {#if unsure}<Button href="/songs/{job.song_id}/edit">{t('import.check_lyrics')}</Button>{/if}{#if (unsure || modelFailed(job)) && !job.library_song}<Button onclick={() => imports.toSimple(job)}>{t('import.to_simple')}</Button>{/if}
     {#if allowed}<Button href={allowed.href}>{allowed.text}</Button>{/if}
     {#if job.state === 'failed' || job.state === 'cancelled'}<Button variant={allowed ? 'ghost' : 'soft'} onclick={() => imports.retry(job)}><RotateCw size={18} />{t('import.retry')}</Button>{/if}

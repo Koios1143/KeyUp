@@ -63,6 +63,7 @@ pub async fn patch(State(app): State<AppState>, auth: Auth, Path(id): Path<Strin
     if s.difficulty.is_some_and(|d| !(1.0..=10.0).contains(&d)) { return Err(AppError::invalid("difficulty must be 1-10")); }
     if s.preview_ms > s.duration_ms || s.sections.len() > 200 || s.sections.iter().any(|x| x.start_ms > x.end_ms) { return Err(AppError::invalid("time is out of range")); }
     if s.temporary && !old.temporary { return Err(AppError::invalid("a library song cannot become temporary")); }
+    if old.temporary && !s.temporary { super::imports::can_keep(&app, &auth)?; }
     if !s.temporary { keep(&app, &id).await?; }
     // 只寫入這次要改的欄位，其他欄位可能正由匯入程式更新。
     let keys: Vec<String> = p.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();

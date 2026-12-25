@@ -172,7 +172,7 @@ The client sends `Ping` every 5 seconds and estimates the clock difference to th
 
 ## The queue in full (2026-12-24)
 - Add to the queue, play next, play now (`play_now`), add a whole playlist, drag to reorder, move to the top, delete, shuffle, clear, undo (`undo_queue`, keeps 20 steps), pause requests (`lock_queue`), fair rotation, a limit per person, whether duplicates are allowed, and who may do each action (see below).
-- **Permissions in the party rules**: `PartyLevel = owner | members | everyone`, one for each action, `members` by default; importing and "I'll sing" are `everyone`.
+- **Permissions in the party rules**: `PartyLevel = owner | members | everyone`, one for each action, `members` by default; "Sing once" and "I'll sing" are `everyone`.
   | Field | Covers |
   |---|---|
   | `can_skip` | Skipping someone else's song, `seek`, `restart`, `set_loop`; also needed when `play_now` would cut off someone else |
@@ -180,7 +180,8 @@ The client sends `Ping` every 5 seconds and estimates the clock difference to th
   | `can_reorder` | `move_item`, `shuffle_queue` |
   | `can_control` | Other people's songs: pause, resume, key, speed, volume, fill in lead vocals, and `update_item` (including queued songs and their singers) |
   | `can_sing` | `sing_now`: take over the current song or join in. `everyone` by default |
-  | `can_import` | Adding songs, uploading, reading links |
+  | `can_once` | Adding songs with `temporary: true`, which are deleted after they are sung; searching, reading links and uploading. `everyone` by default. Anyone who has `can_import` can do this too |
+  | `can_import` | Adding songs that stay in the library, `.kara` files, and keeping a song that was added for one time |
   | `can_clear` | `clear_queue`, deleting songs that others requested |
   | `can_lock` | `lock_queue`. While requests are paused, these people can still request songs, but guests never can |
   - Always allowed: the owner, a stage on the host that is not signed in, and the host of an online room (the person who created it, whenever they are in the room). A stage signed in as a member has the permissions of that member.
@@ -202,7 +203,7 @@ The client sends `Ping` every 5 seconds and estimates the clock difference to th
   - Lyrics are only used if they are synchronised by line or by word and their duration matches; the times of the source are used directly. If there is only plain text, it is shown as static lyrics that can be scrolled. If there is nothing, only the video plays. The user can adjust the overall offset or choose other lyrics.
   - Key change, speed change, microphone effects and recording work as usual. The lead vocals/instrumental volumes are not available (nothing was separated), pitch and score are not shown, and the song does not enter leaderboards.
   - The library marks it "Simple". It can be upgraded to Full later with `reprocess`. A Full song can also be added to the queue without scoring this time (`QueueItem.scoring=false`).
-- `ImportRequest.temporary=true` (**play once**): search for online videos directly on the screen for adding to the queue and put one in the queue, without adding it to the library first. Simple by default; it can be sung as soon as enough is downloaded to play. Songs with `Song.temporary` do not appear in the library or count in statistics. Their files are deleted once they have left the queue and the history (kept for 24 hours so they can be requested again). `PATCH /songs/{id} {temporary:false}` = "Keep in library".
+- `ImportRequest.temporary=true` (**play once**): search for online videos directly on the screen for adding to the queue and put one in the queue, without adding it to the library first. It uses the mode in `mode`, like any import; the page sends the state of its Simple mode switch. The song can be sung as soon as enough is downloaded to play. Songs with `Song.temporary` do not appear in the library or count in statistics. Their files are deleted once they have left the queue and the history (kept for 24 hours so they can be requested again). `PATCH /songs/{id} {temporary:false}` = "Keep in library".
 - Songs are normally added to the queue from the library; "Add song" is always kept.
 - `ImportJob.mode`, `temporary`: the interface uses them for its labels. `POST /imports/{id}/retry` can carry `{mode}` to run again in the other mode (for failed and finished jobs); `stages` lists only the stages that apply.
 

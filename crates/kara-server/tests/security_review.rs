@@ -286,7 +286,7 @@ async fn the_old_code_only_brings_back_the_same_person() {
 // ---- 35 每個人能讓伺服器讀多少次歌曲檔 ----
 #[tokio::test]
 async fn a_guest_cannot_have_an_archive_read_without_end() {
-    let s = start(Opts::default()).await;
+    let s = start(Opts { patch: json!({"party": {"can_import": "everyone"}}), ..Default::default() }).await;
     let (g, _) = s.guest("G").await;
     let file = reqwest::multipart::Form::new().part("file", reqwest::multipart::Part::bytes(vec![0u8; 1000]).file_name("a.kara"));
     let (st, up) = send(s.req(Method::POST, "/uploads").bearer_auth(&g).multipart(file)).await;
@@ -303,7 +303,7 @@ async fn a_guest_cannot_have_an_archive_read_without_end() {
 // ---- 36 訪客拿到指向曲庫歌曲的工作時，不能改那首歌 ----
 #[tokio::test]
 async fn a_guest_cannot_rewrite_a_song_through_an_import() {
-    let s = start(Opts::default()).await;
+    let s = start(Opts { patch: json!({"party": {"can_import": "everyone"}}), ..Default::default() }).await;
     s.template();
     let (o, _) = s.owner().await;
     let (g, _) = s.guest("G").await;

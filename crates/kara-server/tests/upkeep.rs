@@ -105,7 +105,7 @@ async fn owner_can_look_after_the_server() {
 
 #[tokio::test]
 async fn guests_import_only_when_allowed() {
-    let s = start(Opts { patch: json!({"party": {"can_import": "members"}}), ..Default::default() }).await;
+    let s = start(Opts { patch: json!({"party": {"can_import": "members", "can_once": "members"}}), ..Default::default() }).await;
     let (o, _) = s.owner().await;
     let (g, _) = s.guest("G").await;
     let url = "https://www.youtube.com/watch?v=abc";

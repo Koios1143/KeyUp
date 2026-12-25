@@ -59,8 +59,12 @@ async fn permissions_by_role() {
     for b in [other, file] { for (t, want) in [(&guest, 403), (&member, 403), (&owner, 202)] { assert_eq!(s.post("/imports", Some(t), b.clone()).await.0.as_u16(), want, "{b}"); } }
     // 訪客匯入可由設定關閉
     let url = json!({"source": {"type": "url", "url": "https://www.youtube.com/watch?v=x"}});
+    let once = json!({"source": url["source"], "temporary": true});
+    assert_eq!((s.post("/imports", Some(&guest), url.clone()).await.0.as_u16(), s.post("/imports", Some(&guest), once.clone()).await.0.as_u16()), (403, 202), "guests add songs for one time only");
+    s.call(Method::PATCH, "/settings", Some(&owner), json!({"party": {"can_import": "everyone"}})).await;
     assert_eq!(s.post("/imports", Some(&guest), url.clone()).await.0, 202);
-    s.call(Method::PATCH, "/settings", Some(&owner), json!({"party": {"guests_can_import": false}})).await;
+    s.call(Method::PATCH, "/settings", Some(&owner), json!({"party": {"can_import": "members", "can_once": "members"}})).await;
+    assert_eq!(s.post("/imports", Some(&guest), once).await.0, 403);
     assert_eq!(s.post("/imports", Some(&guest), url).await.0, 403);
     assert_eq!(s.post("/imports", Some(&owner), json!({"source": {"type": "url", "url": "http://127.0.0.1/x"}})).await.0, 400);
     s.stop().await;

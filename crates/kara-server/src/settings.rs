@@ -15,6 +15,7 @@ pub fn load(cfg: &ServerConfig) -> anyhow::Result<AppSettings> {
     let parse = |b: &[u8]| -> anyhow::Result<AppSettings> {
             let mut saved: Value = serde_json::from_slice(b).map_err(|e| anyhow::anyhow!("{} 不是有效的 JSON：{e}", path.display()))?;
             upgrade(&mut saved);
+            split_import(&mut saved);
             let scenario = serde_json::from_value(saved.get("scenario").cloned().unwrap_or_default()).unwrap_or_default();
             // 以情境預設值打底，舊版設定檔缺少的欄位會自動補上。
             let mut v = serde_json::to_value(AppSettings::for_scenario(scenario, default_library(cfg)))?;
@@ -79,6 +80,16 @@ pub fn upgrade(v: &mut Value) {
     for k in ["skip", "import", "insert", "reorder", "control"] {
         if let Some(old) = p.remove(&format!("guests_can_{k}")) { p.entry(format!("can_{k}")).or_insert(old); }
     }
+}
+
+/// 點一次以前算在匯入的權限裡。只用在設定檔：`PATCH /settings` 改匯入時不該動到點一次。
+fn split_import(v: &mut Value) {
+    let Some(p) = v.get_mut("party").and_then(Value::as_object_mut) else { return };
+    if p.contains_key("can_once") { return; }
+    let Some(old) = p.get("can_import").cloned() else { return };
+    // 「所有人」是當時的預設值，不是使用者選的：大家照樣可以點一次，留在曲庫改用現在的預設值。
+    if old == "everyone" || old == true { p.remove("can_import"); }
+    p.insert("can_once".into(), old);
 }
 
 /// RFC 7396 JSON merge patch。

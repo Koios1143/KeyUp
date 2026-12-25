@@ -15,7 +15,7 @@
   import Rank from '@/lib/ui/Rank.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import { songOf, wantSongs } from '../profile/songs.svelte';
-  import { importClosed } from './allowed';
+  import { canKeep, importClosed } from './allowed';
   import Archive from './Archive.svelte';
   import Batch from './Batch.svelte';
   import Edit from './Edit.svelte';
@@ -29,7 +29,7 @@
 
   let input = $state<HTMLInputElement>(), files = $state<HTMLInputElement>(), folder = $state<HTMLInputElement>(), over = $state(0), draft = $state<Draft | null>(null), edit = $state(false), local = $state(false), path = $state(''), asking = $state('');
   const online = $derived(session.info?.features.online_import !== false), views = new Intl.NumberFormat(lang(), { notation: 'compact' });
-  const codes = $derived(Object.values(im.errors) as ErrorCode[]), runnable = $derived(im.drafts.filter((d) => !d.blocked)), blank = $derived(im.drafts.filter((d) => d.nameless).length), siteErrors = $derived((Object.entries(im.errors) as [Site, ErrorCode][]).filter(([p]) => im.site === 'all' || im.site === p)), denied = $derived(codes.includes('forbidden') || codes.includes('unauthorized'));
+  const codes = $derived(Object.values(im.errors) as ErrorCode[]), runnable = $derived(im.drafts.filter((d) => !d.blocked && !d.song_id)), blank = $derived(im.drafts.filter((d) => d.nameless).length), siteErrors = $derived((Object.entries(im.errors) as [Site, ErrorCode][]).filter(([p]) => im.site === 'all' || im.site === p)), denied = $derived(codes.includes('forbidden') || codes.includes('unauthorized'));
 
   // 曲庫裡已有的歌顯示難度與自己的評級。
   $effect(() => { const ids = im.shown.flatMap((h) => (h.song_id ? [h.song_id] : [])); if (ids.length) { wantSongs(ids); mine.want(); } });
@@ -40,8 +40,8 @@
     if (shared) { take(shared); go('/import', true); } else if (matchMedia('(hover: hover)').matches) input?.focus({ preventScroll: true });
     return session.me ? im.use() : undefined;
   });
-  /** 單一網址直接開始，歌名與歌詞之後再核對；同時屬於播放清單的先放進準備清單；多個網址或播放清單先展開再勾選；其他當作搜尋。 */
-  function take(text: string) { const u = urls(text); if (u.length > 1 || (u[0] && listKind(u[0]) === 'list')) { im.resolve(u); im.q = ''; } else if (u.length) { im.addUrls(u); im.q = ''; const d = im.drafts.find((x) => x.key === u[0]); if (d && !d.blocked && !d.list) void start(d); } else if (text.trim()) { im.q = text.trim().slice(0, 200); if (online) im.search(im.q); } }
+  /** 單一網址先列出來，由使用者選擇點一次或新增；多個網址或播放清單先展開再勾選；其他當作搜尋。 */
+  function take(text: string) { const u = urls(text); if (u.length > 1 || (u[0] && listKind(u[0]) === 'list')) { im.resolve(u); im.q = ''; } else if (u.length) { im.addUrls(u); im.q = ''; } else if (text.trim()) { im.q = text.trim().slice(0, 200); if (online) im.search(im.q); } }
   function onpaste(e: ClipboardEvent) {
     if (!session.me || document.querySelector('dialog[open]')) return; const el = e.target as HTMLElement, field = /^(INPUT|TEXTAREA)$/.test(el.tagName) && el !== input;
     if (field || !e.clipboardData) return; if (e.clipboardData.files.length) { e.preventDefault(); im.addFiles(fromList(e.clipboardData.files)); return; }
@@ -50,9 +50,10 @@
   const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files');
   async function ondrop(e: DragEvent) { over = 0; if (!session.me || !e.dataTransfer) return; e.preventDefault(); if (e.dataTransfer.files.length || hasFiles(e)) im.addFiles(await fromDrop(e.dataTransfer)); else take(e.dataTransfer.getData('text')); }
   function open(d: Draft) { draft = d; edit = true; }
-  async function start(d: Draft) { if (await im.start(d)) toast(t('import.started', { title: d.title || d.name })); }
+  function startAs(d: Draft, once: boolean) { d.once = once; void start(d); }
+  async function start(d: Draft) { if (await im.start(d)) toast(t(d.once ? 'import.once_sent' : 'import.started', { title: d.title || d.name })); }
   /** 填寫歌名時按 Enter 跳到下一格，最後一格跳到匯入按鈕。 */
-  function onkeydown(e: KeyboardEvent) { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const all = [...document.querySelectorAll<HTMLElement>('.fill input')], i = all.indexOf(e.currentTarget as HTMLElement); (all[i + 1] ?? document.querySelector<HTMLElement>('.ready .b'))?.focus(); }
+  function onkeydown(e: KeyboardEvent) { if (e.key !== 'Enter' || e.isComposing) return; e.preventDefault(); const all = [...document.querySelectorAll<HTMLElement>('.fill input')], i = all.indexOf(e.currentTarget as HTMLElement); (all[i + 1] ?? document.querySelector<HTMLElement>('.ready header .b, .ready .go .b:last-child'))?.focus(); }
   function startHit(h: SearchHit) { const d = $state(im.fromHit(h)); start(d); }
   async function playOnce(h: SearchHit) { asking = h.url; await im.playOnce(h); asking = ''; }
   function editHit(h: SearchHit) { const d = $state(im.fromHit(h)); open(d); }
@@ -79,7 +80,7 @@
       <input bind:this={folder} type="file" multiple hidden webkitdirectory onchange={(e) => { im.addFiles(fromList(e.currentTarget.files)); e.currentTarget.value = ''; }} />
     </div>
     {#if im.into}<p class="into"><ListMusic size={20} aria-hidden="true" /><span>{t('import.into', { name: im.into.name })}</span><IconButton label={t('import.into_off')} onclick={() => im.setInto(null)}><X size={20} /></IconButton></p>{/if}
-    <div class="opts"><label><input type="checkbox" role="switch" checked={im.simple} onchange={(e) => im.setSimple(e.currentTarget.checked)} /><span><b>{t('import.simple')}</b><small>{t('import.simple_hint')}</small></span></label><label><input type="checkbox" role="switch" checked={im.autoQueue} onchange={(e) => im.setAuto(e.currentTarget.checked)} /><span><b>{t('import.auto_queue')}</b><small>{t('import.auto_queue_hint')}</small></span></label></div>
+    <div class="opts"><label><input type="checkbox" role="switch" checked={im.simple} onchange={(e) => im.setSimple(e.currentTarget.checked)} /><span><b>{t('import.simple')}</b><small>{t('import.simple_hint')}</small></span></label>{#if canKeep()}<label><input type="checkbox" role="switch" checked={im.autoQueue} onchange={(e) => im.setAuto(e.currentTarget.checked)} /><span><b>{t('import.auto_queue')}</b><small>{t('import.auto_queue_hint')}</small></span></label>{/if}</div>
     {#if local}<form class="path" onsubmit={(e) => { e.preventDefault(); addPath(); }}><input bind:value={path} aria-label={t('import.path_label')} placeholder={t('import.path_ph')} spellcheck="false" autocomplete="off" {@attach (el: HTMLElement) => el.focus()} /><Button type="submit" disabled={!path.trim()}>{t('import.path_add')}</Button></form>{/if}
     {#if !online}<p class="warn">{t('import.online_off')}{t('common.sep.stop')}{t('import.online_off_hint')}</p>{/if}
 
@@ -92,8 +93,8 @@
           <section class="ready"><header><h2>{t('import.ready')}</h2>{#if runnable.length > 1}<Button variant="primary" onclick={() => im.startAll()}>{t('import.start_all', { n: runnable.length })}</Button>{/if}</header>
             {#if blank}<p class="how">{t('import.blank', { n: blank })}</p>{/if}
             <ul>{#each im.drafts as d (d.key)}
-                <li><div class="tx"><b class="cut">{(!d.nameless && d.title) || d.name}</b>{#if d.nameless}<span class="fill"><input bind:value={d.title} disabled={d.busy} maxlength={300} placeholder={t('import.form.title')} aria-label="{t('import.form.title')}{t('common.sep.colon')}{d.name}" autocomplete="off" {onkeydown} /><input bind:value={d.artist} disabled={d.busy} maxlength={300} placeholder={t('import.form.artist')} aria-label="{t('import.form.artist')}{t('common.sep.colon')}{d.name}" autocomplete="off" {onkeydown} /></span>{/if}<small class="cut">{[d.nameless ? '' : d.artist, d.nameless ? '' : siteName(d.kind), d.simple ? t('import.simple') : '', d.lyrics ? t('import.has_lyrics') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{#if d.busy && d.file}<small class="num" role="status">{t('import.uploading', { n: Math.round(d.sent * 100) })}</small>{/if}{#if d.list}<small>{t('import.one_of_list')}<button class="exp" onclick={() => { im.drop(d.key); im.resolve([d.list!]); }}>{t('import.expand')}</button></small>{/if}{#if d.error}<small class="err" role="alert">{d.error}</small>{/if}</div>
-                  {#if !d.blocked}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{d.title || d.name}" disabled={d.busy} onclick={() => open(d)}><Pencil size={20} /></IconButton>{/if}<IconButton label="{t('import.remove')}{t('common.sep.colon')}{d.title || d.name}" onclick={() => im.drop(d.key)}><X size={20} /></IconButton>{#if !d.blocked}<Button variant={runnable.length > 1 ? 'soft' : 'primary'} busy={d.busy} onclick={() => start(d)}>{t('import.start')}</Button>{/if}</li>{/each}</ul></section>
+                <li>{#if d.thumbnail}<span class="pic"><img src={d.thumbnail} alt="" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).style.visibility = 'hidden')} /></span>{/if}<div class="tx"><b class="cut">{(!d.nameless && d.title) || d.name}</b>{#if d.nameless}<span class="fill"><input bind:value={d.title} disabled={d.busy} maxlength={300} placeholder={t('import.form.title')} aria-label="{t('import.form.title')}{t('common.sep.colon')}{d.name}" autocomplete="off" {onkeydown} /><input bind:value={d.artist} disabled={d.busy} maxlength={300} placeholder={t('import.form.artist')} aria-label="{t('import.form.artist')}{t('common.sep.colon')}{d.name}" autocomplete="off" {onkeydown} /></span>{/if}<small class="cut">{[d.nameless ? '' : d.artist, d.nameless ? '' : siteName(d.kind), d.simple ? t('import.simple') : '', d.lyrics ? t('import.has_lyrics') : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{#if d.busy && d.file}<small class="num" role="status">{t('import.uploading', { n: Math.round(d.sent * 100) })}</small>{/if}{#if d.list}<small>{t('import.one_of_list')}<button class="exp" onclick={() => { im.drop(d.key); im.resolve([d.list!]); }}>{t('import.expand')}</button></small>{/if}{#if d.peeking}<small role="status">{t('import.peeking')}</small>{/if}{#if d.error}<small class="err" role="alert">{d.error}</small>{/if}</div>
+                  <div class="go">{#if !d.blocked && !d.song_id}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{d.title || d.name}" disabled={d.busy} onclick={() => open(d)}><Pencil size={20} /></IconButton>{/if}<IconButton label="{t('import.remove')}{t('common.sep.colon')}{d.title || d.name}" onclick={() => im.drop(d.key)}><X size={20} /></IconButton>{#if d.song_id}<span class="ok">{t('import.in_library')}</span><Button onclick={() => { enqueue(d.song_id!, d.name); im.drop(d.key); }}><ListPlus size={20} />{t('import.add')}</Button>{:else if !d.blocked}<Button busy={d.busy && d.once} disabled={d.busy} onclick={() => startAs(d, true)}>{t('import.once')}</Button>{#if canKeep()}<Button variant={runnable.length > 1 ? 'soft' : 'primary'} busy={d.busy && !d.once} disabled={d.busy} onclick={() => startAs(d, false)}>{t('import.keep_new')}</Button>{/if}{/if}</div></li>{/each}</ul></section>
         {/if}
 
         {#if denied}<Empty title={t('import.forbidden')} hint={t('import.forbidden_hint')} />
@@ -101,13 +102,13 @@
           <section aria-busy={im.waiting.length > 0}><header><h2 class="sr">{t('import.results')}</h2><Segmented label={t('import.results')} bind:value={im.site} options={[{ value: 'all', label: t('import.all') }, { value: 'youtube', label: t('import.youtube') }, { value: 'bilibili', label: t('import.bilibili') }]} /></header>
             <div role="status">{#each im.waiting as p (p)}<p class="wait">{t('import.searching_site', { p: siteName(p) })}{#if p === 'youtube'}<span>{t('import.slow_site')}</span>{/if}</p>{/each}</div>
             {#each siteErrors.filter(([, c]) => c !== 'tools_missing') as [p, code] (p)}<p class="warn">{code === 'source_unavailable' || code === 'internal' ? t('import.site_down', { p: siteName(p) }) : t('import.one_failed', { p: siteName(p), e: t(`error.${code}`) })}</p>{/each}
-            {#if im.shown.length}<p class="how">{t('import.how')}</p><ul class="hits">
+            {#if im.shown.length}<p class="how">{canKeep() ? t('import.how') : t('import.once_only')}</p><ul class="hits">
                 {#each im.shown as h (h.url)}{const job = $derived(im.jobOf(h.url))}{const s = $derived(h.song_id ? songOf(h.song_id) : null)}{const rank = $derived(h.song_id ? mine.rank(h.song_id) : undefined)}
                   <li><a class="pic" href={h.url} target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">{#if h.thumbnail}<img src={h.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).style.visibility = 'hidden')} />{/if}{#if h.duration_ms}<span class="num">{clock(h.duration_ms)}</span>{/if}</a>
                     <div class="tx"><b title={h.title}>{h.title}</b><small class="num">{#if rank}<span class="sr">{t('songs.best')} </span><Rank {rank} size={15} />{' '}{/if}{[siteName(h.platform), h.uploader, h.views ? t('import.views', { n: views.format(h.views) }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small></div>
                     <div class="go">{#if h.song_id}{#if s}<span class="lv"><Level song={s} /></span>{/if}<span class="ok">{t('import.in_library')}</span><Button onclick={() => enqueue(h.song_id!, h.title)}><ListPlus size={20} />{t('import.add')}</Button>
                       {:else if job && isLive(job)}<span class="dim num">{job.temporary ? t('import.preparing') : t('import.importing')} {Math.round(job.progress * 100)}%</span>
-                      {:else}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{h.title}" onclick={() => editHit(h)}><Pencil size={20} /></IconButton><Button busy={asking === h.url} onclick={() => playOnce(h)}>{t('import.once')}</Button><Button onclick={() => startHit(h)}>{t('import.keep_new')}</Button>{/if}</div></li>
+                      {:else}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{h.title}" onclick={() => editHit(h)}><Pencil size={20} /></IconButton><Button busy={asking === h.url} onclick={() => playOnce(h)}>{t('import.once')}</Button>{#if canKeep()}<Button onclick={() => startHit(h)}>{t('import.keep_new')}</Button>{/if}{/if}</div></li>
                 {/each}</ul>
             {:else if im.waiting.length}<ul class="hits skel" aria-label={t('common.loading')}>{#each { length: 5 }, i (i)}<li><span class="pic"></span><div class="tx"><i></i><i></i></div></li>{/each}</ul>
             {:else if !siteErrors.length}<Empty title={t('import.none', { q: im.searched })} hint={t('import.none_hint')} />{/if}</section>
@@ -130,7 +131,7 @@
   .warn { color: var(--warn); margin-top: 14px; font-size: var(--t-sm); max-width: 70ch; } .err { color: var(--bad) !important; } .ok { color: var(--good); font-size: var(--t-xs); white-space: nowrap; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) calc(400px * var(--scale)); gap: calc(56px * var(--scale)); margin-top: 32px; align-items: start; } .left { display: grid; gap: 40px; } header { display: flex; align-items: center; justify-content: space-between; min-height: var(--ctl); gap: 16px; } .tip { color: var(--ink-2); max-width: 52ch; line-height: 1.8; }
   .tx { display: grid; gap: 3px; align-content: center; } .tx b { font-weight: 700; } .tx small { font-size: var(--t-xs); color: var(--ink-2); }
-  .ready li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: center; gap: 4px; padding: 10px 0; } .ready li :global(.b) { margin-left: 8px; }
+  .ready li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 0; } .ready .pic { flex: none; width: calc(112px * var(--scale)); } .ready .tx { flex: 1 1 0; min-width: 0; }
   .fill { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; margin: 4px 12px 2px 0; } .fill input { min-width: 0; min-height: var(--ctl); padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); caret-color: var(--accent); } .fill input:focus { outline: 0; border-color: rgb(255 255 255 / .6); }
   .exp { min-height: 32px; margin-left: 10px; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; } a.exp { display: inline-grid; align-items: center; min-height: var(--ctl); margin: 0; }
   .hits { margin-top: 10px; } .hits li { display: grid; grid-template-columns: calc(176px * var(--scale)) minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: 10px 0; } .pic { position: relative; aspect-ratio: 16 / 9; border-radius: var(--radius); overflow: hidden; background: var(--fill); } .pic img { width: 100%; height: 100%; object-fit: cover; } .pic span { position: absolute; right: 6px; bottom: 6px; padding: 0 6px; border-radius: 5px; background: rgb(0 0 0 / .78); font-size: 14px; font-weight: 700; }
@@ -141,6 +142,6 @@
   @media (max-width: 1099px) { .cols { grid-template-columns: minmax(0, 1fr); gap: 36px; } }
   @media (max-width: 759px) {
     .desk { display: none; } .s { min-height: 52px; border: 0; background: var(--fill-2); border-radius: 12px; padding: 0 4px 0 14px; gap: 8px; } .s input { font-size: 17px; } .cols { margin-top: 24px; }
-    .hits li { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 14px; align-items: start; } .go { grid-column: 1 / -1; justify-content: flex-end; } .ready li { grid-template-columns: minmax(0, 1fr) auto auto; } .ready li :global(.b) { grid-column: 1 / -1; margin: 4px 0 0; } .path { flex-wrap: wrap; } .path input { flex: 1 1 100%; }
+    .hits li { grid-template-columns: 132px minmax(0, 1fr); gap: 8px 14px; align-items: start; } .go { grid-column: 1 / -1; justify-content: flex-end; } .ready .go { flex: 1 1 100%; } .path { flex-wrap: wrap; } .path input { flex: 1 1 100%; }
   }
 </style>

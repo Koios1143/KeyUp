@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  export const RULES = ['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_sing', 'can_clear', 'can_lock', 'can_import'] as const;
+  export const RULES = ['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_sing', 'can_clear', 'can_lock', 'can_once', 'can_import'] as const;
 </script>
 
 <script lang="ts">

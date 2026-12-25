@@ -192,8 +192,8 @@ async fn one_time_songs_leave_no_trace() {
     assert_eq!((r.0.as_u16(), &r.1["mode"], r.1["stages"].as_array().unwrap().len()), (202, &json!("full"), 8));
     settled(&s, &other, &t).await;
     assert_eq!(s.get(&format!("/songs/{kept}"), Some(&t)).await.1["mode"], "full");
-    // 訪客不能匯入時也不能一次性點歌
-    s.call(Method::PATCH, "/settings", Some(&owner), json!({"party": {"guests_can_import": false}})).await;
+    // 點一次可以另外關閉
+    s.call(Method::PATCH, "/settings", Some(&owner), json!({"party": {"can_once": "members"}})).await;
     assert_eq!(s.post("/imports", Some(&g), body("again")).await.0, 403);
     s.stop().await;
 }

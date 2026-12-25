@@ -327,9 +327,11 @@ impl App {
     async fn save_queue(self: &Arc<Self>, room: &Arc<RoomCell>, member: &str, name: &str, history: bool) -> ApiResult<()> {
         let (me, mut songs): (_, Vec<(Id, i32)>) = {
             let g = room.lock();
-            let pick = |i: &QueueItem| (i.song.id.clone(), i.key as i32);
+            // 不能匯入的人存歌單時，略過點一次的歌：放進歌單就會留在曲庫。
+            let keep = g.member(member).and_then(|m| m.profile.as_ref()).is_some_and(|p| crate::api::imports::may_keep(self, p));
+            let pick = |i: &QueueItem| (keep || !i.song.temporary).then(|| (i.song.id.clone(), i.key as i32));
             // 紀錄是新的在前，存成歌單時照演唱順序。
-            (g.member(member).and_then(|m| m.profile.clone()), if history { g.history.iter().rev().map(|h| pick(&h.item)).collect() } else { g.room.queue.iter().map(pick).collect() })
+            (g.member(member).and_then(|m| m.profile.clone()), if history { g.history.iter().rev().filter_map(|h| pick(&h.item)).collect() } else { g.room.queue.iter().filter_map(pick).collect() })
         };
         let me = me.filter(|p| p.role != Role::Guest).ok_or_else(|| AppError::forbidden("log in to save playlists"))?;
         let mut seen = std::collections::HashSet::new();

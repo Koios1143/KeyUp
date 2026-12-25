@@ -6,7 +6,15 @@ export type PartySettings = { fair_queue: boolean,
 /**
  * 切掉別人的歌、跳轉、重唱、循環。
  */
-can_skip: PartyLevel, can_import: PartyLevel, 
+can_skip: PartyLevel, 
+/**
+ * 點一次：從網路或手機加歌，唱完後刪除。
+ */
+can_once: PartyLevel, 
+/**
+ * 匯入到曲庫，以及把點一次的歌留下來。可以匯入的人也可以點一次。
+ */
+can_import: PartyLevel, 
 /**
  * 插播、立即播放。
  */

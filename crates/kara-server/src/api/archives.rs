@@ -1,5 +1,5 @@
 //! `.kara` 歌曲檔：匯出下載與匯入。
-use super::{Body, imports::can_import, uploads};
+use super::{Body, imports::can_keep, uploads};
 use crate::{error::{ApiResult, AppError}, files::{self, Content}, library, playlists, security::Auth, services::Download, state::AppState, util::{hex, now_ms, random_bytes}};
 use axum::{Json, body::Body as Raw, extract::{Path, State}, http::{HeaderMap, Method, StatusCode}, response::{IntoResponse, Response}};
 use kara_core::*;
@@ -54,7 +54,7 @@ pub async fn download(State(app): State<AppState>, auth: Auth, Path(id): Path<St
 }
 
 pub async fn info(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Json<ArchiveInfo>> {
-    let me = can_import(&app, &auth)?;
+    let me = can_keep(&app, &auth)?;
     // 每次都要從磁碟讀完目錄。
     super::imports::limit(&app, me, "archive", 60)?;
     Ok(Json(app.services.archives.inspect(uploads::own(&app, &me.id, &id, true)?, id).await?))
@@ -63,7 +63,7 @@ pub async fn info(State(app): State<AppState>, auth: Auth, Path(id): Path<String
 #[serde(deny_unknown_fields)]
 pub struct Import { #[serde(default)] indexes: Vec<u32>, on_duplicate: OnDuplicate, playlist_name: Option<String> }
 pub async fn import(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(b): Body<Import>) -> ApiResult<Json<Vec<Song>>> {
-    let me = can_import(&app, &auth)?.clone();
+    let me = can_keep(&app, &auth)?.clone();
     // 失敗時檔案留著，可以一直重試；一次只處理一份，其他人都要等。
     super::imports::limit(&app, &me, "archive-import", 30)?;
     if b.playlist_name.is_some() || b.on_duplicate == OnDuplicate::Replace { auth.member()?; }

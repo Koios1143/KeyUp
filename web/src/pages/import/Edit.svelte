@@ -9,6 +9,7 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   import Pick from '../settings/Pick.svelte';
+  import { canKeep } from './allowed';
   import { readText } from './files';
   import { LANGS } from './parse';
   import type { Draft } from './store.svelte';
@@ -27,10 +28,10 @@
       <div class="f"><b>{t('import.form.lang')}</b><Pick label={t('import.form.lang')} value={draft.lang} options={[{ value: '' as Lang | '', label: t('import.form.lang_auto') }, ...LANGS.map((l) => ({ value: l as Lang | '', label: t(`common.lang.${l}`) }))]} onchange={(v) => (draft.lang = v)} /></div>
       <div class="f"><label for="{id}-l">{t('import.form.lyrics')}</label><textarea id="{id}-l" rows="7" bind:value={draft.lyrics} aria-describedby="{id}-h" spellcheck="false"></textarea><small id="{id}-h">{t('import.form.lyrics_hint')}</small>{#if tooBig || lyricsTooBig(draft.lyrics)}<p class="bad" role="alert">{t('editor.source.too_big')}</p>{/if}
         <Button onclick={() => file?.click()}><FileText size={18} />{t('import.form.lyrics_file')}</Button><input bind:this={file} type="file" accept=".lrc,.txt,text/plain" hidden onchange={async (e) => { const f = e.currentTarget.files?.[0]; tooBig = !!f && f.size > LYRICS_MAX; if (f && !tooBig) draft.lyrics = await readText(f); e.currentTarget.value = ''; }} /></div>
-      <div><Toggle bind:checked={draft.simple} label={t('import.simple')} hint={t('import.simple_hint')} />{#if session.info?.features.video !== false}<Toggle bind:checked={draft.keep_video} label={t('import.form.keep_video')} hint={t('import.form.keep_video_hint')} />{/if}<Toggle bind:checked={draft.enqueue} label={t('import.form.enqueue')} hint={t('import.auto_queue_hint')} /></div>
+      <div><Toggle bind:checked={draft.simple} label={t('import.simple')} hint={t('import.simple_hint')} />{#if session.info?.features.video !== false}<Toggle bind:checked={draft.keep_video} label={t('import.form.keep_video')} hint={t('import.form.keep_video_hint')} />{/if}{#if canKeep()}<Toggle bind:checked={draft.once} label={t('import.form.once')} hint={t('import.form.once_hint')} />{#if !draft.once}<Toggle bind:checked={draft.enqueue} label={t('import.form.enqueue')} hint={t('import.auto_queue_hint')} />{/if}{/if}</div>
     </form>
   {/if}
-  {#snippet footer()}<Button variant="primary" type="submit" form="{id}-f" disabled={!!draft && lyricsTooBig(draft.lyrics)}>{t('import.start')}</Button>{/snippet}
+  {#snippet footer()}<Button variant="primary" type="submit" form="{id}-f" disabled={!!draft && lyricsTooBig(draft.lyrics)}>{draft?.once ? t('import.once') : t('import.start')}</Button>{/snippet}
 </Sheet>
 
 <style>

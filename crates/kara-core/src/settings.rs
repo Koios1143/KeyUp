@@ -225,6 +225,10 @@ model! {
         /// 切掉別人的歌、跳轉、重唱、循環。
         #[serde(alias = "guests_can_skip", deserialize_with = "level")]
         pub can_skip: PartyLevel,
+        /// 點一次：從網路或手機加歌，唱完後刪除。
+        #[serde(deserialize_with = "level")]
+        pub can_once: PartyLevel,
+        /// 匯入到曲庫，以及把點一次的歌留下來。可以匯入的人也可以點一次。
         #[serde(alias = "guests_can_import", deserialize_with = "level")]
         pub can_import: PartyLevel,
         /// 插播、立即播放。
@@ -329,7 +333,7 @@ impl Default for SingerDefaults {
     fn default() -> Self { Self { guide_level: 0.15, fill_in: false } }
 }
 impl Default for PartySettings {
-    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_import: Everyone, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), allow_duplicates: true, max_per_person: None, autoplay: true, show_result_ms: 12000 } }
+    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), allow_duplicates: true, max_per_person: None, autoplay: true, show_result_ms: 12000 } }
 }
 
 // ---- 介面自訂。跟著使用者帳號走 ----

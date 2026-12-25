@@ -8,12 +8,13 @@ import { socket } from '@/lib/state/socket';
 import { held, why } from '@/lib/progress';
 import { toast } from '@/lib/state/toast.svelte';
 import { lyricsTooBig } from '@/lib/ui/lyrics';
+import { canKeep } from './allowed';
 import { readText, upload, type Picked } from './files';
 import { guess, isArchive, listKind, listOf, merge, nameless, pair, platformOf, type Platform } from './parse';
 import { isLive as live, isSimple, ready } from './progress';
 import { reviews } from './reviews.svelte';
 
-export type Draft = { key: string; name: string; kind: Platform | 'local'; url?: string; file?: File; path?: string; title: string; artist: string; lang: Lang | ''; lyrics: string; keep_video: boolean; enqueue: boolean; simple: boolean; thumbnail?: string | null; busy: boolean; sent: number; error: string | null; /** 不能匯入，只能移除 */ blocked?: boolean; /** 影片所屬的播放清單 */ list?: string | null; /** 檔名看不出是哪首歌 */ nameless?: boolean; /** 從檔名預填的內容。沒有改動就不送出，讓檔案標籤優先。 */ filled?: { title: string; artist: string } };
+export type Draft = { key: string; name: string; kind: Platform | 'local'; url?: string; file?: File; path?: string; title: string; artist: string; lang: Lang | ''; lyrics: string; keep_video: boolean; enqueue: boolean; /** 唱完後刪除，不留在曲庫 */ once: boolean; simple: boolean; thumbnail?: string | null; /** 正在讀取影片的名稱與封面 */ peeking?: boolean; /** 曲庫已經有這首 */ song_id?: string | null; busy: boolean; sent: number; error: string | null; /** 不能匯入，只能移除 */ blocked?: boolean; /** 影片所屬的播放清單 */ list?: string | null; /** 檔名看不出是哪首歌 */ nameless?: boolean; /** 從檔名預填的內容。沒有改動就不送出，讓檔案標籤優先。 */ filled?: { title: string; artist: string } };
 /** 多個連結或播放清單展開後的勾選清單。 */
 export type Batch = { urls: string[]; phase: 'loading' | 'ready' | 'sending'; error: string | null; hits: SearchHit[]; missing: number };
 /** 一個 .kara 檔。 */
@@ -90,7 +91,7 @@ class Imports {
     } catch (e) { toast(codeText(e), 'bad'); } finally { this.getting = null; this.scanning = false; }
   }
 
-  private draft(p: Partial<Draft> & Pick<Draft, 'key' | 'name' | 'kind'>): Draft { return { title: '', artist: '', lang: '', lyrics: '', keep_video: true, enqueue: this.autoQueue, simple: this.simple, busy: false, sent: 0, error: null, ...p }; }
+  private draft(p: Partial<Draft> & Pick<Draft, 'key' | 'name' | 'kind'>): Draft { return { title: '', artist: '', lang: '', lyrics: '', keep_video: true, enqueue: this.autoQueue, once: !canKeep(), simple: this.simple, busy: false, sent: 0, error: null, ...p }; }
   fromHit(h: SearchHit) { return this.draft({ key: h.url, name: h.title, kind: h.platform === 'local' ? 'other' : h.platform, url: h.url, thumbnail: h.thumbnail }); }
   private push(list: Draft[]) { const seen = new Set(this.drafts.map((d) => d.key)); this.drafts = [...list.filter((d) => !seen.has(d.key)), ...this.drafts]; }
   addUrls(list: string[]) {
@@ -98,6 +99,14 @@ class Imports {
       const kind = platformOf(url), error = kind === 'other' && !session.isOwner ? t('import.other_owner') : null;
       return this.draft({ key: url, name: url, kind, url, error, blocked: !!error, list: listOf(url) });
     }));
+    for (const url of list) void this.peek(url);
+  }
+  /** 補上連結的影片名稱與封面，以及曲庫是否已有。讀不到也不影響匯入。 */
+  private async peek(url: string) {
+    const find = () => this.drafts.find((d) => d.key === url); let d = find(); if (!d || d.blocked || d.peeking || d.thumbnail) return; d.peeking = true;
+    try { const h = (await api.resolveLinks(url))[0]; d = find(); if (h && d) { d.name = h.title || d.name; d.thumbnail = h.thumbnail; d.song_id = h.song_id; } }
+    catch (e) { this.lack(e, `peek ${url}`, () => this.peek(url)); }
+    d = find(); if (d) d.peeking = false;
   }
   addPath(path: string) { this.push([this.draft({ key: path, name: path.split(/[\\/]/).pop() || path, kind: 'local', path, ...named(path.split(/[\\/]/).pop() || path) })]); }
   async addFiles(files: Picked[]) {
@@ -116,14 +125,14 @@ class Imports {
       if (d.file) { const c = new AbortController(); this.uploads.set(d.key, c); source = { type: 'upload', upload_id: (await upload(d.file, (p) => { d.sent = p; }, c.signal)).upload_id }; }
       else source = d.path ? { type: 'file', path: d.path } : { type: 'url', url: d.url! };
       const own = !d.filled || d.title !== d.filled.title || d.artist !== d.filled.artist;
-      const job = await api.importSong({ source, title: (own && d.title.trim()) || null, artist: (own && d.artist.trim()) || null, lang: d.lang || null, keep_video: d.keep_video ? null : false, lyrics: d.lyrics.trim() || null, enqueue_room: d.enqueue ? (room.room?.id ?? null) : null, mode: d.simple ? 'simple' : 'full', temporary: false, playlist_id: this.into?.id ?? null });
-      if (d.enqueue) which.expect(job); else reviews.expect(job); this.put(job); if (d.url) this.started = { ...this.started, [d.url]: job.id }; this.drafts = this.drafts.filter((x) => x.key !== d.key); this.poll(); return true;
+      const job = await api.importSong({ source, title: (own && d.title.trim()) || null, artist: (own && d.artist.trim()) || null, lang: d.lang || null, keep_video: d.keep_video ? null : false, lyrics: d.lyrics.trim() || null, enqueue_room: d.once ? (room.room?.id ?? 'local') : d.enqueue ? (room.room?.id ?? null) : null, mode: d.simple ? 'simple' : 'full', temporary: d.once, playlist_id: d.once ? null : (this.into?.id ?? null) });
+      if (d.enqueue || d.once) which.expect(job); else reviews.expect(job); this.put(job); if (d.url) this.started = { ...this.started, [d.url]: job.id }; this.drafts = this.drafts.filter((x) => x.key !== d.key); this.poll(); return true;
     } catch (e) { d.busy = false; if ((e as Error).name !== 'AbortError') { d.error = codeText(e); if (!this.drafts.some((x) => x.key === d.key)) toast(d.error, 'bad'); } return false; }
     finally { this.uploads.delete(d.key); }
   }
-  /** 一次性點歌：不留在曲庫，可以播放時由伺服器排進目前房間。 */
+  /** 點一次：唱完後刪除，可以播放時由伺服器排進目前房間。處理方式照「簡易模式」的設定。 */
   async playOnce(h: SearchHit) {
-    try { const job = await api.importSong({ source: { type: 'url', url: h.url }, enqueue_room: room.room?.id ?? 'local', mode: 'simple', temporary: true }); this.started = { ...this.started, [h.url]: job.id }; which.expect(job); this.put(job); this.poll(); toast(t('import.once_sent', { title: h.title })); }
+    try { const job = await api.importSong({ source: { type: 'url', url: h.url }, enqueue_room: room.room?.id ?? 'local', mode: this.simple ? 'simple' : 'full', temporary: true }); this.started = { ...this.started, [h.url]: job.id }; which.expect(job); this.put(job); this.poll(); toast(t('import.once_sent', { title: h.title })); }
     catch (e) { toast(codeText(e), 'bad'); }
   }
   async keep(j: ImportJob) { try { await api.patchSong(j.song_id!, { temporary: false }); const n = { ...j, temporary: false }; this.put(n); toast(t('import.kept', { title: j.title })); } catch (e) { toast(codeText(e), 'bad'); } }
@@ -141,7 +150,7 @@ class Imports {
   /** 完成後查一次歌詞是否可靠，需要檢查才提示。 */
   async check(id: string) { if (id in this.doubt) return; this.doubt = { ...this.doubt, [id]: false }; try { const s = await api.song(id); if (s.mode !== 'simple' && s.quality.needs_review) this.doubt = { ...this.doubt, [id]: true }; } catch { /* 只是提示，查不到就不顯示 */ } }
   /** 依序開始，避免同時上傳太多檔案。伺服器限制次數時停下，其餘留在清單。 */
-  async startAll() { for (const d of [...this.drafts]) { const mine = this.drafts.find((x) => x.key === d.key); if (mine && !(await this.start(mine)) && mine.error === t('error.rate_limited')) return; } }
+  async startAll() { for (const d of this.drafts.filter((x) => !x.song_id)) { const mine = this.drafts.find((x) => x.key === d.key); if (mine && !(await this.start(mine)) && mine.error === t('error.rate_limited')) return; } }
 
   // ---- 多個連結與播放清單 ----
   /** 展開後加到勾選清單；清單已開啟時接在後面。 */
@@ -158,7 +167,7 @@ class Imports {
   closeBatch() { this.reading?.abort(); this.batch = null; this.picked = new Set(); this.simples = new Set(); this.target = this.into?.id ?? ''; this.listName = ''; }
   /** 讀不到資訊時，單一影片的連結仍可逐一匯入。 */
   batchToDrafts() { const u = (this.batch?.urls ?? []).filter((x) => !isList(x)); this.closeBatch(); this.addUrls(u); }
-  async setInto(id: string | null) { this.into = null; if (id) { await this.loadLists(); this.into = this.lists.find((l) => l.id === id) ?? null; } this.target = this.into?.id ?? ''; }
+  async setInto(id: string | null) { this.into = null; if (id && canKeep()) { await this.loadLists(); this.into = this.lists.find((l) => l.id === id) ?? null; } this.target = this.into?.id ?? ''; }
   private async loadLists() { try { const me = session.me?.profile.id; this.lists = (await api.playlists()).filter((l) => l.collaborative || l.owner?.id === me); } catch { this.lists = []; } }
   /** 已在曲庫的歌只有要加入歌單時才需要送出。 */
   get chosen() { return (this.batch?.hits ?? []).filter((h) => this.picked.has(h.url) && (!h.song_id || this.target)); }
@@ -167,11 +176,11 @@ class Imports {
     try {
       // 建立後立刻改選這張歌單，送出失敗再試時不會重複建立。
       if (this.target === 'new') { const l = await api.createPlaylist({ name: this.listName.trim() }); this.lists = [...this.lists, l]; this.target = l.id; }
-      const enqueue_room = this.autoQueue ? (room.room?.id ?? null) : null, name = this.lists.find((l) => l.id === this.target)?.name;
+      const once = !canKeep(), enqueue_room = once ? (room.room?.id ?? 'local') : this.autoQueue ? (room.room?.id ?? null) : null, name = this.lists.find((l) => l.id === this.target)?.name;
       // 伺服器一次最多收 200 首。中途失敗時，已送出的取消勾選，再按一次只送剩下的。
       let sent = 0;
       for (let i = 0; i < chosen.length; i += 200) {
-        const part = chosen.slice(i, i + 200), jobs = await api.importBatch(part.map((h) => ({ source: { type: 'url' as const, url: h.url }, enqueue_room, mode: this.simples.has(h.url) ? ('simple' as const) : ('full' as const), temporary: false })), this.target || null);
+        const part = chosen.slice(i, i + 200), jobs = await api.importBatch(part.map((h) => ({ source: { type: 'url' as const, url: h.url }, enqueue_room, mode: this.simples.has(h.url) ? ('simple' as const) : ('full' as const), temporary: once })), this.target || null);
         if (jobs.length === part.length) this.started = { ...this.started, ...Object.fromEntries(part.map((h, n) => [h.url, jobs[n].id])) };
         const gone = new Set(part.map((h) => h.url)); this.picked = new Set([...this.picked].filter((u) => !gone.has(u))); sent += jobs.length; jobs.toReversed().forEach((j) => { if (!enqueue_room) reviews.expect(j); this.put(j); });
       }
@@ -182,6 +191,7 @@ class Imports {
 
   // ---- 歌曲檔 .kara ----
   private addPacks(files: Picked[]) {
+    if (files.length && !canKeep()) { toast(t('import.ar.members'), 'bad'); return; }
     for (const f of files) { const key = `${f.path}:${f.file.size}`; if (this.packs.some((p) => p.key === key)) continue; this.packs.push({ key, name: f.name, file: f.file, phase: 'upload', sent: 0, eta: null, id: null, info: null, picked: new Set(), dup: 'skip', list: true, listName: '', error: null, songs: [] }); }
     this.pump();
   }

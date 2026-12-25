@@ -35,7 +35,7 @@ async fn waking_up_pauses_the_song_where_it_was() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
     let mut w = s.ws(json!({"kind": "stage"})).await;
     singing(&s, &mut w, "song-0").await;
-    s.app().with_room(&s.app().rooms.local(), |r, ctx, _| {
+    s.app().with_room(s.app().rooms.local(), |r, ctx, _| {
         let at = r.room.transport.position_at(ctx.now);
         let woke = ctx.now + HOUR;
         r.resync(ctx.now, woke, Gap { shift: HOUR, slept: true });
@@ -50,7 +50,7 @@ async fn a_corrected_clock_does_not_move_the_song() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
     let mut w = s.ws(json!({"kind": "stage"})).await;
     singing(&s, &mut w, "song-0").await;
-    s.app().with_room(&s.app().rooms.local(), |r, ctx, _| {
+    s.app().with_room(s.app().rooms.local(), |r, ctx, _| {
         let at = r.room.transport.position_at(ctx.now);
         r.resync(ctx.now, ctx.now + HOUR, Gap { shift: HOUR, slept: false });
         r.tick(&Ctx { now: ctx.now + HOUR + 100.0, ..ctx.clone() }, &mut vec![]);
@@ -197,7 +197,9 @@ async fn everyone_who_shares_a_link_gets_the_song() {
 }
 #[tokio::test]
 async fn failed_imports_do_not_use_up_the_limit_of_a_guest() {
-    let s = start(Opts { patch: quiet(), ..Default::default() }).await;
+    let mut patch = quiet();
+    patch["party"]["can_import"] = json!("everyone");
+    let s = start(Opts { patch, ..Default::default() }).await;
     let mut w = s.ws(json!({"kind": "stage"})).await;
     let (g, _) = s.guest("G").await;
     for i in 0..8 {

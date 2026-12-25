@@ -54,7 +54,7 @@ export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) 
   if (Q.has('simple') && r.current) r.current.song = { ...r.current.song, mode: 'simple', stems: { original: { path: '', mime: '', bytes: 0 } as unknown as Song['stems'][string] } };
   if (Q.has('mics')) { r.mics = ['客廳無線 1', '客廳無線 2', 'USB 麥克風'].map((label, i) => ({ id: `mic-${i + 1}`, device_id: 'x', channel: 0, label, gain_db: i * 2, fx: presetFx('karaoke'), enabled: true, profile_id: null })); if (r.current) r.current.singers = [{ ...r.current.singers[0], mic_id: 'mic-1' }]; }
   if (Q.has('howl')) r.feedback.active = ['mic-1'];
-  if (Q.has('noimport')) r.party.can_import = 'members';
+  if (Q.has('noimport')) r.party.can_once = r.party.can_import = 'members';
   if (Q.has('nostage')) r.members = r.members.filter((m) => m.kind !== 'stage');
   if (Q.has('long') && r.current) r.current = item(14, p[2]);
   if (Q.has('pair') && r.current) r.current.singers = [2, 1].map((n, i) => ({ part: (['a', 'b'] as const)[i], profile: p[n], member_id: `m${n + 1}`, mic_id: r.mics[i]?.id ?? null }));

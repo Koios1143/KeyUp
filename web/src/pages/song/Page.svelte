@@ -22,6 +22,7 @@
   import { trust } from './editor/words';
   import AddButton from '../remote/AddButton.svelte';
   import Reprocess from './Reprocess.svelte';
+  import { canKeep } from '../import/allowed';
   import { jobLine } from '../import/line';
   import WrongLyrics from './WrongLyrics.svelte';
 
@@ -77,7 +78,7 @@
         <h1>{song.title}</h1><p class="artist">{song.artist}</p><p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}</p>
         {#if song.tags.length}<p class="facts">{#each song.tags as x (x)}<span># {x}</span>{/each}</p>{/if}
         {#if song.away}<div class="note"><p>{t('songs.away')}</p></div>{/if}
-        {#if song.temporary}<div class="note"><p>{t('editor.info.once')}</p>{#if member}<Button {busy} onclick={keep}>{t('import.keep')}</Button>{/if}</div>{/if}
+        {#if song.temporary}<div class="note"><p>{t('editor.info.once')}</p>{#if member && canKeep()}<Button {busy} onclick={keep}>{t('import.keep')}</Button>{/if}</div>{/if}
         <div class="key"><Stepper bind:value={key} min={-6} max={6} label={t('common.key')} format={keyText} />{#if simple}<!-- 沒有音域資料 -->{:else if fit === null}<span class="dim">{t('songs.key_unknown')}</span>{:else if fit === 0}<span class="dim">{t('songs.key_ok')}</span>{:else}<Button variant="ghost" pressed={key === fit} onclick={() => (key = key === fit ? 0 : fit!)}>{t('songs.key_fit', { key: keyText(fit) })}</Button>{/if}</div>
         <div class="act">
           <AddButton disabled={!canQueue(song)} onclick={() => add()} /><Button disabled={!canQueue(song)} onclick={() => add(true)}>{t('songs.add_next')}</Button>{#if !simple && song.readiness.lyrics}<Button disabled={!canQueue(song)} onclick={practice}><Target size={20} />{t('editor.info.practice')}</Button>{/if}

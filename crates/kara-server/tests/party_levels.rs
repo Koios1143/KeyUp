@@ -83,10 +83,18 @@ async fn every_permission_for_every_role() {
             }
         }
         // 匯入是網址，不經過房間
-        party(&s, &c.owner, json!({"can_import": level})).await;
-        for (who, t) in &c.tokens {
-            let r = send(s.req(Method::POST, "/import/resolve").bearer_auth(t).header(LAN.0, LAN.1).json(&json!({"text": "https://www.youtube.com/watch?v=abc"}))).await;
-            assert_eq!(r.0 != 403, expected(level, who), "can_import={level}, {who}: {}", r.1);
+        for (rule, patch) in [("can_import", json!({"can_once": "owner", "can_import": level})), ("can_once", json!({"can_once": level, "can_import": "owner"}))] {
+            party(&s, &c.owner, patch).await;
+            for (who, t) in &c.tokens {
+                let post = async |p: &str, b: Value| send(s.req(Method::POST, p).bearer_auth(t).header(LAN.0, LAN.1).json(&b)).await;
+                let add = |temporary: bool| json!({"source": {"type": "url", "url": format!("https://www.youtube.com/watch?v={rule}{level}{who}{temporary}")}, "temporary": temporary});
+                let r = post("/import/resolve", json!({"text": "https://www.youtube.com/watch?v=abc"})).await;
+                assert_eq!(r.0 != 403, expected(level, who), "{rule}={level}, {who}: {}", r.1);
+                // 可以匯入的人也可以點一次；只能點一次的人不能留在曲庫
+                assert_eq!(post("/imports", add(true)).await.0 == 202, expected(level, who), "once, {rule}={level}, {who}");
+                let keeps = if rule == "can_import" { expected(level, who) } else { expected("owner", who) };
+                assert_eq!(post("/imports", add(false)).await.0 == 202, keeps, "keep, {rule}={level}, {who}");
+            }
         }
     }
     s.stop().await;
@@ -193,8 +201,18 @@ async fn old_names_are_still_understood() {
     std::fs::write(dir.join("settings.json"), old.to_string()).unwrap();
     let p = settings::load(&kara_server::ServerConfig::new(&dir)).unwrap().party;
     use PartyLevel::*;
-    assert_eq!((p.can_skip, p.can_import, p.can_insert, p.can_reorder, p.can_control), (Everyone, Members, Members, Members, Everyone));
+    assert_eq!((p.can_skip, p.can_once, p.can_import, p.can_insert, p.can_reorder, p.can_control), (Everyone, Members, Members, Members, Members, Everyone));
     assert_eq!((p.can_clear, p.can_lock, p.start_countdown_s, p.host_name.as_str(), p.max_per_person), (Members, Members, 4, PRODUCT_NAME, Some(4)));
+    // 點一次以前算在匯入裡。「所有人」是當時的預設值：點一次照舊，匯入改用現在的預設值；選過的限制不變
+    for (old, once, keep) in [("everyone", Everyone, Members), ("members", Members, Members), ("owner", Owner, Owner)] {
+        std::fs::write(dir.join("settings.json"), json!({"scenario": "console", "setup_done": true, "party": {"can_import": old}}).to_string()).unwrap();
+        let p = settings::load(&kara_server::ServerConfig::new(&dir)).unwrap().party;
+        assert_eq!((p.can_once, p.can_import), (once, keep), "{old}");
+    }
+    let now = json!({"scenario": "console", "setup_done": true, "party": {"can_once": "owner", "can_import": "everyone"}});
+    std::fs::write(dir.join("settings.json"), now.to_string()).unwrap();
+    let p = settings::load(&kara_server::ServerConfig::new(&dir)).unwrap().party;
+    assert_eq!((p.can_once, p.can_import), (Owner, Everyone));
     // 新舊名稱同時存在：以新的為準，不會讀不進來
     let both = json!({"scenario": "console", "setup_done": true, "party": {"guests_can_insert": true, "can_insert": "owner", "guests_can_skip": true}});
     std::fs::write(dir.join("settings.json"), both.to_string()).unwrap();

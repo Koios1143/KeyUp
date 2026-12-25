@@ -8,10 +8,17 @@ use std::path::{Path as FsPath, PathBuf};
 const MAX_BATCH: usize = 200;
 const MEDIA: [&str; 22] = ["mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif", "ape", "alac", "mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "flv", "mka", "weba"];
 
+fn allows(l: PartyLevel, me: &Profile) -> bool { match l { PartyLevel::Owner => me.role == Role::Owner, PartyLevel::Members => me.role != Role::Guest, PartyLevel::Everyone => true } }
+/// 能把歌留在曲庫：匯入，或保留點一次的歌。
+pub fn may_keep(app: &App, me: &Profile) -> bool { allows(app.settings().party.can_import, me) }
+/// 能加新歌，至少點一次。會留在曲庫的動作另外用 [`can_keep`] 檢查。
 pub fn can_import<'a>(app: &App, auth: &'a Auth) -> ApiResult<&'a Profile> {
     let me = auth.login()?;
-    let ok = match app.settings().party.can_import { PartyLevel::Owner => me.role == Role::Owner, PartyLevel::Members => me.role != Role::Guest, PartyLevel::Everyone => true };
-    if ok { Ok(me) } else { Err(AppError::forbidden("you cannot import songs here")) }
+    if allows(app.settings().party.can_once, me) || may_keep(app, me) { Ok(me) } else { Err(AppError::forbidden("you cannot import songs here")) }
+}
+pub fn can_keep<'a>(app: &App, auth: &'a Auth) -> ApiResult<&'a Profile> {
+    let me = auth.login()?;
+    if may_keep(app, me) { Ok(me) } else { Err(AppError::forbidden("you can only add songs for one time")) }
 }
 /// 只限制訪客：成員一次加入整個資料夾是正常用法。
 pub fn limit(app: &App, me: &Profile, what: &str, per_10_min: u32) -> ApiResult<()> { if me.role == Role::Guest { app.limiter.check(&format!("{what}:{}", me.id), per_10_min, 600.0) } else { Ok(()) } }
@@ -163,6 +170,7 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
     if let Some(l) = &list { super::playlists::check_edit(app, auth, l).await?; }
     // 放進歌單就是要留著。
     if list.is_some() { r.temporary = false; }
+    if !r.temporary { can_keep(app, auth)?; }
     let job = app.services.imports.submit(r, Some(me.id.clone())).await?;
     if let Some(u) = upload {
         app.job_uploads.lock().unwrap_or_else(|e| e.into_inner()).insert(job.id.clone(), u);

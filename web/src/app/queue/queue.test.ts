@@ -4,7 +4,7 @@ import { againKey, countAdded, leftMs, playMs, queueCan, putSinger, schedule, sh
 
 const who = (id: string, role = 'member') => ({ id, name: id, role }) as Profile;
 const item = (id: string, o: Partial<QueueItem> = {}, ms = 200000) => ({ id, song: { id: `s-${id}`, duration_ms: ms }, requested_by: who('p1'), singers: [], key: 0, rate: 1, ...o }) as unknown as QueueItem;
-const party = (o: Partial<PartySettings> = {}) => ({ can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_sing: 'everyone', can_clear: 'members', can_lock: 'members', can_import: 'everyone', ...o }) as PartySettings;
+const party = (o: Partial<PartySettings> = {}) => ({ can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_sing: 'everyone', can_clear: 'members', can_lock: 'members', can_once: 'everyone', can_import: 'members', ...o }) as PartySettings;
 const mem = (id: string, role: string, kind = 'remote') => ({ id, kind, order: 0, mic: false, connected: true, profile: who(`p-${id}`, role) }) as unknown as Member;
 const mk = (o: Partial<Room> = {}) => ({ code: '4827', is_local: true, mode: 'local', phase: 'singing', host: 'm', members: [mem('m', 'member'), mem('g', 'guest'), mem('v', 'member', 'viewer')], queue: [], current: item('now'), queue_locked: false, party: party(), ...o }) as unknown as Room;
 
