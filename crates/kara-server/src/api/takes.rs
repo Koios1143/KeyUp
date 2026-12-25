@@ -26,9 +26,22 @@ pub fn prune(app: &App) {
     let mut n = 0;
     for (at, len, path) in v { n += len; if n > MAX_BYTES || at.elapsed().is_ok_and(|a| a > KEEP) { let _ = std::fs::remove_file(path); } }
 }
-/// 算過的直接用，否則算好再改名，沒算完的檔案不會被讀到。用戶端中途離開時停止。
-async fn cached<F: Future<Output = ApiResult<bool>>>(app: &AppState, key: &str, what: &str, ext: &str, make: impl FnOnce(PathBuf, CancellationToken) -> F) -> ApiResult<Option<String>> {
-    let name = format!("{key}~{}.{ext}", &sha256_hex(what.as_bytes())[..24]);
+/// 來源檔案的大小與修改時間：換過檔案就要重算。不存在的檔案也算一種狀態。
+async fn stamp(files: &[PathBuf]) -> String {
+    let mut out = String::new();
+    for f in files {
+        let m = tokio::fs::metadata(f).await.ok();
+        let at = m.as_ref().and_then(|m| m.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos());
+        out += &format!(" {:?}", m.map(|m| (m.len(), at)));
+    }
+    out
+}
+/// 這首歌用來混音的檔案。
+fn sources(t: &TakeSong) -> Vec<PathBuf> { t.song.stems.values().map(|s| s.path.as_str()).chain(["chart.json"]).map(|f| t.dir.join(f)).collect() }
+/// 算過的直接用，否則算好再改名，沒算完的檔案不會被讀到。用戶端中途離開時停止。`files` 是用到的檔案。
+async fn cached<F: Future<Output = ApiResult<bool>>>(app: &AppState, key: &str, what: &str, files: &[PathBuf], ext: &str, make: impl FnOnce(PathBuf, CancellationToken) -> F) -> ApiResult<Option<String>> {
+    let from = stamp(files).await;
+    let name = format!("{key}~{}.{ext}", &sha256_hex(format!("{what}{from}").as_bytes())[..24]);
     let path = dir(app).join(&name);
     let _one = app.rendering.acquire().await.map_err(AppError::internal)?;
     if let Ok(f) = std::fs::File::options().append(true).open(&path) { let _ = f.set_modified(std::time::SystemTime::now()); return Ok(Some(name)); }
@@ -42,7 +55,11 @@ async fn cached<F: Future<Output = ApiResult<bool>>>(app: &AppState, key: &str, 
     let r = make(tmp.clone(), cancel).await;
     if !matches!(r, Ok(true)) { let _ = tokio::fs::remove_file(&tmp).await; }
     if !r? { return Ok(None); }
-    tokio::fs::rename(&tmp, path).await?;
+    // 算的時候可能有人刪掉或換掉錄音。改名後再看一次，才不會漏掉剛好在這中間刪除的。
+    let gone = || AppError::conflict("the recording has changed");
+    if stamp(files).await != from { let _ = tokio::fs::remove_file(&tmp).await; return Err(gone()); }
+    tokio::fs::rename(&tmp, &path).await?;
+    if stamp(files).await != from { let _ = tokio::fs::remove_file(&path).await; return Err(gone()); }
     Ok(Some(name))
 }
 
@@ -66,8 +83,10 @@ async fn all(app: &AppState, p: &Performance) -> ApiResult<Vec<Performance>> {
     let Some(t) = p.take.clone() else { return Ok(vec![Performance { score: p.score.clone().map(|s| ScoreResult { trace: vec![], ..s }), ..p.clone() }]) };
     app.db.read(move |c| performances::of_take(c, &t)).await
 }
+/// 歌曲裡的幾段時間（毫秒）。
+type Spans = Vec<(f64, f64)>;
 /// 每個人出聲的時間，以及輪到的人沒有錄音的時間。
-fn timing(s: Option<&Sung>, list: &[Performance]) -> (impl Fn(&Performance) -> Vec<(f64, f64)> + use<>, Vec<(f64, f64)>) {
+fn timing(s: Option<&Sung>, list: &[Performance]) -> (impl Fn(&Performance) -> Spans + use<>, Spans) {
     let relay = list.iter().any(|p| p.relay.is_some());
     let chart = s.and_then(|s| s.chart.clone()).filter(|_| relay || s.is_some_and(|s| s.song.parts > 1) && list.len() > 1);
     let here: Vec<Part> = list.iter().filter(|p| p.voice.is_some()).map(|p| p.part).collect();
@@ -105,7 +124,8 @@ pub async fn voice(State(app): State<AppState>, auth: Auth, Path(id): Path<Strin
     let s = sung(&app, &p).await?.ok_or_else(|| AppError::not_found("song"))?;
     let what = format!("voice {} {} {} {} {}", raw.display(), serde_json::to_string(&fx)?, q.mono, serde_json::to_string(&meta)?, p.relay.as_deref().unwrap_or(""));
     let (t, svc) = (song_of(&app, s, meta)?, app.services.takes.clone());
-    let name = cached(&app, &key(&p), &what, "flac", |out, stop| async move { svc.voice(t, raw, fx, q.mono != 0, out, stop).await?; Ok(true) }).await?;
+    let files = [raw.clone(), t.dir.join("chart.json")];
+    let name = cached(&app, &key(&p), &what, &files, "flac", |out, stop| async move { svc.voice(t, raw, fx, q.mono != 0, out, stop).await?; Ok(true) }).await?;
     send(&app, name.ok_or_else(|| AppError::not_found("voice"))?, &method, &headers).await
 }
 /// 演唱當時的 Key 與速度的伴奏、和聲或原唱。
@@ -115,7 +135,8 @@ pub async fn stem(State(app): State<AppState>, auth: Auth, Path((id, stem)): Pat
     let s = sung(&app, &p).await?.ok_or_else(|| AppError::not_found("song"))?;
     let (t, svc) = (song_of(&app, s, need_voice(&p)?)?, app.services.takes.clone());
     let what = format!("stem {stem:?} {} {} {}", t.song.id, serde_json::to_string(&t.song.stems)?, serde_json::to_string(&(t.meta.rate, &t.meta.keys))?);
-    let name = cached(&app, &key(&p), &what, "flac", |out, stop| async move { Ok(svc.stem(t, stem, out, stop).await?) }).await?;
+    let files = sources(&t);
+    let name = cached(&app, &key(&p), &what, &files, "flac", |out, stop| async move { Ok(svc.stem(t, stem, out, stop).await?) }).await?;
     send(&app, name.ok_or_else(|| AppError::not_found("stem"))?, &method, &headers).await
 }
 #[derive(serde::Serialize)]
@@ -139,7 +160,8 @@ pub async fn mix(State(app): State<AppState>, auth: Auth, Path(id): Path<String>
     let what = format!("mix {} {} {plan:?}", serde_json::to_string(&s.song.stems)?, serde_json::to_string(&(meta.rate, &meta.keys))?);
     let (t, svc) = (song_of(&app, s, meta)?, app.services.takes.clone());
     let ext = match m.format { TakeFormat::M4a => "m4a", TakeFormat::Flac => "flac" };
-    let name = cached(&app, &key(&p), &what, ext, |out, stop| async move { svc.mix(t, plan, out, stop).await?; Ok(true) }).await?.ok_or_else(|| AppError::not_found("mix"))?;
+    let files: Vec<PathBuf> = sources(&t).into_iter().chain(plan.voices.iter().map(|v| v.raw.clone())).collect();
+    let name = cached(&app, &key(&p), &what, &files, ext, |out, stop| async move { svc.mix(t, plan, out, stop).await?; Ok(true) }).await?.ok_or_else(|| AppError::not_found("mix"))?;
     Ok(Json(Mixed { download_url: format!("/api/v1/performances/{}/mixes/{}", p.id, name.rsplit_once('~').map_or(name.as_str(), |x| x.1)) }))
 }
 pub async fn mixed(State(app): State<AppState>, auth: Auth, Path((id, file)): Path<(String, String)>, method: Method, headers: HeaderMap) -> ApiResult<Response> {

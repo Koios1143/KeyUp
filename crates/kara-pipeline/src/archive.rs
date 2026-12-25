@@ -544,7 +544,7 @@ fn package_version(song: &[u8]) -> Result<u32> {
     match serde_json::from_slice::<Version>(song).map_err(damaged)?.version { 0 => Err(damaged("no version")), v if v > PACKAGE_VERSION => Err(too_new(format_args!("song version {v}"))), v => Ok(v) }
 }
 fn read_song(dir: &Path) -> Result<Song> { part(dir, SONG)?.ok_or_else(|| damaged("no song.json")) }
-fn part<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>> { read_json(&dir.join(name)).map_err(|e| damaged(e.message)) }
+fn part<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>> { read_json(&dir.join(name)).map_err(|e| { tracing::warn!("archive: {}", e.message); damaged(format_args!("{name} cannot be read")) }) }
 
 /// What an archive contains, before importing it. Checksums of large files are left for the import.
 /// One archive at a time, together with imports; [`ErrorCode::RateLimited`] if another one takes too long.

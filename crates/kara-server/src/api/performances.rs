@@ -84,6 +84,14 @@ fn meta_of(s: &str) -> ApiResult<VoiceMeta> {
     m.fx = m.fx.map(|f| f.clamped());
     Ok(m)
 }
+/// 在房間裡唱的歌看那首歌的錄音開關，自己練唱看演唱設定。
+async fn need_consent(app: &AppState, p: &Performance, people: &std::collections::HashSet<Option<Id>>) -> ApiResult<()> {
+    if !app.settings().features.recording { return Err(AppError::disabled("recording")); }
+    let room = p.room_id.as_ref().and_then(|r| app.rooms.by_id(r));
+    let item = room.as_ref().zip(p.take.as_ref()).and_then(|(r, t)| r.lock().sung_item(t).cloned());
+    let agreed: std::collections::HashSet<Id> = match (&item, &p.room_id) { (Some(i), _) => i.recorded().filter_map(|s| Some(s.profile.as_ref()?.id.clone())).collect(), (None, None) => app.agreed(people.iter().flatten().cloned()).await, _ => Default::default() };
+    if people.iter().all(|x| x.as_ref().is_some_and(|x| agreed.contains(x))) { Ok(()) } else { Err(AppError::forbidden("the singer does not save recordings")) }
+}
 pub async fn put_recording(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Query(q): Query<Also>, headers: HeaderMap, body: Raw) -> ApiResult<Json<Performance>> {
     if !app.settings().features.recording { return Err(AppError::disabled("recording")); }
     let p = load(&app, id).await?;
@@ -95,16 +103,12 @@ pub async fn put_recording(State(app): State<AppState>, auth: Auth, Path(id): Pa
     let mut also = vec![];
     for id in q.also.split(',').filter(|i| !i.is_empty() && *i != p.id).take(8) {
         let x = load(&app, id.to_string()).await?;
-        if p.room_id.is_none() || (&x.room_id, &x.song_id) != (&p.room_id, &p.song_id) || x.recording.is_some() || (x.sung_at - p.sung_at).abs() > UPLOAD_MS { return Err(AppError::invalid("not the same take")); }
+        if p.room_id.is_none() || (&x.room_id, &x.song_id, &x.take) != (&p.room_id, &p.song_id, &p.take) || x.recording.is_some() || (x.sung_at - p.sung_at).abs() > UPLOAD_MS { return Err(AppError::invalid("not the same take")); }
         if !allowed(&x) { return Err(AppError::forbidden("not your performance")); }
         people.insert(x.profile_id);
         also.push(x.id);
     }
-    // 在房間裡唱的歌看那首歌的錄音開關，自己練唱看演唱設定。
-    let room = p.room_id.as_ref().and_then(|r| app.rooms.by_id(r));
-    let item = room.as_ref().zip(p.take.as_ref()).and_then(|(r, t)| r.lock().sung_item(t).cloned());
-    let agreed: std::collections::HashSet<Id> = match (&item, &p.room_id) { (Some(i), _) => i.recorded().filter_map(|s| Some(s.profile.as_ref()?.id.clone())).collect(), (None, None) => app.agreed(people.iter().flatten().cloned()).await, _ => Default::default() };
-    if !people.iter().all(|x| x.as_ref().is_some_and(|x| agreed.contains(x))) { return Err(AppError::forbidden("the singer does not save recordings")); }
+    need_consent(&app, &p, &people).await?;
     let mime = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     let ext = match mime.as_str() {
         "audio/webm" | "video/webm" => "weba", "audio/ogg" => "ogg", "audio/flac" | "audio/x-flac" => "flac", "audio/wav" | "audio/x-wav" | "audio/wave" => "wav", "audio/mp4" | "audio/aac" | "audio/x-m4a" => "m4a", "audio/mpeg" => "mp3",
@@ -136,6 +140,8 @@ pub async fn put_recording(State(app): State<AppState>, auth: Auth, Path(id): Pa
         Ok(())
     }.await;
     written?;
+    // 上傳要好幾分鐘，這段時間裡可能有人退出。沒有存下來的檔案由 `hold` 刪除。
+    need_consent(&app, &p, &people).await?;
     tokio::fs::rename(&tmp, dir.join(&name)).await?;
     let id = p.id.clone();
     let saved = app.db.write(move |c| {
@@ -154,6 +160,7 @@ pub async fn put_recording(State(app): State<AppState>, auth: Auth, Path(id): Pa
     }).await?;
     // 資料庫寫完才放掉預留的空間。
     drop(hold);
+    super::takes::forget(&app, &super::takes::key(&saved)).await;
     Ok(Json(saved))
 }
 /// 錄音只有本人、合唱者與擁有者能聽。

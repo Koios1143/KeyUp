@@ -77,7 +77,7 @@ impl App {
     /// 這些人裡面，誰在演唱設定開著「儲存錄音」。讀不到時視為沒有。
     pub async fn agreed(&self, ids: impl IntoIterator<Item = Id>) -> HashSet<Id> {
         let ids: HashSet<Id> = ids.into_iter().collect();
-        if ids.is_empty() || !self.settings().features.recording { return HashSet::new(); }
+        if ids.is_empty() { return ids; }
         let r: ApiResult<_> = self.db.read(move |c| {
             let mut s = c.prepare_cached("SELECT COALESCE(json_extract(singer,'$.save_recordings'),0) FROM profiles WHERE id=?1")?;
             let mut out = HashSet::new();
@@ -85,6 +85,19 @@ impl App {
             Ok(out)
         }).await;
         r.unwrap_or_else(|e| { tracing::error!("recording preferences: {e}"); HashSet::new() })
+    }
+    /// 這些人裡面，誰不在資料庫裡。讀不到時視為全部，所以都不錄。
+    pub async fn unknown(&self, ids: impl IntoIterator<Item = Id>) -> HashSet<Id> {
+        let ids: HashSet<Id> = ids.into_iter().collect();
+        if ids.is_empty() { return ids; }
+        let all = ids.clone();
+        let r: ApiResult<_> = self.db.read(move |c| {
+            let mut s = c.prepare_cached("SELECT 1 FROM profiles WHERE id=?1")?;
+            let mut out = HashSet::new();
+            for i in ids { if !s.exists([&i])? { out.insert(i); } }
+            Ok(out)
+        }).await;
+        r.unwrap_or_else(|e| { tracing::error!("recording accounts: {e}"); all })
     }
     pub fn consent(&self, item: &QueueItem, is_local: bool) -> Option<Consent> {
         if !self.settings().features.recording { return None; }

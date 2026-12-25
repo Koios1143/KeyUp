@@ -248,7 +248,7 @@ pub async fn patch_me(State(app): State<AppState>, auth: Auth, headers: HeaderMa
     let device = device_of(&headers).map(|d| sha256_hex(d.as_bytes()));
     app.save_voices().await;
     let (def, keep) = (app.settings().ui.clone(), auth.token_hash.clone());
-    let (out, dropped) = app.db.write(move |c| {
+    let (out, dropped, stop) = app.db.write(move |c| {
         let old = profiles::me(c, &me.id, &def)?;
         if let Some(p) = b.get("profile") {
             const ALLOWED: [&str; 4] = ["name", "bio", "title", "card"];
@@ -285,10 +285,13 @@ pub async fn patch_me(State(app): State<AppState>, auth: Auth, headers: HeaderMa
             if let Some(d) = &device { profiles::remember_device(c, &old.profile.id, d)?; }
         }
         if seen { c.execute("UPDATE profiles SET failed_count=0,failed_at=NULL WHERE id=?1", [&old.profile.id])?; }
-        Ok((profiles::me(c, &old.profile.id, &def)?, dropped))
+        let me = profiles::me(c, &old.profile.id, &def)?;
+        let stop = old.singer.save_recordings && !me.singer.save_recordings;
+        Ok((me, dropped, stop))
     }).await?;
     for h in dropped { let _ = app.revoked.send(h); }
     app.profile_changed(&out.profile);
+    if stop { for r in app.rooms.all() { app.with_room(&r, |r, _, _| r.stop_recording(&out.profile.id)); } }
     // 正在唱的人立即聽到新的效果。
     if singer { app.voices.set(&out.profile.id, out.singer.fx.clone()); for r in app.rooms.all() { app.with_room(&r, |_, _, _| {}); } }
     Ok(Json(shown(&app, out)))

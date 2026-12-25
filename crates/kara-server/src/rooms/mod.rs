@@ -157,7 +157,12 @@ impl App {
             // 一個人唱的歌不必分配；指定某一首時可能正要加人。
             if (item.is_some() || i.singers.len() > 1 || room.is_local && i.relay.is_some()) && !songs.iter().any(|s| s.id == i.song.id) { songs.push(i.song); }
         }
-        Notes { agreed: self.agreed(people).await, outlines: self.outlines(songs).await }
+        Notes { outlines: self.outlines(songs).await, ..self.people(people).await }
+    }
+    /// 決定誰要錄音時需要的資料。
+    async fn people(&self, ids: impl IntoIterator<Item = Id>) -> Notes {
+        let ids: HashSet<Id> = ids.into_iter().collect();
+        Notes { agreed: self.agreed(ids.iter().cloned()).await, unknown: self.unknown(ids).await, ..Default::default() }
     }
     pub async fn outlines(&self, songs: Vec<Song>) -> HashMap<Id, Outline> {
         let lib = self.library();
@@ -208,6 +213,17 @@ impl App {
             m @ (ClientMessage::SingNow { .. } | ClientMessage::SetMode { .. }) => {
                 let me: Vec<SingerSlot> = room.lock().member(member).map(|m| SingerSlot { part: Part::A, profile: m.profile.clone(), mic_id: None, member_id: None }).into_iter().collect();
                 let notes = self.notes(room, None, &me).await;
+                Ok(self.with_notes(room, notes, |r, ctx, _| r.apply(member, m, ctx))?)
+            }
+            m @ ClientMessage::SetRecord { .. } => {
+                let ids: Vec<Id> = { let g = room.lock(); g.room.current.iter().chain(&g.room.queue).flat_map(|i| &i.singers).filter_map(|s| Some(s.profile.as_ref()?.id.clone())).collect() };
+                let notes = self.people(ids).await;
+                Ok(self.with_notes(room, notes, |r, ctx, _| r.apply(member, m, ctx))?)
+            }
+            // 唱的時候歌詞可能改過，再唱一次要重新分配。
+            m @ ClientMessage::Restart if room.lock().room.phase == RoomPhase::Result => {
+                let song = room.lock().room.current.as_ref().filter(|c| c.relay.is_some()).map(|c| c.song.clone());
+                let notes = Notes { outlines: self.outlines(song.into_iter().collect()).await, ..Default::default() };
                 Ok(self.with_notes(room, notes, |r, ctx, _| r.apply(member, m, ctx))?)
             }
             ClientMessage::EnqueuePlaylist { playlist_id, shuffle } => self.enqueue_playlist(room, member, playlist_id, shuffle).await,
@@ -313,7 +329,7 @@ impl App {
         if let Some(on) = record { (item.record, prefs.record_set) = (on && self.settings().features.recording, true); }
         // 線上房間可能預設接力，所以兩個人以上都要準備。
         let outlines = if item.singers.len() > 1 { self.outlines(vec![item.song.clone()]).await } else { Default::default() };
-        let notes = Notes { agreed: self.agreed(item.singers.iter().filter_map(|s| Some(s.profile.as_ref()?.id.clone()))).await, outlines };
+        let notes = Notes { outlines, ..self.people(item.singers.iter().filter_map(|s| Some(s.profile.as_ref()?.id.clone()))).await };
         let by = member.map(str::to_string).or_else(|| item.requested_by.as_ref().and_then(|p| room.lock().present(&p.id).map(|m| m.id.clone())));
         Ok(self.with_notes(room, notes, |r, ctx, _| r.enqueue(by.as_deref(), trusted, item, prefs, next, ctx))?)
     }
@@ -366,7 +382,7 @@ impl App {
         let taste = self.taste(me.profile.as_ref()).await?;
         let slot = SingerSlot { part: Part::A, profile: me.profile.clone(), mic_id: None, member_id: Some(me.id.clone()) };
         let items = songs.into_iter().map(|(s, key)| taste.item(s, me.profile.clone(), vec![slot.clone()], key)).collect();
-        let notes = Notes { agreed: self.agreed(me.profile.iter().map(|p| p.id.clone())).await, ..Default::default() };
+        let notes = self.people(me.profile.iter().map(|p| p.id.clone())).await;
         self.with_notes(room, notes, |r, ctx, _| r.enqueue_all(member, items, ctx))?;
         Ok(())
     }
@@ -406,6 +422,10 @@ impl App {
         if empty && room.lock().room.phase != RoomPhase::Singing { self.drop_takes(recordings).await; return Ok(()); }
         let (item, list) = match self.with_room(room, |r, ctx, _| r.prepare_results(member, list, ctx)) { Ok(v) => v, Err(e) => { self.drop_takes(recordings).await; return Err(e.into()); } };
         let mut done = vec![];
+        // 帳號可能在唱的時候刪除：沒有人能管理的錄音不留。
+        let unknown = self.unknown(recordings.iter().flat_map(|t| t.people.iter().cloned())).await;
+        let (recordings, gone): (Vec<_>, Vec<_>) = recordings.into_iter().partition(|t| t.people.is_disjoint(&unknown));
+        self.drop_takes(gone).await;
         // 擁有者選擇留下唱過的歌：先留進曲庫，成績才有歌曲可以掛。留不成就照一次性點歌處理。
         let mut once = item.song.temporary;
         if once && self.settings().party.keep_requests { match crate::api::songs::keep(self, &item.song.id).await { Ok(()) => once = false, Err(e) => tracing::warn!("keep {}: {e}", item.song.id) } }

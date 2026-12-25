@@ -89,7 +89,15 @@ async fn only_people_who_agreed_are_recorded() {
     assert_eq!(sing(&mut stage, both.clone()).await, None);
     set(&b, true).await;
     assert_eq!(sing(&mut stage, both.clone()).await, mics(&["mic-1"]));
-    // 唱到一半有人說不要錄：整份不留，成績還在
+    // 唱到一半有人關掉「儲存錄音」：整份不留，成績還在
+    set(&b, false).await;
+    assert!(wait(|| audio.mics().is_none()).await);
+    assert!(audio.end(&s.dir, 2).is_none());
+    let r = stage.until("result", |m| m["type"] == "result" && m["performances"].as_array().unwrap().len() == 2).await;
+    assert!(r["performances"].as_array().unwrap().iter().all(|p| p["recording"].is_null()), "{r}");
+    set(&b, true).await;
+    assert_eq!(sing(&mut stage, both.clone()).await, mics(&["mic-1"]));
+    // 只對這首歌說不要錄也一樣
     let item = s.app().rooms.local().lock().room.current.as_ref().unwrap().id.clone();
     stage.send(json!({"type": "set_record", "item_id": item, "on": false, "profile_id": pb})).await;
     assert!(wait(|| audio.mics().is_none()).await);
@@ -277,5 +285,102 @@ async fn switches_wait_for_the_end_of_the_song() {
     assert_eq!(mics(), all);
     set(json!({"microphone": false})).await;
     assert_eq!(mics(), 0);
+    s.stop().await;
+}
+
+/// 關掉「儲存錄音」馬上生效，包含已經點的歌與接力；再打開只影響之後點的歌。
+#[tokio::test]
+async fn turning_the_setting_off_reaches_queued_songs() {
+    let audio = Audio::new();
+    let s = start(Opts { native: true, audio: Some(audio.clone()), patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;
+    let (o, _) = s.owner().await;
+    let (a, pa) = s.account("A", Role::Member).await;
+    let (b, pb) = s.account("B", Role::Member).await;
+    for t in [&a, &b] { s.agree(t).await; }
+    let mut stage = s.ws(json!({"kind": "stage", "token": o})).await;
+    let mut who = vec![];
+    for p in [&pa, &pb] { who.push(s.get(&format!("/profiles/{p}"), Some(&o)).await.1); }
+    let two = json!([{"part": "a", "profile": who[0]}, {"part": "b", "profile": who[1]}]);
+    let add = |singers: &Value, relay: Value| json!({"type": "enqueue", "song_id": "song-0", "key": null, "next": false, "singers": singers, "relay": relay});
+    stage.send(add(&two, json!({"order": "line"}))).await;
+    stage.send(add(&json!([two[1]]), Value::Null)).await;
+    stage.send(add(&two, Value::Null)).await;
+    stage.send(json!({"type": "play"})).await;
+    audio.loaded(1).await;
+    assert_eq!(audio.mics().map(|m| m.len()), Some(2));
+    // 沒有改到這個開關時，已經點的歌不變
+    assert_eq!(s.call(Method::PATCH, "/me", Some(&b), json!({"singer": {"guide_level": 0.3}})).await.0, 200);
+    let state = || { let g = s.app().rooms.local().lock(); g.room.current.iter().chain(&g.room.queue).map(|i| (i.record, i.unrecorded.clone())).collect::<Vec<_>>() };
+    assert_eq!(state(), [(true, vec![]), (true, vec![]), (true, vec![])]);
+    assert_eq!(s.call(Method::PATCH, "/me", Some(&b), agree(false)).await.0, 200);
+    let off = [(true, vec![pb.clone()]), (false, vec![pb.clone()]), (true, vec![pb.clone()])];
+    assert_eq!(state(), off);
+    assert!(wait(|| audio.mics().is_some_and(|m| m.len() == 1)).await, "only the microphone of A goes on");
+    s.agree(&b).await;
+    assert_eq!(state(), off);
+    // 唱完只有 A 的錄音
+    assert!(audio.end(&s.dir, 2).is_some());
+    let r = stage.until("result", |m| m["type"] == "result" && m["performances"].as_array().unwrap().len() == 2).await;
+    let rec: Vec<_> = r["performances"].as_array().unwrap().iter().map(|p| (p["profile_id"].as_str().unwrap().to_string(), p["recording"].is_string())).collect();
+    assert_eq!(rec, [(pa, true), (pb, false)]);
+    s.stop().await;
+}
+
+/// 帳號在唱的時候刪除：沒有人能管理的錄音不留。
+#[tokio::test]
+async fn a_deleted_account_leaves_no_recording() {
+    let audio = Audio::new();
+    let s = start(Opts { native: true, audio: Some(audio.clone()), patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;
+    let (o, _) = s.owner().await;
+    let (a, pa) = s.account("A", Role::Member).await;
+    s.agree(&a).await;
+    let mut stage = s.ws(json!({"kind": "stage", "token": o})).await;
+    let profile = s.get(&format!("/profiles/{pa}"), Some(&o)).await.1;
+    stage.send(json!({"type": "enqueue", "song_id": "song-0", "key": null, "next": false, "singers": [{"part": "a", "profile": profile}]})).await;
+    stage.send(json!({"type": "play"})).await;
+    audio.loaded(1).await;
+    assert!(audio.mics().is_some());
+    s.app().db.write(move |c| Ok(c.execute("DELETE FROM profiles WHERE id=?1", [pa])?)).await.unwrap();
+    let file = audio.end(&s.dir, 1).expect("a recording");
+    let r = stage.until("result", |m| m["type"] == "result").await;
+    assert!(r["performances"][0]["recording"].is_null(), "{r}");
+    assert!(wait(|| !file.exists()).await);
+    s.stop().await;
+}
+
+/// 上傳途中退出：檔案不留。同一首歌唱兩次時，一份錄音只能屬於其中一次。
+#[tokio::test]
+async fn consent_is_checked_again_after_the_upload() {
+    let s = start(Opts { patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;
+    let (o, _) = s.owner().await;
+    let (a, _) = s.account("A", Role::Member).await;
+    let mut stage = s.ws(json!({"kind": "stage", "token": o})).await;
+    let mut phone = s.ws_as(json!({"kind": "remote", "token": a}), None, &[LAN]).await;
+    s.agree(&a).await;
+    phone.send(Ws::enqueue("song-0")).await;
+    stage.room("queued", |r| r["queue"].as_array().unwrap().len() == 1).await;
+    stage.send(json!({"type": "play"})).await;
+    let mut ids = vec![];
+    for n in 0..2 {
+        if n > 0 { stage.send(json!({"type": "restart"})).await; }
+        stage.room("singing", |r| r["phase"] == "singing").await;
+        let p = result("song-0", "a", 80.0);
+        ids.push(p["id"].as_str().unwrap().to_string());
+        stage.send(json!({"type": "finished", "result": [p]})).await;
+        stage.until("result", |m| m["type"] == "result").await;
+    }
+    let put = |path: String| s.req(Method::PUT, &path).bearer_auth(&o).header("content-type", "audio/wav");
+    assert_eq!(send(put(format!("/performances/{}/recording?also={}", ids[1], ids[0])).body(vec![1u8; 1000])).await.0, 400, "another take");
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    let body = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, std::io::Error>(b), rx)) });
+    let sending = tokio::spawn(send(put(format!("/performances/{}/recording", ids[1])).body(reqwest::Body::wrap_stream(body))));
+    tx.send(vec![1u8; 1000]).unwrap();
+    let files = || std::fs::read_dir(s.dir.join("recordings")).into_iter().flatten().count();
+    assert!(wait(|| files() == 1).await, "the upload has begun");
+    assert_eq!(s.call(Method::PATCH, "/me", Some(&a), agree(false)).await.0, 200);
+    drop(tx);
+    assert_eq!(sending.await.unwrap().0, 403);
+    assert!(wait(|| files() == 0).await);
+    assert!(s.get(&format!("/performances/{}", ids[1]), Some(&a)).await.1["recording"].is_null());
     s.stop().await;
 }
