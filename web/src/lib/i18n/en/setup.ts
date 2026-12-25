@@ -5,7 +5,7 @@ export default {
   code: { title: 'Enter the setup code', hint: 'You’re setting up from another device. The code is shown on the host computer’s screen or console.', label: 'Setup code', wrong: 'That setup code isn’t right.', many: 'Too many attempts. Try again later.', go: 'Continue', other: 'Set up from another device', other_hint: 'On your phone, open {url} and enter setup code {code}.' },
   scenario: {
     title: 'How will you use this computer?', hint: 'This picks the defaults. You can change everything later.', needs: 'Needs',
-    console: { l: 'Connected to a TV', h: 'For a living room or party. Everyone requests songs by phone.', n: 'TV, speakers, mics' }, personal: { l: 'Just me', h: 'Sing and practice at this computer.', n: 'Headphones or speakers, mic (optional)' }, server: { l: 'As a server', h: 'No screen needed. Everyone connects and sings on their own device.', n: 'An always-on computer or NAS' },
+    console: { l: 'Connected to a TV', h: 'For a living room or party. Everyone requests songs by phone.', n: 'TV, speakers, mics' }, personal: { l: 'Just me', h: 'Sing and practice at this computer. Phones and other devices can’t connect.', n: 'Headphones or speakers, mic (optional)' }, server: { l: 'As a server', h: 'No screen needed. Everyone connects and sings on their own device.', n: 'An always-on computer or NAS' },
   },
   split: {
     title: 'Use one computer or several?', hint: 'One computer can do everything. If you have others, you can store songs on one and process them on another. You can change this later.',

@@ -92,7 +92,7 @@
 </Row>
 
 <h3>{t('settings.compute.local')}</h3>
-<p class="dim small">{t('settings.compute.elsewhere')} <a class="u" href="/settings/share">{t('settings.section.share')}</a></p>
+<p class="dim small">{t('settings.compute.elsewhere')} <a class="u" href="/settings/share?f=compute">{t('settings.section.share')}</a></p>
 <Row id="models" stack>
   {#if models.listError}<p class="err">{t('settings.models.list_failed')}{t('common.sep.colon')}{models.listError} <Button onclick={() => models.refresh(true)}>{t('common.retry')}</Button></p>
   {:else if models.list}

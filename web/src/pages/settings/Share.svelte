@@ -39,7 +39,7 @@
     <Switch id="share_library" checked={s.library} onchange={(v) => save({ library: v })} />
     <Switch id="share_process" checked={s.process} onchange={(v) => save({ process: v })} />
     <Row id="share_code" stack>
-      {#if s.urls.length}<ul class="urls">{#each s.urls as u (u)}<li><span class="cut num">{u}</span><IconButton label="{t('settings.copy')}{t('common.sep.colon')}{u}" onclick={() => copy(u)}><Copy size={18} /></IconButton></li>{/each}</ul>{:else}<p class="warn">{t('settings.share.no_url')}</p><Button href="/settings/network">{t('settings.section.network')}</Button>{/if}
+      {#if s.urls.length}<ul class="urls">{#each s.urls as u (u)}<li><span class="cut num">{u}</span><IconButton label="{t('settings.copy')}{t('common.sep.colon')}{u}" onclick={() => copy(u)}><Copy size={18} /></IconButton></li>{/each}</ul>{:else}<p class="warn">{t('settings.share.no_url')}</p><Button href="/settings/network?f=lan">{t('settings.section.network')}</Button>{/if}
       <div class="code">{#if left}<output class="num" aria-label={t('settings.compute.code')}>{s.code!.slice(0, 3)} {s.code!.slice(3)}</output><small class="num">{t('settings.share.expires', { n: mins })}</small>{/if}<Button variant={left ? 'ghost' : 'primary'} {busy} onclick={code}>{left ? t('settings.share.again') : t('settings.share.make')}</Button></div>
     </Row>
     <Row id="share_clients" stack>
