@@ -7,7 +7,6 @@
   import { api, fileUrl, type Chart, type ClientMessage } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { rtc } from '@/lib/rtc';
-  import { REACTIONS, type ReactionId } from '@/lib/rtc/reactions';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
@@ -29,20 +28,26 @@
   import Mix from './Mix.svelte';
   import Mics from './Mics.svelte';
   import { party } from './party.svelte';
-  import { levelOf } from './permissions';
+  import { canReact, levelOf, reactionLevel } from './permissions';
   import Guard from './Guard.svelte';
   import PhoneMic from './PhoneMic.svelte';
   import { Playhead } from './playhead.svelte';
+  import React from './React.svelte';
   import Singers from './Singers.svelte';
   import SingNow from './SingNow.svelte';
+  import Turn from './Turn.svelte';
+  import { turnsOf } from '@/lib/relay';
+  import { applyPlan } from '@/lib/take/plan';
 
   const head = new Playhead(), cur = $derived(room.current), tr = $derived(room.transport), song = $derived(cur?.song ?? null), phase = $derived(room.room?.phase ?? 'idle'), can = $derived(party.can), live = $derived(room.online);
-  let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), hit = $state<ReactionId | null>(null), box = $state<HTMLElement>(), lock = $state(readLock());
+  let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), box = $state<HTMLElement>(), lock = $state(readFlag('kara_lockscreen')), /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
+  /** 接力時每個人連續的句子；分配和歌詞對不上時沒有。 */
+  const turns = $derived.by(() => { const c = chart && applyPlan(chart, cur?.relay?.plan); return c && c !== chart ? turnsOf(c) : []; });
   const lines = $derived(readable(chart)), ms = $derived(drag ?? head.ms), stage = $derived(party.stage);
   const phoneOn = $derived(rtc.use.phoneMic && rtc.mic === 'on' && !rtc.muted && (!rtc.direct || (rtc.direct.phase === 'live' && !rtc.direct.muted)));
   const reason = (k: 'adjust' | 'disrupt') => t(`remote.reason.${k}`, { who: t(`settings.party.level.${levelOf(room.room, k === 'adjust' ? 'can_control' : 'can_skip')}`) });
   const why = $derived(!live ? t('remote.reason.offline') : !can.control ? t('remote.reason.viewer') : null), whyTune = $derived(why ?? (can.adjust || !cur ? null : reason('adjust'))), whyPlay = $derived(why ?? (can.play ? null : reason(phase === 'result' ? 'disrupt' : 'adjust'))), whyCut = $derived(why ?? (can.disrupt ? null : reason('disrupt'))), whySing = $derived(why ?? (!cur || can.edit(cur) ? null : reason('adjust')));
-  function readLock() { try { return localStorage.getItem('kara_lockscreen') !== '0'; } catch { return true; } }
+  function readFlag(k: string) { try { return localStorage.getItem(k) !== '0'; } catch { return true; } }
 
   onMount(() => { const a = queue.watch(), b = head.run(); const go = () => { if (lock) void mediaStart().then(media); }; addEventListener('pointerup', go, { once: true }); return () => { a(); b(); removeEventListener('pointerup', go); mediaStop(); }; });
   $effect(() => { const id = song?.id, ready = song?.readiness.lyrics; chart = null; if (!id || !ready) { chartState = 'ok'; return; } chartState = 'loading'; let on = true; api.chart(id).then((c) => { if (on) { chart = c; chartState = 'ok'; } }, () => { if (on) chartState = 'failed'; }); return () => { on = false; }; });
@@ -58,11 +63,11 @@
   const toggle = () => (tr?.playing ? tune({ type: 'pause' }) : play()), whyToggle = $derived(tr?.playing ? whyTune : whyPlay);
   function seek(v: number) { drag = v; cut({ type: 'seek', position_ms: v }); setTimeout(() => (drag = null), 350); }
   function media() { mediaUpdate(song, !!tr?.playing, room.position(), tr?.rate ?? 1, { play, pause: () => tune({ type: 'pause' }), next: whyCut ? null : () => cut({ type: 'skip' }), restart: whyCut ? null : () => cut({ type: 'restart' }), seek: whyCut ? null : seek }); }
-  let last = 0; function react(id: ReactionId) { const n = performance.now(); if (n - last < 350) return; last = n; if (!live) { toast(t('remote.reason.offline'), 'bad'); return; } tick(); room.send({ type: 'reaction', emoji: id }); hit = null; requestAnimationFrame(() => (hit = id)); }
+  function setEmoji(on: boolean) { emoji = on; try { localStorage.setItem('kara_reactions', on ? '1' : '0'); } catch { /* 略 */ } }
   function setLock(on: boolean) { lock = on; try { localStorage.setItem('kara_lockscreen', on ? '1' : '0'); } catch { /* 略 */ } if (on) void mediaStart().then(media); else mediaStop(); }
   function onkeydown(e: KeyboardEvent) { if ((e.target as Element).closest('input, button, a, select, dialog, [role=radio]') || document.querySelector('dialog[open]')) return; if (e.key === ' ') { e.preventDefault(); toggle(); } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); seek(Math.max(0, head.ms + (e.key === 'ArrowRight' ? 5000 : -5000))); } }
+  const showEmoji = $derived(emoji && reactionLevel(room.room) !== 'off');
   const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion');
-  const IDS = Object.keys(REACTIONS) as ReactionId[];
 </script>
 
 <svelte:head><title>{t('remote.title')}</title></svelte:head>
@@ -86,9 +91,10 @@
           {#if lines.length}<Lyrics {lines} {ms} lang={song.lang} />{:else if chartState !== 'loading'}<p class="dim">{chartState === 'failed' ? t('remote.lyrics_failed') : t('remote.no_lyrics')}</p>{/if}
         </button>
         <div class="ctl">
+          {#if turns.length && phase === 'singing'}<Turn item={cur} {turns} ms={head.ms} rate={tr.rate} playing={tr.playing} />{/if}
           <div class="title">
             <h1>{song.title}</h1><p class="dim cut">{song.artist}</p>
-            <button type="button" class="who" aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 4) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || t('remote.singers_none')}</span></button>
+            <button type="button" class="who" aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 5) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || t('remote.singers_none')}</span></button>
             <SingNow />
           </div>
           {#if phase === 'result'}<div class="mid"><p role="status">{t('remote.result')}</p><Button variant="primary" onclick={() => cut({ type: 'dismiss_result' })}>{t('remote.next_song')}<SkipForward size={20} /></Button></div>
@@ -104,7 +110,7 @@
               <div><b>{t('common.rate')}</b><Stepper value={tr.rate} min={0.5} max={1.5} step={0.05} label={t('common.rate')} format={(v) => `${Math.round(v * 100)}%`} onchange={(rate) => act({ type: 'set_rate', rate })} /></div>
             </div>
           {/if}
-          <div class="react" role="group" aria-label={t('remote.react')}>{#each IDS as id (id)}{const Icon = $derived(REACTIONS[id])}<button type="button" class={{ hit: hit === id }} aria-label={t(`remote.reaction.${id}`)} title={t(`remote.reaction.${id}`)} aria-disabled={!live} onclick={() => react(id)} onanimationend={() => (hit = null)}><Icon size={22} /></button>{/each}<button type="button" class="q" onclick={() => box?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' })}><ListMusic size={22} />{t('common.queue')}<b class="num">{room.queue.length}</b></button></div>
+          <div class={['react', { bare: !showEmoji }]}>{#if showEmoji}<React why={!live ? t('remote.reason.offline') : canReact(room.room) ? null : t('remote.reason.reactions')} onsend={(id) => room.send({ type: 'reaction', emoji: id })} onblocked={(w) => toast(w, 'bad')} />{/if}<button type="button" class="q" onclick={() => box?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' })}><ListMusic size={22} /><span class="lb">{t('common.queue')}</span><b class="num">{room.queue.length}</b></button></div>
           {#if whyTune && !why}<p class="why dim">{whyTune}</p>{:else if whyCut && !why}<p class="why dim">{whyCut}</p>{/if}
         </div>
       {:else}
@@ -121,7 +127,7 @@
 
 <Sheet bind:open={micOpen} title={t('remote.mic.title')}><PhoneMic /><div class="hostmics"><Mics /><Guard /></div></Sheet>
 <Sheet bind:open={singers} title={t('remote.singers')}><Singers /></Sheet>
-<Sheet bind:open={more} title={t('remote.more')} center>{#if song}<div class="wrong"><WrongLyrics {song} onpick={() => (more = false)} /></div>{/if}{#if mediaSupported}<Toggle label={t('remote.lockscreen')} hint={t('remote.lockscreen_hint')} checked={lock} onchange={setLock} />{/if}</Sheet>
+<Sheet bind:open={more} title={t('remote.more')} center>{#if song}<div class="wrong"><WrongLyrics {song} onpick={() => (more = false)} /></div>{/if}{#if reactionLevel(room.room) !== 'off'}<Toggle label={t('remote.react_show')} hint={t('remote.react_show_hint')} checked={emoji} onchange={setEmoji} />{/if}{#if mediaSupported}<Toggle label={t('remote.lockscreen')} hint={t('remote.lockscreen_hint')} checked={lock} onchange={setLock} />{/if}</Sheet>
 
 <style>
   .wrong { margin: 0 0 8px calc(-20px * var(--scale)); }
@@ -139,7 +145,7 @@
   .keys { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; margin: 8px 0 14px; } .play { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: transform .18s var(--ease); } .play:active, .side:active { transform: scale(.94); } .play:focus-visible, .side:focus-visible { border-radius: 40px; }
   .side { display: grid; justify-items: center; gap: 4px; min-width: 84px; padding: 8px; font-size: 14px; font-weight: 700; transition: transform .18s var(--ease); } [aria-disabled='true'] { opacity: .4; } .who[aria-disabled='true'] { opacity: 1; cursor: default; }
   .tune { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .tune > div { display: grid; gap: 4px; } .tune b { font-size: 14px; color: var(--ink-2); text-align: center; } .tune.off { opacity: .4; }
-  .react { display: flex; align-items: center; gap: 4px; margin: 12px 0 0 -13px; } .react button { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: var(--ink-2); } .react .q { display: flex; width: auto; gap: 8px; margin-left: auto; padding: 0 12px; border-radius: 99px; font-size: 14px; font-weight: 700; } .react button:hover { background: var(--fill); color: var(--ink); } .react .hit { animation: hit .35s var(--ease); color: var(--ink); } @keyframes hit { 30% { transform: scale(1.35) translateY(-6px); } }
+  .react { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 -8px; } .react .q { display: flex; align-items: center; flex: none; height: 48px; gap: 8px; margin-left: auto; padding: 0 12px; border-radius: 99px; font-size: 14px; font-weight: 700; color: var(--ink-2); } .react .q:hover { background: var(--fill); color: var(--ink); } @media (max-width: 479px) { .react:not(.bare) .lb { display: none; } .react:not(.bare) .q { padding: 0 8px; } }
   .why { font-size: 14px; text-align: center; margin-top: 6px; } .mid { display: grid; justify-items: center; gap: 14px; padding: 24px 0; }
   .none { flex: 1; display: grid; align-content: center; justify-items: start; gap: 8px; } .go { display: flex; gap: 10px; margin-top: 14px; }
   .more { position: relative; display: grid; gap: 32px; margin-top: 20px; } .more > :global(section) { scroll-margin-top: 12px; border-top: 1px solid var(--line); padding-top: 24px; } .qbox header { justify-content: space-between; margin-bottom: 8px; } .qbox :global(.queue) { min-height: 0; } .qbox :global(.queue > .now) { display: none; } .idle .now { min-height: 48dvh; }

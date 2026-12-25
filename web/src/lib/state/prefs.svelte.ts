@@ -3,6 +3,7 @@ import type { UiPrefs } from '../api/types';
 import { guess, words } from '../i18n/state.svelte';
 import { rubyLangs } from '../ui/reading';
 import type { Motion } from '../ui/motion';
+import { singerColors } from '@/stage/render/colors';
 
 export const THEMES: Record<string, { colors: string[] }> = {
   mono: { colors: ['#ffffff', '#9ccaff', '#ffc9d6', '#ffd99c', '#ffffff'] },
@@ -33,6 +34,8 @@ class Prefs {
     void words.use(this.ui.language);
     const r = document.documentElement, s = r.style, th = this.ui.theme;
     ['--a', '--b', '--c', '--d', '--all'].forEach((k, i) => s.setProperty(k, th.colors[i] ?? '#fff'));
+    // 接力第 5 到第 8 位的顏色由主題推算。多人時第一位的顏色太白會換一個，和舞台相同
+    const more = singerColors(th.colors, 2); for (const k of ['e', 'f', 'g', 'h'] as const) s.setProperty(`--${k}`, more[k]); s.setProperty('--first', more.a);
     s.setProperty('--on-accent', dark(th.colors[0] ?? '#ffffff') ? '#fff' : '#0b0b0d');
     s.setProperty('--glass-alpha', String(th.glass_opacity)); s.setProperty('--glass-blur', `${th.glass_blur_px}px`); s.setProperty('--radius', `${th.radius_px}px`);
     s.setProperty('--scale', { compact: '.92', normal: '1', large: '1.35' }[th.density]);

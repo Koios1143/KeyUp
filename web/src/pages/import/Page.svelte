@@ -15,7 +15,7 @@
   import Rank from '@/lib/ui/Rank.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import { songOf, wantSongs } from '../profile/songs.svelte';
-  import { canKeep, importClosed } from './allowed';
+  import { canKeep, importClosed, tooLong } from './allowed';
   import Archive from './Archive.svelte';
   import Batch from './Batch.svelte';
   import Edit from './Edit.svelte';
@@ -103,12 +103,12 @@
             <div role="status">{#each im.waiting as p (p)}<p class="wait">{t('import.searching_site', { p: siteName(p) })}{#if p === 'youtube'}<span>{t('import.slow_site')}</span>{/if}</p>{/each}</div>
             {#each siteErrors.filter(([, c]) => c !== 'tools_missing') as [p, code] (p)}<p class="warn">{code === 'source_unavailable' || code === 'internal' ? t('import.site_down', { p: siteName(p) }) : t('import.one_failed', { p: siteName(p), e: t(`error.${code}`) })}</p>{/each}
             {#if im.shown.length}<p class="how">{canKeep() ? t('import.how') : t('import.once_only')}</p><ul class="hits">
-                {#each im.shown as h (h.url)}{const job = $derived(im.jobOf(h.url))}{const s = $derived(h.song_id ? songOf(h.song_id) : null)}{const rank = $derived(h.song_id ? mine.rank(h.song_id) : undefined)}
+                {#each im.shown as h (h.url)}{const job = $derived(im.jobOf(h.url))}{const s = $derived(h.song_id ? songOf(h.song_id) : null)}{const rank = $derived(h.song_id ? mine.rank(h.song_id) : undefined)}{const long = $derived(tooLong(h.duration_ms))}
                   <li><a class="pic" href={h.url} target="_blank" rel="noreferrer" tabindex="-1" aria-hidden="true">{#if h.thumbnail}<img src={h.thumbnail} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => ((e.currentTarget as HTMLElement).style.visibility = 'hidden')} />{/if}{#if h.duration_ms}<span class="num">{clock(h.duration_ms)}</span>{/if}</a>
-                    <div class="tx"><b title={h.title}>{h.title}</b><small class="num">{#if rank}<span class="sr">{t('songs.best')} </span><Rank {rank} size={15} />{' '}{/if}{[siteName(h.platform), h.uploader, h.views ? t('import.views', { n: views.format(h.views) }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small></div>
-                    <div class="go">{#if h.song_id}{#if s}<span class="lv"><Level song={s} /></span>{/if}<span class="ok">{t('import.in_library')}</span><Button onclick={() => enqueue(h.song_id!, h.title)}><ListPlus size={20} />{t('import.add')}</Button>
+                    <div class="tx"><b title={h.title}>{h.title}</b><small class="num">{#if rank}<span class="sr">{t('songs.best')} </span><Rank {rank} size={15} />{' '}{/if}{[siteName(h.platform), h.uploader, h.views ? t('import.views', { n: views.format(h.views) }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small>{#if long}<small class="long">{long}</small>{/if}</div>
+                    <div class="go">{#if h.song_id}{#if s}<span class="lv"><Level song={s} /></span>{/if}<span class="ok">{t('import.in_library')}</span><Button disabled={!!long} onclick={() => enqueue(h.song_id!, h.title)}><ListPlus size={20} />{t('import.add')}</Button>
                       {:else if job && isLive(job)}<span class="dim num">{job.temporary ? t('import.preparing') : t('import.importing')} {Math.round(job.progress * 100)}%</span>
-                      {:else}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{h.title}" onclick={() => editHit(h)}><Pencil size={20} /></IconButton><Button busy={asking === h.url} onclick={() => playOnce(h)}>{t('import.once')}</Button>{#if canKeep()}<Button onclick={() => startHit(h)}>{t('import.keep_new')}</Button>{/if}{/if}</div></li>
+                      {:else}<IconButton label="{t('import.edit')}{t('common.sep.colon')}{h.title}" disabled={!!long} onclick={() => editHit(h)}><Pencil size={20} /></IconButton><Button busy={asking === h.url} disabled={!!long} onclick={() => playOnce(h)}>{t('import.once')}</Button>{#if canKeep()}<Button disabled={!!long} onclick={() => startHit(h)}>{t('import.keep_new')}</Button>{/if}{/if}</div></li>
                 {/each}</ul>
             {:else if im.waiting.length}<ul class="hits skel" aria-label={t('common.loading')}>{#each { length: 5 }, i (i)}<li><span class="pic"></span><div class="tx"><i></i><i></i></div></li>{/each}</ul>
             {:else if !siteErrors.length}<Empty title={t('import.none', { q: im.searched })} hint={t('import.none_hint')} />{/if}</section>
@@ -130,7 +130,7 @@
   .path { display: flex; gap: 10px; margin-top: 14px; max-width: 760px; } .path input { flex: 1; min-height: var(--ctl); padding: 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); } .path input:focus { outline: 0; border-color: rgb(255 255 255 / .6); }
   .warn { color: var(--warn); margin-top: 14px; font-size: var(--t-sm); max-width: 70ch; } .err { color: var(--bad) !important; } .ok { color: var(--good); font-size: var(--t-xs); white-space: nowrap; }
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) calc(400px * var(--scale)); gap: calc(56px * var(--scale)); margin-top: 32px; align-items: start; } .left { display: grid; gap: 40px; } header { display: flex; align-items: center; justify-content: space-between; min-height: var(--ctl); gap: 16px; } .tip { color: var(--ink-2); max-width: 52ch; line-height: 1.8; }
-  .tx { display: grid; gap: 3px; align-content: center; } .tx b { font-weight: 700; } .tx small { font-size: var(--t-xs); color: var(--ink-2); }
+  .tx { display: grid; gap: 3px; align-content: center; } .tx b { font-weight: 700; } .tx small { font-size: var(--t-xs); color: var(--ink-2); } .tx .long { color: var(--warn); }
   .ready li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 0; } .ready .pic { flex: none; width: calc(112px * var(--scale)); } .ready .tx { flex: 1 1 0; min-width: 0; }
   .fill { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 8px; margin: 4px 12px 2px 0; } .fill input { min-width: 0; min-height: var(--ctl); padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); caret-color: var(--accent); } .fill input:focus { outline: 0; border-color: rgb(255 255 255 / .6); }
   .exp { min-height: 32px; margin-left: 10px; padding: 0; border: 0; background: none; color: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; } a.exp { display: inline-grid; align-items: center; min-height: var(--ctl); margin: 0; }

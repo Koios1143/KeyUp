@@ -56,3 +56,5 @@ export function nameless(name: string): boolean {
 export function span(ms: number): string { const m = Math.max(1, Math.round(ms / 60_000)), h = Math.floor(m / 60); return h ? t('import.span_h', { h, m: m % 60 }) : t('import.span_m', { m }); }
 /** 毫秒 → 剩餘時間的數值與單位。 */
 export const eta = (ms: number) => (ms >= 5_400_000 ? { unit: 'hour' as const, n: Math.round(ms / 1_800_000) / 2 } : ms >= 90_000 ? { unit: 'min' as const, n: Math.round(ms / 60_000) } : { unit: 'sec' as const, n: Math.max(5, Math.ceil(ms / 5000) * 5) });
+/** 是不是比 `minutes` 分鐘長。和 kara-core 的 `longer_than` 相同，留兩秒給網站的進位。 */
+export const longerThan = (ms: number | null | undefined, minutes: number) => !!ms && ms > minutes * 60_000 + 2000;

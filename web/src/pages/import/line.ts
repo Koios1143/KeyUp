@@ -1,4 +1,5 @@
 import type { ImportJob, StageStatus } from '@/lib/api';
+import { codeText } from '@/lib/api/error';
 import { t } from '@/lib/i18n';
 import { bytes } from '@/lib/ui/format';
 import { eta } from './parse';
@@ -21,7 +22,7 @@ export function jobLine(j: ImportJob): string {
     case 'waiting_for_models': return needs(j);
     case 'downloading_model': return t('import.model_dl');
     case 'cancelled': return t('error.cancelled');
-    case 'failed': return t(`error.${j.error?.code ?? 'internal'}`);
+    case 'failed': return codeText(j.error);
     case 'done': return t(isSimple(j) && !j.temporary ? 'import.done_simple' : 'import.done');
     default: return running(j);
   }

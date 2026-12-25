@@ -18,7 +18,7 @@ export function layout(doc: Doc, w: number, h: number, roll = true): Layout {
   return { ruler, wave: { y: ruler, h: wh }, lanes, roll: roll ? { y, h: Math.max(60, h - y) } : { y: h, h: 0 }, w, h };
 }
 export type Palette = { ink: string; parts: Record<Part, string>; warn: string; head: string; font: string; bg: string };
-export function palette(el: Element): Palette { const s = getComputedStyle(el), v = (k: string) => s.getPropertyValue(k).trim(); return { ink: '#fff', parts: { a: v('--a'), b: v('--b'), c: v('--c'), d: v('--d'), all: v('--all') }, warn: v('--warn'), head: v('--bad'), font: s.fontFamily, bg: v('--bg') }; }
+export function palette(el: Element): Palette { const s = getComputedStyle(el), v = (k: string) => s.getPropertyValue(k).trim(); return { ink: '#fff', parts: { a: v('--a'), b: v('--b'), c: v('--c'), d: v('--d'), e: v('--a'), f: v('--b'), g: v('--c'), h: v('--d'), all: v('--all') }, warn: v('--warn'), head: v('--bad'), font: s.fontFamily, bg: v('--bg') }; }
 export type Scene = { view: View; lay: Layout; doc: Doc; line: string | null; toks: ReadonlySet<number>; notes: ReadonlySet<number>; range: { a: number; b: number } | null; peaks: Peaks | null; f0: F0Track | null; div: number; sections: Section[]; conflicts: ReadonlySet<string>; pal: Palette; labels: { section: (s: Section) => string; lane: (l: Lane) => string } };
 
 const round = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => { c.beginPath(); c.roundRect(x, y, Math.max(1, w), h, Math.max(0, Math.min(r, w / 2, h / 2))); };

@@ -1,16 +1,20 @@
 <script lang="ts">
-  import { MicVocal, Pause, Play, Share2, Trash2, Trophy } from '@lucide/svelte';
-  import { api, ApiFail, fileUrl, type Chart, type ErrorCode, type Performance, type Profile, type Song } from '@/lib/api';
+  import { Clapperboard, Download, MicVocal, Pause, Play, Share2, Trash2, Trophy } from '@lucide/svelte';
+  import { untrack } from 'svelte';
+  import { api, ApiFail, fileUrl, type Chart, type ErrorCode, type ImportJob, type Performance, type Profile, type Song } from '@/lib/api';
   import { go } from '@/app/router.svelte';
   import { errorText } from '@/lib/api/error';
   import { lang, t } from '@/lib/i18n';
   import { session } from '@/lib/state/session.svelte';
+  import { socket } from '@/lib/state/socket';
   import { toast } from '@/lib/state/toast.svelte';
   import { glide } from '@/lib/ui/motion';
+  import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { markOf } from '@/lib/ui/card/color';
   import Empty from '@/lib/ui/Empty.svelte';
   import { clock, keyText } from '@/lib/ui/format';
+  import { TakeSession } from '@/lib/take/session.svelte';
   import ProfileCard from '@/lib/ui/ProfileCard.svelte';
   import Rank from '@/lib/ui/Rank.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
@@ -18,39 +22,63 @@
   import Confirm from '../settings/Confirm.svelte';
   import WrongLyrics from '../song/WrongLyrics.svelte';
   import Attempts from './Attempts.svelte';
+  import ExportView from './ExportView.svelte';
   import PitchMap from './PitchMap.svelte';
   import ShareSheet from './ShareSheet.svelte';
   import { attempts, countTechniques, rows as rowsOf, type Row } from './view';
 
   let { params }: { params: Record<string, string> } = $props();
   const id = $derived(params.id);
-  let perf = $state.raw<Performance | null>(null), song = $state.raw<Song | null>(null), chart = $state.raw<Chart | null>(null), who = $state.raw<Profile | null>(null), mates = $state.raw<Profile[]>([]), history = $state.raw<Performance[]>([]), phase = $state<'load' | 'ok' | ErrorCode>('load');
+  let perf = $state.raw<Performance | null>(null), song = $state.raw<Song | null>(null), chart = $state.raw<Chart | null>(null), who = $state.raw<Profile | null>(null), mates = $state.raw<Profile[]>([]), /** 同一次演唱的所有人；只有一個人唱時是空的 */ crew = $state.raw<{ p: Performance; who: Profile | null }[]>([]), history = $state.raw<Performance[]>([]), phase = $state<'load' | 'ok' | ErrorCode>('load');
   let selected = $state<string | null>(null), filter = $state<'all' | 'weak'>('all'), sharing = $state(false), songGone = $state(false), audio = $state<HTMLAudioElement>(), playing = $state(false), head = $state<number | null>(null), stopAt: number | null = null, map = $state<ReturnType<typeof PitchMap>>();
+  // 有分開存的歌聲時，音樂與每個人的聲音一起播放；舊的錄音已經包含音樂，照原本的方式播
+  let take = $state.raw<TakeSession | null>(null), lost = $state(false), ready = $state(false), exporting = $state(false); const live = $derived(take ? take.state.playing : playing), busy = $derived(!!take && take.state.waiting);
   const score = $derived(perf?.score ?? null), list = $derived(rowsOf(chart, score)), shown = $derived(filter === 'weak' ? list.filter((r) => r.score.judge === 'good' || r.score.judge === 'miss') : list), cur = $derived(list.find((r) => r.line.id === selected) ?? null), techs = $derived(score ? countTechniques(score) : []);
   const mine = $derived(!!perf?.profile_id && perf.profile_id === session.me?.profile.id), me = $derived(markOf(who?.card.color ?? '#9ccaff')), rate = $derived(perf?.rate || 1), maxTech = $derived(Math.max(1, ...techs.map((x) => x.at.length)));
   const facts = $derived(!perf ? [] : [new Date(perf.sung_at).toLocaleString(lang(), { dateStyle: 'medium', timeStyle: 'short' }), perf.key ? t('queue.key_tag', { k: keyText(perf.key) }) : keyText(0), perf.rate !== 1 ? t('profile.result.rate', { n: perf.rate }) : '', score ? t('profile.result.scoring', { d: t(`profile.result.difficulty.${score.difficulty}`) }) : '', score?.max_combo ? t('profile.result.combo', { n: score.max_combo }) : '', score && score.bonus >= 0.05 ? t('profile.result.bonus', { n: score.bonus.toFixed(1) }) : '', score && score.coverage < 0.95 ? t('profile.result.coverage', { n: Math.round(score.coverage * 100) }) : ''].filter(Boolean));
 
+  /** 接力時全隊的平均分數。 */
+  const team = $derived.by(() => { const n = crew.flatMap((x) => (x.p.relay && x.p.score ? [x.p.score.total] : [])); return n.length > 1 ? n.reduce((a, b) => a + b, 0) / n.length : null; });
+
   async function load(pid: string) {
-    phase = 'load'; songGone = false; perf = null; song = null; chart = null; who = null; mates = []; history = []; selected = null; head = null; playing = false; filter = 'all';
+    phase = 'load'; songGone = false; perf = null; song = null; chart = null; who = null; mates = []; crew = []; history = []; selected = null; head = null; playing = false; filter = 'all'; take?.dispose(); take = null; lost = false; ready = false; exporting = false;
     try {
       const p = await api.performance(pid); if (pid !== id) return; perf = p; phase = 'ok';
       const quiet = <T,>(x: Promise<T>) => x.catch(() => null), put = <T,>(x: Promise<T>, f: (v: NonNullable<T>) => void) => quiet(x).then((v) => { if (pid === id && v) f(v); });
       api.song(p.song_id).then((v) => { if (pid === id) song = v; }, (e) => { if (pid === id && e instanceof ApiFail && e.code === 'not_found') songGone = true; }); if (p.score) put(api.chart(p.song_id), (v) => (chart = v.lines ? v : null));
       if (p.profile_id) { put(api.profile(p.profile_id), (v) => (who = v)); if (p.score) put(api.performances(p.profile_id), (v) => (history = attempts(v, p.song_id))); }
+      if (p.recording && p.voice) TakeSession.open(p).then((x) => { if (pid !== id) { x.session?.dispose(); return; } take = x.session; lost = !x.take.song; }, () => {}).finally(() => { if (pid === id) ready = true; }); else ready = true;
+      if (p.take && p.partners.length) put(api.take(p.id), (x) => (crew = x.performances.length > 1 ? x.performances.map((y) => ({ p: y, who: x.profiles.find((z) => z.id === y.profile_id) ?? null })) : []));
       if (p.partners.length) put(Promise.all(p.partners.map((x) => quiet(api.profile(x)))), (v) => (mates = v.filter((x) => x !== null)));
     } catch (e) { if (pid === id) phase = e instanceof ApiFail ? e.code : 'internal'; }
   }
-  $effect(() => { void load(id); });
+  // 歌曲檔案被自動清理移除時，從歌曲庫再下載一次；完成後重新整理這一頁。
+  let fetching = $state(false);
+  async function bring() {
+    const pid = id, s = song; if (!s || fetching) return; fetching = true; let off = () => {}, timer: ReturnType<typeof setInterval> | undefined;
+    try {
+      const j = await api.importSong({ source: { type: 'library', song_id: s.id }, mode: 'full', temporary: false });
+      await new Promise<void>((ok, no) => {
+        const see = (x: ImportJob) => { if (x.state === 'done') ok(); else if (x.state === 'failed' || x.state === 'cancelled') no(new Error(x.state)); };
+        off = socket.on('job', (m) => { if (m.job.id === j.id) see(m.job); }); timer = setInterval(() => { if (pid !== id) ok(); else api.song(s.id).then((x) => { if (!x.away) ok(); }, () => {}); }, 3000); see(j);
+      });
+      if (pid === id) await load(pid);
+    } catch { if (pid === id) toast(t('take.fetch_failed'), 'bad'); } finally { off(); clearInterval(timer); fetching = false; }
+  }
+  $effect(() => { const pid = id; untrack(() => void load(pid)); });
+  $effect(() => () => untrack(() => take)?.dispose());
 
   // 錄音的時間是播放時間；換回歌曲時間要乘速度。
+  $effect(() => { const s = take; if (!s?.state.playing) return; let raf = 0; const tick = () => { head = s.player.position; raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf); });
+  $effect(() => { if (take?.state.error && !exporting) fail(); });
   $effect(() => { if (!playing) return; let raf = 0; const tick = () => { if (audio) { head = audio.currentTime * 1000 * rate; if (stopAt !== null && head >= stopAt) { audio.pause(); stopAt = null; } } raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf); });
   const fail = () => toast(t('profile.result.record_failed'), 'bad');
-  function toggle() { if (!audio) return; stopAt = null; if (audio.paused) audio.play().catch(fail); else audio.pause(); }
-  function playLine(r: Row) { if (!audio) return; audio.currentTime = Math.max(0, r.line.start_ms - 400) / 1000 / rate; stopAt = r.line.end_ms + 300; audio.play().catch(fail); }
+  function toggle() { if (take) { if (live || busy) take.player.pause(); else take.player.play(); return; } if (!audio) return; stopAt = null; if (audio.paused) audio.play().catch(fail); else audio.pause(); }
+  function playLine(r: Row) { if (take) { take.player.play(Math.max(0, r.line.start_ms - 400), r.line.end_ms + 300); return; } if (!audio) return; audio.currentTime = Math.max(0, r.line.start_ms - 400) / 1000 / rate; stopAt = r.line.end_ms + 300; audio.play().catch(fail); }
   // 刪除：本人或擁有者
   const canDelete = $derived(mine || session.isOwner); let askAll = $state(false), askRecord = $state(false);
   async function remove(p: Performance) { try { await api.deletePerformance(p.id); toast(t('profile.result.removed')); go(mine || !p.profile_id ? '/me' : `/u/${p.profile_id}`, true); } catch (e) { toast(errorText(e), 'bad'); } }
-  async function removeRecord(p: Performance) { audio?.pause(); try { await api.deleteRecording(p.id); if (perf?.id === p.id) { perf = { ...perf, recording: null }; playing = false; head = null; } toast(t('profile.result.record_removed')); } catch (e) { toast(errorText(e), 'bad'); } }
+  async function removeRecord(p: Performance) { audio?.pause(); take?.player.pause(); try { await api.deleteRecording(p.id); if (perf?.id === p.id) { perf = { ...perf, recording: null }; playing = false; head = null; take?.dispose(); take = null; exporting = false; } toast(t('profile.result.record_removed')); } catch (e) { toast(errorText(e), 'bad'); } }
   const stage = (line?: string) => `/stage?song=${encodeURIComponent(perf!.song_id)}${line ? `&practice=${encodeURIComponent(line)}` : ''}`;
   const cents = (r: Row) => { const n = Math.round(r.score.cents_offset); return Math.abs(n) <= 15 ? t('profile.result.cents_ok', { n: 15 }) : t(n > 0 ? 'profile.result.cents_high' : 'profile.result.cents_low', { n: Math.abs(n) }); };
   const tipOf = (r: Row) => (r.line.spoken && r.score.tip === 'accurate' ? t('profile.result.tip_said') : r.line.spoken && r.score.tip === 'short_note' ? t('profile.result.tip_said_short') : t(`profile.result.tip.${r.score.tip}`));
@@ -69,10 +97,14 @@
       <div class="sum">
         <h1>{#if songGone}{perf.song_title}{:else}<a href="/songs/{perf.song_id}">{perf.song_title}</a>{/if}</h1><p class="artist">{perf.song_artist}</p>
         {#if score}<div class="score"><Rank rank={score.rank} size={0} /><span>{score.total.toFixed(2)}</span>{#if perf.personal_best}<em>{t('profile.result.best')}</em>{/if}</div>{:else}<div class="noscore"><b>{t('profile.result.no_score')}</b><p class="dim">{t(song?.mode === 'simple' ? 'profile.result.simple_hint' : 'profile.result.no_score_hint')}</p></div>{/if}
-        <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}{#if mates.length}<span>{t('profile.result.with', { names: mates.map((x) => x.name).join(t('common.sep.and')) })}</span>{/if}</p>
+        <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}{#if mates.length && !crew.length}<span>{t('profile.result.with', { names: mates.map((x) => x.name).join(t('common.sep.and')) })}</span>{/if}</p>
+        {#if crew.length}<div class="crew">{#if team !== null}<p>{t('take.average')} <b class="num">{team.toFixed(2)}</b></p>{/if}
+          <ul>{#each crew as x (x.p.id)}<li><a href="/results/{x.p.id}" aria-current={x.p.id === perf.id ? 'page' : undefined}><Avatar profile={x.who} size={28} /><span class="cut">{x.who?.name ?? x.p.part.toUpperCase()}</span>{#if x.p.score}<b class="num">{x.p.score.total.toFixed(1)}</b>{/if}</a></li>{/each}</ul></div>{/if}
         {#if score && score.coverage < 0.3}<p class="warn">{t('profile.result.partial')}</p>{/if}
-        {#if songGone}<p class="dim gone">{t('profile.result.song_gone')}</p>{/if}
-        <div class="act">{#if !songGone}<Button variant="primary" href={stage()}><MicVocal size={20} />{t('profile.result.again')}</Button>{/if}{#if perf.recording}<Button onclick={toggle}>{#if playing}<Pause size={20} />{t('profile.result.pause')}{:else}<Play size={20} />{t('profile.result.play')}{/if}</Button>{/if}{#if score}<Button onclick={() => (sharing = true)}><Share2 size={20} />{t('profile.result.share')}</Button>{#if !songGone}<Button variant="ghost" href="/songs/{perf.song_id}/ranking"><Trophy size={20} />{t('profile.result.ranking')}</Button>{/if}{/if}{#if song && !songGone}<WrongLyrics {song} />{/if}</div>
+        {#if songGone}<p class="dim gone">{t('profile.result.song_gone')}</p>{#if perf.recording && lost}<p class="dim">{t('take.voice_only')}</p>{/if}{/if}
+        {#if song?.away && perf.recording}<div class="away"><p>{t('take.away')}</p><Button busy={fetching} onclick={bring}><Download size={20} />{t(fetching ? 'take.fetching' : 'take.fetch')}</Button></div>{/if}
+        <div class="act">{#if !songGone}<Button variant="primary" href={stage()}><MicVocal size={20} />{t('profile.result.again')}</Button>{/if}{#if perf.recording}<Button onclick={toggle} disabled={!ready}>{#if live || busy}<Pause size={20} />{t('profile.result.pause')}{:else}<Play size={20} />{t('profile.result.play')}{/if}</Button>{#if take}<Button onclick={() => (exporting = true)}><Clapperboard size={20} />{t('take.open')}</Button>{/if}{/if}{#if score}<Button onclick={() => (sharing = true)}><Share2 size={20} />{t('profile.result.share')}</Button>{#if !songGone}<Button variant="ghost" href="/songs/{perf.song_id}/ranking"><Trophy size={20} />{t('profile.result.ranking')}</Button>{/if}{/if}{#if song && !songGone}<WrongLyrics {song} />{/if}</div>
+        {#if busy && take}<p class="dim gone" role="status">{t('take.loading', { n: Math.floor(take.state.progress * 100) })}</p>{/if}
         {#if canDelete}<div class="act">{#if perf.recording}<Button variant="ghost" onclick={() => (askRecord = true)}><Trash2 size={18} />{t('profile.result.record_remove')}</Button>{/if}<Button variant="ghost" onclick={() => (askAll = true)}><Trash2 size={18} />{t('profile.result.remove')}</Button></div>{/if}
       </div>
       <div class="side">{#if who}<a href={mine ? '/me' : `/u/${who.id}`} aria-label={who.name}><ProfileCard profile={who} layout="banner" size="md" /></a>{/if}
@@ -84,7 +116,7 @@
         <section id="map" class="wide"><h2>{t('profile.result.map')}</h2>
           {#key perf.id}<PitchMap bind:this={map} {chart} {score} part={perf.part} key={perf.key} duration={song.duration_ms} rows={list} {me} voice={mine || !who ? t('profile.result.voice') : t('profile.result.voice_of', { name: who.name })} bind:selected playhead={head} />{/key}
           <div class="cur" aria-live="polite">{#if cur}<div><p class="dim num">{t('profile.result.line_n', { n: cur.n })}　{clock(cur.line.start_ms)}</p><p class="lt">{cur.text}</p><p class="num"><b class="j {cur.score.judge}">{t(`profile.result.judge.${cur.score.judge}`)}</b><span>{Math.round(cur.score.score)}</span><span>{tipOf(cur)}</span>{#if cur.score.tip !== 'not_sung'}<span class="dim">{cur.line.spoken ? t('profile.result.said') : cents(cur)}</span><span class="dim">{timing(cur)}</span>{/if}</p></div>
-            <div class="act">{#if perf.recording}<Button onclick={() => playLine(cur)}><Play size={18} />{t('profile.result.play_line')}</Button>{/if}<Button href={stage(cur.line.id)}><MicVocal size={18} />{t('profile.result.practice')}</Button></div>{:else}<p class="dim">{t('profile.result.map_hint')}</p>{/if}</div>
+            <div class="act">{#if perf.recording}<Button onclick={() => playLine(cur)} disabled={!ready}><Play size={18} />{t('profile.result.play_line')}</Button>{/if}<Button href={stage(cur.line.id)}><MicVocal size={18} />{t('profile.result.practice')}</Button></div>{:else}<p class="dim">{t('profile.result.map_hint')}</p>{/if}</div>
         </section>
       {:else if chart}<section class="wrap"><h2>{t('profile.result.map')}</h2><p class="dim">{t('profile.result.no_chart')}</p></section>{/if}
 
@@ -96,10 +128,11 @@
         <div><h2>{t('profile.result.techniques')}</h2>{#if techs.length}<ul class="tech">{#each techs as x (x.kind)}<li><button type="button" title={t('profile.result.technique_go')} onclick={() => jump(x.at)}><b>{t(`profile.result.technique.${x.kind}`)}</b><span class="num">{t('profile.page.times', { n: x.at.length })}</span><i style:width="{(x.at.length / maxTech) * 100}%"></i></button></li>{/each}</ul>{:else}<p class="dim">{t('profile.result.no_techniques')}</p>{/if}</div>
       </section>
     </div>{/if}
-    {#if perf.recording}<audio bind:this={audio} src={perf.recording} preload="metadata" onplay={() => (playing = true)} onpause={() => (playing = false)} onended={() => (playing = false)}></audio>{/if}
+    {#if perf.recording && !take && ready}<audio bind:this={audio} src={perf.recording} preload="metadata" onplay={() => (playing = true)} onpause={() => (playing = false)} onended={() => (playing = false)}></audio>{/if}
   </main>
   <Confirm bind:open={askAll} title={t('profile.result.remove_ask', { title: perf.song_title })} hint={t('profile.result.remove_hint')} action={t('common.delete')} onyes={() => { if (perf) void remove(perf); }} />
   <Confirm bind:open={askRecord} title={t('profile.result.record_ask')} hint={t('profile.result.record_remove_hint')} action={t('common.delete')} onyes={() => { if (perf) void removeRecord(perf); }} />
+  {#if exporting && take}<ExportView session={take} {chart} onclose={() => (exporting = false)} />{/if}
   {#if score}<ShareSheet bind:open={sharing} {perf} {song} profile={who} />{/if}
 {/if}
 
@@ -109,6 +142,8 @@
   header { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, calc(500px * var(--scale))); gap: 40px clamp(40px, 6vw, 110px); align-items: end; padding-top: calc(var(--nav-h) + clamp(28px, 6dvh, 72px)); text-shadow: 0 1px 16px rgb(0 0 0 / .55); }
   h1 { font-size: clamp(30px, calc(3.6vw * var(--scale)), calc(60px * var(--scale))); letter-spacing: -.02em; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .06em; } h1 a:hover { text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 6px; } .artist { margin-top: 8px; font-size: calc(22px * var(--scale)); font-weight: 700; }
   .score { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 .22em; margin-top: 28px; font-size: clamp(64px, calc(8vw * var(--scale)), calc(136px * var(--scale))); font-weight: 900; line-height: 1; letter-spacing: -.03em; } .score :global(b) { font-size: inherit !important; } .score em { font-style: normal; font-size: var(--t-lg); letter-spacing: 0; padding-bottom: .4em; }
+  .crew { margin-top: 20px; } .crew p { margin-bottom: 10px; font-size: var(--t-lg); } .crew ul { display: flex; flex-wrap: wrap; gap: 8px; } .crew a { display: flex; align-items: center; gap: 10px; min-height: var(--ctl); max-width: 260px; padding: 0 16px 0 8px; border-radius: 99px; font-weight: 700; } .crew a:hover { background: var(--fill); } .crew [aria-current] { background: var(--fill-3); }
+  .away { display: grid; justify-items: start; gap: 12px; margin-top: 20px; max-width: 560px; }
   .noscore { margin-top: 28px; } .noscore b { font-size: var(--t-xl); font-weight: 900; } .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 20px; } .gone { margin-top: 10px; } .warn { margin-top: 10px; color: var(--warn); } .act { display: flex; flex-wrap: wrap; gap: 10px; } .sum .act { margin-top: 26px; }
   header :global(:is(.btn, button, .card)), .act > :global(a) { text-shadow: none; }
   .side { display: grid; gap: 26px; } .side > a { border-radius: 12px; } .side :global(.card) { width: 100%; } .parts { display: grid; gap: 13px; } .parts li { display: grid; grid-template-columns: minmax(0, 1fr) 34px minmax(62px, auto); gap: 5px 10px; align-items: baseline; } .parts b { font-weight: 700; } .parts small { font-size: var(--t-xs); color: rgb(255 255 255 / .78); } .nm small { margin-left: 12px; } .parts .num { text-align: right; } .wt { white-space: nowrap; } .bar { grid-row: 2; grid-column: 1 / -1; height: 6px; border-radius: 0 3px 3px 0; background: rgb(255 255 255 / .16); } .bar i { display: block; height: 100%; border-radius: 0 3px 3px 0; background: var(--me); }

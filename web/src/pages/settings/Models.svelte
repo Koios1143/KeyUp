@@ -12,7 +12,7 @@
   import Choice from './Choice.svelte';
   import Confirm from './Confirm.svelte';
   import Downloads from './Downloads.svelte';
-  import { added, byTask, fromModel, LANGS, noncommercial, purpose, removable, sum, taskName, toGet, unlicensed } from './downloads';
+  import { added, byTask, forDuets, fromModel, LANGS, noncommercial, purpose, removable, sum, taskName, toGet, unlicensed } from './downloads';
   import Hardware from './Hardware.svelte';
   import { models } from './modelStore.svelte';
   import { blockText, patchOf, picks, presetHint, vramLine } from './options';
@@ -37,8 +37,11 @@
     if (v === 'off') { change({ tier: 'off' }, { tier: 'off' }); return; }
     const p = picks(opt!.presets.find((x) => x.id === v)!, models.hw); change(p, patchOf(p, m.overrides), true);
   }
-  let all = $state(false), busy = $state(false), gone = $state<ModelInfo | null>(null), ask = $state(false);
-  const first = (x: ModelInfo) => x.tasks.toSorted(byTask)[0], shown = $derived((all ? list : list.filter((x) => want.has(x.id) || x.state !== 'missing')).toSorted((a, b) => byTask(first(a), first(b)))), tools = $derived(items.filter((x) => x.kind !== 'model' && x.state !== 'ready'));
+  let busy = $state(false), gone = $state<ModelInfo | null>(null), ask = $state(false);
+  const first = (x: ModelInfo) => x.tasks.toSorted(byTask)[0], sorted = $derived(list.toSorted((a, b) => byTask(first(a), first(b))));
+  /** 清單分成四組：還沒好的、對唱用的（選用）、已下載的、目前設定用不到的。 */
+  const pair = $derived(sorted.filter(forDuets)), rest = $derived(sorted.filter((x) => !forDuets(x))), pending = $derived(rest.filter((x) => (x.state === 'missing' ? want.has(x.id) : x.state !== 'ready'))), got = $derived(rest.filter((x) => x.state === 'ready')), others = $derived(rest.filter((x) => x.state === 'missing' && !want.has(x.id)));
+  const idle = $derived(got.filter((x) => !want.has(x.id))), tools = $derived(items.filter((x) => x.kind !== 'model' && x.state !== 'ready'));
   const tasks = (x: ModelInfo) => purpose(items.find((i) => i.id === x.id) ?? fromModel(x));
   /** 有兩個以上的模型可選、而且目前的語言用得到的工作。不能在這台執行的列出原因，不能選。 */
   const choices = $derived(m.tier === 'off' ? [] : Object.entries(opt?.choices ?? {}).toSorted((a, b) => byTask(a[0], b[0])));
@@ -78,6 +81,28 @@
   const card = $derived(Math.floor((Math.max(0, ...(models.hw?.gpus ?? []).filter((g) => g.cuda).map((g) => g.vram_total_mb)) || 24000) / 500) * 500);
 </script>
 
+{#snippet model(x: ModelInfo)}
+  <li>
+    <div class="what"><b>{x.name}</b><p>{tasks(x)}</p><p class="facts num"><span>{bytes(x.bytes)}</span><span>{x.vram_mb ? t('settings.models.vram_need', { n: (x.vram_mb / 1000).toFixed(1) }) : t('settings.models.cpu_ok')}</span><span>{x.license === 'unspecified' ? t('settings.models.licence_none') : x.license}</span>{#if noncommercial(x)}<span class="nc">{t('settings.models.noncommercial')}</span>{/if}</p>{#if why(x)}<p class={{ bad: x.state === 'failed' }}>{why(x)}</p>{/if}</div>
+    <div class="do">
+      {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div><IconButton label="{t('settings.models.stop')}{t('common.sep.colon')}{x.name}" onclick={() => stop(x.id)}><X size={20} /></IconButton>
+      {:else if x.state === 'ready'}<span class={['st', { idle: !want.has(x.id) && !forDuets(x) }]}>{want.has(x.id) ? t('settings.models.in_use') : forDuets(x) ? t('settings.models.ready') : t('settings.models.idle')}</span><IconButton label="{t('common.delete')}{t('common.sep.colon')}{x.name}" onclick={() => { gone = x; ask = true; }}><Trash2 size={20} /></IconButton>
+      {:else}{#if x.state === 'failed'}<span class="st bad">{t('settings.models.failed')}</span>{/if}<Button onclick={() => get([fromModel(x)])}>{x.state === 'failed' ? t('common.retry') : t('settings.download')}</Button>{/if}
+      <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}{t('common.sep.colon')}{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
+    </div>
+  </li>
+{/snippet}
+{#snippet tool(x: PlanItem)}
+  <li>
+    <div class="what"><b>{x.name}</b><p>{purpose(x)}</p><p class="facts num"><span>{t('settings.dl.about', { size: bytes(x.bytes) })}</span><span>{x.license}</span></p>{#if why(x)}<p class={{ bad: x.state === 'failed' }}>{why(x)}</p>{/if}</div>
+    <div class="do">
+      {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div>
+      {:else}{#if x.state === 'failed'}<span class="st bad">{t('settings.models.failed')}</span>{/if}<Button onclick={() => get([x])}>{x.state === 'failed' ? t('common.retry') : t('settings.download')}</Button>{/if}
+      <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}{t('common.sep.colon')}{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
+    </div>
+  </li>
+{/snippet}
+
 <Row id="hardware" stack><Hardware /></Row>
 
 <Row id="tier" stack>
@@ -97,31 +122,12 @@
   {#if models.listError}<p class="err">{t('settings.models.list_failed')}{t('common.sep.colon')}{models.listError} <Button onclick={() => models.refresh(true)}>{t('common.retry')}</Button></p>
   {:else if models.list}
     <div class="sum"><p>{!plan ? '' : plan.tier === 'off' && !missing.length ? t('settings.models.off.h') : missing.length ? t('settings.models.missing', { n: missing.length, size: bytes(sum(missing)) }) : models.busy ? '' : t('settings.models.all_ready')}</p>
-      {#if missing.length}<Button variant="primary" {busy} onclick={() => show(items, plan!.languages, plan!.free_bytes)}><Download size={20} />{t('settings.models.get_missing')}</Button>{/if}<Button variant="ghost" onclick={() => (all = !all)}>{all ? t('settings.models.show_needed') : t('settings.models.show_all')}</Button></div>
-    <ul>
-      {#each shown as x (x.id)}
-        <li>
-          <div class="what"><b>{x.name}</b><p>{tasks(x)}</p><p class="facts num"><span>{bytes(x.bytes)}</span><span>{x.vram_mb ? t('settings.models.vram_need', { n: (x.vram_mb / 1000).toFixed(1) }) : t('settings.models.cpu_ok')}</span><span>{x.license === 'unspecified' ? t('settings.models.licence_none') : x.license}</span>{#if noncommercial(x)}<span class="nc">{t('settings.models.noncommercial')}</span>{/if}</p>{#if why(x)}<p class={{ bad: x.state === 'failed' }}>{why(x)}</p>{/if}</div>
-          <div class="do">
-            {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div><IconButton label="{t('settings.models.stop')}{t('common.sep.colon')}{x.name}" onclick={() => stop(x.id)}><X size={20} /></IconButton>
-            {:else if x.state === 'ready'}<span class="st">{want.has(x.id) ? t('settings.models.in_use') : t('settings.models.ready')}</span><IconButton label="{t('common.delete')}{t('common.sep.colon')}{x.name}" onclick={() => { gone = x; ask = true; }}><Trash2 size={20} /></IconButton>
-            {:else}{#if x.state === 'failed'}<span class="st bad">{t('settings.models.failed')}</span>{/if}<Button onclick={() => get([fromModel(x)])}>{x.state === 'failed' ? t('common.retry') : t('settings.download')}</Button>{/if}
-            <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}{t('common.sep.colon')}{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
-          </div>
-        </li>
-      {/each}
-      {#each tools as x (x.id)}
-        <li>
-          <div class="what"><b>{x.name}</b><p>{purpose(x)}</p><p class="facts num"><span>{t('settings.dl.about', { size: bytes(x.bytes) })}</span><span>{x.license}</span></p>{#if why(x)}<p class={{ bad: x.state === 'failed' }}>{why(x)}</p>{/if}</div>
-          <div class="do">
-            {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div>
-            {:else}{#if x.state === 'failed'}<span class="st bad">{t('settings.models.failed')}</span>{/if}<Button onclick={() => get([x])}>{x.state === 'failed' ? t('common.retry') : t('settings.download')}</Button>{/if}
-            <a href={x.homepage} target="_blank" rel="noreferrer" aria-label="{t('settings.models.homepage')}{t('common.sep.colon')}{x.name}" title={t('settings.models.homepage')}><ExternalLink size={18} /></a>
-          </div>
-        </li>
-      {/each}
-    </ul>
-    {#if shown.some(noncommercial)}<p class="dim small">{t('settings.models.nc_note')}</p>{/if}{#if shown.some(unlicensed)}<p class="dim small">{t('settings.models.none_note')}</p>{/if}
+      {#if missing.length}<Button variant="primary" {busy} onclick={() => show(items, plan!.languages, plan!.free_bytes)}><Download size={20} />{t('settings.models.get_missing')}</Button>{/if}</div>
+    {#if pending.length || tools.length}<ul>{#each pending as x (x.id)}{@render model(x)}{/each}{#each tools as x (x.id)}{@render tool(x)}{/each}</ul>{/if}
+    {#if pair.length && m.tier !== 'off'}<section><h4>{t('settings.models.duet')}</h4><p class="dim small">{t('settings.models.duet_h')}</p><ul>{#each pair as x (x.id)}{@render model(x)}{/each}</ul></section>{/if}
+    {#if got.length}<details class="grp"><summary><b>{t('settings.models.got', { n: got.length, size: bytes(sum(got)) })}</b>{#if idle.length}<small>{t('settings.models.idle_h', { n: idle.length, size: bytes(sum(idle)) })}</small>{/if}</summary><ul>{#each got as x (x.id)}{@render model(x)}{/each}</ul></details>{/if}
+    {#if others.length}<details class="grp"><summary><b>{t('settings.models.others', { n: others.length })}</b><small>{t('settings.models.others_h')}</small></summary><ul>{#each others as x (x.id)}{@render model(x)}{/each}</ul></details>{/if}
+    {#if list.some(noncommercial)}<p class="dim small">{t('settings.models.nc_note')}</p>{/if}{#if list.some(unlicensed)}<p class="dim small">{t('settings.models.none_note')}</p>{/if}
   {:else}<p class="dim">{t('common.loading')}</p>{/if}
 </Row>
 
@@ -145,9 +151,10 @@
   .s { width: min(calc(320px * var(--scale)), calc(100vw - 32px)); } .s :global(output) { grid-column: 2; } .small { font-size: var(--t-xs); margin-top: 12px; } .err { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; } .chips :global([aria-pressed='false']) { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-3); } .sum { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .sum p { flex: 1 1 220px; font-weight: 700; }
   li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 24px; padding: 14px 0; border-top: 1px solid var(--line); } ul { margin-top: 12px; } li b { font-weight: 700; } .what p { font-size: var(--t-xs); color: var(--ink-2); } .what p.bad { color: var(--bad); } .facts { display: flex; flex-wrap: wrap; gap: 0 16px; } .nc { color: var(--warn); }
-  .do { display: flex; align-items: center; gap: 8px; } .do a { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: 50%; color: var(--ink-2); } .do a:hover { background: var(--fill-2); color: var(--ink); } .st { font-size: var(--t-xs); color: var(--good); } .bad { color: var(--bad); }
+  .do { display: flex; align-items: center; gap: 8px; } .do a { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: 50%; color: var(--ink-2); } .do a:hover { background: var(--fill-2); color: var(--ink); } .st { font-size: var(--t-xs); color: var(--good); } .st.idle { color: var(--ink-2); } .bad { color: var(--bad); }
   .prog { width: 170px; display: grid; gap: 6px; font-size: var(--t-xs); } .prog i { height: 4px; border-radius: 2px; background: var(--fill-3); overflow: hidden; } .prog u { display: block; height: 100%; background: var(--accent); transform-origin: 0; transition: transform .4s linear; }
   .warn { color: var(--warn); margin-top: 12px; max-width: 60ch; } .adv { margin-top: 28px; border-top: 1px solid var(--line); }
+  section { margin-top: 28px; } h4 { font-weight: 700; } section .small { margin-top: 0; max-width: 60ch; } .grp { border-top: 1px solid var(--line); margin-top: 16px; } .grp + .grp { margin-top: 0; } .grp ul { margin-top: 0; }
   summary { cursor: pointer; padding: 18px 0; } summary small { display: block; font-size: var(--t-xs); color: var(--ink-2); } .over { display: grid; gap: 8px; } .over > div { display: grid; grid-template-columns: 11em minmax(0, 1fr); align-items: center; gap: 14px; }
   @media (max-width: 759px) { li { grid-template-columns: minmax(0, 1fr); } .do { justify-content: flex-start; } .over > div { grid-template-columns: minmax(0, 1fr); gap: 4px; } }
 </style>

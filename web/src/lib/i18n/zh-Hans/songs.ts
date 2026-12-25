@@ -2,6 +2,7 @@ import type zh from '../zh-Hant/songs';
 import type { Same } from '../index';
 
 export default {
+  web: { ph: '歌名或歌手，曲库没有的也能找到', title: '网络上的歌', tag: '在线', note: '点歌后在后台准备，可以唱时自动加入待唱列表，唱完删除。', note_keep: '点歌后在后台准备，可以唱时自动加入待唱列表，唱完留在曲库。', getting: '准备中 {n}%', adding: '添加中 {n}%', keep: '添加到曲库', keep_now: '留在曲库', open: '在 {p} 打开', searching: '正在 YouTube 与 Bilibili 搜索', failed: '无法搜索 {p}，到导入页查看', failed_h: '目前无法搜索 {p}。', none: '曲库和网络上都没有找到“{q}”' },
   search: '搜索歌曲', search_ph: '歌名、歌手或首字母', search_hint: '输入歌名或歌手', clear: '清除搜索', add: '点歌', away: '存放在曲库电脑，点歌后会先下载到本机。', fetching: '正在下载“{title}”，完成后自动加入待唱列表', sing: '开始演唱', add_next: '插播', queued: '已点“{title}”，第 {n} 首', queued_now: '“{title}”即将开始', queued_next: '“{title}”已排到下一首', favorite: '加入收藏', unfavorite: '取消收藏', details: '歌曲信息', edit: '编辑歌词与音高',
   sort: { label: '排序', recent: '最近演唱', added: '最近加入', title: '歌名', artist: '歌手', played: '演唱次数', difficulty: '难度' },
   all_langs: '全部语言', lang: '语言', filter_label: '筛选', random: '随机选歌',

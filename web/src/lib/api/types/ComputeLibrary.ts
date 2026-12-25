@@ -19,6 +19,10 @@ older: number,
  */
 missing_bytes: number, 
 /**
+ * 下載到這台的歌佔用的大小。
+ */
+used_bytes: number, 
+/**
  * 正在傳輸的歌。
  */
 now?: LibraryTransfer | null, error?: ApiError | null, };

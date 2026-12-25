@@ -42,15 +42,15 @@ export function shareLayout(kind: ShareKind, d: { title: string; artist: string;
   return { w, h, art: { x: 0, y: 0, w, h: 760 }, title, artist, card, rank: { x: m, y: top, w: rw, h: 176, size: 150, lead: 150, lines: [d.rank] }, total: { x: m + rw + 36, y: top, w: room, h: 176, size, lead: size, lines: [d.total] }, parts: PARTS.map((_, i) => ({ x: m, y: py + i * ph, w: cw, h: ph })), foot: { x: m, y: h - 92, w: cw, h: 32 } };
 }
 
-const FAMILY = '"Noto Sans TC Variable","Noto Sans SC Variable","Noto Sans JP Variable","Noto Sans KR Variable",sans-serif', fnt = (weight: number, size: number) => `${weight} ${size}px ${FAMILY}`;
+export const FAMILY = '"Noto Sans TC Variable","Noto Sans SC Variable","Noto Sans JP Variable","Noto Sans KR Variable",sans-serif', fnt = (weight: number, size: number) => `${weight} ${size}px ${FAMILY}`;
 export const rankText = (r: string) => (r === 'sss_plus' ? 'SSS+' : r.toUpperCase());
-const rankColor = (r: string) => (r.startsWith('sss') ? '#ffe08a' : r.startsWith('s') ? '#ffc48a' : r.startsWith('a') ? '#a9d4ff' : '#c9c9d0');
-const image = (src: string | null | undefined) => new Promise<HTMLImageElement | null>((ok) => { if (!src) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
-function cover(g: CanvasRenderingContext2D, img: CanvasImageSource & { width: number; height: number }, b: Box) { const iw = 'naturalWidth' in img ? (img.naturalWidth as number) : img.width, ih = 'naturalHeight' in img ? (img.naturalHeight as number) : img.height, s = Math.max(b.w / iw, b.h / ih); g.drawImage(img, b.x + (b.w - iw * s) / 2, b.y + (b.h - ih * s) / 2, iw * s, ih * s); }
+export const rankColor = (r: string) => (r.startsWith('sss') ? '#ffe08a' : r.startsWith('s') ? '#ffc48a' : r.startsWith('a') ? '#a9d4ff' : '#c9c9d0');
+export const image = (src: string | null | undefined) => new Promise<HTMLImageElement | null>((ok) => { if (!src) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); if (/^https?:/.test(src)) i.crossOrigin = 'anonymous'; i.src = src; });
+export function cover(g: CanvasRenderingContext2D, img: CanvasImageSource & { width: number; height: number }, b: Box) { const iw = 'naturalWidth' in img ? (img.naturalWidth as number) : img.width, ih = 'naturalHeight' in img ? (img.naturalHeight as number) : img.height, s = Math.max(b.w / iw, b.h / ih); g.drawImage(img, b.x + (b.w - iw * s) / 2, b.y + (b.h - ih * s) / 2, iw * s, ih * s); }
 const alpha = (hex: string, a: number) => `${hex}${Math.round(a * 255).toString(16).padStart(2, '0')}`;
 
 /** 橫式名片，比例與 ProfileCard 相同（內部單位 1 = 寬度的 1%）。 */
-function drawCard(g: CanvasRenderingContext2D, p: Profile, b: Box, img: { art: HTMLImageElement | null; avatar: HTMLImageElement | null }) {
+export function drawCard(g: CanvasRenderingContext2D, p: Profile, b: Box, img: { art: HTMLImageElement | null; avatar: HTMLImageElement | null }) {
   const u = b.w / 100, c = tones(p.card.color); g.save(); g.beginPath(); g.roundRect(b.x, b.y, b.w, b.h, 2.4 * u); g.clip(); g.translate(b.x, b.y); g.fillStyle = c.deep; g.fillRect(0, 0, b.w, b.h);
   if (img.art) cover(g, img.art, { x: 0, y: 0, w: b.w, h: b.h }); const sh = g.createLinearGradient(0, 0, b.w, 0); sh.addColorStop(0.4, alpha(c.deep, 0.94)); sh.addColorStop(0.62, alpha(c.deep, 0.62)); sh.addColorStop(0.84, alpha(c.deep, 0)); g.fillStyle = sh; g.fillRect(0, 0, b.w, b.h);
   g.save(); g.beginPath(); g.moveTo(0, 0); g.lineTo(32 * u, 0); g.lineTo(32 * u - b.h * SLANT, b.h); g.lineTo(0, b.h); g.clip(); g.fillStyle = c.base; g.fillRect(0, 0, 32 * u, b.h);

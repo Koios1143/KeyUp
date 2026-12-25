@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { eta, guess, interleave, isArchive, listKind, listOf, merge, pair, platformOf, urls, nameless } from './parse';
+import { eta, guess, interleave, isArchive, listKind, listOf, merge, pair, platformOf, urls, nameless, longerThan } from './parse';
 
 test('從分享文字取出網址', () => {
   expect(urls('【末班車】 https://b23.tv/abc123 看看這個')).toEqual(['https://b23.tv/abc123']);
@@ -7,6 +7,7 @@ test('從分享文字取出網址', () => {
   expect(urls('youtube.com/watch?v=x')).toEqual(['https://youtube.com/watch?v=x']); expect(urls('BV1xx411c7mD')).toEqual(['https://www.bilibili.com/video/BV1xx411c7mD']);
   expect(urls('海邊的電話亭')).toEqual([]);
 });
+test('長度上限', () => { expect([600_000, 601_400, 603_000, null, undefined].map((ms) => longerThan(ms, 10))).toEqual([false, false, true, false, false]); });
 test('平台', () => { expect(platformOf('https://m.youtube.com/x')).toBe('youtube'); expect(platformOf('https://notyoutube.com/x')).toBe('other'); });
 test('交錯', () => expect(interleave([1, 2, 3], [9])).toEqual([1, 9, 2, 3]));
 test('檔案配對歌詞', () => {

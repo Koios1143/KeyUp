@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Chart, Member, Part, Profile, QueueItem, Room, SingerSlot } from '@/lib/api/types';
 import { expectedNotes } from './engine/expected';
-import { assignParts, giveMics, shareMic, splitChart, type MicSlot } from './parts';
+import { assignParts, giveMics, shareMic, type MicSlot } from './parts';
 
 const who = (id: string) => ({ id, name: id }) as Profile, slot = (part: Part, id: string, o: Partial<SingerSlot> = {}): SingerSlot => ({ part, profile: who(id), ...o });
 const item = (singers: SingerSlot[], parts = 1) => ({ id: 'q', song: { parts }, singers }) as unknown as QueueItem, room = (mode: Room['mode'], members: string[] = []) => ({ mode, members: members.map((id, order) => ({ id, kind: 'singer', connected: true, mic: true, order, profile: who(id) }) as Member) }) as Room;
@@ -13,10 +13,9 @@ describe('part assignment', () => {
   it('keeps chart parts in duets', () => { expect(assignParts(item([slot('b', 'x'), slot('a', 'y')], 2), room('local')).map((s) => s.scorePart)).toEqual(['b', 'a']); });
   it('uses the requester when nobody is chosen', () => { expect(assignParts({ ...item([]), requested_by: who('r') }, room('local'))[0].profile?.id).toBe('r'); });
   it('follows member order in chain mode', () => { expect(assignParts(item([]), room('chain', ['m1', 'm2'])).map((s) => [s.memberId, s.part, s.scorePart])).toEqual([['m1', 'a', 'all'], ['m2', 'b', 'all']]); });
-  it('splits solo songs by line', () => {
-    expect(assignParts(item([slot('a', 'x'), slot('b', 'y')]), room('split')).map((s) => s.scorePart)).toEqual(['a', 'b']);
-    const l = (a: number, background = false) => ({ id: `${a}`, start_ms: a, end_ms: a + 900, part: 'a', background, tokens: [] }), c = { lines: [l(0), l(1000), l(1500, true), l(2000)], notes: [{ start_ms: 1000, end_ms: 1200, midi: 60, part: 'a', line: 1 }, { start_ms: 2100, end_ms: 2200, midi: 60, part: 'a' }] } as unknown as Chart, s = splitChart(c, 2);
-    expect(s.lines.map((x) => x.part)).toEqual(['a', 'b', 'b', 'a']); expect(s.notes.map((x) => x.part)).toEqual(['b', 'a']);
+  it('gives everybody their own lines in a relay, online too', () => {
+    const l = [slot('b', 'x'), slot('a', 'y'), slot('e', 'z')]; expect(assignParts(item(l), room('local'), true).map((s) => [s.part, s.scorePart])).toEqual([['b', 'b'], ['a', 'a'], ['e', 'e']]);
+    expect(assignParts(item(l), room('chain', ['m1', 'x']), true).map((s) => [s.profile?.id, s.part])).toEqual([['x', 'b'], ['y', 'a'], ['z', 'e']]);
   });
 });
 describe('microphones', () => {
@@ -26,6 +25,11 @@ describe('microphones', () => {
   it('prefers the phone of the singer', () => { expect(give(two, [mic(0)], [{ ...mic(8, null, 'y'), memberId: 'm' }])).toEqual([0, 8]); });
   it('does not score two people singing the same part from one microphone', () => { expect(give(two, [mic(0)])).toEqual([0, null]); });
   it('shares one microphone in a duet', () => { expect(give(assignParts(item([slot('a', 'x'), slot('b', 'y')], 2), room('local')), [mic(0)])).toEqual([0, 0]); });
+  it('passes microphones around in a relay, but not a phone', () => {
+    const c = assignParts(item([slot('a', 'x'), slot('b', 'y'), slot('c', 'z', { mic_id: 'm1' }), slot('d', 'w')]), room('local'), true);
+    expect(give(c, [mic(0, 'm0'), mic(1, 'm1')])).toEqual([0, 1, 1, 1]); expect(give(c, [mic(0, 'm0')], [{ ...mic(8, null, 'x'), memberId: 'm' }])).toEqual([8, 0, 0, 0]);
+    expect(shareMic(c, { mics: [mic(0)], phones: [] }, true).map((s) => [s.mic, s.scorePart])).toEqual([[0, 'a'], [0, 'b'], [0, 'c'], [0, 'd']]);
+  });
   it('sings online on the stage of the account, whichever device asked for the song', () => {
     const r = { mode: 'turns', members: [{ id: 'phone', kind: 'remote' }, { id: 'laptop', kind: 'singer' }, { id: 'other', kind: 'singer', p: 'y' }].map((m, order) => ({ ...m, connected: true, mic: false, order, profile: who(m.p ?? 'x') })) } as unknown as Room;
     const as = (me: string, slots: SingerSlot[], phones: MicSlot[] = []) => giveMics(assignParts(item(slots), r), { online: true, me, mics: [mic(0)], phones }).map((s) => [s.source, s.mic ?? null, s.memberId]);

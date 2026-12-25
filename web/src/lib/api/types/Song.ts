@@ -57,4 +57,12 @@ confirmed: boolean,
 /**
  * 存放在歌曲庫主機，這台還沒有下載。點歌時會先下載。
  */
-away: boolean, };
+away: boolean, 
+/**
+ * 使用者說這首是不是兩個人對唱。null 由程式判斷。改過後重跑 `align` 與 `melody` 才會生效。
+ */
+duet?: boolean | null, 
+/**
+ * 看起來是對唱，但缺少能把兩個人分開的模型：模型 id。沒有它也照樣處理，裝好後重跑 `align` 與 `melody`。
+ */
+duet_model?: string | null, };

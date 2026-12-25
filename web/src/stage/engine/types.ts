@@ -1,4 +1,4 @@
-import type { Chart, Difficulty, F0Track, LiveScore, Mix, Part, PitchFrame, Profile, ScoreResult, Song } from '@/lib/api/types';
+import type { Chart, Difficulty, F0Track, GuideVoice, LiveScore, Mix, Part, PitchFrame, Profile, ScoreResult, Song } from '@/lib/api/types';
 import type { FxFeature } from '@/lib/ui/voice-fx/fx';
 import type { Recorded, Voiced } from './take';
 
@@ -16,7 +16,7 @@ export type Singer = {
 export type SongSource = { song: Song; chart: Chart | null; f0?: F0Track | null };
 export type LoadOptions = { singers: Singer[]; difficulty: Difficulty; startMs?: number; scoring?: boolean; /** 一支麥克風收到所有人的聲音，可能連同音樂與回音。 */ shared?: boolean };
 /** 引擎需要跟隨的播放設定。位置另外用 seek 給。 */
-export type Tune = { playing: boolean; rate: number; key: number; mix: Mix; loop: [number, number] | null; fillIn: boolean };
+export type Tune = { playing: boolean; rate: number; key: number; mix: Mix; loop: [number, number] | null; fillIn: boolean; /** 導唱只播這個人；見 `Transport.guide_voice` */ voice: GuideVoice | null };
 
 export type EngineState = {
   status: 'empty' | 'loading' | 'ready' | 'failed';

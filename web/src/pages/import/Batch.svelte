@@ -5,14 +5,14 @@
   import Field from '@/lib/ui/Field.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Pick from '../settings/Pick.svelte';
-  import { canKeep } from './allowed';
+  import { canKeep, tooLong } from './allowed';
   import Check from './Check.svelte';
   import { listKind, span } from './parse';
   import { imports as im, type Batch } from './store.svelte';
   /** 多個連結或播放清單展開後的勾選清單。 */
   let { b }: { b: Batch } = $props();
   const id = $props.id(), busy = $derived(b.phase === 'sending'), inLib = $derived(b.hits.filter((h) => h.song_id).length), chosen = $derived(im.chosen), total = $derived(chosen.reduce((n, h) => n + (h.duration_ms ?? 0), 0)), singles = $derived(b.urls.filter((u) => listKind(u) !== 'list').length);
-  const rows = $derived(b.hits.map((h) => ({ key: h.url, title: h.title, sub: [h.platform === 'youtube' || h.platform === 'bilibili' ? t(`import.${h.platform}`) : '', h.uploader].filter(Boolean).join(t('common.sep.comma')), thumb: h.thumbnail ?? null, time: h.duration_ms, tag: h.song_id ? t('import.in_library') : undefined, disabled: !!h.song_id && !im.target })));
+  const rows = $derived(b.hits.map((h) => ({ key: h.url, title: h.title, sub: [h.platform === 'youtube' || h.platform === 'bilibili' ? t(`import.${h.platform}`) : '', h.uploader].filter(Boolean).join(t('common.sep.comma')), thumb: h.thumbnail ?? null, time: h.duration_ms, tag: h.song_id ? t('import.in_library') : undefined, bad: tooLong(h.duration_ms) ?? undefined, disabled: !!tooLong(h.duration_ms) || (!!h.song_id && !im.target) })));
 </script>
 
 <section aria-busy={b.phase !== 'ready'}>

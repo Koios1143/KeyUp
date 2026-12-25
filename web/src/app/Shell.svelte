@@ -13,10 +13,12 @@
   import { reviews } from '@/pages/import/reviews.svelte';
   import NowBar from './NowBar.svelte';
   import { go, router } from './router.svelte';
+  import { stageBack } from './stage-back.svelte';
 
   let { bare = false, children }: { bare?: boolean; children: Snippet } = $props();
   /** 等這個人核對的匯入。 */
   const ask = $derived(reviews.mine.length); $effect(() => reviews.watch({ path: () => router.path, go })); $effect(() => updates.watch({ path: () => router.path, go }));
+  $effect(() => stageBack.watch({ path: () => router.path, go }));
   type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number; /** 有新版本 */ dot?: boolean };
   const links = $derived<Link[]>([
     { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || router.path.startsWith('/songs') },

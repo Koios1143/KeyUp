@@ -2,14 +2,15 @@ import type zh from '../zh-Hant/remote';
 import type { Same } from '../index';
 
 export default {
+  turn: { now: '轮到你', in: '{n} 秒后换你', singing: '{name} 演唱中' },
   title: '遥控', to_songs: '点歌', start_queue: '开始播放', idle: '暂无播放', idle_hint: '点歌后会在这里显示歌词和控制项。', idle_queue: '待唱列表有 {n} 首歌。',
   ready: '准备中，即将开始', result: '正在显示成绩', next_song: '下一首', no_stage: '舞台尚未打开，歌曲不会播放。请在电视或电脑上打开舞台。', no_lyrics: '这首歌没有歌词', lyrics_failed: '无法加载歌词', lyrics_open: '显示完整歌词', lyrics: '歌词', follow: '回到当前歌词', lyrics_seek: '从这句开始',
   seek: '播放位置', singing: '演唱', singers: '演唱者', singers_none: '未指定', singers_hint: '点名字即可换人，分数记在对方名下。', singers_add: '再加一位', singers_drop: '移除“{name}”', swap_mics: '对调麦克风', sing: { now: '换我唱', join: '一起唱', whose: '接替谁', yours: '你用麦克风 {n}', phone: '你用自己的手机' }, part: '{part} 部', mix: '混音', fill_in: '自动补原唱', fill_in_hint: '停止演唱时由原唱接上',
   move: '调整“{title}”的顺序，可用上下方向键', moved: '已移到第 {n} 首', by: '{name} 点歌', swipe_delete: '删除',
-  react: '反应', reaction: { heart: '爱心', like: '赞', rock: '摇滚', star: '星星' }, more: '更多', lockscreen: '在锁屏显示控制', lockscreen_hint: '通过播放无声音频保持控制，不会播放歌曲。', room: '房间 {code}',
+  react: '反应', react_show: '显示表情按钮', react_show_hint: '把表情送到舞台画面。只影响这台设备。', reaction: { clap: '鼓掌', fire: '超燃', heart: '爱心', laugh: '笑翻', party: '庆祝', cry: '感动' }, more: '更多', lockscreen: '在锁屏显示控制', lockscreen_hint: '通过播放无声音频保持控制，不会播放歌曲。', room: '房间 {code}',
   limit: '你最多可以同时点 {max} 首，唱完一首后可以再点。', limit_personal: '所有者把你的上限设为同时 {max} 首，唱完一首后可以再点。',
   limit_shared: '已达到每人点歌上限。同一网络中未登录的人合并计算，登录后分开计算。',
-  reason: { viewer: '当前是观看身份，无法控制播放。', disrupt: '切歌、重唱和拖动进度限{who}或正在演唱的人使用。', adjust: '调整别人的歌限{who}使用。', offline: '连接已断开，恢复后即可操作。', },
+  reason: { reactions: '演唱的人关闭了这首歌的反应。', viewer: '当前是观看身份，无法控制播放。', disrupt: '切歌、重唱和拖动进度限{who}或正在演唱的人使用。', adjust: '调整别人的歌限{who}使用。', offline: '连接已断开，恢复后即可操作。', },
   off_by_host: '主机已关闭手机遥控', off_hint: '仍然可以浏览歌曲。主机重新打开后，点“重试”即可加入。',
   not_joined: '尚未加入房间', not_joined_hint: '扫描屏幕上的二维码，或输入房号。',
   guard: { title: '防啸叫', hint: '自动：从音箱播出时打开，使用耳机时关闭。', auto: '自动', on: '开', off: '关', active: '检测到啸叫，已自动抑制。如果持续出现，请让麦克风离音箱远一点，或调低音量。' },

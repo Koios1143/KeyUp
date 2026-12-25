@@ -76,6 +76,30 @@ describe('singer track', () => {
   it('does not flip octaves on a single stray frame', () => { const f = new OctaveFold(); f.push(48, 60, 10); expect(f.octave).toBe(1); f.push(72, 60, 10); expect(f.octave).toBe(1); for (let i = 0; i < 15; i++) f.push(72, 60, 10); expect(f.octave).toBe(-1); });
 });
 
+describe('one voice for two parts', () => {
+  const at = (n: Note, l: number): Note => ({ ...n, line: l }), sing = (k: Track, l: { from: number; to: number; midi: number | null }[]) => l.forEach((x) => k.push(Array.from({ length: (x.to - x.from) / 10 }, (_, i) => ({ t_ms: x.from + i * 10, midi: x.midi, confidence: 0.9, rms_db: -20 })), 0));
+  // 兩句同時：A 是 60、62，B 是 50、53、51，節奏不同；第三句單獨一人
+  const p = prepare(chart([line('A', 0, 2000), line('B', 100, 1900, 'b'), line('C', 2000, 3000)], [at(note(0, 1000, 60), 0), at(note(1000, 2000, 62), 0), at(note(100, 600, 50, 'b'), 1), at(note(700, 1200, 53, 'b'), 1), at(note(1300, 1900, 51, 'b'), 1), at(note(2000, 3000, 60), 2)])), of = (part: Part) => p.notes.filter((n) => n.part === part && n.line !== 2);
+  it('knows which lines get in each other\'s way', () => { expect(p.rivals.size).toBe(5); expect(p.rivals.get(of('a')[0])!.others).toEqual([of('b')]); expect(p.rivals.has(p.notes.find((n) => n.line === 2)!)).toBe(false); });
+  it('colours the notes that are sung, in the right octave', () => {
+    const a = new Track('a', 'all', p); sing(a, [{ from: 0, to: 1000, midi: 60 }, { from: 1000, to: 2000, midi: 62 }]); expect([...a.hits.keys()]).toEqual(of('a')); for (const n of of('a')) { const h = a.hits.get(n)!; expect(h[h.length - 1].b - h[0].a).toBeGreaterThan(950); }
+    const b = new Track('a', 'all', p); sing(b, [{ from: 0, to: 100, midi: null }, { from: 100, to: 650, midi: 50 }, { from: 650, to: 1250, midi: 53 }, { from: 1250, to: 1900, midi: 51 }]); expect([...b.hits.keys()]).toEqual(of('b')); expect(b.trail.filter((x) => !Number.isNaN(x.m)).every((x) => x.m < 55)).toBe(true);
+  });
+  it('does not call the other line missed', () => {
+    const k = new Track('a', 'all', p); sing(k, [{ from: 0, to: 1000, midi: 60 }, { from: 1000, to: 2000, midi: 62 }]); expect(of('b').every((n) => k.elsewhere(n))).toBe(true); expect(of('a').some((n) => k.elsewhere(n))).toBe(false);
+    const none = new Track('a', 'all', p); sing(none, [{ from: 0, to: 2000, midi: null }]); expect(p.notes.some((n) => none.elsewhere(n))).toBe(false);
+    const own = new Track('a', 'a', p); sing(own, [{ from: 0, to: 1000, midi: 50 }]); expect(p.notes.some((n) => own.elsewhere(n))).toBe(false);
+  });
+  it('excuses only the notes that touch when two lines hardly overlap', () => {
+    const q = prepare(chart([line('A', 0, 3000), line('B', 2600, 6000, 'b')], [at(note(0, 2000, 60), 0), at(note(2000, 3000, 62), 0), at(note(2600, 3600, 55, 'b'), 1), at(note(3600, 6000, 57, 'b'), 1)])); expect([...q.rivals.keys()].map((n) => n.midi).sort()).toEqual([55, 62]);
+  });
+  it('treats two melodies inside one shared line as two', () => {
+    const q = prepare(chart([line('AB', 0, 2000, 'all'), line('C', 2000, 3000, 'all')], [at(note(0, 1000, 60), 0), at(note(1000, 2000, 62), 0), at(note(0, 1000, 65, 'b'), 0), at(note(1000, 2000, 62, 'b'), 0), at(note(2000, 3000, 60), 1)])), by = (x: Part) => q.notes.filter((n) => n.part === x && n.line === 0);
+    expect(q.rivals.size).toBe(4); expect(q.rivals.get(by('a')[1])).toEqual({ own: by('a'), others: [by('b')] });
+  });
+  it('leaves unison and songs without overlap alone', () => { expect(prepare(chart([line('A', 0, 2000), line('B', 0, 2000, 'b')], [at(note(0, 2000, 60), 0), at(note(0, 2000, 72, 'b'), 1)])).rivals.size).toBe(0); expect(prepare(chart([line('A', 0, 1000), line('B', 1000, 2000, 'b')], [at(note(0, 1000, 60), 0), at(note(1000, 2000, 65, 'b'), 1)])).rivals.size).toBe(0); });
+});
+
 describe('lyrics without word timing', () => {
   const line = (id: string, start_ms: number, end_ms: number, text: string): Line => ({ id, start_ms, end_ms, part: 'all', background: false, translations: {}, origin: 'lrclib', confidence: 1, tokens: [{ text, start_ms, end_ms, confidence: 1 }] });
   const chart = (lines: Line[], offset_ms = 0): Chart => ({ version: 1, song_id: 's', lines, notes: [], offset_ms, beats_ms: [], downbeats_ms: [] });

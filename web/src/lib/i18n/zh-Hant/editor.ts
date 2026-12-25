@@ -7,7 +7,7 @@ export default {
   saving: '儲存中', saved: '已儲存', unsaved: '未儲存', undo: '復原：{what}', redo: '重做：{what}', undo_none: '沒有可復原的操作', redo_none: '沒有可重做的操作', discard: '捨棄', draft_restored: '已還原上次未儲存的變更', draft_kept: '變更已保留在這台裝置，尚未儲存', draft_full: '瀏覽器空間不足，無法自動保留變更。請盡快儲存。',
   tool: { select: '選取（V）', draw: '畫音符（B）' }, snap: { label: '吸附', off: '不吸附', edge: '字與音符', edge_simple: '字', '1': '1 拍', '2': '1/2 拍', '4': '1/4 拍', '8': '1/8 拍' }, ripple: '後面的字一起移動（R）', with_notes: '移動句子時音符一起移動', zoom_in: '放大', zoom_out: '縮小',
   loop: '循環播放選取範圍（L）', guide: '播放音符提示音', source_label: '播放音軌', stem: { original: '原曲', lead: '主唱', instrumental: '伴奏', backing: '和聲' }, no_audio: '無法播放音軌。請確認檔案存在。',
-  part: { label: '分部', a: 'A', b: 'B', c: 'C', d: 'D', all: '合唱' }, background: '和聲', spoken: '講話', spoken_hint: '用說的或饒舌的句子。演唱時不顯示音高，只看有沒有跟上節奏。', lane_bg: '{part} 和',
+  part: { label: '分部', a: 'A', b: 'B', c: 'C', d: 'D', e: 'E', f: 'F', g: 'G', h: 'H', all: '合唱' }, background: '和聲', spoken: '講話', spoken_hint: '用說的或饒舌的句子。演唱時不顯示音高，只看有沒有跟上節奏。', lane_bg: '{part} 和',
   section: { intro: '前奏', verse: '主歌', pre_chorus: '導歌', chorus: '副歌', bridge: '橋段', solo: '間奏', outro: '尾奏', other: '其他' },
   line_text: '歌詞', translation: '翻譯', play_line: '播放這句', merge_next: '與下一句合併', delete_line: '刪除這句', add_line: '加入一句', add_line_at: '從 {time} 開始', add_line_after: '加在選取的句子後面', add_line_last: '加在最後', add: '加入', no_room: '這裡的空位不夠。請縮短文字，或先移動前後的句子。', no_lines: '目前沒有歌詞。可以加入一句，或在「歌詞不對」貼上整首。', tag: { conflict: '衝突', check: '待檢查' },
   word: '字', ruby: '讀音', roman: '羅馬拼音', split: '拆開', merge: '合併', split_line: '從這裡分句', n_words: '已選 {n} 個字', n_notes: '已選 {n} 個音符', on_word: '對應「{word}」', no_word: '沒有對應的字', snap_f0: '貼合原唱', fix_octave: '修正八度', assign: '對應到字', align_notes: '對齊音符', spread: '平均分配', pick_hint: '點選字或音符，在這裡編輯。', pick_hint_simple: '點選字或句子，在這裡編輯。', odd: '{n} 個音符可能差了八度', odd_show: '查看', odd_fix: '全部修正',
@@ -29,6 +29,7 @@ export default {
     done: '「{title}」已換成新的內容', failed: '{why}原本的歌詞沒有變動。', newer: '這首歌剛被其他人修改過，已載入最新的內容。請再確認一次。', to_song: '回到歌曲',
     undo: '復原', can_undo: '回到上次修改之前的歌名、歌手與歌詞', undone: '已復原', undo_q: '復原上次的修改？', undo_h: '這首歌目前有手動修改過的歌詞、對時或音高，復原後會被取代。', undo_busy: '這首歌正在演唱，唱完後再復原。',
   },
+  duet: { title: '這首是對唱嗎', auto: '自動判斷', yes: '是', no: '不是', auto_h: '由程式判斷。', yes_h: '會試著把兩個人的聲音分開，各有各的音高。分不開時照一般歌曲處理。', no_h: '整首當成一個人唱。', apply: '套用並重新處理', split: '兩人的聲音分開', maybe: '這首可能是兩個人唱的。下載對唱模型，就能分開兩個人的音高。', personal: '這個模型只能用於非商業用途。', unlicensed: '作者沒有說明這個模型的授權。', get: '下載（{size}）', getting: '正在下載對唱模型，{p}%', failed: '上次下載失敗。', owner: '只有這台主機的擁有者可以下載。', ready: '對唱模型已下載。重新處理這首歌，就會分開兩個人的音高。', ready_import: '對唱模型已下載，處理時會分開兩個人的音高。', redo: '重新處理' },
   info: {
     load_failed: '無法載入歌曲', edit: '編輯歌詞與音高', practice: '練習', edit_meta: '修改資料', field: { title: '歌名', artist: '歌手', tags: '標籤', tags_hint: '用逗號分隔' }, title_required: '請輸入歌名。',
     about: '歌曲資料', album: '專輯', year: '年份', key: '調性', tags: '標籤', source: '來源', uploader: '上傳者', added: '加入時間', open_source: '開啟來源頁面', platform: { youtube: 'YouTube', bilibili: 'Bilibili', local: '本機檔案', other: '其他' },

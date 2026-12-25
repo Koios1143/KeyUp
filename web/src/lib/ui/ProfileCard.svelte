@@ -58,7 +58,7 @@
 
   .compact .ava { inset: 0 auto 0 0; width: 18.5cqi; clip-path: polygon(0 0, 100% 0, 78.5% 100%, 0 100%); } .compact .ava i { width: 17cqi; } .compact .ava i { font-size: 10cqi; }
   .compact .who { left: 20.5cqi; right: 3cqi; inset-block: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; column-gap: 3cqi; } .compact:has(.score) .who { right: 28cqi; }
-  .compact .name { font-size: max(14px, var(--floor, 0px), calc(5.6cqi * var(--fit))); } .compact .title { grid-row: 2; font-size: max(14px, var(--floor, 0px), 3.4cqi); } .compact .meta { grid-area: 1 / 2 / span 2; font-size: max(14px, var(--floor, 0px), 4.4cqi); } .compact.s-sm .title, .compact:has(.score) .meta { display: none; } .compact.s-sm .meta { grid-row: 1; }
+  .compact .name { font-size: max(14px, var(--floor, 0px), calc(5.6cqi * var(--fit))); } .compact .title { grid-row: 2; font-size: max(14px, var(--floor, 0px), 3.4cqi); } .compact .meta { grid-area: 1 / 2 / span 2; font-size: max(14px, var(--floor, 0px), 4.4cqi); } .compact.s-sm .title, .compact:has(.score) .meta { display: none; } .compact.s-sm .meta { grid-row: 1; } /* 沒有稱號時名字置中 */ .compact:not(.s-sm) .who:not(:has(.title)) .name { grid-row: 1 / span 2; } .compact :is(.name, .title) { line-height: 1.16; }
   .compact .score { right: 3cqi; inset-block: 0; display: flex; align-items: center; gap: .3em; font-size: 6.5cqi; } .compact .score span { font-size: 5cqi; }
 
   .portrait .shade { background: linear-gradient(0deg, color-mix(in srgb, var(--deep) 96%, transparent) 26%, color-mix(in srgb, var(--deep) 40%, transparent) 42%, transparent 52%); } .portrait .art { top: auto; height: 60%; }

@@ -36,8 +36,11 @@
   import { DockTimer, zone } from './dock';
   import { isDir, move, nudge } from './nav';
   import Notices from './Notices.svelte';
+  import Reactions from './Reactions.svelte';
   import Ready from './Ready.svelte';
+  import RelayPlate from './RelayPlate.svelte';
   import Result from './Result.svelte';
+  import TurnCue from '@/pages/remote/TurnCue.svelte';
   import Singers from './Singers.svelte';
   import StaticLyrics from './StaticLyrics.svelte';
 
@@ -48,6 +51,8 @@
   const scale = $derived(Math.min(3, Math.max(1, Math.min(W / 1500, H / 860))) * { compact: 0.92, normal: 1, large: 1.25 }[ui.theme.density]), singing = $derived(phase === 'singing'), solo = $derived(stage.singers.length < 2), calling = $derived(isOnline(room.room) && (rtc.use.call || rtc.peers.length > 0)), colors = $derived(singerColors(ui.theme.colors, stage.singers.length)), /** 歌曲沒有分部時，歌詞和音符是大家的，不用某一位歌手的顏色 */ joint = $derived(solo || (stage.prep?.parts.length ?? 0) < 2), lyricColors = $derived(joint && !solo ? { ...colors, a: colors.all } : colors);
   const dock = $derived(singing && !editing && (shown || panel !== null)), laneOn = $derived(layout.lane.visible && ui.pitch.style !== 'off' && laneable), info = $derived(editing || dock || fresh || !ui.stage.clean_video), lift = $derived(dock && lyricLayout !== 'scroll' ? Math.max(0, dockH + 24 - H * (1 - layout.lyrics.y - layout.lyrics.h)) : 0);
   const url = $derived(room.room ? inviteUrl(room.room, session.info, location).url.replace(/^https?:\/\/|\/r\/.*/g, '') : ''), nearEnd = $derived(!!song && singing && stage.pos > song.duration_ms - 20000 && room.queue.length > 0);
+  /** 用自己的手機唱接力時，輪到自己要提醒。電視與電腦看名片就好。 */
+  const mine = $derived(stage.relay && matchMedia('(pointer: coarse)').matches ? (stage.singers.find((s) => s.profile && s.profile.id === session.me?.profile.id)?.scorePart ?? null) : null);
   const css = (id: ItemId) => { const v = layout[id]; return `left:${v.x * 100}%;top:${v.y * 100}%;width:${v.w * 100}%;height:${v.h * 100}%`; };
 
   // 選歌時的音樂墊在準備畫面下面，開唱才收掉
@@ -142,6 +147,7 @@
 
 <main bind:this={root} class={['stage', { portrait, light: level > 0 }]} style:--scale={scale} style:--a={colors.a} onpointermove={hover} onpointerleave={() => { const ms = pointer.leave(); if (ms !== null) wake(ms); }} onpointerup={tap} aria-label={t('stage.title')}>
   <Backdrop {song} {stage} quiet={!singing} {level} lane={singing && laneOn ? layout.lane : null} words={layout.lyrics.visible ? layout.lyrics.y : 1} bind:playing={video} />
+  <Reactions items={stage.reactions} {level} words={singing && layout.lyrics.visible ? layout.lyrics.y : null} />
   {#if !room.room}<div class="mid"><Empty title={room.refused === 'room_closed' ? t('room.closed_title') : room.refused === 'removed_from_room' || room.refused === 'left' ? t('room.removed_title') : room.refused ? t('common.cannot_connect') : t('common.loading')} hint={room.refused && room.refused !== 'left' ? t(`error.${room.refused as 'internal'}`) : undefined}>{#if room.refused}<Button onclick={leave}>{t('stage.leave')}</Button>{/if}</Empty></div>
   {:else if phase === 'idle'}<div class={['screen', { calling }]} in:stageIn out:stageOut><Idle {stage} onleave={leave} /></div>
   {:else if stage.problem && phase !== 'result'}<div class="mid"><Empty title={t('stage.problem.title')} hint={stage.engine ? t('stage.problem.hint') : t('stage.problem.engine')}><Button onclick={() => stage.retry()}>{t('common.retry')}</Button><span data-primary><Button variant="primary" onclick={() => room.send({ type: 'skip' })}>{t('common.skip')}</Button></span><Button variant="ghost" onclick={leave}>{t('stage.leave')}</Button></Empty></div>
@@ -152,7 +158,7 @@
     {#if words}{#if layout.lyrics.visible}<StaticLyrics lines={words} low={dock ? dockH + 16 : 0} bind:el={staticEl} />{/if}{:else if layout.lyrics.visible}<canvas bind:this={lyricEl} class="el lyr" style={css('lyrics')} style:transform="translateY({-lift}px)" aria-hidden="true"></canvas>{/if}
     <p class="sr" aria-live="off">{lineText}</p>
     {#if layout.song.visible && song}<div class={['el', 'song', alignOf(layout.song), { gone: !info }]} style={css('song')}><b class="cut">{song.title}</b><span class="cut">{song.artist}</span></div>{/if}
-    {#if layout.singers.visible}<div class="el box" style={css('singers')}><Singers {stage} {now} align={alignOf(layout.singers)} /></div>{/if}
+    {#if layout.singers.visible}<div class="el box" style={css('singers')}>{#if stage.relay}<RelayPlate {stage} {colors} align={alignOf(layout.singers)} />{:else}<Singers {stage} {now} align={alignOf(layout.singers)} />{/if}</div>{/if}
     {#if (layout.next.visible || (nearEnd && !editing)) && room.queue[0]}<div class={['el', 'note', alignOf(layout.next)]} style={css('next')}><span class="cut">{t('stage.up_next', { title: room.queue[0].song.title })}</span></div>{/if}
     {#if layout.code.visible}<div class={['el', 'note', alignOf(layout.code)]} style={css('code')}><span class="cut num">{t('stage.room', { url, code: room.room.code })}</span></div>{/if}
     {#if layout.progress.visible && song && !dock}<div class="el prog" style={css('progress')}><i style:transform="scaleX({Math.min(1, stage.pos / song.duration_ms)})"></i></div>{/if}
@@ -164,6 +170,7 @@
     {#if dock}<Dock {stage} bind:panel onsongs={() => { panel = null; songsOpen = true; }} onsubs={askSubs ? answerSubs : null} {full} {loopFrom} onfull={fullscreen} onleave={leave} onmic={() => { panel = null; micOpen = true; }} onsingers={stage.recastable && room.current && !queue.can.edit(room.current) ? () => { panel = null; castOpen = true; } : null} onlead={toggleLead} onarrange={() => { panel = null; edited = layout; editing = true; }} onloop={loop} onclear={clearLoop} onpractice={practice} />{/if}
     {#if editing && edited}<LayoutEditor bind:layout={() => edited!, (v) => (edited = v)} {shape} onclose={() => (editing = false)} />{/if}
   </div>{/if}
+  {#if singing && mine}<TurnCue turns={stage.turns} ms={stage.pos} rate={stage.rate} {mine} playing={!!room.transport?.playing} color={colors[mine]} />{/if}
   {#if calling && !singing}<div class="call"><CallStrip size={36} /></div>{/if}
   <Notices {stage} low={portrait} />
   {#if locked}<div class="lock"><h1>{t('stage.unlock')}</h1><p>{t('stage.unlock_hint')}</p><Button variant="primary" onclick={() => void stage.unlock()}>{t('stage.unlock_go')}</Button></div>{/if}

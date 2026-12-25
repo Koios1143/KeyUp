@@ -1,4 +1,4 @@
-import { fileUrl, type Asset, type Chart, type LiveScore, type Mix, type Part, type PitchFrame, type ScoreResult, type Song, type VoiceFx } from '@/lib/api';
+import { fileUrl, type Asset, type Chart, type GuideVoice, type LiveScore, type Mix, type Part, type PitchFrame, type ScoreResult, type Song, type VoiceFx } from '@/lib/api';
 import AnalysisWorker from './analysis.worker?worker';
 import type { FromWorker, ToWorker, Voice } from './analysis.worker';
 import { chirp, type Calibration } from './calibrate';
@@ -12,12 +12,16 @@ import { SR } from './timeline';
 import { Emitter, type EngineEvents, type EngineState, type LoadOptions, type Singer, type SongSource, type StageEngine, type Tune } from './types';
 import { BASIC_FX, loadVoice, WEB_FX } from './voice';
 
-const DEFAULT_TUNE: Tune = { playing: false, rate: 1, key: 0, mix: { instrumental: 0.9, lead: 0, backing: 0.5, mic: 1 }, loop: null, fillIn: false };
+const DEFAULT_TUNE: Tune = { playing: false, rate: 1, key: 0, mix: { instrumental: 0.9, lead: 0, backing: 0.5, mic: 1 }, loop: null, fillIn: false, voice: null };
 /** 與原生引擎相同的選擇順序：伴奏＋主唱＋和聲，其次伴奏＋人聲，最後原曲。 */
 export function pickStems(song: Song): [Asset | null, Asset | null, Asset | null] | null {
   const s = song.stems; if (s.instrumental) return s.lead ? [s.instrumental, s.lead, s.backing ?? null] : s.vocals ? [s.instrumental, s.vocals, null] : [s.instrumental, null, s.backing ?? null];
   return s.original ? [s.original, null, null] : null;
 }
+
+/** 導唱只播其中一人時，代替主唱的那一軌。只有男女分得開的歌才有。 */
+export const soloStem = (song: Song, voice: GuideVoice | null | undefined): Asset | null => { const s = song.stems; return (voice && s.instrumental && s.male && s.female && s[voice]) || null; };
+const linear = (a: Asset | null) => (a ? 10 ** (Math.max(-40, Math.min(24, a.gain_db || 0)) / 20) : 0);
 
 /** 評分模組多久沒有回答就放棄成績。下一首歌不能因此卡住。 */
 const FINISH_MS = 5000;
@@ -31,6 +35,8 @@ export class BrowserEngine implements StageEngine {
   readonly ctx: AudioContext; readonly mics: Mics; readonly ready: Promise<void>;
   private events = new Emitter(); private player: AudioWorkletNode | null = null; private worker = new AnalysisWorker(); private master: GainNode; private chorus: GainNode;
   private time = new Timeline(3); private heard = new HeardClock(); private tune: Tune = structuredClone(DEFAULT_TUNE); private gains: [number, number, number] = [1, 1, 1]; private guide: number | null = null; private streams = 0;
+  /** 主唱那一軌現在是哪個檔案；`busy` 是第一次還沒讀完，`off` 是換檔案時先靜音。 */
+  private lead: { path: string | null; busy: boolean; off: boolean; swap: AbortController | null } = { path: null, busy: false, off: false, swap: null };
   private abort: AbortController | null = null; private singers: Singer[] = []; private source: { src: SongSource; opts: LoadOptions; /** 音訊引擎就緒前先記著，就緒後一次送出 */ up: boolean } | null = null; private jobs = new Map<number, (v: unknown) => void>(); private serial = 0; private micOpts: MicOptions = { ...DEFAULT_MICS, mics: [] }; private timers = new Set<ReturnType<typeof setTimeout>>();
   private shifted = 0; private chartNow: Chart | null = null; private delay = 0; private clock: (() => number) | null = null; private slew = 1; private follower?: ReturnType<typeof setInterval>; private dead = false; private deaf = false; broken = false;
 
@@ -91,10 +97,11 @@ export class BrowserEngine implements StageEngine {
   // ---- 歌曲 ----
   async load(src: SongSource, opts: LoadOptions): Promise<void> {
     this.unload(); this.speak(); const abort = (this.abort = new AbortController()), stems = pickStems(src.song), { signal } = abort; this.patch({ status: 'loading', loaded: 0, buffering: false });
+    const solo = stems && soloStem(src.song, this.tune.voice); if (solo) stems[1] = solo;
     if (!stems) { this.patch({ status: 'failed' }); throw new Error('no stems'); }
     const source: NonNullable<typeof this.source> = (this.source = { src, opts, up: false }); this.shifted = 0; this.singers = opts.singers; await this.ready; if (signal.aborted) return;
     source.up = true; this.setSingers(this.singers, source.src.chart);
-    const list = stems.map((a, slot) => ({ a, slot })).filter((x): x is { a: Asset; slot: number } => !!x.a); this.gains = stems.map((a) => (a ? 10 ** (Math.max(-40, Math.min(24, a.gain_db || 0)) / 20) : 0)) as [number, number, number];
+    const list = stems.map((a, slot) => ({ a, slot })).filter((x): x is { a: Asset; slot: number } => !!x.a); this.gains = stems.map(linear) as [number, number, number]; this.lead = { path: stems[1]?.path ?? null, busy: !!stems[1], off: false, swap: null };
     this.play({ t: 'open', stems: 3, frames: Math.round((src.song.duration_ms / 1000) * SR) }); for (const [i, a] of stems.entries()) if (!a) this.play({ t: 'end', stem: i, frames: 0 });
     this.mixer(); this.options(); this.play({ t: 'tune', rate: this.tune.rate, key: this.tune.key }); this.play({ t: 'loop', loop: this.tune.loop }); if (opts.startMs) this.play({ t: 'seek', pos: opts.startMs });
     const need = Math.round((((opts.startMs ?? 0) + 1500) / 1000) * SR), have = list.map(() => 0), part = list.map(() => 0);
@@ -104,7 +111,7 @@ export class BrowserEngine implements StageEngine {
       list.forEach(({ a, slot }, i) => {
         decodeStem(fileUrl(src.song.id, a.path), this.ctx, {
           pcm: (index, data, upto) => { if (signal.aborted) return; this.play({ t: 'pcm', stem: slot, index, data, upto }, [data.buffer]); have[i] = upto; check(); },
-          end: (frames) => { if (signal.aborted) return; this.play({ t: 'end', stem: slot, frames }); have[i] = Infinity; check(); },
+          end: (frames) => { if (signal.aborted) return; this.play({ t: 'end', stem: slot, frames }); have[i] = Infinity; check(); if (slot === 1) { this.lead.busy = false; this.voice(); } },
           progress: (r) => { if (signal.aborted) return; part[i] = r; this.patch({ loaded: part.reduce((x, y) => x + y, 0) / part.length }); },
         }, signal).catch((e: Error) => { if (signal.aborted) return; console.error('[stage] stem', a.path, e); abort.abort(); this.play({ t: 'pause' }); this.patch({ status: 'failed', buffering: false }); bad(e); });
       });
@@ -116,17 +123,27 @@ export class BrowserEngine implements StageEngine {
     const voices: Voice[] = singers.filter((s) => s.source !== 'remote').map((s) => ({ who: singerKey(s), part: s.part, scorePart: s.scorePart, mic: s.source === 'local' ? (s.mic ?? null) : null }));
     if (!keep) this.shifted = 0; this.songFx(chart); this.options(); this.work({ t: 'load', chart, f0: src.f0 ?? null, voices, remote: singers.filter((s) => s.source === 'remote').map((s) => s.part), key: this.tune.key, rate: this.tune.rate, difficulty: opts.difficulty, scoring: opts.scoring !== false, shared: !!opts.shared, keep });
   }
-  unload() { this.setRecorded([], []); this.source = null; this.abort?.abort(); this.abort = null; for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.play({ t: 'close' }); this.time.clear(); this.mics.setMarks([], null); this.guide = null; this.patch({ status: 'empty', loaded: 0, buffering: false }); }
+  unload() { this.setRecorded([], []); this.source = null; this.lead.swap?.abort(); this.lead = { path: null, busy: false, off: false, swap: null }; this.abort?.abort(); this.abort = null; for (const t of this.timers) clearTimeout(t); this.timers.clear(); this.play({ t: 'close' }); this.time.clear(); this.mics.setMarks([], null); this.guide = null; this.patch({ status: 'empty', loaded: 0, buffering: false }); }
 
   // ---- 控制 ----
   setTune(p: Partial<Tune>) {
     const old = this.tune, t = (this.tune = { ...old, ...p });
     if (t.key !== old.key || t.rate !== old.rate) { this.play({ t: 'tune', key: t.key, rate: t.rate }); this.work({ t: 'tune', key: t.key, rate: t.rate }); this.mics.setTune(t.key, t.rate); }
     if (JSON.stringify(t.loop) !== JSON.stringify(old.loop)) this.play({ t: 'loop', loop: t.loop });
-    if (p.mix) this.mixer(); if (p.mix || t.fillIn !== old.fillIn) this.options();
+    if (t.voice !== old.voice) this.voice(); if (p.mix) this.mixer(); if (p.mix || t.fillIn !== old.fillIn) this.options();
     if (t.playing !== old.playing && this.state.status === 'ready') this.play({ t: t.playing ? 'play' : 'pause' });
   }
-  private mixer() { const m: Mix = this.tune.mix; this.play({ t: 'gain', g: [m.instrumental * this.gains[0], (this.guide ?? m.lead) * this.gains[1], m.backing * this.gains[2]] }); this.mics.setLevel(m.mic); this.chorus.gain.setTargetAtTime(m.mic, this.ctx.currentTime, 0.03); }
+  /** 換成只播一個人（或換回來）：先靜音，把主唱那一軌的內容換掉，再恢復音量。伴奏不中斷。 */
+  private voice() {
+    const song = this.source?.src.song, now = this.lead; if (!song || !now.path) return; const a = soloStem(song, this.tune.voice) ?? pickStems(song)?.[1]; if (!a) return;
+    if (a.path === now.path) { if (!now.swap) now.off = false; this.mixer(); return; } now.off = true; this.mixer(); if (now.busy) return; // 讀完後會再來一次
+    now.swap?.abort(); const swap = (now.swap = new AbortController()), { signal } = swap; now.path = a.path;
+    decodeStem(fileUrl(song.id, a.path), this.ctx, {
+      pcm: (index, data) => { if (!signal.aborted) this.play({ t: 'pcm', stem: 1, index, data, upto: Infinity }, [data.buffer]); }, progress: () => {},
+      end: () => { if (signal.aborted) return; this.gains[1] = linear(a); now.off = false; now.swap = null; this.mixer(); this.options(); },
+    }, signal).catch((e: Error) => { if (!signal.aborted) console.error('[stage] guide', a.path, e); });
+  }
+  private mixer() { const m: Mix = this.tune.mix, solo = this.source && soloStem(this.source.src.song, this.tune.voice); this.play({ t: 'gain', g: [m.instrumental * this.gains[0], this.lead.off ? 0 : (this.guide ?? m.lead) * this.gains[1], solo ? 0 : m.backing * this.gains[2]] }); this.mics.setLevel(m.mic); this.chorus.gain.setTargetAtTime(m.mic, this.ctx.currentTime, 0.03); }
   setOffset(ms: number) { this.shifted = ms; this.work({ t: 'shift', ms }); this.mics.setTiming(this.roundTrip() / 1000, ms); }
   seek(ms: number) { this.play({ t: 'seek', pos: ms }); }
   setGuide(level: number | null) { this.guide = level; this.mixer(); }

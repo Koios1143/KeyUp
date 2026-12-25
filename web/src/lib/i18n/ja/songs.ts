@@ -1,6 +1,7 @@
 import type zh from '../zh-Hant/songs';
 import type { Same } from '../index';
 export default {
+  web: { ph: '曲名・歌手名（ライブラリにない曲も検索）', title: 'ネット上の曲', tag: 'ネット', note: '予約するとバックグラウンドで準備し、歌えるようになると予約リストに入ります。歌い終わると削除されます。', note_keep: '予約するとバックグラウンドで準備し、歌えるようになると予約リストに入ります。歌い終わった後もライブラリに残ります。', getting: '準備中 {n}%', adding: '追加中 {n}%', keep: 'ライブラリに追加', keep_now: 'ライブラリに残す', open: '{p}で開く', searching: 'YouTubeとBilibiliを検索中', failed: '{p}を検索できません。追加ページで確認', failed_h: '現在{p}を検索できません。', none: '「{q}」はライブラリにもネットにも見つかりませんでした' },
   search: '曲を検索', search_ph: '曲名・歌手名・ローマ字', search_hint: '曲名か歌手名を入力', clear: '検索をクリア', add: '予約', away: 'ライブラリのPCにある曲です。予約すると、このPCにダウンロードします。', fetching: '「{title}」をダウンロード中です。完了後に自動で予約します', sing: '歌う', add_next: '割り込み', queued: '「{title}」を{n}番目に予約しました', queued_now: 'まもなく「{title}」が始まります', queued_next: '「{title}」を次の曲に予約しました', favorite: 'お気に入りに追加', unfavorite: 'お気に入りから削除', details: '曲の詳細', edit: '歌詞と音程を編集',
   sort: { label: '並べ替え', recent: '最近歌った順', added: '追加順', title: '曲名', artist: '歌手名', played: '歌った回数', difficulty: '難易度' },
   all_langs: '言語', lang: '言語', filter_label: '絞り込み', random: 'ランダム選曲',

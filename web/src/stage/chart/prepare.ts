@@ -2,7 +2,10 @@ import type { Chart, Line, Note, Part, Token } from '@/lib/api/types';
 
 export type PLine = Line & { index: number; /** 兩行版面的上（0）或下（1、2…） */ slot: number; paragraph: number; /** 同時出現的背景和聲 */ under: Line[]; lastNote: number };
 export type Paragraph = { start: number; end: number; first: number; last: number; low: number; high: number };
-export type Prepared = { chart: Chart; lines: PLine[]; notes: Note[]; paragraphs: Paragraph[]; parts: Part[]; /** 各分部是否有同時但不同音高的段落 */ overlapping: boolean; /** 用說的句子的時間：沒有要唱準的音，只看節奏 */ said: [number, number][]; /** 沒有時間的歌詞，整份列出讓人自己捲動；這時 lines 是空的 */ text: Line[] | null; end: number; ends: Float64Array };
+export type Prepared = { chart: Chart; lines: PLine[]; notes: Note[]; paragraphs: Paragraph[]; parts: Part[]; /** 各分部是否有同時但不同音高的段落 */ overlapping: boolean; /** 一個人唱全部時，和別的分部同時但不同音的音 */ rivals: Map<Note, Rival>; /** 用說的句子的時間：沒有要唱準的音，只看節奏 */ said: [number, number][]; /** 沒有時間的歌詞，整份列出讓人自己捲動；這時 lines 是空的 */ text: Line[] | null; end: number; ends: Float64Array };
+
+/** 只能擇一的音：`own` 是同一句（或只有這個音），`others` 是同時的別句。 */
+export type Rival = { own: Note[]; others: Note[][] };
 
 /** 間隔超過這個長度就算間奏，歌詞先收起來。 */
 export const GAP_MS = 5000;
@@ -51,7 +54,31 @@ export function prepare(raw: Chart): Prepared {
   const ends = new Float64Array(notes.length); let m = 0; notes.forEach((n, i) => { m = Math.max(m, n.end_ms); ends[i] = m; });
   let overlapping = false; for (let i = 1; i < notes.length && !overlapping; i++) for (let j = i - 1; j >= Math.max(0, i - 4); j--) if (notes[j].part !== notes[i].part && notes[j].end_ms > notes[i].start_ms + 60 && Math.abs(notes[j].midi - notes[i].midi) > 0.5) { overlapping = true; break; }
   const last = lines.reduce((a, l) => Math.max(a, l.end_ms), 0);
-  return { chart, lines, notes, paragraphs, parts: [...new Set([...lines.map((l) => l.part), ...notes.map((n) => n.part)])], overlapping, said, text, end: Math.max(last, m), ends };
+  return { chart, lines, notes, paragraphs, parts: [...new Set([...lines.map((l) => l.part), ...notes.map((n) => n.part)])], overlapping, rivals: rivalsOf(chart, notes), said, text, end: Math.max(last, m), ends };
+}
+
+/** 兩個音高差幾個半音，不管八度。 */
+const apart = (a: number, b: number) => { const d = Math.abs(a - b) % 12; return Math.min(d, 12 - d); };
+/** 不同分部同時唱不同的音，一個人只能唱其中一句。條件和評分（kara-dsp 的 `find_rivals`）相同：重疊超過短句的 35%，而且這段時間有 25% 以上唱得不一樣；重疊較少時只看碰到的那幾個音。一起唱的句子裡，兩個人各有各的旋律時也算成兩句。 */
+function rivalsOf(c: Chart, notes: Note[]): Map<Note, Rival> {
+  type Voice = object; const out = new Map<Note, Rival>(), of = (n: Note) => (n.line == null ? undefined : c.lines[n.line]), touch: [Note, Note, number][] = [], lines = new Map<Voice, Note[]>(), pairs = new Map<Voice, Map<Voice, number>>(), split = new Map<Line, Map<Part, Voice>>();
+  const long = notes.reduce((a, n) => Math.max(a, n.end_ms - n.start_ms), 0);
+  notes.forEach((n, i) => {
+    if (of(n)?.background) return;
+    for (let j = i - 1; j >= 0 && notes[j].start_ms + long > n.start_ms; j--) { const o = notes[j], ms = Math.min(o.end_ms, n.end_ms) - n.start_ms; if (o.part !== n.part && ms >= 60 && apart(o.midi, n.midi) > 0.5 && !of(o)?.background) touch.push([o, n, ms]); }
+  });
+  if (!touch.length) return out;
+  for (const [a, b] of touch) { const l = of(a); if (l && l === of(b)) split.set(l, new Map()); }
+  const voice = (n: Note): Voice | undefined => { const l = of(n), m = l && split.get(l); if (!m) return l; let v = m.get(n.part); if (!v) m.set(n.part, (v = {})); return v; };
+  for (const n of notes) { const v = voice(n); if (!v || of(n)!.background) continue; const l = lines.get(v); if (l) l.push(n); else lines.set(v, [n]); }
+  for (const [a, b, ms] of touch) { const x = voice(a), y = voice(b); if (x && y && x !== y) for (const [p, q] of [[x, y], [y, x]]) { const m = pairs.get(p) ?? new Map<Voice, number>(); m.set(q, (m.get(q) ?? 0) + ms); pairs.set(p, m); } }
+  const range = (l: Note[]): [number, number] => [l[0].start_ms, l.reduce((a, n) => Math.max(a, n.end_ms), 0)];
+  for (const [l, m] of pairs) for (const [o, ms] of m) {
+    const own = lines.get(l)!, other = lines.get(o)!, [a, b] = range(own), [x, y] = range(other), from = Math.max(a, x), to = Math.min(b, y), short = b - a <= y - x ? own : other, len = Math.min(b - a, y - x), sung = short.reduce((s, n) => s + Math.max(0, Math.min(n.end_ms, to) - Math.max(n.start_ms, from)), 0);
+    if (to - from >= 0.35 * len && ms >= 0.25 * sung) for (const n of own) { const r = out.get(n); if (r) r.others.push(other); else out.set(n, { own, others: [other] }); }
+  }
+  for (const [a, b] of touch) for (const [n, o] of [[a, b], [b, a]]) { const r = out.get(n); if (!r) out.set(n, { own: [n], others: [[o]] }); else if (r.own.length === 1) r.others.push([o]); }
+  return out;
 }
 
 /** 第一個 `a[i] > v` 的索引；a 必須遞增。 */
@@ -61,10 +88,10 @@ export function visibleNotes(p: Prepared, from: number, to: number): [number, nu
   const i = above(p.ends, from); let lo = i, hi = p.notes.length; while (lo < hi) { const m = (lo + hi) >> 1; if (p.notes[m].start_ms > to) hi = m; else lo = m + 1; }
   return [i, lo];
 }
-/** t 時刻（或下一個即將到來）的音符，用來決定歌聲要折到哪個八度。 */
-export function noteNear(p: Prepared, t: number, part: Part, reach = 400): Note | null {
+/** t 時刻（或下一個即將到來）的音符，用來決定歌聲要折到哪個八度。同時有好幾個音時，取最接近 `midi` 的。 */
+export function noteNear(p: Prepared, t: number, part: Part, reach = 400, midi = NaN): Note | null {
   const [a, b] = visibleNotes(p, t - reach, t + reach); let best: Note | null = null, d = Infinity;
-  for (let i = a; i < b; i++) { const n = p.notes[i]; if (part !== 'all' && n.part !== 'all' && n.part !== part) continue; const g = t < n.start_ms ? n.start_ms - t : t >= n.end_ms ? t - n.end_ms + 1 : 0; if (g < d) { d = g; best = n; } }
+  for (let i = a; i < b; i++) { const n = p.notes[i]; if (part !== 'all' && n.part !== 'all' && n.part !== part) continue; let g = t < n.start_ms ? n.start_ms - t : t >= n.end_ms ? t - n.end_ms + 1 : 0; /* 唱著其中一句時，句中的短停頓不改看另一句 */ if (part === 'all' && p.rivals.has(n)) g = Math.max(0, g - 200); if (g < d || (g === 0 && best && apart(n.midi, midi) < apart(best.midi, midi))) { d = g; best = n; } }
   return d <= reach ? best : null;
 }
 export function paragraphAt(p: Prepared, t: number): Paragraph | null { for (const x of p.paragraphs) if (t < x.end + 600) return x; return p.paragraphs[p.paragraphs.length - 1] ?? null; }

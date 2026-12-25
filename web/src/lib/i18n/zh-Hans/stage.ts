@@ -2,6 +2,7 @@ import type zh from '../zh-Hant/stage';
 import type { Same } from '../index';
 
 export default {
+  relay: { next: '下一位 {name}', in: '{n} 秒', last: '最后一段', team: '全队 {n}' },
   title: '舞台', singer_n: '歌手 {n}', leave: '离开舞台', by: '{name} 点歌', mirror: '这个页面只显示歌词，声音由另一个舞台播放。',
   leave_ask: '离开舞台会暂停播放', leave_go: '离开', no_lyrics: '这首歌没有歌词',
   changed: { key: '音调 {k}', rate: '速度 {n}%' },
@@ -11,7 +12,7 @@ export default {
   ready: { start: '开始', wait: '取消倒数', starting: '{n} 秒后开始', loading: '加载中 {n}%', suggest: '按音域建议 {key}', mic_on: '打开麦克风', mic_none: '没有麦克风', mic_phone: '自己的手机', recast: '换人', mic_denied: '麦克风未授权', mic_blocked: '请点击地址栏左侧的图标，允许使用麦克风', scoring: '评分', no_lyrics: '这首歌没有歌词，只播放伴奏和画面。', simple: '简易模式：只有音乐、视频和歌词，不评分。', unscored: '这次不评分。', shared: '所有人共用同一路收音，分不出是谁在唱，得分相同。', and: '、', no_melody: '这首歌没有音高数据，不会评分。', no_score: '评分模块无法加载，本次不评分。', waiting: '等待开始' },
   problem: { title: '无法播放这首歌', hint: '音频文件不存在或无法读取。', engine: '这个浏览器无法启动音频引擎，请改用最新版 Chrome、Edge、Firefox 或 Safari。' }, buffering: '缓冲中',
   interlude: '间奏', intro: '前奏', seconds: '{n} 秒', queued: '{name} 点了“{title}”', queued_anon: '已加入“{title}”', howl: '检测到啸叫，已自动抑制',
-  dock: { label: '播放控制', seek: '播放位置', mix: '混音', look: '外观', mic: '麦克风与效果', key: '音调与速度', lead_on: '打开原唱', lead_off: '关闭原唱', music: '音乐', simple_hint: '这首歌是简易模式，没有分离人声。原唱、伴奏与和声不能分开调整，也不提供自动补原唱和逐句练习。', no_stems: '这首歌没有分离人声，原唱和伴奏不能分开调整。', male: '女歌男唱', female: '男歌女唱', original: '原调', full: '全屏', full_exit: '退出全屏', practice: '练习这句', hide: '隐藏控制栏', fill: '自动补原唱', fill_hint: '停止演唱时由原唱接上', loop: '循环段落', loop_a: '设置起点', loop_b: '设置终点', loop_off: '清除', not_yours: '这首歌是其他人点的，暂时不能调整。', loop_from: '起点 {a}，请设置终点', key_down: '降半音', key_up: '升半音', slower: '放慢', faster: '加快' },
+  dock: { voice: '原唱播谁', voices: { all: '两人', male: '男声', female: '女声' }, label: '播放控制', seek: '播放位置', mix: '混音', look: '外观', mic: '麦克风与效果', key: '音调与速度', lead_on: '打开原唱', lead_off: '关闭原唱', music: '音乐', simple_hint: '这首歌是简易模式，没有分离人声。原唱、伴奏与和声不能分开调整，也不提供自动补原唱和逐句练习。', no_stems: '这首歌没有分离人声，原唱和伴奏不能分开调整。', male: '女歌男唱', female: '男歌女唱', original: '原调', full: '全屏', full_exit: '退出全屏', practice: '练习这句', hide: '隐藏控制栏', fill: '自动补原唱', fill_hint: '停止演唱时由原唱接上', loop: '循环段落', loop_a: '设置起点', loop_b: '设置终点', loop_off: '清除', not_yours: '这首歌是其他人点的，暂时不能调整。', loop_from: '起点 {a}，请设置终点', key_down: '降半音', key_up: '升半音', slower: '放慢', faster: '加快' },
   section: { intro: '前奏', verse: '主歌', pre_chorus: '导歌', chorus: '副歌', bridge: '桥段', solo: '间奏', outro: '尾奏', other: '段落' },
   look: { layout: '歌词布局', layouts: { karaoke: '两行', scroll: '滚动', on_pitch: '跟随音高' }, pitch: '音高样式', styles: { line: '细线', curve: '曲线', dots: '圆点', bars: '长条', off: '隐藏' }, theme: '主题', themes: { mono: '单色', ice: '冰蓝', rose: '玫瑰', amber: '琥珀', mint: '薄荷' }, backdrop: '背景', backdrops: { video: '视频', cover: '封面', color: '单色', black: '黑色' }, size: '歌词大小', dim: '背景变暗', subtitles: '视频字幕', subtitle: { keep: '不处理', dim: '压暗', raise: '歌词上移' }, subtitles_hint: '视频自带字幕时使用。“压暗”遮住歌词后方原有的字幕，“歌词上移”避开屏幕底部。', clean: '自动隐藏歌名', clean_hint: '开始 9 秒后淡出，呼出控制栏时再显示。', offset: '歌词时间', offset_hint: '正值会让歌词晚一点出现。', ahead: '预览秒数', ruby: '注音', roman: '罗马音', translation: '翻译', arrange: '调整布局' },
   practice: { listen: '听示范', sing: '换你唱', line: '第 {n} 句，共 {total} 句', guided: '先示范再演唱', prev: '上一句', next: '下一句', stop: '结束练习', score: '这一遍 {n} 分', free: '重复这一句' },

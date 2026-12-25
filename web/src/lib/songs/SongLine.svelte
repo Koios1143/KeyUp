@@ -11,15 +11,15 @@
   import { mine } from './best.svelte';
   import Emblem from './Emblem.svelte';
   import Level from './Level.svelte';
-  let { song: s, size = 48, rank = mine.rank(s.id), note = s.artist || t('songs.no_artist'), length = true, over, children }: { song: Song; /** 封面 px */ size?: number; /** 預設是自己的最佳評級；null 不顯示 */ rank?: R | null; /** 第二行的文字，預設是歌手 */ note?: string; /** 歌曲長度，放不下時整個省略 */ length?: boolean; /** 蓋在封面上 */ over?: Snippet; /** 第三行，例如處理進度 */ children?: Snippet } = $props();
+  let { song: s, size = 48, rank = mine.rank(s.id), note = s.artist || t('songs.no_artist'), length = true, level = true, wrap = false, over, children }: { song: Song; /** 封面 px */ size?: number; /** 預設是自己的最佳評級；null 不顯示 */ rank?: R | null; /** 第二行的文字，預設是歌手 */ note?: string; /** 歌曲長度，放不下時整個省略 */ length?: boolean; /** 難度；網路上的歌沒有 */ level?: boolean; /** 歌名最多兩行；影片標題通常很長 */ wrap?: boolean; /** 蓋在封面上 */ over?: Snippet; /** 第三行，例如處理進度 */ children?: Snippet } = $props();
 </script>
 
-<span class={['line', { big: size > 60 }]}>
+<span class={['line', { big: size > 60, wrap }]}>
   <span class="cv"><Cover song={s} {size} />{@render over?.()}</span>
   <span class="txt"><b class="cut">{s.title}</b><small class="num"><span class="cut">{#if rank}<i class="r"><span class="sr">{t('songs.best')} </span><Rank {rank} size={15} /></i>{/if}{#if s.away}<i class="aw" title={t('songs.away')}><CloudDownload size={16} aria-label={t('songs.away')} /></i>{/if}{note}</span>{#if length}<span class="len">{clock(s.duration_ms)}</span>{/if}</small>{@render children?.()}</span>
   {#if rank}<span class="em" aria-hidden="true"><Emblem {rank} size={30} /></span>{/if}
   {#if length}<span class="num far">{clock(s.duration_ms)}</span>{/if}
-  <span class="lv"><Level song={s} /></span>
+  {#if level}<span class="lv"><Level song={s} /></span>{/if}
 </span>
 
 <style>
@@ -28,6 +28,7 @@
   .txt { flex: 1; min-width: 0; } .txt > b { display: block; font-weight: 700; line-height: 1.4; } .r { margin-right: 7px; font-style: normal; }
   /* 長度放不下時換到看不見的第二行，不會只露出一半 */
   small { display: flex; flex-wrap: wrap; column-gap: 10px; height: 1.5em; line-height: 1.5; overflow: hidden; font-size: var(--t-xs); color: var(--ink-2); } small > .cut { max-width: 100%; } .len { white-space: nowrap; }
+  .wrap .txt > b { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
   .lv { flex: none; min-width: 2.1em; font-size: calc(18px * var(--scale)); line-height: 1; text-align: right; } .em, .far { display: none; }
   .big { gap: 14px; } .big .txt > b { font-size: 17px; line-height: 1.35; } .big small { font-size: 14px; color: rgb(255 255 255 / .8); } .big .lv { font-size: 19px; }
   @container (min-width: 620px) { .r, .len { display: none; } .em { display: block; flex: none; } .far { display: block; flex: none; min-width: 3.6em; text-align: right; font-size: var(--t-sm); color: var(--ink-2); } .lv { min-width: 2.8em; font-size: calc(20px * var(--scale)); } }

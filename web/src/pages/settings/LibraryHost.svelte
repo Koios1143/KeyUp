@@ -9,11 +9,14 @@
   import Confirm from './Confirm.svelte';
   import { models } from './modelStore.svelte';
   import Pair from './Pair.svelte';
+  import Pick from './Pick.svelte';
   import Row from './Row.svelte';
   import { label } from './sections';
   import { errorText, store } from './store.svelte';
   /** 歌曲存放在另一台：連接、狀態與下載方式。 */
-  const host = $derived(store.s!.library_host ?? null), other = $derived(store.s!.models.compute_host ?? null);
+  const host = $derived(store.s!.library_host ?? null), hosts = $derived(store.s!.models.compute_hosts);
+  /** 這台最多保留幾 GB；null 是不限制。目前的值不在清單裡時也列出來。 */
+  const SIZES = [5, 10, 20, 50, 100], keep = $derived(host?.keep_gb ?? null), sizes = $derived([...new Set(keep ? [...SIZES, keep] : SIZES)].sort((a, b) => a - b));
   let v = $state.raw<ComputeLibrary | null>(null), ask = $state(false), busy = $state(false);
   const free = $derived((models.hw?.disk_free_gb ?? Infinity) * 1024 ** 3), tight = $derived(!!v && host?.download === 'all' && v.missing_bytes > free);
   async function load() { if (!host) return; try { v = await compute.library(); } catch { /* 下一輪再試 */ } }
@@ -31,13 +34,14 @@
     {#if v?.now}<p class="now num" role="status"><span class="cut">{t(v.now.upload ? 'settings.library_host.sending' : 'settings.library_host.getting', { title: v.now.title })}</span><i style:--p={v.now.progress}></i></p>{:else if v?.to_send}<p class="num">{t('settings.library_host.to_send', { n: v.to_send })}</p>{/if}
     {#if v?.online && v.error}<p class="bad" role="alert">{t('settings.library_host.one_failed')}{t('common.sep.colon')}{t(`error.${v.error.code}`)}</p>{/if}
     {#if v?.older}<div class="older"><p>{t('settings.library_host.older', { n: v.older })}</p><Button {busy} onclick={() => sync(true)}>{t('settings.library_host.send_older', { n: v.older })}</Button></div>{/if}
-  {:else}<Pair job="library" known={other} onpaired={load} />{/if}
+  {:else}<Pair job="library" known={hosts} onpaired={load} />{/if}
 </Row>
 {#if host}
   <Row id="download_how" stack>
     <Choice label={label('download_how')} value={host.download} options={(['all', 'on_demand'] as LibraryDownload[]).map((x) => ({ value: x, label: t(`settings.library_host.${x}`), hint: t(`settings.library_host.${x}_h`), tag: x === 'all' && v?.missing_bytes ? t('settings.library_host.need', { size: bytes(v.missing_bytes) }) : undefined }))} onchange={(download) => store.save({ library_host: { download } })} />
     {#if tight}<p class="bad" role="alert">{t('settings.models.no_space', { need: bytes(v!.missing_bytes), free: bytes(free) })}</p>{/if}
   </Row>
+  {#if host.download === 'on_demand'}<Row id="keep_gb">{#if v}<small class="num">{t('settings.library_host.used', { size: bytes(v.used_bytes) })}</small>{/if}<Pick label={label('keep_gb')} value={String(keep ?? '')} options={[...sizes.map((n) => ({ value: String(n), label: `${n} GB` })), { value: '', label: t('settings.library_host.no_limit') }]} onchange={(x) => store.save({ library_host: { keep_gb: x ? Number(x) : null } })} /></Row>{/if}
 {/if}
 <Confirm bind:open={ask} title={t('settings.compute.gone_ask', { name: host?.name ?? '' })} hint={t('settings.library_host.gone_hint')} action={t('settings.compute.disconnect')} onyes={leave} />
 

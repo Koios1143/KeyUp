@@ -1,0 +1,205 @@
+/** 把演唱影片的一格畫到畫布上。只看歌曲時間，不看時鐘，所以預覽和匯出一模一樣，同一格每次都相同。 */
+import type { Judge, Part, Performance, PitchFrame, Profile, Song, Technique, UiPrefs } from '@/lib/api/types';
+import type { Take } from '@/lib/api/types/Take';
+import { fileUrl } from '@/lib/api/client';
+import { tones } from '@/lib/ui/card/color';
+import { fontStack } from '@/lib/ui/lyricFont';
+import { patternUrl, SLANT } from '@/lib/ui/card/pattern';
+import { badgeName } from '@/lib/ui/card/badges';
+import { block, cover, drawCard, FAMILY, image, rankColor, rankText, type Measure } from '@/pages/result/share';
+import { Track } from '@/stage/chart/hits';
+import { prepare, type Prepared } from '@/stage/chart/prepare';
+import { singerColors } from '@/stage/render/colors';
+import { LaneView, type Flash } from '@/stage/render/lane';
+import { LyricsView } from '@/stage/render/lyrics';
+import { loadFonts } from '@/stage/render/text';
+import { shadeAt } from '@/stage/ui/shade';
+import type { Chart } from '@/lib/api/types';
+import { applyPlan, EACH } from './plan';
+import { cardsOf, ease, endFrom, introOf, marksOf, scoreAt, settle, shownAt, singingAt, turns, type Cards, type Intro, type Mark, type Mode } from './schedule';
+import type { Look } from './settings';
+
+type G = CanvasRenderingContext2D;
+/** 影片的一格，或正在播放的 `<video>`。 */
+export type Frame = { w: number; h: number; draw(g: G, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void };
+export type Words = { next: string; together: string; average: string; judges: Record<Judge, string>; techniques: Record<Technique, string> };
+export type Singer = { id: string; /** 顏色 */ part: Part; /** 唱哪些句子 */ sings: Part; name: string; profile: Profile | null; perf: Performance };
+export type Scene = { song: Song | null; title: string; artist: string; prep: Prepared; mode: Mode; singers: Singer[]; rate: number; /** 音樂多長，歌曲毫秒 */ end: number; ui: UiPrefs; words: Words };
+type Pics = { cover: HTMLImageElement | null; cards: { art: HTMLImageElement | null; avatar: HTMLImageElement | null }[] };
+
+/** 整理一次演唱：誰唱哪些句子、用什麼顏色。`traces` 是含有音高軌跡的成績，沒有時不畫歌聲。 */
+export function sceneOf(o: { take: Take; id: string; song: Song | null; chart: Chart | null; traces?: Performance[]; end: number; ui: UiPrefs; words: Words; nameless: string }): Scene {
+  const { take, chart } = o, me = take.performances.find((p) => p.id === o.id) ?? take.performances[0], plan = take.performances.find((p) => p.relay)?.relay, empty: Chart = { version: 1, song_id: me?.song_id ?? '', lines: [], notes: [], offset_ms: 0, beats_ms: [], downbeats_ms: [] }, prep = prepare(applyPlan(chart ?? empty, plan));
+  // 接力要照上場的順序排；其他照聲部
+  const relay = !!plan && take.performances.length > 1, order = [...take.performances].sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : 0)), used = new Set<Part>(), parts = prep.parts.filter((p) => p !== 'all').length, colors = singerColors(o.ui.theme.colors, order.length);
+  const singers = order.map((p): Singer => { const part = p.part !== 'all' && !used.has(p.part) ? p.part : (EACH.find((x) => !used.has(x)) ?? 'h'), own = take.profiles.find((x) => x.id === p.profile_id) ?? null, /* 接力時卡片和歌詞同色，和舞台一樣，才看得出這句是誰的 */ profile = own && relay ? { ...own, card: { ...own.card, color: colors[part] } } : own; used.add(part); return { id: p.id, part, sings: order.length === 1 || (parts < 2 && !relay) ? 'all' : p.part, name: profile?.name ?? o.nameless, profile, perf: { ...p, score: o.traces?.find((x) => x.id === p.id)?.score ?? p.score } }; });
+  return { song: o.song, title: me?.song_title ?? '', artist: me?.song_artist ?? '', prep, mode: relay ? 'relay' : singers.length > 1 ? 'group' : 'solo', singers, rate: me?.rate || 1, end: o.end, ui: o.ui, words: o.words };
+}
+export async function loadPics(s: Scene): Promise<Pics> {
+  const names = s.singers.map((x) => x.name).join(''), all = [s.title, s.artist, names, s.singers.map((x) => badgeName(x.profile?.title) ?? '').join(''), s.words.next, s.words.together, s.words.average, 'SABCD+Lv0123456789.×PERFECTGREATGOOD'].join('');
+  const [art, cards] = await Promise.all([image(s.song?.cover ? fileUrl(s.song.id, s.song.cover.path) : null), Promise.all(s.singers.map(async ({ profile: p }) => ({ art: await image(p ? (p.banner ?? patternUrl(p.card.pattern, p.card.color, p.id)) : null), avatar: await image(p?.avatar) }))), loadFonts(s.prep.chart.lines, s.song?.lang ?? 'unknown'), ...[500, 700, 900].map((w) => document.fonts.load(font(w, 40), all).catch(() => []))]);
+  return { cover: art, cards };
+}
+const font = (weight: number, size: number) => `${weight} ${size}px ${FAMILY}`;
+const surface = (w: number, h: number) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; }, pen = (c: HTMLCanvasElement) => c.getContext('2d')!;
+type Box = { x: number; y: number; w: number; h: number };
+type Layout = { u: number; m: number; /** 影片在直式畫面的位置；null 是填滿 */ band: Box | null; lane: Box; lyrics: Box; card: Box };
+/** 名片寬高比，和其他地方的橫式名片相同。 */
+const CARD = 3.4;
+/** 縮到這個寬度再模糊，放大後看不出格子。 */
+const TINY = 96;
+
+export function layoutOf(W: number, H: number, o: { lane: boolean; laneHeight: number; raise: boolean; /** 直式影片：填滿 */ full: boolean }): Layout {
+  if (W > H) { const u = H / 1080, m = 92 * u, bottom = (o.raise ? 0.8 : 0.945) * H, h = 0.42 * H, cw = 450 * u; return { u, m, band: null, lane: { x: 0, y: 0.05 * H, w: W, h: Math.max(0.2, Math.min(0.34, o.laneHeight)) * H }, lyrics: { x: 0.05 * W, y: bottom - h, w: 0.9 * W, h }, card: { x: m, y: bottom - h, w: cw, h: cw / CARD } }; }
+  // 下方約五分之一會被短影片平台的介面蓋住，歌詞放在它上面
+  const u = W / 1080, m = 60 * u, bottom = 0.828 * H, h = 480 * u, cw = 540 * u, band: Box = { x: 0, y: 0.115 * H, w: W, h: 680 * u }; return { u, m, band: o.full ? null : band, lane: { x: 0, y: band.y + band.h - 270 * u, w: W, h: 270 * u }, lyrics: { x: 0.035 * W, y: bottom - h, w: 0.93 * W, h }, card: { x: m, y: bottom - h, w: cw, h: cw / CARD } };
+}
+/** 把來源裁成目標的比例，盡量保留中間。 */
+export function crop(w: number, h: number, to: number): [sx: number, sy: number, sw: number, sh: number] { return w / h > to ? [(w - h * to) / 2, 0, h * to, h] : [0, (h - w / to) / 2, w, w / to]; }
+
+export class Painter {
+  readonly canvas: HTMLCanvasElement; private g: G; private L!: Layout; private look!: Look; private W = 0; private H = 0; private lyricBox = surface(1, 1); private laneBox = surface(1, 1); private lyrics = new LyricsView(this.lyricBox); private lane = new LaneView(this.laneBox); private faces = new Map<string, HTMLCanvasElement>(); private still: HTMLCanvasElement | null = null; private stillKey = ''; private bandBox = surface(1, 1); private tiny = [surface(TINY * 4, TINY * 4), surface(TINY, TINY), surface(TINY, TINY)]; private shades = new Map<string, CanvasGradient>(); private bandFade: CanvasGradient | null = null; private tall = 0;
+  private cards!: Cards; private intro!: Intro; private marks: Mark[][]; private tail = 0; private colors: Record<Part, string>; private solo: boolean; private tracks: Track[] = []; private own: [number, number][][]; private fed = NaN; private last = NaN; private measure: Measure; private strip = false;
+  constructor(private s: Scene, private pics: Pics, canvas = surface(2, 2)) {
+    this.canvas = canvas; this.g = canvas.getContext('2d', { alpha: false })!; this.measure = (t, size) => { this.g.font = font(900, size); return this.g.measureText(t).width; };
+    const { prep, singers, ui } = s, one = singers.length < 2, colors = singerColors(ui.theme.colors, singers.length); this.solo = one || prep.parts.length < 2; this.colors = this.solo && !one ? { ...colors, a: colors.all } : colors; this.marks = singers.map((x) => marksOf(x.perf.score, prep));
+    // 接力時別人的聲音也可能被麥克風收到，只畫輪到自己的時候
+    const list = turns(prep); this.own = singers.map((x) => (x.sings === 'all' ? [] : list.filter((q) => q.part === x.sings || q.part === 'all').map((q): [number, number] => [q.start - 600, q.end + 700]))); this.laneColors = colors; this.retime(s.end);
+  }
+  private laneColors: Record<Part, string>;
+  /** 音樂載入後才知道確切的長度。 */
+  retime(end: number) { const { prep, singers, mode, rate } = this.s; this.s = { ...this.s, end }; this.cards = cardsOf(prep, singers.map((x) => x.part), mode, end, rate); this.intro = introOf(prep, end, rate); this.tail = endFrom(prep.end, end, rate); this.last = NaN; }
+  get rate() { return this.s.rate; }
+  /** `ratio` 是影片的寬高比，沒有影片時是 null。 */
+  set(look: Look, w: number, h: number, ratio: number | null) {
+    const { s } = this, ui = s.ui, pic = this.pics.cover, own = ratio ?? (pic ? pic.naturalWidth / pic.naturalHeight : 16 / 9), fresh = w !== this.W || h !== this.H, video = ratio !== null; this.look = look; this.W = w; this.H = h; this.strip = video && ui.stage.subtitles === 'dim'; if (fresh) { this.canvas.width = w; this.canvas.height = h; this.faces.clear(); }
+    const L = (this.L = layoutOf(w, h, { lane: this.laned, laneHeight: ui.pitch.height, raise: video && ui.stage.subtitles === 'raise', full: h > w && own < 0.85 && video })); this.shades.clear(); this.stillKey = ''; this.bandFade = null; this.last = NaN;
+    this.lyrics.resize(L.lyrics.w, L.lyrics.h, 1); this.lyrics.set(s.prep, { prefs: { ...ui.lyrics, layout: 'karaoke' }, colors: this.colors, solo: this.solo, portrait: h > w, lang: s.song?.lang ?? 'unknown', font: ui.theme.font }); this.tall = this.lyrics.tall;
+    // 名片放在歌詞上面，不擋到最高的一段；太高時停在音高線下面
+    L.card.y = Math.max(this.laned ? L.lane.y + L.lane.h + 12 * L.u : 0.2 * h, L.lyrics.y + L.lyrics.h - this.tall - L.card.h - 28 * L.u); this.lane.resize(L.lane.w, L.lane.h, 1); this.tracks = []; this.fed = NaN;
+  }
+  private get laned() { return this.look.lane && this.s.prep.notes.length > 0; }
+  /** 位置跳開（拖曳、重新開始）時，捲動與軌跡要重新算。 */
+  private jumped(t: number) { return !(t >= this.last && t - this.last < 400 * this.s.rate); }
+
+  paint(t: number, frame: Frame | null) {
+    const { g, L, look, s } = this, end = look.end ? settle((t - this.tail) / (700 * s.rate)) : 0, jump = this.jumped(t), dt = jump ? Infinity : (t - this.last) / s.rate; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; this.backdrop(frame);
+    const live = 1 - ease((t - this.tail + 200) / (350 * s.rate)) * (look.end ? 1 : 0);
+    if (live > 0) {
+      if (this.laned) this.pitch(t, dt, live); this.lyrics.draw(t, Number.isFinite(dt) ? dt : 1e6, s.rate, true); g.globalAlpha = live; g.drawImage(this.lyricBox, Math.round(L.lyrics.x), Math.round(L.lyrics.y)); g.globalAlpha = 1; this.title(t, live); if (look.card) this.card(t, live);
+    }
+    if (end > 0) this.finale(t, end); this.last = t;
+  }
+
+  // ── 背景 ──────────────────────────────
+  private shade(k: string, y: number, h: number, at: (y: number) => number) { let v = this.shades.get(k); if (!v) { v = this.g.createLinearGradient(0, y, 0, y + h); for (let i = 0; i <= 40; i++) v.addColorStop(i / 40, `rgba(0,0,0,${at(i / 40).toFixed(3)})`); this.shades.set(k, v); } this.g.fillStyle = v; this.g.fillRect(0, y, this.W, h); }
+  private backdrop(frame: Frame | null) {
+    if (frame) { this.picture(this.g, frame, true); return; } const key = `${this.W}x${this.H}:${this.look.lane}`; if (this.stillKey !== key || !this.still) { this.still = surface(this.W, this.H); const g = pen(this.still), pic = this.pics.cover; if (pic) this.picture(g, { w: pic.naturalWidth, h: pic.naturalHeight, draw: (c, ...a) => c.drawImage(pic, ...a) }, false); else this.plain(g); this.stillKey = key; } this.g.drawImage(this.still, 0, 0);
+  }
+  /** 沒有影片也沒有封面：和舞台一樣用歌曲的顏色。 */
+  private plain(g: G) { const { W, H } = this, c = tones(this.s.song?.color ?? '#30313a'), v = g.createLinearGradient(W * 0.62, 0, W * 0.38, H); v.addColorStop(0, c.mid); v.addColorStop(0.72, c.deep); g.fillStyle = v; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 0, W, H); }
+  private picture(g: G, f: Frame, moving: boolean) {
+    const { W, H, L } = this, dim = this.s.ui.stage.dim, fit = f.w / f.h / (W / H), loss = 1 - Math.min(fit, 1 / fit), square = !moving && (f.w / f.h < 1.5 || H > W), main = g === this.g; g.imageSmoothingQuality = 'high';
+    if (L.band ? false : loss < 0.2 && !square) { const [sx, sy, sw, sh] = crop(f.w, f.h, W / H); f.draw(g, sx, sy, sw, sh, 0, 0, W, H); } else {
+      this.blur(g, f); g.fillStyle = `rgba(0,0,0,${L.band ? 0.5 : 0.36})`; g.fillRect(0, 0, W, H);
+      if (L.band) { if (square) this.sleeve(g, f, L.band); else this.banded(g, f, L.band); } else if (square) { if (!this.laned) this.sleeve(g, f, { x: 0, y: 0.075 * H, w: W, h: 0.43 * H }); } else { const w = Math.min(W, (H * f.w) / f.h), h = (w * f.h) / f.w; f.draw(g, 0, 0, f.w, f.h, (W - w) / 2, (H - h) / 2, w, h); }
+    }
+    const lane = this.laned ? { y: L.lane.y / H, h: L.lane.h / H } : null, strip = this.strip ? L.lyrics.y / H : null; if (!main) { const v = g.createLinearGradient(0, 0, 0, H); for (let i = 0; i <= 40; i++) v.addColorStop(i / 40, `rgba(0,0,0,${this.veil(i / 40, square ? dim * 0.35 : dim, lane, strip).toFixed(3)})`); g.fillStyle = v; g.fillRect(0, 0, W, H); } else this.shade('all', 0, H, (y) => this.veil(y, dim, lane, strip));
+  }
+  /** 橫式和舞台相同；直式的影片在中間，只有歌詞那邊要壓暗。 */
+  private veil(y: number, dim: number, lane: { y: number; h: number } | null, strip: number | null) { if (!this.L.band) return shadeAt({ dim, lane, strip }, y); const l = lane ? 0.42 * ease((y - lane.y + 0.05) / 0.07) * (1 - ease((y - lane.y - lane.h) / 0.05)) : 0; return 1 - (1 - dim * 0.4) * (1 - 0.42 * ease((y - 0.44) / 0.2)) * (1 - l); }
+  /** 縮到很小、平均左右上下幾格，再放大：每一格都要做，不能從顯示卡讀回來。 */
+  private blur(g: G, f: Frame) {
+    const { W, H, tiny } = this, w = W > H ? TINY : Math.round((TINY * W) / H), h = W > H ? Math.round((TINY * H) / W) : TINY, [a, b, c] = tiny, [sx, sy, sw, sh] = crop(f.w, f.h, W / H), big = pen(a), x = pen(b), y = pen(c); big.imageSmoothingQuality = x.imageSmoothingQuality = 'high'; f.draw(big, sx, sy, sw, sh, 0, 0, w * 4, h * 4); x.globalAlpha = 1; x.drawImage(a, 0, 0, w * 4, h * 4, 0, 0, w, h);
+    let from = b, to = c; for (const [dx, dy] of [[2, 0], [0, 2], [3, 0], [0, 3], [1, 0], [0, 1]] as const) { const p = to === c ? y : x; [0, -1, 1, -2, 2].forEach((k, i) => { p.globalAlpha = 1 / (i + 1); p.drawImage(from, 0, 0, w, h, k * dx, k * dy, w, h); }); p.globalAlpha = 1; [from, to] = [to, from]; }
+    // 四邊混到了透明，放大時裁掉
+    const e = 5; g.drawImage(from, e, e, w - 2 * e, h - 2 * e, 0, 0, W, H);
+  }
+  private banded(g: G, f: Frame, b: Box) {
+    const c = this.bandBox, w = Math.round(b.w), h = Math.round(b.h), p = pen(c); if (c.width !== w || c.height !== h || !this.bandFade) { c.width = w; c.height = h; const v = (this.bandFade = p.createLinearGradient(0, 0, 0, h)); for (let i = 0; i <= 12; i++) { v.addColorStop((i / 12) * 0.09, `rgba(0,0,0,${ease(i / 12)})`); v.addColorStop(1 - (i / 12) * 0.16, `rgba(0,0,0,${ease(i / 12)})`); } }
+    p.globalCompositeOperation = 'copy'; p.imageSmoothingQuality = 'high'; const r = Math.max(b.w / b.h, Math.min(f.w / f.h, 1.6)), [sx, sy, sw, sh] = crop(f.w, f.h, r), dh = Math.max(h, w / r); f.draw(p, sx, sy, sw, sh, 0, (h - dh) / 2, w, dh); p.globalCompositeOperation = 'destination-in'; p.fillStyle = this.bandFade!; p.fillRect(0, 0, w, h); g.drawImage(c, Math.round(b.x), Math.round(b.y));
+  }
+  /** 封面：清楚的一張放在模糊的底上。 */
+  private sleeve(g: G, f: Frame, b: Box) { const k = Math.min((b.w * 0.86) / f.w, b.h / f.h), w = f.w * k, h = f.h * k, x = b.x + (b.w - w) / 2, y = b.y + (b.h - h) / 2, r = 14 * this.L.u; g.save(); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 60 * this.L.u; g.shadowOffsetY = 14 * this.L.u; g.fillStyle = '#111'; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); g.restore(); g.save(); g.beginPath(); g.roundRect(x, y, w, h, r); g.clip(); f.draw(g, 0, 0, f.w, f.h, x, y, w, h); g.restore(); }
+
+  // ── 音高線 ──────────────────────────────
+  private pitch(t: number, dt: number, alpha: number) {
+    const { s, L, g } = this, portrait = this.H > this.W; if (!this.tracks.length) { this.tracks = s.singers.map((x) => new Track(x.part, x.sings, s.prep)); this.fed = NaN; this.lane.set(s.prep, this.tracks, { prefs: { ...s.ui.pitch, style: s.ui.pitch.style === 'off' ? 'line' : s.ui.pitch.style }, colors: this.laneColors, solo: this.solo, stack: fontStack(s.song?.lang ?? 'unknown', s.ui.theme.font), words: s.ui.lyrics.layout === 'on_pitch', scale: L.u * (portrait ? 1.35 : 1.3), judges: s.words.judges, techniques: s.words.techniques, single: s.mode === 'relay' }); }
+    // 從頭或從 9 秒前補上歌聲，譜面左邊看得到的部分才完整
+    if (!(t >= this.fed) || !Number.isFinite(dt)) { this.fed = Math.max(0, t - 9000); for (const k of this.tracks) k.clearFrom(this.fed); } this.tracks.forEach((k, i) => this.feed(k, s.singers[i].perf, this.own[i], this.fed, t)); this.fed = t;
+    const now = t / s.rate, flashes: Flash[] = []; s.singers.forEach((x, i) => { const m = this.marks[i].findLast((q) => q.at <= t); if (m && m.judge !== 'miss' && t - m.at < 1200 * s.rate) flashes.push({ part: x.part, text: s.words.judges[m.judge], weak: false, at: m.at / s.rate, judge: m.judge, run: m.run }); }); this.lane.show(flashes);
+    this.lane.draw(t, Number.isFinite(dt) ? dt : 1e6, now); g.globalAlpha = alpha; g.drawImage(this.laneBox, Math.round(L.lane.x), Math.round(L.lane.y)); g.globalAlpha = 1;
+  }
+  private feed(k: Track, p: Performance, own: [number, number][], from: number, to: number) {
+    const sc = p.score; if (!sc?.trace.length) return; const hop = sc.trace_hop_ms || 20, keys = p.voice?.keys ?? [], keyAt = (ms: number) => keys.findLast((x) => x.at_ms <= ms)?.key ?? p.key; let batch: PitchFrame[] = [], key = keyAt(from);
+    for (let i = Math.floor(from / hop) + 1; i * hop <= to && i < sc.trace.length; i++) { const ms = i * hop, v = sc.trace[i], on = v > 0 && (!own.length || own.some(([a, b]) => ms >= a && ms <= b)), now = keyAt(ms); if (now !== key) { k.push(batch, key); batch = []; key = now; } batch.push({ t_ms: ms, midi: on ? v / 100 : null, confidence: 1, rms_db: -20 }); } k.push(batch, key);
+  }
+
+  // ── 文字 ──────────────────────────────
+  private text(s: string, x: number, y: number, size: number, o: { weight?: number; color?: string; align?: CanvasTextAlign; alpha?: number } = {}) { const g = this.g; g.save(); g.font = font(o.weight ?? 900, size); g.textAlign = o.align ?? 'left'; g.textBaseline = 'alphabetic'; g.globalAlpha = o.alpha ?? 1; g.fillStyle = o.color ?? '#fff'; g.shadowColor = 'rgba(0,0,0,.6)'; g.shadowBlur = size * 0.3; g.shadowOffsetY = size * 0.03; g.fillText(s, x, y); g.restore(); }
+  private fit(s: string, w: number, from: number, to: number) { const b = block(s, { x: 0, y: 0, w }, from, to, 1, this.measure); return { s: b.lines[0] ?? '', size: b.size }; }
+  /** 開頭的歌名。前奏夠長時放在歌詞的位置，否則在左上角；直式另外在影片上方一直留著小字。 */
+  private title(t: number, live: number) {
+    const { s, L, W, H, intro } = this, u = L.u, portrait = H > W, k = settle((t - intro.from) / (800 * s.rate)), out = ease((intro.to - t) / (420 * s.rate)), alpha = live * Math.min(1, k * 1.4) * out;
+    if (portrait) { const on = live * (intro.big ? ease((t - intro.to) / (500 * s.rate)) : ease((t - intro.from) / (500 * s.rate))); if (on > 0) { const a = this.fit(s.title, W - 2 * L.m, 46 * u, 30 * u), b = this.fit(s.artist, W - 2 * L.m, 30 * u, 24 * u), y = this.L.band ? this.L.band.y - 74 * u : 150 * u; this.text(a.s, L.m, y, a.size, { alpha: on }); this.text(b.s, L.m, y + 44 * u, b.size, { weight: 700, alpha: on * 0.78 }); } }
+    if (alpha <= 0 || (portrait && !intro.big)) return; const rise = (1 - k) * 26 * u;
+    if (!intro.big) { const a = this.fit(s.title, W * 0.6, 54 * u, 36 * u), b = this.fit(s.artist, W * 0.6, 32 * u, 26 * u); this.text(a.s, L.m, 112 * u + rise, a.size, { alpha }); this.text(b.s, L.m, 162 * u + rise, b.size, { weight: 700, alpha: alpha * 0.82 }); return; }
+    const w = portrait ? W - 2 * L.m : W * 0.8, a = block(s.title, { x: L.m, y: 0, w }, (portrait ? 104 : 108) * u, 56 * u, 2, this.measure, 1.16), b = this.fit(s.artist, w, 44 * u, 30 * u); let y = (this.look.card ? this.lineupBottom() + 34 * u : L.lyrics.y + L.lyrics.h - a.h - 90 * u) + rise; for (const l of a.lines) { this.text(l, L.m, y + a.size * 0.94, a.size, { alpha }); y += a.lead; } this.text(b.s, L.m, y + 46 * u, b.size, { weight: 700, alpha: alpha * 0.84 });
+  }
+  private lineupBottom() { return this.L.card.y + this.L.card.h; }
+
+  // ── 名片 ──────────────────────────────
+  /** 一個人是完整的名片；很多人是一格一張頭像。畫一次就留著。 */
+  private face(who: number[], w: number): HTMLCanvasElement {
+    const W = Math.round(w), key = `${who.join()}@${W}`, had = this.faces.get(key); if (had) return had; const h = Math.round(W / CARD), c = surface(W, h), g = pen(c); this.faces.set(key, c); const p = this.s.singers[who[0]]?.profile;
+    if (who.length === 1 && p) { drawCard(g, p, { x: 0, y: 0, w: W, h }, this.pics.cards[who[0]]); return c; }
+    const cut = h * SLANT, n = who.length, step = (W + cut) / n, named = n <= 4; g.beginPath(); g.roundRect(0, 0, W, h, 0.024 * W); g.clip(); who.forEach((i, j) => { const x = j * step, right = j === n - 1 ? W + cut : x + step; g.save(); g.beginPath(); g.moveTo(j ? x : 0, 0); g.lineTo(right, 0); g.lineTo(right - cut, h); g.lineTo(j ? x - cut : 0, h); g.clip(); const l = j ? x - cut : 0, r = j === n - 1 ? W : x + step; this.portrait(g, i, { x: l, y: 0, w: r - l, h }, named ? 0.42 : 0.5); if (named) { const v = g.createLinearGradient(0, h * 0.42, 0, h); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.78)'); g.fillStyle = v; g.fillRect(x - cut, 0, step + cut, h); const room = step - cut - 0.02 * W, f = this.short(g, this.s.singers[i].name, room, h * 0.2, h * 0.14); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.fillText(f, x - cut + (step + (j ? 0 : cut * 0.4)) / 2, h * 0.92); } g.restore(); if (j) { g.strokeStyle = 'rgba(0,0,0,.55)'; g.lineWidth = Math.max(1.5, 0.006 * W); g.beginPath(); g.moveTo(x, 0); g.lineTo(x - cut, h); g.stroke(); } }); return c;
+  }
+  private short(g: G, s: string, room: number, from: number, to: number) { let size = from; const w = (x: string) => { g.font = font(900, size); return g.measureText(x).width; }; while (w(s) > room && size > to) size *= 0.94; let x = s; while (x && w(x === s ? x : `${x}…`) > room) x = [...x].slice(0, -1).join(''); return x === s ? s : `${x}…`; }
+  /** 頭像；沒有圖時是名字的第一個字。 */
+  private portrait(g: G, i: number, b: Box, mid = 0.5) { const { profile, name } = this.s.singers[i], c = tones(profile?.card.color), pic = this.pics.cards[i]?.avatar; g.fillStyle = c.base; g.fillRect(b.x, b.y, b.w, b.h); if (pic) { cover(g, pic, b); return; } g.fillStyle = c.ink; g.font = font(900, Math.min(b.h * 0.56, b.w * 0.5)); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText([...name.trim()][0]?.toUpperCase() ?? '?', b.x + b.w / 2, b.y + b.h * mid); }
+  private slanted(g: G, b: Box) { const c = b.h * SLANT; g.beginPath(); g.moveTo(b.x + c, b.y); g.lineTo(b.x + b.w, b.y); g.lineTo(b.x + b.w - c, b.y + b.h); g.lineTo(b.x, b.y + b.h); g.closePath(); }
+  private card(t: number, live: number) {
+    const { s, L, g, cards } = this, c = L.card, u = L.u, now = shownAt(cards.cards, t, s.rate); if (now && cards.mode === 'group') this.row(t, now.k, now.alpha * live);
+    else if (now) {
+      const k = settle(now.k), f = this.face(now.who, c.w), x = Math.round(c.x), y = Math.round(c.y), cut = c.h * SLANT, edge = (c.w + cut) * k; g.save(); g.globalAlpha = now.alpha * live; g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 26 * u; g.shadowOffsetY = 6 * u;
+      if (now.over) { g.drawImage(this.face(now.over, c.w), x, y); g.shadowColor = 'transparent'; } if (k < 1) { g.beginPath(); g.moveTo(x - 40 * u, y - 40 * u); g.lineTo(x + edge, y - 40 * u); g.lineTo(x + edge - cut, y + c.h + 40 * u); g.lineTo(x - 40 * u, y + c.h + 40 * u); g.clip(); } g.drawImage(f, x, y); g.restore();
+      if (now.over || k < 1) { /* 斜邊上的一道亮線，跟著新的名片掃過去 */ const a = (1 - k) * now.alpha * live; if (edge < c.w + cut && a > 0.01) { g.save(); g.beginPath(); g.rect(x, y, c.w, c.h); g.clip(); g.globalAlpha = a; g.strokeStyle = '#fff'; g.lineWidth = 5 * u; g.beginPath(); g.moveTo(x + edge, y); g.lineTo(x + edge - cut, y + c.h); g.stroke(); g.restore(); } }
+      // 底下的線是歌詞裡這個人的顏色
+      if (now.who.length === 1) { g.save(); g.globalAlpha = now.alpha * live; g.fillStyle = this.colors[s.mode === 'solo' ? 'a' : s.singers[now.who[0]].part]; if (s.mode === 'relay') { g.beginPath(); g.roundRect(x, y + c.h + 8 * u, c.w * k, 6 * u, 3 * u); g.fill(); } g.restore(); }
+      const i = now.who.length === 1 ? now.who[0] : -1, v = this.look.score && i >= 0 ? scoreAt(this.marks[i], t, s.rate) : null; if (v !== null) this.text(v.toFixed(1), x + c.w + 26 * u, y + c.h * 0.42, 50 * u, { alpha: now.alpha * live * ease(now.k) });
+    }
+    const n = shownAt(cards.next, t, s.rate); if (!n) return; const a = n.alpha * ease(n.k) * live, h = c.h * 0.46, x = c.x + c.w + 24 * u + (1 - settle(n.k)) * 30 * u, y = c.y + c.h - h, w = h * (n.who.length > 1 ? 1.75 : 1.24), slot: Box = { x, y, w, h };
+    g.save(); g.globalAlpha = a; this.slanted(g, slot); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 18 * u; g.fillStyle = '#111'; g.fill(); g.shadowColor = 'transparent'; g.clip(); if (n.who.length > 1) n.who.slice(0, 4).forEach((i, j, all) => this.portrait(g, i, { x: x + (w / all.length) * j, y, w: w / all.length + 1, h })); else this.portrait(g, n.who[0], slot); g.restore();
+    const room = Math.min(this.W - L.m - (x + w + 14 * u), 360 * u), label = this.fit(n.who.length > 1 ? s.words.together : s.singers[n.who[0]].name, room, h * 0.5, h * 0.34); this.text(s.words.next, x + w + 14 * u, y + h * 0.36, h * 0.3, { weight: 700, alpha: a * 0.8 }); this.text(label.s, x + w + 12 * u, y + h * 0.9, label.size, { alpha: a });
+  }
+  /** 一起唱：每個人一小格，沒有在唱的暗一點。 */
+  private row(t: number, enter: number, alpha: number) {
+    const { s, L, g, W } = this, u = L.u, n = s.singers.length, h = L.card.h * 0.72, w = h * 1.24, most = (W - 2 * L.m) / Math.min(n, 4), names = s.singers.map((x) => this.fit(x.name, most - w - 40 * u, h * 0.4, h * 0.26)), rows = Math.ceil(n / 4), y0 = L.card.y + L.card.h - rows * h - (rows - 1) * 22 * u;
+    // 依名字的長度排，一列最多四個人
+    const wide = names.map((x) => w + 14 * u + Math.max(this.measure(x.s, x.size), this.look.score ? h * 1.1 : 0)), xs = names.map((_, i) => L.m + wide.slice(i - (i % 4), i).reduce((a, b) => a + b + 52 * u, 0)); s.singers.forEach((x, i) => {
+      const k = settle(enter * 1.4 - i * 0.12), on = singingAt(s.prep, x.sings, t) || !s.prep.lines.length ? 1 : 0.5, b: Box = { x: xs[i] + (1 - k) * 30 * u, y: y0 + Math.floor(i / 4) * (h + 22 * u), w, h }, a = alpha * k * (this.solo ? 1 : on), tx = b.x + w + 14 * u, v = this.look.score ? scoreAt(this.marks[i], t, s.rate) : null, name = names[i];
+      g.save(); g.globalAlpha = alpha * k; this.slanted(g, b); g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 18 * u; g.fillStyle = '#111'; g.fill(); g.shadowColor = 'transparent'; g.clip(); g.globalAlpha = a; this.portrait(g, i, b); g.restore(); if (!this.solo) { g.save(); g.globalAlpha = a; g.strokeStyle = this.colors[x.part]; g.lineWidth = 5 * u; g.beginPath(); g.moveTo(b.x + 2 * u, b.y + h + 7 * u); g.lineTo(b.x + w - h * SLANT - 2 * u, b.y + h + 7 * u); g.stroke(); g.restore(); }
+      this.text(name.s, tx, v === null ? b.y + h * 0.64 : b.y + h * 0.42, name.size, { alpha: a }); if (v !== null) this.text(v.toFixed(1), tx, b.y + h * 0.9, h * 0.42, { alpha: a });
+    });
+  }
+
+  // ── 結尾 ──────────────────────────────
+  private finale(t: number, k: number) {
+    const { s, g, W, H, L } = this, u = L.u, portrait = H > W, at = (i: number) => settle((t - this.tail - 160 * s.rate - i * 70 * s.rate) / (700 * s.rate)), n = s.singers.length, scored = s.singers.map((x) => x.perf.score), totals = scored.flatMap((x) => (x ? [x.total] : [])), average = s.mode === 'relay' && totals.length > 1 ? totals.reduce((a, b) => a + b, 0) / totals.length : null;
+    g.fillStyle = `rgba(4,4,6,${0.8 * k})`; g.fillRect(0, 0, W, H); const left = portrait ? L.m : 0.075 * W, tw = portrait ? W - 2 * L.m : 0.4 * W, head = block(s.title, { x: left, y: 0, w: tw }, (portrait ? 92 : 88) * u, 48 * u, 3, this.measure, 1.16), who = this.fit(s.artist, tw, 40 * u, 28 * u);
+    // 成績的一列：名片、評級、分數。人多時分兩欄並縮小
+    const cols = portrait ? (n > 6 ? 2 : 1) : n > 4 ? 2 : 1, rows = Math.ceil(n / cols), area: Box = portrait ? { x: L.m, y: 0, w: W - 2 * L.m, h: 0 } : { x: cols > 1 ? 0.47 * W : 0.53 * W, y: 0, w: cols > 1 ? 0.465 * W : 0.4 * W, h: 0 }, gap = (portrait ? 30 : 26) * u, cell = (area.w - (cols - 1) * gap) / cols, stacked = cols > 1, big = n === 1;
+    const cw = big ? Math.min(cell, 640 * u) : stacked ? cell : Math.min(cell * 0.6, 520 * u), ch = cw / CARD, under = big ? 190 * u : stacked ? 64 * u : 0, rh = ch + under, listH = rows * rh + (rows - 1) * gap, headH = head.h + 62 * u + (average === null ? 0 : 150 * u);
+    const top = portrait ? Math.max(0.1 * H, (0.86 * H - headH - 80 * u - listH) / 2 + 0.04 * H) : (H - headH) / 2, listY = portrait ? top + headH + 80 * u : (H - listH) / 2; let y = top + (1 - at(0)) * 24 * u; const a0 = Math.min(1, at(0) * 1.2);
+    for (const l of head.lines) { this.text(l, left, y + head.size * 0.94, head.size, { alpha: a0 }); y += head.lead; } this.text(who.s, left, y + 44 * u, who.size, { weight: 700, alpha: a0 * 0.8 }); y += 62 * u;
+    if (average !== null) { this.text(s.words.average, left, y + 62 * u, 28 * u, { weight: 700, alpha: at(1) * 0.8 }); this.text(average.toFixed(2), left, y + 138 * u, 76 * u, { alpha: at(1) }); }
+    s.singers.forEach((_, i) => {
+      const e = at(i + 1), x = area.x + (i % cols) * (cell + gap) + (1 - e) * 40 * u, cy = listY + Math.floor(i / cols) * (rh + gap), sc = scored[i]; if (e <= 0) return; g.save(); g.globalAlpha = Math.min(1, e * 1.2); g.drawImage(this.face([i], cw), Math.round(x), Math.round(cy)); g.restore(); if (!sc) return; const total = sc.total.toFixed(2), rank = rankText(sc.rank), alpha = Math.min(1, e * 1.2), color = rankColor(sc.rank);
+      if (big) { const size = 150 * u, y1 = cy + ch + 160 * u; this.text(rank, x, y1, size * 0.86, { color, alpha }); this.text(total, x + this.measure(rank, size * 0.86) + 30 * u, y1, size, { alpha }); }
+      else if (stacked) { const y1 = cy + ch + 48 * u; this.text(rank, x + 4 * u, y1, 38 * u, { color, alpha }); this.text(total, x + cw, y1, 42 * u, { alpha, align: 'right' }); }
+      else { const right = area.x + cell + (1 - e) * 40 * u, mid = cy + ch / 2, size = Math.min(74 * u, (cell - cw - 24 * u) / 2.6); this.text(total, right, mid + size * 0.62, size, { alpha, align: 'right' }); this.text(rank, right, mid - size * 0.42, size * 0.56, { color, alpha, align: 'right' }); }
+    });
+  }
+  dispose() { this.lyrics.dispose(); for (const c of [this.lyricBox, this.laneBox, this.bandBox, this.still, ...this.tiny, ...this.faces.values()]) if (c) c.width = c.height = 0; this.faces.clear(); }
+}

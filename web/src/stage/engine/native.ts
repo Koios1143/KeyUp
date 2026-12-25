@@ -14,7 +14,7 @@ export class NativeEngine implements StageEngine {
   private events = new Emitter(); private off: (() => void)[]; private last = 0; private shown = NaN; private at = 0; private guideLevel: number | null = null;
   constructor(private link: Link) {
     this.off = [
-      link.on('pitch', ((m: { part: Part; frames: PitchFrame[] }) => { this.events.emit('pitch', { part: m.part, frames: m.frames, local: false }); const f = m.frames[m.frames.length - 1]; if (f) this.events.emit('level', { mic: Math.max(0, ['a', 'b', 'c', 'd'].indexOf(m.part)), db: f.rms_db, midi: f.midi ?? null }); }) as never),
+      link.on('pitch', ((m: { part: Part; frames: PitchFrame[] }) => { this.events.emit('pitch', { part: m.part, frames: m.frames, local: false }); const f = m.frames[m.frames.length - 1]; if (f) this.events.emit('level', { mic: Math.max(0, 'abcdefgh'.indexOf(m.part)), db: f.rms_db, midi: f.midi ?? null }); }) as never),
       link.on('live', ((m: { score: LiveScore }) => this.events.emit('live', { score: m.score, local: false })) as never),
     ];
   }

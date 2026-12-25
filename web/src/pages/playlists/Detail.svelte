@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { jobText, span } from '@/app/queue/format';
   import { queue } from '@/app/queue/state.svelte';
-  import { askAdd } from '@/app/queue/ask.svelte';
+  import { askAdd, type Who } from '@/app/queue/ask.svelte';
   import { whyText } from '@/app/queue/queue';
   import { go } from '@/app/router.svelte';
   import { api, ApiFail, fileUrl, type ErrorCode, type Playlist, type PlaylistItem, type Song } from '@/lib/api';
@@ -68,12 +68,12 @@
   }
 
   const blocked = () => { if (can.add) toast(whyText(can.add, room.room), 'bad'); return !!can.add; };
-  async function enqueue(which: PlaylistItem[], next = false) {
+  async function enqueue(which: PlaylistItem[], next = false, who?: Who) {
     const l = which.filter(isReady); if (!l.length) { toast(t('playlists.nothing_ready'), 'bad'); return; } if (blocked()) return; busy = true;
     // 插播一律排到最前面，反過來送出才會維持順序。
-    await queue.addMany(l.length, () => { for (const i of next ? l.toReversed() : l) room.send({ type: 'enqueue', song_id: i.song!.id, key: i.key ?? null, next, singers: [] }); }); busy = false; if (picking) { picking = false; sel = new Set(); }
+    await queue.addMany(l.length, () => { for (const i of next ? l.toReversed() : l) room.send({ type: 'enqueue', song_id: i.song!.id, key: i.key ?? null, next, singers: who?.singers ?? [], relay: who?.relay ?? null }); }); busy = false; if (picking) { picking = false; sel = new Set(); }
   }
-  const one = (i: PlaylistItem, next = false) => { if (i.song) askAdd.want(i.song, { next, key: i.key }, () => void enqueue([i], next)); };
+  const one = (i: PlaylistItem, next = false) => { if (i.song) askAdd.want(i.song, { next, key: i.key }, (who) => void enqueue([i], next, who)); };
   async function enqueueAll(shuffle: boolean) { if (!list || blocked()) return; busy = true; const id = list.id; await queue.addMany(ready.length, () => room.send({ type: 'enqueue_playlist', playlist_id: id, shuffle })); busy = false; }
   async function del() { if (!list) return; busy = true; try { await api.deletePlaylist(list.id); toast(t('playlists.deleted', { name: list.name })); go('/playlists', true); } catch (e) { fail(e); } busy = false; }
 

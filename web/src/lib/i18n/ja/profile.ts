@@ -37,6 +37,7 @@ export default {
     avatar: 'アイコンを変更', avatar_off: 'アイコンを削除', banner: 'バナーを変更', banner_off: 'バナーを削除', save: '保存', saved: 'カードを更新しました', image_saved: '画像を更新しました', name_taken: 'この名前はすでに使われています',
   },
   singer: {
+    stage_back: '自動でステージに戻る', stage_back_hint: 'このパソコンで曲を予約したあと、または予約曲があって30秒間操作がないときに、ステージへ戻ります。この端末だけに適用されます。',
     confirm_add: '予約前に確認', confirm_add_hint: '押し間違いを防ぎます。オフにすると、押した時点で予約または割り込み予約します。',
     fx: '自分のマイクエフェクトを使う', fx_hint: 'ログイン中、自分が歌う番になると自動で適用します。オフのときは、マイク側の設定を使います。', fx_mine: '自分のエフェクト', fx_edit: '調整', fx_title: '自分のマイクエフェクト', fx_custom: 'カスタム', fx_where: '変更は自動で保存されます。音程補正とボイスチェンジは、ホストが歌声を出力しているときのみ機能します。',
     guide: 'ガイドボーカルの音量', guide_hint: '歌唱中に流れるガイドボーカルの音量です。0にすると聞こえません。', fill_in: '自動ガイドボーカル', fill_in_hint: '歌が途切れると、ガイドボーカルが続きを歌います。', record: '録音を保存', record_hint: '歌声をホストに保存します。聴けるのは自分、一緒に歌った人、ホストのオーナーのみです。マイクを共用する場合は、全員がオンのときのみ録音します。', record_off: 'オーナーが録音をオフにしています。', record_off_mine: 'このホストの録音はオフになっています。', record_open: '設定でオンにする', public: '成績を公開', public_hint: '同じホストの人に成績、音域、バッジを公開し、ランキングにも載ります。',
@@ -46,7 +47,7 @@ export default {
   result: {
     title: '採点結果', total: '総合得点', gone: '成績が見つかりません', private: 'このユーザーは成績を公開していません', no_score: '採点なし', no_score_hint: 'この曲に音程データがないか、歌唱時に採点がオフになっていました。', simple_hint: 'この曲は音楽、動画、歌詞のみで、採点に対応していません。', song_gone: 'この曲はライブラリから削除されています。', best: '自己ベスト', bonus: 'テクニック加点 {n}', combo: '最長{n}フレーズ連続', coverage: '歌った割合 {n}%', partial: '曲の一部しか歌っていないため、ランキングの対象外です。', difficulty: { easy: 'やさしい', normal: '標準', hard: 'きびしい' }, scoring: '採点：{d}', rate: 'テンポ{n}倍', with: '一緒に歌った人：{names}', singer_gone: '削除済みのユーザー',
     again: 'もう一度歌う', share: '共有', ranking: 'ランキング', play: '録音を再生', pause: '録音を一時停止', play_line: 'このフレーズを再生', practice: 'このフレーズを練習', record_failed: '録音を再生できません',
-    remove: '成績を削除', remove_ask: '「{title}」のこの成績を削除しますか？', remove_hint: '得点、経験値、録音も削除されます。元に戻せません。', removed: '成績を削除しました', record_remove: '録音を削除', record_ask: 'この録音を削除しますか？', record_remove_hint: '成績は残ります。一緒に歌った録音は、全員の成績から削除されます。元に戻せません。', record_removed: '録音を削除しました',
+    remove: '成績を削除', remove_ask: '「{title}」のこの成績を削除しますか？', remove_hint: '得点、経験値、録音も削除されます。元に戻せません。', removed: '成績を削除しました', record_remove: '録音を削除', record_ask: 'この録音を削除しますか？', record_remove_hint: '成績は残りますが、録音は元に戻せません。1本のマイクを一緒に使った場合は、相手の録音も削除されます。', record_removed: '録音を削除しました',
     breakdown: '採点項目', explain: { pitch: '各音と目標の音との差', stability: 'ロングトーンの安定度（ビブラートを除く）', expression: '声の強弱が原曲に近いか', rhythm: '各音の出だしのタイミング', long_tone: '長い音を最後まで伸ばせているか', technique: 'ビブラート、しゃくり、こぶしなど' },
     map: '音程', map_hint: 'ドラッグで移動、フレーズを押すと詳細を表示', map_label: '曲全体の音程グラフ。左右の方向キーで移動', target: '目標の音', voice: '自分の歌声', voice_of: '{name}の歌声', off: '半音以上のずれ', zoom: '拡大・縮小', prev: '前のフレーズ', next: '次のフレーズ', no_chart: 'この曲には音程データがありません', no_trace: '歌声の音程データが残っていません', octave: '目標と同じオクターブに換算済み',
     lines: 'フレーズ別', all: 'すべて', weak: '要練習', no_weak: '練習が必要なフレーズはありません', cents_high: '平均{n}セント高め', cents_low: '平均{n}セント低め', cents_ok: '音程のずれ{n}セント以内', late: '{n} ms遅れ', early: '{n} ms早め', on_time: 'タイミング良好', line_n: 'フレーズ{n}',

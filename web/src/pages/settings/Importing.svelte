@@ -16,7 +16,7 @@
   import TextRow from './TextRow.svelte';
   import YtDlp from './YtDlp.svelte';
   const s = $derived(store.s!), i = $derived(s.import), HEIGHTS = ['720', '1080', '1440', '2160'] as const;
-  const mode = $derived(modeOf(i.lyric_providers)), away = $derived(!!s.models.compute_host), tier = $derived(models.plan?.tier ?? s.models.tier), lack = $derived(models.plan && models.list ? lacking(models.plan, models.list) : null);
+  const mode = $derived(modeOf(i.lyric_providers)), away = $derived(s.models.compute_hosts.length > 0), tier = $derived(models.plan?.tier ?? s.models.tier), lack = $derived(models.plan && models.list ? lacking(models.plan, models.list) : null);
   // 聽寫需要模型，選了才查詢是否已安裝；由另一台電腦處理時以那台為準。
   $effect(() => { if (mode === 'listen' && !away) return untrack(() => { void models.refresh(); return models.use(); }); });
   function setMode(v: 'search' | 'listen') { if (v === mode) return; if (v === 'listen') remember(i.lyric_providers); store.save({ import: { lyric_providers: v === 'listen' ? [] : remembered() } }); }

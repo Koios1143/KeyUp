@@ -5,6 +5,7 @@
   import { t } from '@/lib/i18n';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
+  import DuetModel from '@/lib/ui/DuetModel.svelte';
   import { bytes, clock } from '@/lib/ui/format';
   import { session } from '@/lib/state/session.svelte';
   import { LYRICS_MAX, lyricsTooBig } from '@/lib/ui/lyrics';
@@ -82,6 +83,7 @@
         {#if job.song_id && r.original}<Button pressed={playing} onclick={play}>{#if playing}<Square size={18} />{t('import.review.stop')}{:else}<Play size={18} />{t(from === null ? 'import.review.play' : 'import.review.play_first')}{/if}</Button>{/if}</div>
     </div>
 
+    {#if r.duet_model && !job.host && !fix}<div class="in"><DuetModel id={r.duet_model} /></div>{/if}
     {#if fix?.edited && (relyriced(e) || (e.lang && e.lang !== r.lang))}<p class="warn" role="status">{t('editor.wrong.lose')}</p>{/if}
     <div class="act"><Button type="submit" form="{id}-form" variant="primary" busy={e.busy} disabled={!can}>{t(fix ? (changed || !fix.listed ? 'editor.wrong.apply' : 'import.review.correct') : inLibrary(r) ? 'import.review.correct' : 'import.review.confirm')}</Button><Button aria-expanded={panel === 'search'} onclick={() => toggle('search')}>{t('import.review.change')}</Button><Button variant="ghost" aria-expanded={panel === 'paste'} onclick={() => toggle('paste')}>{t('import.review.paste')}</Button>{#if ondrop && !inLibrary(r)}<Button variant="ghost" disabled={e.busy} onclick={() => (ask = true)}>{t('import.review.drop')}</Button>{/if}</div>
 

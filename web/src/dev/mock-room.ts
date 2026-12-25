@@ -23,7 +23,6 @@ export async function roomApi(method: string, path: string, body: unknown): Prom
   if (path === '/auth/guest') { const name = (body as { name?: string }).name ?? '訪客 1'; return { token: 'mock', me: { profile: { ...profiles[3], id: `g${Date.now()}`, name }, singer: { guide_level: 0.2, fill_in: true, save_recordings: false, public_scores: true }, ui: {}, favorites: [], pin_weak: false } as unknown as Me }; }
   if (path === '/rooms' && method === 'POST') { const b = body as { name: string; mode: Room['mode'] }; return { ...structuredClone(plain(room.room!)), id: 'new', code: '583021', is_local: false, name: b.name, mode: b.mode, host: 'm1', queue: [], current: null, phase: 'idle' }; }
   if (/^\/rooms\/\w+\/code$/.test(path)) { await wait(120); const x = room.room!; x.code = String(100000 + Math.floor(Math.random() * 900000)); return plain(x); }
-  if (/^\/rooms\/\w+\/recorded$/.test(path)) return room.current?.singers.flatMap((s) => (s.profile ? [s.profile.id] : [])) ?? [];
   const r = /^\/rooms\/(\w+)$/.exec(path); if (r) { await wait(120); if (r[1] === '0000') throw new ApiFail({ code: 'not_found', message: '', retryable: false }, 404); if (r[1] === '1111') throw new ApiFail({ code: 'offline', message: '', retryable: true }); return { ...plain(room.room!), code: r[1] }; }
   return undefined;
 }
@@ -38,7 +37,7 @@ export function roomSend(m: ClientMessage): boolean {
   else if (m.type === 'set_mode') x.mode = m.mode;
   else if (m.type === 'set_feedback_guard') x.feedback.setting = m.on;
   else if (m.type === 'move_item') { const i = x.queue.findIndex((q) => q.id === m.item_id), [it] = x.queue.splice(i, 1); if (it) x.queue.splice(m.index, 0, it); }
-  else if (m.type === 'update_item') { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (q && m.singers) q.singers = m.singers; }
+  else if (m.type === 'update_item') { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (q && m.singers) q.singers = m.singers; if (q && m.reactions != null) q.reactions = m.reactions; }
   else if (m.type === 'set_member') { const me = x.members.find((y) => y.id === (m.member_id ?? room.memberId)); if (me && m.mic !== null) me.mic = m.mic; if (me && m.order !== null) { const l = x.members.filter((y) => y !== me).sort((a, b) => a.order - b.order); l.splice(m.order, 0, me); l.forEach((y, i) => (y.order = i)); } }
   else if (m.type === 'set_phone_mic') { const p = x.phone_mics.find((y) => y.mic_id === m.mic_id); if (p) Object.assign(p, { speaker: m.speaker ?? p.speaker, muted: m.muted ?? p.muted }); }
   else if (m.type === 'remove_member') x.members = x.members.filter((y) => y.id !== m.member_id);
@@ -51,6 +50,7 @@ export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) 
   profiles = p; const r = room.room!;
   if (Q.has('guest')) { me.profile = p[3]; room.memberId = 'm4'; }
   if (Q.has('native')) setTimeout(() => { if (session.info) session.info.native_audio = true; }, 300);
+  if (Q.has('voices') && r.current) { const f = { path: 'x.flac', mime: 'audio/flac', bytes: 1, gain_db: 0 } as unknown as Song['stems'][string]; r.current.song = { ...r.current.song, stems: { ...r.current.song.stems, instrumental: f, lead: f, backing: f, vocals: f, male: f, female: f } }; }
   if (Q.has('simple') && r.current) r.current.song = { ...r.current.song, mode: 'simple', stems: { original: { path: '', mime: '', bytes: 0 } as unknown as Song['stems'][string] } };
   if (Q.has('mics')) { r.mics = ['客廳無線 1', '客廳無線 2', 'USB 麥克風'].map((label, i) => ({ id: `mic-${i + 1}`, device_id: 'x', channel: 0, label, gain_db: i * 2, fx: presetFx('karaoke'), enabled: true, profile_id: null })); if (r.current) r.current.singers = [{ ...r.current.singers[0], mic_id: 'mic-1' }]; }
   if (Q.has('howl')) r.feedback.active = ['mic-1'];

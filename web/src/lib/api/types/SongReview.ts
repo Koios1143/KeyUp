@@ -36,4 +36,8 @@ file_name?: string | null,
 /**
  * 開始唱的時間；還沒聽過，或沒有人唱時為 null。
  */
-first_voice_ms?: number | null, };
+first_voice_ms?: number | null, 
+/**
+ * 見 `Song.duet_model`。只是提議，不影響匯入。
+ */
+duet_model?: string | null, };

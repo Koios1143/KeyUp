@@ -38,6 +38,7 @@ export default {
     avatar: '更换头像', avatar_off: '移除头像', banner: '更换横幅', banner_off: '移除横幅', save: '保存', saved: '名片已更新', image_saved: '图片已更新', name_taken: '这个名称已经有人使用',
   },
   singer: {
+    stage_back: '自动回到舞台', stage_back_hint: '这台电脑点歌后，或 30 秒没有操作且待唱清单有歌时，回到舞台。只影响这台设备。',
     confirm_add: '点歌前先确认', confirm_add_hint: '避免误点。关闭后，点击就会直接点歌或插播。',
     fx: '应用我的麦克风效果', fx_hint: '登录后轮到你唱时自动应用。关闭时使用麦克风原来的设置。', fx_mine: '我的效果', fx_edit: '调整', fx_title: '我的麦克风效果', fx_custom: '自定', fx_where: '更改会自动保存。音准修正和变声需要在主机输出人声时才有效。',
     guide: '原唱引导音量', guide_hint: '演唱时原唱的音量。设为 0 就听不到原唱。', fill_in: '自动补原唱', fill_in_hint: '停止演唱时由原唱接上。', record: '保存录音', record_hint: '每次演唱的歌声保存在主机上，只有你、合唱者和主机所有者能听。共用麦克风时，所有人都打开此项才会录音。', record_off: '所有者已关闭录音功能。', record_off_mine: '这台主机的录音功能已关闭。', record_open: '去设置打开', public: '公开成绩', public_hint: '同一台主机的人可以看到你的成绩、音域和徽章，成绩会计入排行。',
@@ -47,7 +48,7 @@ export default {
   result: {
     title: '演唱成绩', total: '总分', gone: '找不到这条成绩', private: '这位用户没有公开成绩', no_score: '这次没有评分', no_score_hint: '这首歌没有音高谱，或演唱时关闭了评分。', simple_hint: '这首歌只有音乐、视频和歌词，不提供评分。', song_gone: '这首歌已经从曲库删除。', best: '个人最佳', bonus: '技巧加分 {n}', combo: '最长连续 {n} 句', coverage: '唱了 {n}%', partial: '没有唱完整首，不计入排行。', difficulty: { easy: '简单', normal: '普通', hard: '困难' }, scoring: '{d}评分', rate: '速度 {n}×', with: '合唱：{names}', singer_gone: '已删除的用户',
     again: '再唱一次', share: '分享', ranking: '排行', play: '播放录音', pause: '暂停录音', play_line: '播放这一句', practice: '练习这一句', record_failed: '无法播放录音',
-    remove: '删除成绩', remove_ask: '删除“{title}”的这条成绩？', remove_hint: '分数、经验值和录音会一起删除，无法恢复。', removed: '已删除成绩', record_remove: '删除录音', record_ask: '删除这次的录音？', record_remove_hint: '成绩会保留。合唱的录音会从每个人的成绩移除，无法恢复。', record_removed: '已删除录音',
+    remove: '删除成绩', remove_ask: '删除“{title}”的这条成绩？', remove_hint: '分数、经验值和录音会一起删除，无法恢复。', removed: '已删除成绩', record_remove: '删除录音', record_ask: '删除这次的录音？', record_remove_hint: '成绩会保留，录音删除后无法恢复。和别人共用麦克风时，对方的录音也会一起删除。', record_removed: '已删除录音',
     breakdown: '评分项目', explain: { pitch: '每个音和目标音的差距', stability: '长音是否平稳，不含颤音', expression: '音量变化是否接近原唱', rhythm: '每个音是否准时开始', long_tone: '长音是否唱满时长', technique: '颤音、滑音、转音等技巧' },
     map: '音高', map_hint: '拖动可移动，点击一句查看详情', map_label: '整首歌的音高图，左右方向键移动', target: '目标音', voice: '你的歌声', voice_of: '{name}的歌声', off: '偏离超过 1 个半音', zoom: '缩放', prev: '上一句', next: '下一句', no_chart: '这首歌没有音高谱', no_trace: '没有保存音高数据', octave: '已换算到与目标相同的八度',
     lines: '逐句成绩', all: '全部', weak: '需加强', no_weak: '没有需要加强的句子', cents_high: '平均偏高 {n} 音分', cents_low: '平均偏低 {n} 音分', cents_ok: '音准误差 {n} 音分内', late: '晚 {n} 毫秒', early: '早 {n} 毫秒', on_time: '准时', line_n: '第 {n} 句',

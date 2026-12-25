@@ -8,6 +8,7 @@ import { editorMock } from './mock-editor';
 import { mockChart, profileMock, rankOf, UNHANDLED } from './mock-profile';
 import { stageMock } from '@/stage/demo/mock';
 import { systemMock } from './mock-system';
+import { takeMock } from './mock-take';
 import { queueSend, setupQueue } from './mock-queue';
 import { mockBackgrounds } from './mock-backgrounds';
 import { mockBeats, mockLibrary, real, realMe, SHOWN } from './mock-library';
@@ -56,7 +57,7 @@ const jobs: ImportJob[] = [{ id: 'j1', song_id: 'song9', title: '紅色腳踏車
 const hits = (q: string): SearchHit[] => songs.slice(0, 8).map((s, i) => ({ platform: i % 2 ? 'bilibili' : 'youtube', external_id: `x${i}`, url: `https://example.com/${i}`, title: `${q || s.title}　${s.artist}　官方影片`, uploader: s.artist, duration_ms: s.duration_ms, thumbnail: s.cover!.path, views: 120000 * (i + 1), song_id: i === 2 ? s.id : null }));
 
 export function install() {
-  const stage = stageMock({ songs, profiles, performances }), people = profileMock({ songs, profiles, performances, me, stats }), editor = editorMock({ songs, unhandled: UNHANDLED, chartOf: mockChart }), system = systemMock({ info, me, profiles, songs, jobs, hits });
+  const stage = stageMock({ songs, profiles, performances }), people = profileMock({ songs, profiles, performances, me, stats }), takes = takeMock({ songs, profiles, performances }), editor = editorMock({ songs, unhandled: UNHANDLED, chartOf: mockChart }), system = systemMock({ info, me, profiles, songs, jobs, hits });
   // ?empty（沒有歌曲、歌單、成績）、?fail=/songs（這個路徑連線失敗）、?slow=/songs（一直載入中）
   const flags = new URLSearchParams(location.search), empty = flags.has('empty');
   useMock(async (method, url, body, io) => {
@@ -66,6 +67,7 @@ export function install() {
     if (flags.get('fail') && p.startsWith(flags.get('fail')!)) throw new ApiFail({ code: 'offline', message: 'mock', retryable: true }, 0);
     if (empty && method === 'GET') { if (p === '/songs') return { items: [], total: 0, next_cursor: null }; if (['/imports', '/playlists'].includes(p) || /\/(performances|leaderboard)$/.test(p)) return []; }
     if (method === 'POST' && /^\/songs\/[^/]+\/report$/.test(p)) { const x = songs.find((s) => s.id === id); if (x) x.quality = { ...x.quality, needs_review: true }; return undefined; }
+    const tk = await takes(method, p, body); if (tk !== undefined) return tk;
     const ed = await editor(method, p, body, io); if (ed !== UNHANDLED) return ed;
     const bg = await mockBackgrounds(method, p, body); if (bg !== UNHANDLED) return bg;
     const onStage = method === 'GET' ? await stage.api(p) : undefined; if (onStage !== undefined) return onStage;
@@ -91,8 +93,8 @@ export function install() {
     if (p.endsWith('/chart')) return mockChart(songs.find((s) => s.id === id)!);
     return [];
   });
-  const item = (i: number, who: Profile) => ({ id: `q${i}`, song: songs[i], requested_by: who, singers: [{ part: 'a' as const, profile: who }], key: 0, rate: 1, scoring: true, added_at: now });
-  const r: Room = { id: 'r', code: '482715', is_local: true, shared_mic: new URLSearchParams(location.search).has('shared'), name: '客廳', history: [], queue_locked: false, can_undo: false, party: { fair_queue: true, can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_sing: 'everyone', can_clear: 'members', can_lock: 'members', can_once: 'everyone', can_import: 'members', start_countdown_s: 4, host_name: 'KeyUp', singer_defaults: { guide_level: 0.15, fill_in: false }, allow_duplicates: true, max_per_person: null, autoplay: true, show_result_ms: 12000 }, mode: 'local', phase: 'singing', host: 'm1', members: profiles.map((x, i) => ({ id: `m${i + 1}`, kind: i ? 'remote' : 'stage', profile: x, mic: i < 2, connected: true, order: i }) as Room['members'][number]), queue: [item(3, profiles[1]), item(7, profiles[2]), item(12, profiles[0])], current: item(1, profiles[2]), transport: { playing: true, position_ms: 41000, at: now, rate: 1, key: 0, mix: { instrumental: 1, lead: 0.2, backing: 0.7, mic: 1 }, fill_in: true }, mics: [], phone_mics: [], feedback: { setting: null, active: [] }, revision: 1 };
+  const item = (i: number, who: Profile) => ({ id: `q${i}`, song: songs[i], requested_by: who, singers: [{ part: 'a' as const, profile: who }], key: 0, rate: 1, relay: null, record: false, unrecorded: [], reactions: true, scoring: true, added_at: now });
+  const r: Room = { id: 'r', code: '482715', is_local: true, shared_mic: new URLSearchParams(location.search).has('shared'), name: '客廳', history: [], queue_locked: false, can_undo: false, party: { fair_queue: true, can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_sing: 'everyone', can_clear: 'members', can_lock: 'members', can_once: 'everyone', can_import: 'members', start_countdown_s: 4, host_name: 'KeyUp', singer_defaults: { guide_level: 0.15, fill_in: false }, allow_duplicates: true, max_per_person: null, max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: 'full' }, mode: 'local', phase: 'singing', host: 'm1', members: profiles.map((x, i) => ({ id: `m${i + 1}`, kind: i ? 'remote' : 'stage', profile: x, mic: i < 2, connected: true, order: i }) as Room['members'][number]), queue: [item(3, profiles[1]), item(7, profiles[2]), item(12, profiles[0])], current: item(1, profiles[2]), transport: { playing: true, position_ms: 41000, at: now, rate: 1, key: 0, mix: { instrumental: 1, lead: 0.2, backing: 0.7, mic: 1 }, fill_in: true }, mics: [], phone_mics: [], feedback: { setting: null, active: [] }, revision: 1 };
   if (location.search.includes('idle')) { r.queue = []; r.current = null; r.phase = 'idle'; }
   room.room = r; room.memberId = 'm1'; room.online = true;
   setupRoom(profiles, me, item); setupQueue(songs, profiles, me, item);

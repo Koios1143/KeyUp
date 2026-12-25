@@ -1,0 +1,112 @@
+/** 演唱的回放：伴奏、和聲、原唱和每個人的聲音各自解碼，音量與時間隨時可調。匯出的聲音由伺服器混音，這裡用一樣的規則，聽起來相同。 */
+import { stemUrl, voiceUrl, type StemKind } from '@/lib/api';
+import { ApiFail } from '@/lib/api/client';
+import type { Take } from '@/lib/api/types/Take';
+import { fromDb, merge, ramps, type Span } from './envelope';
+import { aborted, getFile } from './files';
+import { DEFAULT_VOICE, fxOf, type Choices } from './settings';
+
+/** 一段聲音，`at` 是錄音的第幾秒。接力時每個人只留自己出聲的時間，八個人也不會佔很多記憶體。 */
+type Piece = { at: number; buffer: AudioBuffer };
+type Track = { key: string; url: string; pieces: Piece[]; seconds: number };
+type Live = { sources: AudioBufferSourceNode[]; level: GainNode; env: GainNode; key: string };
+/** 接在每一段前後，淡入淡出與些微的時間差都還有聲音。 */
+const EDGE = 0.15;
+/** 開始播放前的準備時間，所有音軌從同一刻開始。 */
+const AHEAD = 0.06;
+
+/** 只留下會出聲的部分。 */
+export function cut(b: AudioBuffer, spans: Span[], rate: number, make = (length: number, channels: number, sampleRate: number) => new AudioBuffer({ length, numberOfChannels: channels, sampleRate })): Piece[] {
+  if (!spans.length) return [{ at: 0, buffer: b }]; const sr = b.sampleRate, out: Piece[] = [], list = merge(spans.map(([a, z]): Span => [a / 1000 / rate - EDGE, z / 1000 / rate + EDGE])); if (list.reduce((n, [a, z]) => n + z - a, 0) > b.duration * 0.9) return [{ at: 0, buffer: b }];
+  for (const [a, z] of list) { const i = Math.max(0, Math.floor(a * sr)), n = Math.min(b.length, Math.ceil(z * sr)) - i; if (n <= 0) continue; const c = make(n, b.numberOfChannels, sr); for (let k = 0; k < b.numberOfChannels; k++) c.copyToChannel(b.getChannelData(k).subarray(i, i + n), k); out.push({ at: i / sr, buffer: c }); }
+  return out;
+}
+const LIMIT = { threshold: -4, knee: 0, ratio: 20, attack: 0.002, release: 0.12 };
+/** 瀏覽器的壓縮器會自動補音量，各家算出來的不一樣。拿很小的聲音試一次，把多出來的扣回來，沒有壓縮時音量才不會變。 */
+let boost: Promise<number> | undefined;
+const boosted = () => (boost ??= (async () => { const c = new OfflineAudioContext(1, 9600, 48000), s = c.createConstantSource(), k = c.createDynamicsCompressor(); for (const [n, v] of Object.entries(LIMIT)) k[n as keyof typeof LIMIT].value = v; s.offset.value = 0.01; s.connect(k).connect(c.destination); s.start(); const y = (await c.startRendering()).getChannelData(0).at(-1)! / 0.01; return y > 0.5 && y < 4 ? y : 1; })().catch(() => 1));
+/** 記憶體少的裝置（多半是手機）伴奏也降低取樣率，預覽已經夠用。 */
+const small = () => ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 || matchMedia('(pointer: coarse)').matches;
+
+export type PlayerState = { /** 0–1 */ progress: number; ready: boolean; playing: boolean; /** 按了播放，但還在載入 */ waiting: boolean; error: unknown };
+export class TakePlayer {
+  readonly rate: number; state: PlayerState = { progress: 0, ready: false, playing: false, waiting: false, error: null }; /** 音樂多長，秒；載入前是 0 */ seconds = 0;
+  private ctx: AudioContext | null = null; private limit: AudioNode | null = null; /** 這一次播放的總音量；停下時淡出，下一次用新的 */ private bus: GainNode | null = null; private tracks = new Map<string, Track>(); private jobs = new Map<string, { url: string; stop: AbortController; done: number }>(); private live = new Map<string, Live>(); private startAt = 0; private from = 0; private gone = false; private want = false; private end: ReturnType<typeof setTimeout> | undefined; private queue: Promise<unknown> = Promise.resolve(); private missing = new Set<string>(); private stopAt: number | null = null; private run = 0;
+  constructor(private take: Take, private id: string, private choices: Choices, private onchange: (s: PlayerState) => void = () => {}) { this.rate = take.voices[0]?.meta.rate || take.performances.find((p) => p.id === id)?.rate || 1; }
+
+  private set(s: Partial<PlayerState>) { if (this.gone) return; this.state = { ...this.state, ...s }; this.onchange(this.state); }
+  /** 現在的設定需要哪些聲音。音量是 0 的先不下載。 */
+  private wanted(): { key: string; url: string; rate: number; spans: Span[] }[] {
+    const c = this.choices.levels, low = small(), stem = (k: StemKind, rate: number) => ({ key: k as string, url: stemUrl(this.id, k), rate, spans: [] as Span[] }), fill = c.fill && this.take.fill.length > 0;
+    return [stem('instrumental', low ? 32000 : 48000), ...(c.backing > 0 ? [stem('backing', 24000)] : []), ...(c.lead > 0 || fill ? [stem('lead', 24000)] : []), ...this.take.voices.filter((v) => !this.voice(v.performance_id).mute).map((v) => ({ key: v.performance_id, url: voiceUrl(v.performance_id, fxOf(this.voice(v.performance_id))), rate: 24000, spans: v.windows }))].filter((x) => !this.missing.has(x.key));
+  }
+  private voice(id: string) { return this.choices.voices[id] ?? DEFAULT_VOICE; }
+  /** 載入還缺的聲音。已經在載入的不會重來。 */
+  load() {
+    if (this.gone) return; const list = this.wanted(), keep = new Map(list.map((x) => [x.key, x.url]));
+    for (const [k, j] of this.jobs) if (keep.get(k) !== j.url) { j.stop.abort(); this.jobs.delete(k); }
+    for (const x of list) { if (this.tracks.get(x.key)?.url === x.url || this.jobs.get(x.key)?.url === x.url) continue; const job = { url: x.url, stop: new AbortController(), done: 0 }; this.jobs.set(x.key, job); void this.fetch(x, job); }
+    this.report();
+  }
+  private async fetch(x: ReturnType<TakePlayer['wanted']>[number], job: { url: string; stop: AbortController; done: number }) {
+    const mine = () => !this.gone && this.jobs.get(x.key) === job;
+    try {
+      const data = await getFile(x.url, job.stop.signal, (n) => { if (mine()) { job.done = n * 0.85; this.report(); } });
+      // 一次解碼一個：瀏覽器會先展開成原本的取樣率，同時做會用掉好幾倍的記憶體
+      const next = this.queue.then(async () => { if (!mine()) return null; const b = await new OfflineAudioContext(1, 1, x.rate).decodeAudioData(data); return { pieces: cut(b, x.spans, this.rate), seconds: b.duration }; }); this.queue = next.catch(() => {}); const got = await next; if (!got || !mine()) return;
+      this.jobs.delete(x.key); this.tracks.set(x.key, { key: x.key, url: x.url, ...got }); if (x.key === 'instrumental') this.seconds = got.seconds; if (this.state.playing) this.join(x.key);
+    } catch (e) {
+      if (!mine() || aborted(e)) return; this.jobs.delete(x.key);
+      // 有些歌沒有和聲或原唱
+      if (e instanceof ApiFail && e.code === 'not_found' && (x.key === 'backing' || x.key === 'lead')) this.missing.add(x.key); else { for (const j of this.jobs.values()) j.stop.abort(); this.jobs.clear(); this.want = false; this.set({ error: e, waiting: false }); return; }
+    }
+    this.report();
+  }
+  private report() {
+    const list = this.wanted(), done = list.reduce((a, x) => a + (this.tracks.get(x.key)?.url === x.url ? 1 : (this.jobs.get(x.key)?.done ?? 0)), 0), left = list.filter((x) => this.tracks.get(x.key)?.url !== x.url); this.set({ progress: list.length ? done / list.length : 1, ready: !left.length, ...(left.length ? {} : { error: null }) }); if (!left.length && this.want) { this.want = false; this.begin(); }
+  }
+  /** 要在按下按鈕的當下呼叫，手機才允許出聲。還沒載入好時，載入後自動開始。 */
+  play(at?: number, stopAt: number | null = null) {
+    if (this.gone) return; if (this.state.playing) this.halt(); if (at !== undefined) this.from = Math.max(0, at); this.stopAt = stopAt; if (!this.ctx) this.open(); void this.ctx!.resume().catch(() => {}); this.set({ error: null }); this.want = true; this.set({ waiting: true }); this.load();
+  }
+  private open() {
+    const c = (this.ctx = new AudioContext({ latencyHint: 'playback' })), limit = c.createDynamicsCompressor(), trim = c.createGain(); for (const [n, v] of Object.entries(LIMIT)) limit[n as keyof typeof LIMIT].value = v; void boosted().then((x) => { trim.gain.value = 1 / x; }); limit.connect(trim).connect(c.destination); this.limit = limit;
+  }
+  private begin() {
+    const c = this.ctx!; if (this.from >= this.seconds * 1000 * this.rate - 50) this.from = 0; const run = ++this.run; this.startAt = c.currentTime + AHEAD; this.bus = c.createGain(); this.bus.connect(this.limit!); for (const k of this.tracks.keys()) this.join(k); this.set({ playing: true, waiting: false });
+    // 分頁在背景時計時器會變慢，所以另外由音樂本身的結束事件停下
+    const music = this.live.get('instrumental')?.sources.at(-1); if (music) music.onended = () => { if (run === this.run && this.state.playing) this.finish(this.seconds * 1000 * this.rate); };
+    if (this.stopAt !== null) { const at = this.stopAt; this.end = setTimeout(() => { if (run === this.run) this.finish(at); }, Math.max(0, (at - this.from) / this.rate) + AHEAD * 1000); }
+  }
+  private finish(at: number) { this.halt(); this.from = at; this.set({ playing: false }); }
+  /** 把一個音軌接到正在播放的位置。換效果時新的聲音直接接手。 */
+  private join(key: string) {
+    const c = this.ctx, tr = this.tracks.get(key); if (!c || !this.bus || !tr) return; const old = this.live.get(key); if (old) this.drop(old);
+    const now = Math.max(this.startAt, c.currentTime + 0.02), t0 = this.from / 1000 / this.rate + (now - this.startAt), level = c.createGain(), env = c.createGain(), v = this.take.voices.find((x) => x.performance_id === key), delay = v ? this.voice(key).delay / 1000 : 0, spans = v ? merge(v.windows) : key === 'lead' ? this.fillSpans() : [];
+    // 原唱：整首的音量加上「補句子」時不足的部分。補的句子和伴奏一樣大聲，和伺服器混音相同
+    level.gain.value = this.gain(key); if (key === 'lead') env.gain.value = 0; else this.shape(env.gain, spans, t0 - delay, now); level.connect(this.bus); env.connect(key === 'lead' ? this.bus : level);
+    if (key === 'lead' && spans.length) this.shape(env.gain, spans, t0, now, Math.max(0, this.choices.levels.instrumental - this.choices.levels.lead));
+    const sources = tr.pieces.flatMap((p) => { const from = p.at + delay - t0; if (from + p.buffer.duration <= 0) return []; const s = c.createBufferSource(); s.buffer = p.buffer; if (key === 'lead') s.connect(level); s.connect(env); s.start(now + Math.max(0, from), Math.max(0, -from)); return [s]; }); this.live.set(key, { sources, level, env, key });
+  }
+  private fillSpans() { return this.choices.levels.fill ? merge(this.take.fill) : []; }
+  private shape(p: AudioParam, spans: Span[], t0: number, now: number, scale = 1) { const at = t0 * 1000 * this.rate; ramps(spans, at).forEach((q, i) => { const t = now + (q.t - at) / 1000 / this.rate; if (i) p.linearRampToValueAtTime(q.v * scale, t); else p.setValueAtTime(q.v * scale, t); }); }
+  private gain(key: string): number { const l = this.choices.levels; if (key === 'instrumental' || key === 'backing' || key === 'lead') return l[key]; const v = this.voice(key), g = this.take.voices.find((x) => x.performance_id === key)?.gain_db ?? 0; return v.mute ? 0 : v.level * fromDb(g); }
+  private drop(x: Live) { for (const s of x.sources) { s.onended = null; try { s.stop(); } catch { /* 還沒開始 */ } s.disconnect(); } x.level.disconnect(); x.env.disconnect(); this.live.delete(x.key); }
+  /** 換設定。音量馬上改變；時間差與補句子會重新接上；效果要重新下載那個人的聲音。 */
+  update(next: Choices) {
+    const old = this.choices; this.choices = next; if (this.gone) return; if (this.ctx) for (const x of this.live.values()) x.level.gain.setTargetAtTime(this.gain(x.key), this.ctx.currentTime, 0.02);
+    if (this.state.playing) { for (const v of this.take.voices) if ((old.voices[v.performance_id] ?? DEFAULT_VOICE).delay !== this.voice(v.performance_id).delay) this.join(v.performance_id); if (old.levels.fill !== next.levels.fill || (next.levels.fill && this.take.fill.length && (old.levels.lead !== next.levels.lead || old.levels.instrumental !== next.levels.instrumental))) this.join('lead'); }
+    if (this.tracks.size || this.jobs.size) this.load();
+  }
+  /** 現在聽到的位置，歌曲毫秒。 */
+  get position(): number { const c = this.ctx; if (!this.state.playing || !c) return this.from; const heard = c.currentTime - (c.outputLatency || c.baseLatency || 0) - this.startAt; return Math.min(this.seconds * 1000 * this.rate, this.from + Math.max(0, heard) * 1000 * this.rate); }
+  private halt() {
+    this.from = this.position; this.run++; clearTimeout(this.end); const c = this.ctx!, bus = this.bus, at = c.currentTime, all = [...this.live.values()].flatMap((x) => x.sources); this.live.clear(); this.bus = null; this.state = { ...this.state, playing: false };
+    bus?.gain.setValueAtTime(1, at); bus?.gain.linearRampToValueAtTime(0, at + 0.02); for (const s of all) { s.onended = null; try { s.stop(at + 0.03); } catch { /* 還沒開始 */ } }
+  }
+  pause() { this.want = false; if (this.state.playing) this.halt(); this.set({ playing: false, waiting: false }); const run = this.run; setTimeout(() => { if (run === this.run && !this.want && !this.state.playing) void this.ctx?.suspend().catch(() => {}); }, 80); }
+  seek(ms: number) { const on = this.state.playing; if (on) this.halt(); this.from = Math.max(0, ms); this.stopAt = null; if (on) this.begin(); }
+  retry() { this.set({ error: null }); this.load(); }
+  /** 停止並釋放所有聲音。 */
+  dispose() { this.want = false; if (this.state.playing) this.halt(); this.gone = true; clearTimeout(this.end); for (const j of this.jobs.values()) j.stop.abort(); this.jobs.clear(); this.tracks.clear(); void this.ctx?.close().catch(() => {}); this.ctx = null; }
+}
