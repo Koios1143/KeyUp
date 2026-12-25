@@ -25,6 +25,13 @@ const times = (d: Doc, id: string) => at(d, id).tokens.map((t) => [t.start_ms, t
 const freeze = <T>(o: T): T => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(freeze); } return o; };
 const ok = (d: Doc) => expect(problems(d)).toEqual([]);
 
+describe('heard', () => {
+  it('選取的優先，否則是這段時間裡的', () => {
+    const d = { ...doc(), offset_ms: 200 }, l2 = d.notes.filter((n) => n.line === 'l2'), a = at(d, 'l2'), span = { a: a.start_ms + 200, b: a.end_ms + 200 };
+    expect(N.heard(d, new Set([d.notes[0].id]), span)).toEqual([d.notes[0]]); expect(N.heard(d, new Set(), span)).toEqual(l2); expect(N.heard(d, new Set(), null)).toEqual([]);
+  });
+});
+
 describe('model', () => {
   it('round-trips an untouched chart exactly', () => { const c = chart(); expect(toChart(fromChart(c), 's', 1)).toEqual(c); });
   it('repairs overlapping and unsorted input', () => {
@@ -150,6 +157,7 @@ describe('快捷鍵', () => {
   const k = (code: string, o: Partial<KeyboardEvent> = {}) => action({ code, key: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...o });
   it('以實體鍵位判斷，輸入法開著也能用', () => { expect(k('KeyS', { key: 'Process' })).toBe('split'); expect(k('KeyS', { ctrlKey: true })).toBe('save'); expect(k('KeyZ', { metaKey: true, shiftKey: true })).toBe('redo'); expect(k('Slash', { shiftKey: true })).toBe('help'); });
   it('不攔截瀏覽器的 Alt+方向鍵與其他組合', () => { expect(k('ArrowLeft', { altKey: true })).toBeNull(); expect(k('KeyT', { ctrlKey: true })).toBeNull(); expect(k('KeyS', { shiftKey: true })).toBeNull(); });
+  it('P 演奏音符', () => { expect(k('KeyP')).toBe('play_notes'); });
   it('說明頁每一列都有文案', () => { const words = JSON.stringify(copy); for (const g of SHEET) for (const [, id] of g.rows) expect(words, id).toContain(`"${id}":`); });
 });
 describe('格式與用詞', () => {
