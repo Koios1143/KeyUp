@@ -131,6 +131,8 @@ async fn full(p: &Arc<Pipeline>, j: &Arc<Job>, id: &str, what: &JobKind, ready: 
     stage(p, j, Stage::Package, |ctx| package(p.clone(), j.clone(), id.to_string(), ctx)).await
 }
 
+/// Free space an import needs before it starts downloading.
+const MIN_FREE: u64 = 2 << 30;
 /// When to try again after a network error. Imports run overnight, so a lost connection may take hours to return.
 const RETRIES: [u32; 8] = [10, 30, 120, 600, 1800, 3600, 3600, 3600];
 fn retry_after(s: Stage, e: &PipelineError, tries: usize, temporary: bool) -> Option<Duration> {
@@ -143,8 +145,9 @@ fn retry_after(s: Stage, e: &PipelineError, tries: usize, temporary: bool) -> Op
         ErrorCode::SourceUnavailable if s == Stage::Fetch => 2,
         _ => 0,
     };
-    let unit = if cfg!(test) { Duration::from_millis(1) } else { Duration::from_secs(1) };
-    RETRIES[..most].get(tries).map(|n| unit * *n)
+    // Tests wait milliseconds, but the longest wait stays far longer than anything a busy computer adds.
+    let unit = |n| if !cfg!(test) { Duration::from_secs(1) } else if n < 3600 { Duration::from_millis(1) } else { Duration::from_millis(10) };
+    RETRIES[..most].get(tries).map(|&n| unit(n) * n)
 }
 
 /// Runs one stage unless it is finished. Returns an error only when the whole job has to stop.
@@ -394,6 +397,8 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
     let mut meta = p.media.probe(&input, &settings, &ctx.cancel).await?;
     if !names::is_artist(&meta.artist) { meta.artist.clear() }
     if let Some(x) = &meta.external_id && let Some(have) = p.library.find_by_source(meta.platform, x) { return take_known(&p, &j, have, req.enqueue_room) }
+    // The database, scores and recordings share this disk, so an import never uses the last of it.
+    if kara_ml::disk_free_bytes(p.library.root()).is_some_and(|free| free < MIN_FREE) { return Err(PipelineError::new(ErrorCode::DiskFull, "less than 2 GB free")) }
     if let Some(gb) = settings.storage_limit_gb {
         let lib = p.library.clone();
         let used = blocking(move || Ok(lib.storage().bytes)).await?;

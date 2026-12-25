@@ -671,7 +671,7 @@ async fn network_errors_are_tried_again() {
 #[tokio::test]
 async fn waiting_for_the_network_frees_the_queue_and_can_be_cut_short() {
     let r = Rig::new();
-    // With the test's time scale, the sixth failure in a row means a wait of 3.6 s.
+    // With the test's time scale, the sixth failure in a row means a wait of 36 s.
     for _ in 0..12 { r.script.on("fetch", Act::Fail(offline)) }
     let bad: Vec<String> = (0..2).map(|i| r.p.submit(request(&format!("https://example.com/bad{i}")), None).unwrap().id).collect();
     r.called("fetch", 12).await;
@@ -686,7 +686,7 @@ async fn waiting_for_the_network_frees_the_queue_and_can_be_cut_short() {
     // The same link again has the same effect as "try now".
     r.p.submit(request("https://example.com/bad1"), None).unwrap();
     for i in &bad { assert_eq!(r.end(i).await.state, JobState::Done) }
-    assert!(t.elapsed() < Duration::from_millis(2500));
+    assert!(t.elapsed() < Duration::from_secs(20));
 }
 
 #[tokio::test]
