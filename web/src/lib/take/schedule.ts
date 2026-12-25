@@ -20,8 +20,9 @@ export const ease = (x: number) => { const k = clamp(x); return k * k * (3 - 2 *
 /** 很快到位，慢慢停下。 */
 export const settle = (x: number) => 1 - (1 - clamp(x)) ** 4;
 
-export function introOf(p: Prepared, end: number, rate = 1): Intro {
-  const from = 300 * rate, first = p.paragraphs[0] ? p.paragraphs[0].start - LEAD_MS - 200 : end - 6000 * rate, to = Math.min(first, 7000 * rate); return to - from >= 3500 * rate ? { from, to, big: true } : { from, to: Math.min(5000 * rate, end), big: false };
+/** `start` 是影片從歌曲的哪裡開始；從中間開始時，歌名與名片在那裡進場。 */
+export function introOf(p: Prepared, end: number, rate = 1, start = 0): Intro {
+  const from = start + 300 * rate, q = p.paragraphs.find((x) => x.end > start), first = q ? q.start - LEAD_MS - 200 : end - 6000 * rate, to = Math.min(first, start + 7000 * rate); return to - from >= 3500 * rate ? { from, to, big: true } : { from, to: Math.min(start + 5000 * rate, end), big: false };
 }
 type Turn = { part: Part; start: number; end: number };
 /** 同一個人連續的句子算一輪；中間隔著間奏時分開。 */
@@ -30,21 +31,22 @@ export function turns(p: Prepared): Turn[] {
   return out;
 }
 /** `parts` 是每位歌手的聲部。 */
-export function cardsOf(p: Prepared, parts: Part[], mode: Mode, end: number, rate = 1): Cards {
-  const all = parts.map((_, i) => i), of = (x: Part) => (x === 'all' ? all : all.filter((i) => parts[i] === x)), intro = introOf(p, end, rate), cards: Shown[] = [], next: Shown[] = []; if (!all.length) return { mode, cards, next };
+export function cardsOf(p: Prepared, parts: Part[], mode: Mode, end: number, rate = 1, start = 0): Cards {
+  const all = parts.map((_, i) => i), of = (x: Part) => (x === 'all' ? all : all.filter((i) => parts[i] === x)), intro = introOf(p, end, rate, start), enter = start + 600 * rate, cards: Shown[] = [], next: Shown[] = []; if (!all.length) return { mode, cards, next };
   if (mode === 'solo') {
-    const add = (from: number, to: number) => { const l = cards[cards.length - 1]; if (l && from <= l.to + 1500 * rate) l.to = Math.max(l.to, to); else cards.push({ who: all, from, to }); }; add(600 * rate, intro.big ? intro.to : 7000 * rate);
-    let before = 0; for (const q of p.paragraphs) { if (q.start - before >= 10_000) add(q.start - 3000, q.start + 3500 * rate); before = q.end; } return { mode, cards, next };
+    const add = (from: number, to: number) => { const l = cards[cards.length - 1]; if (l && from <= l.to + 1500 * rate) l.to = Math.max(l.to, to); else cards.push({ who: all, from, to }); }; add(enter, intro.big ? intro.to : start + 7000 * rate);
+    let before = 0; for (const q of p.paragraphs) { if (q.end > start && q.start < end && q.start - before >= 10_000) add(Math.max(q.start - 3000, start ? enter : 0), q.start + 3500 * rate); before = q.end; } return { mode, cards, next };
   }
   // 歌名出現時先讓大家看到有誰
-  if (intro.big) cards.push({ who: all, from: 600 * rate, to: intro.to });
-  if (mode === 'group') { let last = cards[0]; for (const q of p.paragraphs) { const from = Math.max(last ? 0 : 600 * rate, q.start - LEAD_MS), to = q.end + 1500; if (last && from - last.to < 3000) last.to = to; else cards.push((last = { who: all, from, to })); } if (!cards.length) cards.push({ who: all, from: 600 * rate, to: 7000 * rate }); return { mode, cards, next }; }
+  if (intro.big) cards.push({ who: all, from: enter, to: intro.to });
+  if (mode === 'group') { let last = cards[0]; for (const q of p.paragraphs) { if (q.end <= start) continue; const from = Math.max(last ? start : enter, q.start - LEAD_MS), to = q.end + 1500; if (last && from - last.to < 3000) last.to = to; else cards.push((last = { who: all, from, to })); } if (!cards.length) cards.push({ who: all, from: enter, to: start + 7000 * rate }); return { mode, cards, next }; }
   const list = turns(p); list.forEach((x, i) => {
     const q = list[i - 1], n = list[i + 1], gap = (a: Turn | undefined, b: Turn | undefined) => !a || !b || b.start - a.end >= GAP_MS;
     const at = (a: Turn, b: Turn) => (b.start <= a.end ? b.start : Math.max(a.end, b.start - EARLY)), from = gap(q, x) ? Math.max(0, x.start - LEAD_MS) : at(q, x), to = gap(x, n) ? x.end + EARLY : at(x, n), who = of(x.part);
     if (who.length && to > from) cards.push({ who, from, to });
     if (n && !gap(x, n)) { const w = of(n.part), a = Math.max(to - NEXT * rate, from + 700 * rate); if (w.length && to - a >= NEXT_MIN * rate) next.push({ who: w, from: a, to }); }
   });
+  if (start) { const late = (l: Shown[], least: number) => l.map((c) => ({ ...c, from: Math.max(c.from, enter) })).filter((c) => c.to - c.from > least); return { mode, cards: late(cards, 0), next: late(next, NEXT_MIN * rate - 1) }; }
   return { mode, cards, next };
 }
 export type Now = { who: number[]; /** 進場 0–1 */ k: number; /** 退場後剩下的不透明度 */ alpha: number; /** 直接接著上一位時，被蓋過去的那張 */ over: number[] | null };

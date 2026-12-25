@@ -4,6 +4,7 @@
   import { fileUrl, type Lang, type LyricCandidate } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { toast } from '@/lib/state/toast.svelte';
+  import { quiet } from '@/lib/state/where.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import DuetModel from '@/lib/ui/DuetModel.svelte';
   import { bytes, clock } from '@/lib/ui/format';
@@ -51,9 +52,9 @@
   let audio: HTMLAudioElement | null = null, playing = $state(false);
   /** 目前的歌詞沒有時間時，用原本那份的第一句。 */
   const from = $derived(firstTime(e.text) ?? r.lyrics?.first_line_ms ?? r.first_voice_ms ?? null);
-  function stop() { audio?.pause(); audio?.removeAttribute('src'); audio = null; playing = false; }
+  function stop() { quiet.done(stop); audio?.pause(); audio?.removeAttribute('src'); audio = null; playing = false; }
   function play() {
-    if (playing) { stop(); return; } if (!job.song_id || !r.original) return; const el = (audio = new Audio()), at = Math.max(0, (from ?? 0) - 1500) / 1000; playing = true;
+    if (playing) { stop(); return; } if (!job.song_id || !r.original || !quiet.ask(stop)) return; const el = (audio = new Audio()), at = Math.max(0, (from ?? 0) - 1500) / 1000; playing = true;
     el.volume = previewer.volume; el.src = `${fileUrl(job.song_id, r.original)}#t=${at}`; el.addEventListener('loadedmetadata', () => { if (Math.abs(el.currentTime - at) > 1) el.currentTime = at; }, { once: true });
     el.addEventListener('ended', () => { if (audio === el) stop(); }); el.play().catch((x: Error) => { if (audio !== el) return; stop(); if (x.name !== 'AbortError') toast(t('import.review.no_audio'), 'bad'); });
   }

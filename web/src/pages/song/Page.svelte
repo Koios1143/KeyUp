@@ -1,6 +1,7 @@
 <script lang="ts">
   import { BookmarkPlus, Ellipsis, ExternalLink, FileDown, FileText, Heart, MicVocal, Package, Pencil, RefreshCw, Target, Trash2, UsersRound } from '@lucide/svelte';
   import { askAdd } from '@/app/queue/ask.svelte';
+  import { listen } from '@/app/queue/sound.svelte';
   import { go } from '@/app/router.svelte';
   import { api, ApiFail, BASE, fileUrl, get, type ErrorCode, type ImportJob, type Performance, type Song, type VocalRange } from '@/lib/api';
   import { t } from '@/lib/i18n';
@@ -49,7 +50,7 @@
   $effect(() => { const j = job; if (!j) return; const timer = setTimeout(async () => { try { const n = await get<ImportJob>(`/imports/${j.id}`); if (['done', 'failed', 'cancelled'].includes(n.state)) { job = null; if (n.state === 'failed') toast(t(`error.${n.error?.code ?? 'internal'}`), 'bad'); void load(params.id); } else job = n; } catch { job = { ...j }; } }, 1500); return () => clearTimeout(timer); });
 
   function add(next = false) { const s = song, opts = { next, key }; if (s && canQueue(s)) askAdd.want(s, opts, (who) => addSong(s, { ...opts, ...who })); }
-  function practice() { if (!song) return; room.enqueue(song, { next: true, key }); go(`/stage?song=${encodeURIComponent(song.id)}&practice=1`); }
+  function practice() { if (!song) return; const s = song, to = `/stage?song=${encodeURIComponent(s.id)}&practice=1`; listen.gate({ song: { id: s.id, title: s.title }, key, to }, () => { room.enqueue(s, { next: true, key }); go(to); }); }
   function edit() { if (!song) return; form = { title: song.title, artist: song.artist, tags: song.tags.join(t('common.sep.and')) }; editing = true; more = false; requestAnimationFrame(() => document.getElementById('f-title')?.focus()); }
   async function save() {
     if (!song || !form.title.trim()) return; busy = true;

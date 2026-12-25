@@ -305,6 +305,64 @@ async fn waiting_for_the_gpu_is_visible() {
 }
 
 #[tokio::test]
+async fn a_wait_for_the_gpu_shows_the_memory_without_flooding() {
+    let mut r = Rig::new();
+    // 3.80 and 3.81 GB look the same.
+    r.script.on("separate", Act::FullGpu(&[1000, 3900, 3910, 3900, 3910, 3900]));
+    let id = r.import().id;
+    let i = id.clone();
+    r.until("offer", move |p| p.get(&i).unwrap().gpu.is_some_and(|g| g.try_smaller)).await;
+    let i = id.clone();
+    r.until("lyrics", move |p| state(&p.get(&i).unwrap(), Stage::Lyrics) == StageState::Done).await;
+    r.events();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert!(r.events().is_empty(), "nothing on the screen would change");
+    let g = r.p.get(&id).unwrap().gpu.unwrap();
+    assert_eq!((g.needed_mb, g.free_mb / 100), (5068, 39));
+    r.p.cancel(&id).unwrap();
+    let j = r.end(&id).await;
+    assert_eq!((j.state, j.gpu), (JobState::Cancelled, None));
+}
+
+#[tokio::test]
+async fn smaller_models_take_over_a_wait_for_the_gpu() {
+    let waits = async |r: &Rig, id: &str| r.until("waiting", |p| p.get(id).unwrap().state == JobState::WaitingForGpu).await;
+    // They are there.
+    let r = Rig::new();
+    r.script.on("transcribe", Act::FullGpu(&[1000]));
+    let id = r.import().id;
+    waits(&r, &id).await;
+    r.p.models_changed();
+    let j = r.end(&id).await;
+    assert_eq!((j.state, j.gpu, j.error), (JobState::Done, None, None));
+    assert_eq!((r.script.count("separate"), r.script.count("transcribe")), (1, 2), "only the step that waited starts again");
+    // They have to be downloaded, also for a song that a room asked for: whoever chose them is there to answer.
+    for room in [false, true] {
+        let r = Rig::new();
+        r.script.on("transcribe", Act::FullGpu(&[1000]));
+        let id = r.p.submit(ImportRequest { for_room: room, ..request("https://example.com/abc") }, None).unwrap().id;
+        waits(&r, &id).await;
+        r.engine.missing.lock().unwrap().push((Work::Transcribe(Lang::En), true));
+        r.p.models_changed();
+        question(&r, &id).await;
+        assert_eq!(r.p.get(&id).unwrap().gpu, None);
+        r.p.answer_models(&id, ModelAnswer::Download, false).unwrap();
+        assert_eq!(r.end(&id).await.state, JobState::Done);
+        assert_eq!((r.script.count("separate"), r.script.count("install")), (1, 1));
+    }
+    // A step that is really working is left alone.
+    let r = Rig::new();
+    r.script.on("separate", Act::Block);
+    let id = r.import().id;
+    r.called("separate", 1).await;
+    r.p.models_changed();
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    r.script.release();
+    assert_eq!(r.end(&id).await.state, JobState::Done);
+    assert_eq!(r.script.count("separate"), 1);
+}
+
+#[tokio::test]
 async fn downloading_a_model_is_visible() {
     let mut r = Rig::new();
     r.script.on("separate", Act::Download);

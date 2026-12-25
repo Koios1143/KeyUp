@@ -167,6 +167,30 @@ model! {
         pub voices: Vec<TakeVoiceMix>,
         #[serde(default)]
         pub format: TakeFormat,
+        /// 只要這一段（歌曲毫秒），至少一秒；null 是歌曲的開頭與結尾。
+        #[serde(default)]
+        pub start_ms: Option<f64>,
+        #[serde(default)]
+        pub end_ms: Option<f64>,
+        /// 剪開的兩端淡入與淡出多久，0..=5000，以成品的時間計算。歌曲本來的開頭與結尾不受影響。
+        #[serde(default)]
+        pub fade_in_ms: f32,
+        #[serde(default)]
+        pub fade_out_ms: f32,
+    }
+}
+model! {
+    /// 從哪裡看出聲音晚了多久。
+    pub enum DelayBy { /** 麥克風收到的伴奏：只有裝置的延遲，很準 */ Speaker, /** 唱的時間：也包含這個人自己習慣早一點或晚一點唱，差幾十毫秒是正常的 */ Singing }
+}
+model! {
+    /// 自動對齊的結果。
+    pub struct TakeDelay {
+        /// 填進 `TakeVoiceMix.delay_ms` 就會對齊。null 是看不出來，或沒有明顯的延遲。
+        pub delay_ms: Option<f32>,
+        /// 可以直接套用。false 時只能當作建議。
+        pub sure: bool,
+        pub by: Option<DelayBy>,
     }
 }
 

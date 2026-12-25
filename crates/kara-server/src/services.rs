@@ -264,6 +264,8 @@ pub trait NativeAudio: Send + Sync {
     fn status(&self) -> Option<AudioStatus> { None }
     async fn configure(&self, audio: &AudioSettings) -> SvcResult<()>;
     async fn load(&self, song: StageLoad) -> SvcResult<()>;
+    /// 正在播放的歌有了新的譜面。播放不中斷，分數從現在開始算。
+    fn set_chart(&self, _song: StageLoad) {}
     fn set_transport(&self, t: &Transport);
     /// 換麥克風或裝置。
     fn set_mics(&self, mics: &[MicConfig]);
@@ -306,7 +308,10 @@ pub struct Services {
 #[derive(Debug, Clone)]
 pub struct VoicePart { /** 錄音檔 */ pub raw: PathBuf, pub fx: VoiceFx, pub gain: f32, pub delay_ms: f32, /** 只在這些時間出聲（歌曲毫秒）；空的是整首 */ pub windows: Vec<(f64, f64)> }
 #[derive(Debug, Clone)]
-pub struct MixPlan { pub instrumental: f32, pub backing: f32, pub lead: f32, /** 用原唱補上的時間 */ pub fill: Vec<(f64, f64)>, pub voices: Vec<VoicePart>, pub format: TakeFormat }
+pub struct MixPlan { pub instrumental: f32, pub backing: f32, pub lead: f32, /** 用原唱補上的時間 */ pub fill: Vec<(f64, f64)>, pub voices: Vec<VoicePart>, pub format: TakeFormat, pub cut: Option<MixCut> }
+/// 只要歌曲的一段。`from`、`to` 是歌曲毫秒，淡入淡出是成品的毫秒。
+#[derive(Debug, Clone, Copy)]
+pub struct MixCut { pub from: f64, pub to: f64, pub fade_in: f32, pub fade_out: f32 }
 /// 錄音當時的歌曲。`chart` 已經套用接力，供修音與和聲參考。
 #[derive(Debug, Clone)]
 pub struct TakeSong { pub dir: PathBuf, pub song: Song, pub chart: Option<Chart>, pub meta: VoiceMeta }
@@ -318,6 +323,8 @@ pub trait Takes: Send + Sync {
     /// 那一軌不存在時回傳 false。
     async fn stem(&self, t: TakeSong, stem: StemKind, out: PathBuf, cancel: CancellationToken) -> SvcResult<bool>;
     async fn mix(&self, t: TakeSong, m: MixPlan, out: PathBuf, cancel: CancellationToken) -> SvcResult<()>;
+    /// 錄音和歌曲差多少。
+    async fn delay(&self, _t: TakeSong, _raw: PathBuf, _cancel: CancellationToken) -> SvcResult<TakeDelay> { no("alignment") }
     /// 每個檔案的建議音量，順序相同。
     async fn gains(&self, dir: PathBuf, song: Song, voices: Vec<(PathBuf, Vec<(f64, f64)>, f32)>) -> SvcResult<Vec<f32>>;
 }

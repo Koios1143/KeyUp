@@ -1,7 +1,7 @@
 export default {
   relay: { next: '下一位 {name}', in: '{n} 秒', last: '最後一段', team: '全隊 {n}' },
   title: '舞台', singer_n: '歌手 {n}', leave: '離開舞台', by: '{name} 點歌', mirror: '這個畫面只顯示歌詞，聲音由另一個舞台播放。',
-  leave_ask: '離開舞台會暫停播放', leave_go: '離開', no_lyrics: '這首歌沒有歌詞',
+  leave_native: '離開後歌可以繼續播放。想每次都一樣，可以到「我」→「離開舞台時」設定。', leave_keep: '繼續播放', leave_pause: '暫停並離開', leave_ask: '離開舞台會暫停播放', leave_go: '離開', no_lyrics: '這首歌沒有歌詞',
   changed: { key: 'Key {k}', rate: '速度 {n}%' },
   subs: { ask: '影片裡已經有字幕？', dim: '壓暗字幕', raise: '歌詞上移', no: '沒有字幕' },
   unlock: '按一下開始播放聲音', unlock_hint: '瀏覽器需要先按一下，才能播放聲音和使用麥克風。', unlock_go: '開始',

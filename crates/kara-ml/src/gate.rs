@@ -76,16 +76,16 @@ impl GpuGate {
             p = self.sem.clone().acquire_owned() => p.map_err(|_| MlError::Internal("gpu gate closed".into()))?,
         };
         drop(queued);
-        Ok(GpuTurn { gate: self.clone(), permit })
+        Ok(GpuTurn { gate: self.clone(), permit, smaller: false })
     }
 }
 
 /// See [`GpuGate::turn`].
-pub struct GpuTurn { gate: GpuGate, permit: OwnedSemaphorePermit }
+pub struct GpuTurn { gate: GpuGate, permit: OwnedSemaphorePermit, /** Passed on with [`TaskEvent::WaitingForGpu`]. */ pub smaller: bool }
 impl GpuTurn {
     /// The second half of [`GpuGate::acquire`].
     pub async fn room(self, model_mb: u32, own_mb: u32, ctx: &TaskCtx) -> Result<GpuPermit> {
-        let Self { gate, permit } = self;
+        let Self { gate, permit, smaller } = self;
         let started = tokio::time::Instant::now();
         let mut waited = false;
         let mut missed = 0;
@@ -111,7 +111,8 @@ impl GpuTurn {
             if cfg.max_wait.is_some_and(|m| started.elapsed() >= m) { return Err(MlError::OutOfMemory(format!("waited {} s, {available} of {needed} MB free", started.elapsed().as_secs()))) }
             if !waited { tracing::info!(needed, available, "waiting for VRAM") }
             waited = true;
-            ctx.emit(TaskEvent::WaitingForGpu { needed_mb: needed, free_mb: available });
+            // Other models do not change a limit set by the user.
+            ctx.emit(TaskEvent::WaitingForGpu { needed_mb: needed, free_mb: available, smaller: smaller && cfg.start_mb.is_none() });
             tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), _ = tokio::time::sleep(cfg.poll) => {} }
         }
     }
@@ -151,7 +152,7 @@ mod tests {
         probe.0.store(9000, Ordering::SeqCst);
         h.await.unwrap().unwrap();
         let ev = ev.lock().unwrap();
-        assert_eq!(ev[0], TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600 });
+        assert_eq!(ev[0], TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600, smaller: false });
         assert_eq!(ev.last(), Some(&TaskEvent::GpuAcquired));
     }
     #[tokio::test]

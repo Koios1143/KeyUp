@@ -17,6 +17,7 @@
   import { inviteUrl } from '@/pages/room/invite';
   import { interlude, lineAt } from '../chart/prepare';
   import { stageIn, stageOut } from '@/lib/ui/motion';
+  import { stageBack } from '@/app/stage-back.svelte';
   import { previewer } from '@/pages/songs/preview.svelte';
   import { LaneView } from '../render/lane';
   import { LyricsView } from '../render/lyrics';
@@ -25,6 +26,7 @@
   import { fontStack, loadFonts } from '../render/text';
   import { Stage } from '../stage.svelte';
   import Backdrop from './Backdrop.svelte';
+  import Elsewhere, { tells } from './Elsewhere.svelte';
   import Dock, { type Panel } from './Dock.svelte';
   import Idle from './Idle.svelte';
   import { alignOf, resolve, type ItemId, type Layout } from './layout';
@@ -72,6 +74,8 @@
   $effect(() => { if (!singing || !stage.noChart) { wordless = false; return; } wordless = true; const id = setTimeout(() => (wordless = false), 10_000); return () => clearTimeout(id); });
   // 影片裡可能已經有字幕。第一次播放時問一次，之後在「外觀」更改
   const ASKED = 'kara_subtitles_asked'; let subsAsked = $state((() => { try { return !!localStorage.getItem(ASKED); } catch { return true; } })());
+  /** 聲音在主機那邊：平常在畫面最下面說明，工具列出現時放進工具列，都不擋歌詞。 */
+  const told = $derived(tells() && !editing);
   const askSubs = $derived(singing && video && !subsAsked && ui.stage.subtitles === 'keep' && stage.role !== 'mirror' && !!stage.prep?.lines.length);
   $effect(() => { if (askSubs) untrack(() => wake(12_000)); });
   function answerSubs(v: 'keep' | 'dim' | 'raise') { subsAsked = true; try { localStorage.setItem(ASKED, '1'); } catch { /* 私密瀏覽 */ } if (v !== ui.stage.subtitles) { ui.stage.subtitles = v; prefs.save(); } wake(); }
@@ -106,11 +110,16 @@
   function side(pos: number) { const p = stage.prep; if (!p) { now = null; gap = null; return; } const i = lineAt(p, pos), l = i < 0 ? null : p.lines[i], part = l && l.start_ms - pos < 2500 ? l.part : null; if (part !== now) { now = part; rtc.setActivePart(part); } const g = interlude(p, pos), left = g ? Math.ceil((g.end - pos) / 1000 / stage.rate) : 0; if (g && left > 3 && g.end - g.start > 8000) { if (gap?.left !== left) gap = { intro: g.intro, left }; } else if (gap) gap = null; const s = l && pos >= l.start_ms ? l.tokens.map((x) => x.text).join('') : ''; if (s && s !== lineText) lineText = s; }
 
   // ---- 操作 ----
-  /** 正在唱歌時先問；歌會停在原地。 */
-  const leave = () => { if (singing && stage.role !== 'mirror' && room.transport?.playing && !stage.problem) leaving = true; else quit(); };
+  /** 聲音由主機播放時，離開這個畫面不會讓歌停下來，由使用者決定。別的舞台還開著，或不能控制這首歌時，直接離開。 */
+  const held = $derived(stage.role === 'native'), others = $derived(!!room.room?.members.some((m) => m.connected && m.kind === 'stage' && m.id !== room.memberId));
+  /** 正在唱歌時先問；選擇暫停的話，歌會停在原地。 */
+  const leave = () => {
+    if (!singing || stage.role === 'mirror' || !room.transport?.playing || stage.problem) void quit(); else if (!held) leaving = true;
+    else if (others || !stage.adjust || stageBack.leave === 'keep') void quit(false); else if (stageBack.leave === 'pause') void quit(); else leaving = true;
+  };
   /** 聲音先淡出再離開；回到選歌頁時，從唱到的地方接著試聽。 */
-  async function quit() {
-    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); const s = room.current?.song; if (singing && s && stage.role !== 'mirror') { previewer.resume(s.id, stage.pos); await stage.rest(180); } go('/');
+  async function quit(pause = true) {
+    if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); const s = room.current?.song; if (pause && singing && s && stage.role !== 'mirror') { previewer.resume(s.id, stage.pos); await stage.rest(180); } go('/');
   }
   function fullscreen() { const el = document.documentElement; if (document.fullscreenElement) void document.exitFullscreen(); else void el.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); }
   function loop() { const tr = room.transport; if (!tr) return; if (tr.loop_ms) { clearLoop(); return; } if (loopFrom === null) { loopFrom = stage.pos; return; } const [a, b] = [loopFrom, stage.pos].sort((x, y) => x - y); if (b - a < 1000) return; room.send({ type: 'set_loop', loop_ms: [a, b] }); loopFrom = null; }
@@ -139,7 +148,7 @@
   const toggle = () => { const on = room.transport?.playing; if (on ? stage.adjust : stage.play) room.send({ type: on ? 'pause' : 'play' }); }, locked = $derived(stage.st.locked && !!stage.engine && phase !== 'idle' && stage.engine.kind === 'browser');
   /** 點畫面：先叫出控制列；捲動歌詞時點某一句就跳到那裡。 */
   function tap(e: PointerEvent) { if (!singing || editing || (e.target as HTMLElement).closest('.dock, .pop, button, a')) return; if (panel) { panel = null; return; } if (lyricLayout === 'scroll' && !words && (shown || e.pointerType === 'mouse') && lyricEl && !lift) { const r = lyricEl.getBoundingClientRect(), l = e.clientY > r.top && e.clientY < r.bottom ? lyrics?.hit(e.clientY - r.top) : null; if (l) { stage.seek(l.start_ms - 200); wake(); return; } } if (e.pointerType === 'mouse') return; if (shown) shown = false; else wake(); }
-  $effect(() => { if (dock) requestAnimationFrame(() => { dockH = root?.querySelector('.dock')?.getBoundingClientRect().height ?? 0; }); void stage.practice; void askSubs; });
+  $effect(() => { if (dock) requestAnimationFrame(() => { dockH = root?.querySelector('.dock')?.getBoundingClientRect().height ?? 0; }); void stage.practice; void askSubs; void told; });
   $effect(() => { if (!singing && phase && root) { void phase; const id = requestAnimationFrame(() => { if (document.activeElement === document.body) main()?.focus({ focusVisible: false } as FocusOptions); }); return () => cancelAnimationFrame(id); } });
 </script>
 
@@ -149,10 +158,10 @@
   <Backdrop {song} {stage} quiet={!singing} {level} lane={singing && laneOn ? layout.lane : null} words={layout.lyrics.visible ? layout.lyrics.y : 1} bind:playing={video} />
   <Reactions items={stage.reactions} {level} words={singing && layout.lyrics.visible ? layout.lyrics.y : null} />
   {#if !room.room}<div class="mid"><Empty title={room.refused === 'room_closed' ? t('room.closed_title') : room.refused === 'removed_from_room' || room.refused === 'left' ? t('room.removed_title') : room.refused ? t('common.cannot_connect') : t('common.loading')} hint={room.refused && room.refused !== 'left' ? t(`error.${room.refused as 'internal'}`) : undefined}>{#if room.refused}<Button onclick={leave}>{t('stage.leave')}</Button>{/if}</Empty></div>
-  {:else if phase === 'idle'}<div class={['screen', { calling }]} in:stageIn out:stageOut><Idle {stage} onleave={leave} /></div>
+  {:else if phase === 'idle'}<div class={['screen', { calling, told }]} in:stageIn out:stageOut><Idle {stage} onleave={leave} /></div>
   {:else if stage.problem && phase !== 'result'}<div class="mid"><Empty title={t('stage.problem.title')} hint={stage.engine ? t('stage.problem.hint') : t('stage.problem.engine')}><Button onclick={() => stage.retry()}>{t('common.retry')}</Button><span data-primary><Button variant="primary" onclick={() => room.send({ type: 'skip' })}>{t('common.skip')}</Button></span><Button variant="ghost" onclick={leave}>{t('stage.leave')}</Button></Empty></div>
-  {:else if phase === 'ready'}<div class={['screen', { calling }]} in:stageIn out:stageOut><Ready {stage} onmic={() => (micOpen = true)} onsingers={() => (castOpen = true)} onleave={leave} /></div>
-  {:else if phase === 'result'}<div class={['screen', { calling }]} in:stageIn={{ delay: 260 }} out:stageOut><Result {stage} onleave={leave} /></div>
+  {:else if phase === 'ready'}<div class={['screen', { calling, told }]} in:stageIn out:stageOut><Ready {stage} onmic={() => (micOpen = true)} onsingers={() => (castOpen = true)} onleave={leave} /></div>
+  {:else if phase === 'result'}<div class={['screen', { calling, told }]} in:stageIn={{ delay: 260 }} out:stageOut><Result {stage} onleave={leave} /></div>
   {:else}<div class="screen play" out:stageOut={{ to: 1.06 }}>
     {#if laneOn || (editing && layout.lane.visible)}<canvas bind:this={laneEl} class="el" style={css('lane')} aria-hidden="true"></canvas>{/if}
     {#if words}{#if layout.lyrics.visible}<StaticLyrics lines={words} low={dock ? dockH + 16 : 0} bind:el={staticEl} />{/if}{:else if layout.lyrics.visible}<canvas bind:this={lyricEl} class="el lyr" style={css('lyrics')} style:transform="translateY({-lift}px)" aria-hidden="true"></canvas>{/if}
@@ -167,19 +176,21 @@
     {#if stage.practice}{const pr = $derived(stage.practice)}<p class="prac" role="status" style:top="{(portrait ? 0.158 : 0.115) * 100}%"><b>{pr.listen ? t('stage.practice.listen') : t('stage.practice.sing')}</b>{#if pr.take?.score}<span class="num">{t('stage.practice.score', { n: Math.round(pr.take.score.score) })}{t('common.sep.comma')}{t(`profile.result.tip.${pr.take.score.tip}`)}</span>{/if}</p>{/if}
     {#if stage.mute && !editing}<div class="ask"><Button variant="primary" onclick={() => { if (stage.micDenied) micOpen = true; else void stage.unlock(); }}><Mic size={20} />{t(stage.micDenied ? 'stage.ready.mic_denied' : 'stage.ready.mic_on')}</Button></div>{/if}
     {#if stage.st.status === 'loading' || stage.st.buffering}<p class="gap load" role="status">{stage.st.buffering ? t('stage.buffering') : t('common.loading')}</p>{/if}
-    {#if dock}<Dock {stage} bind:panel onsongs={() => { panel = null; songsOpen = true; }} onsubs={askSubs ? answerSubs : null} {full} {loopFrom} onfull={fullscreen} onleave={leave} onmic={() => { panel = null; micOpen = true; }} onsingers={stage.recastable && room.current && !queue.can.edit(room.current) ? () => { panel = null; castOpen = true; } : null} onlead={toggleLead} onarrange={() => { panel = null; edited = layout; editing = true; }} onloop={loop} onclear={clearLoop} onpractice={practice} />{/if}
+    {#if dock}<Dock {stage} bind:panel onsongs={() => { panel = null; songsOpen = true; }} onsubs={askSubs ? answerSubs : null} {told} {full} {loopFrom} onfull={fullscreen} onleave={leave} onmic={() => { panel = null; micOpen = true; }} onsingers={stage.recastable && room.current && !queue.can.edit(room.current) ? () => { panel = null; castOpen = true; } : null} onlead={toggleLead} onarrange={() => { panel = null; edited = layout; editing = true; }} onloop={loop} onclear={clearLoop} onpractice={practice} />{/if}
     {#if editing && edited}<LayoutEditor bind:layout={() => edited!, (v) => (edited = v)} {shape} onclose={() => (editing = false)} />{/if}
   </div>{/if}
   {#if singing && mine}<TurnCue turns={stage.turns} ms={stage.pos} rate={stage.rate} {mine} playing={!!room.transport?.playing} color={colors[mine]} />{/if}
   {#if calling && !singing}<div class="call"><CallStrip size={36} /></div>{/if}
   <Notices {stage} low={portrait} />
+  {#if told && !dock && !(gap && portrait)}<div class="where"><Elsewhere /></div>{/if}
   {#if locked}<div class="lock"><h1>{t('stage.unlock')}</h1><p>{t('stage.unlock_hint')}</p><Button variant="primary" onclick={() => void stage.unlock()}>{t('stage.unlock_go')}</Button></div>{/if}
   {#if !room.online && !room.refused}<p class="off" role="status">{t('common.offline')}</p>{/if}
   <MicSheet {stage} bind:open={micOpen} /><Sheet bind:open={castOpen} title={t('remote.singers')}><Cast onswap={stage.swap} /></Sheet><Songs bind:open={songsOpen} />
-  <Sheet bind:open={leaving} title={t('stage.leave')} center><p>{t('stage.leave_ask')}</p>{#snippet footer()}<Button variant="ghost" onclick={() => (leaving = false)}>{t('common.cancel')}</Button><Button variant="primary" onclick={quit}>{t('stage.leave_go')}</Button>{/snippet}</Sheet>
+  <Sheet bind:open={leaving} title={t('stage.leave')} center><p>{t(held ? 'stage.leave_native' : 'stage.leave_ask')}</p>{#snippet footer()}<Button variant="ghost" onclick={() => (leaving = false)}>{t('common.cancel')}</Button>{#if held}<Button onclick={() => quit(false)}>{t('stage.leave_keep')}</Button>{/if}<Button variant="primary" onclick={() => quit()}>{t(held ? 'stage.leave_pause' : 'stage.leave_go')}</Button>{/snippet}</Sheet>
 </main>
 
 <style>
+  .where { position: absolute; left: 3%; right: 3%; bottom: 0; height: clamp(44px, 6vh, 60px); display: flex; align-items: center; max-width: 70%; } .portrait .where { max-width: none; } .screen.told { bottom: clamp(44px, 6vh, 60px); }
   /* 舞台依畫面大小縮放文字與控制項，所以在這裡重新計算尺寸變數，不改全域設定 */
   .stage { position: fixed; inset: 0; overflow: hidden; background: #000; user-select: none; -webkit-user-select: none; font-size: var(--t); --t-xs: calc(14px * var(--scale)); --t-sm: calc(15px * var(--scale)); --t: calc(16px * var(--scale)); --t-lg: calc(20px * var(--scale)); --t-xl: calc(28px * var(--scale)); --t-2xl: calc(40px * var(--scale)); --ctl: calc(44px * var(--scale)); --tv: var(--t-lg); }
   :global(:where(.stage > :not(.bd))) { z-index: 1; } .stage :global(svg.lucide) { flex: none; } .stage :global(svg.lucide[width='24']) { width: calc(24px * var(--scale)); height: calc(24px * var(--scale)); } .stage :global(svg.lucide:is([width='18'], [width='20'])) { width: calc(20px * var(--scale)); height: calc(20px * var(--scale)); } .stage :global(svg.lucide[width='16']) { width: calc(16px * var(--scale)); height: calc(16px * var(--scale)); } .el { position: absolute; } canvas.el { pointer-events: none; } .lyr { transition: transform .28s var(--ease); }

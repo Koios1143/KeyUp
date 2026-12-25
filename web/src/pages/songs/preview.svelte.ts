@@ -1,4 +1,5 @@
 import { fileUrl, type Song } from '@/lib/api';
+import { quiet } from '@/lib/state/where.svelte';
 import type { FromShift, ToShift } from './shift.worklet';
 import shiftUrl from './shift.worklet?worker&url';
 
@@ -45,26 +46,30 @@ class Bus {
 class Previewer {
   /** 聽得到的歌。 */ heard = $state<string | null>(null);
   volume = $state(saved());
-  private want: Song | null = null; private cur: Playing | null = null; private wait?: ReturnType<typeof setTimeout>; private seen = -1; private seenAt = 0; private gate?: () => void; private bus?: Bus; private dull = false; private key = 0;
+  private want: Song | null = null; private cur: Playing | null = null; /** 還在載入的那一首。只能有一首，換歌時舊的立刻取消。 */ private coming: Playing | null = null; private wait?: ReturnType<typeof setTimeout>; private seen = -1; private seenAt = 0; private gate?: () => void; private bus?: Bus; private dull = false; private key = 0;
   /** 交給舞台的歌。這段時間離開選歌頁也繼續播放。 */ private held: string | null = null; private tired?: ReturnType<typeof setTimeout>;
   /** 剛從舞台離開的位置，回到同一首時從這裡接著聽。 */ private from: { id: string; ms: number } | null = null;
 
   play(song: Song) {
+    if (quiet.on) { this.cut(); return; }
     const was = !!this.held; if (was) this.let(); this.muffle(false); if (this.want?.id === song.id) { if (was && this.cur) this.fade(this.cur, 1, TIMES.first); return; } this.want = song; clearTimeout(this.wait); this.gate?.(); const c = this.cur;
-    if (c?.id === song.id) { this.fade(c, 1, TIMES.in); return; }
+    if (c?.id === song.id) { this.cancel(); this.fade(c, 1, TIMES.in); return; }
     // 新的歌通常馬上就好；真的要等時，舊的先退到後面。
     if (c) this.wait = setTimeout(() => this.fade(c, 0.35, TIMES.out), TIMES.waiting); this.load(song);
   }
   /** 聽到的就是要唱的 Key。正在換歌時，舊的那首維持原樣，新的一出聲就是新的 Key。 */
   tune(key: number) { this.key = key; const c = this.cur; if (c && c.id === (this.held ?? this.want?.id) && c.key !== key) void this.bus?.tune(c, key); }
-  stop() { if (this.held) return; this.want = null; clearTimeout(this.wait); this.gate?.(); this.leave(TIMES.leave); }
+  stop() { if (this.held) return; this.want = null; clearTimeout(this.wait); this.gate?.(); this.cancel(); this.leave(TIMES.leave); }
+  /** 主機開始播歌：不管在做什麼都安靜下來。 */
+  private cut = () => { this.let(); this.want = null; clearTimeout(this.wait); this.gate?.(); this.cancel(); this.leave(TIMES.out); };
+  private cancel() { const c = this.coming; this.coming = null; if (c) this.drop(c); }
   /** 找不到歌或進入準備畫面時變悶。 */
   muffle(on: boolean, ms: number = TIMES.muffle) { if (on === this.dull || !this.bus) return; this.dull = on; this.bus.muffle(on, ms); }
   /** 進入準備畫面：變悶並放低，繼續播放。沒有準備好的話最多等 20 秒。 */
   hold(id: string) { const c = this.cur; if (!c || c.id !== id) return; this.held = id; this.muffle(true); this.fade(c, 0.6, TIMES.muffle); clearTimeout(this.tired); this.tired = setTimeout(() => this.release(), 20_000); }
   /** 舞台告訴我們目前的歌與階段：還在準備同一首就繼續，否則收掉。 */
   staged(phase: string, id: string | undefined, key?: number) { if (this.held && !(phase === 'ready' && id === this.held) && phase !== 'idle') this.release(); else if (this.held && id === this.held && key !== undefined) this.tune(key); }
-  release(ms: number = TIMES.start) { if (!this.held) return; this.let(); this.want = null; this.leave(ms); }
+  release(ms: number = TIMES.start) { if (!this.held) return; this.let(); this.want = null; this.cancel(); this.leave(ms); }
   /** 離開舞台回來選歌時，從剛才唱到的地方接著聽。 */
   resume(id: string, ms: number) { this.from = { id, ms }; }
   private let() { this.held = null; clearTimeout(this.tired); }
@@ -76,24 +81,24 @@ class Previewer {
     const el = this.cur?.el; if (!el || el.paused || el.seeking || el.readyState < 3) return null; const t = el.currentTime * 1000, now = performance.now(); if (t !== this.seen) { this.seen = t; this.seenAt = now; } return t + Math.min(80, now - this.seenAt) - (this.cur?.key && this.cur.shift ? this.cur.shift.lag : 0);
   }
   private load(song: Song) {
-    const a = song.stems.original ?? song.stems.instrumental; if (!a || !song.readiness.playable) { clearTimeout(this.wait); this.leave(TIMES.leave); return; }
+    this.cancel(); const a = song.stems.original ?? song.stems.instrumental; if (!a || !song.readiness.playable) { clearTimeout(this.wait); this.leave(TIMES.leave); return; }
     const back = this.from?.id === song.id && this.from.ms < song.duration_ms - 8000 ? this.from.ms : null; this.from = null;
-    const bus = (this.bus ??= new Bus(this.volume)), el = new Audio(), start = song.preview_ms / 1000, from = back === null ? start : back / 1000; el.preload = 'auto'; el.src = `${fileUrl(song.id, a.path)}#t=${from}`; const me = bus.add(song.id, el);
+    const bus = (this.bus ??= new Bus(this.volume)), el = new Audio(), start = song.preview_ms / 1000, from = back === null ? start : back / 1000; el.preload = 'auto'; el.src = `${fileUrl(song.id, a.path)}#t=${from}`; const me = (this.coming = bus.add(song.id, el)); quiet.take(this.cut);
     el.addEventListener('loadedmetadata', () => { if (Math.abs(el.currentTime - from) > 1) el.currentTime = from; }, { once: true });
     // 播完後回到副歌。
-    el.addEventListener('ended', () => { if (this.cur !== me) return; bus.ramp(me.gain.gain, 0, 1); el.currentTime = start; el.play().then(() => this.fade(me, 1, TIMES.first), () => {}); });
+    el.addEventListener('ended', () => { if (this.cur !== me || quiet.on) return; bus.ramp(me.gain.gain, 0, 1); el.currentTime = start; el.play().then(() => this.fade(me, 1, TIMES.first), () => {}); });
     const ask = () => { const go = () => { this.gate?.(); void bus.ctx.resume(); if (this.want?.id === song.id && this.cur !== me) this.load(song); }; this.gate = () => { removeEventListener('pointerup', go); removeEventListener('keyup', go); this.gate = undefined; }; addEventListener('pointerup', go); addEventListener('keyup', go); };
     void bus.ctx.resume();
     el.play().then(() => {
-      if (this.want?.id !== song.id) { this.drop(me); return; } clearTimeout(this.wait); const fresh = !this.cur; this.leave(TIMES.out); this.cur = me; this.heard = song.id; if (this.key) void bus.tune(me, this.key, true); if (document.hidden) el.pause(); this.fade(me, 1, fresh ? TIMES.first : TIMES.in);
+      if (this.coming !== me) return; this.coming = null; clearTimeout(this.wait); const fresh = !this.cur; this.leave(TIMES.out); this.cur = me; this.heard = song.id; if (this.key) void bus.tune(me, this.key, true); if (document.hidden) el.pause(); this.fade(me, 1, fresh ? TIMES.first : TIMES.in);
       if (bus.ctx.state !== 'running') ask();
     }, (e: Error) => {
-      this.drop(me); if (this.want?.id !== song.id) return; clearTimeout(this.wait); this.leave(TIMES.leave);
+      if (this.coming !== me) return; this.cancel(); clearTimeout(this.wait); this.leave(TIMES.leave);
       // 瀏覽器要等使用者第一次操作才允許播放。
       if (e.name === 'NotAllowedError') ask();
     });
   }
-  private drop(c: Playing) { c.el.pause(); c.el.removeAttribute('src'); this.bus?.remove(c); }
+  private drop(c: Playing) { c.el.pause(); c.el.removeAttribute('src'); c.el.load(); this.bus?.remove(c); }
   private leave(ms: number) { const c = this.cur; this.cur = null; this.heard = null; if (!c) return; this.fade(c, 0, ms); setTimeout(() => { this.drop(c); if (!this.cur) this.muffle(false, 1); }, ms + 40); }
   private fade(c: Playing, to: number, ms: number) { this.bus?.ramp(c.gain.gain, to, ms); }
 }

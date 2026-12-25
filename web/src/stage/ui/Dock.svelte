@@ -11,12 +11,13 @@
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   import type { Stage } from '../stage.svelte';
+  import Elsewhere from './Elsewhere.svelte';
   import KeyPanel from './KeyPanel.svelte';
   import LookPanel from './LookPanel.svelte';
   import MixPanel from './MixPanel.svelte';
   import Seek from './Seek.svelte';
   export type Panel = 'key' | 'mix' | 'look' | null;
-  let { stage, panel = $bindable(null), full, loopFrom, onsongs, onsubs = null, onfull, onleave, onmic, onsingers = null, onlead, onarrange, onloop, onclear, onpractice }: { onsongs: () => void; onsingers?: (() => void) | null; /** 第一次播放歌曲自己的影片時，問裡面有沒有字幕；null 為不用問 */ onsubs?: ((v: VideoSubtitles) => void) | null; onlead: () => void; stage: Stage; panel?: Panel; full: boolean; loopFrom: number | null; onfull: () => void; onleave: () => void; onmic: () => void; onarrange: () => void; onloop: () => void; onclear: () => void; onpractice: () => void } = $props();
+  let { stage, panel = $bindable(null), full, loopFrom, told = false, onsongs, onsubs = null, onfull, onleave, onmic, onsingers = null, onlead, onarrange, onloop, onclear, onpractice }: { onsongs: () => void; /** 說明聲音在主機那邊 */ told?: boolean; onsingers?: (() => void) | null; /** 第一次播放歌曲自己的影片時，問裡面有沒有字幕；null 為不用問 */ onsubs?: ((v: VideoSubtitles) => void) | null; onlead: () => void; stage: Stage; panel?: Panel; full: boolean; loopFrom: number | null; onfull: () => void; onleave: () => void; onmic: () => void; onarrange: () => void; onloop: () => void; onclear: () => void; onpractice: () => void } = $props();
   const can = $derived(stage.adjust), tr = $derived(room.transport), cur = $derived(room.current), pr = $derived(stage.practice), lines = $derived(stage.prep?.lines ?? []), hasLead = $derived(!!(cur?.song.stems.lead || cur?.song.stems.vocals)), lead = $derived((tr?.mix.lead ?? 0) > 0.02), toggleKey = () => (panel = panel === 'key' ? null : 'key'), key = (d: number) => tr && room.send({ type: 'set_key', key: Math.max(-12, Math.min(12, tr.key + d)) }), rate = (d: number) => tr && room.send({ type: 'set_rate', rate: Math.round(Math.max(0.5, Math.min(1.5, tr.rate + d * 0.05)) * 100) / 100 });
 </script>
 
@@ -24,6 +25,7 @@
   {#if panel}<div class={['pop glass', panel]} transition:rise|global role="group" aria-label={t(`stage.dock.${panel}`)}><header><h2>{t(`stage.dock.${panel}`)}</h2><IconButton label={t('common.close')} onclick={() => (panel = null)}><X /></IconButton></header><div class="in">{#if panel === 'mix'}<MixPanel {can} simple={stage.simple} {onmic} from={loopFrom} ona={onloop} onb={onloop} {onclear} />{:else if panel === 'key'}<KeyPanel {can} />{:else}<LookPanel {stage} {onarrange} />{/if}</div></div>{/if}
   <div class="dock glass" transition:rise|global role="group" aria-label={t('stage.dock.label')}>
     {#if isOnline(room.room)}<div class="row call"><CallStrip size={36} /></div>{/if}
+    {#if told}<div class="row"><Elsewhere /></div>{/if}
     {#if onsubs}<div class="row practice"><span>{t('stage.subs.ask')}</span><i class="sp"></i><Button onclick={() => onsubs('dim')}>{t('stage.subs.dim')}</Button><Button onclick={() => onsubs('raise')}>{t('stage.subs.raise')}</Button><Button variant="ghost" onclick={() => onsubs('keep')}>{t('stage.subs.no')}</Button></div>{/if}
     {#if pr}<div class="row practice"><IconButton label={t('stage.practice.prev')} disabled={pr.line <= 0} onclick={() => stage.practise(pr.line - 1)}><ChevronLeft /></IconButton><span class="num">{t('stage.practice.line', { n: pr.line + 1, total: lines.length })}</span><IconButton label={t('stage.practice.next')} disabled={pr.line >= lines.length - 1} onclick={() => stage.practise(pr.line + 1)}><ChevronRight /></IconButton><span class="tg"><Toggle label={t('stage.practice.guided')} checked={pr.guided} onchange={(on) => stage.setGuided(on)} /></span><i class="sp"></i><Button onclick={() => stage.stopPractice()}>{t('stage.practice.stop')}</Button></div>{/if}
     <Seek pos={stage.pos} duration={cur.song.duration_ms} sections={cur.song.sections} loop={tr.loop_ms ?? null} from={loopFrom} disabled={!stage.disrupt} onseek={(ms) => stage.seek(ms)} />

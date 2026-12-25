@@ -1,7 +1,7 @@
 //! 唱完之後的回放與混音：kara-audio 算聲音，要放進影片的再由 ffmpeg 轉成 AAC。
 use crate::services::*;
 use async_trait::async_trait;
-use kara_audio::{SongPaths, take::{self, Mix, Stem, Voice, VoiceGuide}};
+use kara_audio::{SongPaths, take::{self, Cut, Mix, Stem, Voice, VoiceGuide}};
 use kara_core::*;
 use kara_media::{Tools, ToolsOptions, decode};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::SystemTime};
@@ -43,6 +43,7 @@ impl Takes for Studio {
         let paths = SongPaths::from_song(&t.dir, &t.song);
         let job = Mix {
             guide: Some(guide(&t, &paths)), paths, meta: t.meta, instrumental: m.instrumental, backing: m.backing, lead: m.lead, fill: m.fill, duration_ms: t.song.duration_ms as f64,
+            cut: m.cut.map(|c| Cut { start_ms: c.from, end_ms: c.to, fade_in_ms: c.fade_in, fade_out_ms: c.fade_out }),
             voices: m.voices.into_iter().map(|v| Voice { path: v.raw, fx: v.fx, gain: v.gain, delay_ms: v.delay_ms, windows: v.windows }).collect(),
         };
         let (aac, stop) = (m.format == TakeFormat::M4a, cancel.clone());
@@ -57,6 +58,12 @@ impl Takes for Studio {
         }.await;
         let _ = tokio::fs::remove_file(&flac).await;
         r.map_err(Into::into)
+    }
+    async fn delay(&self, t: TakeSong, raw: PathBuf, cancel: CancellationToken) -> SvcResult<TakeDelay> {
+        work(move || {
+            let line: Option<F0Track> = std::fs::read(t.dir.join("f0.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
+            take::delay(&SongPaths::from_song(&t.dir, &t.song), &raw, line.as_ref(), &t.meta, &mut |_| !cancel.is_cancelled())
+        }).await
     }
     async fn gains(&self, dir: PathBuf, song: Song, voices: Vec<(PathBuf, Vec<(f64, f64)>, f32)>) -> SvcResult<Vec<f32>> {
         let levels = self.levels.clone();

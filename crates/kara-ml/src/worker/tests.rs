@@ -365,7 +365,7 @@ async fn a_worker_that_waits_for_the_gpu_says_so() {
     let s = Supervisor::new(Arc::new(Fake::new(|_, _, _| Do::Wait)), quick());
     let (ctx, ev) = collecting();
     s.call("x", json!({}), &ctx).await.unwrap();
-    assert_eq!(*ev.lock().unwrap(), [TaskEvent::WaitingForGpu { needed_mb: 5000, free_mb: 300 }, TaskEvent::WaitingForGpu { needed_mb: 5000, free_mb: 300 }, TaskEvent::GpuAcquired, TaskEvent::Progress { value: 0.5, done: None, total: None }]);
+    assert_eq!(*ev.lock().unwrap(), [TaskEvent::WaitingForGpu { needed_mb: 5000, free_mb: 300, smaller: false }, TaskEvent::WaitingForGpu { needed_mb: 5000, free_mb: 300, smaller: false }, TaskEvent::GpuAcquired, TaskEvent::Progress { value: 0.5, done: None, total: None }]);
 }
 #[tokio::test]
 async fn damaged_packages_are_told_apart_from_failed_tasks() {

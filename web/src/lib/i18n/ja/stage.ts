@@ -3,7 +3,7 @@ import type { Same } from '../index';
 export default {
   relay: { next: '次は{name}さん', in: '{n}秒', last: '最後のパート', team: 'チーム {n}' },
   title: 'ステージ', singer_n: '歌う人{n}', leave: 'ステージを離れる', by: '{name}が予約', mirror: 'この画面は歌詞の表示専用です。音声は別のステージで再生しています。',
-  leave_ask: 'ステージを離れると演奏が一時停止します', leave_go: '離れる', no_lyrics: 'この曲には歌詞がありません',
+  leave_native: 'ステージを離れても、曲を流し続けられます。毎回同じにするには「自分」→「ステージを離れるとき」で設定してください。', leave_keep: '再生を続ける', leave_pause: '一時停止して離れる', leave_ask: 'ステージを離れると演奏が一時停止します', leave_go: '離れる', no_lyrics: 'この曲には歌詞がありません',
   changed: { key: 'キー {k}', rate: 'テンポ{n}%' },
   subs: { ask: '映像に字幕が入っていますか？', dim: '字幕を暗く', raise: '歌詞を上へ', no: '字幕なし' },
   unlock: 'クリックして音声を開始', unlock_hint: 'ブラウザで音声とマイクを使うには、最初に一度クリックする必要があります。', unlock_go: '開始',

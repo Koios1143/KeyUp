@@ -17,6 +17,9 @@ use kara_dsp::voice::{Limiter, VoiceChain};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+mod delay;
+pub use delay::delay;
+
 /// Called several times per second with the share that is done, 0–1. Returning false cancels.
 pub type Progress<'a> = dyn FnMut(f32) -> bool + 'a;
 
@@ -43,6 +46,18 @@ pub struct Mix {
     pub voices: Vec<Voice>,
     /// Length of the song at its own speed.
     pub duration_ms: f64,
+    /// Only a part of it.
+    pub cut: Option<Cut>,
+}
+/// A part of the song (ms). It sounds exactly as within the whole mix, apart from the fades.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cut {
+    pub start_ms: f64,
+    pub end_ms: f64,
+    /// In the time of the finished file. Only where something was cut off, and then never less than
+    /// 10 ms, so that it does not click.
+    pub fade_in_ms: f32,
+    pub fade_out_ms: f32,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Voice {
@@ -76,7 +91,7 @@ pub fn stem(paths: &SongPaths, which: Stem, meta: &VoiceMeta, out: &Path, progre
     }
     let mut source = StemSource::new(file, which, meta)?;
     let total = (longest as f64 / speed(meta)).round() as i64;
-    render(vec![Box::new(move |b| source.fill(b))], &Output { path: out, mono: false, limit: false, total, tail: false }, progress)?;
+    render(vec![Box::new(move |b| source.fill(b))], &Output { path: out, mono: false, limit: false, from: 0, total, fades: [0; 2], tail: false }, progress)?;
     Ok(true)
 }
 
@@ -86,10 +101,11 @@ pub fn voice(raw: &Path, fx: &VoiceFx, guide: Option<Arc<VoiceGuide>>, meta: &Vo
     let total = frames(raw)?;
     let v = Voice { path: raw.into(), fx: fx.clone(), gain: 1.0, delay_ms: 0.0, windows: vec![] };
     let mut source = VoiceSource::new(&v, guide, meta)?;
-    render(vec![Box::new(move |b| source.fill(b))], &Output { path: out, mono, limit: true, total, tail: true }, progress)
+    render(vec![Box::new(move |b| source.fill(b))], &Output { path: out, mono, limit: true, from: 0, total, fades: [0; 2], tail: true }, progress)
 }
 
-/// Stems and voices together, limited to -0.3 dB, exactly `duration_ms / rate` long.
+/// Stems and voices together, limited to -0.3 dB, exactly `duration_ms / rate` long, or as long as the cut.
+/// What comes before a cut is made too and thrown away: effects, limiter and stretching depend on it.
 pub fn mix(job: &Mix, out: &Path, progress: &mut Progress) -> Result<()> {
     if !(job.duration_ms.is_finite() && job.duration_ms > 0.0) {
         return Err(Error::Invalid("duration".into()));
@@ -118,8 +134,17 @@ pub fn mix(job: &Mix, out: &Path, progress: &mut Progress) -> Result<()> {
         let mut source = VoiceSource::new(v, job.guide.clone(), &job.meta)?;
         sources.push(Box::new(move |b| source.fill(b)));
     }
-    let total = (job.duration_ms * SR / 1000.0 / rate).round() as i64;
-    render(sources, &Output { path: out, mono: false, limit: true, total, tail: false }, progress)
+    let frame = |ms: f64| (ms.clamp(0.0, job.duration_ms) * SR / 1000.0 / rate).round() as i64;
+    let whole = frame(job.duration_ms);
+    let (from, to, fades) = job.cut.map_or((0, whole, [0; 2]), |c| {
+        let (from, to) = (frame(c.start_ms), frame(c.end_ms));
+        let fade = |ms: f32, cut: bool| if cut { ((ms.clamp(0.0, 60_000.0) as f64 * SR / 1000.0) as i64).max(EDGE).min((to - from) / 2) } else { 0 };
+        (from, to, [fade(c.fade_in_ms, from > 0), fade(c.fade_out_ms, to < whole)])
+    });
+    if from >= to {
+        return Err(Error::Invalid("cut".into()));
+    }
+    render(sources, &Output { path: out, mono: false, limit: true, from, total: to - from, fades, tail: false }, progress)
 }
 
 // ---- levels
@@ -204,7 +229,11 @@ struct Output<'a> {
     path: &'a Path,
     mono: bool,
     limit: bool,
+    /// Frames thrown away at the beginning.
+    from: i64,
     total: i64,
+    /// Frames that fade in and out.
+    fades: [i64; 2],
     /// Go on until it is quiet.
     tail: bool,
 }
@@ -243,7 +272,8 @@ fn write(sources: Vec<Source>, o: &Output, path: &Path, progress: &mut Progress)
             })
             .collect();
         let mut limiter = o.limit.then(|| Limiter::new(SAMPLE_RATE as f32));
-        let mut skip = if o.limit { Limiter::LATENCY } else { 0 };
+        let lead = o.from + if o.limit { Limiter::LATENCY as i64 } else { 0 };
+        let mut skip = lead;
         let mut sum = vec![0.0f32; PIECE * 2];
         // Quiet pieces of the tail, written only if something follows.
         let mut held: Vec<i16> = vec![];
@@ -257,10 +287,19 @@ fn write(sources: Vec<Source>, o: &Output, path: &Path, progress: &mut Progress)
             if let Some(l) = &mut limiter {
                 l.process(&mut sum);
             }
-            let x = &sum[std::mem::take(&mut skip) * 2..];
+            let drop = skip.min(PIECE as i64);
+            skip -= drop;
+            let x = &mut sum[drop as usize * 2..];
             let n = (x.len() / 2) as i64;
             let rest = (o.total - at).clamp(0, n);
-            let (song, tail) = x.split_at(rest as usize * 2);
+            let (song, tail) = x.split_at_mut(rest as usize * 2);
+            if o.fades != [0; 2] {
+                for (i, f) in song.chunks_exact_mut(2).enumerate() {
+                    let t = at + i as i64;
+                    let g = ramp(t, o.fades[0]) * ramp(o.total - t, o.fades[1]);
+                    (f[0], f[1]) = (f[0] * g, f[1] * g);
+                }
+            }
             let samples = |x: &[f32]| -> Vec<i16> { if o.mono { x.chunks_exact(2).map(|f| pcm((f[0] + f[1]) * 0.5)).collect() } else { x.iter().map(|s| pcm(*s)).collect() } };
             file.write(samples(song))?;
             if o.tail && !tail.is_empty() {
@@ -273,13 +312,18 @@ fn write(sources: Vec<Source>, o: &Output, path: &Path, progress: &mut Progress)
                 }
             }
             at += n;
-            if !progress((at as f32 / o.total.max(1) as f32).min(1.0)) {
+            if !progress(((lead - skip + at) as f32 / (lead + o.total).max(1) as f32).min(1.0)) {
                 return Err(Error::Cancelled);
             }
         }
         Ok(())
     })?;
     file.finish()
+}
+
+/// Straight from 0 to 1 within `len` frames.
+fn ramp(at: i64, len: i64) -> f32 {
+    if at >= len { 1.0 } else { at as f32 / len as f32 }
 }
 
 // ---- input

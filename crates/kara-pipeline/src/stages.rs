@@ -47,7 +47,7 @@ impl Evidence {
     fn of(s: &Sheet) -> Self { Self { origin: s.origin, word_sync: s.has_word_sync, external_id: Some(s.external_id.clone()).filter(|x| !x.is_empty()), duration_ms: s.duration_ms, ..Default::default() } }
 }
 
-enum Outcome { Done, Skipped, /** Something has to be downloaded first. */ Ask(Asked) }
+enum Outcome { Done, Skipped, /** Something has to be downloaded first. */ Ask(Asked), /** Other models were chosen meanwhile. */ Again }
 use Outcome::{Done, Skipped};
 
 pub(crate) async fn run(p: &Arc<Pipeline>, j: &Arc<Job>) -> Result<()> {
@@ -168,6 +168,7 @@ async fn stage<F: Future<Output = Result<Outcome>>>(p: &Arc<Pipeline>, j: &Arc<J
                 p.change(j, false, |r| r.models = None);
                 wait_for_models(p, j, a, tried).await?
             }
+            Ok(Outcome::Again) => { tracing::info!(job = %j.id, stage = ?s, "other models were chosen, starting this step again"); j.attended.store(true, Relaxed) }
             Ok(o) => { p.change(j, true, |r| { let st = r.stage_mut(s); st.state = if matches!(o, Done) { StageState::Done } else { StageState::Skipped }; st.progress = 1.0; r.interrupted = 0 }); return Ok(()) }
             Err(e) if e.is_fatal() => return Err(e),
             Err(e) => {
@@ -218,15 +219,18 @@ async fn attempt<F: Future<Output = Result<Outcome>>>(p: &Arc<Pipeline>, j: &Arc
     p.change(j, true, |r| { let st = r.stage_mut(s); st.state = StageState::Running; st.progress = 0.0 });
     let (ctx, clock): (TaskCtx, Clock) = p.task(j, s);
     let stop = ctx.cancel.clone();
+    let mut chosen = p.chosen();
     let r = tokio::select! {
         r = f(ctx) => r,
         // Stages stop by themselves; this is for one that does not.
         _ = async { j.cancel.cancelled().await; tokio::time::sleep(Duration::from_secs(30)).await } => Err(PipelineError::cancelled()),
+        // It only waits, so nothing is lost. The models are looked up again, and asked for if they are missing.
+        _ = p.outdated(j, s, &mut chosen) => { stop.cancel(); Ok(Outcome::Again) }
         _ = p.hung(j, &clock) => { stop.cancel(); Err(PipelineError::internal("no sign of progress for too long")) }
     };
     p.clear_wait(j, s);
     // Nothing uses the models after the melody.
-    if let (Ok(Done | Skipped), Some(t), Stage::Separate | Stage::Transcribe | Stage::Align) = (&r, turn, s) { p.keep_turn(j, t) }
+    if let (Ok(Done | Skipped | Outcome::Again), Some(t), Stage::Separate | Stage::Transcribe | Stage::Align) = (&r, turn, s) { p.keep_turn(j, t) }
     let r = if j.cancel.is_cancelled() { Err(PipelineError::cancelled()) } else { r };
     let song_ms = lock(&j.rec).song_ms;
     if let (Ok(Done), Some(ms)) = (&r, song_ms) { p.eta.learn(s, clock.ms(), ms) }
@@ -308,7 +312,7 @@ async fn wait_for_models(p: &Arc<Pipeline>, j: &Arc<Job>, a: Asked, tried: Optio
     p.change(j, true, |r| { let st = r.stage_mut(a.stage); (st.state, st.progress) = (StageState::Pending, 0.0); r.asked = Some(a.clone()) });
     let mut failed: Option<(PipelineError, tokio::time::Instant)> = None;
     // Nobody sits in front of a list of imports at a party. The song has to reach the screen with what is there.
-    let alone = lock(&j.rec).job.for_room && a.stage != Stage::Fetch;
+    let alone = lock(&j.rec).job.for_room && a.stage != Stage::Fetch && !j.attended.load(Relaxed);
     let r = loop {
         // Installed by now, perhaps from the settings page.
         let Some(mut q) = request(p, j, &a).await else { break Ok(()) };

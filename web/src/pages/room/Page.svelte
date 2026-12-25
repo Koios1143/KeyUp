@@ -6,6 +6,7 @@
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
+  import { listen } from '@/app/queue/sound.svelte';
   import { party } from '../remote/party.svelte';
   import Call from './Call.svelte';
   import Ask from './Ask.svelte';
@@ -20,7 +21,7 @@
   const r = $derived(room.room), online = $derived(isOnline(r)), admin = $derived(party.can.admin);
   let closing = $state(false);
   onMount(() => rtc.listen());
-  function leave() { rtc.leaveCall(); room.enter(null, { kind: 'remote' }); }
+  function leave() { rtc.leaveCall(); listen.forget(); room.enter(null, { kind: 'remote' }); }
   /** 用手機或別台裝置加入現場的房間。擁有者與舞台一直在這個房間裡，不提供離開。 */
   const visitor = $derived(!session.isOwner && r?.members.find((m) => m.id === room.memberId)?.kind !== 'stage');
 </script>
@@ -34,7 +35,7 @@
       <section class="two"><div><Call room={r} /></div><div><Mode room={r} {online} {admin} /></div></section>
       <section><Check /></section>
       <section class="two"><div><h2>{t('room.enter')}</h2><EnterCode /></div><div><h2>{t('room.leave')}</h2><p class="dim">{t('room.leave_hint')}</p><Button onclick={leave}>{t('room.leave')}</Button>{#if party.can.close}<div class="end"><p class="dim">{t('room.close_about')}</p><Button variant="danger" onclick={() => (closing = true)}>{t('room.close')}</Button></div>{/if}</div></section>
-      <Ask bind:open={closing} title={t('room.close_ask', { name: r.name })} hint={t('room.close_hint')} action={t('room.close')} onyes={() => room.close()} />
+      <Ask bind:open={closing} title={t('room.close_ask', { name: r.name })} hint={t('room.close_hint')} action={t('room.close')} onyes={() => { listen.forget(); room.close(); }} />
     {:else}
       <section class="two"><div><Create /></div><div class="enter"><h2>{t('room.enter')}</h2><EnterCode /></div></section>
       {#if visitor}<section><h2>{t('room.leave')}</h2><p class="dim">{t('room.leave_local_hint')}</p><Button onclick={() => room.leave()}>{t('room.leave')}</Button></section>{/if}

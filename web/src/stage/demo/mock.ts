@@ -56,7 +56,7 @@ export function stageMock({ songs, profiles, performances }: { songs: Song[]; pr
         case 'set_relay': if (x.current?.id === m.item_id) { x.current.relay = m.relay && { ...m.relay, plan: m.relay.plan || planOf(m.relay.order, x.current.singers.length) }; x.current.record = !!m.relay || x.current.record; } break;
         case 'set_record': { const c = x.current; if (c?.id !== m.item_id) break; if (m.profile_id) c.unrecorded = m.on ? c.unrecorded.filter((p) => p !== m.profile_id) : [...c.unrecorded, m.profile_id]; else c.record = m.on; break; }
         case 'make_main_stage': x.host = room.memberId; break;
-        case 'enqueue': { const s = songs.find((y) => y.id === m.song_id); if (s) x.queue.push({ ...item, id: `q${Date.now()}`, song: s }); break; }
+        case 'enqueue': { const s = m.song_id === song.id ? song : songs.find((y) => y.id === m.song_id); if (s) x.queue.push({ ...item, id: `q${Date.now()}`, song: s }); break; }
         case 'dequeue': x.queue = x.queue.filter((q) => q.id !== m.item_id); break;
       }
     };

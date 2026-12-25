@@ -126,11 +126,13 @@ impl WorkerEngine {
         if vram == 0 || self.env.accelerator() == Accelerator::Cpu { return self.call(method, params, ctx).await }
 
         let start = models.iter().map(|m| m.vram_to_start()).max().unwrap_or(0);
+        let smaller = { let s = self.settings.lock().unwrap_or_else(|e| e.into_inner()); self.store.manifest().smaller(models, &s) };
         const OOM_RETRIES: u32 = 2;
         let mut attempt = 0;
         loop {
             // First the turn: another task may still be working with the model that is loaded.
-            let turn = self.gate.turn(ctx).await?;
+            let mut turn = self.gate.turn(ctx).await?;
+            turn.smaller = smaller;
             let mut own = if self.sup.is_running() { self.resident.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { None };
             if own.as_ref().is_some_and(|(f, _)| *f != family) {
                 // Free the old family first so that the measurement is exact.

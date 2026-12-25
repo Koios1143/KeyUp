@@ -225,6 +225,16 @@ model! {
     pub struct SingerDefaults { /** 導唱音量 0–1.5 */ pub guide_level: f32, /** 補唱 */ pub fill_in: bool }
 }
 model! {
+    /// 在舞台上調過的導唱音量與補唱，之後用在誰的歌。
+    #[derive(Default)]
+    pub enum StageTuning {
+        /// 只用在同一個人的歌，其他人用自己的設定。
+        #[default] Person,
+        /// 所有人的歌，也不看個人設定。
+        Stage,
+    }
+}
+model! {
     /// 演唱時，其他人能不能用手機把表情送到舞台。
     #[derive(Default)]
     pub enum ReactionLevel {
@@ -269,6 +279,7 @@ model! {
         /// 加入時、QR 旁與房間裡顯示的主機名稱，最多 40 個字。
         pub host_name: String,
         pub singer_defaults: SingerDefaults,
+        pub stage_tuning: StageTuning,
         /// 同一首歌可以重複排在待唱清單。
         pub allow_duplicates: bool,
         pub max_per_person: Option<u32>,
@@ -367,7 +378,7 @@ impl Default for SingerDefaults {
     fn default() -> Self { Self { guide_level: 0.15, fill_in: false } }
 }
 impl Default for PartySettings {
-    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), allow_duplicates: true, max_per_person: None, max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: ReactionLevel::Full } }
+    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), stage_tuning: StageTuning::Person, allow_duplicates: true, max_per_person: None, max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: ReactionLevel::Full } }
 }
 
 // ---- 介面自訂。跟著使用者帳號走 ----

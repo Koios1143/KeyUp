@@ -102,12 +102,19 @@ pub async fn install(app: &AppHandle) -> Result<(), &'static str> {
 }
 pub fn page(app: &AppHandle) { if let Err(e) = app.opener().open_url(PAGE, None::<&str>) { tracing::warn!("open {PAGE}: {e}") } }
 
-/// 啟動後不久檢查一次，之後每天一次。
+/// 啟動後馬上檢查一次，主視窗才來得及詢問；之後每天一次。
 pub async fn watch(app: AppHandle) {
     if cfg!(debug_assertions) || get(&app).args.demo { return }
-    tokio::time::sleep(Duration::from_secs(15)).await;
-    loop {
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    // 開機後自動啟動時可能還沒連上網路，先隔短一點再試幾次。
+    for _ in 0..10 {
         if get(&app).prefs().check_updates { check(&app).await }
+        if !matches!(status(&app), Status::Failed { offline: true }) { break }
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    }
+    let mut first = true;
+    loop {
+        if !std::mem::take(&mut first) && get(&app).prefs().check_updates { check(&app).await }
         // 電腦睡眠的時間不算在內，所以分成小段來等。
         let wait = if matches!(status(&app), Status::Failed { .. }) { 1 } else { 24 };
         let since = std::time::SystemTime::now();

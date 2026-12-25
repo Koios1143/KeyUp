@@ -5,7 +5,7 @@ pub mod state;
 use crate::{badges, db, error::{ApiResult, AppError}, library, performances, playlists, profiles, recording::Take, security::Peer, state::{App, Wish}, util::{clean_text, new_id, now_ms, random_below}};
 use kara_core::*;
 use rusqlite::params;
-use state::{Ctx, Effect, ItemPrefs, Notes, RoomInner};
+use state::{Ctx, Effect, ItemPrefs, Notes, RoomInner, Tuned};
 pub use state::Voices;
 use std::{collections::{HashMap, HashSet}, sync::{Arc, Mutex, MutexGuard, RwLock}, time::Duration};
 use tokio::sync::Notify;
@@ -19,7 +19,7 @@ impl RoomCell {
     pub fn lock(&self) -> MutexGuard<'_, RoomInner> { self.inner.lock().unwrap_or_else(|e| e.into_inner()) }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Saved { name: String, mode: RoomMode, queue: Vec<QueueItem>, current: Option<QueueItem>, mix: Mix, fill_in: bool, prefs: HashMap<Id, ItemPrefs>, #[serde(default)] history: Vec<HistoryItem>, #[serde(default)] locked: bool, #[serde(default)] pinned: std::collections::HashSet<Id> }
+struct Saved { name: String, mode: RoomMode, queue: Vec<QueueItem>, current: Option<QueueItem>, mix: Mix, fill_in: bool, prefs: HashMap<Id, ItemPrefs>, #[serde(default)] history: Vec<HistoryItem>, #[serde(default)] locked: bool, #[serde(default)] pinned: std::collections::HashSet<Id>, #[serde(default)] tuned: Option<(f32, bool)>, #[serde(default)] tuned_by: HashMap<String, Tuned> }
 
 #[derive(Debug, Clone)]
 pub struct PhoneMicMember { pub member_id: Id, pub profile_id: Option<Id>, pub name: String }
@@ -46,6 +46,8 @@ impl Rooms {
             r.room.transport.fill_in = s.fill_in;
             r.prefs = s.prefs;
             r.pinned = s.pinned;
+            r.tuned = s.tuned;
+            r.tuned_by = s.tuned_by;
             r.restore(s.queue, s.current, s.history, s.locked);
             r.empty_since = Some(now_ms());
             let c = cell(r);
@@ -482,6 +484,8 @@ impl App {
     pub fn song_changed(self: &Arc<Self>, s: &Song) {
         for r in self.rooms.all() {
             r.lock().song_updated(s);
+            // 正在播放的引擎可能還沒有這首歌的旋律。
+            r.poke.notify_one();
             // 歌詞可能改了，接力要跟著重新分配。
             if r.lock().relays(&s.id) {
                 let (app, s) = (self.clone(), s.clone());
@@ -547,7 +551,7 @@ impl App {
             let mut g = r.lock();
             if !std::mem::take(&mut g.dirty) { continue; }
             let q = &g.room;
-            let s = Saved { name: q.name.clone(), mode: q.mode, queue: q.queue.clone(), current: q.current.clone().filter(|_| q.phase != RoomPhase::Result), mix: q.transport.mix.clone(), fill_in: q.transport.fill_in, prefs: g.prefs.clone(), history: g.history.clone(), locked: q.queue_locked, pinned: g.pinned.clone() };
+            let s = Saved { name: q.name.clone(), mode: q.mode, queue: q.queue.clone(), current: q.current.clone().filter(|_| q.phase != RoomPhase::Result), mix: q.transport.mix.clone(), fill_in: q.transport.fill_in, prefs: g.prefs.clone(), history: g.history.clone(), locked: q.queue_locked, pinned: g.pinned.clone(), tuned: g.tuned, tuned_by: g.tuned_by.clone() };
             match serde_json::to_string(&s) { Ok(j) => rows.push((q.id.clone(), q.code.clone(), j, g.creator.clone(), g.is_local)), Err(e) => tracing::error!("save room: {e}") }
         }
         if rows.is_empty() { return; }

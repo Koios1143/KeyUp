@@ -253,6 +253,8 @@ impl Limiter {
         Ok(())
     }
     pub fn succeed(&self, key: &str) { self.locks.lock().unwrap_or_else(|e| e.into_inner()).remove(key); }
+    /// 擁有者換了某人的 PIN：猜錯舊 PIN 的鎖定不再有意義。
+    pub fn forgive(&self, profile: &str) { let start = format!("pin:{profile}:"); self.locks.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| !k.starts_with(&start)); }
 }
 
 #[cfg(test)]

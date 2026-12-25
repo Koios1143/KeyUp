@@ -64,6 +64,8 @@ pub(crate) fn real_judge() -> JudgeFactory {
 
 pub(crate) enum Msg {
     Load { serial: u32, chart: Arc<Chart>, f0: Option<Arc<F0Track>> },
+    /// The melody or lyrics of the song on the deck became known, or changed. Scoring starts over.
+    Chart { serial: u32, chart: Arc<Chart>, f0: Option<Arc<F0Track>> },
     Unload,
     /// In tap order. Has to be sent before the callback can learn of the new epoch.
     Mics { epoch: u32, slots: Vec<Slot> },
@@ -281,7 +283,8 @@ impl Analysis {
     }
     pub fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Load { serial, chart, f0 } => {
+            Msg::Chart { serial, .. } if serial != self.serial || self.song.is_none() => {}
+            Msg::Load { serial, chart, f0 } | Msg::Chart { serial, chart, f0 } => {
                 self.fill = FillIn::new(&chart);
                 self.turns = turns(&chart);
                 self.serial = serial;

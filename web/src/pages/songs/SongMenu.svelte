@@ -7,6 +7,7 @@
   import { errorText } from '@/lib/api/error';
   import { t } from '@/lib/i18n';
   import { canQueue } from '@/lib/playlists';
+  import { listen } from '@/app/queue/sound.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { toast } from '@/lib/state/toast.svelte';
@@ -33,7 +34,7 @@
       [
         { icon: ListPlus, label: t('songs.add'), keys: 'Enter', off, run: () => onadd(s, false) },
         ...(mayInsert() ? [{ icon: ArrowUpToLine, label: t('songs.add_next'), keys: 'Shift Enter', off, run: () => onadd(s, true) }] : []),
-        ...(!simple && s.readiness.lyrics ? [{ icon: Target, label: t('editor.info.practice'), off, run: () => { room.enqueue(s, { next: true }); go(`/stage?song=${encodeURIComponent(s.id)}&practice=1`); } }] : []),
+        ...(!simple && s.readiness.lyrics ? [{ icon: Target, label: t('editor.info.practice'), off, run: () => { const to = `/stage?song=${encodeURIComponent(s.id)}&practice=1`; listen.gate({ song: { id: s.id, title: s.title }, to }, () => { room.enqueue(s, { next: true }); go(to); }); } }] : []),
       ],
       [
         ...(me ? [{ icon: Heart, label: fav ? t('songs.unfavorite') : t('songs.favorite'), run: () => void session.toggleFavorite(s.id).catch(fail) }, { icon: BookmarkPlus, label: t('playlists.add_to'), run: () => (listing = true) }] : []),

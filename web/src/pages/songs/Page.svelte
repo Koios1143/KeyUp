@@ -10,6 +10,7 @@
   import { room } from '@/lib/state/room.svelte';
   import { socket } from '@/lib/state/socket';
   import { session } from '@/lib/state/session.svelte';
+  import { hushPreview } from '@/lib/state/where.svelte';
   import { beat } from '@/lib/ui/beat';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
@@ -52,8 +53,8 @@
   let set: string | undefined; $effect(() => { const id = song?.id; if (id === set) return; set = id; key = 0; });
   /** 還沒停穩就要用到選中的歌時，馬上換過去。 */
   function flush() { const s = target; if (s && shown?.id !== s.id) { shown = s; set = s.id; key = 0; } }
-  /** 主機正在播放或即將開始時，這裡保持安靜。 */
-  const busy = $derived(!!room.current && (!!room.transport?.playing || room.room?.phase === 'ready'));
+  /** 主機正在播放或即將開始時，同一個地方的人保持安靜。 */
+  const busy = $derived(hushPreview());
   $effect(() => { if (leaving) return; if (song && !hitOf(song) && lib.preview && !busy) previewer.play(song); else if (!busy && lib.preview && lib.q && previewer.heard) previewer.muffle(true, 250); else { previewer.release(260); previewer.stop(); } });
   $effect(() => { if (!leaving) previewer.tune(key); });
   $effect(() => { previewer.hush(hidden); });
@@ -166,7 +167,7 @@
 
 <style>
   .wide { position: fixed; inset: 0 0 0; overflow: clip; }
-  .bg { position: absolute; background-size: cover; background-position: center; } .main { position: fixed; z-index: 21; right: calc(var(--gut) - 14px); bottom: 12px; } .first { display: grid; justify-items: center; gap: 20px; }
+  .bg { position: absolute; background-size: cover; background-position: center; } .main { position: fixed; z-index: 21; right: calc(var(--gut) - 14px); bottom: calc(12px + var(--job-h, 0px)); } .first { display: grid; justify-items: center; gap: 20px; }
   .shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(6 6 7 / .66), rgb(6 6 7 / .14) 44%, rgb(6 6 7 / .56) 72%), linear-gradient(0deg, rgb(6 6 7 / .9), rgb(6 6 7 / .5) 30%, transparent 58%); }
   /* 進場與退場：資訊從左邊、清單從右邊、篩選從上面。退場比進場快 */
   .side { transition: opacity .2s; } .info, .list, .top, .keys, .main { transition: translate .6s var(--ease), scale .5s var(--ease), opacity .2s; } .shade { transition: opacity .4s; }

@@ -11,6 +11,7 @@
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Field from '@/lib/ui/Field.svelte';
+  import { quiet } from '@/lib/state/where.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
@@ -24,10 +25,10 @@
   }
   $effect(() => { if (!active) return; if (calling && on) { own.close(); on = false; } if (calling) { id = rtc.micId; list = rtc.mics; } const n = setInterval(() => { level = calling ? rtc.level : own.level; peak = Math.max(level, peak * 0.985); }, 80); return () => clearInterval(n); });
   function record() {
-    const s = calling ? rtc.micStream : own.stream; if (!s) return; const r = new MediaRecorder(s), parts: Blob[] = []; rec = 'recording'; r.ondataavailable = (e) => parts.push(e.data);
+    if (quiet.on) { toast(t('common.host_playing')); return; } const s = calling ? rtc.micStream : own.stream; if (!s) return; const r = new MediaRecorder(s), parts: Blob[] = []; rec = 'recording'; r.ondataavailable = (e) => parts.push(e.data);
     r.onstop = () => { const url = URL.createObjectURL(new Blob(parts, { type: r.mimeType })), a = new Audio(url), done = () => { URL.revokeObjectURL(url); rec = 'idle'; }; rec = 'playing'; a.onended = done; a.onerror = done; a.play().catch(done); }; r.start(); setTimeout(() => r.state === 'recording' && r.stop(), 3000);
   }
-  async function beep() { tone = true; const c = new AudioContext(), g = c.createGain(); g.connect(c.destination); g.gain.value = 0; [523.25, 659.25, 783.99].forEach((f, i) => { const o = c.createOscillator(), at = c.currentTime + 0.05 + i * 0.28; o.frequency.value = f; o.connect(g); o.start(at); o.stop(at + 0.26); g.gain.setTargetAtTime(0.18, at, 0.01); g.gain.setTargetAtTime(0, at + 0.2, 0.02); }); setTimeout(() => { tone = false; void c.close(); }, 1100); }
+  async function beep() { if (quiet.on) { toast(t('common.host_playing')); return; } tone = true; const c = new AudioContext(), g = c.createGain(); g.connect(c.destination); g.gain.value = 0; [523.25, 659.25, 783.99].forEach((f, i) => { const o = c.createOscillator(), at = c.currentTime + 0.05 + i * 0.28; o.frequency.value = f; o.connect(g); o.start(at); o.stop(at + 0.26); g.gain.setTargetAtTime(0.18, at, 0.01); g.gain.setTargetAtTime(0, at + 0.2, 0.02); }); setTimeout(() => { tone = false; void c.close(); }, 1100); }
   const stunOk = $derived(validUrls(ice.stun, 'stun')), turnOk = $derived(validUrls(ice.turn, 'turn'));
   onDestroy(() => own.close());
 </script>

@@ -2,6 +2,7 @@
 import type { PartyLevel } from "./PartyLevel";
 import type { ReactionLevel } from "./ReactionLevel";
 import type { SingerDefaults } from "./SingerDefaults";
+import type { StageTuning } from "./StageTuning";
 
 export type PartySettings = { fair_queue: boolean, 
 /**
@@ -47,7 +48,7 @@ start_countdown_s: number,
 /**
  * 加入時、QR 旁與房間裡顯示的主機名稱，最多 40 個字。
  */
-host_name: string, singer_defaults: SingerDefaults, 
+host_name: string, singer_defaults: SingerDefaults, stage_tuning: StageTuning, 
 /**
  * 同一首歌可以重複排在待唱清單。
  */

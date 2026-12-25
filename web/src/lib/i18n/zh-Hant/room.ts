@@ -11,5 +11,10 @@ export default {
   check: '裝置檢查', mic: '麥克風', mic_default: '系統預設', output: '喇叭或耳機', output_test: '播放測試音', record: '錄音 3 秒並播放', recording: '錄音中', playing: '播放中', mic_quiet: '沒有收到聲音。請確認麥克風沒有靜音，且選對裝置。', mic_ok: '收音正常', mic_loud: '音量過大，可能破音。請降低麥克風音量。', speakers: '使用喇叭播放', speakers_hint: '開啟回音消除，避免對方聽到自己的聲音。使用耳機時請關閉，音質較好。', volume: '其他人的音量', headphones: '建議使用有線耳機。藍牙耳機會增加 100 毫秒以上的延遲。', mute: '靜音', unmute: '取消靜音', heard: '你的聲音約 {ms} 毫秒後傳到對方。', my_delay: '你的伴奏目前晚 {ms} 毫秒，以對齊前面的歌聲。',
   advanced: '進階連線設定', quality_label: '通話音質', quality_std: '標準 128 kbps', quality_max: '最高 510 kbps', stun: 'STUN 伺服器', stun_hint: '用來取得對外位址。預設使用 Cloudflare 的公開伺服器，聲音不會經過它。', turn: 'TURN 伺服器', turn_hint: '直接連線失敗時的中繼。例如 turn:example.com:3478', turn_user: 'TURN 帳號', turn_pass: 'TURN 密碼', ice_bad: '格式不正確。應為 {kind}:主機名稱:連接埠', ice_saved: '已儲存，下次連線時生效。', ice_scope: '設定只存在這台裝置。主機設定了連線伺服器時，以主機為準。', ice_managed: '連線伺服器由主機統一設定。',
   create: '建立線上房間', create_hint: '讓不在同一處的人一起唱。', create_name: '房間名稱', create_default: '{name}的房間', create_go: '建立房間', create_need_account: '登入後才能建立房間。', online_off: '線上房間功能未開啟。', online_off_owner: '開啟後，有帳號的成員都能建立。', online_turn_on: '開啟線上房間', enter: '加入其他房間', enter_code: '房號', enter_go: '加入', leave: '離開房間', leave_hint: '離開後回到本機房間。', leave_local_hint: '這台裝置會停止控制這個房間。之後可以重新加入。', rejoin: '重新加入', full: '房間已滿。',
+  away_room: { playing: '{name}正在播放', back: '回到那個房間', paused: '主機原本在播的歌已暫停' },
+  sound: {
+    title: '聲音要從哪裡出來？', host: '{name}的喇叭', host_h: '和那邊的人一起聽，這台裝置不會有聲音。', here: '這台裝置', here_h: '開一間線上房間，音樂從這裡播放。', opening: '正在準備',
+    sign_in_h: '需要先登入，登入後會接著開始。', off_h: '{name}沒開線上房間，只能從那邊播放。', keep: '關閉這個分頁前，會照這次的選擇。', slow: '沒有連上新的房間，請再試一次。', line: '聲音在 {name} 播放', go: '在這台裝置唱',
+  },
   join: { title: '加入{name}', enter: '加入房間', here: '{n} 人在房間裡', empty: '目前沒有其他人', as: '以 {name} 加入', other: '使用其他名稱', name: '顯示名稱（選填）', name_hint: '房間裡的人會看到這個名稱，之後可以在「我的」修改。', go: '加入', joining: '加入中', joined: '已加入「{name}」', sign_in: '登入帳號', no_guests: '這個房間不開放訪客。請先登入。', wrong: '找不到房號 {code}', wrong_hint: '房號可能有誤或已換新，或房間已關閉。請重新掃描畫面上的 QR 碼，或輸入新的房號。', failed: '無法加入房間', now: '正在播放' },
 };

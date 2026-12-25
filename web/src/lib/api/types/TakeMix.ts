@@ -17,4 +17,12 @@ lead: number,
 /**
  * 沒有錄音的句子用原唱補上。
  */
-fill: boolean, voices: Array<TakeVoiceMix>, format: TakeFormat, };
+fill: boolean, voices: Array<TakeVoiceMix>, format: TakeFormat, 
+/**
+ * 只要這一段（歌曲毫秒），至少一秒；null 是歌曲的開頭與結尾。
+ */
+start_ms?: number | null, end_ms?: number | null, 
+/**
+ * 剪開的兩端淡入與淡出多久，0..=5000，以成品的時間計算。歌曲本來的開頭與結尾不受影響。
+ */
+fade_in_ms: number, fade_out_ms: number, };

@@ -86,6 +86,10 @@ impl Control {
             analysis: vec![Msg::Load { serial: self.serial, chart: Arc::new(chart.clone()), f0: f0.map(Arc::new) }],
         }
     }
+    /// Leaves playback alone.
+    pub fn chart(&self, chart: &Chart, f0: Option<F0Track>) -> Commands {
+        Commands { deck: vec![], analysis: vec![Msg::Chart { serial: self.serial, chart: Arc::new(chart.clone()), f0: f0.map(Arc::new) }] }
+    }
     pub fn unload(&mut self) -> Commands {
         self.serial += 1;
         self.shared.playing.store(false, Relaxed);

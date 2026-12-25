@@ -54,6 +54,13 @@ pub async fn recorded(State(app): State<AppState>, auth: Auth, Path(code): Path<
     v.sort();
     Ok(Json(v))
 }
+/// 不必加入就能讓主機的房間暫停：人在別的房間時，主機可能還在播歌。
+pub async fn pause(State(app): State<AppState>, auth: Auth, Path(code): Path<String>) -> ApiResult<StatusCode> {
+    let r = find(&app, &auth, &code)?;
+    if !r.is_local { return Err(AppError::forbidden("only the room of this host can be paused from outside")); }
+    app.with_room(&r, |r, ctx, _| r.pause_from_away(auth.profile.as_ref(), auth.peer.local, ctx))?;
+    Ok(StatusCode::NO_CONTENT)
+}
 #[derive(serde::Serialize)]
 pub struct ChainItem { member_id: Id, order: u8, delay_ms: f64 }
 /// Chain 模式中每個人的伴奏要比伺服器時鐘晚多少播放。

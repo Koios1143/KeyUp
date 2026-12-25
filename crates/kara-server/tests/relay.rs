@@ -157,6 +157,18 @@ async fn a_take_can_be_heard_mixed_and_deleted() {
     assert!(got.bytes().await.unwrap().starts_with(b"fLaC"));
     assert_eq!(s.get(&url, Some(&c)).await.0, 403);
     assert_eq!(s.post(&format!("/performances/{ix}/mix"), Some(&a), mix(json!([one("other")]))).await.0, 400);
+    // 只要一段：比整首短，超出歌曲或太短時拒絕；兩端都在歌曲外緣時就是整首。
+    let part = |more: Value| { let mut m = mix(json!([one(&ix), one(&iy)])); m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone()); m };
+    let (st, m) = s.post(&format!("/performances/{ix}/mix"), Some(&a), part(json!({"start_ms": 2000.0, "end_ms": 5000.0, "fade_in_ms": 300.0, "fade_out_ms": 800.0}))).await;
+    assert_eq!(st, 200, "{m}");
+    let bytes = s.req(Method::GET, m["download_url"].as_str().unwrap().strip_prefix("/api/v1").unwrap()).bearer_auth(&a).send().await.unwrap().bytes().await.unwrap();
+    let samples = u64::from(bytes[21] & 15) << 32 | u64::from(u32::from_be_bytes(bytes[22..26].try_into().unwrap()));
+    assert_eq!(samples, 3 * 48000);
+    let (_, m) = s.post(&format!("/performances/{ix}/mix"), Some(&a), part(json!({"start_ms": 0.0, "end_ms": null, "fade_in_ms": 300.0}))).await;
+    assert_eq!(m["download_url"].as_str().unwrap().strip_prefix("/api/v1").unwrap(), url);
+    for bad in [json!({"start_ms": -1.0}), json!({"end_ms": 1e9}), json!({"start_ms": 3000.0, "end_ms": 3500.0}), json!({"start_ms": 4000.0, "end_ms": 2000.0})] {
+        assert_eq!(s.post(&format!("/performances/{ix}/mix"), Some(&a), part(bad.clone())).await.0, 400, "{bad}");
+    }
     // B 刪除錄音：B 的句子改用原唱補，舊的混音不能再下載，A 的錄音還在。
     assert_eq!(s.call(Method::DELETE, &format!("/performances/{iy}/recording"), Some(&b), Value::Null).await.0, 204);
     assert_eq!(s.get(&url, Some(&a)).await.0, 404);

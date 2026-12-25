@@ -17,6 +17,7 @@
   import { TakeSession } from '@/lib/take/session.svelte';
   import ProfileCard from '@/lib/ui/ProfileCard.svelte';
   import Rank from '@/lib/ui/Rank.svelte';
+  import { quiet } from '@/lib/state/where.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import { PARTS, WEIGHT } from '../profile/stats';
   import Confirm from '../settings/Confirm.svelte';
@@ -73,6 +74,7 @@
   $effect(() => { if (take?.state.error && !exporting) fail(); });
   $effect(() => { if (!playing) return; let raf = 0; const tick = () => { if (audio) { head = audio.currentTime * 1000 * rate; if (stopAt !== null && head >= stopAt) { audio.pause(); stopAt = null; } } raf = requestAnimationFrame(tick); }; raf = requestAnimationFrame(tick); return () => cancelAnimationFrame(raf); });
   const fail = () => toast(t('profile.result.record_failed'), 'bad');
+  /** 主機播歌時不出別的聲音。 */ const hush = () => { audio?.pause(); take?.player.pause(); };
   function toggle() { if (take) { if (live || busy) take.player.pause(); else take.player.play(); return; } if (!audio) return; stopAt = null; if (audio.paused) audio.play().catch(fail); else audio.pause(); }
   function playLine(r: Row) { if (take) { take.player.play(Math.max(0, r.line.start_ms - 400), r.line.end_ms + 300); return; } if (!audio) return; audio.currentTime = Math.max(0, r.line.start_ms - 400) / 1000 / rate; stopAt = r.line.end_ms + 300; audio.play().catch(fail); }
   // 刪除：本人或擁有者
@@ -128,7 +130,7 @@
         <div><h2>{t('profile.result.techniques')}</h2>{#if techs.length}<ul class="tech">{#each techs as x (x.kind)}<li><button type="button" title={t('profile.result.technique_go')} onclick={() => jump(x.at)}><b>{t(`profile.result.technique.${x.kind}`)}</b><span class="num">{t('profile.page.times', { n: x.at.length })}</span><i style:width="{(x.at.length / maxTech) * 100}%"></i></button></li>{/each}</ul>{:else}<p class="dim">{t('profile.result.no_techniques')}</p>{/if}</div>
       </section>
     </div>{/if}
-    {#if perf.recording && !take && ready}<audio bind:this={audio} src={perf.recording} preload="metadata" onplay={() => (playing = true)} onpause={() => (playing = false)} onended={() => (playing = false)}></audio>{/if}
+    {#if perf.recording && !take && ready}<audio bind:this={audio} src={perf.recording} preload="metadata" onplay={() => { if (quiet.ask(hush)) playing = true; else hush(); }} onpause={() => { playing = false; quiet.done(hush); }} onended={() => (playing = false)}></audio>{/if}
   </main>
   <Confirm bind:open={askAll} title={t('profile.result.remove_ask', { title: perf.song_title })} hint={t('profile.result.remove_hint')} action={t('common.delete')} onyes={() => { if (perf) void remove(perf); }} />
   <Confirm bind:open={askRecord} title={t('profile.result.record_ask')} hint={t('profile.result.record_remove_hint')} action={t('common.delete')} onyes={() => { if (perf) void removeRecord(perf); }} />

@@ -159,7 +159,7 @@ fn dispatch(m: Message, pending: &PendingMap, ready: &mut Option<oneshot::Sender
         let waits = m.event.as_deref() == Some("waiting_for_gpu");
         let resumed = std::mem::replace(&mut p.waiting, waits) && !waits;
         drop(map); // The sink is foreign code; never call it with the lock held.
-        if waits { return ctx.emit(TaskEvent::WaitingForGpu { needed_mb: m.needed_mb.unwrap_or(0), free_mb: m.free_mb.unwrap_or(0) }) }
+        if waits { return ctx.emit(TaskEvent::WaitingForGpu { needed_mb: m.needed_mb.unwrap_or(0), free_mb: m.free_mb.unwrap_or(0), smaller: false }) }
         if resumed { ctx.emit(TaskEvent::GpuAcquired) }
         if let Some(value) = m.value { ctx.emit(TaskEvent::Progress { value: value.clamp(0.0, 1.0), done: m.done, total: m.total }) }
     } else if let Some(p) = map.remove(&id) {

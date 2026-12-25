@@ -176,7 +176,7 @@ impl Remote {
     }
     /// 修改工作並通知。`save` 時同時寫入資料庫。
     pub(super) async fn change(&self, id: &str, f: impl FnOnce(&mut Rec), save: bool) {
-        let rec = { let mut g = self.lock(); let Some(w) = g.get_mut(id) else { return }; f(&mut w.rec); w.rec.clone() };
+        let rec = { let mut g = self.lock(); let Some(w) = g.get_mut(id) else { return }; f(&mut w.rec); if w.rec.job.state != JobState::WaitingForGpu { w.rec.job.gpu = None; } w.rec.clone() };
         if save { self.store(&rec).await; }
         let _ = self.events.send(ImportEvent::Job(Box::new(rec.job)));
     }
@@ -381,7 +381,7 @@ impl Remote {
             if let Some(a) = answer { (j.title, j.artist) = (a.title, a.artist); }
             if r.thumbnail.as_ref().is_some_and(|t| t.starts_with("https://")) { j.thumbnail = r.thumbnail; }
             j.asks_name = asks_name;
-            (j.stages, j.eta_ms, j.needs_info, j.needs_models, j.notes) = (r.stages, r.eta_ms, r.needs_info, r.needs_models, r.notes);
+            (j.stages, j.eta_ms, j.needs_info, j.needs_models, j.gpu, j.notes) = (r.stages, r.eta_ms, r.needs_info, r.needs_models, r.gpu, r.notes);
             j.progress = r.progress.clamp(0.0, 1.0) * WORK;
         });
     }
@@ -444,7 +444,7 @@ impl Remote {
         let (host_url, host) = to.map_or((String::new(), None), |(u, n)| (u, Some(n)));
         let title = req.title.clone().or_else(|| match &req.source { ImportSource::File { path } => std::path::Path::new(path).file_stem()?.to_str().map(str::to_string), ImportSource::Url { url } => Some(url.clone()), ImportSource::Upload { .. } | ImportSource::Library { .. } => None }).unwrap_or_default();
         let library_song = match &req.source { ImportSource::Library { song_id } => Some(song_id.clone()), _ => None };
-        let job = ImportJob { id: new_id(), library_song, review: None, needs_models: None, notes: vec![], song_id: None, title, artist: req.artist.clone().unwrap_or_default(), thumbnail: None, state: JobState::Queued, mode: ImportMode::Full, temporary: req.temporary, host, needs_info: None, for_room: req.for_room, asks_name: None, stages: vec![], progress: 0.0, eta_ms: None, error: None, requested_by: by.clone(), created_at: now_ms(), finished_at: None };
+        let job = ImportJob { id: new_id(), library_song, review: None, needs_models: None, gpu: None, notes: vec![], song_id: None, title, artist: req.artist.clone().unwrap_or_default(), thumbnail: None, state: JobState::Queued, mode: ImportMode::Full, temporary: req.temporary, host, needs_info: None, for_room: req.for_room, asks_name: None, stages: vec![], progress: 0.0, eta_ms: None, error: None, requested_by: by.clone(), created_at: now_ms(), finished_at: None };
         let rec = Rec { job: job.clone(), req, by, host_url, key: new_id(), sent: false, upload_id: None, remote_id: None, inner_id: None, past: vec![], replace: false, answer: None, named: false, client, via, remote_song: None };
         self.store(&rec).await;
         self.lock().insert(job.id.clone(), Work { rec, poke: Default::default(), cancel: self.stop.child_token(), heard: Instant::now() });

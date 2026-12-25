@@ -9,10 +9,12 @@
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
   import ConfirmAdd from './queue/ConfirmAdd.svelte';
+  import WhereSound from './queue/WhereSound.svelte';
   import WhichSong from './queue/WhichSong.svelte';
   import Toasts from '@/lib/ui/Toasts.svelte';
   import { watchBadges } from '@/pages/profile/badge-toast';
   import { watchAccount } from './account.svelte';
+  import { watchExports } from '@/lib/take/exports.svelte';
   import { watchSwitches } from './switches.svelte';
   import { go, router } from './router.svelte';
   import Shell from './Shell.svelte';
@@ -33,6 +35,7 @@
   });
   boot();
   $effect(watchBadges); watchAccount(); watchSwitches();
+  watchExports(() => router.path.startsWith('/stage') && !!room.current && !!room.transport?.playing);
 
   $effect(() => {
     const m = router.match, to = router.path; void tries; let live = true; failed = false;
@@ -56,5 +59,5 @@
   </Shell>
 {/if}
 <ConfirmAdd />
-{#if session.ready}<WhichSong />{/if}
+{#if session.ready}<WhichSong /><WhereSound />{/if}
 <Toasts />

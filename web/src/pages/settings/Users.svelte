@@ -24,7 +24,7 @@
   import { errorText, store } from './store.svelte';
   import Switch from './Switch.svelte';
 
-  let people = $state.raw<Profile[] | null>(null), failed = $state(false), pin = $state(false), who = $state<Profile | null>(null), act = $state<'delete' | 'pin' | 'refuse'>('delete'), ask = $state(false), name = $state(''), code = $state(''), error = $state<string | null>(null), busy = $state(false);
+  let people = $state.raw<Profile[] | null>(null), failed = $state(false), pin = $state(false), theirs = $state(false), who = $state<Profile | null>(null), act = $state<'delete' | 'pin' | 'refuse'>('delete'), ask = $state(false), name = $state(''), code = $state(''), error = $state<string | null>(null), busy = $state(false);
   const f = $derived(store.s!.features), d = $derived(store.s!.party.singer_defaults), rule = $derived(store.s!.party.max_per_person), me = $derived(session.me!.profile), owners = $derived(people?.filter((p) => p.role === 'owner').length ?? 0);
   async function load() { failed = false; try { people = await api.profiles(); } catch { failed = true; } }
   onMount(load); const KEY = { delete: 'delete', pin: 'reset', refuse: 'refuse' } as const;
@@ -75,7 +75,7 @@
           {#if !mine}<span class="ren"><IconButton label="{t('settings.users.rename')}{t('common.sep.colon')}{p.name}" onclick={() => { who = p; called = p.name; bad = null; naming = true; }}><Pencil size={20} /></IconButton></span>{/if}
           <div class="do">{#if mine}<span class="dim me">{t(`settings.users.${p.role}`)}</span>{:else}
             {#key people}<Pick label="{t('settings.users.role')}{t('common.sep.colon')}{p.name}" value={p.role} options={[{ value: 'member' as Role, label: t('settings.users.member') }, { value: 'owner' as Role, label: t('settings.users.owner'), disabled: !p.has_pin }]} onchange={(r) => role(p, r)} />{/key}
-            {#if p.role === 'member'}<Button variant="ghost" disabled={!p.has_pin} onclick={() => { who = p; act = 'pin'; ask = true; }}>{t('settings.users.reset_pin')}</Button>{/if}
+            {#if p.role === 'member' && !p.has_pin}<Button variant="ghost" onclick={() => { who = p; theirs = true; }}>{t('settings.users.pin_set')}</Button>{:else if p.role === 'member'}<Button variant="ghost" onclick={() => { who = p; act = 'pin'; ask = true; }}>{t('settings.users.reset_pin')}</Button>{/if}
             <IconButton label="{t('common.delete')}{t('common.sep.colon')}{p.name}" disabled={p.role === 'owner' && owners < 2} onclick={() => { who = p; act = 'delete'; ask = true; }}><Trash2 size={20} /></IconButton>{/if}</div>
           {#if p.role === 'member'}{const v = $derived(limitValue(p))}<div class="lim"><span aria-hidden="true">{t('settings.users.limit')}</span><Pick label="{t('settings.users.limit')}{t('common.sep.colon')}{p.name}" value={v} options={limitOptions(rule, v)} onchange={(x) => limit(p, x)} /></div>{/if}</li>
       {/each}</ul>
@@ -87,6 +87,7 @@
 <Switch id="def_fill" checked={d.fill_in} onchange={(v) => store.save({ party: { singer_defaults: { fill_in: v } } })} />
 <Sheet bind:open={naming} title={t('settings.users.rename_title')} center><form id="rename" class="one" onsubmit={rename}><Field label={t('settings.users.name')} maxlength={24} autocomplete="off" error={bad} bind:value={called} /></form>{#snippet footer()}<Button variant="ghost" onclick={() => (naming = false)}>{t('common.cancel')}</Button><Button type="submit" form="rename" variant="primary" {busy} disabled={!called.trim()}>{t('common.save')}</Button>{/snippet}</Sheet>
 <PinSheet bind:open={pin} title={me.has_pin ? t('settings.users.pin_change') : t('settings.users.pin_set')} ondone={load} />
+<PinSheet bind:open={theirs} title={t('settings.users.pin_for', { name: who?.name ?? '' })} hint={t('settings.users.pin_for_hint')} save={async (v) => { const p = who!; swap(await patch<Profile>(`/profiles/${p.id}`, { pin: v })); toast(t('settings.users.pin_for_done', { name: p.name })); }} />
 <Confirm bind:open={ask} title={t(`settings.users.${KEY[act]}_ask`, { name: who?.name ?? '' })} hint={t(`settings.users.${KEY[act]}_hint`)} action={act === 'delete' ? t('common.delete') : t(act === 'pin' ? 'settings.users.reset_pin' : 'settings.users.refuse')} onyes={yes} />
 
 <style>

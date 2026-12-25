@@ -362,6 +362,27 @@ fn real_scorer_likes_good_singing_with_key_change() {
     assert!(tone.breakdown.pitch < 15.0, "{:?}", tone.breakdown);
 }
 
+/// A song can be sung before its melody is known. It used to stay at 0 points for the rest of it.
+#[test]
+fn a_melody_that_arrives_while_singing_is_scored_from_then_on() {
+    let notes: Vec<(f64, f64, f32)> = (0..16).map(|i| (1000.0 + i as f64 * 500.0, 1450.0 + i as f64 * 500.0, 57.0 + [0.0, 4.0, 7.0, 5.0][i % 4])).collect();
+    let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 40.0, ..Default::default() });
+    let a = stereo(48000 * 10, sine(100.0, 0.1));
+    e.load_samples([Some(&a), None, None], &chart(&[]));
+    e.set_mics(&[mic("m1")]);
+    let ev = e.events();
+    e.set_transport(&transport());
+    let mut singer = Singer { notes: notes.clone(), phase: 0.0 };
+    e.render(48000 * 4, |_, f| singer.sample(f as f64 / 48.0 - 40.0, 0.0)).unwrap();
+    assert!(ev.try_iter().all(|e| !matches!(e, AudioEvent::Live { score, .. } if score.total > 0.0)));
+    e.set_chart(&chart(&notes), None);
+    e.render(48000 * 7, |_, f| singer.sample(f as f64 / 48.0 - 40.0, 0.0)).unwrap();
+    let ev: Vec<_> = ev.try_iter().collect();
+    assert!(ev.iter().any(|e| matches!(e, AudioEvent::Live { .. })));
+    let r = ev.into_iter().find_map(|e| if let AudioEvent::Ended { mut results } = e { results.pop() } else { None }).expect("result").result;
+    assert!(r.breakdown.pitch > 55.0, "{:?}", r.breakdown);
+}
+
 #[test]
 fn scoring_with_chart_offset_and_leakage() {
     // The chart is 500 ms early and says so; the canceller adds delay of its own.

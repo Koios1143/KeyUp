@@ -95,7 +95,7 @@ Four presets set the models: **Fast**, **Balanced** and **Best** for an NVIDIA G
 | Processor only | 1.4 to 2.2 GB | No GPU. Separation takes about three times the length of the song on eight cores |
 | Fast | 8.2 GB | About 4 GB of video memory |
 | Balanced | 9.0 GB | About 4 GB of video memory |
-| Best | 16.9 GB | About 8 GB of video memory, 16 GB of memory |
+| Best | 16.9 GB | 10 GB of video memory (8 GB works while nothing else needs it), 16 GB of memory |
 
 The GPU presets also download a Python environment of about 2.3 GB.
 

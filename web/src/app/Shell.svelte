@@ -5,19 +5,25 @@
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
-  import { updates } from '@/lib/state/updates.svelte';
+  import { desktop, updates } from '@/lib/state/updates.svelte';
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Logo from '@/lib/ui/Logo.svelte';
   import { canImport } from '@/pages/import/allowed';
   import { reviews } from '@/pages/import/reviews.svelte';
+  import { exports } from '@/lib/take/exports.svelte';
+  import ExportRow from './ExportRow.svelte';
   import NowBar from './NowBar.svelte';
+  import UpdateSheet from './UpdateSheet.svelte';
   import { go, router } from './router.svelte';
+  import { quiet } from '@/lib/state/where.svelte';
+  import { away } from './away.svelte';
   import { stageBack } from './stage-back.svelte';
 
   let { bare = false, children }: { bare?: boolean; children: Snippet } = $props();
   /** 等這個人核對的匯入。 */
-  const ask = $derived(reviews.mine.length); $effect(() => reviews.watch({ path: () => router.path, go })); $effect(() => updates.watch({ path: () => router.path, go }));
+  const ask = $derived(reviews.mine.length); $effect(() => reviews.watch({ path: () => router.path, go })); $effect(() => updates.watch(() => router.path));
+  $effect(() => quiet.watch()); $effect(() => away.watch(() => router.path));
   $effect(() => stageBack.watch({ path: () => router.path, go }));
   type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number; /** 有新版本 */ dot?: boolean };
   const links = $derived<Link[]>([
@@ -56,10 +62,12 @@
   </header>
   {@render children()}
   {#if router.path !== '/remote'}<NowBar />{/if}
+  {#if exports.items.length || away.playing}<ExportRow />{/if}
   <nav class="tabs" aria-label={t('common.nav')}>
     {#each tabs as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><l.icon size={24} /><span>{l.label}{@render count(l.n)}</span></a>{/each}
   </nav>
 {/if}
+{#if desktop?.update && desktop.window === 'main'}<UpdateSheet />{/if}
 
 <style>
   /* 進出舞台時導覽列往上收、播放列往下收 */

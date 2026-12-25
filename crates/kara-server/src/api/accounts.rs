@@ -372,29 +372,34 @@ pub async fn history(State(app): State<AppState>, auth: Auth, Path(id): Path<Str
 }
 
 #[derive(serde::Deserialize)]
-pub struct AdminPatch { name: Option<String>, role: Option<Role>, #[serde(default)] reset_pin: bool, #[serde(default)] approve: bool, /** 沒有這個欄位時不變，null 回到一般規則 */ #[serde(default, deserialize_with = "given")] queue_limit: Option<Option<u32>> }
+pub struct AdminPatch { name: Option<String>, role: Option<Role>, #[serde(default)] reset_pin: bool, /** 替成員設定 PIN */ pin: Option<String>, #[serde(default)] approve: bool, /** 沒有這個欄位時不變，null 回到一般規則 */ #[serde(default, deserialize_with = "given")] queue_limit: Option<Option<u32>> }
 fn given<'d, D: serde::Deserializer<'d>>(d: D) -> Result<Option<Option<u32>>, D::Error> { serde::Deserialize::deserialize(d).map(Some) }
-/// 擁有者管理成員：核准新帳號、改名、改角色、清除忘記的 PIN。
+/// 擁有者管理成員：核准新帳號、改名、改角色、設定或清除 PIN。
 pub async fn admin_patch(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(b): Body<AdminPatch>) -> ApiResult<Json<Profile>> {
     let me = auth.owner()?.id.clone();
     if b.role == Some(Role::Guest) || (id == me && b.role.is_some_and(|r| r != Role::Owner)) { return Err(AppError::invalid("role is not allowed")); }
     if b.queue_limit.flatten().is_some_and(|n| n > 99) { return Err(AppError::invalid("queue_limit must be 0-99")); }
     let name = b.name.as_deref().map(profiles::name_ok).transpose()?;
+    // 空字串不能當成「不變」：送出的人會以為已經設定。
+    if b.pin.as_ref().is_some_and(|p| p.is_empty() || b.reset_pin) { return Err(AppError::invalid("set a PIN or clear it")); }
+    let new_pin = hash(b.pin).await?;
+    let unlock = new_pin.is_some();
     let reachable = app.reachable(&app.settings().network);
     let (mut p, dropped, limits) = app.db.write(move |c| {
         let p = profiles::need(c, &id)?;
         if p.role == Role::Guest && !p.pending { return Err(AppError::invalid("guests must create an account themselves")); }
-        if b.role == Some(Role::Owner) && (!p.has_pin || b.reset_pin) { return Err(AppError::invalid("an owner needs a PIN")); }
+        if b.role == Some(Role::Owner) && (!p.has_pin || b.reset_pin || new_pin.is_some()) { return Err(AppError::invalid("an owner needs a PIN of their own")); }
         if b.role == Some(Role::Owner) && reachable && !profiles::pin_long(c, &id)? { return Err(profiles::too_short()); }
         if b.approve || b.role.is_some() { profiles::set_pending(c, &id, false)?; }
-        if b.reset_pin && p.role == Role::Owner { return Err(AppError::invalid("change an owner PIN from /me")); }
+        if (b.reset_pin || new_pin.is_some()) && p.role == Role::Owner { return Err(AppError::invalid("change an owner PIN from /me")); }
         if let Some(n) = &name { if profiles::name_taken(c, n, &id)? { return Err(AppError::conflict("name already in use")); } c.execute("UPDATE profiles SET name=?2 WHERE id=?1", [&id, n])?; }
         if let Some(r) = &b.role { c.execute("UPDATE profiles SET role=?2 WHERE id=?1", [&id, &crate::db::enum_str(r)])?; }
         if let Some(n) = b.queue_limit { c.execute("UPDATE profiles SET queue_limit=?2 WHERE id=?1", rusqlite::params![id, n])?; }
-        let dropped = if b.reset_pin { profiles::set_pin(c, &id, None, None)? } else { vec![] };
+        let dropped = if b.reset_pin || new_pin.is_some() { profiles::set_pin(c, &id, new_pin, None)? } else { vec![] };
         Ok((profiles::need(c, &id)?, dropped, profiles::queue_limits(c)?))
     }).await?;
     for h in dropped { let _ = app.revoked.send(h); }
+    if unlock { app.limiter.forgive(&p.id); }
     app.voices.set_limits(limits);
     app.profile_changed(&p);
     p.queue_limit = app.voices.limit(&p.id);

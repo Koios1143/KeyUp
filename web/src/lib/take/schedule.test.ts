@@ -31,6 +31,12 @@ describe('title and end', () => {
   it('puts the scores over the end of the song', () => { expect(endFrom(100_000, 160_000)).toBe(150_000); expect(endFrom(100_000, 108_000)).toBe(101_000); expect(endFrom(100_000, 104_500)).toBe(100_800); expect(endFrom(100_000, 101_000)).toBe(98_500); expect(endFrom(0, 1000)).toBe(0); });
   it('lasts as long at another speed', () => expect((160_000 - endFrom(100_000, 160_000, 1.25)) / 1.25).toBe(10_000));
 });
+describe('a video that begins in the middle', () => {
+  it('shows a small title at once, or a large one in a long break', () => { expect(introOf(relay, END, 1, 18_200)).toEqual({ from: 18_500, to: 23_200, big: false }); expect(introOf(relay, END, 1, 28_000)).toEqual({ from: 28_300, to: 35_000, big: true }); expect(introOf(relay, END, 2, 18_200).from).toBe(18_800); });
+  it('lets the card come in after the first frame', () => { const { cards, next } = cardsOf(relay, parts, 'relay', END, 1, 19_000); expect(shownAt(cards, 19_100)).toBeNull(); expect(shownAt(cards, 20_500)?.who).toEqual([1]); expect(shownAt(cards, 25_000)?.who).toEqual([0, 1, 2]); expect([...cards, ...next].every((c) => c.from >= 19_600 && c.to > c.from)).toBe(true); });
+  it('shows who sings alone', () => { const p = song(line('0', 12_000, 20_000), line('1', 40_000, 50_000)), c = cardsOf(p, ['a'], 'solo', END, 1, 42_000).cards; expect(shownAt(c, 42_100)).toBeNull(); expect(shownAt(c, 44_000)?.who).toEqual([0]); expect(shownAt(c, 49_500)).toBeNull(); });
+  it('keeps the row of people who sing together', () => { const p = song(line('0', 2000, 5000, 'a'), line('1', 5000, 8000, 'b'), line('2', 30_000, 34_000, 'a')), c = cardsOf(p, ['a', 'b'], 'group', END, 1, 31_000).cards; expect(c).toHaveLength(1); expect(c[0].from).toBe(31_600); });
+});
 describe('score while singing', () => {
   const s = { total: 80, lines: [['0', 90, 'perfect'], ['1', 95, 'perfect'], ['2', 55, 'good']].map(([line_id, score, judge]) => ({ line_id, score, judge })) } as unknown as ScoreResult, m = marksOf(s, relay);
   it('appears after the first line and ends at the total', () => { expect(scoreAt(m, 14_000)).toBeNull(); expect(scoreAt(m, 15_600)).toBeCloseTo(90, 5); expect(scoreAt(m, 50_000)).toBeCloseTo(80, 5); });

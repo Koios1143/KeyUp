@@ -1,6 +1,7 @@
 import { BASE, del, get, patch, post, put, request, tagged, type Page } from './client';
 import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelOptions, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
 import type { Take } from './types/Take';
+import type { TakeDelay } from './types/TakeDelay';
 import type { TakeMix } from './types/TakeMix';
 import type { VoiceFx } from './types/VoiceFx';
 import type { VoiceMeta } from './types/VoiceMeta';
@@ -128,6 +129,8 @@ export const api = {
   putRecording: (id: string, wav: Blob, others: string[], meta: VoiceMeta) => request<Performance>('PUT', `/performances/${id}/recording`, { raw: wav, type: 'audio/wav', query: { ...(others.length ? { also: others.join() } : {}), meta: JSON.stringify(meta) } }),
   /** 一次演唱的全部內容：每個人的成績、聲音與出聲的時間。唱的人與擁有者可以看。 */
   take: (id: string) => get<Take>(`/performances/${id}/take`),
+  /** 自動對齊一個人的錄音，約一到兩秒。`delay_ms` 可以直接放進混音；`sure` 是 false 時只是建議，null 是看不出來。 */
+  takeDelay: (id: string, signal?: AbortSignal) => request<TakeDelay>('GET', `/performances/${id}/delay`, { signal }),
   /** 混成一個檔案（AAC 或 FLAC），從歌曲開頭起，和歌曲一樣長。網址要帶登入資訊下載。 */
   takeMix: (id: string, mix: TakeMix, signal?: AbortSignal) => request<{ download_url: string }>('POST', `/performances/${id}/mix`, { body: mix, signal }),
 
@@ -140,5 +143,7 @@ export const api = {
   room: (code: string) => get<Room>(`/rooms/${code}`),
   /** 換掉本機房間的房號。裡面的人不受影響，會從 room_state 收到新的。 */
   renewRoomCode: (code: string) => post<Room>(`/rooms/${code}/code`),
+  /** 不必加入就暫停主機的房間。 */
+  pauseRoom: (code: string) => post<void>(`/rooms/${code}/pause`),
   createRoom: (name: string, mode: RoomMode) => post<Room>('/rooms', { name, mode }),
 };

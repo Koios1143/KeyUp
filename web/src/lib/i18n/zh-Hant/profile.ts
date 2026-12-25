@@ -15,7 +15,7 @@ export default {
   crop: { title: '調整圖片', hint: '拖曳移動，滾輪或雙指縮放', zoom: '縮放', left: '向左轉 90 度', right: '向右轉 90 度', use: '使用這張圖片', bad: '無法讀取這張圖片。請使用 JPG、PNG 或 WebP 檔案。' },
   login: {
     title: '選擇使用者', create: '建立帳號', guest: '以訪客身分使用', back: '返回', has_pin: '需要 PIN', empty: '這台主機還沒有帳號', load_failed: '無法載入使用者', scroll: '使用者',
-    pin_title: '輸入 PIN', pin_wrong: 'PIN 不正確', pin_clear: '刪除一個數字', pin_ok: '登入', pin_count: '已輸入 {n} 位', pin_text: 'PIN', pin_letters: '使用一般鍵盤', pin_digits: '使用數字鍵盤', locked: '嘗試次數過多，請稍後再試。', host_only: '這個帳號沒有設定 PIN，只能在主機上登入。',
+    pin_title: '輸入 PIN', pin_wrong: 'PIN 不正確', pin_clear: '刪除一個數字', pin_ok: '登入', pin_count: '已輸入 {n} 位', pin_text: 'PIN', pin_letters: '使用一般鍵盤', pin_digits: '使用數字鍵盤', locked: '嘗試次數過多，請稍後再試。', host_only: '這個帳號沒有設定 PIN，只能在主機上登入。', no_pin: '這個帳號沒有設定 PIN，不能從這裡登入。請擁有者到設定 →「使用者」幫你設定。',
     name: '名稱', name_hint: '最多 24 個字', name_need: '請輸入名稱', name_taken: '這個名稱已經有人使用', color: '顏色', custom: '自訂顏色', optional: '頭像與 PIN（選填）', optional_photo: '頭像（選填）', avatar: '選擇頭像', avatar_change: '更換頭像', avatar_remove: '移除頭像', pin: 'PIN', pin_hint: '{n} 位以上的數字。從其他裝置登入時需要輸入。', pin_bad: 'PIN 是 {n} 位以上的數字', code: '房號', code_hint: '從外部網路加入時需要。房號顯示在舞台上。', code_bad: '房號不正確', code_need: '請輸入房號', submit: '建立', part_failed: '帳號已建立，但頭像或顏色沒有存成。請到個人頁再試一次。', disabled: '這台主機不開放建立帳號，請聯絡擁有者。',
     create_off: '主機已關閉建立帳號的功能',
     guest_name: '訪客名稱（選填）', guest_hint: '訪客可以點歌、演唱和評分。超過 24 小時沒有使用，成績與收藏就會刪除。', convert_title: '轉為帳號', convert_hint: '這次的成績、收藏和徽章都會保留。', convert_submit: '轉為帳號',
@@ -35,7 +35,8 @@ export default {
     avatar: '更換頭像', avatar_off: '移除頭像', banner: '更換橫幅', banner_off: '移除橫幅', save: '儲存', saved: '名片已更新', image_saved: '圖片已更新', name_taken: '這個名稱已經有人使用',
   },
   singer: {
-    stage_back: '自動回到舞台', stage_back_hint: '這台電腦點歌後，或 30 秒沒有操作而且待唱清單有歌時，回到舞台。只影響這台裝置。',
+    stage_back: '自動回到舞台', stage_back_hint: '有人點歌時（在這台電腦或用手機），或 30 秒沒有操作而且待唱清單有歌時，這台電腦會回到舞台。只影響這台裝置。',
+    stage_leave: '離開舞台時', stage_leave_hint: '正在播放的歌要怎麼處理。只影響這台裝置。', stage_leaves: { ask: '每次詢問', pause: '暫停', keep: '繼續播放' },
     confirm_add: '點歌前先確認', confirm_add_hint: '避免誤點。關閉後，按下就會直接點歌或插播。',
     fx: '套用我的麥克風效果', fx_hint: '登入後輪到你唱時自動套用。關閉時使用麥克風原本的設定。', fx_mine: '我的效果', fx_edit: '調整', fx_title: '我的麥克風效果', fx_custom: '自訂', fx_where: '變更會自動儲存。音準修正和變聲需要在主機輸出人聲時才有作用。',
     guide: '原唱引導音量', guide_hint: '演唱時原唱的音量。設為 0 就聽不到原唱。', fill_in: '自動補原唱', fill_in_hint: '停止演唱時由原唱接上。', record: '儲存錄音', record_hint: '每次演唱的歌聲存在主機，只有你、合唱者和主機擁有者能聽。共用麥克風時，每個人都開啟才會錄。', record_off: '擁有者已關閉錄音功能。', record_off_mine: '這台主機的錄音功能已關閉。', record_open: '到設定開啟', public: '公開成績', public_hint: '同一台主機的人可以看到你的成績、音域和徽章，並列入排行。',

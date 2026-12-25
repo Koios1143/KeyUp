@@ -61,7 +61,7 @@ The size of the models depends on the processing option and the song languages. 
 | Fast, Balanced (CPU only) | about 1.4 and 2.2 GB | about 0.2 GB more | No Python environment. Lyrics recognition is weaker, and separation takes about three times the length of the song |
 | Fast | 8.2 GB | about 10.7 GB | About 4 GB of video memory or more |
 | Balanced | 9.0 GB | about 11.4 GB | About 4 GB of video memory or more |
-| Best | 16.9 GB | about 19.4 GB | About 8 GB of video memory and 16 GB of memory or more |
+| Best | 16.9 GB | about 19.4 GB | 10 GB of video memory (8 GB works while nothing else needs it) and 16 GB of memory or more |
 
 - Adding Taiwanese Hokkien or Cantonese does not change the size of Fast and Balanced. In Best, Taiwanese adds 4.7 GB and Cantonese adds 3.6 GB. With both, the total is 25.2 GB.
 - Fewer languages mean smaller downloads. With Mandarin only, Balanced is 5.7 GB and Best is 10.1 GB.
@@ -138,7 +138,7 @@ The computer does not go to sleep while importing or singing. You can turn this 
 
 ## Updating
 
-The desktop app asks GitHub once a day whether there is a new version, and shows a notice if there is. Go to Settings → "About" and select "Update" to download and install it. KeyUp closes, installs the new version and opens again. Songs and settings are kept. To stop checking, turn off "Check for new versions" in the same place.
+The desktop app asks GitHub when it starts and once a day whether there is a new version. If there is, it asks whether you want to update now, later, or skip that version. You can also update from Settings → "About". KeyUp closes, installs the new version and opens again. Songs and settings are kept. To stop checking, turn off "Check for new versions" in the same place.
 
 - You cannot update while songs are being imported or sung.
 - The portable copy and the `.deb` package only show the notice, and the server does not check. For these, download the new version and replace the files yourself.

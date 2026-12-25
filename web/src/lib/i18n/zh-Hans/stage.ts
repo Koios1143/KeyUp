@@ -4,7 +4,7 @@ import type { Same } from '../index';
 export default {
   relay: { next: '下一位 {name}', in: '{n} 秒', last: '最后一段', team: '全队 {n}' },
   title: '舞台', singer_n: '歌手 {n}', leave: '离开舞台', by: '{name} 点歌', mirror: '这个页面只显示歌词，声音由另一个舞台播放。',
-  leave_ask: '离开舞台会暂停播放', leave_go: '离开', no_lyrics: '这首歌没有歌词',
+  leave_native: '离开后歌可以继续播放。想每次都一样，可以到“我”→“离开舞台时”设置。', leave_keep: '继续播放', leave_pause: '暂停并离开', leave_ask: '离开舞台会暂停播放', leave_go: '离开', no_lyrics: '这首歌没有歌词',
   changed: { key: '音调 {k}', rate: '速度 {n}%' },
   subs: { ask: '视频自带字幕？', dim: '压暗字幕', raise: '歌词上移', no: '没有字幕' },
   unlock: '点一下开始播放声音', unlock_hint: '浏览器需要先点一下，才能播放声音和使用麦克风。', unlock_go: '开始',

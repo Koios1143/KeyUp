@@ -11,6 +11,8 @@ import { toast } from '@/lib/state/toast.svelte';
 import { lyricsTooBig } from '@/lib/ui/lyrics';
 import { canKeep, tooLong } from './allowed';
 import { readText, upload, type Picked } from './files';
+import { patchOf } from '../settings/options';
+import { store } from '../settings/store.svelte';
 import { guess, isArchive, listKind, listOf, merge, nameless, pair, platformOf, type Platform } from './parse';
 import { isLive as live, isSimple, ready } from './progress';
 import { reviews } from './reviews.svelte';
@@ -145,6 +147,13 @@ class Imports {
     const rest = this.jobs.filter((x) => x.id !== j.id && x.needs_models && !x.host && (answer === 'use_installed' ? x.needs_models.can_use_installed : x.needs_models.can_skip));
     if (answer !== 'download' && !all && rest.length && session.me?.profile.role !== 'guest') toast(t('import.need.rest', { n: rest.length }), 'info', { label: t('import.need.rest_do'), run: () => void this.answerModels(rest[0], answer, true) });
     return true;
+  }
+  /** 等顯示卡記憶體太久時，把模型改為「均衡」。正在等的工作會用新的模型接著做。 */
+  async smaller() {
+    try {
+      const [o, s] = await Promise.all([api.modelOptions(), api.settings()]), { tier, overrides, split_backing } = o.presets.find((p) => p.id === 'balanced')!, n = await api.patchSettings({ models: patchOf({ tier, overrides, split_backing }, s.models.overrides) });
+      if (store.s) store.s = n; this.poll(); toast(t('import.smaller.done', { name: t('settings.models.balanced.l') }));
+    } catch (e) { toast(codeText(e), 'bad'); }
   }
   /** 運算主機連不上時，改在這台處理。 */
   async runHere(j: ImportJob) { try { this.put(await api.retryImport(j.id, { local: true })); this.poll(); } catch (e) { toast(codeText(e), 'bad'); } }

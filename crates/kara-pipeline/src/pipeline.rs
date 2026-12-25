@@ -4,12 +4,12 @@ use crate::{
     Library, PipelineError, Result, eta::Eta, jobs::{JobKind, BY_NAME, JobRecord, Said, add_missing, JobStore, LyricsChoice, SIMPLE, STAGES, with_dependents}, library::new_id,
     ports::{LyricsPort, MediaInput, MediaPort}, stages, turns::{Turn, Turns},
 };
-use kara_core::{ApiError, Chart, ErrorCode, ImportJob, ImportMode, ImportRequest, ImportSettings, ImportSource, InfoRequest, JobState, Lang, LyricConflict, ModelAnswer, ModelRequest, Song, Stage, StageState};
+use kara_core::{ApiError, Chart, ErrorCode, GpuWait, ImportJob, ImportMode, ImportRequest, ImportSettings, ImportSource, InfoRequest, JobState, Lang, LyricConflict, ModelAnswer, ModelRequest, Song, Stage, StageState};
 use futures_util::future::BoxFuture;
 use kara_ml::{MlEngine, TaskCtx, TaskEvent};
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex, MutexGuard, RwLock}, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
-use tokio::{sync::broadcast, task::JoinHandle};
+use tokio::{sync::{broadcast, watch}, task::JoinHandle};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +44,10 @@ pub(crate) struct Job {
     pub(crate) rec: Mutex<JobRecord>,
     pub(crate) cancel: CancellationToken,
     waiting: Mutex<Wait>,
+    /// The stage that waits for the GPU, and since when.
+    gpu_since: Mutex<Option<(Stage, Instant)>>,
+    /// Somebody chose other models while this job waited for the GPU, so there is a person to ask about downloads.
+    pub(crate) attended: AtomicBool,
     emitted: Mutex<Option<Instant>>,
     task: Mutex<Option<JoinHandle<()>>>,
     /// Songs are worked on in the order they were asked for.
@@ -75,6 +79,8 @@ pub struct Pipeline {
     pub(crate) quick: Turns,
     pub(crate) models: Turns,
     seq: AtomicU64,
+    /// See [`Pipeline::models_changed`].
+    chosen: watch::Sender<()>,
     /// Held while the name of a song changes, by the user or by the search for its words.
     pub(crate) naming: Mutex<()>,
     /// Held while a downloaded song goes into the library.
@@ -89,6 +95,8 @@ pub struct Pipeline {
     pub(crate) patience_ms: AtomicU64,
 }
 
+/// Until then a wait for the GPU is normal; after it the user may prefer smaller models.
+const LONG_WAIT: Duration = if cfg!(test) { Duration::from_millis(40) } else { Duration::from_secs(60) };
 /// Downloads at once. More would trip rate limits.
 const DOWNLOADS: usize = 2;
 
@@ -99,7 +107,7 @@ impl Pipeline {
         let records = store.load()?;
         let p = Arc::new(Self {
             library, media, lyrics, engine, settings: RwLock::new(cfg.import), eta: Eta::load(cfg.data_dir.join("stage_times.json")), uploads: cfg.uploads, store,
-            jobs: Default::default(), events: broadcast::channel(1024).0, downloads: Turns::new(DOWNLOADS), quick: Turns::new(1), models: Turns::new(cfg.parallel.clamp(1, 4) as usize), seq: AtomicU64::new(0), naming: Default::default(), adding: Default::default(), searches: Default::default(), on_air: Default::default(), resolving: Default::default(), patience_ms: AtomicU64::new(30 * 60_000),
+            jobs: Default::default(), events: broadcast::channel(1024).0, downloads: Turns::new(DOWNLOADS), quick: Turns::new(1), models: Turns::new(cfg.parallel.clamp(1, 4) as usize), seq: AtomicU64::new(0), chosen: watch::channel(()).0, naming: Default::default(), adding: Default::default(), searches: Default::default(), on_air: Default::default(), resolving: Default::default(), patience_ms: AtomicU64::new(30 * 60_000),
         });
         for mut r in records {
             let mut resume = !r.finished();
@@ -122,6 +130,8 @@ impl Pipeline {
     pub fn engine(&self) -> &Arc<dyn MlEngine> { &self.engine }
     /// Applies to stages that start from now on.
     pub fn configure(&self, s: ImportSettings) { *self.settings.write().unwrap_or_else(|e| e.into_inner()) = s }
+    /// The engine was given other models. Whatever waits for the GPU with the old ones starts its step again.
+    pub fn models_changed(&self) { self.chosen.send_replace(()); }
     pub(crate) fn settings(&self) -> ImportSettings { self.settings.read().unwrap_or_else(|e| e.into_inner()).clone() }
     /// New lyrics for a song wait until nobody sings it any more.
     pub fn watch_songs(&self, f: OnAir) { *self.on_air.write().unwrap_or_else(|e| e.into_inner()) = Some(f) }
@@ -350,7 +360,7 @@ impl Pipeline {
     pub(crate) fn keep_record(&self, r: JobRecord) -> Result<Arc<Job>> { self.store.save(&r)?; Ok(self.register(r)) }
     pub(crate) fn next_number(&self) -> u64 { self.seq.fetch_add(1, Relaxed) }
     fn register(&self, r: JobRecord) -> Arc<Job> {
-        let j = Arc::new(Job { id: r.job.id.clone(), rec: Mutex::new(r), cancel: CancellationToken::new(), waiting: Mutex::new(Wait::No), emitted: Default::default(), task: Default::default(), seq: self.seq.fetch_add(1, Relaxed), place: Default::default(), held: Default::default(), resting: Default::default(), title: Default::default(), wake: Default::default() });
+        let j = Arc::new(Job { id: r.job.id.clone(), rec: Mutex::new(r), cancel: CancellationToken::new(), waiting: Mutex::new(Wait::No), gpu_since: Default::default(), attended: Default::default(), emitted: Default::default(), task: Default::default(), seq: self.seq.fetch_add(1, Relaxed), place: Default::default(), held: Default::default(), resting: Default::default(), title: Default::default(), wake: Default::default() });
         self.jobs.write().unwrap_or_else(|e| e.into_inner()).insert(j.id.clone(), j.clone());
         j
     }
@@ -588,6 +598,7 @@ impl Pipeline {
                 let busy = r.job.stages.iter().any(|s| s.state == StageState::Running);
                 r.job.state = match wait { Wait::Gpu(_) => JobState::WaitingForGpu, Wait::Download(_) => JobState::DownloadingModel, Wait::Models => JobState::WaitingForModels, Wait::Turn if !busy => JobState::Queued, _ if busy => JobState::Running, _ => r.job.state };
             }
+            if r.job.state != JobState::WaitingForGpu { r.job.gpu = None }
             let mut last = lock(&j.emitted);
             let send = persist || last.is_none_or(|t| t.elapsed() >= Duration::from_millis(200));
             if send { *last = Some(Instant::now()) }
@@ -606,9 +617,9 @@ impl Pipeline {
             let Some(p) = p.upgrade() else { return };
             c.touch();
             match e {
-                TaskEvent::WaitingForGpu { .. } => {
+                TaskEvent::WaitingForGpu { needed_mb, free_mb, smaller } => {
                     c.pause();
-                    p.wait(&job, Wait::Gpu(stage));
+                    p.wait_for_gpu(&job, stage, needed_mb, free_mb, smaller);
                 }
                 TaskEvent::GpuAcquired => { c.resume(); p.clear_wait(&job, stage); p.change(&job, true, |_| {}) }
                 TaskEvent::Preparing { step, value } => {
@@ -633,6 +644,7 @@ impl Pipeline {
     pub(crate) fn clear_wait(&self, j: &Job, s: Stage) {
         let mut w = lock(&j.waiting);
         if matches!(*w, Wait::Gpu(x) | Wait::Download(x) if x == s) { *w = Wait::No }
+        lock(&j.gpu_since).take_if(|g| g.0 == s);
     }
     /// Returns when a stage has reported nothing for far too long.
     pub(crate) async fn hung(&self, j: &Job, clock: &Clock) {
@@ -648,6 +660,20 @@ impl Pipeline {
             };
             if lock(&clock.0).2.elapsed() > limit { return }
         }
+    }
+    /// Returns when a stage waits for the GPU with models that were replaced after `chosen` was subscribed.
+    pub(crate) async fn outdated(&self, j: &Job, s: Stage, chosen: &mut watch::Receiver<()>) {
+        if chosen.changed().await.is_err() { return std::future::pending().await }
+        while *lock(&j.waiting) != Wait::Gpu(s) { tokio::time::sleep(Duration::from_millis(if cfg!(test) { 5 } else { 500 })).await }
+    }
+    pub(crate) fn chosen(&self) -> watch::Receiver<()> { self.chosen.subscribe() }
+    /// The memory is measured every few seconds. Only what changes the text on the screen is sent.
+    fn wait_for_gpu(&self, j: &Job, s: Stage, needed_mb: u32, free_mb: u32, smaller: bool) {
+        let since = { let mut g = lock(&j.gpu_since); if g.is_none_or(|g| g.0 != s) { *g = Some((s, Instant::now())) } g.map(|g| g.1.elapsed()).unwrap_or_default() };
+        let now = GpuWait { needed_mb, free_mb, try_smaller: smaller && since >= LONG_WAIT };
+        let new = std::mem::replace(&mut *lock(&j.waiting), Wait::Gpu(s)) != Wait::Gpu(s);
+        let same = !new && lock(&j.rec).job.gpu.as_ref().is_some_and(|g| g.looks_like(&now));
+        if !same { self.change(j, true, |r| r.job.gpu = Some(now)) }
     }
     pub(crate) fn wait(&self, j: &Job, w: Wait) {
         let old = std::mem::replace(&mut *lock(&j.waiting), w);

@@ -394,6 +394,38 @@ async fn a_pin_change_ends_api_tokens_and_roles_reach_open_sockets() {
     s.stop().await;
 }
 
+#[tokio::test]
+async fn the_owner_sets_the_pin_of_a_member() {
+    let s = start(Opts { patch: json!({"features": {"public_api": true}}), ..Default::default() }).await;
+    let (o, oid) = s.owner().await;
+    let (m, id) = s.account("M", Role::Member).await;
+    let (n, _) = s.account("N", Role::Member).await;
+    let set = async |by: &str, who: &str, b: Value| s.call(Method::PATCH, &format!("/profiles/{who}"), Some(by), b).await;
+    // 只有擁有者本人可以，API 憑證不行
+    let api = s.post("/tokens", Some(&o), json!({"name": "x", "scope": "control"})).await.1["token"].as_str().unwrap().to_string();
+    for by in [&n, &m, &api] { assert_eq!(set(by, &id, json!({"pin": "246810"})).await.0, 403); }
+    // 規則和其他地方一樣；擁有者的 PIN 只能自己改，也不能順便升成擁有者
+    for b in [json!({"pin": "123"}), json!({"pin": ""}), json!({"pin": "1".repeat(33)}), json!({"pin": "246810", "reset_pin": true}), json!({"pin": "2468", "role": "owner"})] { assert_eq!(set(&o, &id, b.clone()).await.0, 400, "{b}"); }
+    for b in [json!({"pin": "246810"}), json!({"pin": "246810", "role": "member"})] { assert_eq!(set(&o, &oid, b).await.0, 400); }
+    assert_eq!(s.get("/me", Some(&m)).await.0, 200, "nothing has changed so far");
+    // 對方全部登出，連線中斷，之前的鎖定解除
+    let token = s.post("/tokens", Some(&m), json!({"name": "x", "scope": "control"})).await.1["token"].as_str().unwrap().to_string();
+    let mut w = s.ws_as(json!({"kind": "remote", "token": token}), None, &[LAN]).await;
+    let login = async |pin: &str| s.post("/auth/login", None, json!({"profile_id": id, "pin": pin})).await;
+    assert_eq!(set(&o, &id, json!({"pin": "135790"})).await.0, 200);
+    while login("0000").await.0 != 429 {}
+    let (st, p) = set(&o, &id, json!({"pin": "246810"})).await;
+    assert_eq!(st, 200);
+    assert!(p["has_pin"] == true && p.get("pin").is_none(), "{p}");
+    for t in [&m, &token] { assert_eq!(s.get("/me", Some(t)).await.0, 401); }
+    while !w.next().await.is_null() {}
+    assert_eq!(login("135790").await.0, 401);
+    let (st, me) = login("246810").await;
+    assert_eq!(st, 200, "{me}");
+    assert_eq!(s.get("/me", Some(&n)).await.0, 200, "others stay signed in");
+    s.stop().await;
+}
+
 // ---- 歌詞大小 ----
 #[tokio::test]
 async fn pasted_lyrics_have_the_same_limit_everywhere() {

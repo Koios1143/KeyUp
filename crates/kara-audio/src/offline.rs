@@ -115,6 +115,12 @@ impl OfflineEngine {
         self.load_audio(SongAudio::from_samples(stems), chart, f0);
         self.set_guide(VoiceGuide::new(Some(chart), None, None));
     }
+    /// See [`Engine::set_chart`](crate::Engine::set_chart).
+    pub fn set_chart(&mut self, chart: &Chart, f0: Option<F0Track>) {
+        let c = self.control.chart(chart, f0);
+        self.run(c);
+        self.set_guide(VoiceGuide::new(Some(chart), None, None));
+    }
     /// Key, melody and tempo for the effects. Normally done by `load`.
     pub fn set_guide(&mut self, guide: VoiceGuide) {
         let _ = self.inbox.push(ToRender::Guide(Some(Arc::new(guide))));

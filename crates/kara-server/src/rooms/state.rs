@@ -129,6 +129,14 @@ pub struct ItemPrefs {
     /// 這首歌裡同意錄音的人，不論個人設定。
     pub accepted: HashSet<Id>,
 }
+/// 在舞台上親手調過的導唱音量與補唱。`was` 是當時的個人設定，之後改了個人設定就以設定為準。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Tuned { was: (Option<f32>, Option<bool>), now: (f32, bool) }
+/// 最多記住幾組歌手的調整。
+const MAX_TUNED: usize = 200;
+/// 這首歌是誰在唱；沒有登入的人不分。
+fn who(i: &QueueItem) -> String { i.singers.iter().map(|s| s.profile.as_ref().or(i.requested_by.as_ref()).map_or("", |p| &p.id)).collect::<Vec<_>>().join(",") }
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Timer { Start, Next, Collect }
 
@@ -140,6 +148,10 @@ pub struct RoomInner {
     pub dirty: bool,
     pub empty_since: Option<f64>,
     pub prefs: HashMap<Id, ItemPrefs>,
+    /// 最後一次親手調的導唱音量與補唱。`StageTuning::Stage` 時所有人都用這個值。
+    pub tuned: Option<(f32, bool)>,
+    /// 每個人（或每組人）唱歌時調過的值。`StageTuning::Person` 時只用在他們自己的歌。
+    pub tuned_by: HashMap<String, Tuned>,
     /// 有人親手排過位置的歌（插播、拖曳）。切換點歌順序時留在原位。
     pub pinned: HashSet<Id>,
     /// 目前清單採用的規則；剛啟動時還不知道。
@@ -197,7 +209,7 @@ impl RoomInner {
     pub fn new(id: Id, code: String, name: String, mode: RoomMode, is_local: bool, creator: Option<Id>, mics: Vec<MicConfig>) -> Self {
         Self {
             room: Room { party: Default::default(), feedback: Default::default(), shared_mic: false, is_local, id, code, name, mode, phase: RoomPhase::Idle, host: None, members: vec![], queue: vec![], current: None, history: vec![], queue_locked: false, can_undo: false, transport: Transport::default(), mics, phone_mics: vec![], revision: 1.0 },
-            is_local, creator, conns: HashMap::new(), dirty: true, empty_since: Some(0.0), prefs: HashMap::new(), counter: 0, timer: None, hold: false, command_at: 0.0,
+            is_local, creator, conns: HashMap::new(), dirty: true, empty_since: Some(0.0), prefs: HashMap::new(), tuned: None, tuned_by: HashMap::new(), counter: 0, timer: None, hold: false, command_at: 0.0,
             finished: HashSet::new(), results: vec![], last: None, takes: HashMap::new(), last_broadcast: 0.0, borrowed: HashMap::new(), mics_dirty: false, history: vec![], undo: vec![], sung: false, blocked: vec![], origins: HashMap::new(), old_codes: vec![], phones: HashMap::new(), main_left: 0, main_back: None, pinned: HashSet::new(), fair: None,
         }
     }
@@ -414,6 +426,28 @@ impl RoomInner {
     fn need_control(&self, id: &str, ctx: &Ctx) -> Res<()> {
         if self.room.current.as_ref().is_some_and(|i| self.involved(id, i)) { Ok(()) } else { self.need(id, ctx.party.can_control, "you cannot change someone else's song") }
     }
+    fn pause(&mut self, now: f64) {
+        match self.room.phase {
+            RoomPhase::Ready => { self.hold = true; self.timer = None; }
+            RoomPhase::Singing => {
+                let p = self.position(now);
+                self.anchor(p, now);
+                self.room.transport.playing = false;
+                self.command_at = now;
+                self.stop_collecting();
+                self.transport_changed(None);
+            }
+            _ => {}
+        }
+    }
+    /// 不在這個房間裡的人請它暫停，例如自己進了線上房間而主機還在播歌。規則和在房間裡一樣；`here` 是主機上的畫面。
+    pub fn pause_from_away(&mut self, who: Option<&Profile>, here: bool, ctx: &Ctx) -> Res<()> {
+        let mine = who.is_some_and(|p| self.room.current.as_ref().is_some_and(|c| c.requested_by.as_ref().is_some_and(|r| r.id == p.id) || c.singers.iter().any(|s| s.profile.as_ref().is_some_and(|x| x.id == p.id))));
+        let ok = here || mine || match ctx.party.can_control { PartyLevel::Owner => who.is_some_and(|p| p.role == Role::Owner), PartyLevel::Members => who.is_some_and(|p| p.role != Role::Guest), PartyLevel::Everyone => who.is_some() };
+        if !ok { return err(ErrorCode::Forbidden, "you cannot change someone else's song"); }
+        self.pause(ctx.now);
+        Ok(())
+    }
     /// 會打斷正在唱的人的動作。
     fn need_disrupt(&self, id: &str, ctx: &Ctx) -> Res<()> {
         if self.room.current.as_ref().is_some_and(|i| self.involved(id, i)) { Ok(()) } else { self.need(id, ctx.party.can_skip, "you cannot skip or seek") }
@@ -468,9 +502,18 @@ impl RoomInner {
         let mut item = self.room.queue.remove(0);
         item.scoring &= ctx.scoring;
         for u in &mut self.undo { u.order.retain(|x| *x != item.id); }
-        // 換人唱時不沿用上一位的導唱音量與補唱；有個人偏好的在 `make_current` 套用。
-        let who = |i: &QueueItem| i.singers.iter().map(|s| s.profile.as_ref().or(i.requested_by.as_ref()).map(|p| p.id.clone())).collect::<Vec<_>>();
-        if self.last.as_ref().is_none_or(|l| who(l) != who(&item)) { let d = &ctx.party.singer_defaults; (self.room.transport.mix.lead, self.room.transport.fill_in) = (d.guide_level, d.fill_in); }
+        // 導唱音量與補唱：整個舞台共用時沿用最後調的值；否則用這個人自己的，不沿用上一位的。
+        let d = &ctx.party.singer_defaults;
+        let mut v = (d.guide_level, d.fill_in);
+        match ctx.party.stage_tuning {
+            StageTuning::Stage => if let Some(t) = self.tuned { v = t; },
+            StageTuning::Person => {
+                let own = self.wishes(&item.id);
+                v = (own.0.unwrap_or(v.0), own.1.unwrap_or(v.1));
+                if let Some(x) = self.tuned_by.get(&who(&item)).filter(|x| x.was == own) { v = x.now; }
+            }
+        }
+        (self.room.transport.mix.lead, self.room.transport.fill_in) = v;
         self.make_current(item);
         self.arm_start(ctx.now);
     }
@@ -478,12 +521,24 @@ impl RoomInner {
         self.assign_mics(&mut item);
         let t = &mut self.room.transport;
         (t.key, t.rate) = (item.key, item.rate);
-        if let Some(p) = self.prefs.get(&item.id) {
-            if let Some(g) = p.guide { t.mix.lead = g; }
-            if let Some(f) = p.fill_in { t.fill_in = f; }
-        }
         self.room.current = Some(item);
         self.room.phase = RoomPhase::Ready;
+    }
+    /// 點歌的人在個人設定裡的導唱音量與補唱。
+    fn wishes(&self, item: &str) -> (Option<f32>, Option<bool>) { self.prefs.get(item).map_or((None, None), |p| (p.guide, p.fill_in)) }
+    /// 有人親手調了導唱音量或補唱：下次輪到同樣的人，或整個舞台共用時的下一首，都照這樣。
+    fn keep_tuning(&mut self, how: StageTuning) {
+        let now = (self.room.transport.mix.lead, self.room.transport.fill_in);
+        match (how, &self.room.current) {
+            (StageTuning::Stage, _) => self.tuned = Some(now),
+            (StageTuning::Person, Some(c)) => {
+                let (k, was) = (who(c), self.wishes(&c.id));
+                if self.tuned_by.len() >= MAX_TUNED && !self.tuned_by.contains_key(&k) { self.tuned_by.clear(); }
+                self.tuned_by.insert(k, Tuned { was, now });
+            }
+            (StageTuning::Person, None) => {}
+        }
+        self.dirty = true;
     }
     /// 伺服器重新啟動：目前歌曲從頭開始，等使用者按播放。
     pub fn restore(&mut self, queue: Vec<QueueItem>, current: Option<QueueItem>, history: Vec<HistoryItem>, locked: bool) {
@@ -750,18 +805,7 @@ impl RoomInner {
             }
             M::Pause => {
                 self.need_control(id, ctx)?;
-                match self.room.phase {
-                    RoomPhase::Ready => { self.hold = true; self.timer = None; }
-                    RoomPhase::Singing => {
-                        let p = self.position(now);
-                        self.anchor(p, now);
-                        self.room.transport.playing = false;
-                        self.command_at = now;
-                        self.stop_collecting();
-                        self.transport_changed(None);
-                    }
-                    _ => {}
-                }
+                self.pause(now);
             }
             M::Restart => {
                 self.need_disrupt(id, ctx)?;
@@ -813,7 +857,9 @@ impl RoomInner {
             M::SetMix { mix } => {
                 self.need_control(id, ctx)?;
                 let c = |v: f32| if v.is_finite() { v.clamp(0.0, 1.5) } else { 0.0 };
+                let was = self.room.transport.mix.lead;
                 self.room.transport.mix = Mix { instrumental: c(mix.instrumental), lead: c(mix.lead), backing: c(mix.backing), mic: c(mix.mic) };
+                if self.room.transport.mix.lead != was { self.keep_tuning(ctx.party.stage_tuning); }
                 self.transport_changed(None);
             }
             M::SetLoop { loop_ms } => {
@@ -823,7 +869,7 @@ impl RoomInner {
                 self.transport_changed(None);
             }
             M::SetGuideVoice { voice } => { self.need_control(id, ctx)?; self.room.transport.guide_voice = voice; self.transport_changed(None); }
-            M::SetFillIn { on } => { self.need_control(id, ctx)?; self.room.transport.fill_in = on; self.transport_changed(None); }
+            M::SetFillIn { on } => { self.need_control(id, ctx)?; self.room.transport.fill_in = on; self.keep_tuning(ctx.party.stage_tuning); self.transport_changed(None); }
             M::Dequeue { item_id } => {
                 let i = self.find(&item_id)?;
                 self.need_item(id, &self.room.queue[i], ctx.party.can_clear)?;

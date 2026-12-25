@@ -8,14 +8,14 @@
   import { PIN_MIN, pinOk } from '@/lib/ui/pin';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { errorText } from './store.svelte';
-  /** 設定自己的 PIN。成功後呼叫 `ondone`。 */
-  let { open = $bindable(false), title, hint, ondone }: { open?: boolean; title: string; hint?: string; ondone?: () => void } = $props();
+  /** 設定自己的 PIN，或由 `save` 替別人設定。成功後呼叫 `ondone`。 */
+  let { open = $bindable(false), title, hint, save: other, ondone }: { open?: boolean; title: string; hint?: string; save?: (pin: string) => Promise<void>; ondone?: () => void } = $props();
   let pin = $state(''), again = $state(''), error = $state<string | null>(null), busy = $state(false);
   $effect(() => { if (open) { pin = again = ''; error = null; } });
   async function save() {
     if (!pinOk(pin)) { error = t('profile.login.pin_bad', { n: PIN_MIN }); return; } if (pin !== again) { error = t('settings.users.pin_differ'); return; }
     busy = true; error = null;
-    try { await api.patchMe({ pin }); await session.refresh(); open = false; toast(t('settings.users.pin_saved')); ondone?.(); } catch (e) { error = errorText(e); }
+    try { if (other) await other(pin); else { await api.patchMe({ pin }); await session.refresh(); toast(t('settings.users.pin_saved')); } open = false; ondone?.(); } catch (e) { error = errorText(e); }
     busy = false;
   }
 </script>

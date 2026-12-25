@@ -4,6 +4,7 @@
   import { jobText, span } from '@/app/queue/format';
   import { queue } from '@/app/queue/state.svelte';
   import { askAdd, type Who } from '@/app/queue/ask.svelte';
+  import { listen } from '@/app/queue/sound.svelte';
   import { whyText } from '@/app/queue/queue';
   import { go } from '@/app/router.svelte';
   import { api, ApiFail, fileUrl, type ErrorCode, type Playlist, type PlaylistItem, type Song } from '@/lib/api';
@@ -74,6 +75,7 @@
     await queue.addMany(l.length, () => { for (const i of next ? l.toReversed() : l) room.send({ type: 'enqueue', song_id: i.song!.id, key: i.key ?? null, next, singers: who?.singers ?? [], relay: who?.relay ?? null }); }); busy = false; if (picking) { picking = false; sel = new Set(); }
   }
   const one = (i: PlaylistItem, next = false) => { if (i.song) askAdd.want(i.song, { next, key: i.key }, (who) => void enqueue([i], next, who)); };
+  const playAll = (shuffle: boolean) => { if (list) listen.gate({ playlist: { id: list.id, shuffle } }, () => void enqueueAll(shuffle)); };
   async function enqueueAll(shuffle: boolean) { if (!list || blocked()) return; busy = true; const id = list.id; await queue.addMany(ready.length, () => room.send({ type: 'enqueue_playlist', playlist_id: id, shuffle })); busy = false; }
   async function del() { if (!list) return; busy = true; try { await api.deletePlaylist(list.id); toast(t('playlists.deleted', { name: list.name })); go('/playlists', true); } catch (e) { fail(e); } busy = false; }
 
@@ -97,8 +99,8 @@
         <div class="about"><h1>{list.name}</h1>
           <p class="num">{[items.length ? t('playlists.summary', { n: items.length, t: span(total) }) : t('common.songs_count', { n: 0 }), ready.length < items.length ? t('playlists.ready', { ready: ready.length, n: items.length }) : '', list.owner && list.owner.id !== me?.id ? t('playlists.by', { name: list.owner.name }) : '', t(`playlists.vis.${visibility(list)}`)].filter(Boolean).join(t('common.sep.comma'))}</p>
           <div class="act">
-            <Button variant="primary" disabled={!ready.length || !!can.add} {busy} onclick={() => enqueueAll(false)}><ListPlus size={20} />{t('playlists.play')}</Button>
-            <Button disabled={ready.length < 2 || !!can.add || busy} onclick={() => enqueueAll(true)}><Shuffle size={20} />{t('playlists.shuffle')}</Button>
+            <Button variant="primary" disabled={!ready.length || !!can.add} {busy} onclick={() => playAll(false)}><ListPlus size={20} />{t('playlists.play')}</Button>
+            <Button disabled={ready.length < 2 || !!can.add || busy} onclick={() => playAll(true)}><Shuffle size={20} />{t('playlists.shuffle')}</Button>
             {#if member}<span class="icons">
               {#if manage}<IconButton label={t('playlists.edit')} onclick={() => (editing = true)}><Pencil size={21} /></IconButton>{/if}
               {#if member && items.length}<Button variant="ghost" disabled={!ready.length} onclick={() => { target = []; exporting = true; }}><Upload size={20} />{t('playlists.export')}</Button>{/if}

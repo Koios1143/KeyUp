@@ -9,6 +9,7 @@ import type { Take } from '@/lib/api/types/Take';
 import type { TakeMix } from '@/lib/api/types/TakeMix';
 import type { TakeVoice } from '@/lib/api/types/TakeVoice';
 import { ramps, type Span } from '@/lib/take/envelope';
+import { levelAt } from '@/lib/take/range';
 import { applyPlan, EACH } from '@/lib/take/plan';
 import { demoChart, demoSong, demoStems, DURATION, wav } from '@/stage/demo/song';
 import { rankOf } from './mock-profile';
@@ -70,10 +71,13 @@ export function takeMock(world: { songs: Song[]; profiles: Profile[]; performanc
   };
   const mixed = async (id: string, m: TakeMix): Promise<Blob> => {
     const b = of(id)!, rate = b.all[0].rate, s = await sources(), length = Math.round((DURATION / 1000 / rate) * SR), parts = await Promise.all((['instrumental', 'backing', 'lead'] as const).map((k) => stretched(s[k], rate))),
-      out = await render(length, 2, (c) => {
+      all = await render(length, 2, (c) => {
         const bus = c.createDynamicsCompressor(); bus.threshold.value = -3; bus.knee.value = 0; bus.ratio.value = 20; /* 扣掉壓縮器自動補的音量 */ const trim = c.createGain(); trim.gain.value = 10 ** (-1.71 / 20); bus.connect(trim).connect(c.destination); const play = (buf: AudioBuffer, gain: number, at = 0, w: Span[] = []) => { if (!gain) return; const n = c.createBufferSource(), g = c.createGain(), e = c.createGain(); n.buffer = buf; g.gain.value = gain; ramps(w, 0).forEach((q, i) => { const t = Math.max(0, q.t / 1000 / rate + at); if (i) e.gain.linearRampToValueAtTime(q.v, t); else e.gain.setValueAtTime(q.v, t); }); n.connect(g).connect(e).connect(bus); n.start(Math.max(0, at), Math.max(0, -at)); };
         play(parts[0], m.instrumental); play(parts[1], m.backing); play(parts[2], m.lead); if (m.fill) play(parts[2], 1 - Math.min(1, m.lead), 0, b.take.fill); for (const v of m.voices) { const p = b.all.find((x) => x.id === v.performance_id)!, w = b.take.voices.find((x) => x.performance_id === p.id)!.windows; play(voice(p), v.gain, v.delay_ms / 1000, w); }
       });
+    // 只要一段：和伺服器相同，整首混好再剪
+    const from = m.start_ms ?? 0, to = m.end_ms ?? DURATION, cut = { from, to, in: m.start_ms ? m.fade_in_ms : 0, out: m.end_ms ? m.fade_out_ms : 0, ends: !!m.end_ms }, i0 = Math.round((from / 1000 / rate) * SR), n = Math.max(1, Math.round((to / 1000 / rate) * SR) - i0), out = new AudioBuffer({ length: n, sampleRate: SR, numberOfChannels: 2 });
+    for (const k of [0, 1]) { const x = out.getChannelData(k); x.set(all.getChannelData(k).subarray(i0, i0 + n)); for (let i = 0; i < n; i++) x[i] *= levelAt(cut, from + (i * 1000 * rate) / SR, rate); }
     if (m.format === 'flac') return wav(out.getChannelData(0)); if (Q.get('aac')) { const l = out.getChannelData(0); return (await fetch(Q.get('aac')!, { method: 'POST', body: wav(l) })).blob(); }
     const mb = await import('mediabunny'), target = new mb.BufferTarget(), o = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: 'in-memory' }), target }), src = new mb.AudioBufferSource({ codec: 'aac', quality: new mb.Quality({ bitrate: 192_000 }) }); o.addAudioTrack(src); await o.start(); await src.add(out); src.close(); await o.finalize(); return new Blob([target.buffer!], { type: 'audio/mp4' });
   };
@@ -88,8 +92,10 @@ export function takeMock(world: { songs: Song[]; profiles: Profile[]; performanc
     if (away && p === '/songs/demo') return { ...song, away: true };
     if (away && p === '/imports' && method === 'POST') { setTimeout(() => (away = false), 3000); return { id: 'fetch', state: 'running' }; }
     if (here && p === '/songs/demo') return song; if (here && p === '/songs/demo/chart') return base;
-    const m = p.match(/^\/performances\/([^/]+)(?:\/(take|mix))?$/), b = m && of(m[1]); if (!m || !b) return undefined;
+    const m = p.match(/^\/performances\/([^/]+)(?:\/(take|mix|delay))?$/), b = m && of(m[1]); if (!m || !b) return undefined;
     if (method === 'GET' && !m[2]) return b.all.find((x) => x.id === m[1]); if (m[2] === 'take') return structuredClone(away ? { ...b.take, song: null } : b.take);
+    // 自動對齊：a 很確定，b 只是建議，其他人看不出來
+    if (m[2] === 'delay') { await new Promise((ok) => setTimeout(ok, 900)); return /-a$|^solo$/.test(m[1]) ? { delay_ms: -87, sure: true, by: 'speaker' } : m[1].endsWith('-b') ? { delay_ms: -140, sure: false, by: 'singing' } : { delay_ms: null, sure: false, by: null }; }
     if (m[2] === 'mix') { if (Q.has('mixfail')) throw new ApiFail({ code: 'internal', message: 'mock', retryable: true }, 500); return { download_url: URL.createObjectURL(await mixed(m[1], body as TakeMix)) }; }
     return undefined;
   };

@@ -136,6 +136,10 @@ impl NativeAudio for Native {
             Ok(())
         }).await
     }
+    fn set_chart(&self, s: StageLoad) {
+        let (Some(e), Some(chart)) = (self.engine(), &s.chart) else { return };
+        e.set_chart(&SongPaths { f0: s.f0, ..SongPaths::from_song(&s.dir, &s.song) }, chart);
+    }
     fn set_transport(&self, t: &Transport) { if let Some(e) = self.engine() { e.set_transport(t); } }
     fn set_mics(&self, mics: &[MicConfig]) {
         self.lock().settings.mics = mics.to_vec();

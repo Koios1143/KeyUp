@@ -1,7 +1,7 @@
 //! 唱完之後：回放、分軌與匯出用的混音。
 //! 算好的檔案放在 `takes` 資料夾，檔名以 `key` 開頭，錄音刪除時一起刪；只是暫存，隨時可以重算。
 use super::{Body, performances::{listenable, recording_file}};
-use crate::{error::{ApiResult, AppError}, files, library, performances, profiles, security::Auth, services::{MixPlan, TakeSong, VoicePart}, state::{App, AppState}, util::sha256_hex};
+use crate::{error::{ApiResult, AppError}, files, library, performances, profiles, security::Auth, services::{MixCut, MixPlan, TakeSong, VoicePart}, state::{App, AppState}, util::sha256_hex};
 use axum::{Json, extract::{Path, Query, State}, http::{HeaderMap, Method}, response::Response};
 use kara_core::*;
 use std::{path::PathBuf, time::Duration};
@@ -139,8 +139,33 @@ pub async fn stem(State(app): State<AppState>, auth: Auth, Path((id, stem)): Pat
     let name = cached(&app, &key(&p), &what, &files, "flac", |out, stop| async move { Ok(svc.stem(t, stem, out, stop).await?) }).await?;
     send(&app, name.ok_or_else(|| AppError::not_found("stem"))?, &method, &headers).await
 }
+/// 這份錄音和歌曲差多少，不必自己拖曳對齊。
+pub async fn delay(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Json<TakeDelay>> {
+    let p = listenable(&app, &auth, id).await?;
+    let meta = need_voice(&p)?;
+    let raw = recording_file(&app, &p.id).await?;
+    let s = sung(&app, &p).await?.ok_or_else(|| AppError::not_found("song"))?;
+    let t = song_of(&app, s, meta)?;
+    let _one = app.rendering.acquire().await.map_err(AppError::internal)?;
+    let cancel = CancellationToken::new();
+    let _stop = cancel.clone().drop_guard();
+    Ok(Json(app.services.takes.delay(t, raw, cancel).await?))
+}
 #[derive(serde::Serialize)]
 pub struct Mixed { download_url: String }
+/// 剪輯最短的長度。
+const MIN_CUT: f64 = 1000.0;
+/// 要歌曲的哪一段；整首時是 None，和沒有給範圍共用同一個暫存。
+fn cut_of(m: &TakeMix, duration: f64) -> ApiResult<Option<MixCut>> {
+    let (from, to) = (m.start_ms.unwrap_or(0.0), m.end_ms.unwrap_or(duration));
+    // 瀏覽器量到的長度可能多幾毫秒。
+    if !(from.is_finite() && to.is_finite() && from >= 0.0 && to <= duration + 1000.0) { return Err(AppError::invalid("the range is outside the song")); }
+    let to = to.min(duration);
+    if from <= 0.0 && to >= duration { return Ok(None); }
+    if to - from < MIN_CUT { return Err(AppError::invalid("the range is too short")); }
+    let fade = |f: f32| if f.is_finite() { f.clamp(0.0, 5000.0) } else { 0.0 };
+    Ok(Some(MixCut { from, to, fade_in: fade(m.fade_in_ms), fade_out: fade(m.fade_out_ms) }))
+}
 pub async fn mix(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(m): Body<TakeMix>) -> ApiResult<Json<Mixed>> {
     let p = listenable(&app, &auth, id).await?;
     let list = all(&app, &p).await?;
@@ -156,7 +181,7 @@ pub async fn mix(State(app): State<AppState>, auth: Auth, Path(id): Path<String>
         if gain(v.gain) <= 0.0 { continue; }
         voices.push(VoicePart { raw: recording_file(&app, &x.id).await?, fx: v.fx.clone().or_else(|| own.fx.clone()).unwrap_or_default().clamped(), gain: gain(v.gain), delay_ms: if v.delay_ms.is_finite() { v.delay_ms.clamp(-500.0, 500.0) } else { 0.0 }, windows: windows(x) });
     }
-    let plan = MixPlan { instrumental: gain(m.instrumental), backing: gain(m.backing), lead: gain(m.lead), fill: if m.fill { fill } else { vec![] }, voices, format: m.format };
+    let plan = MixPlan { instrumental: gain(m.instrumental), backing: gain(m.backing), lead: gain(m.lead), fill: if m.fill { fill } else { vec![] }, voices, format: m.format, cut: cut_of(&m, s.song.duration_ms as f64)? };
     let what = format!("mix {} {} {plan:?}", serde_json::to_string(&s.song.stems)?, serde_json::to_string(&(meta.rate, &meta.keys))?);
     let (t, svc) = (song_of(&app, s, meta)?, app.services.takes.clone());
     let ext = match m.format { TakeFormat::M4a => "m4a", TakeFormat::Flac => "flac" };

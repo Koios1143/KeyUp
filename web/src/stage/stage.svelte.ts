@@ -250,7 +250,7 @@ export class Stage {
     this.tell(playing, position_ms);
   }
   /** 主動離開舞台：先淡出，再告訴房間已經暫停在這裡。重新整理頁面不算離開，會自己接著播。 */
-  async rest(ms: number) { const e = this.engine; if (e?.playing) await e.hush?.(ms); if (this.role === 'host' && this.adjust && room.transport?.playing && room.room?.phase === 'singing') room.send({ type: 'pause' }); }
+  async rest(ms: number) { const e = this.engine; if (e?.playing) await e.hush?.(ms); if ((this.role === 'host' || this.role === 'native') && this.adjust && room.transport?.playing && room.room?.phase === 'singing') room.send({ type: 'pause' }); }
   private tell(playing: boolean, position_ms: number) { this.told = { playing, position_ms, at: socket.now(), rate: this.rate }; room.send({ type: 'position', position_ms, playing }); }
   private flush() { for (const [part, frames] of this.outbox) if (frames.length) rtc.sendPitch(part, frames.splice(0, 100)); }
   /** 每個畫面呼叫一次，回傳喇叭此刻的位置。 */

@@ -15,7 +15,7 @@ pub enum TaskEvent {
     /// `value` is 0–1.
     Progress { value: f32, done: Option<u32>, total: Option<u32> },
     /// The task needs more free VRAM than there is and is waiting. Repeated while waiting.
-    WaitingForGpu { needed_mb: u32, free_mb: u32 },
+    WaitingForGpu { needed_mb: u32, free_mb: u32, /** The models of the balanced preset would need less. */ smaller: bool },
     /// The wait is over.
     GpuAcquired,
     /// A setup step is running first, e.g. `install_worker` or `download:<model id>`.

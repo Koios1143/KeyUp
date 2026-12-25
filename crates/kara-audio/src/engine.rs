@@ -310,6 +310,17 @@ impl Engine {
         self.known(mic_id)?;
         self.inner.device.send(DeviceCmd::Speaker(mic_id.into(), level_db.map_or(0.0, mic_gain))).map_err(|_| Error::Stopped)
     }
+    /// Gives the loaded song another chart without interrupting it. The score starts over, and only
+    /// what is sung from now on counts.
+    pub fn set_chart(&self, song: &SongPaths, chart: &Chart) {
+        let i = &self.inner;
+        if lock(&i.song).is_none() {
+            return;
+        }
+        let guide = Arc::new(VoiceGuide::new(Some(chart), song.musical_key.as_deref(), song.bpm));
+        i.run(lock(&i.control).chart(chart, song.f0.clone()));
+        let _ = i.device.send(DeviceCmd::Guide(guide));
+    }
     pub fn set_scoring(&self, on: bool) {
         let mut o = lock(&self.inner.options);
         o.scoring = on;

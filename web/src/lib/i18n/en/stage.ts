@@ -3,7 +3,7 @@ import type { Same } from '../index';
 export default {
   relay: { next: 'Next: {name}', in: '{n} s', last: 'Last turn', team: 'Team {n}' },
   title: 'Stage', singer_n: 'Singer {n}', leave: 'Leave stage', by: '{name}’s request', mirror: 'This screen only shows lyrics. Another stage plays the sound.',
-  leave_ask: 'Leaving the stage pauses playback', leave_go: 'Leave', no_lyrics: 'This song has no lyrics',
+  leave_native: 'The song can keep playing on the host. You can choose a default under Me → When leaving the stage.', leave_keep: 'Keep playing', leave_pause: 'Pause and leave', leave_ask: 'Leaving the stage pauses playback', leave_go: 'Leave', no_lyrics: 'This song has no lyrics',
   changed: { key: 'Key {k}', rate: 'Speed {n}%' },
   subs: { ask: 'Does the video already have subtitles?', dim: 'Dim them', raise: 'Raise lyrics', no: 'No subtitles' },
   unlock: 'Click to turn on sound', unlock_hint: 'The browser needs one click before it can play sound and use the mic.', unlock_go: 'Start',

@@ -136,6 +136,8 @@ pub async fn native_audio(app: AppState) {
     let (mut sent, mut mics): (Option<Transport>, Vec<MicConfig>) = (None, vec![]);
     let (mut slots, mut plan): (Vec<SingerSlot>, Option<String>) = (vec![], None);
     let mut take = Recording::default();
+    // 引擎正在用的譜面，以及那時的歌曲資料。歌可以先唱、音高晚一點才算好，好了要換上去。
+    let (mut charted, mut song): (Option<Chart>, Option<Song>) = (None, None);
     if app.native_active() {
         let a = app.live_audio();
         if let Err(e) = app.services.audio.configure(&a).await { tracing::error!("native audio: {e}"); }
@@ -162,7 +164,12 @@ pub async fn native_audio(app: AppState) {
                     sent = None;
                     take.clear();
                     (slots, plan) = (item.singers.clone(), divided);
-                    if let Err(e) = load(&app, &item).await {
+                    song = Some(item.song.clone());
+                    let r = match stage_load(&app, &item).await {
+                        Ok(l) => { charted = l.chart.clone(); app.services.audio.load(l).await }
+                        Err(e) => Err(e),
+                    };
+                    if let Err(e) = r {
                         tracing::error!("load {}: {e}", item.song.id);
                         // 引擎裡還是上一首，不拿掉的話會以這首的名義播放。
                         app.services.audio.stop();
@@ -171,6 +178,17 @@ pub async fn native_audio(app: AppState) {
                         failed = Some(item.id);
                         room.lock().broadcast(&ServerMessage::Error { error: e }, false, None);
                         continue;
+                    }
+                }
+                if song.as_ref() != Some(&item.song) {
+                    song = Some(item.song.clone());
+                    // 已經有音高的歌唱到一半不換，分數才不會重來。
+                    if phase == RoomPhase::Ready || charted.as_ref().is_none_or(|c| c.notes.is_empty()) {
+                        match stage_load(&app, &item).await {
+                            Ok(l) if l.chart.is_some() && l.chart != charted => { charted = l.chart.clone(); app.services.audio.set_chart(l); }
+                            Ok(_) => {}
+                            Err(e) => tracing::warn!("chart of {}: {e}", item.song.id),
+                        }
                     }
                 }
                 if item.singers != slots { app.services.audio.set_singers(&item.singers, app.settings().difficulty); slots = item.singers.clone(); }
@@ -220,7 +238,7 @@ pub async fn native_audio(app: AppState) {
         }
     }
 }
-async fn load(app: &AppState, item: &QueueItem) -> Result<(), ApiError> {
+async fn stage_load(app: &AppState, item: &QueueItem) -> Result<StageLoad, ApiError> {
     let dir = library::dir(&app.library(), &item.song.id).map_err(|e| e.0)?;
     let d = dir.clone();
     // 原唱音高只影響抑揚分數，讀不到就不用。
@@ -228,7 +246,7 @@ async fn load(app: &AppState, item: &QueueItem) -> Result<(), ApiError> {
     let mut chart = chart.map_err(|e| e.0)?;
     if let (Some(c), Some(p)) = (&mut chart, item.plan()) { relay_chart(c, p); }
     let s = app.settings();
-    app.services.audio.load(StageLoad { item_id: item.id.clone(), song: item.song.clone(), dir, chart, singers: item.singers.clone(), relay: item.plan().is_some(), difficulty: s.difficulty, f0, scoring: s.features.scoring && item.scoring && item.song.mode == ImportMode::Full }).await
+    Ok(StageLoad { item_id: item.id.clone(), song: item.song.clone(), dir, chart, singers: item.singers.clone(), relay: item.plan().is_some(), difficulty: s.difficulty, f0, scoring: s.features.scoring && item.scoring && item.song.mode == ImportMode::Full })
 }
 /// 只有效果或音量不同時不重開裝置，拉滑桿時聲音才不會中斷。
 fn update_mics(audio: &dyn crate::services::NativeAudio, old: &[MicConfig], new: &[MicConfig]) {

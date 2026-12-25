@@ -77,6 +77,19 @@ model! {
 }
 model! { pub enum JobState { Queued, Running, WaitingForGpu, WaitingForHost, DownloadingModel, /** 等使用者決定缺少的模型，見 `needs_models`。 */ WaitingForModels, Done, Failed, Cancelled } }
 model! {
+    pub struct GpuWait {
+        pub needed_mb: u32,
+        pub free_mb: u32,
+        /// 已經等了約一分鐘，而且「均衡」的模型需要的記憶體較少。
+        #[serde(default)]
+        pub try_smaller: bool,
+    }
+}
+impl GpuWait {
+    /// 畫面上看不看得出差別：GB 取到小數一位，需要的進位、剩下的捨去，才不會出現需要與剩餘相同卻還在等的情形。
+    pub fn looks_like(&self, o: &Self) -> bool { let shown = |w: &Self| ((w.needed_mb * 10).div_ceil(1024), w.free_mb * 10 / 1024, w.try_smaller); shown(self) == shown(o) }
+}
+model! {
     pub struct ImportJob {
         pub id: Id,
         pub song_id: Option<Id>,
@@ -111,6 +124,9 @@ model! {
         /// 需要尚未安裝的模型。工作停在這裡等使用者決定，其他歌曲照常進行。
         #[serde(default)]
         pub needs_models: Option<ModelRequest>,
+        /// `waiting_for_gpu` 時還差多少記憶體，其他狀態為 null。
+        #[serde(default)]
+        pub gpu: Option<GpuWait>,
         #[serde(default)]
         pub notes: Vec<JobNote>,
         pub stages: Vec<StageStatus>,

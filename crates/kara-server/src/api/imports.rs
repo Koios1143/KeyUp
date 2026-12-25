@@ -92,7 +92,7 @@ pub async fn batch(State(app): State<AppState>, auth: Auth, Body(b): Body<Batch>
         let made = match allowed { Ok(()) => submit(&app, &auth, r).await, Err(e) => Err(e) };
         out.push(match made {
             Ok(j) => j,
-            Err(e) => ImportJob { id: new_id(), library_song: None, review: None, needs_models: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, for_room: false, asks_name: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.id.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
+            Err(e) => ImportJob { id: new_id(), library_song: None, review: None, needs_models: None, gpu: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, for_room: false, asks_name: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.id.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
         });
     }
     Ok((StatusCode::ACCEPTED, Json(out)))

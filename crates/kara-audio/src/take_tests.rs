@@ -79,7 +79,7 @@ fn off() -> VoiceFx {
     FxPreset::Off.fx()
 }
 fn job(paths: SongPaths, duration_ms: f64) -> Mix {
-    Mix { paths, meta: meta(1.0, &[(0.0, 0)]), guide: None, instrumental: 1.0, backing: 0.0, lead: 0.0, fill: vec![], voices: vec![], duration_ms }
+    Mix { paths, meta: meta(1.0, &[(0.0, 0)]), guide: None, instrumental: 1.0, backing: 0.0, lead: 0.0, fill: vec![], voices: vec![], duration_ms, cut: None }
 }
 fn sung(path: &Path) -> Voice {
     Voice { path: path.into(), fx: off(), gain: 1.0, delay_ms: 0.0, windows: vec![] }
@@ -264,6 +264,42 @@ fn a_mix_is_in_time_and_only_where_it_should_be() {
     mix(&j, &out, &mut go()).unwrap();
     let x = read(&out);
     assert!(rms(ms(&x, 0.0, 999.0)) == 0.0 && rms(ms(&x, 1220.0, 1290.0)) < 0.005 && rms(ms(&x, 1320.0, 1480.0)) > 0.02);
+}
+
+/// The same samples as in the whole mix, with effects, limiter, key and speed.
+#[test]
+fn a_cut_is_the_same_part_of_the_whole_mix() {
+    let d = Dir::new("take-cut");
+    let n = 48000 * 12;
+    let paths = SongPaths { instrumental: d.stem("i.flac", n, |i| noise(i) * 2.0 + burst(i)), lead: d.stem("l.flac", n, sine(700.0, 0.4)), ..Default::default() };
+    let raw = d.flac("a.flac", &(0..n).map(|i| burst(i) + sine(330.0, 0.5)(i)).collect::<Vec<_>>(), 1);
+    let (whole, part) = (d.0.join("whole.flac"), d.0.join("part.flac"));
+    let cut = |start_ms, end_ms, fade_in_ms, fade_out_ms| Cut { start_ms, end_ms, fade_in_ms, fade_out_ms };
+    for (rate, key) in [(1.0, 0), (1.25, 2)] {
+        let hall = VoiceFx { echo: 0.6, echo_ms: 280.0, ..FxPreset::Concert.fx() };
+        let j = Mix { meta: meta(rate, &[(0.0, 0), (2500.0, key)]), fill: vec![(3000.0, 5000.0)], voices: vec![Voice { fx: hall, gain: 1.5, windows: vec![(1000.0, 7000.0)], ..sung(&raw) }], ..job(paths.clone(), 12_000.0) };
+        mix(&j, &whole, &mut go()).unwrap();
+        let all = read(&whole);
+        for c in [cut(3210.0, 8456.7, 400.0, 1200.0), cut(0.0, 5000.0, 400.0, 0.0), cut(6000.0, 12_000.0, 0.0, 900.0)] {
+            let mut seen = vec![];
+            mix(&Mix { cut: Some(c), ..j.clone() }, &part, &mut |p| { seen.push(p); true }).unwrap();
+            assert!(seen.windows(2).all(|w| w[0] <= w[1]) && *seen.last().unwrap() == 1.0);
+            let x = read(&part);
+            let frame = |ms: f64| (ms * 48.0 / rate as f64).round() as usize;
+            let (from, to) = (frame(c.start_ms), frame(c.end_ms));
+            assert_eq!(x.len(), to - from);
+            let ends = |ms: f32, on: bool| if on { (ms as usize * 48).max(480) } else { 0 };
+            let (a, b) = (ends(c.fade_in_ms, from > 0), ends(c.fade_out_ms, to < all.len()));
+            assert_eq!(x[a..x.len() - b], all[from + a..to - b], "{rate} {c:?}");
+            for (i, (got, was)) in x.iter().zip(&all[from..to]).enumerate() {
+                let g = (i as f32 / a.max(1) as f32).min(if a > 0 { 1.0 } else { f32::MAX }).min((x.len() - i) as f32 / b.max(1) as f32).min(1.0);
+                let g = if a == 0 && i < x.len() - b { 1.0 } else { g };
+                assert!((got - was * g).abs() < 1e-4, "{i}: {got}, {was} * {g}");
+            }
+        }
+    }
+    let r = mix(&Mix { cut: Some(cut(5000.0, 5000.0, 0.0, 0.0)), ..job(paths, 12_000.0) }, &part, &mut go());
+    assert!(matches!(r, Err(Error::Invalid(_))), "{r:?}");
 }
 
 #[test]

@@ -27,6 +27,8 @@ pub enum Act {
     Panic,
     /// Reports that it waits for a GPU until `Script::release` is called.
     WaitGpu,
+    /// Waits for the GPU for good, with these amounts of free memory one after another. Smaller models would help.
+    FullGpu(&'static [u32]),
     /// Reports a half-finished model download until `Script::release` is called.
     Download,
     /// Runs until `Script::release` is called or the task is cancelled.
@@ -47,7 +49,7 @@ impl Script {
             Some(Act::Fail(e)) => Err(e()),
             Some(Act::Ml(e)) => Err(e().into()),
             Some(Act::Panic) => panic!("scripted panic"),
-            Some(Act::WaitGpu | Act::Download | Act::Block) => tokio::select! { _ = cancel.cancelled() => Err(PipelineError::cancelled()), _ = self.go.notified() => Ok(()) },
+            Some(Act::WaitGpu | Act::FullGpu(_) | Act::Download | Act::Block) => tokio::select! { _ = cancel.cancelled() => Err(PipelineError::cancelled()), _ = self.go.notified() => Ok(()) },
         }
     }
     async fn ml(&self, task: &'static str, ctx: &TaskCtx) -> Result<(), MlError> {
@@ -56,12 +58,19 @@ impl Script {
             Some(Act::Ml(e)) => Err(e()),
             Some(Act::Fail(_)) => unreachable!("use Act::Ml for models"),
             Some(Act::Panic) => panic!("scripted panic"),
+            Some(Act::FullGpu(free)) => {
+                for mb in free.iter().chain(std::iter::repeat(free.last().unwrap())) {
+                    ctx.emit(TaskEvent::WaitingForGpu { needed_mb: 5068, free_mb: *mb, smaller: true });
+                    tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {} }
+                }
+                unreachable!()
+            }
             Some(a) => {
                 let gpu = matches!(a, Act::WaitGpu);
                 let load = matches!(a, Act::Download);
                 let step = |value| ctx.emit(TaskEvent::Preparing { step: "download:x".into(), value });
                 if load { step(0.5) }
-                if gpu { ctx.emit(TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600 }) }
+                if gpu { ctx.emit(TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600, smaller: false }) }
                 tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), _ = self.go.notified() => {} }
                 if gpu { ctx.emit(TaskEvent::GpuAcquired) }
                 if load { step(1.0) }

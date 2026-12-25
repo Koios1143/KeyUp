@@ -62,8 +62,8 @@ impl Manifest {
             let (blocked, vram_mb, all) = self.heaviest(&of, hw);
             ModelPreset { id, tier: of.tier, overrides: of.overrides, split_backing: of.split_backing, bytes: all.iter().map(|m| m.bytes() as f64).sum(), vram_mb, seconds: SECONDS.iter().find(|x| (x.0, x.1) == (id, gpu || id == PresetId::Best)).map(|x| x.2).filter(|x| *x > 0), blocked, recommended: false }
         }).collect();
-        // The best one that runs, except that a processor should not be kept busy for minutes unasked.
-        let best = if gpu { presets.iter().rposition(|p| p.blocked.is_none()) } else { presets.iter().position(|p| p.blocked.is_none()) };
+        // The best one that runs with room to spare, except that a processor should not be kept busy for minutes unasked.
+        let best = if gpu { presets.iter().rposition(|p| p.blocked.is_none() && (p.tier != ModelTier::Max || hw.recommended_tier == ModelTier::Max)) } else { presets.iter().position(|p| p.blocked.is_none()) };
         let presets: Vec<_> = presets.into_iter().enumerate().map(|(i, p)| ModelPreset { recommended: Some(i) == best, ..p }).collect();
         let current = presets.iter().find(|p| p.tier == s.tier && p.overrides == s.overrides && p.split_backing == s.split_backing).map(|p| p.id);
         let plan = self.plan(&s);
@@ -74,6 +74,15 @@ impl Manifest {
         }
         let (blocked, vram_mb, all) = self.heaviest(&s, hw);
         ModelOptions { presets, current, choices, bytes: all.iter().map(|m| m.bytes() as f64).sum(), vram_mb, blocked }
+    }
+
+    /// Whether the balanced preset would start `models`, or what it has in their place, with less free memory.
+    pub fn smaller(&self, models: &[&ModelSpec], s: &ModelSettings) -> bool {
+        let of = Self::with_preset(PresetId::Balanced, true, s);
+        if of.tier == s.tier && of.overrides == s.overrides { return false }
+        let now = models.iter().map(|m| m.vram_to_start()).max();
+        let then = models.iter().flat_map(|m| &m.tasks).filter_map(|t| self.resolve(t, of.tier, &of.overrides)).map(|m| m.vram_to_start()).max();
+        then.is_some() && then < now
     }
 
     /// Whether these settings can work here. The text is for the log and for clients that do not ask for the options.
@@ -107,6 +116,8 @@ mod tests {
     fn presets_follow_the_hardware() {
         use PresetId::*;
         assert_eq!(show(&pc(Some(12282), 32_000, 16)), [(Fast, true, false), (Balanced, true, false), (Best, true, true)]);
+        // It fits, but only while nothing else uses the card.
+        assert_eq!(show(&pc(Some(8192), 32_000, 16)), [(Fast, true, false), (Balanced, true, true), (Best, true, false)]);
         assert_eq!(show(&pc(Some(6144), 16_000, 8)), [(Fast, true, false), (Balanced, true, true), (Best, false, false)]);
         assert_eq!(show(&pc(None, 32_000, 16)), [(Fast, true, true), (Balanced, true, false), (Best, false, false)]);
         assert_eq!(show(&pc(Some(2048), 16_000, 8)), [(Fast, true, true), (Balanced, true, false), (Best, false, false)]);
@@ -132,6 +143,17 @@ mod tests {
                 }
             }
         }
+    }
+    #[test]
+    fn smaller_models_are_only_offered_where_they_help() {
+        let m = Manifest::embedded();
+        let max = ModelSettings { tier: ModelTier::Max, ..settings() };
+        let of = |s: &ModelSettings, tasks: &[&str]| m.smaller(&tasks.iter().map(|t| m.resolve(t, s.tier, &s.overrides).unwrap()).collect::<Vec<_>>(), s);
+        assert!(["asr.ja", "asr.en", "asr.nan"].iter().all(|t| of(&max, &[t])) && of(&max, &["f0", "notes", "beats"]));
+        // The separation of the balanced preset needs more, and the aligners are the same.
+        assert!(!of(&max, &["separation", "separation.karaoke"]) && !of(&max, &["align.ja"]) && !of(&max, &["separation.voices"]));
+        let own = ModelSettings { tier: ModelTier::Standard, overrides: [("asr.ja".to_string(), "whisper-large-v3".to_string())].into(), ..settings() };
+        assert!(of(&own, &["asr.ja"]) && !of(&ModelSettings { overrides: Default::default(), ..own }, &["asr.ja"]));
     }
     #[test]
     fn nonsense_is_refused() {

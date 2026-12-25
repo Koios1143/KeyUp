@@ -152,6 +152,8 @@ impl ImportService for Importer {
     fn settings_changed(&self, s: &AppSettings) {
         let old = std::mem::replace(&mut *self.settings.write().unwrap_or_else(|e| e.into_inner()), s.clone());
         if old.models != s.models { self.engine.configure(&s.models); }
+        let models = |s: &AppSettings| { let m = &s.models; (m.tier, m.overrides.clone(), m.split_backing) };
+        if models(&old) != models(s) { self.now().models_changed(); }
         self.now().configure(s.import_plan());
         if old.library_path != s.library_path && let Some(me) = self.me.upgrade() { tokio::spawn(async move { me.switch_library().await }); }
     }

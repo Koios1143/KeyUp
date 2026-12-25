@@ -42,7 +42,7 @@
   async function login(p: Profile, pin?: string) {
     busy = true; error = null;
     try { session.signIn(await api.login(p.id, pin)); done(); }
-    catch (e) { const c = e instanceof ApiFail ? e.code : 'internal'; error = c === 'unauthorized' ? t('profile.login.pin_wrong') : c === 'rate_limited' ? t('profile.login.locked') : c === 'forbidden' ? t('profile.login.host_only') : t(`error.${c}`); if (c === 'unauthorized' && !pin) { step = 'pin'; error = null; } }
+    catch (e) { const c = e instanceof ApiFail ? e.code : 'internal'; error = c === 'unauthorized' ? t('profile.login.pin_wrong') : c === 'rate_limited' ? t('profile.login.locked') : c === 'forbidden' ? t(p.role === 'owner' ? 'profile.login.host_only' : 'profile.login.no_pin') : t(`error.${c}`); if (c === 'unauthorized' && !pin) { step = 'pin'; error = null; } }
     busy = false;
   }
   function pick(i: number) { at = i; error = null; const p = list![i]; if (p.has_pin) step = 'pin'; else void login(p); }

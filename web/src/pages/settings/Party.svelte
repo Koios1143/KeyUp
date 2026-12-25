@@ -20,6 +20,7 @@
 <Switch id="keep_requests" checked={p.keep_requests} onchange={(v) => store.save({ party: { keep_requests: v } })} />
 <Switch id="allow_duplicates" checked={p.allow_duplicates} onchange={(v) => store.save({ party: { allow_duplicates: v } })} />
 <Row id="show_result"><div class="s"><Slider label={label('show_result')} hideLabel max={60} step={1} value={p.show_result_ms / 1000} format={(v) => (v ? t('settings.party.seconds', { n: v }) : t('settings.party.skip_result'))} onchange={(v) => store.save({ party: { show_result_ms: v * 1000 } })} /></div></Row>
+<Row id="stage_tuning"><Segmented label={label('stage_tuning')} value={p.stage_tuning} options={(['person', 'stage'] as const).map((v) => ({ value: v, label: t(`settings.party.tuning.${v}`) }))} onchange={(v) => store.save({ party: { stage_tuning: v } })} /><p class="dim tun">{t(`settings.party.tuning_h.${p.stage_tuning}`)}</p></Row>
 <Row id="reactions"><Segmented label={label('reactions')} value={p.reactions} options={(['off', 'float', 'full'] as const).map((v) => ({ value: v, label: t(`settings.party.reactions.${v}`) }))} onchange={(v) => store.save({ party: { reactions: v } })} /></Row>
 
 <h3>{t('settings.party.who')}</h3>

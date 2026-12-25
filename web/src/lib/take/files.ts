@@ -13,3 +13,8 @@ export async function getFile(url: string, signal?: AbortSignal, onprogress?: (r
   // 內容經過壓縮傳送時會比標頭說的長
   if (!more.length) return at === size ? out.buffer : out.slice(0, at).buffer; const n = more.reduce((a, x) => a + x.length, 0), kept = at - n, all = new Uint8Array(at); all.set(out.subarray(0, kept)); let p = kept; for (const x of more) { all.set(x, p); p += x.length; } return all.buffer;
 }
+/** 一直拿著同名的鎖，同一個瀏覽器的其他分頁也看得到；分頁關掉就自動放開。 */
+export const hold = (name: string) => { let free = () => {}; const until = new Promise<void>((ok) => { free = ok; }); void navigator.locks?.request(name, { mode: 'shared' }, () => until).catch(() => {}); return () => free(); };
+export const held = async (name: string) => !!(await navigator.locks?.query().catch(() => null))?.held?.some((x) => x.name === name);
+/** 把檔案存到下載資料夾。 */
+export function saveFile(f: File) { const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60_000); }
