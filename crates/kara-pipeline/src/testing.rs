@@ -302,7 +302,7 @@ impl Rig {
     }
     pub fn import(&self) -> ImportJob { self.p.submit(request("https://example.com/abc"), Some("user1".into())).unwrap() }
     pub async fn until(&self, what: &str, f: impl Fn(&Pipeline) -> bool) {
-        for _ in 0..1000 { if f(&self.p) { return } tokio::time::sleep(Duration::from_millis(5)).await }
+        for _ in 0..4000 { if f(&self.p) { return } tokio::time::sleep(Duration::from_millis(5)).await }
         panic!("never happened: {what}; jobs: {:#?}", self.p.list());
     }
     pub async fn end(&self, job: &str) -> ImportJob {

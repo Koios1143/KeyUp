@@ -73,7 +73,7 @@ impl Outline {
     }
     fn section(&self, l: &Span) -> usize { self.sections.iter().filter(|s| **s <= l.start + LATE_MS).count() }
     /// 有歌詞的段落有幾個。比人數少時不能照段落換人，否則有人整首都沒得唱。
-    fn sung_sections(&self) -> usize { self.lines.iter().filter(|l| !l.background && !(self.duet && l.all)).map(|l| self.section(l)).collect::<std::collections::HashSet<_>>().len() }
+    fn sung_sections(&self) -> usize { self.lines.iter().filter(|l| !(l.background || self.duet && l.all)).map(|l| self.section(l)).collect::<std::collections::HashSet<_>>().len() }
     fn new_section(&self, sections: bool, last: Option<Span>, l: &Span, count: usize) -> bool {
         let Some(p) = last else { return false };
         if sections && self.sections.len() > 1 {
