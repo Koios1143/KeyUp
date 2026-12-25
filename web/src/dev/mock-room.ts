@@ -15,7 +15,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** 回傳 undefined 代表交給原本的處理。 */
 export async function roomApi(method: string, path: string, body: unknown): Promise<unknown> {
   if (Q.has('plain') && path.endsWith('/chart')) return { offset_ms: 0, notes: [], lines: Array.from({ length: 24 }, (_, i) => ({ id: `t${i}`, start_ms: 0, end_ms: 0, background: false, tokens: [{ text: `沒有時間的示範歌詞第 ${i + 1} 行`, start_ms: 0, end_ms: 0 }] })) };
-  if (path === '/auth/guest' && Q.has('outside') && (body as { room?: string }).room !== '482715') throw new ApiFail({ code: 'room_code_required', message: '', retryable: false }, 403);
+  if ((path === '/auth/guest' || (path === '/profiles' && !session.me)) && method === 'POST' && Q.has('outside') && (body as { room?: string }).room !== '482715') throw new ApiFail({ code: 'room_code_required', message: '', retryable: false }, 403);
   if (path === '/guests' && method === 'GET') return [...tonight];
   if (path === '/guests') { const p: Profile = { ...profiles[3], id: `lg${tonight.length + 1}`, name: `訪客 ${tonight.length + 1}` }; tonight.unshift(p); return p; }
   if (path.startsWith('/guests/')) { const i = tonight.findIndex((p) => path.endsWith(p.id)); tonight[i] = { ...tonight[i], name: (body as { name: string }).name }; for (const q of [room.room!.current, ...room.room!.queue]) for (const s of q?.singers ?? []) if (s.profile?.id === tonight[i].id) s.profile = tonight[i]; return tonight[i]; }

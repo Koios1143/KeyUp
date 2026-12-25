@@ -55,7 +55,7 @@ JSON. Sign in with `Authorization: Bearer <token>` or the cookie `kara_token`. L
 | /models/tiers, /tools, /storage, /library/rescan, /tokens | See "Maintenance endpoints for the settings page" | |
 | GET /audio/devices · POST /audio/calibrate | Native audio | AudioDevice[] / `{round_trip_ms, confidence}` |
 | GET /profiles | For the screen where people choose who they are | Profile[] |
-| POST /profiles `{name, pin?, avatar?}` | | `{token, me}` |
+| POST /profiles `{name, pin?, avatar?, room?}` | Outside the network (`ServerInfo.outside`) `pin` is required, and so is `room` (the room code) unless a guest or member is signed in. Without the right code: `room_code_required` (403) | `{token, me}` |
 | POST /auth/login `{profile_id, pin?}` · GET /auth/guest (the next guest name) · POST /auth/guest `{name?, room?}` · POST /auth/logout | | `{token, me}` |
 | GET·PATCH /me | profile, singer, ui, pin, failed_logins_seen | Me |
 | PUT /me/avatar · PUT /me/banner | The image itself as the body | Profile |

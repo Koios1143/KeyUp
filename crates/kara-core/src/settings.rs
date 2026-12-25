@@ -615,6 +615,9 @@ model! {
         pub host_name: String,
         pub version: String,
         pub setup_done: bool,
+        /// 問的人不在同一個網路：以訪客加入或註冊都要房號，註冊還要設 PIN。
+        #[serde(default)]
+        pub outside: bool,
         pub features: Features,
         /// 可供手機開啟的網址，第一個最適合做成 QR。
         pub urls: Vec<String>,

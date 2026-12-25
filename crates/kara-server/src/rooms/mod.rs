@@ -109,7 +109,7 @@ impl App {
     ///
     /// 換位址也有總量，陌生人與加入過的人分開計算，所以陌生人猜到上限時，其他人仍然進得來。
     pub fn room_by_code(&self, peer: &Peer, profile: Option<&Profile>, device: Option<&str>, code: &str) -> ApiResult<Option<Arc<RoomCell>>> {
-        let outside = !peer.local && !peer.lan;
+        let outside = peer.outside();
         let member = profile.is_some_and(|p| p.role != Role::Guest);
         let own = match (profile, device) {
             (Some(p), _) if peer.shared || (outside && member) => format!("room:id:{}", p.id),

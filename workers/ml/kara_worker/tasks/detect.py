@@ -82,7 +82,7 @@ def detect_language(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     elif mid.startswith("qwen3-asr"):
         net = load_asr(rt, mid, p, ctx)
         for i, c in enumerate(clips):
-            h = net([c], None, None, ctx)[0]
+            h = net([c], None, ctx)[0]
             votes.append((h.lang, h.confidence * len(c)))
             ctx.progress((i + 1) / len(clips))
     else:

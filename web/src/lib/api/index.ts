@@ -98,7 +98,7 @@ export const api = {
   calibrate: () => post<{ round_trip_ms: number; confidence: number }>('/audio/calibrate'),
 
   profiles: () => get<Profile[]>('/profiles'),
-  createProfile: (b: { name: string; pin?: string }) => post<Auth>('/profiles', b),
+  createProfile: (b: { name: string; pin?: string; room?: string }) => post<Auth>('/profiles', b),
   login: (profile_id: string, pin?: string) => post<Auth>('/auth/login', { profile_id, pin }),
   /** 從外部網路加入時，room 必須是正確的房號。 */
   /** 沒有名稱時由伺服器取名，例如「訪客 1」。 */

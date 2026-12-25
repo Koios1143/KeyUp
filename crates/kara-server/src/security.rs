@@ -49,6 +49,8 @@ fn forwarded_for(h: &HeaderMap, proxy: impl Fn(IpAddr) -> bool) -> Option<IpAddr
     None
 }
 impl Peer {
+    /// 不在主機上，也不在同一個網路。
+    pub fn outside(&self) -> bool { !self.local && !self.lan }
     /// 同一個來源的記號，頻率與數量限制用。公開的 IPv6 以整段 /64 計，因為一個人通常有一整段。
     pub fn key(&self) -> String {
         match self.ip { IpAddr::V6(v) if !is_private(self.ip) => { let s = v.segments(); format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3]) } ip => ip.to_string() }

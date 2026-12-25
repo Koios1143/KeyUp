@@ -55,16 +55,21 @@ pub async fn list(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec
     Ok(Json(v))
 }
 #[derive(serde::Deserialize)]
-pub struct NewProfile { name: String, pin: Option<String>, avatar: Option<String> }
+pub struct NewProfile { name: String, pin: Option<String>, avatar: Option<String>, /** 房號；不在同一個網路又還沒加入時必填 */ #[serde(default)] room: Option<String> }
 /// 建立成員。訪客帶著憑證呼叫時，會就地轉為成員並保留這次的成績。
 pub async fn create(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Body(b): Body<NewProfile>) -> ApiResult<Response> {
     let s = app.settings();
     if !s.setup_done { return Err(AppError::conflict("finish setup first")); }
     let staff = matches!(auth.role(), Some(Role::Owner | Role::Member));
     if !s.features.accounts && auth.role() != Some(Role::Owner) { return Err(AppError::disabled("accounts")); }
-    // 公開網路上不開放自行註冊，要由擁有者建立。
-    if !auth.peer.local && !auth.peer.lan && auth.role() != Some(Role::Owner) { return Err(AppError::forbidden("ask the owner to create an account")); }
-    if !auth.peer.local { app.limiter.check(&format!("signup:{}", auth.peer.key()), 10, 3600.0)?; }
+    // 從外面註冊和訪客加入一樣要有房號；已經加入的訪客不必再填。
+    if auth.peer.outside() && !staff {
+        if auth.profile.is_none() { need_room(&app, &auth, None, b.room.as_deref())?; }
+        // 沒有 PIN 的帳號不能從外面登入，換裝置後就回不來了。
+        if b.pin.as_deref().is_none_or(str::is_empty) { return Err(AppError::invalid("a PIN is required outside the network")); }
+    }
+    // 共用位址看不出是誰，放寬一些，才不會幾個人就用完大家的額度。
+    if !auth.peer.local { app.limiter.check(&format!("signup:{}", auth.peer.key()), if auth.peer.shared { 60 } else { 10 }, 3600.0)?; }
     let name = profiles::name_ok(&b.name)?;
     let avatar = match b.avatar { Some(a) => Some(images::avatar_input(a).await?), None => None };
     let pin = hash(b.pin).await?;
@@ -142,11 +147,13 @@ async fn admit(app: &AppState, auth: &Auth, headers: &HeaderMap, room: Option<&s
     let hash = device_of(headers).map(|d| sha256_hex(d.as_bytes()));
     let known = match hash.clone() { Some(h) => app.db.read(move |c| profiles::known_visitor(c, &h)).await?, None => false };
     let known = hash.filter(|_| known);
-    if !auth.peer.local && !auth.peer.lan {
-        let ok = match room.map(str::trim).filter(|r| !r.is_empty()) { Some(r) => app.room_by_code(&auth.peer, None, known.as_deref(), r)?.is_some(), None => false };
-        if !ok { return Err(AppError::new(ErrorCode::RoomCodeRequired, "guests from outside need the room code")); }
-    }
+    if auth.peer.outside() { need_room(app, auth, known.as_deref(), room)?; }
     Ok(known)
+}
+/// 從外面加入的人要知道房號。
+fn need_room(app: &App, auth: &Auth, device: Option<&str>, room: Option<&str>) -> ApiResult<()> {
+    let ok = match room.map(str::trim).filter(|r| !r.is_empty()) { Some(r) => app.room_by_code(&auth.peer, None, device, r)?.is_some(), None => false };
+    if ok { Ok(()) } else { Err(AppError::new(ErrorCode::RoomCodeRequired, "people from outside need the room code")) }
 }
 /// 不填名稱時會得到的名稱，給登入畫面提示用。同時加入時實際的號碼可能往後。
 pub async fn next_guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Q(q): Q<GuestQuery>) -> ApiResult<Json<Value>> {

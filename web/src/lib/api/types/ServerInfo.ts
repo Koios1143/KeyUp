@@ -6,7 +6,11 @@ export type ServerInfo = { name: string,
 /**
  * 房主取的名稱，見 `PartySettings::host_name`。
  */
-host_name: string, version: string, setup_done: boolean, features: Features, 
+host_name: string, version: string, setup_done: boolean, 
+/**
+ * 問的人不在同一個網路：以訪客加入或註冊都要房號，註冊還要設 PIN。
+ */
+outside: boolean, features: Features, 
 /**
  * 可供手機開啟的網址，第一個最適合做成 QR。
  */

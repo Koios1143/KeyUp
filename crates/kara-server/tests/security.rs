@@ -24,7 +24,7 @@ async fn a_plain_tunnel_is_not_the_home_network() {
     // 通道的另一端也能自己加上轉送標頭。
     for at in [("x-nothing", "1"), LAN] {
         let (st, v) = ask(&s, Method::POST, "/profiles", at, None, json!({"name": "Mallory"})).await;
-        assert_eq!((st, &v["code"]), (403, &json!("forbidden")), "{at:?}");
+        assert_eq!((st, &v["code"]), (403, &json!("room_code_required")), "{at:?}");
         let w = s.ws_as(json!({"kind": "remote", "name": "x"}), None, &[at]).await;
         assert!(w.id.is_empty(), "joined the local room from {at:?}");
     }
@@ -64,6 +64,24 @@ async fn outsiders_need_the_room_code() {
     assert_eq!(ask(&s, Method::GET, &format!("/rooms/{number}"), WAN, Some(&g), Value::Null).await.0, 429);
     assert_eq!(s.ws_as(json!({"kind": "remote", "token": g, "room": number}), None, &[WAN]).await.room["error"]["code"], "rate_limited");
     drop(w);
+    s.stop().await;
+}
+#[tokio::test]
+async fn outsiders_can_create_an_account() {
+    let s = start(Opts::default()).await;
+    let number = s.get("/rooms/local", None).await.1["code"].as_str().unwrap().to_string();
+    for (at, outside) in [(WAN, true), (LAN, false)] { assert_eq!(ask(&s, Method::GET, "/info", at, None, Value::Null).await.1["outside"], outside); }
+    let sign_up = |b: Value| ask(&s, Method::POST, "/profiles", WAN, None, b);
+    for b in [json!({"name": "A", "pin": "135790"}), json!({"name": "A", "pin": "135790", "room": "000000"})] { let (st, v) = sign_up(b).await; assert_eq!((st, &v["code"]), (403, &json!("room_code_required"))); }
+    // 沒有 PIN 就不能再從外面登入
+    for pin in [Value::Null, json!("")] { let (st, v) = sign_up(json!({"name": "A", "pin": pin, "room": number})).await; assert_eq!((st, &v["code"]), (400, &json!("invalid_input"))); }
+    let (st, v) = sign_up(json!({"name": "A", "pin": "135790", "room": number})).await;
+    assert_eq!((st, &v["me"]["profile"]["pending"]), (201, &json!(true)), "{v}");
+    assert_eq!(ask(&s, Method::POST, "/auth/login", WAN, None, json!({"profile_id": v["me"]["profile"]["id"], "pin": "135790"})).await.0, 200);
+    // 已經加入的訪客不必再填房號
+    let (g, _) = s.guest("G").await;
+    let (st, v) = ask(&s, Method::POST, "/profiles", WAN, Some(&g), json!({"name": "B", "pin": "135790"})).await;
+    assert_eq!(st, 201, "{v}");
     s.stop().await;
 }
 #[tokio::test]
