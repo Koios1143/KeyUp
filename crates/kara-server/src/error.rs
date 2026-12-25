@@ -26,7 +26,7 @@ impl AppError {
             InvalidInput | UnsupportedFormat | PinTooShort => StatusCode::BAD_REQUEST,
             Unauthorized => StatusCode::UNAUTHORIZED,
             Forbidden | FeatureDisabled | RemovedFromRoom | RoomCodeRequired | ApprovalPending => StatusCode::FORBIDDEN,
-            Conflict | Cancelled | QueueDuplicate | QueueLimit | QueueFull | QueueLocked | SongNotReady | RoomFull | RoomLimit | RoomClosed | BackgroundLimit => StatusCode::CONFLICT,
+            Conflict | Cancelled | QueueDuplicate | QueueLimit | QueueFull | QueueLocked | SongNotReady | RoomFull | RoomLimit | RoomClosed | BackgroundLimit | SongTooLong => StatusCode::CONFLICT,
             FileTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             RateLimited | TooManyConnections => StatusCode::TOO_MANY_REQUESTS,
             DiskFull | UploadQuota => StatusCode::INSUFFICIENT_STORAGE,

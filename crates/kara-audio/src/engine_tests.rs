@@ -5,6 +5,7 @@ use super::*;
 use crate::device::{Handle, StreamMode, Taps};
 use crate::render::DeviceMix;
 use std::collections::{HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 const PERIOD: usize = 480;
@@ -306,6 +307,27 @@ fn effects_and_gain_change_without_reopening_devices() {
     s.mics[0].channel = 1;
     e.set_mics(&s.mics).unwrap();
     assert_ne!(token(), before, "another channel needs a new stream");
+}
+
+#[test]
+fn records_through_all_threads() {
+    let dir = TempDir(crate::testing::temp_dir("engine-record"));
+    let world = Fake::new(&["speaker", "mic"]);
+    let mut s = settings(None, vec![mic("1", ""), MicConfig { channel: 1, ..mic("2", "") }]);
+    s.monitor = kara_core::MonitorMode::Off;
+    let e = Engine::with_backend(&s, Box::new(world)).unwrap();
+    assert!(matches!(e.stop_recording(), Err(Error::Recording(_))));
+    e.load(song(&dir), &chart()).unwrap();
+    e.set_recorded_mics(Some(&["2".into()]));
+    let out = dir.0.join("out");
+    e.start_recording(&RecordOptions { dir: out.clone(), name: "take".into() }).unwrap();
+    assert!(e.recording() && e.start_recording(&RecordOptions { dir: out, name: "x".into() }).is_err());
+    e.play();
+    position(&e, |p| p > 1000.0);
+    let r = e.stop_recording().unwrap();
+    assert!(!e.recording());
+    assert_eq!((r.voices.len(), r.voices[0].mic_id.as_str(), r.rate, r.keys.len()), (1, "2", 1.0, 1));
+    assert!(r.voices[0].path.is_file() && (600.0..1300.0).contains(&r.voices[0].heard_ms), "{r:?}");
 }
 
 /// Sends a tone in real time until told otherwise.

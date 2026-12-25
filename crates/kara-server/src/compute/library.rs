@@ -3,6 +3,8 @@
 //! 歌曲庫的歌全部列在這台的曲庫裡：還沒下載的只有索引（`Song.away`），點歌時才抓，
 //! 或依設定在背景全部抓下來。這台新加入的歌會送過去。對方連不上時，已下載的歌照常能唱。
 //!
+//! 點歌時才下載時，可以限制下載的歌佔多少空間：超過就移除最久沒唱的檔案，歌曲回到還沒下載的樣子。
+//!
 //! 兩邊各自修改時不會互相覆蓋：在這台改過的歌維持這台的版本；歌曲庫刪除的歌，已下載的留在這台。
 use super::{SongList, SongRef, Stored, client::{self, Host, temporary}, remote::Remote, revision, sync::have};
 use crate::{error::ApiResult, library, services::*, util::{clean_text, is_color, is_id, now_ms}};
@@ -17,6 +19,9 @@ const EVERY: Duration = Duration::from_secs(15);
 /// 背景下載時，每隔這麼久先回頭看有沒有新歌要送。
 const TURN: Duration = Duration::from_secs(30);
 const MAX_COVER: usize = 10 << 20;
+/// 剛下載或剛播放過的歌，這段時間內不清理。
+const JUST_GOT_MS: f64 = 600_000.0;
+const JUST_USED: Duration = Duration::from_secs(3600);
 const AWAY: i64 = 0;
 const HERE: i64 = 1;
 const GONE: i64 = 2;
@@ -36,6 +41,16 @@ pub struct Library {
     busy: Mutex<HashMap<Id, Arc<tokio::sync::Mutex<()>>>>,
     /// 使用者正在等的下載數。背景下載讓路。
     waiting: std::sync::atomic::AtomicUsize,
+    /// 下一輪要看看有沒有超過空間上限。
+    tidy: std::sync::atomic::AtomicBool,
+    /// 對方正在重新處理的歌。
+    changing: Mutex<HashSet<Id>>,
+    /// 最近播放過檔案的歌，不論在不在房間裡。
+    used: Mutex<HashMap<Id, Instant>>,
+}
+impl Library {
+    /// 有人正在播放或編輯這首歌。
+    pub fn touch(&self, id: &str) { let mut g = lock(&self.used); g.retain(|_, t| t.elapsed() < JUST_USED); g.insert(id.into(), Instant::now()); }
 }
 #[derive(Default, Clone)]
 struct View { online: bool, now: Option<LibraryTransfer>, error: Option<ApiError> }
@@ -44,7 +59,7 @@ fn missing() -> ApiError { ApiError::new(ErrorCode::NotFound, "the song is not i
 
 /// 把歌曲庫的歌抓到這台的請求。
 pub fn request(song: &str) -> ImportRequest {
-    ImportRequest { source: ImportSource::Library { song_id: song.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: false, for_room: false }
+    ImportRequest { source: ImportSource::Library { song_id: song.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: false, for_room: false, max_minutes: None }
 }
 /// 只有索引的歌。內容來自另一台電腦：限制長度，拿掉不能直接用的欄位。
 fn stub(mut s: Song) -> Song {
@@ -107,6 +122,8 @@ fn merge(c: &Connection, l: SongList) -> ApiResult<Vec<Id>> {
 }
 /// 這台有、歌曲庫還沒有的歌。
 const UNSENT: &str = "FROM songs WHERE away=0 AND temporary=0 AND confirmed=1 AND json_extract(json,'$.readiness.playable')=1 AND id NOT IN (SELECT local FROM library_songs WHERE local IS NOT NULL)";
+/// 已經確定歌曲庫有同一份的歌。移除這台的檔案後，可以再下載回來。
+const SAME: &str = "state=1 AND local=id AND (got_at>0 OR local_rev<>'' AND local_rev=rev)";
 
 impl Remote {
     pub fn library_host(&self) -> Option<LibraryHost> { self.settings().library_host.clone() }
@@ -168,12 +185,87 @@ impl Remote {
             }
             if start.elapsed() > TURN { return Ok(failed.is_none()); }
         }
+        // 清單剛更新過，對方現在連得上。
+        if self.library.tidy.swap(false, std::sync::atomic::Ordering::SeqCst) { self.tidy(&host).await.inspect_err(|_| self.library.tidy.store(true, std::sync::atomic::Ordering::SeqCst))?; }
         Ok(false)
     }
+    /// 有機會時檢查空間上限。
+    pub(super) fn tidy_soon(&self) { if self.library_host().is_some() { self.library.tidy.store(true, std::sync::atomic::Ordering::SeqCst); self.library.poke.notify_one(); } }
+    /// 下載的歌超過上限時，從最久沒唱的開始移除檔案；沒唱過的以下載時間為準。
+    async fn tidy(&self, host: &Host) -> SvcResult<()> {
+        let Some(gb) = self.library_host().filter(|h| h.download == LibraryDownload::OnDemand).and_then(|h| h.keep_gb) else { return Ok(()) };
+        let limit = f64::from(gb) * 1e9;
+        let (mut used, list): (f64, Vec<(Id, String, f64)>) = self.read(move |c| {
+            let used = c.query_row(&format!("SELECT COALESCE(SUM(bytes),0) FROM library_songs WHERE {SAME}"), [], |r| r.get(0))?;
+            if used <= limit { return Ok((used, vec![])); }
+            let list = c.prepare(&format!("SELECT l.id,l.local_rev,l.bytes FROM (SELECT * FROM library_songs WHERE {SAME} AND rev=latest AND got_at<?1) l JOIN songs s ON s.id=l.id
+                WHERE s.away=0 AND s.temporary=0 AND s.confirmed=1 ORDER BY COALESCE(s.last_played_at,CASE WHEN l.got_at>0 THEN l.got_at ELSE s.added_at END),l.id"))?
+                .query_map([now_ms() - JUST_GOT_MS], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+            Ok((used, list))
+        }).await?;
+        let mut n = 0;
+        for (id, rev, bytes) in list {
+            if used <= limit { break; }
+            let one = lock(&self.library.busy).entry(id.clone()).or_default().clone();
+            let _one = one.lock().await;
+            // 在這台改過的留著。
+            if self.needed(&id).await || self.local_rev(&id).ok().as_ref() != Some(&rev) { continue; }
+            // 刪除前再看一次：清單有變化就等下一輪，免得對方剛好刪掉同一首。
+            let known = lock(&self.library.known).clone();
+            if host.get::<SongList>(&format!("/songs?known={known}")).await?.songs.is_some() { self.tidy_soon(); break; }
+            match self.put_away(&id).await { Ok(true) => { used -= bytes; n += 1; } Ok(false) => {} Err(e) => tracing::warn!("clean up {id}: {e}") }
+        }
+        if n > 0 { tracing::info!("removed the files of {n} songs that are in the library"); }
+        Ok(())
+    }
+    /// 還在用，或還有事情沒做完。
+    async fn needed(&self, id: &str) -> bool {
+        self.queued(id) || self.on_air(id) || lock(&self.library.changing).contains(id) || lock(&self.library.used).get(id).is_some_and(|t| t.elapsed() < JUST_USED)
+            || self.jobs().await.iter().any(|j| (active(j) || j.review.is_some() || j.needs_info.is_some()) && (j.song_id.as_deref() == Some(id) || j.library_song.as_deref() == Some(id)))
+    }
+    /// 在任何房間的清單上，或剛唱完。還不知道時當作有。
+    fn queued(&self, id: &str) -> bool { self.in_rooms.get().is_none_or(|f| f(id)) }
+    /// 移除這台的檔案，歌曲變回還沒下載的樣子。演唱次數、最愛與歌單都不動。
+    async fn put_away(&self, id: &str) -> SvcResult<bool> {
+        let i = id.to_string();
+        let Some((song, rev, got)) = self.read(move |c| Ok(library::get(c, &i)?.zip(c.query_row("SELECT latest,got_at FROM library_songs WHERE id=?1", [&i], |r| Ok((r.get::<_, String>(0)?, r.get::<_, f64>(1)?))).optional()?).map(|(s, (r, g))| (s, r, g)))).await? else { return Ok(false) };
+        let dir = library::dir(&self.library(), id).map_err(|e| e.0)?;
+        // 封面留在這台，之後連不上時清單照樣完整。
+        if let Some(c) = &song.cover && let Some(to) = self.cover_path(id, &rev, &c.path) && !to.is_file() {
+            let _ = tokio::fs::create_dir_all(to.parent().unwrap_or(&self.dir)).await;
+            let _ = tokio::fs::copy(dir.join(&c.path), &to).await;
+        }
+        let row = move |c: &Connection, s: &Song| -> ApiResult<bool> {
+            if c.execute("UPDATE library_songs SET local=NULL,state=0,rev='',local_rev='',got_at=0,auto=1 WHERE id=?1 AND state=1 AND rev=latest", [&s.id])? == 0 { return Ok(false); }
+            library::upsert(c, s)?;
+            Ok(true)
+        };
+        let away = stub(song);
+        let s = away.clone();
+        if !self.write(move |c| row(c, &s)).await? { return Ok(false); }
+        // 剛好在這時被點到的歌留著。
+        let gone = if self.queued(id) { Err(None) } else {
+            match self.inner.delete_song(id).await {
+                Some(r) => r,
+                None => { let (root, i) = (self.library(), id.to_string()); tokio::task::spawn_blocking(move || library::drop_folder(&root, &i)).await.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string())).and_then(|r| r.map_err(|e| e.0)) }
+            }.map_err(Some)
+        };
+        if let Err(e) = gone && dir.join("song.json").is_file() {
+            library::reindex(&self.db, &self.library(), id).await.map_err(|e| e.0)?;
+            let (i, mine) = (id.to_string(), self.local_rev(id)?);
+            self.write(move |c| Ok(c.execute("UPDATE library_songs SET local=id,state=1,rev=latest,local_rev=?2,got_at=?3 WHERE id=?1", params![i, mine, got])?)).await?;
+            return e.map_or(Ok(false), Err);
+        }
+        self.write(move |c| if library::get(c, &away.id)?.is_none_or(|s| !s.away) { library::upsert(c, &away) } else { Ok(()) }).await?;
+        let _ = self.events.send(ImportEvent::SongChanged(id.into()));
+        Ok(true)
+    }
+    fn cover_path(&self, id: &str, rev: &str, file: &str) -> Option<PathBuf> { is_id(rev).then(|| self.dir.join("covers").join(format!("{id}-{rev}.{}", file.rsplit('.').next().unwrap_or("jpg")))) }
     async fn read_list(&self, host: &Host) -> SvcResult<()> {
         let known = lock(&self.library.known).clone();
         let l: SongList = host.get(&format!("/songs?known={}", if is_id(&known) { known.as_str() } else { "" })).await?;
         let rev = l.rev.clone();
+        if l.songs.is_some() { *lock(&self.library.changing) = l.busy.iter().cloned().collect(); }
         let changed = self.write(move |c| merge(c, l)).await?;
         *lock(&self.library.known) = rev;
         self.announce(changed);
@@ -231,7 +323,9 @@ impl Remote {
     async fn stored(&self, id: &str, r: Stored, mine: String) -> SvcResult<()> {
         if !is_id(&r.id) { return Err(ApiError::new(ErrorCode::Offline, "unexpected answer")); }
         let local = id.to_string();
-        self.write(move |c| Ok(c.execute("INSERT INTO library_songs(id,local,state,rev,latest,local_rev) VALUES(?1,?2,1,?3,?3,?4) ON CONFLICT(id) DO UPDATE SET local=excluded.local,state=1,rev=excluded.rev,latest=excluded.latest,local_rev=excluded.local_rev", params![r.id, local, r.rev, mine])?)).await.map(drop)
+        // 那台可能本來就有另一份同名的歌，版本相同才算同一份。
+        let got = if r.id == id && r.rev == mine { now_ms() } else { 0.0 };
+        self.write(move |c| Ok(c.execute("INSERT INTO library_songs(id,local,state,rev,latest,local_rev,got_at) VALUES(?1,?2,1,?3,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET local=excluded.local,state=1,rev=excluded.rev,latest=excluded.latest,local_rev=excluded.local_rev,got_at=excluded.got_at", params![r.id, local, r.rev, mine, got])?)).await.map(drop)
     }
     fn local_rev(&self, id: &str) -> SvcResult<String> { library::dir(&self.library(), id).and_then(|d| revision(&d)).map_err(|e| e.0) }
 
@@ -270,7 +364,7 @@ impl Remote {
         library::reindex(&self.db, &self.library(), local).await.map_err(|e| e.0)?;
         let (there, l) = (id.to_string(), local.to_string());
         let old = self.write(move |c| {
-            c.execute("UPDATE library_songs SET local=?2,state=1,rev=latest,local_rev=?3,auto=1 WHERE id=?1", params![there, l, rev])?;
+            c.execute("UPDATE library_songs SET local=?2,state=1,rev=latest,local_rev=?3,auto=1,got_at=?4 WHERE id=?1", params![there, l, rev, now_ms()])?;
             Ok(if there != l && c.execute("DELETE FROM songs WHERE id=?1 AND away=1", [&there])? > 0 { Some(there) } else { None })
         }).await?;
         for i in old.into_iter().chain([local.to_string()]) { let _ = self.events.send(ImportEvent::SongChanged(i)); }
@@ -284,7 +378,7 @@ impl Remote {
         if was != self.local_rev(&local)? {
             tracing::info!(song = %local, "changed on both computers, keeping the one here");
             let i = id.to_string();
-            return self.write(move |c| Ok(c.execute("UPDATE library_songs SET rev=latest WHERE id=?1", [i])?)).await.map(drop);
+            return self.write(move |c| Ok(c.execute("UPDATE library_songs SET rev=latest,got_at=0 WHERE id=?1", [i])?)).await.map(drop);
         }
         let new = self.bring(host, id, &title, None, OnDuplicate::Replace, |_| {}).await?;
         self.settle(id, &new).await
@@ -300,6 +394,7 @@ impl Remote {
         self.change(job, |r| { (r.job.host, r.job.error, r.job.state) = (Some(conf.name.clone()), None, JobState::Running); }, true).await;
         let host = Host::open(&conf.url, &conf.token).await?;
         let id = self.take(&host, song, by, |p| self.quiet(job, |j| j.progress = p * 0.97)).await?;
+        self.tidy_soon();
         self.change(job, |r| { let j = &mut r.job; (j.song_id, j.state, j.progress, j.finished_at, j.error) = (Some(id), JobState::Done, 1.0, Some(now_ms()), None); }, true).await;
         Ok(())
     }
@@ -314,8 +409,7 @@ impl Remote {
         let i = id.to_string();
         let (song, rev) = self.read(move |c| Ok((library::get(c, &i)?.filter(|s| s.away), c.query_row("SELECT latest FROM library_songs WHERE id=?1", [&i], |r| r.get::<_, String>(0)).optional()?))).await?;
         let (Some(cover), Some(rev)) = (song.and_then(|s| s.cover), rev.filter(|r| is_id(r))) else { return Err(ApiError::new(ErrorCode::NotFound, "file")) };
-        let ext = cover.path.rsplit('.').next().unwrap_or("jpg").to_string();
-        let to = self.dir.join("covers").join(format!("{id}-{rev}.{ext}"));
+        let to = self.cover_path(id, &rev, &cover.path).ok_or_else(missing)?;
         if to.is_file() { return Ok(to); }
         let conf = self.library_host().ok_or_else(missing)?;
         let b = Host::open(&conf.url, &conf.token).await?.bytes(&format!("/songs/{id}/cover"), MAX_COVER).await?;
@@ -332,8 +426,9 @@ impl Remote {
         self.read(move |c| {
             let (total, here): (u32, u32) = c.query_row("SELECT COUNT(*),COALESCE(SUM(state=1),0) FROM library_songs WHERE state<2", [], |r| Ok((r.get(0)?, r.get(1)?)))?;
             let missing_bytes = c.query_row("SELECT COALESCE(SUM(bytes),0) FROM library_songs WHERE state=0", [], |r| r.get(0))?;
+            let used_bytes = c.query_row(&format!("SELECT COALESCE(SUM(bytes),0) FROM library_songs WHERE {SAME}"), [], |r| r.get(0))?;
             let (to_send, older): (u32, u32) = c.query_row(&format!("SELECT COALESCE(SUM(added_at>=?1),0),COALESCE(SUM(added_at<?1),0) {UNSENT}"), [since], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            Ok(Some(ComputeLibrary { online: v.online, name: conf.name, total, here, to_send, older, missing_bytes, now: v.now, error: v.error }))
+            Ok(Some(ComputeLibrary { online: v.online, name: conf.name, total, here, to_send, older, missing_bytes, used_bytes, now: v.now, error: v.error }))
         }).await
     }
     /// 重新整理歌曲庫的清單。
@@ -347,6 +442,7 @@ impl Remote {
             *lock(&self.library.view) = View::default();
             lock(&self.library.known).clear();
             lock(&self.library.refused).clear();
+            lock(&self.library.changing).clear();
             let ids = self.write(|c| {
                 let ids: Vec<Id> = c.prepare("SELECT id FROM songs WHERE away=1")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
                 c.execute("DELETE FROM songs WHERE away=1", [])?;
@@ -357,6 +453,7 @@ impl Remote {
             let _ = tokio::fs::remove_dir_all(self.dir.join("covers")).await;
             self.drop_jobs(|r| matches!(r.source, ImportSource::Library { .. }), "the library was disconnected").await;
         }
+        self.tidy_soon();
         self.library.poke.notify_one();
     }
 }

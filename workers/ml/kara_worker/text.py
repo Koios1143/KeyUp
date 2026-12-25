@@ -288,17 +288,19 @@ def romanise(tokens: list[str], lang: str) -> list[str]:
     return out
 
 
-def symbols(tokens: list[str], lang: str, style: str, vocab: dict[str, int]) -> list[list[str]]:
-    """style: roman (a-z), upper (A-Z), kana (Japanese wav2vec2), lyrics (w2v-bert-lyrics)."""
+def symbols(tokens: list[str], lang: str, style: str, vocab: dict[str, int], sung: list[str | None] | None = None) -> list[list[str]]:
+    """style: roman (a-z), upper (A-Z), kana (Japanese wav2vec2), lyrics (w2v-bert-lyrics).
+    sung: hiragana of the tokens whose reading is known better than from the dictionary."""
+    sung = sung or [None] * len(tokens)
     if style in ("roman", "upper"):
-        sounds = romanise(tokens, lang)
+        sounds = [s if k is None else kana_roman(k) for s, k in zip(romanise(tokens, lang), sung)]
         if style == "upper":
             sounds = [s.upper() for s in sounds]
         sym = [[c for c in s if c in vocab] for s in sounds]
     elif style == "kana":
         latin = romanise(tokens, "en")
         sym = []
-        for t, k, r in zip(tokens, kana(_read_numbers(tokens, "ja")), latin):
+        for t, k, r in zip(tokens, [k if s is None else s for k, s in zip(kana(_read_numbers(tokens, "ja")), sung)], latin):
             # Text as written is what this model learned; the reading is the fallback.
             own = [c for c in unicodedata.normalize("NFKC", t) if c in vocab and has_cjk(c)]
             sym.append([c for c in k if c in vocab] or own or [c.upper() for c in r if c.upper() in vocab])

@@ -35,7 +35,8 @@
       "notes": "game-1.0.3-large",
       "beats": "beat-this",
       "vad": "firered-vad",
-      "lid": "firered-lid"
+      "lid": "firered-lid",
+      "separation.voices": "bs-roformer-duet-sucial"
     },
     "standard": {
       "separation": "mel-roformer-kim",
@@ -58,7 +59,8 @@
       "notes": "game-1.0.3-medium",
       "beats": "beat-this",
       "vad": "firered-vad",
-      "lid": "qwen3-asr-0.6b"
+      "lid": "qwen3-asr-0.6b",
+      "separation.voices": "bs-roformer-duet-sucial"
     },
     "light": {
       "separation": "mel-roformer-kim",
@@ -221,6 +223,31 @@
           "url": "https://huggingface.co/anvuew/karaoke_bs_roformer/resolve/0d4423d42e12cf2ba39ae09171028507b8a2a7be/karaoke_bs_roformer_anvuew.ckpt",
           "bytes": 204486925,
           "sha256": "206d04757cb5f75ca3b55f8a0a48f5c26aa2351d4ff3c7adbfc9affa30ea3ae4"
+        }
+      ]
+    },
+    {
+      "id": "bs-roformer-duet-sucial",
+      "name": "BS-RoFormer Duet (male / female)",
+      "tasks": [
+        "separation.voices"
+      ],
+      "tier": "standard",
+      "family": "separation",
+      "bytes": 527121477,
+      "vram_mb": 1400,
+      "ram_mb": 3000,
+      "license": "CC-BY-NC-SA-4.0",
+      "commercial_use": false,
+      "homepage": "https://huggingface.co/Sucial/Chorus_Male_Female_BS_Roformer",
+      "repo": "Sucial/Chorus_Male_Female_BS_Roformer",
+      "revision": "bb174dcf93b46ac283390355c5cc9f3cef248aac",
+      "files": [
+        {
+          "path": "model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt",
+          "url": "https://huggingface.co/Sucial/Chorus_Male_Female_BS_Roformer/resolve/bb174dcf93b46ac283390355c5cc9f3cef248aac/model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt",
+          "bytes": 527121477,
+          "sha256": "123c00786bdbc6bd462dddb35cd21fd6ae99ab8319f93f63a8abc1012e593d94"
         }
       ]
     },

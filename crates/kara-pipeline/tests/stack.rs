@@ -21,7 +21,7 @@ async fn imports_a_file_into_the_chosen_library() {
     let stack = Stack::open(&d.path().join("data"), &d.path().join("models"), &s).await.unwrap();
     let p = &stack.pipeline;
     assert_eq!(p.library().root(), chosen);
-    let req = ImportRequest { source: ImportSource::File { path: f.to_string_lossy().into_owned() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false };
+    let req = ImportRequest { source: ImportSource::File { path: f.to_string_lossy().into_owned() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false, max_minutes: None };
     let id = p.submit(req, None).unwrap().id;
     let job = tokio::time::timeout(Duration::from_secs(90), async { loop { let j = p.get(&id).unwrap(); if j.finished_at.is_some() { return j } tokio::time::sleep(Duration::from_millis(50)).await } }).await.unwrap();
     assert_eq!((job.state, &job.error), (JobState::Done, &None));

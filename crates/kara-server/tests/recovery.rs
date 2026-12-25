@@ -188,7 +188,7 @@ async fn everyone_who_shares_a_link_gets_the_song() {
     // 示範的匯入程式不會合併相同的連結，所以直接登記第二個人。
     let (b2, room) = (b.clone(), s.app().rooms.local().id.clone());
     let by = s.app().db.read(move |c| kara_server::profiles::need(c, &b2)).await.unwrap();
-    s.app().waiting().get_mut(&id).unwrap().push(Waiting { room, by: Some(by), trusted: false, since: now_ms(), key: None, next: false, singers: vec![] });
+    s.app().waiting().get_mut(&id).unwrap().push(Waiting { room, by: Some(by), trusted: false, since: now_ms(), wish: Default::default() });
     s.post(&format!("/imports/{id}/retry"), Some(&t), Value::Null).await;
     let r = w.room("both requests", |r| r["queue"].as_array().unwrap().len() == 2).await;
     let who: HashSet<&str> = r["queue"].as_array().unwrap().iter().filter_map(|i| i["requested_by"]["id"].as_str()).collect();

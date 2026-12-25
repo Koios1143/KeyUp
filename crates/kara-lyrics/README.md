@@ -18,6 +18,7 @@ lyrics.annotate(&mut v.lines, lang, Some(&v.heard));          // tokens, ruby, r
 | Compare one text | `verify` → `Accept`, `Patch` (repaired) or `Reject` (lines come from recognition) |
 | File without title | `query_from_file_name`; if `None`, `identify(heard, lang, duration)` |
 | No lyrics at all | `from_heard` |
+| Which reading is sung | `sung::choices` after alignment, scores from the aligner, `sung::decide`, `sung::apply` |
 | Import / export | `formats::{parse, parse_auto, write}`, `export_chart` |
 | Traditional ↔ Simplified | `convert_script` |
 

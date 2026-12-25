@@ -90,6 +90,8 @@ impl ModelSpec {
     pub fn vram_to_start(&self) -> u32 { if self.vram_min_mb > 0 { self.vram_min_mb.min(self.vram_mb) } else { self.vram_mb } }
     /// Tells the language and does nothing else.
     pub fn only_lid(&self) -> bool { self.tasks.iter().all(|t| t == "lid") }
+    /// Only of use for a few songs, so nobody is told that it is missing or not needed.
+    pub fn is_extra(&self) -> bool { !self.tasks.is_empty() && self.tasks.iter().all(|t| matches!(t.as_str(), "separation.voices" | "separation.duet")) }
     pub fn engine(&self) -> EngineKind { self.engine.unwrap_or_default() }
     /// Everything from the file is untrusted once users can edit it: ids and paths must stay inside the store.
     fn validate(&self) -> Result<()> {

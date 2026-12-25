@@ -3,7 +3,7 @@
 use crate::{Library, Pipeline, PipelineConfig, PipelineError, Result, ports::*};
 use async_trait::async_trait;
 use kara_core::{GuessSource, SongGuess, AppSettings, ErrorCode, ImportSettings, Lang, Line, LyricCandidate, LyricOrigin, NeededItem, Platform, Token};
-use kara_lyrics::{AnnotateOptions, Cancel, ChineseScript, LyricsConfig, LyricsError, LyricsService, RawLyrics, Reason, SongQuery, SyncLevel, VerifyOptions, annotate_with, service::user_lyrics};
+use kara_lyrics::{AnnotateOptions, Cancel, ChineseScript, LyricsConfig, LyricsError, LyricsService, RawLyrics, Reason, SongQuery, SyncLevel, VerifyOptions, annotate_with, service::user_lyrics, sung};
 use kara_media::{FetchOptions, FetchPhase, MediaCache, MediaError, MediaInfo, SourceConfig, Sources, Tool, Tools, ToolsOptions, decode};
 use kara_ml::{GateConfig, GpuGate, HeardSegment, MlEngine, MlError, ModelStore, Router, TaskCtx, TaskEvent, TitleQuestion, ToolProvider, worker::WorkerPaths};
 use std::{path::{Path, PathBuf}, sync::{Arc, RwLock}, time::Duration};
@@ -135,7 +135,7 @@ impl MediaPort for Media {
             MediaInput::Url(u) => or_cancel(cancel, s.for_url(u)?.probe(u)).await?,
             MediaInput::File(p) => or_cancel(cancel, s.local().probe(&local(p)?)).await?,
         };
-        if info.duration_ms.is_some_and(|d| d > decode::MAX_LENGTH_MS) { return Err(PipelineError::invalid("longer than 30 minutes")) }
+        if info.duration_ms.is_some_and(|d| d > decode::MAX_LENGTH_MS) { return Err(PipelineError::new(ErrorCode::SongTooLong, "longer than 30 minutes")) }
         Ok(meta(info, match input { MediaInput::File(p) => Some(p), MediaInput::Url(_) => None }))
     }
 
@@ -309,6 +309,15 @@ impl LyricsPort for Lyrics {
         annotate(std::slice::from_mut(line), lang, None);
     }
     fn detect_lang(&self, text: &str) -> Lang { kara_lyrics::detect_language(text).lang }
+    fn unusual(&self, line: &Line, lang: Lang) -> Option<Vec<Option<String>>> { sung::unusual(line, lang) }
+    fn sound(&self, line: &Line) -> Vec<Option<String>> { sung::kana(line) }
+    fn choices(&self, lines: &[Line], lang: Lang, kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> { sung::choices(lines, lang, kept) }
+    fn given(&self, sheet: &Sheet, lines: &[Line]) -> Vec<(usize, usize, usize)> { raw(sheet).map(|r| sung::given(&r, lines)).unwrap_or_default() }
+    fn choose(&self, lines: &mut [Line], lang: Lang, choices: &[ReadingChoice], by: &[Vec<Judged>]) -> usize {
+        let picks: Vec<_> = choices.iter().zip(by).filter_map(|(c, by)| Some((c, sung::decide(c, by)?))).collect();
+        sung::apply(lines, lang, &picks);
+        picks.len()
+    }
 }
 
 // ---- everything together ----

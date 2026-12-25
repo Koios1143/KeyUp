@@ -74,7 +74,7 @@ pub async fn patch_settings(State(app): State<AppState>, auth: Auth, Body(mut p)
     let _guard = app.settings_lock.lock().await;
     app.save_mics();
     let old = app.settings();
-    let mut new: AppSettings = settings::patch(&*old, &p, &["models.overrides", "models.compute_host", "library_host"])?;
+    let mut new: AppSettings = settings::patch(&*old, &p, &["models.overrides", "library_host"])?;
     settings::keep_pairing(&old, &mut new)?;
     settings::validate(&mut new)?;
     // 只檢查有更動的時候，換了硬體的主機仍然可以改其他設定。

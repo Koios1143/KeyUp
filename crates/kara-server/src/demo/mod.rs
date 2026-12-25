@@ -30,7 +30,7 @@ fn base_song(i: usize, s: &songs::DemoSong, c: &synth::Composed) -> Song {
     let q = |p: f32| midi[((midi.len() - 1) as f32 * p) as usize];
     let names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
     Song {
-            mode: Default::default(), temporary: false, confirmed: true, away: false,
+            mode: Default::default(), temporary: false, duet: None, duet_model: None, confirmed: true, away: false,
         id: song_id(i), title: s.title.into(), title_reading: s.reading.map(Into::into), artist: s.artist.into(), artist_reading: None,
         album: Some("示範曲集".into()), year: Some(2026), lang: s.lang, duration_ms: c.duration_ms, bpm: Some(s.bpm as f32),
         musical_key: Some(format!("{}{}", names[s.root.rem_euclid(12) as usize], if s.minor { "m" } else { "" })), tags: vec!["示範".into()],
@@ -183,7 +183,7 @@ async fn fill_queue(app: &AppState) {
         let id = song_id(i);
         let Ok(song) = app.db.read(move |c| library::need(c, &id)).await else { continue };
         let who = people.get(n % people.len().max(1)).cloned();
-        items.push(QueueItem { scoring: true, id: new_id(), singers: vec![SingerSlot { part: Part::A, profile: who.clone(), mic_id: None, member_id: None }], requested_by: who, song, key: 0, rate: 1.0, added_at: now_ms() });
+        items.push(QueueItem { scoring: true, id: new_id(), singers: vec![SingerSlot { part: Part::A, profile: who.clone(), mic_id: None, member_id: None }], requested_by: who, song, key: 0, rate: 1.0, relay: None, record: false, unrecorded: vec![], reactions: true, added_at: now_ms() });
     }
     let mut g = room.lock();
     if g.room.queue.is_empty() { g.room.queue = items; g.changed(); }

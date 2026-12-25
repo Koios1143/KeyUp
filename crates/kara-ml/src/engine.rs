@@ -96,6 +96,11 @@ pub struct SeparateOutput {
 impl SeparateOutput {
     pub fn get(&self, k: StemKind) -> Option<&PathBuf> { self.files.get(k.key()) }
 }
+/// Vocals that may be a duet.
+#[derive(Debug, Clone)]
+pub struct VoicesRequest { pub input: PathBuf, pub out_dir: PathBuf, /** Somebody said that it is one, so less proof will do. */ pub expected: bool }
+#[derive(Debug, Clone, PartialEq)]
+pub struct Voices { pub male: PathBuf, pub female: PathBuf }
 
 #[derive(Debug, Clone)]
 pub struct TranscribeRequest {
@@ -117,15 +122,34 @@ pub struct AlignLine {
     pub start_ms: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_ms: Option<u32>,
+    /// Hiragana per token, for lines that are not read as a dictionary would.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kana: Option<Vec<Option<String>>>,
+    /// Who sings it, any name. `None` is everybody. Lines of different singers may overlap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub voice: Option<String>,
 }
 #[derive(Debug, Clone)]
-pub struct AlignRequest { pub input: PathBuf, pub lang: Lang, pub lines: Vec<AlignLine> }
+pub struct AlignRequest { pub input: PathBuf, pub lang: Lang, pub lines: Vec<AlignLine>, /** Recordings of single singers, by the names in `lines`. */ pub voices: BTreeMap<String, PathBuf> }
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub struct AlignedToken { pub start_ms: u32, pub end_ms: u32, #[serde(default)] pub confidence: f32 }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct AlignedLine { pub id: String, pub tokens: Vec<AlignedToken> }
 #[derive(Debug, Clone, Default)]
 pub struct Alignment { pub lines: Vec<AlignedLine>, pub quality: Quality }
+
+/// Which of several readings is sung. Token times come from an alignment of the same recording.
+#[derive(Debug, Clone)]
+pub struct ReadingsRequest { pub input: PathBuf, pub lang: Lang, pub lines: Vec<ReadingLine>, pub choices: Vec<WordReadings> }
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ReadingLine { pub tokens: Vec<SungToken> }
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct SungToken { pub start_ms: u32, pub end_ms: u32, /** `None` if the text does not tell. */ pub kana: Option<String> }
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WordReadings { pub line: usize, /** End exclusive. */ pub tokens: (usize, usize), pub readings: Vec<String> }
+/// What one model thinks: per word and reading, see `readings` in align.py.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct ReadingScores { pub model: String, /** The model writes sounds, not words. */ pub exact: bool, pub scores: Vec<Vec<f32>>, pub fit: Vec<Vec<f32>> }
 
 #[derive(Debug, Clone)]
 pub struct MelodyRequest {
@@ -134,6 +158,8 @@ pub struct MelodyRequest {
     /// Full mix, used for tempo by engines that can.
     pub mix: Option<PathBuf>,
     pub bpm: Option<f32>,
+    /// Only the notes are wanted, no beats.
+    pub notes_only: bool,
 }
 #[derive(Debug, Clone)]
 pub struct Melody { pub f0: F0Track, pub notes: Vec<Note>, pub bpm: Option<f32>, pub beats_ms: Vec<u32>, pub downbeats_ms: Vec<u32>, /** Where somebody talks or raps instead of singing (ms). `None` if the engine cannot tell. */ pub talk: Option<Vec<(u32, u32)>>, pub quality: Quality }
@@ -145,8 +171,15 @@ pub trait MlEngine: Send + Sync {
     fn configure(&self, _: &kara_core::ModelSettings) {}
     async fn capabilities(&self) -> Capabilities;
     async fn separate(&self, req: SeparateRequest, ctx: &TaskCtx) -> Result<SeparateOutput>;
+    /// The model for [`Self::split_voices`] if it could run here but is not installed. Nothing ever waits for it.
+    fn duet_model(&self) -> Option<String> { None }
+    /// A stem for the man and one for the woman if the song is a duet of the two, otherwise `None`. Without the model,
+    /// or where it would take minutes, this fails like any other missing model.
+    async fn split_voices(&self, _: VoicesRequest, _: &TaskCtx) -> Result<Option<Voices>> { Err(MlError::Unsupported("splitting duets".into())) }
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript>;
     async fn align(&self, req: AlignRequest, ctx: &TaskCtx) -> Result<Alignment>;
+    /// Compares readings by ear, one result per model that can. Cheap right after [`Self::align`] with the same recording.
+    async fn score_readings(&self, _: ReadingsRequest, _: &TaskCtx) -> Result<Vec<ReadingScores>> { Err(MlError::Unsupported("judging readings".into())) }
     async fn melody(&self, req: MelodyRequest, ctx: &TaskCtx) -> Result<Melody>;
     /// Language of the vocals and the confidence, 0–1.
     async fn detect_language(&self, input: PathBuf, ctx: &TaskCtx) -> Result<(Lang, f32)>;

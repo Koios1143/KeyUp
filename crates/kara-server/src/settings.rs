@@ -61,7 +61,7 @@ pub fn repair(cfg: &ServerConfig, s: &mut AppSettings) -> anyhow::Result<()> {
             t.$($p).+ = s.$($p).+.clone();
             if let Err(e) = check(&t) { tracing::error!("設定 {} 有誤，改用預設值：{}", stringify!($($p).+), e.0.message); s.$($p).+ = good.$($p).+.clone(); }
         }}; }
-        part!(models.languages); part!(models.mirror); part!(models.parallel_jobs);
+        part!(models.languages); part!(models.compute_hosts); part!(models.mirror); part!(models.parallel_jobs);
         part!(network.ice_servers); part!(network.public_url); part!(network);
         part!(audio.mics); part!(audio); part!(import.proxy); part!(import); part!(party); part!(backgrounds); part!(ui);
         if check(s).is_err() { anyhow::bail!("設定檔有誤：{}", first.0.message); }
@@ -75,7 +75,15 @@ pub fn repair(cfg: &ServerConfig, s: &mut AppSettings) -> anyhow::Result<()> {
 /// 把舊版的欄位名稱換成現在的，用在設定檔與 `PATCH /settings`。值的轉換由 `PartySettings` 處理。
 pub fn upgrade(v: &mut Value) {
     // 舊版的數值只能往上加，低於模型需求時沒有作用。6500 是當時的預設值，不是使用者選的。
-    if let Some(m) = v.get_mut("models").and_then(Value::as_object_mut) && let Some(old) = m.remove("min_free_vram_mb") && old != 6500 { m.entry("start_vram_mb").or_insert(old); }
+    if let Some(m) = v.get_mut("models").and_then(Value::as_object_mut) {
+        if let Some(old) = m.remove("min_free_vram_mb") && old != 6500 { m.entry("start_vram_mb").or_insert(old); }
+        // 以前只能配對一台處理主機。
+        if let Some(mut old) = m.remove("compute_host") {
+            if let Some(p) = old.as_object_mut().and_then(|o| o.remove("prefer")) { m.entry("prefer_hosts").or_insert(p); }
+            let named = old.get("url").is_some() || old.get("token").is_some_and(|t| t != "");
+            if old.is_null() || named { m.entry("compute_hosts").or_insert(if named { Value::Array(vec![old]) } else { Value::Array(vec![]) }); }
+        }
+    }
     let Some(p) = v.get_mut("party").and_then(Value::as_object_mut) else { return };
     for k in ["skip", "import", "insert", "reorder", "control"] {
         if let Some(old) = p.remove(&format!("guests_can_{k}")) { p.entry(format!("can_{k}")).or_insert(old); }
@@ -160,11 +168,11 @@ pub fn languages(l: Vec<Lang>) -> ApiResult<Vec<Lang>> {
 /// 可以送給畫面的設定：不含運算主機的憑證。
 pub fn public(s: &AppSettings) -> AppSettings {
     let mut s = s.clone();
-    if let Some(h) = &mut s.models.compute_host { h.token.clear(); }
+    for h in &mut s.models.compute_hosts { h.token.clear(); }
     if let Some(h) = &mut s.library_host { h.token.clear(); }
     s
 }
-/// 一般設定只能改另一台主機的名稱與用法（`prefer`、`download`），或中斷。換主機一定要重新配對，憑證才不會送到別的位址。
+/// 一般設定只能改另一台主機的名稱與用法（`download`、`keep_gb`），或中斷。換主機一定要重新配對，憑證才不會送到別的位址。
 pub fn keep_pairing(old: &AppSettings, new: &mut AppSettings) -> ApiResult<()> {
     if let Some(n) = &mut new.library_host {
         match &old.library_host {
@@ -172,15 +180,20 @@ pub fn keep_pairing(old: &AppSettings, new: &mut AppSettings) -> ApiResult<()> {
             _ => return Err(AppError::invalid("pair with the library host first")),
         }
     }
-    let Some(n) = &mut new.models.compute_host else { return Ok(()) };
-    match &old.models.compute_host {
-        Some(o) if o.url == n.url && (n.token.is_empty() || n.token == o.token) => { n.token = o.token.clone(); Ok(()) }
-        _ => Err(AppError::invalid("pair with the compute host first")),
+    for n in &mut new.models.compute_hosts {
+        match old.models.compute_hosts.iter().find(|o| o.url == n.url) {
+            Some(o) if n.token.is_empty() || n.token == o.token => (n.token, n.id) = (o.token.clone(), o.id.clone()),
+            _ => return Err(AppError::invalid("pair with the compute host first")),
+        }
     }
+    Ok(())
 }
 /// 檢查設定；麥克風效果超出範圍時直接限制。
 pub fn validate(s: &mut AppSettings) -> ApiResult<()> {
     s.models.languages = languages(std::mem::take(&mut s.models.languages))?;
+    let hosts = &s.models.compute_hosts;
+    if hosts.len() > crate::compute::pool::MAX_HOSTS || hosts.iter().enumerate().any(|(i, h)| hosts[..i].iter().any(|o| o.url == h.url)) { return Err(AppError::invalid(format!("at most {} different compute hosts", crate::compute::pool::MAX_HOSTS))); }
+    if s.library_host.as_ref().and_then(|h| h.keep_gb).is_some_and(|g| !(g > 0.0 && g <= 100_000.0)) { return Err(AppError::invalid("library_host.keep_gb must be above 0")); }
     validate_ice(&s.network.ice_servers)?;
     range("backgrounds.seconds", s.backgrounds.seconds as f32, 5.0, 120.0)?;
     for m in &mut s.audio.mics { m.fx = m.fx.clone().clamped(); }
@@ -218,6 +231,7 @@ pub fn validate(s: &mut AppSettings) -> ApiResult<()> {
     s.party.host_name = crate::util::clean_text(&s.party.host_name, 40);
     if s.party.host_name.is_empty() { s.party.host_name = PRODUCT_NAME.into(); }
     if s.party.show_result_ms > 600_000 { return Err(AppError::invalid("party.show_result_ms must be at most 600000")); }
+    if !(5..=30).contains(&s.party.max_song_minutes) { return Err(AppError::invalid("party.max_song_minutes must be 5-30")); }
     if s.party.max_per_person == Some(0) { return Err(AppError::invalid("party.max_per_person must be at least 1")); }
     validate_ui(&s.ui)
 }
@@ -253,6 +267,33 @@ mod tests {
         }
         let ruby = |v: Value| { let mut u = serde_json::to_value(UiPrefs::default()).unwrap(); u["lyrics"]["ruby"] = v; serde_json::from_value::<UiPrefs>(u).unwrap().lyrics.ruby };
         assert_eq!((ruby(json!("off")), ruby(json!("auto")), ruby(json!("always")).len(), ruby(json!(["ko"]))), (vec![], vec![Lang::Ja], 5, vec![Lang::Ko]));
+    }
+    #[test]
+    fn one_compute_host_becomes_a_list() {
+        let read = |v: Value| { let mut v = json!({"models": v}); upgrade(&mut v); let mut all = serde_json::to_value(s()).unwrap(); merge(&mut all, &v); serde_json::from_value::<AppSettings>(all).unwrap().models };
+        let m = read(json!({"compute_host": {"url": "http://10.0.0.2:7800", "name": "家裡", "prefer": false, "token": "t"}}));
+        assert_eq!((m.compute_hosts, m.prefer_hosts), (vec![ComputeHost { id: String::new(), url: "http://10.0.0.2:7800".into(), name: "家裡".into(), token: "t".into() }], false));
+        for v in [json!({}), json!({"compute_host": null})] { let m = read(v); assert_eq!((m.compute_hosts, m.prefer_hosts), (vec![], true)); }
+        // 較早的歌曲庫設定沒有上限
+        let mut v = serde_json::to_value(s()).unwrap();
+        v["library_host"] = json!({"url": "http://a", "name": "a", "download": "on_demand", "since": 1.0, "token": "t"});
+        assert_eq!(serde_json::from_value::<AppSettings>(v).unwrap().library_host.unwrap().keep_gb, None);
+    }
+    #[test]
+    fn compute_hosts_keep_their_tokens_and_stay_paired() {
+        let host = |n: usize, token: &str| ComputeHost { id: String::new(), url: format!("http://10.0.0.{n}"), name: "h".into(), token: token.into() };
+        let mut old = s();
+        old.models.compute_hosts = vec![host(1, "a"), host(2, "b")];
+        assert!(public(&old).models.compute_hosts.iter().all(|h| h.token.is_empty()));
+        let with = |v: Vec<ComputeHost>| { let mut n = old.clone(); n.models.compute_hosts = v; keep_pairing(&old, &mut n).map(|_| n.models.compute_hosts) };
+        assert_eq!(with(vec![host(2, "")]).unwrap(), [host(2, "b")]);
+        for bad in [vec![host(3, "")], vec![host(1, "b")]] { assert!(with(bad).is_err()); }
+        old.models.compute_hosts = (0..9).map(|n| host(n, "t")).collect();
+        assert!(validate(&mut old.clone()).is_err());
+        old.models.compute_hosts.truncate(8);
+        assert!(validate(&mut old.clone()).is_ok());
+        old.models.compute_hosts[7] = host(0, "t");
+        assert!(validate(&mut old).is_err());
     }
     #[test]
     fn patch_rejects_typos_and_bad_types() {

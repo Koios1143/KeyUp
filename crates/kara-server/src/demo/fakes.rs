@@ -27,7 +27,7 @@ fn demo_review(j: &ImportJob, unsure: bool, heard: bool) -> SongReview {
         lyrics: Some(ReviewLyrics { origin: c.origin, external_id: c.external_id, title: c.title, artist: c.artist, duration_ms: c.duration_ms, lines: 24, first_line_ms: Some(4000), preview: c.preview, has_line_sync: true, has_word_sync: false, has_translation: false }),
         guesses: if unsure { vec![SongGuess { title: "示範歌曲一".into(), artist: "示範歌手甲".into(), source: GuessSource::VideoTitle, confidence: 0.6, origin: Some(LyricOrigin::Lrclib) }] } else { vec![] },
         doubts: if unsure { vec![Doubt::TitleUnsure, Doubt::ArtistUnsure] } else { vec![] },
-        query: format!("{} {}", j.title, j.artist), can_transcribe: true, file_name: None, first_voice_ms: heard.then_some(4000), original: j.song_id.is_some().then(|| "original.flac".into()),
+        query: format!("{} {}", j.title, j.artist), can_transcribe: true, file_name: None, duet_model: None, first_voice_ms: heard.then_some(4000), original: j.song_id.is_some().then(|| "original.flac".into()),
     }
 }
 struct Work { job: ImportJob, confirmed: bool, req: Option<ImportRequest>, stages: Vec<Stage>, text: Option<String>, cancel: CancellationToken }
@@ -60,6 +60,8 @@ impl DemoImports {
         // 網址含 fail 會失敗，方便開發錯誤畫面。
         let fail = req.as_ref().is_some_and(|r| matches!(&r.source, ImportSource::Url { url } if url.contains("fail")));
         let simple = req.as_ref().is_some_and(|r| r.mode == ImportMode::Simple);
+        // 網址含 long 當成 20 分鐘的歌。
+        if let Some(n) = req.as_ref().filter(|r| matches!(&r.source, ImportSource::Url { url } if url.contains("long"))).and_then(|r| r.max_minutes).filter(|n| longer_than(20 * 60_000, *n)) { return self.fail(id, 0, ApiError::song_too_long(n)); }
         for (i, stage) in stages.iter().enumerate() {
             for k in 0..=5u32 {
                 if cancel.is_cancelled() { return; }
@@ -173,12 +175,13 @@ impl ImportService for DemoImports {
         let _ = self.events.send(ImportEvent::Job(Box::new(job)));
         Ok(())
     }
-    async fn retry(&self, id: &str, RetryAs { mode, .. }: RetryAs) -> SvcResult<ImportJob> {
+    async fn retry(&self, id: &str, RetryAs { mode, max_minutes, .. }: RetryAs) -> SvcResult<ImportJob> {
         let job = {
             let mut w = self.work();
             let w = find(&mut w, id)?;
             if active(&w.job) || (w.job.state == JobState::Done && mode.is_none()) { return Err(ApiError::new(ErrorCode::Conflict, "import is not finished")); }
             if let Some(ImportRequest { source: ImportSource::Url { url }, .. }) = &mut w.req { *url = url.replace("fail", "retry"); }
+            if let Some(r) = &mut w.req { r.max_minutes = max_minutes; }
             if let Some((m, r)) = mode.zip(w.req.as_mut()) { (r.mode, w.job.mode, w.stages) = (m, m, stages_of(m)); }
             w.cancel = CancellationToken::new();
             (w.job.state, w.job.error, w.job.finished_at, w.job.progress) = (JobState::Queued, None, None, 0.0);
@@ -252,7 +255,7 @@ impl ImportService for DemoImports {
         let review = SongReview {
             title: s.title.clone(), artist: s.artist.clone(), lang: s.lang, duration_ms: s.duration_ms, heard: true, guesses: vec![], doubts: vec![], others: demo_lyrics(&s.title, &s.artist, s.duration_ms),
             lyrics: c.as_ref().filter(|_| !lines.is_empty()).map(|c| ReviewLyrics { origin: s.quality.origin, external_id: String::new(), title: s.title.clone(), artist: s.artist.clone(), duration_ms: None, lines: lines.len() as u32, first_line_ms: c.lines.first().map(|l| l.start_ms), preview: lines[..lines.len().min(6)].join("\n"), has_line_sync: true, has_word_sync: true, has_translation: false }),
-            query: format!("{} {}", s.title, s.artist).trim().into(), can_transcribe: true, file_name: None, first_voice_ms: None, original: Some("original.flac".into()),
+            query: format!("{} {}", s.title, s.artist).trim().into(), can_transcribe: true, file_name: None, duet_model: None, first_voice_ms: None, original: Some("original.flac".into()),
         };
         Ok(SongFix { review, edited: self.lib().join(song).join("chart.prev.json").is_file(), can_undo: self.former.lock().unwrap_or_else(|e| e.into_inner()).contains_key(song), job_id })
     }
@@ -296,7 +299,7 @@ impl ImportService for DemoImports {
         let s = self.song(song)?;
         // 簡易的歌重新處理就是升級成完整製作。
         if s.mode == ImportMode::Simple && stages.iter().any(|x| !SIMPLE.contains(x)) {
-            let req = ImportRequest { source: ImportSource::Url { url: s.source.url.unwrap_or_default() }, title: Some(s.title.clone()), artist: Some(s.artist.clone()), lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: s.temporary, for_room: false, lang: None, keep_video: None };
+            let req = ImportRequest { source: ImportSource::Url { url: s.source.url.unwrap_or_default() }, title: Some(s.title.clone()), artist: Some(s.artist.clone()), lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: s.temporary, for_room: false, max_minutes: None, lang: None, keep_video: None };
             return Ok(self.start(s.title, s.artist, Some(s.id), Some(req), ImportMode::Full, STAGES.to_vec(), None, by));
         }
         Ok(self.start(s.title, s.artist, Some(s.id), None, s.mode, stages, None, by))

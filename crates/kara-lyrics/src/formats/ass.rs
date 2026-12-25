@@ -137,7 +137,8 @@ pub(super) fn write(raw: &RawLyrics) -> String {
             Part::A => "A",
             Part::B => "B",
             Part::C => "C",
-            Part::D => "D",
+            // Files have four voices at most.
+            Part::D | Part::E | Part::F | Part::G | Part::H => "D",
             Part::All => "All",
         };
         let style = if l.background { "K-BG".to_string() } else { format!("K-{part}") };

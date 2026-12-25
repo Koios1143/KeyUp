@@ -117,8 +117,8 @@ async fn enqueue_for(app: &Arc<App>, mut w: crate::state::Waiting, song: &str) {
     let trusted = w.trusted || by.as_ref().is_some_and(|b| b.role != Role::Guest);
     if by.as_ref().is_some_and(|b| room.lock().is_blocked(&b.id, now_ms())) { return; }
     // 下載期間離開的人不能再演唱，沒有人時改由點歌的人唱。
-    { let g = room.lock(); w.singers.retain(|s| s.member_id.as_ref().is_none_or(|m| g.member(m).is_some())); }
-    if let Err(e) = app.enqueue(&room, None, by.clone(), trusted, song, w.key, w.next, w.singers).await {
+    { let g = room.lock(); w.wish.singers.retain(|s| s.member_id.as_ref().is_none_or(|m| g.member(m).is_some())); }
+    if let Err(e) = app.enqueue(&room, None, by.clone(), trusted, song, w.wish).await {
         tracing::info!("enqueue imported song: {e}");
         let Some(by) = by else { return };
         let g = room.lock();
@@ -134,7 +134,7 @@ pub async fn native_audio(app: AppState) {
     // 載入失敗的項目，等使用者按播放才再試一次。
     let mut failed: Option<Id> = None;
     let (mut sent, mut mics): (Option<Transport>, Vec<MicConfig>) = (None, vec![]);
-    let mut slots: Vec<SingerSlot> = vec![];
+    let (mut slots, mut plan): (Vec<SingerSlot>, Option<String>) = (vec![], None);
     let mut take = Recording::default();
     if app.native_active() {
         let a = app.live_audio();
@@ -153,12 +153,15 @@ pub async fn native_audio(app: AppState) {
                     sent = None;
                     continue;
                 };
-                if loaded.as_ref() != Some(&item.id) {
+                // 開唱前改了接力的分配，譜面要重新載入。
+                let divided = item.plan().map(str::to_string);
+                if loaded.as_ref() != Some(&item.id) || (divided != plan && phase == RoomPhase::Ready) {
                     if failed.as_ref() == Some(&item.id) && !transport.playing { continue; }
                     failed = None;
                     loaded = Some(item.id.clone());
                     sent = None;
-                    slots = item.singers.clone();
+                    take.clear();
+                    (slots, plan) = (item.singers.clone(), divided);
                     if let Err(e) = load(&app, &item).await {
                         tracing::error!("load {}: {e}", item.song.id);
                         // 引擎裡還是上一首，不拿掉的話會以這首的名義播放。
@@ -169,13 +172,9 @@ pub async fn native_audio(app: AppState) {
                         room.lock().broadcast(&ServerMessage::Error { error: e }, false, None);
                         continue;
                     }
-                    take.update(&app, &item, true).await;
                 }
-                if item.singers != slots {
-                    app.services.audio.set_singers(&item.singers, app.settings().difficulty);
-                    take.update(&app, &item, phase == RoomPhase::Ready).await;
-                    slots = item.singers;
-                }
+                if item.singers != slots { app.services.audio.set_singers(&item.singers, app.settings().difficulty); slots = item.singers.clone(); }
+                take.update(&app, &item);
                 if sent.as_ref() != Some(&transport) { app.services.audio.set_transport(&transport); sent = Some(transport); }
             }
             e = rx.recv() => {
@@ -191,14 +190,15 @@ pub async fn native_audio(app: AppState) {
                         if let Some(s) = &mut sent { (s.position_ms, s.at) = (g.room.transport.position_ms, g.room.transport.at); }
                     }
                     AudioEvent::Ended { scores, recording } => {
-                        let take = take.finish(&app, recording).await;
-                        let list: Option<Vec<_>> = { let g = room.lock(); g.room.current.as_ref().filter(|c| loaded.as_ref() == Some(&c.id)).map(|c| {
+                        let (item, mics) = { let g = room.lock(); (g.room.current.clone().filter(|c| loaded.as_ref() == Some(&c.id)), g.room.mics.clone()) };
+                        let takes = take.finish(&app, item.as_ref(), recording, &mics).await;
+                        let list: Option<Vec<_>> = item.as_ref().map(|c| {
                             // 不評分的歌也要有紀錄，錄音才有地方掛。
-                            if scores.is_empty() && take.is_some() { return c.singers.iter().map(|s| Performance { profile_id: s.profile.as_ref().map(|p| p.id.clone()), ..performance(&c.song, s.part, None) }).collect(); }
+                            if scores.is_empty() && !takes.is_empty() { return c.singers.iter().map(|s| Performance { profile_id: s.profile.as_ref().map(|p| p.id.clone()), ..performance(&c.song, s.part, None) }).collect(); }
                             scores.into_iter().map(|s| Performance { profile_id: s.singer.and_then(|i| c.singers.get(i)?.profile.as_ref()).map(|p| p.id.clone()), ..performance(&c.song, s.part, Some(s.score)) }).collect()
-                        }) };
-                        let Some(list) = list else { app.drop_take(take).await; continue };
-                        if let Err(e) = app.finished(&room, None, list, take).await { tracing::error!("native result: {e}"); }
+                        });
+                        let Some(list) = list else { app.drop_takes(takes).await; continue };
+                        if let Err(e) = app.finished(&room, None, list, takes).await { tracing::error!("native result: {e}"); }
                     }
                     AudioEvent::Warning { message } => {
                         tracing::warn!("audio: {message}");
@@ -225,9 +225,10 @@ async fn load(app: &AppState, item: &QueueItem) -> Result<(), ApiError> {
     let d = dir.clone();
     // 原唱音高只影響抑揚分數，讀不到就不用。
     let (chart, f0) = tokio::task::spawn_blocking(move || (library::read_json::<Chart>(&d.join("chart.json")), library::read_json::<F0Track>(&d.join("f0.json")).ok().flatten())).await.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
-    let chart = chart.map_err(|e| e.0)?;
+    let mut chart = chart.map_err(|e| e.0)?;
+    if let (Some(c), Some(p)) = (&mut chart, item.plan()) { relay_chart(c, p); }
     let s = app.settings();
-    app.services.audio.load(StageLoad { item_id: item.id.clone(), song: item.song.clone(), dir, chart, singers: item.singers.clone(), difficulty: s.difficulty, f0, scoring: s.features.scoring && item.scoring && item.song.mode == ImportMode::Full }).await
+    app.services.audio.load(StageLoad { item_id: item.id.clone(), song: item.song.clone(), dir, chart, singers: item.singers.clone(), relay: item.plan().is_some(), difficulty: s.difficulty, f0, scoring: s.features.scoring && item.scoring && item.song.mode == ImportMode::Full }).await
 }
 /// 只有效果或音量不同時不重開裝置，拉滑桿時聲音才不會中斷。
 fn update_mics(audio: &dyn crate::services::NativeAudio, old: &[MicConfig], new: &[MicConfig]) {
@@ -239,7 +240,7 @@ fn update_mics(audio: &dyn crate::services::NativeAudio, old: &[MicConfig], new:
     }
 }
 pub fn performance(song: &Song, part: Part, score: Option<ScoreResult>) -> Performance {
-    Performance { id: new_id(), song_id: song.id.clone(), song_title: song.title.clone(), song_artist: song.artist.clone(), profile_id: None, part, key: 0, rate: 1.0, score, recording: None, room_id: None, partners: vec![], personal_best: false, sung_at: now_ms() }
+    Performance { id: new_id(), song_id: song.id.clone(), song_title: song.title.clone(), song_artist: song.artist.clone(), profile_id: None, part, key: 0, rate: 1.0, score, recording: None, room_id: None, partners: vec![], personal_best: false, sung_at: now_ms(), take: None, relay: None, voice: None }
 }
 
 /// 其他頁面用得到的設定改變時，通知每個連線再讀一次。訊息不含內容，私人設定改變時不送；連續的修改合成一則，改了又改回來也不送。

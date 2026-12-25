@@ -8,10 +8,13 @@
 - `StageAudio` trait：`load`、`unload`、`play`、`pause`、`seek`、`set_transport`、`set_mics`、`set_mic_fx`、`set_mic_gain`、`set_singers`、`finish`、`position_ms`、`events`。全部是 `&self`，任何執行緒都能呼叫。
 - `Engine` 另有 `configure`、`status`、`mic_levels`、`set_scoring`、`calibrate`、`start_recording` / `stop_recording`。
 - `list_devices()`；`calibrate(&settings, mic_id, level_db)` 給沒有常駐引擎的情況使用。
-- `OfflineEngine`：同一套程式碼，不開裝置，逐格計算。測試與離線輸出用。
+- `OfflineEngine`：同一套程式碼，不開裝置，逐格計算。測試用。
+- `take`：把錄音做成可以聽的檔案，見下方。
 - `SongPaths`：`from_song`（資料庫的歌）或 `from_dir`（`instrumental/lead/backing/vocals/original.*`）。沒有分軌時播 `original`。
 
 `set_transport` 只在位置與上一次推算相差超過 120 ms 時才跳轉，所以可以直接轉送伺服器廣播。要精確跳轉用 `seek`。
+
+`set_singers` 給每支麥克風一個或多個聲部。幾個人共用一支時，每個聲部各自評分，只算自己的句子，`Ended` 也各有一份結果。`Pitch` 事件的 `part` 是當時輪到的人；兩句之間算給時間最近的那一句。更改名單時，留下來的聲部保留分數。
 
 ## 外部麥克風（手機）
 
@@ -26,14 +29,36 @@
 
 模擬網路的結果（從收音到混音器，8 ms 封包、10 ms callback，含 4 ms 網路延遲）：無抖動 24 ms、一般 Wi-Fi 抖動 34 ms；遺失 5 % 時最弱的 8 ms 仍有 66 % 音量；中斷 300 ms 後 2 秒內回到原本的延遲；時脈差 150–200 ppm 跑十分鐘，延遲變化不到 1 ms。
 
+## 錄音
+
+`start_recording` 之後，每支麥克風各寫一個 `{name}-1.flac`、`{name}-2.flac`……：單聲道、48 kHz、16 位元，沒有伴奏與效果，有套用麥克風音量。`stop_recording` 回傳檔案、速度與每一段的 Key。
+
+- 檔案第 t 秒是歌曲的 `t × 1000 × rate` 毫秒，以歌手當時聽到的位置為準。每支麥克風扣除自己的延遲；模擬環境裡與歌曲相差不到 1.2 ms。
+- 跳段、重唱與循環會覆蓋原來的位置，暫停不留下任何東西，沒唱到的地方是靜音。
+- 中途改變速度，或載入另一首歌，會從頭錄起。改變 Key 記在 `keys`，重唱過的段落以最後一次為準。
+- 中途加入的麥克風也有檔案。`set_recorded_mics` 沒列出的不錄；中途移除時，已錄的部分也丟掉。
+- `heard_ms` 是音量超過 −45 dBFS 的時間，用來判斷有沒有人唱。
+- 錄音期間資料夾裡有 `.pcm.part` 暫存檔，每支麥克風每分鐘約 6 MB，結束時刪除。程式異常結束會留下來。
+
+## 輸出（`take`）
+
+不開裝置，邊讀邊寫，不會把整首歌放進記憶體。輸出都是 48 kHz、16 位元的 FLAC，從歌曲開頭起算，完成後才以正式檔名出現。`progress` 回傳 false 就取消。
+
+- `stem`：一條分軌，套用演唱時的 Key、速度與該檔的音量修正。Key 與速度都是原本的時候，內容不變。
+- `voice`：一段錄音加上效果，結尾包含殘響與回音。
+- `mix`：分軌與人聲合成一個檔案。每段人聲有自己的效果、音量、時間調整與出聲範圍；範圍在效果之前套用，所以回音會自然結束。`fill` 的範圍以 1 倍音量加入原唱。最後經過限幅器，不會破音。
+- `level_db`、`song_level_db`、`suggest_gain_db`：以 BS.1770 的響度（LUFS）比較人聲與伴奏，建議讓人聲比伴奏高 1.5 dB，限制在 −12 到 +18 dB。量的是加效果前的聲音。
+
+四分鐘的歌、兩段人聲、三條分軌，混音約 3 秒，變調或變速時約 6 秒（release，合成的聲音）。
+
 ## 人聲效果
 
 - 效果在 `kara_dsp::voice`，每支麥克風一組。`set_mic_fx`、`set_mic_gain` 立即生效；`set_mics`、`configure` 只有裝置、聲道或麥克風清單改變時才重開裝置。
-- 評分與音高永遠使用乾聲。
+- 評分、音高與錄音永遠使用乾聲。
 - `MonitorMode::Hardware`：歌手直接從介面聽到自己，所以只輸出回音、殘響與和聲。修音與變聲聽不到，`status().voice_change_audible` 為 false，介面應說明。
 - `MonitorMode::Software`：全部可用。修音或變聲開啟時監聽再晚 20 ms（`voice_change_latency_ms`）。
 - 防嘯叫（`voice::FeedbackGuard`）在效果鏈最前面，不增加延遲，不影響評分。`AudioSettings.feedback_guard` 為 `None` 時自動：從喇叭播出的人聲開啟；輸出是耳機，或 `Hardware` 監聽的本機麥克風則關閉。耳機依系統回報的類型或裝置名稱判斷，外接混音器後面接什麼無法得知。開始與結束各送一次 `AudioEvent::Feedback`。
-- 錄音的混音永遠含全部效果，包括修音與變聲。要乾聲就開 `separate_mics`，每支麥克風另存一個未處理、與混音對齊的檔案。
+- 錄音沒有效果，修音與變聲在輸出時才套用。
 - 修音、和聲、對拍回音使用 `SongPaths` 的 `musical_key`、`bpm`（`from_song` 會帶入）與譜面。
 
 試聽各預設：`cargo run -p kara-audio --example fx_demo -- <輸出資料夾>`
@@ -52,6 +77,7 @@
 ```
 cargo test -p kara-audio --lib          # 不開任何音訊裝置
 cargo test -p kara-audio --lib -- --ignored --nocapture pitch_error   # 各音高的變調誤差
+cargo test --release -p kara-audio --lib -- --ignored --nocapture how_fast   # 輸出檔案要多久
 cargo run --release -p kara-audio --example devices -- --probe        # 開預設裝置一秒，印出延遲
 cargo run --release -p kara-audio --example play -- <資料夾> --key 2 --default-mic
 ```
@@ -79,7 +105,7 @@ cargo run --release -p kara-audio --example play -- <資料夾> --key 2 --defaul
 
 - 不能讀 Opus / WebM，匯入時要先轉 FLAC。
 - 監聽模式 Software 會有一個來回的延遲。
-- 錄音開始後才加入的麥克風會進入混音，但沒有自己的檔案。
+- 改變 Key 的時間點記錄得比實際聽到早最多約 60 ms。
 - 手機的等待時間改變時，消除漏音需要重新適應片刻。
 - 外部麥克風不能用 `calibrate` 量測；手機系統沒回報的收音延遲不會算進去。
 - ASIO 需要自行取得 Steinberg SDK，並以 `--features asio` 編譯，未測試。

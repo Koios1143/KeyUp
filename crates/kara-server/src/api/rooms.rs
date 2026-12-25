@@ -46,10 +46,11 @@ pub async fn renew_code(State(app): State<AppState>, auth: Auth, Path(code): Pat
     let v = r.lock().full();
     Ok(Json(v))
 }
-/// 目前歌曲的歌手中，同意錄音的人。舞台收音前先問，沒列出的人不錄。
+/// 目前歌曲會錄音的歌手。舞台收音前先問，沒列出的人不錄。
 pub async fn recorded(State(app): State<AppState>, auth: Auth, Path(code): Path<String>) -> ApiResult<Json<Vec<Id>>> {
-    let ids: Vec<Id> = find(&app, &auth, &code)?.lock().room.current.iter().flat_map(|c| &c.singers).filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
-    let mut v: Vec<Id> = app.agreed(ids).await.into_iter().collect();
+    let r = find(&app, &auth, &code)?;
+    if !app.settings().features.recording { return Ok(Json(vec![])); }
+    let mut v: Vec<Id> = r.lock().room.current.iter().flat_map(|c| c.recorded()).filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
     v.sort();
     Ok(Json(v))
 }

@@ -1,7 +1,7 @@
 //! 房間狀態與 WebSocket 訊息。伺服器是唯一的狀態來源：
 //! 任何裝置送出 `ClientMessage`，伺服器套用後廣播 `ServerMessage`。
 
-use crate::{ApiError, Backgrounds, Badge, IceServer, Id, ImportJob, LiveScore, MicConfig, Part, PartySettings, Performance, PitchFrame, Profile, Song, UnixMs, VoiceFx};
+use crate::{ApiError, Backgrounds, Badge, GuideVoice, IceServer, Id, ImportJob, LiveScore, MicConfig, Part, PartySettings, Performance, PitchFrame, Profile, Song, UnixMs, VoiceFx};
 
 model! { pub enum ClientKind { /** 播放影片與聲音的主畫面 */ Stage, /** 手機遙控 */ Remote, /** 線上參加者，自己播放並演唱 */ Singer, /** 只看 */ Viewer } }
 model! {
@@ -25,12 +25,25 @@ model! {
         pub loop_ms: Option<(f64, f64)>,
         /// 停止演唱時由原唱補上。
         pub fill_in: bool,
+        /// 導唱只播這個人的聲音（音量仍是 `mix.lead`），和聲不播。null 是全部。只有 `song.stems` 有 `male` 與 `female` 的歌有作用，換歌時還原。
+        #[serde(default)]
+        pub guide_voice: Option<GuideVoice>,
     }
 }
 impl Default for Transport {
-    fn default() -> Self { Self { playing: false, position_ms: 0.0, at: 0.0, rate: 1.0, key: 0, mix: Mix::default(), loop_ms: None, fill_in: false } }
+    fn default() -> Self { Self { playing: false, position_ms: 0.0, at: 0.0, rate: 1.0, key: 0, mix: Mix::default(), loop_ms: None, fill_in: false, guide_voice: None } }
 }
 model! { pub struct SingerSlot { pub part: Part, pub profile: Option<Profile>, pub mic_id: Option<String>, pub member_id: Option<Id> } }
+model! {
+    #[derive(Default)]
+    pub enum RelayOrder { /** 每句換人 */ #[default] Line, /** 每段換人 */ Section, Random, /** 自己分配 */ Custom }
+}
+model! {
+    /// 接力。`plan` 一句一個字，順序和 `Chart.lines` 相同：`a`–`h` 是那個聲部的人唱，`*` 是一起唱。
+    /// 由伺服器填寫；只有 `Custom` 採用用戶端送來的內容。長度和歌詞不同時當作沒有接力。
+    #[derive(Default)]
+    pub struct Relay { pub order: RelayOrder, #[serde(default)] pub plan: String }
+}
 model! {
     pub struct QueueItem {
         pub id: Id,
@@ -43,11 +56,25 @@ model! {
         #[serde(default = "yes")]
         pub scoring: bool,
         pub added_at: UnixMs,
+        /// 接力：每一句由誰唱。null 是大家一起唱（或只有一個人）。
+        #[serde(default)]
+        pub relay: Option<Relay>,
+        /// 這次要錄音。每個人都看得到，也都能退出。
+        #[serde(default)]
+        pub record: bool,
+        /// 這次不要錄音的人。
+        #[serde(default)]
+        pub unrecorded: Vec<Id>,
+        /// 這次演唱時顯示大家送來的反應。
+        #[serde(default = "yes")]
+        pub reactions: bool,
     }
 }
 model! {
     pub struct Member { pub id: Id, pub kind: ClientKind, pub profile: Option<Profile>, pub mic: bool, pub latency_ms: Option<f32>, pub connected: bool, /** Chain 模式的順序，0 為領唱 */ pub order: u8 }
 }
+/// 可以送出的反應。
+pub const REACTIONS: [&str; 9] = ["clap", "fire", "heart", "laugh", "party", "cry", "like", "rock", "star"];
 model! { pub enum RoomPhase { Idle, Ready, Singing, Result } }
 model! {
     pub struct HistoryItem { pub item: QueueItem, pub skipped: bool, pub finished_at: UnixMs, pub performances: Vec<Id> }
@@ -131,8 +158,11 @@ model! {
         SetMix { mix: Mix },
         SetLoop { loop_ms: Option<(f64, f64)> },
         SetFillIn { on: bool },
+        /// 見 `Transport.guide_voice`。
+        SetGuideVoice { voice: Option<GuideVoice> },
         // 清單
-        Enqueue { song_id: Id, key: Option<i8>, next: bool, singers: Vec<SingerSlot> },
+        /// `relay`：兩個人以上接力。`record` 省略時，接力要錄，其他看每個人自己的設定。
+        Enqueue { song_id: Id, key: Option<i8>, next: bool, singers: Vec<SingerSlot>, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] relay: Option<Relay>, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] record: Option<bool>, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] reactions: Option<bool> },
         /// 整張歌單照順序加入待唱清單，略過還不能唱的歌。
         EnqueuePlaylist { playlist_id: Id, shuffle: bool },
         Dequeue { item_id: Id },
@@ -146,7 +176,11 @@ model! {
         LockQueue { on: bool },
         /// 把待唱清單或已唱清單存成歌單。
         SaveQueue { name: String, history: bool },
-        UpdateItem { item_id: Id, key: Option<i8>, rate: Option<f32>, scoring: Option<bool>, singers: Option<Vec<SingerSlot>> },
+        UpdateItem { item_id: Id, key: Option<i8>, rate: Option<f32>, scoring: Option<bool>, singers: Option<Vec<SingerSlot>>, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] reactions: Option<bool> },
+        /// 改成接力、重新分配，或以 null 改回一起唱。
+        SetRelay { item_id: Id, relay: Option<Relay> },
+        /// 這首歌要不要錄音。`profile_id` 是只改一個人，這時 `on` 為 false 表示他不要錄；不能替別人改回要錄。
+        SetRecord { item_id: Id, on: bool, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] profile_id: Option<Id> },
         // 房間
         SetMode { mode: RoomMode },
         /// 本機房間的另一個舞台接手當主畫面，由它播放聲音。
@@ -167,6 +201,7 @@ model! {
         SingNow { replace: Option<Part> },
         /// 防嘯叫，null 為自動。需要能管理房間。
         SetFeedbackGuard { on: Option<bool> },
+        /// `emoji` 是代號，只能是 `REACTIONS` 裡的。房主關閉、演唱的人不要、或送得太快時直接略過，不回傳錯誤。
         Reaction { emoji: String },
         /// WebRTC 交涉，原樣轉送給 to。
         Signal { to: Id, data: String },
@@ -227,6 +262,11 @@ mod tests {
         assert_eq!(serde_json::to_string(&m).unwrap(), r#"{"type":"set_key","key":-2}"#);
         let p: ClientMessage = serde_json::from_str(r#"{"type":"play"}"#).unwrap();
         assert_eq!(p, ClientMessage::Play);
+    }
+    #[test]
+    fn older_messages_leave_reactions_alone() {
+        let m: ClientMessage = serde_json::from_str(r#"{"type":"update_item","item_id":"a","key":1,"rate":null,"scoring":null,"singers":null}"#).unwrap();
+        assert!(matches!(m, ClientMessage::UpdateItem { reactions: None, .. }));
     }
     #[test]
     fn position_advances_with_rate() {

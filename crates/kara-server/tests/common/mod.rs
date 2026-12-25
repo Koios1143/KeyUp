@@ -9,8 +9,8 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, tungstenite::{Message, client::IntoClientRequest}};
 
 pub struct Server { pub handle: Option<ServerHandle>, pub base: String, pub port: u16, pub dir: PathBuf, pub http: reqwest::Client }
-pub struct Opts { pub audio: Option<Arc<dyn NativeAudio>>, pub setup: bool, pub native: bool, pub dir: Option<PathBuf>, pub patch: Value, pub https: bool, pub tunnel: bool, pub disk_free: Option<fn(&std::path::Path) -> Option<u64>> }
-impl Default for Opts { fn default() -> Self { Self { audio: None, setup: false, native: false, dir: None, patch: json!({}), https: false, tunnel: false, disk_free: None } } }
+pub struct Opts { pub audio: Option<Arc<dyn NativeAudio>>, pub setup: bool, pub native: bool, pub dir: Option<PathBuf>, pub patch: Value, pub https: bool, pub tunnel: bool, pub disk_free: Option<fn(&std::path::Path) -> Option<u64>>, /** 示範匯入每一小步的毫秒數 */ pub step: u64 }
+impl Default for Opts { fn default() -> Self { Self { audio: None, setup: false, native: false, dir: None, patch: json!({}), https: false, tunnel: false, disk_free: None, step: 5 } } }
 
 pub fn temp() -> PathBuf {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(kara_server::util::new_id());
@@ -51,7 +51,8 @@ pub async fn start(o: Opts) -> Server {
     c.trust_local = !o.tunnel;
     if let Some(f) = o.disk_free { c.disk_free = f; }
     let archives = kara_server::adapters::LazyArchives::new(c.clone(), serde_json::from_value(v.clone()).unwrap());
-    c.services = Some(Services { imports: DemoImports::new(lib, Duration::from_millis(5)), search: Arc::new(DemoSearch), models: Arc::new(DemoModels::default()), audio: o.audio.unwrap_or_else(|| Arc::new(DemoAudio::new(o.native))), lyrics: Arc::new(BasicLyrics), archives });
+    let takes = kara_server::adapters::takes(&c, &AppSettings::for_scenario(Scenario::Personal, String::new()));
+    c.services = Some(Services { takes, imports: DemoImports::new(lib, Duration::from_millis(o.step)), search: Arc::new(DemoSearch), models: Arc::new(DemoModels::default()), audio: o.audio.unwrap_or_else(|| Arc::new(DemoAudio::new(o.native))), lyrics: Arc::new(BasicLyrics), archives });
     let handle = kara_server::run(c).await.unwrap();
     let port = handle.addr().unwrap().port();
     let s = Server { handle: Some(handle), base: format!("http://localhost:{port}/api/v1"), port, dir, http: reqwest::Client::builder().no_proxy().build().unwrap() };

@@ -7,7 +7,17 @@ use std::collections::HashMap;
 /// Sets `line`, `token` and `part` of each note. A note that spans several words is cut at the word
 /// borders, so that every word shows its own bar. Where a word and its note start slightly apart, the cut
 /// would leave a sliver of the note on the word next to it; such a sliver stays with its note.
-pub fn map_notes(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
+pub fn map_notes(lines: &[Line], notes: Vec<Note>) -> Vec<Note> { place(lines, notes, false) }
+/// The same for notes that already have the right part: they go to a line of that part or one that everybody sings,
+/// if there is any.
+pub fn map_voices(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
+    let (mut out, mut parts) = (vec![], vec![]);
+    for n in &notes { if !parts.contains(&n.part) { parts.push(n.part) } }
+    for p in parts { out.extend(place(lines, notes.iter().filter(|n| n.part == p).cloned().collect(), true)) }
+    out.sort_by_key(|n| (n.start_ms, n.end_ms));
+    out
+}
+fn place(lines: &[Line], notes: Vec<Note>, voiced: bool) -> Vec<Note> {
     const MIN_MS: u32 = 60;
     // Notes slightly outside a line belong to it; alignment and melody models disagree by that much.
     const REACH: u32 = 250;
@@ -15,10 +25,17 @@ pub fn map_notes(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
     let mut out: Vec<(usize, Note)> = Vec::with_capacity(notes.len());
     for (from, n) in notes.into_iter().enumerate() {
         let overlap = |a: u32, b: u32| n.end_ms.min(b).saturating_sub(n.start_ms.max(a));
-        let best = lines.iter().enumerate().filter(|(_, l)| !l.background && !l.tokens.is_empty())
-            .map(|(i, l)| (i, overlap(l.start_ms.saturating_sub(REACH), l.end_ms + REACH))).filter(|x| x.1 > 0).max_by_key(|x| x.1);
+        let near = || lines.iter().enumerate().filter(|(_, l)| !l.background && !l.tokens.is_empty())
+            .map(|(i, l)| (i, overlap(l.start_ms.saturating_sub(REACH), l.end_ms + REACH))).filter(|x| x.1 > 0);
+        let own = |p: Part| p == n.part || p == Part::All || n.part == Part::All;
+        let best = near().filter(|x| voiced && own(lines[x.0].part)).max_by_key(|x| x.1).or_else(|| near().max_by_key(|x| x.1));
         let Some((li, _)) = best else { out.push((from, Note { line: None, token: None, ..n })); continue };
         let l = &lines[li];
+        // Two singers at once in one recording: nobody knows whose note it is, so it is shown but not scored.
+        let ms = |l: &Line| overlap(l.start_ms, l.end_ms);
+        let unsure = !voiced && l.part != Part::All && lines.iter().any(|o| !o.background && o.part != l.part && o.part != Part::All && ms(o) * 5 >= ms(l) * 4 && ms(o) * 2 > n.end_ms - n.start_ms);
+        let part = if voiced && l.part == Part::All { n.part } else { l.part };
+        let confidence = if unsure { n.confidence.min(NOT_SCORED) } else { n.confidence };
         // Cut points: word starts that lie well inside the note.
         let mut cuts: Vec<u32> = vec![n.start_ms];
         for t in l.tokens.iter().skip(1) { if t.start_ms >= cuts[cuts.len() - 1] + MIN_MS && t.start_ms + MIN_MS <= n.end_ms { cuts.push(t.start_ms) } }
@@ -27,7 +44,7 @@ pub fn map_notes(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
             let mid = w[0] + (w[1] - w[0]) / 2;
             // The last word that has started, or the first word for an early note.
             let ti = l.tokens.iter().rposition(|t| t.start_ms <= mid).unwrap_or(0);
-            out.push((from, Note { start_ms: w[0], end_ms: w[1], part: l.part, line: Some(li as u32), token: Some(ti as u32), ..n.clone() }));
+            out.push((from, Note { start_ms: w[0], end_ms: w[1], part, line: Some(li as u32), token: Some(ti as u32), confidence, ..n.clone() }));
         }
     }
     join_slivers(&mut out);
@@ -35,6 +52,9 @@ pub fn map_notes(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
     out.sort_by_key(|n| (n.start_ms, n.end_ms));
     out
 }
+
+/// The scorer ignores notes below 0.1.
+const NOT_SCORED: f32 = 0.05;
 
 /// Marks the lines that are said or rapped instead of sung, and takes away notes on talking without words. `talk` is
 /// where the voice model hears speech. That alone is not enough: a rap on a tune has a pitch that can be sung, so the
@@ -100,14 +120,15 @@ fn join_slivers(pieces: &mut Vec<(usize, Note)>) {
 
 /// Aligners mark where a word begins; the voice decides how long it lasts. Extends or shortens the
 /// last word of each line, and words before a pause, to the end of the voiced stretch. Lines in `keep`
-/// were timed by a person, who heard where the words end.
+/// were timed by a person, who heard where the words end. Under a line of another singer the voice tells nothing.
 pub fn hold_words(lines: &mut [Line], f0: &F0Track, keep: &[String]) {
     if f0.hop_ms <= 0.0 { return }
     let voiced = |ms: u32| f0.cents.get((ms as f32 / f0.hop_ms) as usize).is_some_and(|c| *c > 0);
     let step = f0.hop_ms.max(1.0).round() as u32;
-    let starts: Vec<u32> = lines.iter().map(|l| l.start_ms).collect();
+    let spans: Vec<(u32, u32, Part)> = lines.iter().map(|l| (l.start_ms, l.end_ms, l.part)).collect();
     for (i, l) in lines.iter_mut().enumerate().filter(|(_, l)| !keep.contains(&l.id)) {
-        let next_line = starts[i + 1..].iter().copied().find(|s| *s > l.start_ms).unwrap_or(u32::MAX);
+        if spans.iter().any(|s| s.2 != l.part && s.0.max(l.start_ms) + 200 < s.1.min(l.end_ms)) { continue }
+        let next_line = spans[i + 1..].iter().map(|s| s.0).find(|s| *s > l.start_ms).unwrap_or(u32::MAX);
         let n = l.tokens.len();
         for t in 0..n {
             let limit = if t + 1 < n { l.tokens[t + 1].start_ms } else { next_line };
@@ -287,10 +308,17 @@ pub fn fill_holes(db: &[f32], lines: &mut Vec<Line>, other: Vec<Line>) -> usize 
     lines.len() - had
 }
 
-/// Number of parts in use, 1 for a solo song.
+/// Lines that overlap one of another singer, or of nobody knows whom, for most of their length.
+pub fn overlapping(lines: &[Line]) -> Vec<String> {
+    let main = |l: &&Line| !l.background && l.end_ms > l.start_ms;
+    lines.iter().filter(main).filter(|l| lines.iter().filter(main).any(|o| o.id != l.id && { let short = (l.end_ms - l.start_ms).min(o.end_ms - o.start_ms); l.end_ms.min(o.end_ms).saturating_sub(l.start_ms.max(o.start_ms)) * 2 > short })).map(|l| l.id.clone()).collect()
+}
+
+/// Number of parts in use, 1 for a solo song. One singer and lines for everybody make a duet as well.
 pub fn count_parts(lines: &[Line]) -> u8 {
     let has = |p| lines.iter().any(|l| l.part == p && !l.background);
-    ([Part::A, Part::B, Part::C, Part::D].into_iter().filter(|p| has(*p)).count() as u8).max(1)
+    let n = [Part::A, Part::B, Part::C, Part::D].into_iter().filter(|p| has(*p)).count() as u8;
+    if n == 1 && has(Part::All) { 2 } else { n.max(1) }
 }
 
 /// What is known about how each part of the chart was made.
@@ -352,7 +380,7 @@ pub fn tidy(chart: &mut Chart, duration_ms: u32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use kara_core::Token;
     pub(crate) fn line(id: &str, start: u32, words: &[&str], each: u32) -> Line {

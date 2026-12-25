@@ -283,6 +283,7 @@ impl RenderCore {
         t.music.fill(0.0);
         t.guide.fill(0.0);
         t.playing = false;
+        t.key = shared.key.get();
 
         if !self.front(generation) {
             if self.env > 0.0 {
@@ -299,7 +300,8 @@ impl RenderCore {
         self.pos_ms = b.pos_ms + self.offset as f64 * step_ms;
         let t = &mut self.work;
         t.pos_ms = self.pos_ms;
-        t.rate = b.rate;
+        // A new key is asked for a little before it is heard.
+        (t.rate, t.key) = (b.rate, b.key);
         (t.song, t.generation) = (b.song, b.generation);
         if fresh {
             shared.head.write([generation as u64, (b.v + self.offset as f64 * b.rate as f64).to_bits(), self.pos_ms.to_bits()]);
@@ -360,7 +362,6 @@ impl RenderCore {
 
         let mode = shared.monitor.load(Relaxed);
         let mic_gain = shared.mic_gain.get();
-        self.work.key = shared.key.get();
         self.work.mic_epoch = self.mics.epoch;
         let (mix0, mon0) = (self.mic_gain.v, self.monitor.v);
         for _ in 0..QUANTUM {

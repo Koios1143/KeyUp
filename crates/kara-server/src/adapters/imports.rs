@@ -116,7 +116,7 @@ impl ImportService for Importer {
     async fn submit(&self, req: ImportRequest, by: Option<Id>) -> SvcResult<ImportJob> { Ok(self.now().submit(req, by)?) }
     async fn jobs(&self) -> Vec<ImportJob> { self.now().list() }
     async fn cancel(&self, id: &str) -> SvcResult<()> { Ok(self.now().cancel(id)?) }
-    async fn retry(&self, id: &str, how: RetryAs) -> SvcResult<ImportJob> { Ok(self.now().retry_as(id, how.mode)?) }
+    async fn retry(&self, id: &str, how: RetryAs) -> SvcResult<ImportJob> { Ok(self.now().retry_limited(id, how.mode, how.max_minutes)?) }
     async fn set_info(&self, id: &str, info: Option<SongInfo>) -> SvcResult<ImportJob> {
         let (p, i) = (self.now(), id.to_string());
         tokio::task::spawn_blocking(move || match info {

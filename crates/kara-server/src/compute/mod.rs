@@ -1,9 +1,10 @@
 //! 運算主機：把需要模型的匯入交給另一台電腦。
 //!
-//! `share` 是有顯示卡、替別人處理的那一側；`remote` 是現場、送出工作的那一側；
+//! `share` 是有顯示卡、替別人處理的那一側；`remote` 是現場、送出工作的那一側，`pool` 決定交給哪一台；
 //! `library` 是歌曲存放在另一台時，兩邊的歌保持一致的部分；`sync` 把對方的歌單下載到這台。兩側都在同一個伺服器裡，各自預設關閉。
 pub mod client;
 pub mod library;
+pub mod pool;
 pub mod remote;
 pub mod share;
 pub mod sync;

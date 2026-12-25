@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
+from dataclasses import dataclass
 
 import numpy as np
 
@@ -86,6 +89,51 @@ class Aligner:
         return out
 
 
+@dataclass
+class Heard:
+    """What a model made of a recording, with everything about the model that is needed to work with it."""
+
+    id: str
+    style: str
+    vocab: dict[str, int]
+    blank: int
+    sep: int | None
+    bert: bool
+    logp: np.ndarray
+
+
+# The same recording is often asked about two or three times in a row, and listening is what takes the time.
+KEEP_BYTES = 512 << 20
+_kept: dict[tuple, Heard] = {}
+
+
+def forget() -> None:
+    _kept.clear()
+
+
+def listen(rt: Runtime, lang: str, p: dict, mid: str, ctx: Ctx, x: np.ndarray | None = None) -> Heard:
+    st = os.stat(p["input"])
+    key = (str(p["input"]), st.st_mtime_ns, st.st_size, mid)
+    if (h := _kept.pop(key, None)) is None:
+        net = load_aligner(rt, lang, p, ctx, mid)
+        ctx.progress(0.4)
+        logp = net.emissions(audio.load_mono(p["input"], SR) if x is None else x, ctx.sub(0.4, 1.0))
+        h = Heard(mid, net.style, net.vocab, net.blank, net.sep, net.bert, logp.astype(np.float16))
+    _kept[key] = h
+    while len(_kept) > 1 and sum(k.logp.nbytes for k in _kept.values()) > KEEP_BYTES:
+        _kept.pop(next(iter(_kept)))
+    return h
+
+
+def _models(p: dict, lang: str) -> list[str]:
+    """The model to use and the installed ones that may be asked as well."""
+    first = resolve(f"align.{lang}", p.get("model"), p.get("tier"))
+    if not p.get("second_opinions", True):
+        return [first]
+    free = p.get("tier") != "commercial"
+    return [first] + [m["id"] for m in manifest()["models"] if m["id"] != first and m["id"] in STYLE and f"align.{lang}" in m["tasks"] and (free or m["commercial_use"]) and installed(m["id"])][:2]
+
+
 def load_aligner(rt: Runtime, lang: str, params: dict, ctx: Ctx, model: str | None = None) -> Aligner:
     mid = resolve(f"align.{lang}", model, params.get("tier"))
     if mid not in STYLE:
@@ -96,11 +144,17 @@ def load_aligner(rt: Runtime, lang: str, params: dict, ctx: Ctx, model: str | No
 
 
 def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
-    """params: input, lang, lines, model?, second_opinions? (default true), device?, wait_vram_s?, tier?
+    """params: input, lang, lines, voices?, model?, second_opinions? (default true), device?, wait_vram_s?, tier?
 
     One model sometimes slips on a held or slurred word, each on different ones. Every other
     installed alignment model for the language (two at most) is therefore asked as well, and
     each token gets the median of the answers.
+
+    A line may bring `kana`: hiragana per token, or null, where its reading is not the usual one.
+
+    A line may bring `voice`, the name of who sings it; without one everybody does. One path through the audio
+    cannot be in two lines at once, so singers whose lines overlap also get a path of their own, over the same
+    audio and over their own stem if `voices` {name: path} has it. Every line takes what fits it best.
     """
     lang, lines = p.get("lang") or "other", p.get("lines")
     if lang not in LANGS:
@@ -110,20 +164,27 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     x = audio.load_mono(p["input"], SR)
     if not lines:
         return {"lines": []}
-    first = resolve(f"align.{lang}", p.get("model"), p.get("tier"))
-    ids = [first]
-    if p.get("second_opinions", True):
-        free = p.get("tier") != "commercial"
-        ids += [m["id"] for m in manifest()["models"] if m["id"] != first and m["id"] in STYLE and f"align.{lang}" in m["tasks"] and (free or m["commercial_use"]) and installed(m["id"])][:2]
+    ids = _models(p, lang)
     act = activity(rt, x)
     results, used = [], []
+    alone = _alone(lines)
+    own = {v: f for v, f in (p.get("voices") or {}).items() if v in alone}
+    stems = {v: audio.load_mono(f, SR) for v, f in own.items()}
+    levels = {v: activity(rt, s) for v, s in stems.items()}
+    single: dict[tuple[str, bool], list[list[dict]]] = {}
     for k, mid in enumerate(ids):
         sub = ctx.sub(0.02 + 0.97 * k / len(ids), 0.02 + 0.97 * (k + 1) / len(ids))
         try:
-            net = load_aligner(rt, lang, p, sub, mid)
-            sub.progress(0.4)
-            results.append(place(net, net.emissions(x, sub.sub(0.4, 0.9)), act, lines, lang, sub))
+            net = listen(rt, lang, p, mid, sub.sub(0.0, 0.9), x)
+            logp = net.logp.astype(np.float32)
+            results.append(place(net, logp, act, lines, lang, sub))
             used.append(mid)
+            for v, mine in alone.items():
+                part = [lines[i] for i in mine]
+                single.setdefault((v, False), []).append(place(net, logp, act, part, lang, sub))
+                if v in stems:
+                    h = listen(rt, lang, p | {"input": own[v]}, mid, sub.sub(0.9, 1.0), stems[v])
+                    single.setdefault((v, True), []).append(place(h, h.logp.astype(np.float32), levels[v], part, lang, sub))
         except (ModelFailed, GpuOutOfMemory) as e:
             if k == 0:
                 raise
@@ -131,7 +192,111 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         finally:
             net = None
     ctx.progress(1.0)
-    return {"lines": results[0] if len(results) == 1 else agree(results), "models": used}
+    one = lambda r: r[0] if len(r) == 1 else agree(r)
+    out = one(results)
+    for (v, stem), r in single.items():
+        _take_better(lines, out, alone[v], one(r), v, stem)
+    return {"lines": out, "models": used}
+
+
+def _alone(lines: list[dict]) -> dict[str, list[int]]:
+    """Lines of each singer in order of time, with those that everybody sings to hold on to."""
+    names = sorted({l["voice"] for l in lines if l.get("voice")})
+    if len(names) < 2:
+        return {}
+    timed = all(l.get("start_ms") is not None for l in lines)
+    order = sorted(range(len(lines)), key=lambda i: lines[i]["start_ms"]) if timed else range(len(lines))
+    return {v: [i for i in order if lines[i].get("voice") in (None, v)] for v in names}
+
+
+# A path of its own has more freedom, so it has to fit clearly better.
+BETTER = 0.05
+
+
+def _take_better(lines: list[dict], out: list[dict], mine: list[int], found: list[dict], voice: str, stem: bool) -> None:
+    def sure(l):
+        return float(np.mean([t["confidence"] for t in l["tokens"]] or [0.0]))
+
+    def span(l):
+        return l["tokens"][0]["start_ms"], l["tokens"][-1]["end_ms"]
+
+    others = [span(out[i]) for i, l in enumerate(lines) if l.get("voice") not in (None, voice) and l["tokens"]]
+    others += [(l["start_ms"], l["end_ms"]) for l in lines if l.get("voice") not in (None, voice) and l.get("start_ms") is not None and l.get("end_ms")]
+    for i, new in zip(mine, found):
+        if lines[i].get("voice") != voice or not new["tokens"]:
+            continue
+        a, b = span(new)
+        # Over the common audio only where the one path had to choose between two lines.
+        if (stem or any(min(b, d) > max(a, c) for c, d in others)) and sure(new) > sure(out[i]) + BETTER:
+            out[i] = new
+
+
+# Nats per symbol by which a longer reading fits worse although it is the right one: singers swallow sounds, and
+# the Japanese model would rather write kanji. Measured on eight songs. Models that are not here cannot judge readings.
+LENGTH = {"mms-fa": 0.3, "wav2vec2-ja": 3.0}
+CONTEXT = 3  # tokens on each side that are scored along with a word
+PAD_MS = 600  # a wrong reading often starts or ends in the wrong place
+NEVER = -1e4
+
+
+def readings(rt: Runtime, p: dict, ctx: Ctx) -> dict:
+    """params: input, lang, lines [{tokens: [{start_ms, end_ms, kana}]}], choices [{line, tokens: [a, b], readings}], model?, tier?
+
+    How well each reading of a word fits the recording, by every model that can tell: `scores` in nats,
+    corrected for length, and `fit`, the distance per symbol from the best the model could have written.
+    """
+    lang, lines, out = p.get("lang") or "other", p["lines"], []
+    if lang != "ja":
+        raise InvalidInput("only Japanese readings can be judged")
+    ids = [m for m in _models(p, lang) if m in LENGTH and installed(m)]
+    spans = [_window(lines, c) for c in p["choices"]]
+    for k, mid in enumerate(ids):
+        sub = ctx.sub(k / len(ids), (k + 1) / len(ids))
+        try:
+            h = listen(rt, lang, p, mid, sub.sub(0.0, 0.8))
+        except (ModelFailed, GpuOutOfMemory) as e:
+            log.warning("readings are judged without %s: %s", mid, e)
+            continue
+        got = []
+        for i, (c, (before, after, a, b)) in enumerate(zip(p["choices"], spans)):
+            sub.progress(0.8 + 0.2 * i / len(spans))
+            got.append(_judge(h, h.logp[a // 20 : max(a // 20 + 1, b // 20)].astype(np.float32), [before + r + after for r in c["readings"]]))
+        out.append({"model": mid, "exact": h.style == "roman", "scores": [g[0] for g in got], "fit": [g[1] for g in got]})
+    ctx.progress(1.0)
+    return {"models": out}
+
+
+def _window(lines: list[dict], choice: dict) -> tuple[str, str, int, int]:
+    """Kana before and after a word, and the stretch of time (ms) in which all of it is sung."""
+    toks, (i, j) = lines[choice["line"]]["tokens"], choice["tokens"]
+    a, b = i, j
+    while a > 0 and i - a < CONTEXT and toks[a - 1].get("kana") is not None:
+        a -= 1
+    while b < len(toks) and b - j < CONTEXT and toks[b].get("kana") is not None:
+        b += 1
+    start, end = toks[a]["start_ms"], toks[b - 1]["end_ms"]
+    others = [t for l in lines for t in l["tokens"] if t["end_ms"] > t["start_ms"]]
+    left = max((t["end_ms"] for t in others if t["end_ms"] <= start), default=0)
+    right = min((t["start_ms"] for t in others if t["start_ms"] >= end), default=end + PAD_MS)
+    before, after = ("".join(t["kana"] for t in ts) for ts in (toks[a:i], toks[j:b]))
+    return before, after, max(0, min(start - 60, max(left, start - PAD_MS))), max(end + 60, min(right, end + PAD_MS))
+
+
+def _judge(h: Heard, logp: np.ndarray, kana: list[str]) -> tuple[list[float], list[float]]:
+    t = torch()
+    ids = [[h.vocab[c] for c in (re.sub("[^a-z]", "", text.kana_roman(k)) if h.style == "roman" else k) if c in h.vocab] for k in kana]
+    if logp.size == 0:  # silent track
+        return [0.0] * len(kana), [NEVER] * len(kana)
+    n = np.array([max(1, len(s)) for s in ids])
+    labels = t.zeros((len(ids), int(n.max())), dtype=t.long)
+    for row, s in zip(labels, ids):
+        row[: len(s)] = t.tensor(s, dtype=t.long)
+    lp = t.from_numpy(logp).log_softmax(-1)
+    # Every reading runs over the same frames.
+    loss = t.nn.functional.ctc_loss(lp[:, None].expand(-1, len(ids), -1), labels, t.full((len(ids),), len(lp)), t.tensor([len(s) for s in ids]), blank=h.blank, reduction="none")
+    ll = np.maximum(np.nan_to_num(-loss.numpy(), nan=NEVER, neginf=NEVER), NEVER)
+    fit = (ll - float(lp.max(-1).values.sum())) / n
+    return [round(float(v), 2) for v in ll + LENGTH[h.id] * n], [round(float(v), 2) for v in fit]
 
 
 CLOSE_MS = 200
@@ -168,7 +333,7 @@ def _belief(conf: float, spread_ms: float) -> float:
     return 0.5 * conf + 0.5 * float(np.exp(-spread_ms / 250)) if conf > 0 else 0.0
 
 
-def place(net: Aligner, logp: np.ndarray, act: Activity, lines: list[dict], lang: str, ctx: Ctx, trust: bool = False) -> list[dict]:
+def place(net: Aligner | Heard, logp: np.ndarray, act: Activity, lines: list[dict], lang: str, ctx: Ctx, trust: bool = False) -> list[dict]:
     """Aligns lines against emissions. trust: the line times come from this very recording."""
     t_n = len(logp)
     if logp.shape[1] == 0:  # silent track
@@ -177,7 +342,7 @@ def place(net: Aligner, logp: np.ndarray, act: Activity, lines: list[dict], lang
     owner: list[tuple[int, int] | None] = []  # (line, token) per label
     first_of_line: set[int] = set()
     for li, line in enumerate(lines):
-        syms = text.symbols([str(t) for t in line["tokens"]], line.get("lang") or lang, net.style, net.vocab)
+        syms = text.symbols([str(t) for t in line["tokens"]], line.get("lang") or lang, net.style, net.vocab, line.get("kana"))
         start = len(labels)
         for ti, s in enumerate(syms):
             if s and net.sep is not None and net.bert and labels:
@@ -248,7 +413,7 @@ def _windows(lines: list[dict], owner: list, t_n: int, pad_ms: int = 1500) -> tu
             continue
         lo[i] = l["start_ms"] - pad_ms
         stop = l.get("end_ms")
-        nxt = next((m["start_ms"] for m in lines[i + 1 :] if m.get("start_ms") is not None), None)
+        nxt = next((m["start_ms"] for m in lines[i + 1 :] if m.get("start_ms") is not None and m["start_ms"] > l["start_ms"]), None)
         if stop is None or stop <= l["start_ms"]:
             stop = nxt if nxt is not None else end
         elif nxt is not None and nxt > stop:  # line ends are often guessed too early

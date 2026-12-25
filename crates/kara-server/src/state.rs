@@ -46,6 +46,8 @@ pub struct App {
     pub uploading: Mutex<std::collections::HashSet<Id>>,
     pub exports: Mutex<HashMap<String, crate::api::archives::Ready>>,
     pub exporting: tokio::sync::Semaphore,
+    /// 混音與加效果很吃處理器，同時只做幾份，唱歌的評分才不會被拖慢。
+    pub rendering: tokio::sync::Semaphore,
     pub backups: crate::api::backup::State,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
@@ -55,8 +57,12 @@ pub type AppState = Arc<App>;
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Waiting {
     pub room: Id, /** 在舞台上點歌的人可能沒有登入 */ pub by: Option<Profile>, pub trusted: bool, pub since: f64,
-    /** 升降調、插播與演唱者，點歌曲庫裡還沒下載的歌時才有 */ #[serde(default)] pub key: Option<i8>, #[serde(default)] pub next: bool, #[serde(default)] pub singers: Vec<SingerSlot>,
+    /** 點歌曲庫裡還沒下載的歌時才有 */ #[serde(flatten)] pub wish: Wish,
 }
+/// 點歌時的選擇。
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Wish { pub key: Option<i8>, pub next: bool, pub singers: Vec<SingerSlot>, pub relay: Option<Relay>, pub record: Option<bool>, pub reactions: Option<bool> }
 impl Waiting { pub fn who(&self) -> Option<&Id> { self.by.as_ref().map(|p| &p.id) } }
 /// 以匯入工作編號查詢。好幾個人貼同一個連結時共用一個工作，每個人各有一筆。
 pub type Queued = HashMap<Id, Vec<Waiting>>;
@@ -67,7 +73,7 @@ impl App {
     pub fn new(cfg: ServerConfig, db: Db, settings: AppSettings, rooms: Rooms, voices: crate::rooms::Voices, services: Services, remote: Arc<crate::compute::remote::Remote>) -> Self {
         let setup_code = (!settings.setup_done).then(new_setup_code);
         let queued: Queued = db.read_sync(|c| crate::db::meta_get(c, WAITING)).unwrap_or_default().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-        Self { net: Net::new(&cfg), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), backups: Default::default(), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
+        Self { net: Net::new(&cfg), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), rendering: tokio::sync::Semaphore::new(2), backups: Default::default(), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
     }
     /// 其他裝置有沒有可能連到這台。
     pub fn reachable(&self, n: &NetworkSettings) -> bool {

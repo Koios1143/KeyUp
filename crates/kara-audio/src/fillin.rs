@@ -11,7 +11,11 @@ const RELEASE_MS: f64 = 170.0;
 /// Notes closer than this belong to one phrase.
 const JOIN_MS: f64 = 350.0;
 
-const PARTS: [Part; 5] = [Part::A, Part::B, Part::C, Part::D, Part::All];
+/// Everybody together comes last.
+const ALL: usize = Part::EACH.len();
+fn part(i: usize) -> Part {
+    Part::EACH.get(i).copied().unwrap_or(Part::All)
+}
 
 #[derive(Clone, Copy, Default)]
 struct Watch {
@@ -24,12 +28,12 @@ struct Watch {
 pub struct FillIn {
     /// Sorted by start: (start, end, part index).
     phrases: Vec<(f64, f64, usize)>,
-    watch: [Watch; 5],
+    watch: [Watch; ALL + 1],
     level: f64,
 }
 
 fn index(p: Part) -> usize {
-    PARTS.iter().position(|q| *q == p).unwrap_or(4)
+    Part::EACH.iter().position(|q| *q == p).unwrap_or(ALL)
 }
 
 impl FillIn {
@@ -58,7 +62,7 @@ impl FillIn {
     pub fn update(&mut self, pos_ms: f64, dt_ms: f64, voiced: impl Fn(Part) -> Option<bool>) -> f32 {
         let now = |p: &&(f64, f64, usize)| p.0 <= pos_ms && pos_ms < p.1;
         for (i, w) in self.watch.iter_mut().enumerate() {
-            match voiced(PARTS[i]) {
+            match voiced(part(i)) {
                 None => *w = Watch { absent: true, ..Default::default() },
                 Some(true) => {
                     w.sang += dt_ms;
@@ -133,5 +137,16 @@ mod tests {
         let mut at = |a: i32, b: i32| (a..b).step_by(5).fold(0.0, |_, t| f.update(t as f64, 5.0, v));
         assert!(at(0, 1900) < 0.01);
         assert!(at(1900, 3500) > 0.95);
+    }
+    #[test]
+    fn eight_people_take_turns() {
+        let notes: Vec<_> = (0..8).map(|i| (1000 + i * 2000, 2900 + i * 2000, Part::EACH[i as usize])).collect();
+        let mut f = FillIn::new(&chart(&notes));
+        // Nobody has the microphone for the seventh.
+        let v = |p| (p != Part::G).then_some(true);
+        let mut at = |a: i32, b: i32| (a..b).step_by(5).fold(0.0, |_, t| f.update(t as f64, 5.0, v));
+        assert!(at(0, 12_800) < 0.01);
+        assert!(at(12_800, 14_000) > 0.95);
+        assert!(at(14_000, 16_800) < 0.01);
     }
 }

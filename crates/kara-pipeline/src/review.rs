@@ -170,6 +170,7 @@ fn build(p: &Pipeline, song: &Song, st: &State, asked: Option<InfoRequest>, list
     Ok(SongReview {
         query: st.query.clone().unwrap_or_else(|| format!("{title} {artist}").trim().to_string()),
         file_name: info.file_name.clone(), first_voice_ms: sung.and_then(|h| h.segments.iter().map(|s| s.start_ms).min()),
+        duet_model: duet_model(p, song, chart.as_ref().map_or(&[], |c| &c.lines))?,
         title, artist, lang: song.lang, duration_ms: song.duration_ms, lyrics, others, guesses, heard, doubts, can_transcribe,
         original: song.stems.get(StemKind::Original.key()).or_else(|| song.stems.get(StemKind::Instrumental.key())).map(|a| a.path.clone()),
     })

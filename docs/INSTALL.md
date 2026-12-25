@@ -252,13 +252,13 @@ One computer can do everything. If you have more, you can split three jobs betwe
 | Storing songs | A computer with a lot of disk space that is usually on |
 | Processing new songs | A computer with an NVIDIA graphics card |
 
-Install KeyUp on each of them. Under Settings → "Other computers", choose where this computer's songs are stored and who processes new songs. One computer can do both, or two can share the jobs. The song library can also pass new songs on to a third computer.
+Install KeyUp on each of them. Under Settings → "Other computers", choose where this computer's songs are stored and who processes new songs. One computer can do both, or two can share the jobs. You can connect up to 8 computers for processing: each song goes to one that is free. The song library can also pass new songs on to other computers.
 
 - **The computer that stores songs:** turn on "Allow other computers" and "Use as song library", then create a pairing code.
 - **The computer that processes songs:** turn on "Allow other computers" and "Process new songs", then create a pairing code.
-- **The computer for singing:** enter the address and pairing code under "Store songs on another computer" and "Process new songs on another computer". If they are the same computer, the second one needs no code.
+- **The computer for singing:** enter the address and pairing code under "Store songs on another computer" and "Process new songs on other computers". If they are the same computer, the second one needs no code. To add more computers for processing, choose "Connect another".
 
-The computer for singing lists every song in the library. With "Download all", it fetches them in the background, so you can sing even when the library is offline. "Download when added" saves space, but a song has to download the first time it is added.
+The computer for singing lists every song in the library. With "Download all", it fetches them in the background, so you can sing even when the library is offline. "Download when added" saves space, but a song has to download the first time it is added. With this choice, "Keep at most" limits the space for downloaded songs. When it is exceeded, the files of the songs sung longest ago are removed first. The songs stay in the list and download again when added. The limit is 20 GB when you connect a library for the first time.
 
 The example below uses two computers: one at home that processes songs, and a laptop that you take with you.
 
@@ -282,10 +282,10 @@ Do not open the port to the internet. The program only accepts https addresses a
 
 **3. The laptop**
 
-1. Choose "Split across computers" in setup, or go to Settings → "Other computers" → "Process new songs on another computer". Enter the home computer's address, for example `100.101.102.103:7800`, and the pairing code.
+1. Choose "Split across computers" in setup, or go to Settings → "Other computers" → "Process new songs on other computers". Enter the home computer's address, for example `100.101.102.103:7800`, and the pairing code.
 2. Before you leave, choose playlists on the same page and download them. An interrupted download can continue, and songs you already have are skipped. These songs no longer need a connection.
 
-When you import a song at the party, the video is downloaded and processed at home and the finished song is sent back. If the home computer cannot be reached, imports wait until it is back. You can also use Simple mode, or process the song on the laptop, which is slower. Songs that someone requests for the room do not wait: after 45 seconds the laptop makes them itself.
+When you import a song at the party, the video is downloaded and processed at home and the finished song is sent back. If the home computer cannot be reached, imports wait until it is back, or move to another connected computer after 45 seconds. You can also use Simple mode, or process the song on the laptop, which is slower. Songs that someone requests for the room do not wait: after 45 seconds without any computer to process them, the laptop makes them itself.
 
 When you no longer need it, remove the laptop under "Other computers" on the home computer.
 

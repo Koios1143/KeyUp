@@ -535,6 +535,90 @@ async fn conflicts_offset_and_edits() {
 }
 
 #[tokio::test]
+async fn readings_follow_the_recording_but_not_against_a_person() {
+    let r = Rig::new();
+    *r.lyrics.reading.lock().unwrap() = Some("heard");
+    let rubies = |r: &Rig| -> Vec<Option<String>> { r.p.library().chart(&only_song(r).id).unwrap().lines.iter().map(|l| l.tokens[0].ruby.clone()).collect() };
+    let heard = Some("heard".to_string());
+    r.end(&r.import().id).await;
+    assert_eq!(rubies(&r), [heard.clone(), heard.clone(), heard.clone()]);
+    // Once with the old readings, once with the new ones.
+    assert_eq!((r.script.count("align"), r.script.count("readings")), (2, 1));
+
+    let mut c = r.p.library().chart(&only_song(&r).id).unwrap();
+    c.lines[1].tokens[0].ruby = Some("mine".into());
+    c.lines[2].tokens[1].ruby = Some("mine too".into());
+    r.p.save_chart(c.clone()).unwrap();
+    *r.lyrics.reading.lock().unwrap() = Some("again");
+    r.end(&r.p.reprocess(&c.song_id, &[Stage::Align], None).unwrap().id).await;
+    assert_eq!(rubies(&r), [Some("again".into()), Some("mine".into()), Some("again".into())]);
+    assert_eq!(r.p.library().chart(&c.song_id).unwrap().lines[2].tokens[1].ruby.as_deref(), Some("mine too"));
+
+    // Without an answer everything stays.
+    *r.lyrics.reading.lock().unwrap() = Some("third");
+    r.script.on("readings", Act::Ml(|| MlError::Unsupported("no".into())));
+    let j = r.end(&r.p.reprocess(&c.song_id, &[Stage::Align], None).unwrap().id).await;
+    assert_eq!((j.state, rubies(&r)[0].as_deref()), (JobState::Done, Some("again")));
+}
+
+#[tokio::test]
+async fn a_duet_has_two_parts_with_their_own_notes() {
+    let r = Rig::new();
+    { let mut v = r.script.voices.lock().unwrap(); v.insert("female.flac".into(), vec![(2000, 5000), (14000, 17000)]); v.insert("male.flac".into(), vec![(8000, 11000), (14000, 17000)]); }
+    r.end(&r.import().id).await;
+    let (a, b, all) = (Part::A, Part::B, Part::All);
+    let read = || { let s = only_song(&r); let c = r.p.library().chart(&s.id).unwrap(); (s, c) };
+    let parts = |c: &Chart| c.lines.iter().map(|l| l.part).collect::<Vec<_>>();
+    let (s, c) = read();
+    assert_eq!((parts(&c), s.parts), (vec![a, b, all], 2));
+    for (k, gain) in [("male", -3.0), ("female", -3.0)] { assert_eq!(s.stems[k].gain_db, gain); assert!(r.p.library().dir(&s.id).unwrap().join(&s.stems[k].path).is_file()) }
+    let sung = |c: &Chart, line, part| c.notes.iter().filter(|n| n.line == Some(line) && n.part == part).map(|n| n.midi).fold(0.0, f32::max);
+    assert_eq!([(0, a), (0, b), (1, a), (1, b), (2, a), (2, b), (2, all)].map(|(l, p)| sung(&c, l, p)), [72.0, 0.0, 0.0, 48.0, 72.0, 48.0, 0.0]);
+    // Looked for once, the lines again when the singers were known, one melody more for each.
+    assert_eq!(["voices", "align", "align voices", "melody"].map(|t| r.script.count(t)), [1, 2, 1, 3]);
+
+    // The words again: the singers are the same, so once is enough.
+    r.end(&r.p.reprocess(&s.id, &[Stage::Align], None).unwrap().id).await;
+    assert_eq!((read().1.notes, ["voices", "align", "align voices"].map(|t| r.script.count(t))), (c.notes.clone(), [1, 3, 2]));
+    // A person knows better.
+    let mut mine = c.clone();
+    mine.lines[2].part = b;
+    r.p.save_chart(mine).unwrap();
+    r.end(&r.p.reprocess(&s.id, &[Stage::Align, Stage::Melody], None).unwrap().id).await;
+    let (_, c) = read();
+    assert_eq!((parts(&c), sung(&c, 2, a), sung(&c, 2, b)), (vec![a, b, b], 0.0, 48.0));
+
+    // Without the man in it, the next separation has one singer.
+    r.script.voices.lock().unwrap().remove("male.flac");
+    r.end(&r.p.reprocess(&s.id, &[Stage::Separate], None).unwrap().id).await;
+    let s = only_song(&r);
+    assert!(!s.stems.contains_key("male") && !r.p.library().dir(&s.id).unwrap().join("male.flac").exists());
+}
+
+#[tokio::test]
+async fn a_missing_duet_model_is_only_an_offer() {
+    let r = Rig::new();
+    r.end(&r.import().id).await;
+    let s = only_song(&r);
+    assert_eq!((s.duet_model.clone(), s.parts), (None, 1), "nothing points to two singers");
+    let again = async |duet| {
+        r.p.library().update(&s.id, |s| s.duet = duet).unwrap();
+        let j = r.end(&r.p.reprocess(&s.id, &[Stage::Align, Stage::Melody], None).unwrap().id).await;
+        assert_eq!(j.state, JobState::Done);
+        only_song(&r)
+    };
+    assert_eq!(again(Some(true)).await.duet_model.as_deref(), Some("duo"));
+    // Installed.
+    { let mut v = r.script.voices.lock().unwrap(); v.insert("female.flac".into(), vec![(2000, 5000)]); v.insert("male.flac".into(), vec![(8000, 11000), (14000, 17000)]); }
+    let two = again(Some(true)).await;
+    assert_eq!((two.duet_model, two.parts, two.stems.contains_key("male")), (None, 2, true));
+    let one = again(Some(false)).await;
+    let c = r.p.library().chart(&s.id).unwrap();
+    assert!(one.parts == 1 && !one.stems.contains_key("male") && c.lines.iter().all(|l| l.part == Part::A) && c.notes.iter().all(|n| n.part == Part::A));
+    assert_eq!(again(None).await.parts, 2);
+}
+
+#[tokio::test]
 async fn dropping_the_original() {
     let r = Rig::new();
     r.p.configure(ImportSettings { keep_original_audio: false, ..r.settings.clone() });

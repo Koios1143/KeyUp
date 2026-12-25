@@ -6,7 +6,7 @@
 //! --artist <a>, --no-search, --no-wait (do not wait for a free GPU),
 //! --simple, --text (print the first lines of the lyrics).
 //! --download (install missing models and tools; otherwise make do with what is there),
-//! --redo (the argument is a song id; finds and times its lyrics again),
+//! --redo (the argument is a song id; finds and times its lyrics again), --stages align,melody (do these again instead),
 //! --export <file.kara> (write the finished song to one file). A .kara file is imported without any models.
 //! Folders come from KARAOKE_DATA and KARAOKE_MODELS.
 
@@ -23,10 +23,11 @@ async fn main() -> anyhow::Result<()> {
     let dir = |k: &str, d: &str| std::env::var_os(k).map_or_else(|| PathBuf::from(d), PathBuf::from);
     let (data, models) = (dir("KARAOKE_DATA", "data"), dir("KARAOKE_MODELS", "models"));
     let mut settings = AppSettings::for_scenario(Scenario::Personal, String::new());
-    let mut req = ImportRequest { source: ImportSource::Url { url: String::new() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false };
+    let mut req = ImportRequest { source: ImportSource::Url { url: String::new() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false, max_minutes: None };
     let mut source = None;
     let (mut text, mut download) = (false, false);
     let mut to: Option<PathBuf> = None;
+    let mut stages = vec![Stage::Lyrics];
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().with_context(|| format!("{a} needs a value"));
@@ -40,6 +41,7 @@ async fn main() -> anyhow::Result<()> {
             "--simple" => req.mode = ImportMode::Simple,
             "--export" => to = Some(value()?.into()),
             "--redo" => req.source = ImportSource::Upload { upload_id: "redo".into() },
+            "--stages" => stages = value()?.split(',').map(parse).collect::<anyhow::Result<_>>()?,
             "--text" => text = true,
             "--download" => download = true,
             "--no-wait" => settings.models.wait_for_vram = false,
@@ -66,7 +68,7 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
     let mut events = p.subscribe();
-    let job = if redo { p.reprocess(&id, &[Stage::Lyrics], None)? } else { p.submit(req, None)? };
+    let job = if redo { p.reprocess(&id, &stages, None)? } else { p.submit(req, None)? };
     let start = Instant::now();
     let (mut last, mut asked) = (String::new(), false);
     let mut times: Vec<(Stage, f32, Option<f32>)> = vec![];

@@ -69,7 +69,7 @@ async fn moves_to_another_computer() {
     assert_eq!((&lines[0]["product"], &lines[0]["format"], &lines[0]["private"]), (&json!("keyup"), &json!(1), &json!(false)));
     let secrets: Vec<String> = a.app().db.read(|c| Ok(c.prepare("SELECT pin_hash FROM profiles WHERE pin_hash IS NOT NULL UNION SELECT token_hash FROM sessions UNION SELECT token_hash FROM api_tokens UNION SELECT hash FROM devices")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?)).await.unwrap();
     assert!(secrets.len() >= 4);
-    for x in secrets.iter().map(String::as_str).chain([token.as_str(), "argon2", "TURN-SECRET", "路人", "ice_servers", "compute_host", "cert_path"]) { assert!(!text.contains(x), "{x}"); }
+    for x in secrets.iter().map(String::as_str).chain([token.as_str(), "argon2", "TURN-SECRET", "路人", "ice_servers", "compute_host", "prefer_hosts", "cert_path"]) { assert!(!text.contains(x), "{x}"); }
     // 下載用的暫存檔已經清掉
     assert_eq!(temps(&a), 0);
 

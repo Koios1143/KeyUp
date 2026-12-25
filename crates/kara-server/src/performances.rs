@@ -96,7 +96,7 @@ pub fn record(c: &Connection, mut p: Performance, song: &Song) -> ApiResult<Reco
     p.song_artist = clean_text(&song.artist, 300);
     p.key = p.key.clamp(-12, 12);
     p.rate = if p.rate.is_finite() { p.rate.clamp(0.25, 2.0) } else { 1.0 };
-    p.recording = None;
+    (p.recording, p.voice) = (None, None);
     p.partners.truncate(16);
     let coverage = p.score.as_ref().map_or(1.0, |s| s.coverage as f64);
     let total = p.score.as_ref().map(|s| s.total as f64);
@@ -118,9 +118,9 @@ pub fn record(c: &Connection, mut p: Performance, song: &Song) -> ApiResult<Reco
     };
     let trace = p.score.as_mut().map(|s| std::mem::take(&mut s.trace)).unwrap_or_default();
     let xp = if p.profile_id.is_some() { xp_for(&p, sung_ms, first) } else { 0.0 };
-    c.execute("INSERT INTO performances(id,song_id,profile_id,json,total,coverage,sung_ms,xp,room_id,sung_at,facts,trace,pitch_hist) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+    c.execute("INSERT INTO performances(id,song_id,profile_id,json,total,coverage,sung_ms,xp,room_id,sung_at,facts,trace,pitch_hist,take) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
         params![p.id, p.song_id, p.profile_id, serde_json::to_string(&p)?, total, coverage, sung_ms, xp, p.room_id, p.sung_at, serde_json::to_string(&facts)?,
-            (!trace.is_empty()).then(|| pack16(&trace)), (!trace.is_empty()).then(|| histogram(&trace).iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>())])?;
+            (!trace.is_empty()).then(|| pack16(&trace)), (!trace.is_empty()).then(|| histogram(&trace).iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()), p.take])?;
     if let Some(s) = &mut p.score { s.trace = trace; }
     let mut earned = vec![];
     if let Some(id) = &p.profile_id {
@@ -132,19 +132,32 @@ pub fn record(c: &Connection, mut p: Performance, song: &Song) -> ApiResult<Reco
     Ok(Recorded { performance: p, badges: earned })
 }
 
-/// 移除錄音，回傳要刪除的檔名。合唱共用同一個檔案：裡面也有這個人的聲音，所以大家的都移除，成績不變。
+/// 把錄音資料夾內的檔案接到成績上。
+pub fn set_recording(c: &Connection, id: &str, file: &str, meta: Option<&VoiceMeta>) -> ApiResult<()> {
+    c.execute("UPDATE performances SET recording=?2,voice=?3 WHERE id=?1", params![id, file, meta.map(serde_json::to_string).transpose()?])?;
+    Ok(())
+}
+/// 同一次演唱的全部成績，依聲部排列，不含音高軌跡。
+pub fn of_take(c: &Connection, take: &str) -> ApiResult<Vec<Performance>> {
+    let mut s = c.prepare_cached(&format!("SELECT {COLS} FROM performances WHERE take=?1"))?;
+    let mut v = s.query_map([take], row)?.collect::<Result<Vec<_>, _>>()?;
+    v.sort_by_key(|p| p.part);
+    Ok(v)
+}
+/// 移除錄音，回傳要刪除的檔名。共用麥克風的人是同一個檔案：裡面也有這個人的聲音，所以都移除，成績不變。
 pub fn forget_recording(c: &Connection, id: &str) -> ApiResult<Option<String>> {
     let Some(f) = c.query_row("SELECT recording FROM performances WHERE id=?1", [id], |r| r.get::<_, Option<String>>(0)).optional()?.flatten() else { return Ok(None) };
-    c.execute("UPDATE performances SET recording=NULL WHERE recording=?1", [&f])?;
+    c.execute("UPDATE performances SET recording=NULL,voice=NULL WHERE recording=?1", [&f])?;
     Ok(Some(f))
 }
 pub fn recording_url(id: &str) -> String { format!("/api/v1/performances/{id}/recording") }
-const COLS: &str = "json,profile_id,recording,id";
+const COLS: &str = "json,profile_id,recording,id,voice";
 fn row(r: &Row) -> rusqlite::Result<Performance> {
     let mut p: Performance = serde_json::from_str(&r.get::<_, String>(0)?).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?;
     p.profile_id = r.get(1)?;
     let id: String = r.get(3)?;
     p.recording = r.get::<_, Option<String>>(2)?.map(|_| recording_url(&id));
+    p.voice = r.get::<_, Option<String>>(4)?.and_then(|v| serde_json::from_str(&v).ok());
     Ok(p)
 }
 /// 含完整音高軌跡。

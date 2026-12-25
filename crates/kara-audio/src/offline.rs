@@ -10,13 +10,12 @@ use crate::record::{Session, SharedVoices, Voice};
 use crate::render::{MicChannel, MicSet, MicSource, RenderCore, ToRender, Trash, mic_gain};
 use crate::shared::Shared;
 use crate::source::{SongAudio, SongPaths};
-use crate::{Error, QUANTUM, RecordOptions, Result, SAMPLE_RATE};
+use crate::{Error, QUANTUM, RecordOptions, Recorded, Result, SAMPLE_RATE};
 use crossbeam_channel::Receiver;
 use kara_core::{Chart, Difficulty, F0Track, MicConfig, MonitorMode, Part, Transport, VoiceFx};
 use kara_dsp::voice::VoiceGuide;
 use rtrb::RingBuffer;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -118,12 +117,7 @@ impl OfflineEngine {
     }
     /// Key, melody and tempo for the effects. Normally done by `load`.
     pub fn set_guide(&mut self, guide: VoiceGuide) {
-        let guide = Some(Arc::new(guide));
-        let mut v = self.voices.lock().unwrap_or_else(|e| e.into_inner());
-        v.guide = guide.clone();
-        v.version += 1;
-        drop(v);
-        let _ = self.inbox.push(ToRender::Guide(guide));
+        let _ = self.inbox.push(ToRender::Guide(Some(Arc::new(guide))));
     }
     fn key(&self, mic_id: &str) -> Result<u32> {
         self.voices.lock().unwrap_or_else(|e| e.into_inner()).find(mic_id).map(|v| v.key).ok_or_else(|| Error::DeviceNotFound(mic_id.into()))
@@ -132,7 +126,6 @@ impl OfflineEngine {
         let key = self.key(mic_id)?;
         let mut v = self.voices.lock().unwrap_or_else(|e| e.into_inner());
         v.list.iter_mut().filter(|v| v.key == key).for_each(|v| v.fx = fx.clone());
-        v.version += 1;
         drop(v);
         let _ = self.inbox.push(ToRender::Fx { key, fx: fx.clone() });
         Ok(())
@@ -156,7 +149,6 @@ impl OfflineEngine {
             let mut v = self.voices.lock().unwrap_or_else(|e| e.into_inner());
             let key = v.key(id);
             v.list.push(Voice { key, id: id.into(), fx: fx.clone() });
-            v.version += 1;
             key
         };
         self.slots.push(Slot { id: id.into(), part, fresh: true, external: true });
@@ -172,7 +164,6 @@ impl OfflineEngine {
         {
             let mut v = self.voices.lock().unwrap_or_else(|e| e.into_inner());
             v.list.retain(|v| v.key != key);
-            v.version += 1;
         }
         self.tell();
         let _ = self.inbox.push(ToRender::Detach { epoch: self.epoch, key });
@@ -218,12 +209,11 @@ impl OfflineEngine {
                 v.list.insert(i, Voice { key, id: m.id.clone(), fx: m.fx.clone() });
                 self.slots.insert(i, Slot { id: m.id.clone(), part: None, fresh: true, external: false });
             }
-            v.version += 1;
         }
         self.tell();
         let _ = self.inbox.push(ToRender::Mics(Box::new(MicSet::new(self.epoch, channels))));
     }
-    pub fn set_singers(&mut self, parts: HashMap<String, Part>, difficulty: Difficulty) {
+    pub fn set_singers(&mut self, parts: HashMap<String, Vec<Part>>, difficulty: Difficulty) {
         self.analysis.handle(Msg::Singers(parts, difficulty));
     }
     /// `at` in the transport is ignored: `position_ms` counts from this call. Pass the current
@@ -256,14 +246,18 @@ impl OfflineEngine {
             let _ = self.test.push(s);
         }
     }
+    /// See [`Engine::set_recorded_mics`](crate::Engine::set_recorded_mics).
+    pub fn set_recorded_mics(&mut self, ids: Option<&[String]>) {
+        self.voices.lock().unwrap_or_else(|e| e.into_inner()).record_only(ids);
+    }
     pub fn start_recording(&mut self, o: &RecordOptions) -> Result<()> {
-        let s = Session::new(o, self.voices.clone(), self.shared.mic_gain.get(), self.shared.round_trip_ms())?;
+        let s = Session::new(o, self.voices.clone(), self.shared.round_trip_ms())?;
         let (tx, rx) = crossbeam_channel::unbounded();
         self.analysis.handle(Msg::Listen(tx));
         self.recording = Some((s, rx));
         Ok(())
     }
-    pub fn stop_recording(&mut self) -> Result<Vec<PathBuf>> {
+    pub fn stop_recording(&mut self) -> Result<Recorded> {
         self.recording.take().ok_or_else(|| crate::Error::Recording("not recording".into()))?.0.finish()
     }
     /// Renders stereo output. `mic(k, frame)` is what microphone `k` picks up at the instant output

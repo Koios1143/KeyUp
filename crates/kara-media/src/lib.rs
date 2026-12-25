@@ -19,7 +19,7 @@ pub mod title;
 pub mod tools;
 
 pub use cache::MediaCache;
-pub use decode::{Loudness, VideoOutput, background_video, decode_to_flac, loudness, remux_video, waveform};
+pub use decode::{Loudness, VideoOutput, background_video, decode_to_flac, encode_aac, loudness, remux_video, waveform};
 pub use error::{MediaError, Result};
 pub use picture::{Cover, dominant_color, make_cover};
 pub use sources::{FetchOptions, FetchPhase, FetchProgress, FetchedMedia, MediaInfo, MediaSource, ResolveEvent, ResolveOptions, Resolved, SourceConfig, Sources};

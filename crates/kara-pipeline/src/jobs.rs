@@ -114,6 +114,8 @@ pub fn add_missing(first: &mut ImportRequest, more: &ImportRequest) {
     if first.lang.is_none_or(|l| l == Lang::Unknown) { first.lang = more.lang }
     if given(&first.lyrics).is_none() { first.lyrics = more.lyrics }
 }
+/// Two people want the same song: whoever may have the longer one decides.
+pub fn longer_limit(first: Option<u32>, more: Option<u32>) -> Option<u32> { Some(first?.max(more?)) }
 /// A stage that waits for models, and what it wants to do with them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asked { pub stage: Stage, pub work: Vec<Work>, pub lang: Option<Lang> }
@@ -264,7 +266,7 @@ mod tests {
     #[test]
     fn rewind_repeats_what_depended_on_a_failure() {
         let states = |r: &JobRecord| r.job.stages.iter().filter(|s| s.state == StageState::Pending).map(|s| s.stage).collect::<Vec<_>>();
-        let request = ImportRequest { source: kara_core::ImportSource::Url { url: "https://x".into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false };
+        let request = ImportRequest { source: kara_core::ImportSource::Url { url: "https://x".into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false, max_minutes: None };
         let mut r = JobRecord::new(JobKind::Import { request, input: MediaInput::Url("https://x".into()) }, ImportMode::Full, &STAGES, 0.0);
         for s in &mut r.job.stages { s.state = StageState::Done }
         r.stage_mut(Stage::Transcribe).state = StageState::Skipped;

@@ -293,7 +293,7 @@ async fn guests_leave_other_peoples_songs_alone() {
     singer.send(json!({"type": "play"})).await;
     other.room("singing", |r| r["phase"] == "singing").await;
     let mix = json!({"type": "set_mix", "mix": {"instrumental": 0.0, "lead": 0.0, "backing": 0.0, "mic": 0.0}});
-    let all = [json!({"type": "pause"}), json!({"type": "set_key", "key": 5}), json!({"type": "set_rate", "rate": 0.5}), mix, json!({"type": "set_fill_in", "on": true})];
+    let all = [json!({"type": "pause"}), json!({"type": "set_key", "key": 5}), json!({"type": "set_rate", "rate": 0.5}), mix, json!({"type": "set_fill_in", "on": true}), json!({"type": "set_guide_voice", "voice": "male"})];
     // 沒有錯誤訊息時，下一則 pong 會先到
     for m in &all {
         other.send(m.clone()).await;
@@ -304,6 +304,8 @@ async fn guests_leave_other_peoples_songs_alone() {
     }
     singer.send(json!({"type": "set_key", "key": 2})).await;
     stage.room("the singer may", |r| r["transport"]["key"] == 2).await;
+    singer.send(json!({"type": "set_guide_voice", "voice": "female"})).await;
+    stage.until("one voice as a guide", |m| m["type"] == "transport" && m["transport"]["guide_voice"] == "female").await;
     s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"guests_can_control": true}})).await;
     other.room("rule", |r| r["party"]["can_control"] == "everyone").await;
     other.send(json!({"type": "set_key", "key": 3})).await;

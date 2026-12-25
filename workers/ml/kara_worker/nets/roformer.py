@@ -112,9 +112,9 @@ class MaskEstimator(nn.Module):
 
 
 class BandRoformer(nn.Module):
-    """Stereo in, one stereo stem out. `mel_bands` selects the Mel-Band variant."""
+    """Stereo in, stereo stems out, one after another in the channels. `mel_bands` selects the Mel-Band variant."""
 
-    def __init__(self, dim: int, depth: int, *, bands: list[int] | None = None, mel_bands: int = 0, hop: int = 512, heads: int = 8, dim_head: int = 64, mask_depth: int = 2, n_fft: int = 2048):
+    def __init__(self, dim: int, depth: int, *, bands: list[int] | None = None, mel_bands: int = 0, hop: int = 512, heads: int = 8, dim_head: int = 64, mask_depth: int = 2, n_fft: int = 2048, stems: int = 1):
         super().__init__()
         self.n_fft, self.hop = n_fft, hop
         t_rot, f_rot = Rotary(dim_head), Rotary(dim_head)
@@ -138,11 +138,11 @@ class BandRoformer(nn.Module):
             assert bands and sum(bands) == n_fft // 2 + 1
         sizes = [4 * b for b in bands]  # complex x stereo
         self.band_split = BandSplit(dim, sizes)
-        self.mask_estimators = nn.ModuleList([MaskEstimator(dim, sizes, mask_depth + mel)])
+        self.mask_estimators = nn.ModuleList(MaskEstimator(dim, sizes, mask_depth + mel) for _ in range(stems))
         self.register_buffer("window", torch.hann_window(n_fft), persistent=False)
 
     def forward(self, audio: torch.Tensor, step=None) -> torch.Tensor:
-        """audio: (b, 2, t) float32. `step(i, n)` is called after each block and may raise to abort."""
+        """audio: (b, 2, t) float32 -> (b, 2 * stems, t). `step(i, n)` is called after each block and may raise to abort."""
         b, s, length = audio.shape
         spec = torch.stft(audio.reshape(b * s, length), self.n_fft, self.hop, window=self.window, return_complex=True)
         f, t = spec.shape[-2:]
@@ -156,11 +156,15 @@ class BandRoformer(nn.Module):
             x = freq_tr(x.reshape(b * t, k, d)).view(b, t, k, d)
             if step:
                 step(i + 1, n)
-        x = self.mask_estimators[0](self.final_norm(x)).float()
-        mask = torch.view_as_complex(x.view(b, t, -1, 2).permute(0, 2, 1, 3).contiguous())
+        x = self.final_norm(x)
+        return torch.cat([self._stem(spec, m(x).float(), length) for m in self.mask_estimators], dim=1)
+
+    def _stem(self, spec: torch.Tensor, mask: torch.Tensor, length: int) -> torch.Tensor:
+        b, fs, t = spec.shape
+        mask = torch.view_as_complex(mask.view(b, t, -1, 2).permute(0, 2, 1, 3).contiguous())
         if self.mel:
             total = torch.zeros_like(spec).index_add_(1, self.freq_indices, mask)
             mask = total / self.bands_per_freq[:, None].clamp(min=1e-8)
-        spec = (spec * mask).view(b, f, s, t).transpose(1, 2).reshape(b * s, f, t)
+        spec = (spec * mask).view(b, fs // 2, 2, t).transpose(1, 2).reshape(b * 2, fs // 2, t)
         spec[:, 0] = 0.0
-        return torch.istft(spec, self.n_fft, self.hop, window=self.window, length=length).view(b, s, length)
+        return torch.istft(spec, self.n_fft, self.hop, window=self.window, length=length).view(b, 2, length)

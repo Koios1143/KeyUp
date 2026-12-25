@@ -1,6 +1,6 @@
 use super::*;
 use crate::analysis::{Judge, JudgeSpec};
-use kara_core::{LiveScore, Mix, Note, PitchFrame, ScoreResult};
+use kara_core::{KeyMark, LiveScore, Mix, Note, PitchFrame, ScoreResult};
 use std::f64::consts::TAU;
 use std::sync::Mutex;
 
@@ -496,73 +496,332 @@ fn calibration_through_the_engine_matches_the_applied_latency() {
 }
 
 #[test]
-fn software_monitoring_and_recording() {
-    let dir = crate::testing::temp_dir("rec");
-    let a = stereo(48000 * 4, |i| if i % 24000 < 48 { 0.5 } else { 0.0 });
+fn software_monitoring_is_quick() {
     let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 50.0, monitor: MonitorMode::Software, scoring: false, ..Default::default() });
     e.shared.master.set(1.0);
-    e.load_samples([Some(&a), None, None], &chart(&[]));
     e.set_mics(&[mic("m1")]);
     quiet(&mut e, 100.0);
-    e.start_recording(&RecordOptions { dir: dir.clone(), name: "take".into(), format: crate::RecordFormat::Flac, separate_mics: true }).unwrap();
-    e.set_transport(&transport());
-    // Claps along perfectly with what is heard.
     let t0 = e.frames + 2400;
-    let out = left(&e.render(48000 * 3, |_, f| if f >= t0 && (f - t0) % 24000 < 48 { 0.5 } else { 0.0 }).unwrap());
-    // Monitoring: the clap at 50 ms comes out within a few milliseconds.
+    let out = left(&e.render(24000, |_, f| if (t0..t0 + 48).contains(&f) { 0.5 } else { 0.0 }).unwrap());
     let heard = (2400 + 48..).position(|i| out[i].abs() > 0.02).unwrap();
     assert!(heard < 48 * 8, "monitor delay {} ms", heard as f32 / 48.0);
-    let files = e.stop_recording().unwrap();
-    assert_eq!(files.len(), 2);
-    let read = |p: &PathBuf| {
-        let s = SongAudio::open_blocking(&SongPaths { original: Some(crate::StemFile { path: p.clone(), gain_db: 0.0 }), ..Default::default() }).unwrap();
-        let mut o = vec![0.0; s.frames() as usize * 6];
-        s.mix_into(0, &mut o, |_| 1.0);
-        o.chunks(6).map(|f| f[0]).collect::<Vec<_>>()
-    };
-    let (mix, voice) = (read(&files[0]), read(&files[1]));
-    assert!((mix.len() as f64 / 48.0 - 2945.0).abs() < 10.0, "{}", mix.len());
-    // Second clap: in the voice track it sits on the beat of the song (24000).
-    let first = |x: &[f32]| (20000..28000).find(|i| x[*i].abs() > 0.2).unwrap() as i32;
-    assert!((first(&voice) - 24000).abs() < 150, "{}", first(&voice));
-    assert!((first(&mix) - 24000).abs() < 150, "{}", first(&mix));
+}
+
+// ---- recording
+
+fn options(dir: &std::path::Path) -> RecordOptions {
+    RecordOptions { dir: dir.into(), name: "take".into() }
+}
+fn recorded(r: &Recorded, id: &str) -> Vec<f32> {
+    let p = &r.voices.iter().find(|v| v.mic_id == id).expect("recorded").path;
+    let s = SongAudio::open_blocking(&SongPaths { original: Some(crate::StemFile { path: p.clone(), gain_db: 0.0 }), ..Default::default() }).unwrap();
+    let mut o = vec![0.0; s.frames() as usize * 6];
+    s.mix_into(0, &mut o, |_| 1.0);
+    o.chunks(6).map(|f| f[0]).collect()
+}
+/// Amplitude of a tone between two times in ms.
+fn tone(x: &[f32], hz: f64, a: f64, b: f64) -> f64 {
+    let r = (a * 48.0) as usize..(b * 48.0) as usize;
+    let n = r.len() as f64;
+    let (s, c) = r.fold((0.0, 0.0), |(s, c), i| {
+        let p = TAU * hz * i as f64 / SR;
+        (s + x[i] as f64 * p.sin(), c + x[i] as f64 * p.cos())
+    });
+    2.0 * s.hypot(c) / n
+}
+/// A room in which two microphones pick up what the speakers play, `LATENCY` after it was mixed. So
+/// whatever the singers hear must end up in the recording where it is in the song.
+struct Room {
+    e: OfflineEngine,
+    phone: Option<Phone>,
+    out: Vec<f32>,
+}
+const LATENCY: usize = 2880;
+impl Room {
+    fn new(song: &[f32], phone: bool) -> Self {
+        let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: LATENCY as f32 / 48.0, scoring: false, ..Default::default() });
+        e.shared.master.set(1.0);
+        e.load_samples([Some(song), None, None], &chart(&[]));
+        e.set_transport(&Transport { playing: false, ..transport() });
+        e.set_mics(&[mic("m1")]);
+        let phone = phone.then(|| Phone::new(e.add_external_mic("phone", None, &kara_core::FxPreset::Off.fx()).unwrap(), &e));
+        let mut r = Self { e, phone, out: vec![] };
+        r.run(200.0);
+        r
+    }
+    fn run(&mut self, ms: f64) {
+        for _ in 0..(ms * SR / 1000.0) as usize / QUANTUM {
+            let out = &self.out;
+            // The limiter is part of the way.
+            let air = |f: f64| if f >= (LATENCY - DELAY) as f64 { out.get(f as usize - (LATENCY - DELAY)).copied().unwrap_or(0.0) } else { 0.0 };
+            if let Some(p) = &mut self.phone {
+                p.until(&self.e, air);
+            }
+            let x = left(&self.e.render(QUANTUM, |_, f| air(f as f64)).unwrap());
+            self.out.extend(x);
+        }
+    }
+}
+
+#[test]
+fn recordings_lie_on_the_song_as_it_was_heard() {
+    let song = bursts(48000 * 12);
+    for (rate, key) in [(1.0f32, 0), (0.8, 0), (1.25, 3)] {
+        let dir = crate::testing::temp_dir("rec-align");
+        let mut r = Room::new(&song, true);
+        let t = Transport { rate, key, ..transport() };
+        r.e.set_transport(&Transport { playing: false, ..t.clone() });
+        r.e.seek(0.0);
+        r.run(50.0);
+        r.e.start_recording(&options(&dir)).unwrap();
+        r.e.play();
+        r.run(3000.0);
+        // Neither the pause nor the way back may leave anything behind.
+        r.e.pause();
+        r.run(777.0);
+        r.e.play();
+        r.run(1500.0);
+        r.e.seek(1030.0);
+        r.run(1900.0);
+        r.e.seek(6000.0);
+        r.run(1500.0);
+        let got = r.e.stop_recording().unwrap();
+        assert_eq!((got.rate, &got.keys[..]), (rate, &[KeyMark { at_ms: 0.0, key }][..]));
+        assert_eq!(got.voices.iter().map(|v| v.mic_id.as_str()).collect::<Vec<_>>(), ["m1", "phone"]);
+        for id in ["m1", "phone"] {
+            let x = recorded(&got, id);
+            let song_ms = |i: f64| i / 48.0 * rate as f64;
+            let reach = 4500.0 * rate as f64;
+            let length = song_ms(x.len() as f64);
+            let trip = r.e.shared.round_trip_ms() as f64 + 60.0;
+            assert!((6000.0 + (1500.0 - trip) * rate as f64 - 20.0..6000.0 + 1505.0 * rate as f64).contains(&length), "{id}: {length}");
+            let gap = &x[((reach + 100.0) / rate as f64 * 48.0) as usize..(5900.0 / rate as f64 * 48.0) as usize];
+            assert!(rms(gap) < 1e-4, "what was skipped is silent: {}", rms(gap));
+            let mut worst = 0.0f64;
+            for beat in (500..7000).step_by(500).map(f64::from).filter(|b| *b < reach - 200.0 || *b > 6000.0) {
+                let from = ((beat - 200.0) / rate as f64 * 48.0) as usize;
+                let to = ((beat + 200.0) / rate as f64 * 48.0) as usize;
+                let e: f64 = x[from..to].iter().map(|s| (s * s) as f64).sum();
+                let centre = x[from..to].iter().enumerate().map(|(i, s)| (from + i) as f64 * (s * s) as f64).sum::<f64>() / e;
+                // A burst is 10 ms long.
+                let off = song_ms(centre) - beat - 5.0;
+                assert!(e > 1.0, "{id}, rate {rate}: nothing at {beat} ms");
+                worst = worst.max(off.abs());
+            }
+            println!("rate {rate}, {id}: at most {worst:.2} ms off");
+            // The stretcher is allowed 3 ms elsewhere.
+            assert!(worst < if rate == 1.0 { 1.2 } else { 3.0 }, "{id}, rate {rate}: {worst} ms off");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn singing_again_replaces_voice_and_key() {
+    let dir = crate::testing::temp_dir("rec-again");
+    let a = stereo(48000 * 12, |_| 0.0);
+    let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 120.0, scoring: false, ..Default::default() });
+    e.load_samples([Some(&a), None, None], &chart(&[]));
+    e.set_mics(&[mic("m1")]);
+    quiet(&mut e, 700.0);
+    e.start_recording(&options(&dir)).unwrap();
+    // (from, length, key, what is sung)
+    for (from, ms, key, hz) in [(0.0, 3000.0, 0, 400.0), (1000.0, 1000.0, 2, 700.0), (5000.0, 1000.0, -1, 400.0), (5500.0, 200.0, 2, 700.0), (1500.0, 250.0, 2, 1000.0)] {
+        e.set_transport(&Transport { playing: false, key, position_ms: from, ..transport() });
+        e.seek(from);
+        quiet(&mut e, 300.0);
+        e.play();
+        let t0 = e.frames + 120 * 48;
+        // Goes on for as long as the singer hears the song.
+        let sing = |_: usize, f: u64| if f >= t0 { sine(hz, 0.3)(f as usize) } else { 0.0 };
+        e.render((ms * 48.0) as usize, sing).unwrap();
+        e.pause();
+        e.render(48 * 300, |k, f| if f < t0 + (ms * 48.0) as u64 { sing(k, f) } else { 0.0 }).unwrap();
+    }
+    assert!(!dir.join("take-1.flac").exists() && std::fs::read_dir(&dir).unwrap().count() == 1);
+    let r = e.stop_recording().unwrap();
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "nothing temporary stays");
+    let keys: Vec<_> = r.keys.iter().map(|k| ((k.at_ms / 20.0).round() as i32 * 20, k.key)).collect();
+    // Up to 5 ms of fade follow every pause.
+    assert_eq!(keys, [(0, 0), (1000, 2), (2000, 0), (5000, -1), (5500, 2), (5700, -1)]);
+    let x = recorded(&r, "m1");
+    assert!((x.len() as f64 / 48.0 - 6000.0).abs() < 20.0, "{}", x.len() as f64 / 48.0);
+    let want = [(20.0, 990.0, 400.0), (1010.0, 1490.0, 700.0), (1510.0, 1740.0, 1000.0), (1770.0, 1980.0, 700.0), (2020.0, 2980.0, 400.0), (5010.0, 5490.0, 400.0), (5510.0, 5690.0, 700.0), (5720.0, 5980.0, 400.0)];
+    for (from, to, hz) in want {
+        for other in [400.0, 700.0, 1000.0] {
+            let level = tone(&x, other, from, to);
+            assert!((level - if other == hz { 0.3 } else { 0.0 }).abs() < 0.02, "{from}..{to} ms: {level} at {other} Hz");
+        }
+    }
+    assert!(rms(&x[3020 * 48..4990 * 48]) < 1e-4);
+    // The steepest tone moves by 0.04 per sample. No seam may click.
+    let step = x.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+    assert!(step < 0.06, "{step}");
+    let heard = r.voices[0].heard_ms;
+    assert!((heard - 4000.0).abs() < 100.0, "{heard}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Somebody who does not want to be recorded is not in the file, also when that changes in the middle.
+#[test]
+fn a_new_speed_starts_over() {
+    let dir = crate::testing::temp_dir("rec-speed");
+    let a = stereo(48000 * 12, |_| 0.0);
+    let mut e = engine([Some(&a), None, None]);
+    e.set_mics(&[mic("m1")]);
+    quiet(&mut e, 700.0);
+    e.start_recording(&options(&dir)).unwrap();
+    e.set_transport(&Transport { key: 1, ..transport() });
+    e.render(48000 * 2, |_, f| sine(400.0, 0.3)(f as usize)).unwrap();
+    e.set_transport(&Transport { rate: 0.8, position_ms: 2000.0, key: 1, ..transport() });
+    e.render(48000 * 2, |_, f| sine(700.0, 0.3)(f as usize)).unwrap();
+    let r = e.stop_recording().unwrap();
+    assert_eq!((r.rate, r.keys.clone()), (0.8, vec![KeyMark { at_ms: 0.0, key: 1 }]));
+    let x = recorded(&r, "m1");
+    // 2 s of song are now 2.5 s, and 2 s were sung after that.
+    assert!((x.len() as f64 / 48.0 - 4500.0).abs() < 100.0, "{}", x.len());
+    assert!(rms(&x[..2450 * 48]) < 1e-4);
+    assert!(tone(&x, 400.0, 2600.0, 4300.0) < 0.01 && (tone(&x, 700.0, 2700.0, 4300.0) - 0.3).abs() < 0.02);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_loop_keeps_the_last_pass() {
+    let dir = crate::testing::temp_dir("rec-loop");
+    let a = stereo(48000 * 6, |_| 0.0);
+    let mut e = engine([Some(&a), None, None]);
+    e.set_mics(&[mic("m1")]);
+    quiet(&mut e, 700.0);
+    e.start_recording(&options(&dir)).unwrap();
+    e.set_transport(&Transport { loop_ms: Some((1000.0, 2000.0)), position_ms: 1000.0, ..transport() });
+    let t0 = e.frames;
+    // Another tone in every pass, five and a half in all.
+    e.render(48000 * 11 / 2, |_, f| sine(400.0 + 100.0 * (f.saturating_sub(t0) / 48000) as f64, 0.3)(f as usize)).unwrap();
+    let r = e.stop_recording().unwrap();
+    let x = recorded(&r, "m1");
+    assert!((x.len() as f64 / 48.0 - 2000.0).abs() < 10.0, "{}", x.len());
+    assert!(rms(&x[..990 * 48]) < 1e-4);
+    assert!((tone(&x, 900.0, 1050.0, 1450.0) - 0.3).abs() < 0.02 && (tone(&x, 800.0, 1550.0, 1950.0) - 0.3).abs() < 0.02);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// Somebody who does not want to be recorded has no file, and whoever changes their mind loses it.
 #[test]
 fn only_chosen_microphones_are_recorded() {
     let dir = crate::testing::temp_dir("rec-some");
-    let a = stereo(48000 * 4, |_| 0.0);
-    let mut e = OfflineEngine::new(OfflineConfig { scoring: false, ..Default::default() });
-    e.load_samples([Some(&a), None, None], &chart(&[]));
-    e.set_mics(&[mic("m1"), mic("m2")]);
-    quiet(&mut e, 100.0);
-    let choose = |e: &OfflineEngine, ids: &[&str]| {
-        let mut v = e.voices.lock().unwrap();
-        v.recorded = Some(ids.iter().map(|i| v.key(i)).collect());
-        v.version += 1;
-    };
-    choose(&e, &["m1"]);
-    e.start_recording(&RecordOptions { dir: dir.clone(), name: "take".into(), format: crate::RecordFormat::Wav, separate_mics: false }).unwrap();
+    let a = stereo(48000 * 6, |_| 0.0);
+    let mut e = engine([Some(&a), None, None]);
+    e.set_mics(&[mic("m1"), mic("m2"), mic("m3")]);
+    quiet(&mut e, 700.0);
+    let choose = |e: &mut OfflineEngine, ids: &[&str]| e.set_recorded_mics(Some(&ids.iter().map(|s| s.to_string()).collect::<Vec<_>>()));
+    choose(&mut e, &["m1", "m3"]);
+    e.start_recording(&options(&dir)).unwrap();
     e.set_transport(&transport());
-    let hum = |hz: f64, f: u64| (TAU * hz * f as f64 / SR).sin() as f32 * 0.2;
-    let sing = |k: usize, f: u64| hum([440.0, 1000.0][k], f);
+    let sing = |k: usize, f: u64| if k == 2 { noise(f as usize) * 1e-3 } else { sine([440.0, 1000.0][k], 0.2)(f as usize) };
     e.render(48000 * 3 / 2, sing).unwrap();
-    choose(&e, &[]);
+    choose(&mut e, &["m2", "m3"]);
     e.render(48000 * 3 / 2, sing).unwrap();
-    let file = e.stop_recording().unwrap().remove(0);
-    let x: Vec<f32> = hound::WavReader::open(file).unwrap().samples::<i32>().step_by(2).map(|s| s.unwrap() as f32).collect();
-    let level = |hz: f64, r: std::ops::Range<usize>| {
-        let n = r.len() as f64;
-        let (s, c) = r.fold((0.0, 0.0), |(s, c), i| { let p = TAU * hz * i as f64 / SR; (s + x[i] as f64 * p.sin(), c + x[i] as f64 * p.cos()) });
-        2.0 * s.hypot(c) / n
-    };
-    let own = level(440.0, 24000..48000);
-    assert!(own > 1000.0, "{own}");
-    assert!(level(1000.0, 24000..48000) < own * 0.01, "{} of {own}", level(1000.0, 24000..48000));
-    assert!(level(440.0, 96000..120000) < own * 0.01, "{} of {own}", level(440.0, 96000..120000));
+    let r = e.stop_recording().unwrap();
+    assert_eq!(r.voices.iter().map(|v| (v.mic_id.as_str(), v.path.file_name().unwrap().to_str().unwrap())).collect::<Vec<_>>(), [("m2", "take-1.flac"), ("m3", "take-2.flac")]);
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+    let x = recorded(&r, "m2");
+    assert!(rms(&x[..1480 * 48]) < 1e-4, "not before it was chosen");
+    assert!((tone(&x, 1000.0, 1600.0, 2900.0) - 0.2).abs() < 0.01 && tone(&x, 440.0, 1600.0, 2900.0) < 0.002);
+    assert!((r.voices[0].heard_ms - 1500.0).abs() < 80.0 && r.voices[1].heard_ms == 0.0, "{:?}", r.voices);
+    // Nobody left, right before the end.
+    e.start_recording(&options(&dir)).unwrap();
+    e.render(48000, sing).unwrap();
+    choose(&mut e, &[]);
+    assert!(e.stop_recording().unwrap().voices.is_empty());
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_phone_that_joins_late_is_recorded_too() {
+    let dir = crate::testing::temp_dir("rec-late");
+    let mut r = Room::new(&bursts(48000 * 12), false);
+    r.e.start_recording(&options(&dir)).unwrap();
+    r.e.play();
+    r.run(2000.0);
+    r.phone = Some(Phone::new(r.e.add_external_mic("phone", None, &kara_core::FxPreset::Off.fx()).unwrap(), &r.e));
+    r.run(3000.0);
+    r.phone = None;
+    r.e.remove_external_mic("phone");
+    r.run(1000.0);
+    let got = r.e.stop_recording().unwrap();
+    let (one, two) = (recorded(&got, "m1"), recorded(&got, "phone"));
+    assert_eq!(one.len(), two.len());
+    assert!(rms(&two[..1900 * 48]) < 1e-4 && rms(&two[5100 * 48..]) < 1e-4);
+    let (a, b) = (centres(&one, 24000.0), centres(&two, 24000.0));
+    for beat in 4..8 {
+        assert!((a[beat] - b[beat]).abs() < 0.0012 * SR && (b[beat] - (beat + 1) as f64 * 24000.0 - 240.0).abs() < 0.0015 * SR, "{a:?} {b:?}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+// ---- sharing a microphone
+
+fn cast(v: &[(&str, &[Part])]) -> HashMap<String, Vec<Part>> {
+    v.iter().map(|(m, p)| (m.to_string(), p.to_vec())).collect()
+}
+
+#[test]
+fn people_sharing_a_microphone_are_judged_separately() {
+    // Four lines of four notes, A and B in turn.
+    let notes: Vec<(f64, f64, f32)> = (0..16).map(|i| (1000.0 + i as f64 * 500.0, 1450.0 + i as f64 * 500.0, 57.0 + [0.0, 4.0, 7.0, 5.0][i % 4])).collect();
+    let mut c = chart(&notes);
+    c.notes.iter_mut().enumerate().for_each(|(i, n)| n.part = [Part::A, Part::B][i / 4 % 2]);
+    // B sings a whole tone too high.
+    let sung: Vec<_> = notes.iter().enumerate().map(|(i, n)| (n.0, n.1, n.2 + if i / 4 % 2 == 1 { 2.0 } else { 0.0 })).collect();
+    let run = |change: Option<&[Part]>| {
+        let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 40.0, ..Default::default() });
+        let a = stereo(48000 * 10, sine(100.0, 0.1));
+        e.load_samples([Some(&a), None, None], &c);
+        e.set_mics(&[mic("m1")]);
+        e.set_singers(cast(&[("m1", &[Part::A, Part::B])]), Difficulty::Normal);
+        let ev = e.events();
+        e.set_transport(&transport());
+        let mut singer = Singer { notes: sung.clone(), phase: 0.0 };
+        for half in 0..2 {
+            e.render(48000 * 11 / 2, |_, f| singer.sample(f as f64 / 48.0 - 40.0, 0.0)).unwrap();
+            if let Some(parts) = change.filter(|_| half == 0) {
+                e.set_singers(cast(&[("m1", parts)]), Difficulty::Normal);
+            }
+        }
+        let (mut turns, mut live, mut results): (Vec<(Part, f64, f64)>, Vec<Part>, _) = (vec![], vec![], vec![]);
+        for e in ev.try_iter() {
+            match e {
+                AudioEvent::Pitch { part, frames, .. } => {
+                    for f in frames {
+                        match turns.last_mut() {
+                            Some(t) if t.0 == part => t.2 = f.t_ms,
+                            _ => turns.push((part, f.t_ms, f.t_ms)),
+                        }
+                    }
+                }
+                AudioEvent::Live { score, .. } if !live.contains(&score.part) => live.push(score.part),
+                AudioEvent::Ended { results: r } => results = r,
+                _ => {}
+            }
+        }
+        (turns, live, results)
+    };
+    let (turns, live, results) = run(None);
+    assert_eq!(live, [Part::A, Part::B]);
+    assert_eq!(turns.iter().map(|t| t.0).collect::<Vec<_>>(), [Part::A, Part::B, Part::A, Part::B]);
+    for (t, change) in turns.windows(2).zip([3000.0, 5000.0, 7000.0]) {
+        assert!((t[0].2 - change).abs() < 60.0 && (t[1].1 - change).abs() < 60.0, "{turns:?}");
+    }
+    let of = |r: &[crate::MicResult], p: Part| r.iter().find(|r| r.part == p).map(|r| r.result.clone());
+    assert_eq!(results.iter().map(|r| (r.mic_id.as_str(), r.part)).collect::<Vec<_>>(), [("m1", Part::A), ("m1", Part::B)]);
+    let (a, b) = (of(&results, Part::A).unwrap(), of(&results, Part::B).unwrap());
+    assert!(a.breakdown.pitch > 90.0 && b.breakdown.pitch < 20.0, "{:?} {:?}", a.breakdown, b.breakdown);
+    assert!(a.coverage > 0.95 && b.coverage > 0.95);
+
+    // C takes over from B in the middle; A keeps what was sung before.
+    let (_, _, results) = run(Some(&[Part::C, Part::A]));
+    assert_eq!(results.iter().map(|r| r.part).collect::<Vec<_>>(), [Part::C, Part::A]);
+    let again = of(&results, Part::A).unwrap();
+    assert!((again.total - a.total).abs() < 0.01 && again.coverage == a.coverage);
 }
 
 // ---- effects
@@ -655,26 +914,19 @@ fn effects_never_reach_the_score() {
 }
 
 #[test]
-fn live_changes_and_recording_with_effects() {
+fn recordings_have_no_effects_and_gain_changes_at_once() {
     let dir = crate::testing::temp_dir("rec-fx");
-    let off = kara_core::FxPreset::Off.fx();
-    let mut e = with_fx(MonitorMode::Hardware, off.clone(), None, &[(0.0, 9000.0, 60.0)]);
-    e.start_recording(&RecordOptions { dir: dir.clone(), name: "take".into(), format: crate::RecordFormat::Wav, separate_mics: true }).unwrap();
+    let mut e = with_fx(MonitorMode::Software, everything(), None, &[(0.0, 9000.0, 60.0)]);
+    e.start_recording(&options(&dir)).unwrap();
     e.set_transport(&transport());
     let v = sung(60.4);
     e.render(48000 * 2, |_, f| v(f as usize)).unwrap();
-    e.set_mic_fx("m1", &VoiceFx { tune: 1.0, ..off }).unwrap();
-    e.render(48000 * 2, |_, f| v(f as usize)).unwrap();
     assert!(e.set_mic_fx("other", &everything()).is_err());
-    let files = e.stop_recording().unwrap();
-    let read = |p: &PathBuf, ch: usize| hound::WavReader::open(p).unwrap().samples::<i16>().step_by(ch).map(|s| s.unwrap() as f32 / 32768.0).collect::<Vec<_>>();
-    let (mix, dry) = (read(&files[0], 2), read(&files[1], 1));
-    assert_eq!(mix.len(), dry.len());
-    let at = |midi: f64| 440.0 * 2f64.powf((midi - 69.0) / 12.0);
-    let off_by = |x: &[f32], midi: f64| cents(pitch_of(x, at(midi)), at(midi));
-    assert!(off_by(&mix[24000..72000], 60.4).abs() < 3.0, "before the change");
-    assert!(off_by(&mix[120000..180000], 60.0).abs() < 3.0, "tuned although it was not audible");
-    assert!(off_by(&dry[120000..180000], 60.4).abs() < 3.0, "the separate file stays dry");
+    let x = recorded(&e.stop_recording().unwrap(), "m1");
+    let want = 440.0 * 2f64.powf((60.4 - 69.0) / 12.0);
+    assert!(cents(pitch_of(&x[24000..72000], want), want).abs() < 3.0);
+    let steady: Vec<f32> = (0..48000).map(&v).collect();
+    assert!((rms(&x[24000..72000]) / rms(&steady) - 1.0).abs() < 0.02);
     std::fs::remove_dir_all(dir).unwrap();
 
     let mut e = with_fx(MonitorMode::Software, kara_core::FxPreset::Off.fx(), None, &[]);
@@ -811,41 +1063,6 @@ fn a_phone_is_only_heard_when_wanted() {
     assert!((full - 0.283).abs() < 0.02 && (soft / full - 0.251).abs() < 0.03);
     assert_eq!(run(Off, Some(Some(0.0))), 0.0);
     assert_eq!(run(Software, Some(None)), 0.0);
-}
-
-#[test]
-fn voices_with_different_delays_are_recorded_together() {
-    let dir = crate::testing::temp_dir("rec-phone");
-    let a = stereo(48000 * 6, |i| if i % 24000 < 48 { 0.5 } else { 0.0 });
-    let mut e = OfflineEngine::new(OfflineConfig { output_latency_ms: 50.0, scoring: false, ..Default::default() });
-    e.shared.master.set(1.0);
-    e.load_samples([Some(&a), None, None], &chart(&[]));
-    e.set_mics(&[mic("m1")]);
-    let mut phone = Phone::new(e.add_external_mic("phone", None, &kara_core::FxPreset::Off.fx()).unwrap(), &e);
-    quiet(&mut e, 100.0);
-    e.start_recording(&RecordOptions { dir: dir.clone(), name: "take".into(), format: crate::RecordFormat::Wav, separate_mics: true }).unwrap();
-    e.set_transport(&transport());
-    let t0 = (e.frames + 2400) as f64;
-    let clap = |f: f64| if f >= t0 && (f - t0) % 24000.0 < 48.0 { 0.5 } else { 0.0 };
-    for _ in 0..500 {
-        phone.until(&e, clap);
-        e.render(480, |_, f| clap(f as f64)).unwrap();
-    }
-    let files = e.stop_recording().unwrap();
-    assert_eq!(files.len(), 3);
-    let read = |p: &PathBuf, step: usize| hound::WavReader::open(p).unwrap().samples::<i16>().step_by(step).map(|s| s.unwrap() as f32 / 32768.0).collect::<Vec<_>>();
-    let centre = |x: &[f32], beat: usize| {
-        let r = beat * 24000 - 2000..beat * 24000 + 4000;
-        r.clone().map(|i| i as f64 * (x[i] * x[i]) as f64).sum::<f64>() / r.map(|i| (x[i] * x[i]) as f64).sum::<f64>() - 24.0 - beat as f64 * 24000.0
-    };
-    let (device, phone) = (read(&files[1], 1), read(&files[2], 1));
-    let off = [1, 2, 3, 5, 6, 7, 8, 9].map(|b| (centre(&device, b) / 48.0, centre(&phone, b) / 48.0));
-    println!("distance from the beat in ms (device, phone): {off:.2?}");
-    assert!(off.iter().all(|o| o.0.abs() < 1.2 && o.1.abs() < 1.2));
-    let length = read(&files[0], 2).len() as f64 / 48.0;
-    println!("mix of 5000 ms: {length:.0} ms");
-    assert!((length - (500.0 * 512.0 / 48.0 - 77.0)).abs() < 20.0);
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 /// A room in which everything played comes back to both microphones.

@@ -156,7 +156,7 @@ impl Pipeline {
                     if request.mode == ImportMode::Full { r.set_mode(ImportMode::Full) }
                     r.job.for_room |= request.for_room;
                     if !request.temporary && r.job.temporary { r.job.temporary = false; song = r.job.song_id.clone() }
-                    if let JobKind::Import { request: first, .. } = &mut r.what { add_missing(first, &request) }
+                    if let JobKind::Import { request: first, .. } = &mut r.what { add_missing(first, &request); first.max_minutes = crate::jobs::longer_limit(first.max_minutes, request.max_minutes) }
                 });
                 if let Some(s) = song && self.library.get(&s).is_some() { self.keep_song(&s)?; self.joins_library(&s)? }
                 self.take_additions(&j)?;
@@ -466,9 +466,12 @@ impl Pipeline {
     /// A job that waits for the network tries again at once.
     pub fn retry(self: &Arc<Self>, id: &str) -> Result<ImportJob> { self.retry_as(id, None) }
     /// [`Self::retry`], optionally in the other mode. That works for finished jobs as well.
-    pub fn retry_as(self: &Arc<Self>, id: &str, mode: Option<ImportMode>) -> Result<ImportJob> {
+    pub fn retry_as(self: &Arc<Self>, id: &str, mode: Option<ImportMode>) -> Result<ImportJob> { self.retry_limited(id, mode, None) }
+    /// [`Self::retry_as`] with the longest song the person who asks may add; the rule may have changed since the first try.
+    pub fn retry_limited(self: &Arc<Self>, id: &str, mode: Option<ImportMode>, max_minutes: Option<u32>) -> Result<ImportJob> {
         let j = self.job(id)?;
         let mut r = lock(&j.rec).clone();
+        if let JobKind::Import { request, .. } = &mut r.what { request.max_minutes = max_minutes }
         if !r.finished() && j.wake() { return Ok(r.job) }
         if !r.finished() { return Err(PipelineError::new(ErrorCode::Conflict, "the job is still running")) }
         if let Some(s) = &r.job.song_id {
@@ -659,6 +662,7 @@ impl Pipeline {
     pub fn save_chart_if(&self, chart: Chart, expected: Option<&str>) -> Result<(Arc<Song>, String)> {
         let old = self.library.chart(&chart.song_id).ok();
         let revision = self.library.save_chart_if(&chart, expected)?;
+        if let Some(o) = &old { stages::note_readings(&self.library, o, &chart)? }
         if old.is_none_or(|o| o.lines != chart.lines || o.notes != chart.notes) { stages::note_edit(&self.library, &chart.song_id)? }
         // The editor may have added what was missing, such as times tapped by hand, or removed it.
         self.library.update(&chart.song_id, |s| {
@@ -699,7 +703,7 @@ impl Pipeline {
         c.resolved = true;
         chart.lines.retain(|l| !l.tokens.is_empty());
         for n in &mut chart.notes { n.line = None; n.token = None }
-        chart.notes = crate::post::map_notes(&chart.lines, std::mem::take(&mut chart.notes));
+        chart.notes = crate::post::map_voices(&chart.lines, std::mem::take(&mut chart.notes));
         crate::post::tidy(&mut chart, song.duration_ms);
         let revision = self.library.save_chart_if(&chart, Some(&seen))?;
         stages::note_edit(&self.library, song_id)?;

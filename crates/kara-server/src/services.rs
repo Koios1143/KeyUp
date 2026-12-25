@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use kara_core::*;
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::broadcast;
+use tokio_util::sync::CancellationToken;
 
 pub type SvcResult<T> = Result<T, ApiError>;
 
@@ -13,7 +14,7 @@ pub fn active(j: &ImportJob) -> bool { !matches!(j.state, JobState::Done | JobSt
 /// 重試的方式。`mode` 有值時改用該模式，已完成的工作也可以；`local` 代表不交給運算主機。
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct RetryAs { pub mode: Option<ImportMode>, pub local: bool }
+pub struct RetryAs { pub mode: Option<ImportMode>, pub local: bool, /** 重試的人的長度上限，由伺服器填寫 */ #[serde(skip)] pub max_minutes: Option<u32> }
 /// 使用者補上的歌曲資訊。
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SongInfo { pub title: String, pub artist: String, pub lang: Option<Lang>, pub lyrics: Option<String> }
@@ -179,11 +180,18 @@ pub struct StageLoad {
     pub dir: PathBuf,
     pub chart: Option<Chart>,
     pub singers: Vec<SingerSlot>,
+    /// 接力：譜面已經依每個人分好，共用麥克風也照句子各自評分。
+    pub relay: bool,
     pub difficulty: Difficulty,
     pub f0: Option<F0Track>,
     pub scoring: bool,
 }
-/// 錄音的位置與要錄的麥克風。`None` 是全部，沒列出的在檔案裡沒有聲音。
+/// 每支麥克風一個檔案，沒有伴奏與效果。
+#[derive(Debug, Clone, Default)]
+pub struct NativeRecording { pub voices: Vec<NativeVoice>, pub rate: f32, pub keys: Vec<KeyMark> }
+#[derive(Debug, Clone)]
+pub struct NativeVoice { pub mic_id: Id, pub path: PathBuf, /** 有聲音的時間 */ pub heard_ms: f64 }
+/// 錄音的位置、檔名開頭與要錄的麥克風，`None` 是全部。不再列出的麥克風，已經錄到的也丟掉。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordPlan { pub dir: PathBuf, pub name: String, pub mics: Option<Vec<Id>> }
 #[derive(Debug, Clone)]
@@ -191,8 +199,8 @@ pub enum AudioEvent {
     Pitch { part: Part, frames: Vec<PitchFrame> },
     Live(LiveScore),
     Position { position_ms: f64, playing: bool },
-    /// 每位歌手一筆；共用麥克風的人分數相同。
-    Ended { scores: Vec<SingerScore>, recording: Option<PathBuf> },
+    /// 每位歌手一筆；一起唱而共用麥克風的人分數相同。
+    Ended { scores: Vec<SingerScore>, recording: Option<NativeRecording> },
     /// 不影響播放，但使用者應該知道，例如某一軌檔案損壞。
     Warning { message: String },
     /// 設定的裝置回來了，引擎已自行切換。
@@ -292,6 +300,26 @@ pub struct Services {
     pub audio: Arc<dyn NativeAudio>,
     pub lyrics: Arc<dyn Lyrics>,
     pub archives: Arc<dyn Archives>,
+    pub takes: Arc<dyn Takes>,
+}
+/// 混音裡的一個人。
+#[derive(Debug, Clone)]
+pub struct VoicePart { /** 錄音檔 */ pub raw: PathBuf, pub fx: VoiceFx, pub gain: f32, pub delay_ms: f32, /** 只在這些時間出聲（歌曲毫秒）；空的是整首 */ pub windows: Vec<(f64, f64)> }
+#[derive(Debug, Clone)]
+pub struct MixPlan { pub instrumental: f32, pub backing: f32, pub lead: f32, /** 用原唱補上的時間 */ pub fill: Vec<(f64, f64)>, pub voices: Vec<VoicePart>, pub format: TakeFormat }
+/// 錄音當時的歌曲。`chart` 已經套用接力，供修音與和聲參考。
+#[derive(Debug, Clone)]
+pub struct TakeSong { pub dir: PathBuf, pub song: Song, pub chart: Option<Chart>, pub meta: VoiceMeta }
+/// 唱完之後的回放與匯出。輸出一律從歌曲開頭開始。
+#[async_trait]
+pub trait Takes: Send + Sync {
+    /// 加上效果的歌聲，寫成 FLAC。
+    async fn voice(&self, t: TakeSong, raw: PathBuf, fx: VoiceFx, mono: bool, out: PathBuf, cancel: CancellationToken) -> SvcResult<()>;
+    /// 那一軌不存在時回傳 false。
+    async fn stem(&self, t: TakeSong, stem: StemKind, out: PathBuf, cancel: CancellationToken) -> SvcResult<bool>;
+    async fn mix(&self, t: TakeSong, m: MixPlan, out: PathBuf, cancel: CancellationToken) -> SvcResult<()>;
+    /// 每個檔案的建議音量，順序相同。
+    async fn gains(&self, dir: PathBuf, song: Song, voices: Vec<(PathBuf, Vec<(f64, f64)>, f32)>) -> SvcResult<Vec<f32>>;
 }
 
 /// 模組不可用時的實作：每個動作都回傳明確錯誤，不假裝成功。
@@ -299,6 +327,13 @@ pub struct Unavailable(broadcast::Sender<ImportEvent>, broadcast::Sender<AudioEv
 impl Default for Unavailable { fn default() -> Self { Self(broadcast::channel(1).0, broadcast::channel(1).0) } }
 fn no<T>(what: &str) -> SvcResult<T> { Err(ApiError::new(ErrorCode::WorkerUnavailable, format!("{what} is not available in this build"))) }
 
+#[async_trait]
+impl Takes for Unavailable {
+    async fn voice(&self, _: TakeSong, _: PathBuf, _: VoiceFx, _: bool, _: PathBuf, _: CancellationToken) -> SvcResult<()> { no("mixing") }
+    async fn stem(&self, _: TakeSong, _: StemKind, _: PathBuf, _: CancellationToken) -> SvcResult<bool> { no("mixing") }
+    async fn mix(&self, _: TakeSong, _: MixPlan, _: PathBuf, _: CancellationToken) -> SvcResult<()> { no("mixing") }
+    async fn gains(&self, _: PathBuf, _: Song, _: Vec<(PathBuf, Vec<(f64, f64)>, f32)>) -> SvcResult<Vec<f32>> { no("mixing") }
+}
 #[async_trait]
 impl ImportService for Unavailable {
     async fn submit(&self, _: ImportRequest, _: Option<Id>) -> SvcResult<ImportJob> { no("import") }

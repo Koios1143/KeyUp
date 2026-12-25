@@ -178,18 +178,19 @@ pub fn write(c: &Connection, data: &Path, set: &AppSettings, to: &Path, what: Wh
         o.add(Record::Playlist(List { id, name: r.get(1)?, owner: r.get(2)?, shared: r.get(3)?, collaborative: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)?, items }))?;
     }
 
-    let mut q = c.prepare("SELECT p.id,p.song_id,p.profile_id,p.json,p.sung_ms,p.xp,p.facts,p.trace,p.pitch_hist,p.recording FROM performances p JOIN profiles f ON f.id=p.profile_id WHERE f.role!='guest' ORDER BY p.sung_at DESC,p.id")?;
+    let mut q = c.prepare("SELECT p.id,p.song_id,p.profile_id,p.json,p.sung_ms,p.xp,p.facts,p.trace,p.pitch_hist,p.recording,p.voice FROM performances p JOIN profiles f ON f.id=p.profile_id WHERE f.role!='guest' ORDER BY p.sung_at DESC,p.id")?;
     let mut rows = q.query([])?;
     let (mut left, mut recordings) = (if what.traces { TRACES } else { 0 }, vec![]);
     while let Some(r) = rows.next()? {
         let id: Id = r.get(0)?;
         let Ok(mut data) = serde_json::from_str::<Performance>(&r.get::<_, String>(3)?) else { tracing::warn!("backup: performance {id} is unreadable"); continue };
-        (data.song_id, data.profile_id, data.room_id, data.recording) = (r.get(1)?, r.get(2)?, None, None);
+        (data.song_id, data.profile_id, data.room_id, data.recording, data.voice) = (r.get(1)?, r.get(2)?, None, None, None);
         data.id = id;
         let trace = r.get::<_, Option<Vec<u8>>>(7)?.filter(|t| t.len() <= left);
         left -= trace.as_ref().map_or(0, Vec::len);
         let pitches = if trace.is_none() { r.get::<_, Option<Vec<u8>>>(8)?.map(|b| B64.encode(b)) } else { None };
         let recording = r.get::<_, Option<String>>(9)?.filter(|_| what.private);
+        if recording.is_some() { data.voice = r.get::<_, Option<String>>(10)?.and_then(|v| serde_json::from_str(&v).ok()); }
         recordings.extend(recording.clone());
         o.add(Record::Performance(Box::new(Sung { data, sung_ms: r.get(4)?, xp: r.get(5)?, facts: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(), trace: trace.map(|t| B64.encode(t)), pitches, recording })))?;
     }
@@ -215,7 +216,7 @@ fn public_settings(s: &AppSettings) -> ApiResult<Value> {
     if secret(&s.models.mirror) { s.models.mirror = None; }
     if secret(&s.import.proxy) { s.import.proxy = None; }
     let mut v = serde_json::to_value(&s)?;
-    for (at, keys) in [("", &["setup_done", "library_host"][..]), ("/models", &["compute_host"]), ("/network", &["ice_servers", "cert_path", "key_path"]), ("/import", &["cookies_file"])] {
+    for (at, keys) in [("", &["setup_done", "library_host"][..]), ("/models", &["compute_hosts", "prefer_hosts"]), ("/network", &["ice_servers", "cert_path", "key_path"]), ("/import", &["cookies_file"])] {
         if let Some(o) = v.pointer_mut(at).and_then(Value::as_object_mut) { for k in keys { o.remove(*k); } }
     }
     Ok(v)
@@ -242,7 +243,7 @@ fn overlay(now: &AppSettings, saved: &Value, take: Take) -> ApiResult<AppSetting
         // 這個版本新增的欄位保留目前的值。
         replace(slot, new);
         let Ok(mut s) = serde_json::from_value::<AppSettings>(v) else { tracing::warn!("backup: skip setting {p}"); continue };
-        (s.setup_done, s.models.compute_host, s.library_host, s.network.ice_servers) = (now.setup_done, now.models.compute_host.clone(), now.library_host.clone(), now.network.ice_servers.clone());
+        (s.setup_done, s.models.compute_hosts, s.library_host, s.network.ice_servers) = (now.setup_done, now.models.compute_hosts.clone(), now.library_host.clone(), now.network.ice_servers.clone());
         match settings::validate(&mut s) { Ok(()) => out = s, Err(e) => tracing::warn!("backup: skip setting {p}: {}", e.0.message) }
     }
     Ok(out)
@@ -616,9 +617,12 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                         let trace = trace_of(&x.trace)?;
                         let pitches = match &trace { Some(t) => Some(performances::pitch_counts(t)), None => pitches_of(&x.pitches)? };
                         // 錄音留在原處，檔案還在才接回去。
+                        d.take = d.take.filter(|t| is_id(t));
+                        d.relay = d.relay.filter(|r| r.len() <= 5000);
+                        let voice = d.voice.take().map(|v| serde_json::to_string(&v)).transpose()?;
                         let recording = x.recording.filter(|f| p.trusted && !f.contains(['/', '\\', ':']) && p.data.join("recordings").join(f).is_file());
-                        c.prepare_cached("INSERT INTO performances(id,song_id,profile_id,json,total,coverage,sung_ms,xp,sung_at,facts,trace,pitch_hist,recording) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)")?
-                            .execute(params![d.id, d.song_id, who, serde_json::to_string(&d)?, d.score.as_ref().map(|s| s.total as f64), d.score.as_ref().map_or(1.0, |s| s.coverage as f64), x.sung_ms.clamp(0.0, 86_400_000.0), xp, d.sung_at, serde_json::to_string(&facts)?, trace, pitches, recording])?;
+                        c.prepare_cached("INSERT INTO performances(id,song_id,profile_id,json,total,coverage,sung_ms,xp,sung_at,facts,trace,pitch_hist,recording,take,voice) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)")?
+                            .execute(params![d.id, d.song_id, who, serde_json::to_string(&d)?, d.score.as_ref().map(|s| s.total as f64), d.score.as_ref().map_or(1.0, |s| s.coverage as f64), x.sung_ms.clamp(0.0, 86_400_000.0), xp, d.sung_at, serde_json::to_string(&facts)?, trace, pitches, recording, d.take, voice.filter(|_| recording.is_some())])?;
                     }
                 }
                 if !old_songs.contains(&d.id) { fx.performances_added += 1; }
@@ -793,7 +797,7 @@ mod tests {
     #[test]
     fn settings_leave_secrets_and_machine_parts_out() {
         let mut a = AppSettings::for_scenario(Scenario::Personal, "/a".into());
-        a.models.compute_host = Some(ComputeHost { url: "http://h".into(), name: "h".into(), prefer: false, token: "SECRET-1".into() });
+        a.models.compute_hosts = vec![ComputeHost { id: String::new(), url: "http://h".into(), name: "h".into(), token: "SECRET-1".into() }];
         a.network.ice_servers = vec![IceServer { urls: vec!["turn:t".into()], username: Some("u".into()), credential: Some("SECRET-2".into()) }];
         a.import.proxy = Some("http://u:SECRET-3@p:1".into());
         a.import.cookies_file = Some("/home/SECRET-4".into());
@@ -811,7 +815,7 @@ mod tests {
         v["party"]["show_result_ms"] = serde_json::json!("x");
         v["difficulty"] = serde_json::json!("hard");
         let b = overlay(&a, &v, Take { portable: true, machine: true, network: true }).unwrap();
-        assert_eq!((b.difficulty, &b.models.compute_host, &b.network.ice_servers), (Difficulty::Hard, &a.models.compute_host, &a.network.ice_servers));
+        assert_eq!((b.difficulty, &b.models.compute_hosts, &b.network.ice_servers), (Difficulty::Hard, &a.models.compute_hosts, &a.network.ice_servers));
         // 網路路徑不碰
         assert!(!local_dir(&serde_json::json!("\\\\host\\share")) && !local_dir(&serde_json::json!("//host/share")));
         assert!(local_dir(&serde_json::json!(std::env::temp_dir())));

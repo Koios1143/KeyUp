@@ -401,7 +401,7 @@ pub(super) fn write(raw: &RawLyrics) -> String {
             Part::A => "v1",
             Part::B => "v2",
             Part::C => "v3",
-            Part::D => "v4",
+            Part::D | Part::E | Part::F | Part::G | Part::H => "v4",
             Part::All => "v1000",
         };
         let mut end = l.end_ms.unwrap_or(s);

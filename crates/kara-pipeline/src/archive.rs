@@ -31,7 +31,7 @@ const MANIFEST: &str = "manifest.json";
 const PARTS: [&str; 4] = [CHART, F0, CONFLICTS, CANDIDATES];
 const VIDEOS: [&str; 4] = ["video.mp4", "video.m4v", "video.webm", "video.mkv"];
 const COVERS: [&str; 4] = ["cover.jpg", "cover.jpeg", "cover.png", "cover.webp"];
-const STEMS: [StemKind; 5] = [StemKind::Original, StemKind::Instrumental, StemKind::Vocals, StemKind::Lead, StemKind::Backing];
+const STEMS: [StemKind; 7] = [StemKind::Original, StemKind::Instrumental, StemKind::Vocals, StemKind::Lead, StemKind::Backing, StemKind::Male, StemKind::Female];
 
 const MAX_SONGS: usize = 2000;
 const MAX_MANIFEST: u64 = 8 << 20;

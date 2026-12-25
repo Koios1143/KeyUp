@@ -3,21 +3,23 @@ use crate::services::*;
 use async_trait::async_trait;
 use kara_audio::{AudioEvent as Ev, Engine, RecordOptions, SongPaths, StageAudio};
 use kara_core::*;
-use std::{collections::{HashMap, HashSet}, path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::Relaxed}}};
+use std::{collections::{HashMap, HashSet}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::Relaxed}}};
 use tokio::sync::broadcast;
 
 struct State { engine: Option<Arc<Engine>>, settings: AudioSettings, recording: bool, /** 從喇叭播放的手機。引擎會重開，所以記在這裡 */ speakers: HashSet<String>, cast: Cast }
 /// 誰用哪支麥克風。
 #[derive(Default, Clone)]
-struct Cast { /** 歌曲本身有分部 */ duet: bool, singers: Vec<(Option<String>, Part)> }
+struct Cast { /** 歌曲本身有分部 */ duet: bool, /** 接力 */ relay: bool, singers: Vec<(Option<String>, Part)> }
 impl Cast {
-    fn new(singers: &[SingerSlot], duet: bool) -> Self { Self { duet, singers: singers.iter().map(|s| (s.mic_id.clone(), s.part)).collect() } }
+    fn new(singers: &[SingerSlot], duet: bool, relay: bool) -> Self { Self { duet, relay, singers: singers.iter().map(|s| (s.mic_id.clone(), s.part)).collect() } }
     /// 每支麥克風要唱哪些句子。獨唱曲每個人都唱全部，聲部只用來分辨是誰；共用的麥克風也算全部。
-    fn parts(&self) -> HashMap<String, Part> {
-        let mut out: HashMap<String, Part> = HashMap::new();
+    /// 接力時照句子分得出是誰，所以每個人各算各的。
+    fn parts(&self) -> HashMap<String, Vec<Part>> {
+        let mut out: HashMap<String, Vec<Part>> = HashMap::new();
         for (mic, part) in &self.singers {
+            if self.relay { if let Some(m) = mic { out.entry(m.clone()).or_default().push(*part); } continue; }
             let part = if self.duet && self.singers.len() > 1 { *part } else { Part::All };
-            if let Some(m) = mic { out.entry(m.clone()).and_modify(|p| if *p != part { *p = Part::All }).or_insert(part); }
+            if let Some(m) = mic { out.entry(m.clone()).and_modify(|p| if p[0] != part { p[0] = Part::All }).or_insert(vec![part]); }
         }
         out
     }
@@ -25,10 +27,10 @@ impl Cast {
     /// 沒有任何人指定麥克風時才採用引擎自己的分配。
     fn known(&self) -> bool { self.singers.iter().any(|s| s.0.is_some()) }
     /// 畫面用的聲部：用這支麥克風的第一位歌手。沒有人在用的麥克風不顯示。
-    fn shown(&self, mic: &str, part: Part) -> Option<Part> { if self.known() { self.of(mic).next().map(|x| x.1) } else { Some(part) } }
+    fn shown(&self, mic: &str, part: Part) -> Option<Part> { if self.relay && self.of(mic).any(|x| x.1 == part) { Some(part) } else if self.known() { self.of(mic).next().map(|x| x.1) } else { Some(part) } }
     fn scores(&self, results: Vec<kara_audio::MicResult>) -> Vec<SingerScore> {
         if !self.known() { return results.into_iter().map(|r| SingerScore { singer: None, part: r.part, score: r.result }).collect(); }
-        let mut v: Vec<_> = results.iter().flat_map(|r| self.of(&r.mic_id).map(|(i, part)| SingerScore { singer: Some(i), part, score: r.result.clone() })).collect();
+        let mut v: Vec<_> = results.iter().flat_map(|r| self.of(&r.mic_id).filter(|(_, p)| !self.relay || *p == r.part).map(|(i, part)| SingerScore { singer: Some(i), part, score: r.result.clone() })).collect();
         v.sort_by_key(|s| s.singer);
         v
     }
@@ -61,11 +63,11 @@ impl Native {
     fn edit_mic(&self, id: &str, f: impl FnOnce(&mut MicConfig)) {
         if let Some(m) = self.lock().settings.mics.iter_mut().find(|m| m.id == id) { f(m); }
     }
-    fn stop_recording(&self) -> Option<PathBuf> {
+    fn stop_recording(&self) -> Option<NativeRecording> {
         let e = { let mut g = self.lock(); if !std::mem::take(&mut g.recording) { return None; } g.engine.clone()? };
-        e.stop_recording().inspect_err(|e| tracing::warn!("recording: {e}")).ok()?.into_iter().next()
+        e.stop_recording().inspect_err(|e| tracing::warn!("recording: {e}")).ok().map(|r| NativeRecording { rate: r.rate, keys: r.keys, voices: r.voices.into_iter().map(|v| NativeVoice { mic_id: v.mic_id, path: v.path, heard_ms: v.heard_ms }).collect() })
     }
-    fn discard_recording(&self) { if let Some(p) = self.stop_recording() { let _ = std::fs::remove_file(p); } }
+    fn discard_recording(&self) { for v in self.stop_recording().into_iter().flat_map(|r| r.voices) { let _ = std::fs::remove_file(v.path); } }
     fn forward(&self, e: Ev) {
         let cast = self.lock().cast.clone();
         let out = match e {
@@ -126,7 +128,7 @@ impl NativeAudio for Native {
             me.discard_recording();
             let paths = SongPaths { f0: s.f0, ..SongPaths::from_song(&s.dir, &s.song) };
             let empty = Chart { version: PACKAGE_VERSION, song_id: s.song.id.clone(), lines: vec![], notes: vec![], offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] };
-            let cast = Cast::new(&s.singers, s.song.parts > 1);
+            let cast = Cast::new(&s.singers, s.song.parts > 1, s.relay);
             e.set_singers(cast.parts(), s.difficulty);
             me.lock().cast = cast;
             e.set_scoring(s.scoring);
@@ -157,7 +159,7 @@ impl NativeAudio for Native {
         }
     }
     fn set_singers(&self, singers: &[SingerSlot], difficulty: Difficulty) {
-        let parts = { let mut g = self.lock(); g.cast = Cast::new(singers, g.cast.duet); g.cast.parts() };
+        let parts = { let mut g = self.lock(); g.cast = Cast::new(singers, g.cast.duet, g.cast.relay); g.cast.parts() };
         if let Some(e) = self.engine() { e.set_singers(parts, difficulty); }
     }
     fn status(&self) -> Option<AudioStatus> {
@@ -170,7 +172,7 @@ impl NativeAudio for Native {
         let (Some(p), Some(e)) = (plan, self.engine()) else { return self.discard_recording() };
         e.set_recorded_mics(p.mics.as_deref());
         if self.lock().recording { return; }
-        match e.start_recording(&RecordOptions { dir: p.dir, name: p.name, format: Default::default(), separate_mics: false }) { Ok(()) => self.lock().recording = true, Err(x) => tracing::warn!("recording: {x}") }
+        match e.start_recording(&RecordOptions { dir: p.dir, name: p.name }) { Ok(()) => self.lock().recording = true, Err(x) => tracing::warn!("recording: {x}") }
     }
     fn stop(&self) { if let Some(e) = self.engine() { e.unload(); } self.discard_recording(); }
     fn close(&self) {
@@ -197,7 +199,7 @@ const CALIBRATION_DB: f32 = -18.0;
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn cast(duet: bool, v: &[(&str, Part)]) -> Cast { Cast { duet, singers: v.iter().map(|(m, p)| ((!m.is_empty()).then(|| m.to_string()), *p)).collect() } }
+    fn cast(duet: bool, v: &[(&str, Part)]) -> Cast { Cast { duet, relay: false, singers: v.iter().map(|(m, p)| ((!m.is_empty()).then(|| m.to_string()), *p)).collect() } }
     fn result(mic: &str, total: f32) -> kara_audio::MicResult {
         let chart = Chart { version: 1, song_id: "s".into(), lines: vec![], notes: vec![], offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] };
         kara_audio::MicResult { mic_id: mic.into(), part: Part::All, result: ScoreResult { total, ..kara_dsp::Scorer::new(&chart, Part::All, 0, Difficulty::Normal).finish() } }
@@ -207,21 +209,29 @@ mod tests {
     #[test]
     fn everybody_sings_all_of_a_solo_song() {
         let c = cast(false, &[("m1", Part::A), ("m2", Part::B)]);
-        assert_eq!(c.parts(), HashMap::from([("m1".into(), Part::All), ("m2".into(), Part::All)]));
+        assert_eq!(c.parts(), HashMap::from([("m1".into(), vec![Part::All]), ("m2".into(), vec![Part::All])]));
         assert_eq!((c.shown("m2", Part::All), c.shown("m3", Part::All)), (Some(Part::B), None));
         // 沒有人在用的麥克風不算成績
         assert_eq!(totals(&c, vec![result("m2", 50.0), result("m3", 0.0), result("m1", 90.0)]), [(Some(0), Part::A, 90.0), (Some(1), Part::B, 50.0)]);
     }
     #[test]
     fn parts_of_a_duet() {
-        assert_eq!(cast(true, &[("m1", Part::A), ("m2", Part::B)]).parts(), HashMap::from([("m1".into(), Part::A), ("m2".into(), Part::B)]));
-        assert_eq!(cast(true, &[("m1", Part::B)]).parts(), HashMap::from([("m1".into(), Part::All)]), "one singer sings all of it");
+        assert_eq!(cast(true, &[("m1", Part::A), ("m2", Part::B)]).parts(), HashMap::from([("m1".into(), vec![Part::A]), ("m2".into(), vec![Part::B])]));
+        assert_eq!(cast(true, &[("m1", Part::B)]).parts(), HashMap::from([("m1".into(), vec![Part::All])]), "one singer sings all of it");
     }
     #[test]
     fn one_microphone_for_two_gives_one_score() {
         let c = cast(true, &[("m1", Part::A), ("m1", Part::B)]);
-        assert_eq!(c.parts(), HashMap::from([("m1".into(), Part::All)]));
+        assert_eq!(c.parts(), HashMap::from([("m1".into(), vec![Part::All])]));
         assert_eq!(totals(&c, vec![result("m1", 70.0)]), [(Some(0), Part::A, 70.0), (Some(1), Part::B, 70.0)]);
+    }
+    #[test]
+    fn a_relay_on_one_microphone_scores_everybody() {
+        let c = Cast { relay: true, ..cast(false, &[("m1", Part::A), ("m1", Part::B), ("m2", Part::C)]) };
+        assert_eq!(c.parts(), HashMap::from([("m1".into(), vec![Part::A, Part::B]), ("m2".into(), vec![Part::C])]));
+        let of = |mic, part, total| kara_audio::MicResult { part, ..result(mic, total) };
+        assert_eq!(totals(&c, vec![of("m1", Part::B, 60.0), of("m2", Part::C, 70.0), of("m1", Part::A, 50.0)]), [(Some(0), Part::A, 50.0), (Some(1), Part::B, 60.0), (Some(2), Part::C, 70.0)]);
+        assert_eq!((c.shown("m1", Part::B), c.shown("m1", Part::A)), (Some(Part::B), Some(Part::A)));
     }
     #[test]
     fn without_an_assignment_the_engine_decides() { assert_eq!(totals(&cast(false, &[("", Part::A)]), vec![result("m1", 60.0)]), [(None, Part::All, 60.0)]); }

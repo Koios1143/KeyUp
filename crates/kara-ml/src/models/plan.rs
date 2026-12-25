@@ -66,6 +66,9 @@ mod tests {
         let zh = ids(ModelTier::Max, &[Lang::Zh]);
         assert!(!zh.iter().any(|m| m == "wav2vec2-ja" || m == "cohere-transcribe-2"), "{zh:?}");
         assert!(zh.iter().all(|m| usual.contains(m)), "adding languages only adds models");
+        let (m, duet) = (Manifest::embedded(), "bs-roformer-duet-sucial");
+        assert!(!usual.iter().any(|i| i == duet) && m.get(duet).unwrap().is_extra(), "an offer, not a need");
+        assert!(usual.iter().all(|i| !m.get(i).unwrap().is_extra()));
     }
     #[test]
     fn cantonese_needs_language_detection_but_not_the_other_recogniser() {

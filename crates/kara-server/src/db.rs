@@ -113,6 +113,14 @@ CREATE TABLE library_songs(
   bytes REAL NOT NULL DEFAULT 0, auto INTEGER NOT NULL DEFAULT 1
 ) STRICT;
 CREATE INDEX library_songs_local ON library_songs(local);
+"#, r#"
+/* 同一次演唱的成績 take 相同。voice：錄音怎麼和歌曲對齊（VoiceMeta）；空白是較早的錄音，伴奏已經混在裡面。 */
+ALTER TABLE performances ADD COLUMN take TEXT;
+ALTER TABLE performances ADD COLUMN voice TEXT;
+CREATE INDEX performances_take ON performances(take) WHERE take IS NOT NULL;
+"#, r#"
+/* 這台的檔案什麼時候確定和歌曲庫的那一份相同：下載完成，或送過去之後。0 是還沒確定，不會自動清理。 */
+ALTER TABLE library_songs ADD COLUMN got_at REAL NOT NULL DEFAULT 0;
 "#];
 
 #[derive(Clone)]

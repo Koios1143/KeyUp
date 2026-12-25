@@ -146,8 +146,15 @@ impl MlEngine for Router {
         all
     }
     async fn separate(&self, req: SeparateRequest, ctx: &TaskCtx) -> Result<SeparateOutput> { self.run("separate", |c| c.separate, ctx, |e| { let r = req.clone(); async move { e.separate(r, ctx).await } }).await }
+    fn duet_model(&self) -> Option<String> { self.current().order.iter().find_map(|e| e.duet_model()) }
+    async fn split_voices(&self, req: VoicesRequest, ctx: &TaskCtx) -> Result<Option<Voices>> {
+        // Without the model there is nothing to warn about.
+        for e in &self.current().order { match e.split_voices(req.clone(), ctx).await { Err(MlError::Unsupported(_) | MlError::ModelMissing(_)) => {} r => return r } }
+        Err(MlError::Unsupported("splitting duets".into()))
+    }
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript> { self.run("transcribe", |c| c.transcribe, ctx, |e| { let r = req.clone(); async move { e.transcribe(r, ctx).await } }).await }
     async fn align(&self, req: AlignRequest, ctx: &TaskCtx) -> Result<Alignment> { self.run("align", |c| c.align, ctx, |e| { let r = req.clone(); async move { e.align(r, ctx).await } }).await }
+    async fn score_readings(&self, req: ReadingsRequest, ctx: &TaskCtx) -> Result<Vec<ReadingScores>> { self.run("score_readings", |c| c.align, ctx, |e| { let r = req.clone(); async move { e.score_readings(r, ctx).await } }).await }
     async fn melody(&self, req: MelodyRequest, ctx: &TaskCtx) -> Result<Melody> { self.run("melody", |c| c.melody, ctx, |e| { let r = req.clone(); async move { e.melody(r, ctx).await } }).await }
     async fn detect_language(&self, input: PathBuf, ctx: &TaskCtx) -> Result<(Lang, f32)> { self.run("detect_language", |c| c.detect_language, ctx, |e| { let i = input.clone(); async move { e.detect_language(i, ctx).await } }).await }
     fn expect_title(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> { Some(Box::new(self.titles.as_ref()?.expect()?)) }
