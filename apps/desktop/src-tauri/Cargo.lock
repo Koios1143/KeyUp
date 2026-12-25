@@ -3005,7 +3005,7 @@ dependencies = [
 
 [[package]]
 name = "kara-audio"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "cc",
  "cpal",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "kara-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "serde",
  "serde_json",
@@ -3037,14 +3037,14 @@ dependencies = [
 
 [[package]]
 name = "kara-dsp"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "kara-core",
 ]
 
 [[package]]
 name = "kara-lyrics"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "kara-media"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3099,7 +3099,7 @@ dependencies = [
 
 [[package]]
 name = "kara-ml"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "flate2",
@@ -3126,7 +3126,7 @@ dependencies = [
 
 [[package]]
 name = "kara-pipeline"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "async-trait",
  "crc32fast",
@@ -3151,7 +3151,7 @@ dependencies = [
 
 [[package]]
 name = "kara-server"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3211,7 +3211,7 @@ dependencies = [
 
 [[package]]
 name = "karaoke-desktop"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "async-trait",
