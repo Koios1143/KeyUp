@@ -74,9 +74,20 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md]
 
 接了第二個螢幕時，舞台會開在另一個螢幕，原本的視窗留著點歌。按 `Ctrl+,` 開啟桌面程式選項，可以更改使用的螢幕、全螢幕、登入時啟動、系統匣圖示，以及啟動後直接開啟舞台。後面三項預設關閉。
 
+## 接力、對唱、錄音與匯出影片
+
+- **接力**：點歌時選兩個人以上，再選「接力」，2–8 人輪流唱同一首。可以每句換人、每段換人、隨機，或自己分配。每個人只計自己的句子，另外有全隊平均。
+- **對唱**：加裝選用的模型後，男女對唱的歌會分開兩個人的聲音，各有自己的歌詞時間與音高，也能選擇原唱播誰。程式沒有判斷出來時，可以在歌曲頁標記為對唱。一個人唱對唱曲時，同時有兩句只計你唱的那一句。
+- **錄音**：每首歌開始前可以決定要不要錄，也可以只退出自己的部分。接力預設會錄。擁有者要先在設定 →「使用情境」開啟錄音。唱完就刪除的歌不會錄。
+- **聽錄音與匯出影片**：唱完在成績頁可以一起聽所有人的聲音，或把其中幾個人靜音。選「匯出影片」會得到橫式或直式的 MP4，有歌詞與歌手卡片，音高線與分數可以自己選，也能調整伴奏與每個人的音量和時間，或只下載聲音。影片在你的瀏覽器裡製作，不會上傳。公開分享前，請確認你有歌曲的權利。
+- **手機反應**：別人演唱時，用手機把表情送到舞台。很多人按同一個會有大特效。主機可以關閉，演唱的人也能只關自己那首。
+
 ## 可以調整的功能
 
-- **多台分工**：演唱、存放歌曲、處理新歌可以放在同一台，也可以分給兩台、三台或更多。初始設定時選擇，之後在設定 →「多台分工」更改。
+- **搜尋網路上的歌**：在選歌頁搜尋時，YouTube 與 Bilibili 上的歌會列在曲庫的歌後面，可以點一次，或新增到曲庫。點一次的歌唱完後刪除；要留下來，在設定 →「派對規則」開啟「點過的歌留在曲庫」。
+- **歌曲長度上限**：在設定 →「派對規則」選擇 5–30 分鐘，擁有者不受限制。
+- **自動回到舞台**：點歌後，或 30 秒沒有操作而且待唱清單有歌時，回到舞台。在設定 →「個人」開啟，只影響這台裝置。
+- **多台分工**：演唱、存放歌曲、處理新歌可以放在同一台，也可以分給兩台、三台或更多。處理新歌最多可以連接 8 台，同時進行。初始設定時選擇，之後在設定 →「多台分工」更改。
 - **輪播背景**：歌曲沒有影片也沒有封面時，舞台輪播你準備的圖片與影片。在設定 →「外觀」加入檔案，可以調整每張圖片的秒數與使用時機。沒有加入檔案時是單色背景。
 - **防嘯叫**：在設定 →「音訊」或手機遙控選「自動、開、關」。自動是人聲從喇叭播出時開啟，用耳機時關閉。它能降低嘯叫，但不保證不發生；發生時請讓麥克風遠離喇叭，或調低音量。
 - **換新房號**：房號被不認識的人知道時，在房間頁或設定 →「網路與手機」更換。已經在裡面的人不受影響。
@@ -142,6 +153,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md]
 | 人聲分離 | [Mel-Band RoFormer (Kim)](https://huggingface.co/KimberleyJSN/melbandroformer)，只用處理器時用 [ONNX 版](https://huggingface.co/chibifire/mel-band-roformer-onnx) | 均衡 | MIT | 是 |
 | 人聲分離 | [BS-RoFormer Leap Xe](https://huggingface.co/pcunwa/BS-Roformer-Leap) | 最佳 | 作者未標示 | 未說明（註 1） |
 | 主唱與和聲 | [BS-RoFormer Karaoke (anvuew)](https://huggingface.co/anvuew/karaoke_bs_roformer) | 全部 | GPL-3.0 | 是（註 2） |
+| 男女對唱分開 | [BS-RoFormer Chorus Male-Female (Sucial)](https://huggingface.co/Sucial/Chorus_Male_Female_BS_Roformer) | 自行加裝（顯示卡） | CC-BY-NC-SA-4.0 | **禁止** |
 | 歌詞辨識與對時 | [Omnilingual CTC 1B v2](https://github.com/facebookresearch/omnilingual-asr) | 快速、均衡（處理器） | Apache-2.0 | 是 |
 | 歌詞辨識 | [Qwen3-ASR](https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf)、[Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（英文） | 全部（顯示卡） | Apache-2.0 | 是 |
 | 歌詞辨識 | [FireRedASR2](https://huggingface.co/FireRedTeam/FireRedASR2-AED)（台語） | 最佳 | Apache-2.0 | 是 |
@@ -163,10 +175,11 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md]
 - 只用處理器：預設組合裡的模型都允許商用。不要另外安裝 MMS，因為模型失敗時會改用已安裝的其他模型。
 - 有顯示卡，選快速或均衡：在設定 →「模型」→「進階」的「各項工作的模型」把每種語言的歌詞對時都改成 w2v-BERT lyrics。已經下載過 MMS 時要刪除，因為對時會使用所有已安裝的對時模型。
 - 最佳：英文對時會加上 MMS，只改設定無法避開，請改用快速或均衡。
+- 不要加裝對唱的模型。沒有替代品，對唱的歌會照一般的歌處理。
 
 下載前的清單會列出每個模型的授權，請以清單為準。另外要自行取得歌曲、歌詞與公開演出的授權。YouTube 的服務條款不允許下載影片，部分歌詞來源也沒有公開的官方 API，請自行判斷是否使用。截圖中的歌名、歌詞、封面與影片畫面屬於各自的權利人，只用來展示程式。
 
-yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，macOS 為 GPL）、Deno（MIT）、uv（Apache-2.0 或 MIT）是獨立的程式，在使用時從各自的發布頁下載，不包含在安裝檔裡。第三方套件的完整清單與授權全文在 `web/public/licenses.txt`，執行中的程式可以在 `/licenses.txt` 看到。
+yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，macOS 為 GPL）、Deno（MIT）、uv（Apache-2.0 或 MIT）是獨立的程式，在使用時從各自的發布頁下載，不包含在安裝檔裡。第三方套件的完整清單與授權全文在 `web/public/licenses.txt`，執行中的程式可以在 `/licenses.txt` 看到。動態表情使用 Google 的 [Animated Noto Emoji](https://googlefonts.github.io/noto-emoji-animation/)（CC BY 4.0）。
 
 ## 開發
 
