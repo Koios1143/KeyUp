@@ -1,7 +1,7 @@
 import type zh from '../zh-Hant/take';
 import type { Same } from '../index';
 export default {
-  open: '导出视频', title: '导出视频', preview: '视频预览', play: '播放', pause: '暂停', seek: '播放位置', loading: '加载声音 {n}%', load_failed: '无法加载声音', voice_only: '只能播放歌声，不能导出视频。', away: '这首歌的文件已经从这台移除，目前只能播放歌声。重新下载后可以播放伴奏和导出视频。', fetch: '重新下载歌曲', fetching: '正在下载歌曲', fetch_failed: '无法下载歌曲，请确认存放歌曲库的电脑能连上。',
+  open: '导出视频', title: '导出视频', preview: '视频预览', play: '播放', pause: '暂停', seek: '播放位置', loading: '加载声音 {n}%', load_failed: '无法加载声音', listen: '听录音', no_music: '无法载入伴奏，目前只能播放歌声。', private: '这次演唱有录音，只有演唱者和主机所有者能听。请改用演唱时的账号登录。', voice_only: '只能播放歌声，不能导出视频。', away: '这首歌的文件已经从这台移除，目前只能播放歌声。重新下载后可以播放伴奏和导出视频。', fetch: '重新下载歌曲', fetching: '正在下载歌曲', fetch_failed: '无法下载歌曲，请确认存放歌曲库的电脑能连上。',
   picture: '画面', shape: '形状', square: '方形', wide: '横屏', tall: '竖屏', card: '歌手卡片', lane: '音高线', score: '分数', end: '结尾成绩', advanced: '高级', res: '分辨率', fps: '帧率',
   size: '歌词大小', small: '小', medium: '中', large: '大', place: '歌词位置', bottom: '下方', middle: '中间', side: '并排', roman: '罗马拼音', both: '有假名的汉字也标拼音',
   back: '背景', back_auto: '自动', back_blur: '模糊', back_own: '自己的图片', back_hint: '图片只存在这个浏览器，不会上传。', dim: '压暗', back_change: '更换图片', back_remove: '移除', back_bad: '无法读取这个文件。请选择 JPEG、PNG 或 WebP 图片。', back_big: '这张图片太大，请先缩小再选。', back_unkept: '浏览器无法保存这张图片，关闭标签页后要重新选择。',

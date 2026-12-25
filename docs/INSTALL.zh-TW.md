@@ -95,7 +95,7 @@ Python 環境支援 Windows x64、Linux x86_64 和 Apple 晶片的 Mac。其他�
 | `worker-env/`、`worker/`、`tools/` | | Python 環境與工具，可重新下載 |
 | `cache/` | | 下載暫存，可能有數 GB，關閉程式後可以刪除 |
 | `karaoke.db`、`settings.json` | | 帳號、成績、設定。**先關閉程式，再備份這兩個檔案和 `library`** |
-| `backgrounds/`、`avatars/`、`recordings/` | | 輪播背景、使用者的圖片、錄音。需要時一起備份 |
+| `backgrounds/`、`avatars/`、`recordings/` | | 輪播背景、使用者的圖片、錄音。錄音檔只有歌聲，在 KeyUp 播放或匯出時才會加上伴奏。需要時一起備份 |
 | `tls/` | | 自簽憑證。刪除後手機要重新安裝憑證 |
 | `desktop.json` | | 視窗位置、舞台螢幕 |
 | `logs/` | | `desktop.log`、`crash-*.log` |

@@ -96,7 +96,7 @@ The server only looks at `--data`, `KARAOKE_DATA` and the default location. It d
 | `worker-env/`, `worker/`, `tools/` | | Python environment and tools, can be downloaded again |
 | `cache/` | | Temporary downloads, possibly several GB. You can delete it while the program is closed |
 | `karaoke.db`, `settings.json` | | Accounts, scores and settings. **Close the program before you back up these two files and `library`** |
-| `backgrounds/`, `avatars/`, `recordings/` | | Rotating backgrounds, users' pictures and recordings. Back them up if you need them |
+| `backgrounds/`, `avatars/`, `recordings/` | | Rotating backgrounds, users' pictures and recordings. A recording file holds only the voice; KeyUp adds the music when it plays or exports it. Back them up if you need them |
 | `tls/` | | The self-signed certificate. If you delete it, phones have to install the certificate again |
 | `desktop.json` | | Window position and stage display |
 | `logs/` | | `desktop.log`, `crash-*.log` |

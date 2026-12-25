@@ -1,5 +1,5 @@
 export default {
-  open: '匯出影片', title: '匯出影片', preview: '影片預覽', play: '播放', pause: '暫停', seek: '播放位置', loading: '載入聲音 {n}%', load_failed: '無法載入聲音', voice_only: '只能播放歌聲，不能匯出影片。', away: '這首歌的檔案已經從這台移除，目前只能播放歌聲。重新下載後可以播放伴奏和匯出影片。', fetch: '重新下載歌曲', fetching: '正在下載歌曲', fetch_failed: '無法下載歌曲，請確認存放歌曲庫的電腦連得上。',
+  open: '匯出影片', title: '匯出影片', preview: '影片預覽', play: '播放', pause: '暫停', seek: '播放位置', loading: '載入聲音 {n}%', load_failed: '無法載入聲音', listen: '聽錄音', no_music: '無法載入伴奏，目前只能播放歌聲。', private: '這次演唱有錄音，只有演唱者和主機擁有者能聽。請改用演唱時的帳號登入。', voice_only: '只能播放歌聲，不能匯出影片。', away: '這首歌的檔案已經從這台移除，目前只能播放歌聲。重新下載後可以播放伴奏和匯出影片。', fetch: '重新下載歌曲', fetching: '正在下載歌曲', fetch_failed: '無法下載歌曲，請確認存放歌曲庫的電腦連得上。',
   picture: '畫面', shape: '形狀', square: '方形', wide: '橫式', tall: '直式', card: '歌手卡片', lane: '音高線', score: '分數', end: '結尾成績', advanced: '進階', res: '解析度', fps: '每秒格數',
   size: '歌詞大小', small: '小', medium: '中', large: '大', place: '歌詞位置', bottom: '下方', middle: '中間', side: '並排', roman: '羅馬拼音', both: '有假名的漢字也標拼音',
   back: '背景', back_auto: '自動', back_blur: '模糊', back_own: '自己的圖片', back_hint: '圖片只存在這個瀏覽器，不會上傳。', dim: '壓暗', back_change: '更換圖片', back_remove: '移除', back_bad: '無法讀取這個檔案。請選擇 JPEG、PNG 或 WebP 圖片。', back_big: '這張圖片太大，請先縮小再選。', back_unkept: '瀏覽器無法保存這張圖片，關閉分頁後要重新選擇。',

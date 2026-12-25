@@ -1,7 +1,7 @@
 import type zh from '../zh-Hant/take';
 import type { Same } from '../index';
 export default {
-  open: '動画を書き出す', title: '動画を書き出す', preview: '動画のプレビュー', play: '再生', pause: '一時停止', seek: '再生位置', loading: '音声を読み込み中 {n}%', load_failed: '音声を読み込めませんでした', voice_only: '歌声だけ再生できます。動画は書き出せません。', away: 'この曲のファイルはこのパソコンから削除されているため、歌声だけを再生できます。もう一度ダウンロードすると、伴奏の再生と動画の書き出しができます。', fetch: '曲をもう一度ダウンロード', fetching: '曲をダウンロード中', fetch_failed: '曲をダウンロードできませんでした。曲を保存しているパソコンに接続できるか確認してください。',
+  open: '動画を書き出す', title: '動画を書き出す', preview: '動画のプレビュー', play: '再生', pause: '一時停止', seek: '再生位置', loading: '音声を読み込み中 {n}%', load_failed: '音声を読み込めませんでした', listen: '録音を聴く', no_music: '伴奏を読み込めませんでした。今は歌声だけ再生できます。', private: 'この歌唱には録音がありますが、聴けるのは歌った人とホストのオーナーだけです。歌ったときのアカウントでログインしてください。', voice_only: '歌声だけ再生できます。動画は書き出せません。', away: 'この曲のファイルはこのパソコンから削除されているため、歌声だけを再生できます。もう一度ダウンロードすると、伴奏の再生と動画の書き出しができます。', fetch: '曲をもう一度ダウンロード', fetching: '曲をダウンロード中', fetch_failed: '曲をダウンロードできませんでした。曲を保存しているパソコンに接続できるか確認してください。',
   picture: '画面', shape: '形', square: '正方形', wide: '横', tall: '縦', card: '歌手カード', lane: '音程ライン', score: '点数', end: '最後に成績を表示', advanced: '詳細設定', res: '解像度', fps: 'フレームレート',
   size: '歌詞の大きさ', small: '小', medium: '中', large: '大', place: '歌詞の位置', bottom: '下', middle: '中央', side: '横並び', roman: 'ローマ字', both: 'ふりがな付きの漢字にも表示',
   back: '背景', back_auto: '自動', back_blur: 'ぼかし', back_own: '画像', back_hint: '画像はこのブラウザーだけに保存され、アップロードされません。', dim: '暗くする', back_change: '画像を変更', back_remove: '削除', back_bad: 'このファイルは読み込めません。JPEG、PNG、WebP の画像を選んでください。', back_big: 'この画像は大きすぎます。小さくしてから選び直してください。', back_unkept: 'ブラウザーに画像を保存できませんでした。タブを閉じると選び直す必要があります。',

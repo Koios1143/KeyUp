@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { Clapperboard, LibraryBig, LogOut, RotateCcw, SkipForward } from '@lucide/svelte';
+  import { Clapperboard, Headphones, LibraryBig, LogOut, RotateCcw, SkipForward } from '@lucide/svelte';
   import { go } from '@/app/router.svelte';
+  import { mayHear } from '@/lib/take/hear';
   import { api, type LineScore, type Performance } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
@@ -24,7 +25,7 @@
   // 與之前的成績比較；查不到就不顯示
   $effect(() => { const x = p; before = null; place = null; known = false; if (!x?.score) return; const total = x.score.total; void api.leaderboard(x.song_id).then((b) => { if (p?.id !== x.id) return; const others = b.filter((y) => y.id !== x.id && !(y.profile_id && y.profile_id === x.profile_id)); place = 1 + others.filter((y) => (y.score?.total ?? 0) > total).length; }).catch(() => {}); if (x.profile_id) void api.performances(x.profile_id).then((l) => { if (p?.id !== x.id) return; const old = l.filter((y) => y.song_id === x.song_id && y.id !== x.id && y.sung_at < x.sung_at && y.score); before = old.length ? Math.max(...old.map((y) => y.score!.total)) : null; known = true; }).catch(() => {}); });
   /** 有錄音的那一份成績。成績頁會顯示同一次演唱的所有人，可以聽錄音和匯出影片。 */
-  const taped = $derived(p?.recording ? p : all.find((x) => x.recording));
+  const taped = $derived(p && mayHear(p) ? p : all.find(mayHear));
   /** 接力時全隊的平均分數。 */
   const team = $derived(all.length > 1 && all.some((x) => x.relay) ? all.reduce((n, x) => n + x.score!.total, 0) / all.length : null);
   const text = (l: LineScore) => stage.prep?.chart.lines.find((y) => y.id === l.line_id)?.tokens.map((y) => y.text).join('') ?? '', sorted = $derived([...(s?.lines ?? [])].filter((l) => text(l)).sort((a, b) => b.score - a.score)), best = $derived(sorted.filter((l) => l.score >= 70).slice(0, 2)), worst = $derived(sorted.filter((l) => l.score < 90 && !best.includes(l)).slice(-3).reverse());
@@ -33,10 +34,10 @@
   $effect(() => { if (stage.scored || !stage.disrupt || !stage.autoplay || !room.queue.length || stage.role === 'mirror' || !room.online) return; const id = setTimeout(() => room.send({ type: 'dismiss_result' }), 3000); return () => clearTimeout(id); });
   const again = () => { void stage.unlock(); room.send({ type: 'restart' }); }, hold = () => { stay = true; room.send({ type: 'pause' }); };
   /** 先停住倒數，離開後才不會跳到下一首。 */
-  const film = (id: string) => { if (counting && stage.adjust) hold(); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); go(`/results/${id}`); };
+  const film = (id: string, what: 'listen' | 'export') => { if (counting && stage.adjust) hold(); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); go(`/results/${id}?${what}`); };
 </script>
 
-<!-- 直向畫面的底部列放不下，改放在內容最後 -->
+<!-- 直向畫面的底部列放不下，改放在內容最後；匯出影片在聽錄音的頁面也有 -->
 {#snippet wrong()}{#if room.current && !room.current.song.temporary}<WrongLyrics song={room.current.song} mark />{/if}{/snippet}
 <div class="res">
   {#if s && p}
@@ -61,7 +62,7 @@
     {#if counting && stage.adjust}<Button variant="ghost" onclick={hold}>{t('stage.result.stay')}</Button>{/if}
     <span class="wide">{@render wrong()}</span>
     {#if stage.role !== 'mirror' && room.current && mayKeep(room.current.song)}<Button onclick={() => keepSong(room.current!.song)}><LibraryBig size={20} />{t('songs.web.keep_now')}</Button>{/if}
-    {#if taped && stage.role !== 'mirror'}<Button onclick={() => film(taped.id)}><Clapperboard size={20} />{t('take.open')}</Button>{/if}
+    {#if taped && stage.role !== 'mirror'}<Button onclick={() => film(taped.id, 'listen')}><Headphones size={20} />{t('take.listen')}</Button><span class="wide"><Button onclick={() => film(taped.id, 'export')}><Clapperboard size={20} />{t('take.open')}</Button></span>{/if}
     <Button disabled={!stage.disrupt} onclick={again}><RotateCcw size={20} />{t('stage.result.again')}</Button><span data-primary>{#if room.queue.length}<Button variant="primary" disabled={!stage.disrupt} onclick={() => { void stage.unlock(); room.send({ type: 'dismiss_result' }); }}><SkipForward size={20} />{t('stage.result.next')}</Button>{:else}<Button variant="primary" href="/">{t('stage.idle.choose')}</Button>{/if}</span><IconButton label={t('stage.leave')} onclick={onleave}><LogOut /></IconButton>
   </footer>
 </div>
