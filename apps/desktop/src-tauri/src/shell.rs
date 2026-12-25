@@ -80,6 +80,7 @@ pub async fn boot(app: AppHandle) {
     let opened_by_system = s.args.autostart;
     if peek.setup_done && s.prefs().stage_on_start { windows::open_stage(&app); } else if !opened_by_system { windows::show_main(&app); }
     tray::refresh(&app);
+    tauri::async_runtime::spawn(crate::update::watch(app.clone()));
     watch(app.clone()).await;
 }
 fn fail(app: &AppHandle, detail: String) {
@@ -87,6 +88,9 @@ fn fail(app: &AppHandle, detail: String) {
     *lock(&get(app).boot) = Boot::Failed { detail };
     windows::show_main(app);
 }
+
+/// 正在匯入、同步或演唱。
+pub async fn busy(app: &AppHandle) -> bool { match get(app).running.lock().await.as_ref() { Some(r) => r.busy().await, None => false } }
 
 /// 埠號或螢幕改變時跟著調整。
 async fn watch(app: AppHandle) {
@@ -100,8 +104,7 @@ async fn watch(app: AppHandle) {
         if let Some(o) = now && lock(&s.origin).as_ref() != Some(&o) { tracing::info!("address changed to {o}"); windows::attach(&app, o); }
         let d = windows::displays(&app);
         if d != displays { displays = d; windows::sync_flags(&app); tray::refresh(&app); }
-        let busy = match s.running.lock().await.as_ref() { Some(r) => r.busy().await, None => false };
-        if busy { *lock(&s.active) = Some(Instant::now()); }
+        if busy(&app).await { *lock(&s.active) = Some(Instant::now()); }
         sync_awake(&app);
     }
 }
@@ -143,17 +146,19 @@ pub fn sync_awake(app: &AppHandle) {
 pub fn quit(app: &AppHandle) { finish(app, false) }
 pub fn restart(app: &AppHandle) { finish(app, true) }
 fn finish(app: &AppHandle, again: bool) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { if close(&app).await { if again { app.request_restart() } else { app.exit(0) } } });
+}
+/// 收起視窗並關閉伺服器。已經在關閉時回 false。
+pub async fn close(app: &AppHandle) -> bool {
     let s = get(app);
-    if s.quitting.swap(true, Ordering::SeqCst) { return; }
+    if s.quitting.swap(true, Ordering::SeqCst) { return false; }
     windows::remember(app);
     for w in app.webview_windows().values() { let _ = w.hide(); }
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let r = get(&app).running.lock().await.take();
-        if let Some(r) = r && tokio::time::timeout(Duration::from_secs(12), r.shutdown()).await.is_err() { tracing::warn!("server did not stop in time"); }
-        tracing::info!("bye");
-        if again { app.request_restart() } else { app.exit(0) }
-    });
+    let r = s.running.lock().await.take();
+    if let Some(r) = r && tokio::time::timeout(Duration::from_secs(12), r.shutdown()).await.is_err() { tracing::warn!("server did not stop in time"); }
+    tracing::info!("bye");
+    true
 }
 
 #[cfg(test)]

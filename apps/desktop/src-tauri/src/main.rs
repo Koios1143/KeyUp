@@ -11,6 +11,7 @@ mod prefs;
 mod shell;
 mod text;
 mod tray;
+mod update;
 mod windows;
 
 use shell::Shell;
@@ -19,7 +20,7 @@ use tauri::{AppHandle, RunEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
 /// 介面頁面可以使用的命令。build.rs 用同一份清單產生權限。
-pub const SPA_COMMANDS: &[&str] = &["desktop_state", "desktop_set", "open_stage", "close_stage", "show_join", "show_options", "route_changed", "set_fullscreen", "toggle_fullscreen", "restart_app", "pick_folder", "pick_files", "open_folder", "choose_data_dir", "import_failed", "open_firewall_settings"];
+pub const SPA_COMMANDS: &[&str] = &["desktop_state", "desktop_set", "open_stage", "close_stage", "show_join", "show_options", "route_changed", "set_fullscreen", "toggle_fullscreen", "restart_app", "pick_folder", "pick_files", "open_folder", "choose_data_dir", "import_failed", "open_firewall_settings", "update_state", "update_check", "update_install", "update_page"];
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Args { pub data: Option<PathBuf>, pub port: Option<u16>, /** 由系統在登入時啟動 */ pub autostart: bool, pub demo: bool, /** 請執行中的程式結束 */ pub quit: bool }
@@ -87,12 +88,15 @@ fn main() {
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().arg("--autostart").app_name(kara_core::PRODUCT_NAME).build())
         .invoke_handler(tauri::generate_handler![
             commands::desktop_state, commands::desktop_set, commands::open_stage, commands::close_stage, commands::show_join, commands::show_options, commands::route_changed, commands::set_fullscreen, commands::toggle_fullscreen,
             commands::restart_app, commands::pick_folder, commands::pick_files, commands::open_folder, commands::choose_data_dir, commands::import_failed, commands::open_firewall_settings,
-            commands::boot_state, commands::retry_start, commands::join_info, commands::open_settings
+            commands::boot_state, commands::retry_start, commands::join_info, commands::open_settings,
+            commands::update_state, commands::update_check, commands::update_install, commands::update_page
         ])
+        .manage(update::Updates::default())
         .manage(Shell::new(args, data, default_data, started))
         .setup(move |app| {
             let h = app.handle().clone();

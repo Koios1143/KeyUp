@@ -5,6 +5,7 @@
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
+  import { updates } from '@/lib/state/updates.svelte';
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Logo from '@/lib/ui/Logo.svelte';
@@ -15,8 +16,8 @@
 
   let { bare = false, children }: { bare?: boolean; children: Snippet } = $props();
   /** 等這個人核對的匯入。 */
-  const ask = $derived(reviews.mine.length); $effect(() => reviews.watch({ path: () => router.path, go }));
-  type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number };
+  const ask = $derived(reviews.mine.length); $effect(() => reviews.watch({ path: () => router.path, go })); $effect(() => updates.watch({ path: () => router.path, go }));
+  type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number; /** 有新版本 */ dot?: boolean };
   const links = $derived<Link[]>([
     { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || router.path.startsWith('/songs') },
     { href: '/playlists', label: t('playlists.title'), icon: ListVideo, on: router.path.startsWith('/playlists') },
@@ -24,7 +25,7 @@
     // 有歌在播放或排隊時才需要遙控。
     ...(room.current || room.queue.length || router.path === '/remote' ? [{ href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' }] : []),
     { href: '/room', label: t('common.room'), icon: Users, on: router.path.startsWith('/room') },
-    ...(session.isOwner || !session.me ? [{ href: '/settings', label: t('common.settings'), icon: Settings, on: router.path.startsWith('/settings') }] : []),
+    ...(session.isOwner || !session.me ? [{ href: '/settings', label: t('common.settings'), icon: Settings, on: router.path.startsWith('/settings'), dot: !!updates.waiting }] : []),
   ]);
   const tabs = $derived<Link[]>([
     { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || ['/songs', '/import'].some((p) => router.path.startsWith(p)), n: ask },
@@ -42,7 +43,7 @@
   <header class={{ over: (scrollY.current ?? 0) > 8 }}>
     <nav aria-label={t('common.nav')}>
       <span class="logo"><Logo size={22} /></span>
-      {#each links as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><span>{l.label}{@render count(l.n)}</span></a>{/each}
+      {#each links as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><span>{l.label}{@render count(l.n)}{#if l.dot}<i class="dot" aria-hidden="true"></i><span class="sr">{t('settings.update.found', { v: updates.waiting ?? '' })}</span>{/if}</span></a>{/each}
     </nav>
     <div class="right">
       {#if !room.online && import.meta.env.MODE !== 'mock'}<span class="dim" role="status">{room.refused ? room.why : t('common.offline')}</span>{/if}
@@ -69,6 +70,7 @@
   header nav a { display: grid; place-items: center; min-height: 44px; padding: 0 14px; font-weight: 700; color: var(--ink-2); background: linear-gradient(var(--accent), var(--accent)) center calc(100% - 4px) / 0 2px no-repeat; transition: color .18s; }
   header nav a:hover { color: var(--ink); } header nav a[aria-current] { color: var(--ink); background-size: calc(100% - 28px) 2px; }
   i { display: inline-grid; place-items: center; min-width: 20px; height: 20px; margin-left: 7px; padding: 0 6px; border-radius: 10px; background: var(--fill-3); color: var(--ink); font-size: 13px; font-style: normal; font-weight: 700; line-height: 1; vertical-align: 2px; }
+  i.dot { min-width: 8px; width: 8px; height: 8px; padding: 0; background: var(--accent); vertical-align: 6px; }
   .right { display: flex; align-items: center; gap: 16px; }
   .who { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; max-width: 200px; }
   .logo { display: none; } @media (min-width: 1024px) { .logo { display: grid; place-items: center; margin: 0 14px; } }

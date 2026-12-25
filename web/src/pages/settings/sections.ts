@@ -18,14 +18,14 @@ export const SECTIONS: Section[] = [
   { id: 'personal', icon: UserRound, open: true, href: '/me?f=all', items: [], links: [own('confirm_add', 'profile.singer.confirm_add', 'profile.singer.confirm_add_hint'), own('fill_in', 'profile.singer.fill_in', 'profile.singer.fill_in_hint'), own('guide', 'profile.singer.guide', 'profile.singer.guide_hint'), own('record', 'profile.singer.record', 'profile.singer.record_hint'), own('public', 'profile.singer.public', 'profile.singer.public_hint'), own('fx', 'profile.singer.fx', 'profile.singer.fx_hint'), own('pin', 'profile.singer.pin')] },
   { id: 'appearance', icon: Palette, open: true, items: ['language', 'preset', 'colors', 'glass_opacity', 'glass_blur', 'radius', 'density', 'motion', 'pitch_style', 'pitch_height', 'seconds_ahead', 'tail', 'grid', 'judge', 'lyric_layout', 'lyric_scale', 'lyric_font', 'ruby', 'chinese_reading', 'roman', 'translation', 'outline', 'idle_opacity', 'backdrop', 'subtitles', 'dim', 'clean_video', 'stage_layout', 'bg_on', 'bg_when', 'bg_seconds', 'bg_shuffle', 'bg_files', 'theme_file', 'ui_reset', 'ui_default'] },
   { id: 'network', icon: Wifi, items: ['lan', 'urls', 'room_code', 'https', 'public_url', 'ice', 'port', 'https_port'], words: 'QR 憑證 Tailscale 通道 tunnel ICE STUN TURN 線上房間 通話 证书 二维码 局域网 certificate tunnel firewall internet 証明書 トンネル インターネット スマホ' },
-  { id: 'party', icon: PartyPopper, items: ['fair_queue', 'autoplay', 'countdown', 'max_per_person', 'allow_duplicates', 'show_result', 'can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_sing', 'can_clear', 'can_lock', 'can_import'] },
+  { id: 'party', icon: PartyPopper, items: ['fair_queue', 'autoplay', 'countdown', 'max_per_person', 'allow_duplicates', 'show_result', 'can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_sing', 'can_clear', 'can_lock', 'can_once', 'can_import'] },
   { id: 'users', icon: Users, items: ['my_pin', 'f_accounts', 'f_approve_accounts', 'f_guests', 'users', 'add_user', 'def_guide', 'def_fill'], words: '密碼 密码 password account アカウント パスワード 暗証番号' },
   { id: 'library', icon: Library, items: ['path', 'rescan', 'usage', 'limit', 'backup', 'restore', 'backup_copies'], words: '備份 還原 backup restore 匯出 換電腦 备份 还原 导出 export migrate move disk バックアップ 復元 書き出し 引っ越し' },
   { id: 'api', icon: Code, member: true, items: ['f_public_api', 'tokens', 'token', 'docs'] },
-  { id: 'about', icon: Info, open: true, items: ['version', ...('karaDesktop' in globalThis ? (['desktop'] as const) : []), 'licenses'] },
+  { id: 'about', icon: Info, open: true, items: ['version', ...('karaDesktop' in globalThis ? (['auto_update', 'desktop'] as const) : []), 'licenses'], words: 'update 更新 新版 升級 升级 アップデート' },
 ];
 /** 個別項目的搜尋詞，例如以前的名稱。 */
-const WORDS: Partial<Record<ItemId, string>> = { language: 'language 語言 语言 言語 english 日本語 中文', lyric_mode: 'ASR 辨識 聽寫 語音辨識 模型 自創曲 transcribe speech 听写 识别 聞き取り 音声認識 文字起こし', fair_queue: '公平排隊 大家輪流 輪唱 round robin fair queue 公平 排队 輪番 順番', ...Object.fromEntries((['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_sing', 'can_clear', 'can_lock', 'can_import'] as const).map((k) => [k, '權限 訪客 成員 擁有者 管理員 权限 访客 所有者 permission guest owner admin 権限 ゲスト オーナー'])) };
+const WORDS: Partial<Record<ItemId, string>> = { language: 'language 語言 语言 言語 english 日本語 中文', lyric_mode: 'ASR 辨識 聽寫 語音辨識 模型 自創曲 transcribe speech 听写 识别 聞き取り 音声認識 文字起こし', fair_queue: '公平排隊 大家輪流 輪唱 round robin fair queue 公平 排队 輪番 順番', ...Object.fromEntries((['can_skip', 'can_insert', 'can_reorder', 'can_control', 'can_sing', 'can_clear', 'can_lock', 'can_once', 'can_import'] as const).map((k) => [k, '權限 訪客 成員 擁有者 管理員 权限 访客 所有者 permission guest owner admin 権限 ゲスト オーナー'])) };
 export const label = (id: ItemId) => t(`settings.items.${id}.l` as Key);
 export const hint = (id: ItemId) => t(`settings.items.${id}.h` as Key);
 
@@ -33,7 +33,7 @@ export const hint = (id: ItemId) => t(`settings.items.${id}.h` as Key);
 export const canOpen = (s: Section, owner: boolean, member: boolean) => owner || !!s.open || (!!s.member && member);
 
 /** 其他人也能看的分類裡，只給擁有者的項目。 */
-const OWNER: ItemId[] = ['f_public_api', 'ui_default', 'bg_on', 'bg_when', 'bg_seconds', 'bg_shuffle', 'bg_files'];
+const OWNER: ItemId[] = ['f_public_api', 'auto_update', 'ui_default', 'bg_on', 'bg_when', 'bg_seconds', 'bg_shuffle', 'bg_files'];
 const norm = (s: string) => s.normalize('NFKC').toLowerCase();
 export type Found = { section: SectionId; /** 內容在別的頁面時的網址 */ href?: string; id: string; label: string; hint: string };
 /** 每個詞都要出現在名稱、說明或分類中；名稱符合的排前面。 */

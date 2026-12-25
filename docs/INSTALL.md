@@ -24,6 +24,7 @@ If something does not work, see [Troubleshooting](#troubleshooting).
 ## Contents
 
 - [Windows desktop app](#windows-desktop-app)
+- [Updating](#updating)
 - [macOS and Linux desktop apps](#macos-and-linux-desktop-apps)
 - [Server](#server)
 - [Docker and NAS](#docker-and-nas)
@@ -134,11 +135,20 @@ The computer does not go to sleep while importing or singing. You can turn this 
 | `--autostart` | For starting at sign-in. The main window is minimised to the taskbar, or hidden when the tray icon is on |
 | `--quit` | Close the running program properly |
 
+## Updating
+
+The desktop app asks GitHub once a day whether there is a new version, and shows a notice if there is. Go to Settings → "About" and select "Update" to download and install it. KeyUp closes, installs the new version and opens again. Songs and settings are kept. To stop checking, turn off "Check for new versions" in the same place.
+
+- You cannot update while songs are being imported or sung.
+- The portable copy and the `.deb` package only show the notice, and the server does not check. For these, download the new version and replace the files yourself.
+- Versions up to 0.1.2 do not check. Install a newer version by hand once.
+- Every update is signed with a key that only the project has, together with its version number. A file that does not match is not installed.
+
 ## macOS and Linux desktop apps
 
 | System | File | Notes |
 |---|---|---|
-| macOS 12+ | `.dmg` | Not signed or notarised yet. The first launch is blocked. Allow it under System Settings → Privacy & Security → Open Anyway |
+| macOS 12+, Apple silicon | `.dmg` | Not signed or notarised yet. The first launch is blocked. Allow it under System Settings → Privacy & Security → Open Anyway |
 | Debian, Ubuntu 22.04+ | `.deb` | `sudo apt install ./karaoke-*.deb` |
 | Other Linux | `.AppImage` | Run it after `chmod +x`. Needs WebKitGTK 4.1 |
 

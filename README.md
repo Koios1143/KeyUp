@@ -30,15 +30,19 @@
 
 ## Install
 
-There is no published release yet. Until then, [build it from source](#building-from-source): that produces the same installer and portable zip.
+Download the file for your system from [Releases](https://github.com/owenliu0924/KeyUp/releases/latest). Only the Windows files have been tried on a real computer.
 
 | File | How to use it |
 | --- | --- |
 | `karaoke-<version>-windows-x64-setup.exe` | Installs for the current user. No administrator rights needed |
 | `karaoke-<version>-windows-x64-portable.zip` | Unzip the whole folder and run `karaoke.exe`. Everything stays in `data` beside it |
-| `karaoke-server-<version>-windows-x64.zip` | Server only, opened from a browser |
+| `karaoke-<version>-macos-arm64.dmg` | macOS 12 or later on Apple silicon. Untested |
+| `karaoke-<version>-linux-x64.deb`, `.AppImage` | Ubuntu 22.04 or later, and other distributions. Untested |
+| `karaoke-server-<version>-…` | Server only, opened from a browser |
 
 The first start asks how you will use it, creates the owner account, and lists every download with its size before fetching anything. The builds are not code-signed, so Windows SmartScreen shows a warning.
+
+KeyUp checks for a new version once a day and tells you when there is one. It downloads and installs it only after you choose to update. The portable copy and the `.deb` package show the notice too, but you replace them yourself.
 
 | | Minimum | Recommended |
 | --- | --- | --- |
@@ -69,7 +73,7 @@ The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.m
 
 Songs can be in Mandarin, Cantonese, Taiwanese Hokkien, Japanese, Korean or English. Automatic transcription of Taiwanese is weaker. The interface comes in Traditional Chinese, Simplified Chinese, English and Japanese.
 
-Everything stays on your computer. It goes online only to search for songs and lyrics and to download songs, tools and models. There is no telemetry.
+Everything stays on your computer. It goes online only to search for songs and lyrics to download songs, tools and models, and to ask GitHub once a day whether there is a new version, which you can turn off. There is no telemetry.
 
 ## How a song is made
 

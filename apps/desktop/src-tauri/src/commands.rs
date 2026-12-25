@@ -1,5 +1,5 @@
 //! 網頁可以呼叫的桌面功能。權限在 `windows::grant` 只開給自己的伺服器來源。
-use crate::{firewall::{self, Firewall}, paths, shell::{self, Boot, Shell, get, lock}, text, tray, windows::{self, Display}};
+use crate::{firewall::{self, Firewall}, paths, shell::{self, Boot, Shell, get, lock}, text, tray, update, windows::{self, Display}};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::{AppHandle, State, WebviewWindow};
@@ -27,7 +27,7 @@ pub async fn desktop_state(app: AppHandle, s: State<'_, Shell>) -> Result<Deskto
 /// `stage_display` 為螢幕 id 或 "auto"。
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
-pub struct Patch { pub stage_display: Option<String>, pub stage_fullscreen: Option<bool>, pub stage_separate: Option<bool>, pub stage_on_start: Option<bool>, pub keep_awake: Option<bool>, pub tray: Option<bool>, pub autostart: Option<bool>, pub language: Option<String> }
+pub struct Patch { pub stage_display: Option<String>, pub stage_fullscreen: Option<bool>, pub stage_separate: Option<bool>, pub stage_on_start: Option<bool>, pub keep_awake: Option<bool>, pub tray: Option<bool>, pub autostart: Option<bool>, pub check_updates: Option<bool>, pub language: Option<String> }
 pub fn apply(app: &AppHandle, c: Patch) {
     let display = c.stage_display.as_deref().map(|id| if id == "auto" { None } else { windows::find_display(app, id) });
     let moves = display.is_some() || c.stage_fullscreen.is_some();
@@ -38,6 +38,7 @@ pub fn apply(app: &AppHandle, c: Patch) {
         if c.stage_separate.is_some() { p.stage_separate = c.stage_separate; }
         if let Some(v) = c.stage_on_start { p.stage_on_start = v; }
         if let Some(v) = c.tray { p.tray = v; }
+        if let Some(v) = c.check_updates { p.check_updates = v; }
         if let Some(v) = c.language.filter(|v| text::known(v)) { text::choose(Some(&v)); p.language = Some(v); }
     });
     if let Some(on) = c.autostart {
@@ -126,6 +127,16 @@ pub async fn open_firewall_settings() {
     #[cfg(windows)]
     if let Err(e) = std::process::Command::new("control.exe").args(["/name", "Microsoft.WindowsFirewall", "/page", "pageConfigureApps"]).spawn() { tracing::warn!("open firewall settings: {e}"); }
 }
+
+#[tauri::command]
+pub async fn update_state(app: AppHandle) -> Result<update::UpdateState, ()> { Ok(update::state(&app)) }
+#[tauri::command]
+pub async fn update_check(app: AppHandle) -> Result<update::UpdateState, ()> { update::check(&app).await; Ok(update::state(&app)) }
+/// 失敗時回 `busy`（正在匯入或演唱）、`manual` 或 `none`；下載的進度與錯誤由 `update_state` 讀取。
+#[tauri::command]
+pub async fn update_install(app: AppHandle) -> Result<(), &'static str> { update::install(&app).await }
+#[tauri::command]
+pub async fn update_page(app: AppHandle) { update::page(&app) }
 
 // 啟動畫面與手機加入視窗（程式自帶的頁面）
 #[tauri::command]

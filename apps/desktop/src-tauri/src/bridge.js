@@ -99,5 +99,6 @@
     changeDataFolder: () => call('choose_data_dir'),
     firewallSettings: () => call('open_firewall_settings'),
     restart: () => call('restart_app'),
+    update: Object.freeze({ state: () => call('update_state'), check: () => call('update_check'), install: () => call('update_install'), page: () => call('update_page') }),
   }) });
 })();
