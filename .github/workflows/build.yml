@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config ffmpeg
       - uses: dtolnay/rust-toolchain@1.96
         with: { targets: wasm32-unknown-unknown, components: clippy }
       - uses: Swatinem/rust-cache@v2
@@ -22,7 +22,7 @@ jobs:
       - run: pnpm install --frozen-lockfile && pnpm check && pnpm test && pnpm build
         working-directory: web
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
 
   # 安裝檔只在手動執行時建置，下載後用 scripts/release.py 簽章並發佈
   package:
