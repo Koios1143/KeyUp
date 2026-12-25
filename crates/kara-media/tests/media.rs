@@ -19,9 +19,9 @@ use tokio_util::sync::CancellationToken;
 
 fn fake_exe() -> PathBuf {
     let me = std::env::current_exe().unwrap();
-    let p = me.parent().unwrap().parent().unwrap().join("examples").join(format!("fake-ytdlp{}", std::env::consts::EXE_SUFFIX));
-    assert!(p.is_file(), "run with `cargo test` so that examples are built");
-    p
+    let name = format!("fake-ytdlp{}", std::env::consts::EXE_SUFFIX);
+    // How deep the test program lies below `examples` depends on the version of cargo.
+    me.ancestors().map(|d| d.join("examples").join(&name)).find(|p| p.is_file()).expect("run with `cargo test` so that examples are built")
 }
 
 struct Bench {
@@ -602,7 +602,8 @@ async fn backgrounds_become_h264() {
     let make_it = async |n: &str| kara_media::background_video(&f, &at(n), &at("out.mp4"), &|_| {}, &c).await;
     // Like a phone: HEVC with 10 bits, HLG, turned by a quarter, with sound, in a .mov file.
     let hevc = ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=none", "-pix_fmt", "yuv420p10le"];
-    let hlg = ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc", "-color_range", "tv", "-tag:v", "hvc1", "-c:a", "aac"];
+    // A filter, because FFmpeg 9 takes the colours from the frames and ignores the options of the encoder.
+    let hlg = ["-vf", "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv", "-tag:v", "hvc1", "-c:a", "aac"];
     make(&f, &[&["-f", "lavfi", "-i", "testsrc2=s=2560x1440:r=30:d=1", "-f", "lavfi", "-i", "sine=440:d=1"][..], &hevc, &hlg].concat(), &at("flat.mov")).await;
     make(&f, &["-display_rotation", "90", "-i", at("flat.mov").to_str().unwrap(), "-c", "copy"], &at("phone.mov")).await;
     let v = probe(&f, &at("phone.mov")).await.video.unwrap();
