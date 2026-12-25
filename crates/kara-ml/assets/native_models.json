@@ -24,7 +24,7 @@
     },
     {
       "id": "bs-roformer-karaoke-anvuew-cpu", "name": "BS-RoFormer Karaoke (lead / backing)", "engine": "native", "tasks": ["separation.karaoke"], "tier": "light", "vram_mb": 0, "ram_mb": 4600,
-      "license": "GPL-3.0", "commercial_use": false, "notice": "Weights are GPL-3.0 and are only loaded as data. Do not bundle them with the application.", "homepage": "https://huggingface.co/anvuew/karaoke_bs_roformer",
+      "license": "GPL-3.0", "commercial_use": true, "notice": "Weights are GPL-3.0 and are only loaded as data. Do not bundle them with the application.", "homepage": "https://huggingface.co/anvuew/karaoke_bs_roformer",
       "files": [{ "url": "https://huggingface.co/anvuew/karaoke_bs_roformer/resolve/0d4423d42e12cf2ba39ae09171028507b8a2a7be/karaoke_bs_roformer_anvuew.ckpt", "bytes": 204486925, "sha256": "206d04757cb5f75ca3b55f8a0a48f5c26aa2351d4ff3c7adbfc9affa30ea3ae4", "path": "karaoke_bs_roformer_anvuew.ckpt" }]
     },
     {

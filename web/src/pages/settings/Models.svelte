@@ -12,7 +12,7 @@
   import Choice from './Choice.svelte';
   import Confirm from './Confirm.svelte';
   import Downloads from './Downloads.svelte';
-  import { added, byTask, fromModel, LANGS, purpose, removable, sum, taskName, toGet } from './downloads';
+  import { added, byTask, fromModel, LANGS, noncommercial, purpose, removable, sum, taskName, toGet, unlicensed } from './downloads';
   import Hardware from './Hardware.svelte';
   import { models } from './modelStore.svelte';
   import { blockText, patchOf, picks, presetHint, vramLine } from './options';
@@ -101,7 +101,7 @@
     <ul>
       {#each shown as x (x.id)}
         <li>
-          <div class="what"><b>{x.name}</b><p>{tasks(x)}</p><p class="facts num"><span>{bytes(x.bytes)}</span><span>{x.vram_mb ? t('settings.models.vram_need', { n: (x.vram_mb / 1000).toFixed(1) }) : t('settings.models.cpu_ok')}</span><span>{x.license === 'unspecified' ? t('settings.models.licence_none') : x.license}</span>{#if !x.commercial_use}<span class="nc">{t('settings.models.noncommercial')}</span>{/if}</p>{#if why(x)}<p class={{ bad: x.state === 'failed' }}>{why(x)}</p>{/if}</div>
+          <div class="what"><b>{x.name}</b><p>{tasks(x)}</p><p class="facts num"><span>{bytes(x.bytes)}</span><span>{x.vram_mb ? t('settings.models.vram_need', { n: (x.vram_mb / 1000).toFixed(1) }) : t('settings.models.cpu_ok')}</span><span>{x.license === 'unspecified' ? t('settings.models.licence_none') : x.license}</span>{#if noncommercial(x)}<span class="nc">{t('settings.models.noncommercial')}</span>{/if}</p>{#if why(x)}<p class={{ bad: x.state === 'failed' }}>{why(x)}</p>{/if}</div>
           <div class="do">
             {#if x.state === 'downloading'}<div class="prog"><span class="num">{held(x) ? t('settings.models.checking') : t('settings.models.downloading', { n: Math.round(x.progress * 100) })}</span><i role="progressbar" aria-label={x.name} aria-valuenow={Math.round(x.progress * 100)} aria-valuemin={0} aria-valuemax={100}><u style:transform="scaleX({x.progress})"></u></i></div><IconButton label="{t('settings.models.stop')}{t('common.sep.colon')}{x.name}" onclick={() => stop(x.id)}><X size={20} /></IconButton>
             {:else if x.state === 'ready'}<span class="st">{want.has(x.id) ? t('settings.models.in_use') : t('settings.models.ready')}</span><IconButton label="{t('common.delete')}{t('common.sep.colon')}{x.name}" onclick={() => { gone = x; ask = true; }}><Trash2 size={20} /></IconButton>
@@ -121,7 +121,7 @@
         </li>
       {/each}
     </ul>
-    {#if shown.some((x) => !x.commercial_use)}<p class="dim small">{t('settings.models.nc_note')}</p>{/if}
+    {#if shown.some(noncommercial)}<p class="dim small">{t('settings.models.nc_note')}</p>{/if}{#if shown.some(unlicensed)}<p class="dim small">{t('settings.models.none_note')}</p>{/if}
   {:else}<p class="dim">{t('common.loading')}</p>{/if}
 </Row>
 

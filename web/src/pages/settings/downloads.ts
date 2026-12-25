@@ -23,6 +23,10 @@ export function purpose(i: PlanItem): string {
   return [...new Set(seen)].join(t('common.sep.and'));
 }
 /** 不在清單裡的模型（從「顯示全部模型」下載）。 */
+/** 作者沒有寫授權：不能說「不可商用」，也不能當成可以。 */
+export const unlicensed = (x: { license: string; commercial_use: boolean }) => !x.commercial_use && x.license === 'unspecified';
+/** 授權明文禁止商業使用。 */
+export const noncommercial = (x: { license: string; commercial_use: boolean }) => !x.commercial_use && !unlicensed(x);
 export const fromModel = (m: ModelInfo): PlanItem => ({ id: m.id, kind: 'model', name: m.name, tasks: m.tasks, languages: LANGS.filter((l) => m.tasks.some((k) => k.endsWith(`.${l}`))), bytes: m.bytes, approximate: false, license: m.license, commercial_use: m.commercial_use, homepage: m.homepage, state: m.state, progress: m.progress, error: m.error });
 /** 補上名稱以外的資料，供下載清單顯示。`lang` 是這首歌的語言，可能不在設定裡。 */
 export async function expand(need: NeededItem[], lang?: Lang | null): Promise<{ items: PlanItem[]; free: number }> {
