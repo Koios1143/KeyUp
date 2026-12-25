@@ -11,7 +11,7 @@
   import Button from '@/lib/ui/Button.svelte';
   import Field from '@/lib/ui/Field.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
-  import { pinMin, pinOk } from '@/lib/ui/pin';
+  import { PIN_MIN, pinOk } from '@/lib/ui/pin';
   import Slider from '@/lib/ui/Slider.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   import { fullFx, presetFx } from '@/lib/ui/voice-fx/fx';
@@ -19,7 +19,6 @@
 
   /** 只有本人看得到。每一項改了就存。 */
   let { me, open = $bindable(false) }: { me: Me; open?: boolean } = $props();
-  const min = $derived(pinMin(me.profile.role));
   $effect(() => { if (open) { error = null; a = b = ''; } });
   let a = $state(''), b = $state(''), error = $state<string | null>(null), busy = $state(false);
   const code = (e: unknown) => (e instanceof ApiFail ? e.code : 'internal');
@@ -41,7 +40,7 @@
   function setFx(fx: VoiceFx | null) { put({ fx }); unsaved = true; clearTimeout(wait); wait = setTimeout(flush, 500); }
   onDestroy(flush);
   const fxName = $derived(!me.singer.fx ? '' : me.singer.fx.preset === 'custom' ? t('profile.singer.fx_custom') : t(`stage.fx.preset.${me.singer.fx.preset}`));
-  function submit(e: SubmitEvent) { e.preventDefault(); if (!pinOk(a, min)) error = t('profile.login.pin_bad', { n: min }); else if (a !== b) error = t('profile.singer.pin_differ'); else void setPin(a); }
+  function submit(e: SubmitEvent) { e.preventDefault(); if (!pinOk(a)) error = t('profile.login.pin_bad', { n: PIN_MIN }); else if (a !== b) error = t('profile.singer.pin_differ'); else void setPin(a); }
 </script>
 
 <div class="cols">
@@ -63,7 +62,7 @@
 </div>
 
 <Sheet bind:open title={t(me.profile.has_pin ? 'profile.singer.pin_change' : 'profile.singer.pin_set')} center>
-  <form id="pin" onsubmit={submit}><Field label={t('profile.singer.pin_new')} type="password" inputmode="numeric" autocomplete="new-password" maxlength={32} hint={t('settings.users.pin_hint', { n: min })} bind:value={a} /><Field label={t('profile.singer.pin_again')} type="password" inputmode="numeric" autocomplete="new-password" maxlength={32} bind:value={b} {error} />{#if me.profile.has_pin}<p class="dim">{t('profile.singer.pin_note')}</p>{/if}</form>
+  <form id="pin" onsubmit={submit}><Field label={t('profile.singer.pin_new')} type="password" inputmode="numeric" autocomplete="new-password" maxlength={32} hint={t('settings.users.pin_hint', { n: PIN_MIN })} bind:value={a} /><Field label={t('profile.singer.pin_again')} type="password" inputmode="numeric" autocomplete="new-password" maxlength={32} bind:value={b} {error} />{#if me.profile.has_pin}<p class="dim">{t('profile.singer.pin_note')}</p>{/if}</form>
   {#snippet footer()}{#if me.profile.has_pin}<span class="rm"><Button variant="ghost" {busy} onclick={() => setPin(null)}>{t('profile.singer.pin_remove')}</Button></span>{/if}<Button type="submit" form="pin" variant="primary" {busy}>{t('common.save')}</Button>{/snippet}
 </Sheet>
 

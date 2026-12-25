@@ -14,7 +14,7 @@
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
-  import { pinOk } from '@/lib/ui/pin';
+  import { PIN_MIN, pinOk } from '@/lib/ui/pin';
   import Confirm from './Confirm.svelte';
   import Pick from './Pick.svelte';
   import PinSheet from './PinSheet.svelte';
@@ -53,7 +53,7 @@
   const waiting = $derived((room.room?.members ?? []).filter((m) => m.profile?.pending).map((m) => m.profile!.id).join());
   $effect(() => { if (waiting && untrack(() => people && waiting.split(',').some((x) => !people!.some((p) => p.id === x)))) void load(); });
   async function add() {
-    if (!name.trim() || busy) return; if (code && !pinOk(code, 4)) { error = t('profile.login.pin_bad', { n: 4 }); return; } busy = true; error = null;
+    if (!name.trim() || busy) return; if (code && !pinOk(code)) { error = t('profile.login.pin_bad', { n: PIN_MIN }); return; } busy = true; error = null;
     try { const r = await api.createProfile({ name: name.trim(), pin: code || undefined }); people = [...people!, r.me.profile]; toast(t('settings.users.added', { name: r.me.profile.name })); name = code = ''; } catch (e) { error = errorText(e, { conflict: t('settings.users.name_used') }); }
     busy = false;
   }
@@ -81,7 +81,7 @@
       {/each}</ul>
   {:else}<p class="dim">{t('common.loading')}</p>{/if}
 </Row>
-<Row id="add_user" stack><form onsubmit={(e) => { e.preventDefault(); add(); }}><Field label={t('settings.users.name')} maxlength={24} autocomplete="off" {error} bind:value={name} /><Field label={t('settings.users.pin_opt')} type="password" inputmode="numeric" autocomplete="new-password" maxlength={32} hint={t('settings.users.pin_hint', { n: 4 })} bind:value={code} /><Button type="submit" {busy} disabled={!name.trim()}>{t('settings.users.add')}</Button></form></Row>
+<Row id="add_user" stack><form onsubmit={(e) => { e.preventDefault(); add(); }}><Field label={t('settings.users.name')} maxlength={24} autocomplete="off" {error} bind:value={name} /><Field label={t('settings.users.pin_opt')} type="password" inputmode="numeric" autocomplete="new-password" maxlength={32} hint={t('settings.users.pin_hint', { n: PIN_MIN })} bind:value={code} /><Button type="submit" {busy} disabled={!name.trim()}>{t('settings.users.add')}</Button></form></Row>
 <h3>{t('settings.users.defaults')}</h3><p class="dim def">{t('settings.users.defaults_h')}</p>
 <Row id="def_guide"><div class="s"><Slider label={label('def_guide')} hideLabel min={0} max={1} step={0.05} value={d.guide_level} format={(v) => t('settings.look.percent', { n: Math.round(v * 100) })} onchange={(v) => store.save({ party: { singer_defaults: { guide_level: v } } })} /></div></Row>
 <Switch id="def_fill" checked={d.fill_in} onchange={(v) => store.save({ party: { singer_defaults: { fill_in: v } } })} />
