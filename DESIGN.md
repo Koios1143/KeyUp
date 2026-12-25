@@ -1,37 +1,54 @@
-# 設計規範
+# Design
 
-## 方向
-**選中的歌就是整個畫面。** 影片或封面鋪滿背景，內容直接放在上面，靠字級、間距、對齊分層。不把內容切成一塊塊浮動面板。
+## Direction
+**The selected song is the whole screen.** Its video or cover fills the background and the content sits directly on it. Type size, spacing and alignment create the hierarchy. The page is never cut into floating panels.
 
-參考的成功做法：
-- **osu!lazer / maimai：** 選歌是一條會彎的長列表，選中的項目放大並推出來，左側直接顯示這首歌的完整資訊和自己的最佳成績；選到就試聽；任何時候直接打字就是搜尋。
-- **Spotify 手機版：** 底部固定導覽加正在播放列；整頁滑動；點一首歌展開成滿版頁面；常用操作都在拇指範圍。
+What we learned from:
+- **osu!lazer and maimai:** song select is one long, curved list. The selected item grows and moves forward, with the song's full details and your best score beside it. Selecting a song previews it, and typing at any time searches.
+- **Spotify on mobile:** fixed navigation and a now playing bar at the bottom, pages that scroll as a whole, songs that open to a full screen page, and common actions within reach of the thumb.
 
-## 規則
-1. **玻璃只給浮在內容上的東西：** 播放器控制列、底部播放列、頂部導覽、選單、對話框、手機底部面板。頁面內容不用玻璃、不用框、不用卡片。
-2. **分組靠空間：** 區塊間距至少是區塊內的兩倍；需要時用一條 1px 線。不要巢狀容器。
-3. **一頁一個主要動作**，用實心主色按鈕。其他動作用透明或淡底。
-4. **顏色：** 底是中性黑。白字為主。主色跟著使用者主題，只用在主要動作、目前選取、歌手分部。歌曲封面主色可以染背景，不染控制項。
-5. **文字：** 思源黑體。標題 28–40、重點 20、內文 16、輔助 14，最小 14。粗細只用 500、700、900。數字用 tabular-nums。
-6. **形狀：** 按鈕全圓角、高 44；封面圓角 10；浮層圓角 24。圖示一律 lucide，線寬 2。
-7. **動態：** 控制項 150–250 ms，換頁與進出舞台 300–600 ms，都用 ease-out-expo。退場比進場快。尊重 prefers-reduced-motion 與使用者設定：平穩模式只淡入淡出，關閉時直接切換。
-   - **換頁：** 舊頁淡出，新頁從前進的方向滑進來；導覽列與播放列不動。
-   - **進舞台：** 資訊往左、清單往右、篩選往上退場，選中的歌與歌名留到最後，再帶進準備畫面。準備、演唱、成績之間縮放淡接。
-   - **選歌：** 選取立刻反應；背景、資訊與試聽停穩 150 ms 才換（按住方向鍵 300 ms）。背景只跟著滑鼠輕微移動，不跟拍子動。
-   - **聲音：** 換歌時舊的 150 ms 收掉、新的 220 ms 進來，從安靜開始用 800 ms。進準備畫面時音樂變悶、放低但不中斷，開唱才交接給伴奏。離開舞台先淡出，再從唱到的地方接著試聽。
-8. **輸入：** 每個功能都能用滑鼠、觸控、鍵盤完成；選歌和舞台另支援遊戲手把與遙控器方向鍵。焦點一定看得到。
-9. **三種尺寸：** 手機 390、桌機 1280–1920、電視 3840（3 公尺外可讀，密度用 Large）。手機不是縮小版，是遙控優先的版面。
+## Rules
+1. **Glass is only for things that float above content:** player controls, the bottom playback bar, top navigation, menus, dialogs and bottom sheets. Page content has no glass, borders or cards.
+2. **Group with space.** The gap between sections is at least twice the gap inside them. Add a 1px line when space is not enough. Do not nest containers.
+3. **One primary action per page,** as a solid button in the accent colour. Other actions are transparent or have a faint fill.
+4. **Colour:** neutral black background, white text. The accent follows the user's theme and is only used for primary actions, the current selection and singer parts. The cover's main colour may tint the background, never the controls.
+5. **Type:** Noto Sans. Titles 28–40, emphasis 20, body 16, supporting text 14, which is also the minimum. Weights 500, 700 and 900 only. Numbers use `tabular-nums`.
+6. **Shape:** buttons are fully rounded and 44 high, covers have a radius of 10, floating layers 24. All icons are Lucide with a stroke width of 2.
+7. **Motion:** 150–250 ms for controls, 300–600 ms for page changes and entering or leaving the stage, all with ease-out-expo. Exits are faster than entrances. Follow `prefers-reduced-motion` and the user's setting: reduced motion only fades, and off switches instantly.
+   - **Changing pages:** the old page fades out and the new one slides in from the direction of travel. The navigation and playback bars stay still.
+   - **Entering the stage:** song details leave to the left, the list to the right and the filters upwards. The selected song and its title leave last and carry into the preparation screen. Preparation, singing and results cross-fade with a slight zoom.
+   - **Song select:** selection responds at once. The background, details and preview change after it rests for 150 ms, or 300 ms while an arrow key is held. The background moves slightly with the pointer, never with the beat.
+   - **Sound:** when the song changes, the old preview fades out in 150 ms and the new one fades in over 220 ms, or 800 ms from silence. On the preparation screen the music is muffled and lowered but keeps playing, and hands over to the instrumental when singing starts. Leaving the stage fades out first, then the preview continues from where the singing stopped.
+8. **Input:** everything works with a mouse, touch and a keyboard. Song select and the stage also support gamepads and the arrow keys of a TV remote. Focus is always visible.
+9. **Three sizes:** phone 390, desktop 1280–1920, and TV 3840, which must be readable from 3 metres with the Large density. The phone layout is not a smaller desktop. It puts the remote control first.
 
-## 文案
-專業、直白、簡短。繁體中文。**不要文青、不要裝可愛、不要口號、不用驚嘆號。**
-| 不要 | 要 |
+## Copy
+Professional, direct and short, in every language. **No poetic phrasing, cuteness, slogans or exclamation marks.**
+
+| Avoid | Use |
 |---|---|
-| 想唱什麼？ | 搜尋歌曲 |
-| 先唱再說 | 開始演唱 |
-| 上台 | 開啟舞台 |
-| 掃一下就能點歌 | 掃描 QR 碼加入 |
-| 開始唱吧 | 麥克風已開啟 |
-按鈕用動詞。錯誤說明原因與下一步。同一件事全站用同一個詞：點歌、插播、切歌、重唱、待唱清單、原唱、伴奏、和聲、Key、速度、匯入、房間、分數。
+| What do you feel like singing? | Search songs |
+| Just sing! | Sing now |
+| Take the stage | Open stage |
+| You're all set, start singing | Mic is on |
 
-## 不要
-漸層字、霓虹光暈、每段文字上方的小標籤、emoji 當圖示、等寬卡片牆、裝飾用的統計數字、左側色條、紫色漸層。
+Start button labels with a verb. Error messages give the reason and the next step. Use one word for one thing everywhere:
+
+| English | 繁體中文 |
+|---|---|
+| Add to queue | 點歌 |
+| Play next | 插播 |
+| Skip | 切歌 |
+| Restart | 重唱 |
+| Queue | 待唱清單 |
+| Lead vocals | 原唱 |
+| Instrumental | 伴奏 |
+| Backing vocals | 和聲 |
+| Key | Key |
+| Speed | 速度 |
+| Import | 匯入 |
+| Room | 房間 |
+| Score | 分數 |
+
+## Avoid
+Gradient text, neon glows, small labels above every heading, emoji as icons, walls of equal cards, decorative statistics, coloured bars on the left edge and purple gradients.
