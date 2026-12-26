@@ -39,6 +39,14 @@ describe('two line layout', () => {
   it('always shows the line being sung', () => { for (const l of p.lines) for (let t = l.start_ms; t < l.end_ms; t += 100) expect(karaokeSlots(p, t).some((s) => s.line === l && s.alpha === 1)).toBe(true); });
   it('gives overlapping duet lines their own rows', () => { const q = prepare(chart([line('a', 0, 4000), line('b', 1000, 5000, 'b'), line('c', 2000, 6000, 'c'), line('d', 6100, 8000)])); expect(q.lines.map((l) => l.slot)).toEqual([0, 1, 2, 0]); });
   it('attaches background vocals to the line they accompany', () => { const q = prepare(chart([line('a', 0, 4000), line('ooh', 3500, 5000, 'a', true), line('b', 4500, 7000)])); expect(q.lines.map((l) => l.id)).toEqual(['a', 'b']); expect(q.lines[0].under.map((l) => l.id)).toEqual(['ooh']); });
+  it('keeps the next line on top: the upper row waits until the lower line has begun', () => {
+    const q = prepare(chart([line('a', 10000, 12000), line('b', 14500, 16000), line('c', 16500, 19000), line('d', 19200, 21000)])), rows = (t: number) => karaokeSlots(q, t).filter((s) => s.alpha > 0.5).map((s) => `${s.line.id}${s.slot}`).sort();
+    expect(rows(11000)).toEqual(['a0', 'b1']); expect(rows(13500)).toEqual(['b1']); expect(rows(14400)).toEqual(['b1']); expect(rows(14800)).toEqual(['b1', 'c0']); expect(rows(17000)).toEqual(['c0', 'd1']);
+  });
+  it('keeps a line until its background vocals are over', () => {
+    const q = prepare(chart([line('a', 10000, 13000), line('ooh', 13000, 16000, 'a', true), line('b', 16000, 19000), line('ah', 19000, 22000, 'a', true)])), rows = (t: number) => karaokeSlots(q, t).filter((s) => s.alpha > 0.5).map((s) => s.line.id);
+    expect(rows(15900)).toEqual(['a', 'b']); expect(rows(21900)).toEqual(['b']); expect(rows(23500)).toEqual([]);
+  });
   it('reports intro and interlude', () => { expect(interlude(p, 100)).toEqual({ start: 0, end: 10000, intro: true }); expect(interlude(p, 25000)).toEqual({ start: 19000, end: 30000, intro: false }); expect(interlude(p, 12000)).toBeNull(); expect(interlude(p, 36000)).toBeNull(); });
 });
 

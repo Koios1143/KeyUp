@@ -10,14 +10,17 @@ const ease = (x: number) => { const k = clamp(x); return k * k * (3 - 2 * k); };
 /** 兩行交替的卡拉OK版面：t 時刻各列該顯示哪一句。只由時間決定，拖曳進度條時不會錯亂。 */
 export function karaokeSlots(p: Prepared, t: number): Shown[] {
   const out: Shown[] = [], seen = new Set<number>(), previous = new Map<string, PLine>(); let i = 0;
+  // 唱完（連同和聲）就收掉；同一列的下一句很快就要唱時，提早換上
+  const leave = (l: PLine, next: PLine) => Math.max(l.end_ms + 120, Math.min(l.until + TAIL_MS, next.start_ms - 900));
+  // 還沒唱的句子裡，下一句一定在最上面：下面那句開始唱了，上面才換成更後面的句子
+  const enter = (l: PLine, before: PLine) => { let from = leave(before, l); for (let k = before.index + 1; k < l.index; k++) if (p.lines[k].slot > l.slot) from = Math.max(from, Math.min(p.lines[k].start_ms, l.start_ms - 900)); return from; };
   // 從可能還在畫面上的段落開始找
   while (i < p.lines.length && p.paragraphs[p.lines[i].paragraph].end + TAIL_MS < t) i = p.paragraphs[p.lines[i].paragraph].last + 1;
   for (; i < p.lines.length; i++) {
     const l = p.lines[i], para = p.paragraphs[l.paragraph], show = para.start - LEAD_MS; if (show > t) break; const key = `${l.paragraph}:${l.slot}`, before = previous.get(key); previous.set(key, l);
     if (seen.has(l.slot)) continue; const next = p.lines.find((x) => x.index > l.index && x.slot === l.slot && x.paragraph === l.paragraph);
-    // 同一列的下一句很快就要唱時，提早換上
-    const gone = next ? Math.max(l.end_ms + 120, Math.min(l.end_ms + TAIL_MS, next.start_ms - 900)) : l.end_ms + TAIL_MS + (l.index === para.last ? 500 : 0); if (t >= gone) continue;
-    const from = before ? Math.max(before.end_ms + 120, Math.min(before.end_ms + TAIL_MS, l.start_ms - 900)) : show; if (t < from) { seen.add(l.slot); continue; }
+    const gone = next ? leave(l, next) : l.until + TAIL_MS + (l.index === para.last ? 500 : 0); if (t >= gone) continue;
+    const from = before ? enter(l, before) : show; if (t < from) { seen.add(l.slot); continue; }
     seen.add(l.slot); out.push({ line: l, slot: l.slot, alpha: ease((t - from) / FADE_MS) * ease((gone - t) / FADE_MS) });
   }
   return out;

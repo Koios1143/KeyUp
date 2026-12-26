@@ -1,6 +1,6 @@
 import type { Chart, Line, Note, Part, Token } from '@/lib/api/types';
 
-export type PLine = Line & { index: number; /** 兩行版面的上（0）或下（1、2…） */ slot: number; paragraph: number; /** 同時出現的背景和聲 */ under: Line[]; lastNote: number };
+export type PLine = Line & { index: number; /** 兩行版面的上（0）或下（1、2…） */ slot: number; paragraph: number; /** 同時出現的背景和聲 */ under: Line[]; /** 連同和聲一起唱完的時間 */ until: number; lastNote: number };
 export type Paragraph = { start: number; end: number; first: number; last: number; low: number; high: number };
 export type Prepared = { chart: Chart; lines: PLine[]; notes: Note[]; paragraphs: Paragraph[]; parts: Part[]; /** 各分部是否有同時但不同音高的段落 */ overlapping: boolean; /** 一個人唱全部時，和別的分部同時但不同音的音 */ rivals: Map<Note, Rival>; /** 用說的句子的時間：沒有要唱準的音，只看節奏 */ said: [number, number][]; /** 沒有時間的歌詞，整份列出讓人自己捲動；這時 lines 是空的 */ text: Line[] | null; end: number; ends: Float64Array };
 
@@ -33,17 +33,17 @@ function whole(lines: Line[]): Line[] {
 }
 export function prepare(raw: Chart): Prepared {
   const text = isUntimed(raw) ? raw.lines : null, moved = shifted(raw), chart = text ? { ...moved, lines: [] } : { ...moved, lines: whole(moved.lines) }, all = chart.lines.filter((l) => l.tokens.length).sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms), main = all.filter((l) => !l.background), back = all.filter((l) => l.background);
-  const lines: PLine[] = main.map((l, index) => ({ ...l, index, slot: 0, paragraph: 0, under: [], lastNote: 0 }));
+  const lines: PLine[] = main.map((l, index) => ({ ...l, index, slot: 0, paragraph: 0, under: [], until: 0, lastNote: 0 }));
   const loose: Line[] = [];
   for (const b of back) { let best: PLine | null = null, score = 0; for (const l of lines) { const o = Math.min(b.end_ms, l.end_ms + 1500) - Math.max(b.start_ms, l.start_ms - 200); if (o > score) { score = o; best = l; } } if (best) best.under.push(b); else loose.push(b); }
-  for (const b of loose) lines.push({ ...b, index: 0, slot: 0, paragraph: 0, under: [], lastNote: 0 });
-  lines.sort((a, b) => a.start_ms - b.start_ms).forEach((l, i) => { l.index = i; });
+  for (const b of loose) lines.push({ ...b, index: 0, slot: 0, paragraph: 0, under: [], until: 0, lastNote: 0 });
+  lines.sort((a, b) => a.start_ms - b.start_ms).forEach((l, i) => { l.index = i; l.until = l.under.reduce((a, u) => Math.max(a, u.end_ms), l.end_ms); });
   const said = chart.lines.filter((l) => l.spoken && !l.background).map((l): [number, number] => [l.start_ms, l.end_ms]);
   const words = hasWords(moved), notes = chart.notes.filter((n) => n.end_ms > n.start_ms && words(n) && !(n.line != null && chart.lines[n.line]?.spoken)).sort((a, b) => a.start_ms - b.start_ms), paragraphs: Paragraph[] = [];
   let end = -Infinity, prev = -1; const busy: number[] = [];
   for (const l of lines) {
     if (l.start_ms - end >= GAP_MS || !paragraphs.length) { paragraphs.push({ start: l.start_ms, end: l.end_ms, first: l.index, last: l.index, low: 0, high: 0 }); prev = -1; busy.length = 0; }
-    const p = paragraphs[paragraphs.length - 1]; end = Math.max(end, l.end_ms); p.end = end; p.last = l.index; l.paragraph = paragraphs.length - 1;
+    const p = paragraphs[paragraphs.length - 1]; end = Math.max(end, l.until); p.end = end; p.last = l.index; l.paragraph = paragraphs.length - 1;
     // 上下交替；重疊的句子（兩人同唱不同詞）不可共用同一列
     let s = prev === 0 ? 1 : 0; if ((busy[s] ?? -1) > l.start_ms) s = [0, 1, 2, 3].find((k) => (busy[k] ?? -1) <= l.start_ms) ?? 3; l.slot = s; busy[s] = l.end_ms; prev = s > 1 ? 1 : s;
   }
