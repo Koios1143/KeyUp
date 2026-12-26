@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { BookmarkPlus, Ellipsis, Heart, Pencil, Trophy, Volume2, VolumeX } from '@lucide/svelte';
+  import { BookmarkPlus, Ellipsis, Heart, Info, Pencil, Trophy, Volume2, VolumeX } from '@lucide/svelte';
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { canQueue } from '@/lib/playlists';
@@ -55,7 +55,7 @@
   </div>
 </article>
 <Sheet bind:open={more} title={song.title} center>
-  <div class="menu"><Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button><Button variant="ghost" href="/songs/{song.id}">{t('songs.details')}</Button><Button variant="ghost" href="/songs/{song.id}/ranking"><Trophy size={20} />{t('songs.leaderboard')}</Button>{#if !session.isGuest && session.me && !song.away}<Button variant="ghost" href="/songs/{song.id}/edit"><Pencil size={20} />{t('songs.edit')}</Button>{/if}{#if !song.away}<WrongLyrics {song} onpick={() => (more = false)} />{/if}{#if lib.preview}<div class="vol"><Slider label={t('songs.preview_volume')} value={previewer.volume} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oninput={(v) => previewer.setVolume(v)} /></div>{/if}</div>
+  <div class="menu"><Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button><Button variant="ghost" href="/songs/{song.id}"><Info size={20} />{t('songs.details')}</Button><Button variant="ghost" href="/songs/{song.id}/ranking"><Trophy size={20} />{t('songs.leaderboard')}</Button>{#if !session.isGuest && session.me && !song.away}<Button variant="ghost" href="/songs/{song.id}/edit"><Pencil size={20} />{t('songs.edit')}</Button>{/if}{#if !song.away}<WrongLyrics {song} onpick={() => (more = false)} />{/if}{#if lib.preview}<div class="vol"><Slider label={t('songs.preview_volume')} value={previewer.volume} step={0.05} format={(v) => `${Math.round(v * 100)}%`} oninput={(v) => previewer.setVolume(v)} /></div>{/if}</div>
 </Sheet>
 <AddToPlaylist bind:open={listing} songs={[song]} key={key || null} />
 
