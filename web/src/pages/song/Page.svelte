@@ -26,6 +26,7 @@
   import { canKeep } from '../import/allowed';
   import { jobLine } from '../import/line';
   import WrongLyrics from './WrongLyrics.svelte';
+  import Listen from '../songs/Listen.svelte';
   import Duet from './Duet.svelte';
   import DuetModel from '@/lib/ui/DuetModel.svelte';
 
@@ -93,6 +94,7 @@
       {/if}
     </section>
     <div class="info">
+      {#if song.readiness.playable && !song.away}<section><h2>{t('songs.listen.title')}</h2><Listen {song} {key} /></section>{/if}
       {#if !simple}<section>
         <h2>{t('editor.info.scores')}</h2>
         {#if best?.score}<a class="best" href="/results/{best.id}"><Rank rank={best.score.rank} size={44} /><span class="num"><b>{best.score.total.toFixed(2)}</b><small>{t('editor.info.best')}</small></span></a>

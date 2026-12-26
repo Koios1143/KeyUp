@@ -31,3 +31,5 @@ class Quiet {
   watch() { if (this.on) this.all(); }
 }
 export const quiet = new Quiet();
+/** 使用者自己按了播放，還是不能試聽的原因：這台就是正在播歌的主機，或麥克風開著（試聽會被收進去）。 */
+export const noListening = (): 'host' | 'mic' | null => (quiet.on ? 'host' : rtc.mic === 'on' ? 'mic' : null);
