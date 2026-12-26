@@ -130,6 +130,11 @@ impl MicRx {
             if self.running {
                 self.stop();
             }
+            // Or playback stood still and the ring is full, so nothing new gets in until it is emptied.
+            if let Ok(c) = self.ring.read_chunk(self.ring.slots()) {
+                self.popped += c.len() as u64;
+                c.commit_all();
+            }
             return;
         }
         let queued = count as f64 + since * self.rate - self.popped as f64;
@@ -343,6 +348,36 @@ mod tests {
         }
         assert_eq!(step(&mut rx, false), 0.0);
         for _ in 0..20 {
+            step(&mut rx, true);
+        }
+        assert!((step(&mut rx, true) - 0.5).abs() < 0.01);
+    }
+    #[test]
+    fn recovers_after_playback_stood_still() {
+        let (mut tx, mut rx) = mic_link(48000);
+        let mut q = [0.0; QUANTUM];
+        let ms = 1_000_000u64;
+        let mut t = 1000 * ms;
+        let mut step = |rx: &mut MicRx, playing: bool| {
+            tx.push(std::iter::repeat_n(0.5, 480), 3.0, t);
+            if playing {
+                rx.begin(t + ms, 480);
+                for _ in 0..7 {
+                    rx.pull(&mut q);
+                }
+            }
+            t += 10 * ms;
+            q[63]
+        };
+        for _ in 0..20 {
+            step(&mut rx, true);
+        }
+        assert!((step(&mut rx, true) - 0.5).abs() < 0.01);
+        // Longer than the ring holds, so that capture finds it full.
+        for _ in 0..100 {
+            step(&mut rx, false);
+        }
+        for _ in 0..40 {
             step(&mut rx, true);
         }
         assert!((step(&mut rx, true) - 0.5).abs() < 0.01);
