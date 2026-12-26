@@ -1,0 +1,47 @@
+# 從這份原始碼目前的 commit 建置：cd packaging/arch && makepkg -si
+# 還沒 commit 的修改不會包含在內。
+pkgname=keyup-karaoke
+pkgver=0.2.5
+pkgrel=1
+pkgdesc="Self-hosted karaoke: removes vocals, times lyrics and scores singing"
+arch=(x86_64)
+url="https://github.com/owenliu0924/KeyUp"
+license=('MIT OR Apache-2.0')
+# gst-*：WebKitGTK 用來播放 H.264、VP9、AV1 影片。
+depends=(alsa-lib gcc-libs glib2 glibc gst-libav gst-plugins-bad gst-plugins-good gtk3 hicolor-icon-theme libayatana-appindicator webkit2gtk-4.1)
+makedepends=(cargo clang git nodejs pnpm)
+optdepends=('ffmpeg: use the system FFmpeg instead of downloading one'
+            'yt-dlp: use the system yt-dlp instead of downloading one'
+            'deno: use the system Deno instead of downloading one'
+            'uv: use the system uv instead of downloading one'
+            'nvidia-utils: process songs on an NVIDIA graphics card'
+            'pipewire-alsa: sound through PipeWire')
+# LTO 會讓 Rust 連結不到 C++ 的部分。
+options=(!lto !debug)
+source=("keyup::git+file://${startdir%/packaging/arch}")
+sha256sums=(SKIP)
+
+pkgver() {
+  cd keyup
+  printf '%s.r%s.g%s' "$(sed -n 's/.*"version": "\([^"]*\)".*/\1/p' apps/desktop/src-tauri/tauri.conf.json | head -1)" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+}
+
+build() {
+  cd keyup
+  # wasm 已經在版本庫裡。
+  CARGO_TARGET_DIR="$srcdir/target" scripts/build.sh --skip wasm,server --no-bundle
+}
+
+package() {
+  install -Dm755 target/release/karaoke "$pkgdir/usr/bin/karaoke"
+  cd keyup
+  install -Dm644 packaging/arch/keyup-karaoke.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 packaging/linux/karaoke-mime.xml "$pkgdir/usr/share/mime/packages/keyup-karaoke.xml"
+  local icons=apps/desktop/src-tauri/icons
+  install -Dm644 $icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/keyup-karaoke.png"
+  install -Dm644 $icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/keyup-karaoke.png"
+  install -Dm644 $icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/keyup-karaoke.png"
+  install -Dm644 web/public/icon.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/keyup-karaoke.svg"
+  install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 web/public/licenses.txt "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES.txt"
+}

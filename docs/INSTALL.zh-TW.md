@@ -150,9 +150,17 @@ Wi-Fi 如果設定為「公用網路」，允許私人網路的規則不會生�
 |---|---|---|
 | macOS 12+，Apple 晶片 | `.dmg` | 尚未簽章與公證。第一次開啟會被擋下，到 系統設定 → 隱私權與安全性 → 強制打開 |
 | Debian、Ubuntu 22.04+ | `.deb` | `sudo apt install ./karaoke-*.deb` |
+| Arch Linux | 從原始碼建置 | 見下方 |
 | 其他 Linux | `.AppImage` | `chmod +x` 後執行；需要 WebKitGTK 4.1 |
 
-這兩個平台的版本由 GitHub Actions 設定檔產生，**尚未在實機上測試**。系統需求與畫面操作依文件撰寫，實際情況可能不同。Linux 的網頁元件對影片與音訊的支援較弱，遇到問題時請改用伺服器版加 Chromium。
+**Arch Linux**：從這份原始碼建置套件並安裝，之後由 pacman 管理，播放歌曲影片需要的 GStreamer 外掛也會一併安裝。更新時先 `git pull`，再執行一次相同的指令。
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+Arch 套件已在一台電腦（Hyprland、NVIDIA 顯示卡）上建置、安裝並實際唱過。其他版本由 GitHub Actions 設定檔產生，**尚未在實機上測試**。系統需求與畫面操作依文件撰寫，實際情況可能不同。Linux 的網頁元件對影片與音訊的支援較弱，遇到問題時請改用伺服器版加 Chromium。
 
 ## 伺服器版
 
@@ -349,6 +357,7 @@ sudo reboot
 | Windows | [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) 的「使用 C++ 的桌面開發」 |
 | macOS | `xcode-select --install` |
 | Debian、Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file` |
+| Arch Linux | `sudo pacman -S --needed base-devel git rust nodejs pnpm clang alsa-lib webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg gst-libav gst-plugins-bad gst-plugins-good`。要重新建置 WebAssembly 時，另外需要 `rust-wasm` |
 
 ```powershell
 ./scripts/build.ps1                    # Windows
@@ -358,6 +367,7 @@ sudo reboot
 
 ```sh
 scripts/build.sh                       # macOS、Linux
+scripts/build.sh --skip wasm,server --no-bundle   # 只編譯桌面程式，在 target/release/karaoke
 ```
 
 成品與 `SHA256SUMS.txt` 在 `dist/`。建置網頁前會執行 `scripts/licenses.mjs`，把第三方授權清單寫到 `web/public/licenses.txt`，內容包含套件、模型與工具的授權；遇到 GPL 等不允許的授權會停止。執行中的程式可以在 `/licenses.txt` 看到這份清單。

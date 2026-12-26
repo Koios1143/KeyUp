@@ -26,11 +26,11 @@
 </p>
 
 > [!WARNING]
-> **Early stage.** KeyUp has only been sung with on one Windows PC. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
+> **Early stage.** KeyUp has only been sung with on one Windows PC and one Arch Linux laptop. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
 
 ## Install
 
-Download the file for your system from [Releases](https://github.com/owenliu0924/KeyUp/releases/latest). Only the Windows files have been tried on a real computer.
+Download the file for your system from [Releases](https://github.com/owenliu0924/KeyUp/releases/latest). Of these, only the Windows files have been tried on a real computer.
 
 | File | How to use it |
 | --- | --- |
@@ -38,6 +38,7 @@ Download the file for your system from [Releases](https://github.com/owenliu0924
 | `karaoke-<version>-windows-x64-portable.zip` | Unzip the whole folder and run `karaoke.exe`. Everything stays in `data` beside it |
 | `karaoke-<version>-macos-arm64.dmg` | macOS 12 or later on Apple silicon. Untested |
 | `karaoke-<version>-linux-x64.deb`, `.AppImage` | Ubuntu 22.04 or later, and other distributions. Untested |
+| [`packaging/arch`](docs/INSTALL.md#macos-and-linux-desktop-apps) | Arch Linux: build and install with `makepkg -si` |
 | `karaoke-server-<version>-…` | Server only, opened from a browser |
 
 The first start asks how you will use it, creates the owner account, and lists every download with its size before fetching anything. The builds are not code-signed, so Windows SmartScreen shows a warning.
@@ -139,7 +140,7 @@ Pitch detection, scoring, echo cancelling and howling suppression were measured 
 
 - Amplifiers, mixers and speakers in a real room
 - Phones as microphones, and iPhones in general
-- The macOS and Linux desktop apps, and the Docker image
+- The macOS desktop app, Linux distributions other than Arch, and the Docker image
 - A complete install on a clean computer
 
 ## Models and licences

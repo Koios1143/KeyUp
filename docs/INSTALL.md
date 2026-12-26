@@ -151,9 +151,17 @@ The desktop app asks GitHub when it starts and once a day whether there is a new
 |---|---|---|
 | macOS 12+, Apple silicon | `.dmg` | Not signed or notarised yet. The first launch is blocked. Allow it under System Settings → Privacy & Security → Open Anyway |
 | Debian, Ubuntu 22.04+ | `.deb` | `sudo apt install ./karaoke-*.deb` |
+| Arch Linux | Built from source | See below |
 | Other Linux | `.AppImage` | Run it after `chmod +x`. Needs WebKitGTK 4.1 |
 
-These builds come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
+**Arch Linux:** build a package from this repository and install it. pacman then manages the files, and also installs the GStreamer plugins that play song videos. To update, run `git pull` and the same commands again.
+
+```sh
+cd packaging/arch
+makepkg -si
+```
+
+The Arch package has been built, installed and sung with on one computer (Hyprland, NVIDIA graphics card). The other builds come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
 
 ## Server
 
@@ -350,6 +358,7 @@ You need [Rust](https://rustup.rs) 1.92 or newer, [Node.js](https://nodejs.org) 
 | Windows | "Desktop development with C++" from [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) |
 | macOS | `xcode-select --install` |
 | Debian, Ubuntu | `sudo apt install build-essential pkg-config libasound2-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file` |
+| Arch Linux | `sudo pacman -S --needed base-devel git rust nodejs pnpm clang alsa-lib webkit2gtk-4.1 gtk3 libayatana-appindicator librsvg gst-libav gst-plugins-bad gst-plugins-good`. Building the WebAssembly part again also needs `rust-wasm` |
 
 ```powershell
 ./scripts/build.ps1                    # Windows
@@ -359,6 +368,7 @@ You need [Rust](https://rustup.rs) 1.92 or newer, [Node.js](https://nodejs.org) 
 
 ```sh
 scripts/build.sh                       # macOS, Linux
+scripts/build.sh --skip wasm,server --no-bundle   # only the desktop program, in target/release/karaoke
 ```
 
 The results and `SHA256SUMS.txt` are in `dist/`. Before the web interface is built, `scripts/licenses.mjs` writes the third-party licences of packages, models and tools to `web/public/licenses.txt`, and stops if it finds one that is not allowed, such as GPL. A running KeyUp serves the list at `/licenses.txt`.
