@@ -47,9 +47,13 @@ export class HeardClock {
   reset() { this.t = NaN; }
 }
 
-/** 影片追上音訊的方式：小誤差微調速度，超過 250 毫秒才跳。 */
-export function videoSync(videoMs: number, audioMs: number, rate: number): { seek: number | null; rate: number } {
+/** WebKitGTK（Linux 桌面版）每次改變影片速度都會清空畫面並停頓，看起來是黑色閃爍。 */
+export const canNudge = (ua: string) => !(/Linux/.test(ua) && /AppleWebKit/.test(ua) && !/Chrom|Android/.test(ua));
+
+/** 影片追上音訊的方式：小誤差微調速度，超過 250 毫秒才跳。`nudge` 為 false 時不微調，超過 80 毫秒就跳。 */
+export function videoSync(videoMs: number, audioMs: number, rate: number, nudge = true): { seek: number | null; rate: number } {
   const err = audioMs - videoMs;
+  if (!nudge) return { seek: Math.abs(err) > 80 ? audioMs : null, rate };
   if (Math.abs(err) > 250) return { seek: audioMs, rate };
   if (Math.abs(err) < 18) return { seek: null, rate };
   const k = Math.max(-0.08, Math.min(0.08, err / 1500));
