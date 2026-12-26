@@ -11,7 +11,8 @@
 
 <style>
   /* 舞台用 --toast-bottom 與 --toast-size 避開下方按鈕列並放大文字 */
-  div { position: fixed; inset: auto 0 var(--toast-bottom, calc(var(--bar-h) + 20px)); font-size: var(--toast-size, inherit); margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); border: 0; padding: 0; background: none; color: inherit; display: grid; gap: 8px; justify-items: center; pointer-events: none; overflow: visible; }
-  p { background: rgb(245 245 247 / .96); color: #0b0b0d; font-weight: 700; padding: 11px 20px; border-radius: 24px; animation: in .25s var(--ease); pointer-events: auto; } .bad { background: #ffb4a8; } button { padding: 10px 8px; margin: -10px -8px -10px 8px; min-width: 44px; text-decoration: underline; text-underline-offset: 3px; font-weight: 900; }
+  div { position: fixed; inset: auto 0 var(--toast-bottom, calc(var(--bar-h) + 20px)); font-size: var(--toast-size, inherit); margin: 0 auto; width: fit-content; max-width: calc(100vw - 32px); border: 0; padding: 0; background: none; color: inherit; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 8px; pointer-events: none; overflow: visible; }
+  /* iOS 會把外框拉得比畫面還高：訊息維持自己的高度並靠下，文字才不會跑到畫面外 */
+  p { flex: none; background: rgb(245 245 247 / .96); color: #0b0b0d; font-weight: 700; padding: 11px 20px; border-radius: 24px; animation: in .25s var(--ease); pointer-events: auto; } .bad { background: #ffb4a8; } button { padding: 10px 8px; margin: -10px -8px -10px 8px; min-width: 44px; text-decoration: underline; text-underline-offset: 3px; font-weight: 900; }
   @keyframes in { from { transform: translateY(14px); opacity: 0; } } @media (max-width: 759px) { div { bottom: var(--toast-bottom, calc(144px + var(--job-h, 0px) + env(safe-area-inset-bottom))); } }
 </style>
