@@ -1,6 +1,6 @@
 import type { F0Track, Part, Section } from '@/lib/api/types';
 import { noteName } from '@/lib/ui/format';
-import { laneOf, lineText, type Doc, type ELine, type ENote, type EToken } from './model';
+import { laneOf, lineText, SURE, type Doc, type ELine, type ENote, type EToken } from './model';
 import { columns, type Peaks } from './peaks';
 import { firstVisible, longest, midiOf, msOf, stamp, xOf, yOf, type View } from './time';
 
@@ -18,7 +18,7 @@ export function layout(doc: Doc, w: number, h: number, roll = true): Layout {
   return { ruler, wave: { y: ruler, h: wh }, lanes, roll: roll ? { y, h: Math.max(60, h - y) } : { y: h, h: 0 }, w, h };
 }
 export type Palette = { ink: string; parts: Record<Part, string>; warn: string; head: string; font: string; bg: string };
-export function palette(el: Element): Palette { const s = getComputedStyle(el), v = (k: string) => s.getPropertyValue(k).trim(); return { ink: '#fff', parts: { a: v('--a'), b: v('--b'), c: v('--c'), d: v('--d'), all: v('--all') }, warn: v('--warn'), head: v('--bad'), font: s.fontFamily, bg: v('--bg') }; }
+export function palette(el: Element): Palette { const s = getComputedStyle(el), v = (k: string) => s.getPropertyValue(k).trim(); return { ink: '#fff', parts: { a: v('--a'), b: v('--b'), c: v('--c'), d: v('--d'), e: v('--a'), f: v('--b'), g: v('--c'), h: v('--d'), all: v('--all') }, warn: v('--warn'), head: v('--bad'), font: s.fontFamily, bg: v('--bg') }; }
 export type Scene = { view: View; lay: Layout; doc: Doc; line: string | null; toks: ReadonlySet<number>; notes: ReadonlySet<number>; range: { a: number; b: number } | null; peaks: Peaks | null; f0: F0Track | null; div: number; sections: Section[]; conflicts: ReadonlySet<string>; pal: Palette; labels: { section: (s: Section) => string; lane: (l: Lane) => string } };
 
 const round = (c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) => { c.beginPath(); c.roundRect(x, y, Math.max(1, w), h, Math.max(0, Math.min(r, w / 2, h / 2))); };
@@ -78,7 +78,7 @@ function line(c: CanvasRenderingContext2D, s: Scene, l: ELine, lane: Lane, X: (n
 function token(c: CanvasRenderingContext2D, s: Scene, t: EToken, a: number, b: number, y: number, h: number, col: string, on: boolean, W: number) {
   if (b < GUT || a > GUT + W) return; const sel = s.toks.has(t.id), w = b - a;
   c.fillStyle = col; c.globalAlpha = sel ? 1 : on ? 0.26 : 0.14; round(c, a + 0.5, y + 1, w - 1, h - 2, 5); c.fill(); c.globalAlpha = 1;
-  if (t.confidence < 0.6 && !sel) { c.fillStyle = s.pal.warn; for (let x = a + 4; x < b - 5; x += 7) c.fillRect(x, y + h - 5, 4, 2); }
+  if (t.confidence < SURE && !sel) { c.fillStyle = s.pal.warn; for (let x = a + 4; x < b - 5; x += 7) c.fillRect(x, y + h - 5, 4, 2); }
   c.fillStyle = sel ? '#0b0b0d' : '#fff'; label(c, t.text.trim(), a + 4, y + h / 2, w - 8, true);
 }
 function note(c: CanvasRenderingContext2D, s: Scene, n: ENote, X: (n: number) => number, o: number) {

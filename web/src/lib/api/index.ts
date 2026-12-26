@@ -1,5 +1,10 @@
-import { del, get, patch, post, put, request, tagged, type Page } from './client';
+import { BASE, del, get, patch, post, put, request, tagged, type Page } from './client';
 import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelOptions, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
+import type { Take } from './types/Take';
+import type { TakeDelay } from './types/TakeDelay';
+import type { TakeMix } from './types/TakeMix';
+import type { VoiceFx } from './types/VoiceFx';
+import type { VoiceMeta } from './types/VoiceMeta';
 
 export * from './client';
 export * from './compute';
@@ -10,6 +15,12 @@ export type * from './types';
 
 export type SongQuery = { q?: string; lang?: string; sort?: 'recent' | 'title' | 'artist' | 'played' | 'added' | 'difficulty'; filter?: 'favorites' | 'review' | 'unsung'; limit?: number; cursor?: string | null };
 export type Auth = { token: string; me: Me };
+
+/** 演唱的聲音，已套用麥克風效果（省略 `fx` 時和演唱時相同），從歌曲開頭起。 */
+export const voiceUrl = (id: string, fx?: VoiceFx | null) => `${BASE}/performances/${id}/voice?${new URLSearchParams({ mono: '1', ...(fx ? { fx: JSON.stringify(fx) } : {}) })}`;
+export type StemKind = 'instrumental' | 'backing' | 'lead';
+/** 演唱時的 Key 與速度下的伴奏、和聲或原唱。 */
+export const stemUrl = (id: string, stem: StemKind) => `${BASE}/performances/${id}/stem/${stem}`;
 
 /** `for_room` 由伺服器填寫。 */
 export type NewImport = Omit<ImportRequest, 'for_room'>;
@@ -88,7 +99,7 @@ export const api = {
   calibrate: () => post<{ round_trip_ms: number; confidence: number }>('/audio/calibrate'),
 
   profiles: () => get<Profile[]>('/profiles'),
-  createProfile: (b: { name: string; pin?: string }) => post<Auth>('/profiles', b),
+  createProfile: (b: { name: string; pin?: string; room?: string }) => post<Auth>('/profiles', b),
   login: (profile_id: string, pin?: string) => post<Auth>('/auth/login', { profile_id, pin }),
   /** 從外部網路加入時，room 必須是正確的房號。 */
   /** 沒有名稱時由伺服器取名，例如「訪客 1」。 */
@@ -114,9 +125,14 @@ export const api = {
   deletePerformance: (id: string) => del(`/performances/${id}`),
   /** 只刪除錄音。合唱共用一個檔案，會從每個人的成績移除。 */
   deleteRecording: (id: string) => del(`/performances/${id}/recording`),
-  /** 本人要開啟「儲存錄音」，否則收到 `forbidden`。剛唱完的成績可能還沒寫入，會收到 `not_found`。 */
-  /** `others`：共用同一支麥克風的其他成績，用同一個檔案。 */
-  putRecording: (id: string, wav: Blob, others: string[] = []) => request<Performance>('PUT', `/performances/${id}/recording`, { raw: wav, type: 'audio/wav', query: others.length ? { also: others.join() } : undefined }),
+  /** 這首歌要開啟錄音、本人沒有退出，否則收到 `forbidden`。剛唱完的成績可能還沒寫入，會收到 `not_found`。`others`：共用同一支麥克風的其他成績，用同一個檔案。 */
+  putRecording: (id: string, wav: Blob, others: string[], meta: VoiceMeta) => request<Performance>('PUT', `/performances/${id}/recording`, { raw: wav, type: 'audio/wav', query: { ...(others.length ? { also: others.join() } : {}), meta: JSON.stringify(meta) } }),
+  /** 一次演唱的全部內容：每個人的成績、聲音與出聲的時間。唱的人與擁有者可以看。 */
+  take: (id: string) => get<Take>(`/performances/${id}/take`),
+  /** 自動對齊一個人的錄音，約一到兩秒。`delay_ms` 可以直接放進混音；`sure` 是 false 時只是建議，null 是看不出來。 */
+  takeDelay: (id: string, signal?: AbortSignal) => request<TakeDelay>('GET', `/performances/${id}/delay`, { signal }),
+  /** 混成一個檔案（AAC 或 FLAC），從歌曲開頭起，和歌曲一樣長。網址要帶登入資訊下載。 */
+  takeMix: (id: string, mix: TakeMix, signal?: AbortSignal) => request<{ download_url: string }>('POST', `/performances/${id}/mix`, { body: mix, signal }),
 
   /** 輪播背景的設定與清單。之後的改變由 WebSocket 的 `backgrounds_changed` 送來，內容相同。 */
   backgrounds: () => get<Backgrounds>('/backgrounds'),
@@ -125,9 +141,9 @@ export const api = {
   deleteBackground: (id: string) => del(`/backgrounds/${id}`),
 
   room: (code: string) => get<Room>(`/rooms/${code}`),
-  /** 目前的歌手中同意錄音的人（profile id）。沒列出的人不能錄。 */
-  recorded: (code: string) => get<string[]>(`/rooms/${code}/recorded`),
   /** 換掉本機房間的房號。裡面的人不受影響，會從 room_state 收到新的。 */
   renewRoomCode: (code: string) => post<Room>(`/rooms/${code}/code`),
+  /** 不必加入就暫停主機的房間。 */
+  pauseRoom: (code: string) => post<void>(`/rooms/${code}/pause`),
   createRoom: (name: string, mode: RoomMode) => post<Room>('/rooms', { name, mode }),
 };

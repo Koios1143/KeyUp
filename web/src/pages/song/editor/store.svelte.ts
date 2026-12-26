@@ -1,11 +1,12 @@
 import { api, ApiFail, get, type Chart, type ErrorCode, type F0Track, type ImportJob, type LyricConflict, type Song, type Tagged } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { toast } from '@/lib/state/toast.svelte';
+import { quiet } from '@/lib/state/where.svelte';
 import { dropDraft, fingerprint, readDraft, writeDraft, type Draft } from './draft';
 import { History } from './history';
 import { applyTaps, layOut } from './lyrics';
 import { difference, flatten, fromChart, toChart, untimed, type Doc, type ELine, type EToken } from './model';
-import { suspects } from './notes';
+import { heard, suspects } from './notes';
 import { Player } from './player.svelte';
 import { fromRms, type Peaks } from './peaks';
 import { Synth } from './synth';
@@ -126,6 +127,25 @@ export class Editor {
   }
   playSelection() { const s = this.span(); if (this.player.playing) { this.player.pause(); return; } if (s) void this.player.play({ ...s, loop: this.looping }); else void this.player.play(); }
   looping = $state(false);
+  // ── 只演奏音符 ──
+  /** 正在用提示音演奏音符，不播放音樂。 */
+  humming = $state(false); private hum = 0; private humTurn = 0; private hushNotes = () => this.stopNotes();
+  /** 演奏選取的音符，沒有選取時演奏這一句，都沒有就從播放位置開始。邊聽邊改會立刻反映。再按一次停止。 */
+  async playNotes() {
+    if (this.humming) { this.stopNotes(); return; } const s = this.span(), all = this.doc.notes, pick = heard(this.doc, this.notes, s);
+    if (!all.length) return; const ids = new Set((pick.length ? pick : all).map((n) => n.id)), o = this.doc.offset_ms; let from = pick.length ? pick[0].start_ms + o : this.player.now(), to = Math.max(...(pick.length ? pick : all).map((n) => n.end_ms)) + o;
+    if (from >= to - 50) from = 0; if (this.player.playing) this.player.pause(); if (!quiet.ask(this.hushNotes)) return; this.humming = true; if (pick.length) this.reveal();
+    const turn = ++this.humTurn; await this.synth.wake(); if (!this.humming || turn !== this.humTurn || this.dead) return;
+    // 稍微提早開始，第一個音才不會漏掉
+    let at = from - 60, last = performance.now(), mark = -1, seen: Doc | null = null, list: Doc['notes'] = [];
+    const now = () => { const n = performance.now(); at += (n - last) * this.player.rate; last = n; return at; }, notes = () => { if (seen !== this.doc) { seen = this.doc; list = seen.notes.filter((n) => ids.has(n.id)); } return { list, offset: this.doc.offset_ms }; };
+    const frame = () => {
+      if (!this.humming) return; const t = now(), moved = mark >= 0 && this.player.now() !== mark; if (moved || this.player.playing || (t >= to && !this.looping)) { this.stopNotes(); if (!moved && !this.player.playing) this.player.seek(from); return; }
+      if (t >= to) at = from - 60; this.player.seek(at); mark = this.player.now(); this.hum = requestAnimationFrame(frame);
+    };
+    this.synth.start(notes, now, () => this.player.rate); frame();
+  }
+  stopNotes() { if (!this.humming) return; this.humming = false; cancelAnimationFrame(this.hum); this.synth.stop(); quiet.done(this.hushNotes); }
   playRange(a: number, b: number) { void this.player.play({ a: Math.max(0, a), b, loop: false }); }
   playLine(l: ELine) { const o = this.doc.offset_ms; this.playRange(l.start_ms + o - 120, l.end_ms + o + 120); }
   setSnap(m: SnapMode) { this.snap = m; pref('snap', m); }
@@ -180,5 +200,5 @@ export class Editor {
     };
     this.poll = setTimeout(next, 800);
   }
-  dispose() { this.dead = true; if (this.tap) { this.tap = null; this.cancel(); } this.keep(); if (this.phase === 'ready' && this.history.present !== this.saved) toast(t('editor.draft_kept')); clearTimeout(this.poll); this.abort.abort(); this.player.dispose(); this.synth.dispose(); }
+  dispose() { this.dead = true; this.stopNotes(); if (this.tap) { this.tap = null; this.cancel(); } this.keep(); if (this.phase === 'ready' && this.history.present !== this.saved) toast(t('editor.draft_kept')); clearTimeout(this.poll); this.abort.abort(); this.player.dispose(); this.synth.dispose(); }
 }

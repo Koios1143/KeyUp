@@ -135,6 +135,13 @@ pub fn list(c: &Connection, q: &SongQuery, me: Option<&str>) -> ApiResult<Page<S
 const MARKER: &str = ".kara-library";
 const LIBRARY_ID: &str = "library_id";
 fn marker(library: &Path) -> Option<String> { std::fs::read_to_string(library.join(MARKER)).ok().map(|s| s.trim().to_string()).filter(|s| is_id(s)) }
+/// 刪除歌曲包。先改名再刪除：檔案還在串流時，也能立刻從曲庫消失。
+pub fn drop_folder(library: &Path, id: &str) -> ApiResult<()> {
+    let dir = dir(library, id)?;
+    if !dir.exists() { return Ok(()); }
+    let trash = library.join(format!(".trash-{id}"));
+    if std::fs::rename(&dir, &trash).is_ok() { let _ = std::fs::remove_dir_all(&trash); Ok(()) } else { Ok(std::fs::remove_dir_all(&dir)?) }
+}
 /// 確定檔案不存在；權限不足、磁碟出錯都不算。
 fn gone(p: &Path) -> bool { matches!(std::fs::metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound) }
 

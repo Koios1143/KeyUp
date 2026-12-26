@@ -55,16 +55,21 @@ pub async fn list(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec
     Ok(Json(v))
 }
 #[derive(serde::Deserialize)]
-pub struct NewProfile { name: String, pin: Option<String>, avatar: Option<String> }
+pub struct NewProfile { name: String, pin: Option<String>, avatar: Option<String>, /** 房號；不在同一個網路又還沒加入時必填 */ #[serde(default)] room: Option<String> }
 /// 建立成員。訪客帶著憑證呼叫時，會就地轉為成員並保留這次的成績。
 pub async fn create(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Body(b): Body<NewProfile>) -> ApiResult<Response> {
     let s = app.settings();
     if !s.setup_done { return Err(AppError::conflict("finish setup first")); }
     let staff = matches!(auth.role(), Some(Role::Owner | Role::Member));
     if !s.features.accounts && auth.role() != Some(Role::Owner) { return Err(AppError::disabled("accounts")); }
-    // 公開網路上不開放自行註冊，要由擁有者建立。
-    if !auth.peer.local && !auth.peer.lan && auth.role() != Some(Role::Owner) { return Err(AppError::forbidden("ask the owner to create an account")); }
-    if !auth.peer.local { app.limiter.check(&format!("signup:{}", auth.peer.key()), 10, 3600.0)?; }
+    // 從外面註冊和訪客加入一樣要有房號；已經加入的訪客不必再填。
+    if auth.peer.outside() && !staff {
+        if auth.profile.is_none() { need_room(&app, &auth, None, b.room.as_deref())?; }
+        // 沒有 PIN 的帳號不能從外面登入，換裝置後就回不來了。
+        if b.pin.as_deref().is_none_or(str::is_empty) { return Err(AppError::invalid("a PIN is required outside the network")); }
+    }
+    // 共用位址看不出是誰，放寬一些，才不會幾個人就用完大家的額度。
+    if !auth.peer.local { app.limiter.check(&format!("signup:{}", auth.peer.key()), if auth.peer.shared { 60 } else { 10 }, 3600.0)?; }
     let name = profiles::name_ok(&b.name)?;
     let avatar = match b.avatar { Some(a) => Some(images::avatar_input(a).await?), None => None };
     let pin = hash(b.pin).await?;
@@ -142,11 +147,13 @@ async fn admit(app: &AppState, auth: &Auth, headers: &HeaderMap, room: Option<&s
     let hash = device_of(headers).map(|d| sha256_hex(d.as_bytes()));
     let known = match hash.clone() { Some(h) => app.db.read(move |c| profiles::known_visitor(c, &h)).await?, None => false };
     let known = hash.filter(|_| known);
-    if !auth.peer.local && !auth.peer.lan {
-        let ok = match room.map(str::trim).filter(|r| !r.is_empty()) { Some(r) => app.room_by_code(&auth.peer, None, known.as_deref(), r)?.is_some(), None => false };
-        if !ok { return Err(AppError::new(ErrorCode::RoomCodeRequired, "guests from outside need the room code")); }
-    }
+    if auth.peer.outside() { need_room(app, auth, known.as_deref(), room)?; }
     Ok(known)
+}
+/// 從外面加入的人要知道房號。
+fn need_room(app: &App, auth: &Auth, device: Option<&str>, room: Option<&str>) -> ApiResult<()> {
+    let ok = match room.map(str::trim).filter(|r| !r.is_empty()) { Some(r) => app.room_by_code(&auth.peer, None, device, r)?.is_some(), None => false };
+    if ok { Ok(()) } else { Err(AppError::new(ErrorCode::RoomCodeRequired, "people from outside need the room code")) }
 }
 /// 不填名稱時會得到的名稱，給登入畫面提示用。同時加入時實際的號碼可能往後。
 pub async fn next_guest(State(app): State<AppState>, auth: Auth, headers: HeaderMap, Q(q): Q<GuestQuery>) -> ApiResult<Json<Value>> {
@@ -248,7 +255,7 @@ pub async fn patch_me(State(app): State<AppState>, auth: Auth, headers: HeaderMa
     let device = device_of(&headers).map(|d| sha256_hex(d.as_bytes()));
     app.save_voices().await;
     let (def, keep) = (app.settings().ui.clone(), auth.token_hash.clone());
-    let (out, dropped) = app.db.write(move |c| {
+    let (out, dropped, stop) = app.db.write(move |c| {
         let old = profiles::me(c, &me.id, &def)?;
         if let Some(p) = b.get("profile") {
             const ALLOWED: [&str; 4] = ["name", "bio", "title", "card"];
@@ -285,10 +292,13 @@ pub async fn patch_me(State(app): State<AppState>, auth: Auth, headers: HeaderMa
             if let Some(d) = &device { profiles::remember_device(c, &old.profile.id, d)?; }
         }
         if seen { c.execute("UPDATE profiles SET failed_count=0,failed_at=NULL WHERE id=?1", [&old.profile.id])?; }
-        Ok((profiles::me(c, &old.profile.id, &def)?, dropped))
+        let me = profiles::me(c, &old.profile.id, &def)?;
+        let stop = old.singer.save_recordings && !me.singer.save_recordings;
+        Ok((me, dropped, stop))
     }).await?;
     for h in dropped { let _ = app.revoked.send(h); }
     app.profile_changed(&out.profile);
+    if stop { for r in app.rooms.all() { app.with_room(&r, |r, _, _| r.stop_recording(&out.profile.id)); } }
     // 正在唱的人立即聽到新的效果。
     if singer { app.voices.set(&out.profile.id, out.singer.fx.clone()); for r in app.rooms.all() { app.with_room(&r, |_, _, _| {}); } }
     Ok(Json(shown(&app, out)))
@@ -362,29 +372,34 @@ pub async fn history(State(app): State<AppState>, auth: Auth, Path(id): Path<Str
 }
 
 #[derive(serde::Deserialize)]
-pub struct AdminPatch { name: Option<String>, role: Option<Role>, #[serde(default)] reset_pin: bool, #[serde(default)] approve: bool, /** 沒有這個欄位時不變，null 回到一般規則 */ #[serde(default, deserialize_with = "given")] queue_limit: Option<Option<u32>> }
+pub struct AdminPatch { name: Option<String>, role: Option<Role>, #[serde(default)] reset_pin: bool, /** 替成員設定 PIN */ pin: Option<String>, #[serde(default)] approve: bool, /** 沒有這個欄位時不變，null 回到一般規則 */ #[serde(default, deserialize_with = "given")] queue_limit: Option<Option<u32>> }
 fn given<'d, D: serde::Deserializer<'d>>(d: D) -> Result<Option<Option<u32>>, D::Error> { serde::Deserialize::deserialize(d).map(Some) }
-/// 擁有者管理成員：核准新帳號、改名、改角色、清除忘記的 PIN。
+/// 擁有者管理成員：核准新帳號、改名、改角色、設定或清除 PIN。
 pub async fn admin_patch(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(b): Body<AdminPatch>) -> ApiResult<Json<Profile>> {
     let me = auth.owner()?.id.clone();
     if b.role == Some(Role::Guest) || (id == me && b.role.is_some_and(|r| r != Role::Owner)) { return Err(AppError::invalid("role is not allowed")); }
     if b.queue_limit.flatten().is_some_and(|n| n > 99) { return Err(AppError::invalid("queue_limit must be 0-99")); }
     let name = b.name.as_deref().map(profiles::name_ok).transpose()?;
+    // 空字串不能當成「不變」：送出的人會以為已經設定。
+    if b.pin.as_ref().is_some_and(|p| p.is_empty() || b.reset_pin) { return Err(AppError::invalid("set a PIN or clear it")); }
+    let new_pin = hash(b.pin).await?;
+    let unlock = new_pin.is_some();
     let reachable = app.reachable(&app.settings().network);
     let (mut p, dropped, limits) = app.db.write(move |c| {
         let p = profiles::need(c, &id)?;
         if p.role == Role::Guest && !p.pending { return Err(AppError::invalid("guests must create an account themselves")); }
-        if b.role == Some(Role::Owner) && (!p.has_pin || b.reset_pin) { return Err(AppError::invalid("an owner needs a PIN")); }
+        if b.role == Some(Role::Owner) && (!p.has_pin || b.reset_pin || new_pin.is_some()) { return Err(AppError::invalid("an owner needs a PIN of their own")); }
         if b.role == Some(Role::Owner) && reachable && !profiles::pin_long(c, &id)? { return Err(profiles::too_short()); }
         if b.approve || b.role.is_some() { profiles::set_pending(c, &id, false)?; }
-        if b.reset_pin && p.role == Role::Owner { return Err(AppError::invalid("change an owner PIN from /me")); }
+        if (b.reset_pin || new_pin.is_some()) && p.role == Role::Owner { return Err(AppError::invalid("change an owner PIN from /me")); }
         if let Some(n) = &name { if profiles::name_taken(c, n, &id)? { return Err(AppError::conflict("name already in use")); } c.execute("UPDATE profiles SET name=?2 WHERE id=?1", [&id, n])?; }
         if let Some(r) = &b.role { c.execute("UPDATE profiles SET role=?2 WHERE id=?1", [&id, &crate::db::enum_str(r)])?; }
         if let Some(n) = b.queue_limit { c.execute("UPDATE profiles SET queue_limit=?2 WHERE id=?1", rusqlite::params![id, n])?; }
-        let dropped = if b.reset_pin { profiles::set_pin(c, &id, None, None)? } else { vec![] };
+        let dropped = if b.reset_pin || new_pin.is_some() { profiles::set_pin(c, &id, new_pin, None)? } else { vec![] };
         Ok((profiles::need(c, &id)?, dropped, profiles::queue_limits(c)?))
     }).await?;
     for h in dropped { let _ = app.revoked.send(h); }
+    if unlock { app.limiter.forgive(&p.id); }
     app.voices.set_limits(limits);
     app.profile_changed(&p);
     p.queue_limit = app.voices.limit(&p.id);

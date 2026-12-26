@@ -62,14 +62,17 @@ The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.m
 
 | Area | What it does |
 | --- | --- |
-| Import | YouTube, Bilibili and local files, one by one or as a playlist. You check the title, artist and lyrics before a song joins the library |
-| Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Furigana, romaji, pinyin, jyutping and Tâi-lô |
+| Import | YouTube, Bilibili and local files, one by one or as a playlist. The song page also searches YouTube and Bilibili, so you can request a song you do not have yet. You check the title, artist and lyrics before a song joins the library |
+| Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Furigana, romaji, pinyin, jyutping and Tâi-lô. Japanese readings are chosen by listening to the singer |
 | Stage | Background video, word-by-word lyrics, a live pitch guide, and PERFECT / GREAT / GOOD / MISS for each line |
 | Scoring | Pitch, stability, expression, rhythm, long notes and technique, with a reason for every line. Three difficulty levels |
+| Relay | Two to eight people take turns in one song, by line, by section, at random or as you decide. Everybody is scored on their own lines, and there is a team score |
+| Duets | With an optional model, a man and a woman each get their own lyrics timing and pitch guide, and you choose whose original voice to hear. Alone, you are scored only on the line you sing |
+| Recording and video | Choose for each song whether to record it, and anybody can opt out. Listen to the voices together or separately, and export a landscape or portrait MP4 with lyrics, singer cards and an optional pitch line. Made in the browser, nothing is uploaded |
 | Sound | Key and speed changes, guide vocals, microphone effects, echo cancelling and howling suppression |
-| Phones | Scan a QR code to queue songs, control the stage or use the phone as a microphone. No app, no account needed |
+| Phones | Scan a QR code to queue songs, control the stage, send animated reactions or use the phone as a microphone. No app, no account needed |
 | Rooms | One host with a TV, singing alone, or online rooms with people elsewhere |
-| Several computers | One machine can sing, another store the library, and a third with a GPU make new songs |
+| Several computers | One machine can sing, another store the library, and others with a GPU make new songs, up to eight at the same time |
 | Editor | Correct lyrics, timing and notes by hand. Export and import songs as `.kara` |
 
 Songs can be in Mandarin, Cantonese, Taiwanese Hokkien, Japanese, Korean or English. Automatic transcription of Taiwanese is weaker. The interface comes in Traditional Chinese, Simplified Chinese, English and Japanese.
@@ -93,7 +96,7 @@ Four presets set the models: **Fast**, **Balanced** and **Best** for an NVIDIA G
 | Processor only | 1.4 to 2.2 GB | No GPU. Separation takes about three times the length of the song on eight cores |
 | Fast | 8.2 GB | About 4 GB of video memory |
 | Balanced | 9.0 GB | About 4 GB of video memory |
-| Best | 16.9 GB | About 8 GB of video memory, 16 GB of memory |
+| Best | 16.9 GB | 10 GB of video memory (8 GB works while nothing else needs it), 16 GB of memory |
 
 The GPU presets also download a Python environment of about 2.3 GB.
 
@@ -144,9 +147,9 @@ Pitch detection, scoring, echo cancelling and howling suppression were measured 
 
 KeyUp's own code is available under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your choice.
 
-**The models are not included, and the default presets are for personal use.** They are downloaded from their authors when you choose them, each under its own licence. One does not allow commercial use (MMS forced aligner, CC-BY-NC-4.0), and one states no licence, so ask its author first (BS-RoFormer Leap Xe, in Best). The lead and backing split is GPL-3.0: commercial use is allowed, but passing the model on to others comes with the GPL's conditions. The app shows every licence before downloading. The [full table](README.zh-TW.md#模型與授權) lists them, with what to change for a venue or public service.
+**The models are not included, and the default presets are for personal use.** They are downloaded from their authors when you choose them, each under its own licence. One does not allow commercial use (MMS forced aligner, CC-BY-NC-4.0), and one states no licence, so ask its author first (BS-RoFormer Leap Xe, in Best). The optional model for duets does not allow commercial use either (CC BY-NC-SA 4.0), and the one for two similar voices states no licence (MelBand RoFormer Duet). The lead and backing split is GPL-3.0: commercial use is allowed, but passing the model on to others comes with the GPL's conditions. The app shows every licence before downloading. The [full table](README.zh-TW.md#模型與授權) lists them, with what to change for a venue or public service.
 
-FFmpeg, yt-dlp, Deno and uv are separate programs, also downloaded when needed. Third-party packages and their licences are in [`web/public/licenses.txt`](web/public/licenses.txt).
+FFmpeg, yt-dlp, Deno and uv are separate programs, also downloaded when needed. Third-party packages and their licences are in [`web/public/licenses.txt`](web/public/licenses.txt). The animated emoji are Google's [Animated Noto Emoji](https://googlefonts.github.io/noto-emoji-animation/), CC BY 4.0.
 
 You need the rights to the songs and lyrics you use, and to any public performance. YouTube's terms of service do not allow downloading videos, and some lyrics sources have no official public API; whether to use them is your decision. KeyUp is not affiliated with any of the services, artists or karaoke companies it mentions.
 

@@ -5,7 +5,7 @@
   let { variant = 'soft', href, pressed, busy = false, wide = false, disabled, children, ...rest }: Props = $props();
 </script>
 
-{#if href}<a class={["b", variant, { wide }]} {href}>{@render children()}</a>
+{#if href}<a class={["b", variant, { wide }]} {href} {...(/^https?:/.test(href) ? { target: "_blank", rel: "noreferrer" } : {})}>{@render children()}</a>
 {:else}<button type="button" class={["b", variant, { wide, busy }]} disabled={disabled || busy} aria-pressed={pressed} aria-busy={busy || undefined} {...rest}>{@render children()}</button>{/if}
 
 <style>

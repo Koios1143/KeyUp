@@ -1,4 +1,5 @@
 export default {
+  web: { ph: '歌名或歌手，曲庫沒有的也找得到', title: '網路上的歌', tag: '線上', note: '點歌後在背景準備，可以唱時自動排進待唱清單，唱完刪除。', note_keep: '點歌後在背景準備，可以唱時自動排進待唱清單，唱完留在曲庫。', getting: '準備中 {n}%', adding: '新增中 {n}%', keep: '新增到曲庫', keep_now: '留在曲庫', open: '在 {p} 開啟', searching: '正在 YouTube 與 Bilibili 搜尋', failed: '無法搜尋 {p}，到匯入頁查看', failed_h: '目前無法搜尋 {p}。', none: '曲庫和網路上都沒有找到「{q}」' },
   search: '搜尋歌曲', search_ph: '歌名、歌手或注音首字', search_hint: '輸入歌名或歌手', clear: '清除搜尋', add: '點歌', away: '存放在歌曲庫，點歌後會先下載到這台。', fetching: '正在下載「{title}」，完成後自動加入待唱清單', sing: '開始演唱', add_next: '插播', queued: '已點「{title}」，第 {n} 首', queued_now: '「{title}」即將開始', queued_next: '「{title}」已排到下一首', favorite: '加入收藏', unfavorite: '取消收藏', details: '歌曲資料', edit: '編輯歌詞與音高',
   sort: { label: '排序', recent: '最近演唱', added: '最近加入', title: '歌名', artist: '歌手', played: '演唱次數', difficulty: '難度' },
   all_langs: '全部語言', lang: '語言', filter_label: '篩選', random: '隨機選歌',

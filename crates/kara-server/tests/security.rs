@@ -24,7 +24,7 @@ async fn a_plain_tunnel_is_not_the_home_network() {
     // 通道的另一端也能自己加上轉送標頭。
     for at in [("x-nothing", "1"), LAN] {
         let (st, v) = ask(&s, Method::POST, "/profiles", at, None, json!({"name": "Mallory"})).await;
-        assert_eq!((st, &v["code"]), (403, &json!("forbidden")), "{at:?}");
+        assert_eq!((st, &v["code"]), (403, &json!("room_code_required")), "{at:?}");
         let w = s.ws_as(json!({"kind": "remote", "name": "x"}), None, &[at]).await;
         assert!(w.id.is_empty(), "joined the local room from {at:?}");
     }
@@ -64,6 +64,24 @@ async fn outsiders_need_the_room_code() {
     assert_eq!(ask(&s, Method::GET, &format!("/rooms/{number}"), WAN, Some(&g), Value::Null).await.0, 429);
     assert_eq!(s.ws_as(json!({"kind": "remote", "token": g, "room": number}), None, &[WAN]).await.room["error"]["code"], "rate_limited");
     drop(w);
+    s.stop().await;
+}
+#[tokio::test]
+async fn outsiders_can_create_an_account() {
+    let s = start(Opts::default()).await;
+    let number = s.get("/rooms/local", None).await.1["code"].as_str().unwrap().to_string();
+    for (at, outside) in [(WAN, true), (LAN, false)] { assert_eq!(ask(&s, Method::GET, "/info", at, None, Value::Null).await.1["outside"], outside); }
+    let sign_up = |b: Value| ask(&s, Method::POST, "/profiles", WAN, None, b);
+    for b in [json!({"name": "A", "pin": "135790"}), json!({"name": "A", "pin": "135790", "room": "000000"})] { let (st, v) = sign_up(b).await; assert_eq!((st, &v["code"]), (403, &json!("room_code_required"))); }
+    // 沒有 PIN 就不能再從外面登入
+    for pin in [Value::Null, json!("")] { let (st, v) = sign_up(json!({"name": "A", "pin": pin, "room": number})).await; assert_eq!((st, &v["code"]), (400, &json!("invalid_input"))); }
+    let (st, v) = sign_up(json!({"name": "A", "pin": "135790", "room": number})).await;
+    assert_eq!((st, &v["me"]["profile"]["pending"]), (201, &json!(true)), "{v}");
+    assert_eq!(ask(&s, Method::POST, "/auth/login", WAN, None, json!({"profile_id": v["me"]["profile"]["id"], "pin": "135790"})).await.0, 200);
+    // 已經加入的訪客不必再填房號
+    let (g, _) = s.guest("G").await;
+    let (st, v) = ask(&s, Method::POST, "/profiles", WAN, Some(&g), json!({"name": "B", "pin": "135790"})).await;
+    assert_eq!(st, 201, "{v}");
     s.stop().await;
 }
 #[tokio::test]
@@ -293,7 +311,7 @@ async fn guests_leave_other_peoples_songs_alone() {
     singer.send(json!({"type": "play"})).await;
     other.room("singing", |r| r["phase"] == "singing").await;
     let mix = json!({"type": "set_mix", "mix": {"instrumental": 0.0, "lead": 0.0, "backing": 0.0, "mic": 0.0}});
-    let all = [json!({"type": "pause"}), json!({"type": "set_key", "key": 5}), json!({"type": "set_rate", "rate": 0.5}), mix, json!({"type": "set_fill_in", "on": true})];
+    let all = [json!({"type": "pause"}), json!({"type": "set_key", "key": 5}), json!({"type": "set_rate", "rate": 0.5}), mix, json!({"type": "set_fill_in", "on": true}), json!({"type": "set_guide_voice", "voice": "male"})];
     // 沒有錯誤訊息時，下一則 pong 會先到
     for m in &all {
         other.send(m.clone()).await;
@@ -304,6 +322,8 @@ async fn guests_leave_other_peoples_songs_alone() {
     }
     singer.send(json!({"type": "set_key", "key": 2})).await;
     stage.room("the singer may", |r| r["transport"]["key"] == 2).await;
+    singer.send(json!({"type": "set_guide_voice", "voice": "female"})).await;
+    stage.until("one voice as a guide", |m| m["type"] == "transport" && m["transport"]["guide_voice"] == "female").await;
     s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"guests_can_control": true}})).await;
     other.room("rule", |r| r["party"]["can_control"] == "everyone").await;
     other.send(json!({"type": "set_key", "key": 3})).await;
@@ -371,6 +391,38 @@ async fn a_pin_change_ends_api_tokens_and_roles_reach_open_sockets() {
     let mut w = s.ws_as(json!({"kind": "remote", "token": api}), None, &[LAN]).await;
     assert_eq!(s.call(Method::DELETE, &format!("/profiles/{id2}"), Some(&o), Value::Null).await.0, 204);
     while !w.next().await.is_null() {}
+    s.stop().await;
+}
+
+#[tokio::test]
+async fn the_owner_sets_the_pin_of_a_member() {
+    let s = start(Opts { patch: json!({"features": {"public_api": true}}), ..Default::default() }).await;
+    let (o, oid) = s.owner().await;
+    let (m, id) = s.account("M", Role::Member).await;
+    let (n, _) = s.account("N", Role::Member).await;
+    let set = async |by: &str, who: &str, b: Value| s.call(Method::PATCH, &format!("/profiles/{who}"), Some(by), b).await;
+    // 只有擁有者本人可以，API 憑證不行
+    let api = s.post("/tokens", Some(&o), json!({"name": "x", "scope": "control"})).await.1["token"].as_str().unwrap().to_string();
+    for by in [&n, &m, &api] { assert_eq!(set(by, &id, json!({"pin": "246810"})).await.0, 403); }
+    // 規則和其他地方一樣；擁有者的 PIN 只能自己改，也不能順便升成擁有者
+    for b in [json!({"pin": "123"}), json!({"pin": ""}), json!({"pin": "1".repeat(33)}), json!({"pin": "246810", "reset_pin": true}), json!({"pin": "2468", "role": "owner"})] { assert_eq!(set(&o, &id, b.clone()).await.0, 400, "{b}"); }
+    for b in [json!({"pin": "246810"}), json!({"pin": "246810", "role": "member"})] { assert_eq!(set(&o, &oid, b).await.0, 400); }
+    assert_eq!(s.get("/me", Some(&m)).await.0, 200, "nothing has changed so far");
+    // 對方全部登出，連線中斷，之前的鎖定解除
+    let token = s.post("/tokens", Some(&m), json!({"name": "x", "scope": "control"})).await.1["token"].as_str().unwrap().to_string();
+    let mut w = s.ws_as(json!({"kind": "remote", "token": token}), None, &[LAN]).await;
+    let login = async |pin: &str| s.post("/auth/login", None, json!({"profile_id": id, "pin": pin})).await;
+    assert_eq!(set(&o, &id, json!({"pin": "135790"})).await.0, 200);
+    while login("0000").await.0 != 429 {}
+    let (st, p) = set(&o, &id, json!({"pin": "246810"})).await;
+    assert_eq!(st, 200);
+    assert!(p["has_pin"] == true && p.get("pin").is_none(), "{p}");
+    for t in [&m, &token] { assert_eq!(s.get("/me", Some(t)).await.0, 401); }
+    while !w.next().await.is_null() {}
+    assert_eq!(login("135790").await.0, 401);
+    let (st, me) = login("246810").await;
+    assert_eq!(st, 200, "{me}");
+    assert_eq!(s.get("/me", Some(&n)).await.0, 200, "others stay signed in");
     s.stop().await;
 }
 

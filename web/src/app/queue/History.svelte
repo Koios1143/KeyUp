@@ -18,7 +18,7 @@
   let saving = $state(false);
   const list = $derived(room.room?.history ?? []), can = $derived(queue.can);
   const note = (h: HistoryItem) => [t('queue.sung_at', { t: hhmm(h.finished_at) }), singerNames(h.item), h.item.key ? t('queue.key_tag', { k: keyText(h.item.key) }) : '', h.skipped ? t('queue.skipped') : ''].filter(Boolean).join(t('common.sep.comma'));
-  const again = (h: HistoryItem) => { const key = againKey(h, session.me?.profile.id); askAdd.want(h.item.song, { key }, () => room.enqueue(h.item.song, { key })); };
+  const again = (h: HistoryItem) => { const key = againKey(h, session.me?.profile.id); askAdd.want(h.item.song, { key }, (who) => room.enqueue(h.item.song, { key, ...who })); };
 </script>
 
 {#if list.length}

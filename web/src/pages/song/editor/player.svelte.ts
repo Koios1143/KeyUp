@@ -1,3 +1,4 @@
+import { quiet } from '@/lib/state/where.svelte';
 import { fileUrl, type Song } from '@/lib/api';
 
 export const SOURCES = ['original', 'lead', 'instrumental', 'backing'] as const;
@@ -37,7 +38,7 @@ export class Player {
     if (t !== this.seen) { this.seen = t; this.seenAt = n; } return Math.min(this.duration || Infinity, t + (this.waiting || el.paused ? 0 : Math.min(120, n - this.seenAt) * this.rate));
   }
   async play(seg: Segment | null = null) {
-    const el = this.element(this.source); if (!el) { this.failed = true; return; }
+    const el = this.element(this.source); if (!el) { this.failed = true; return; } if (!quiet.ask(this.hush)) { this.halt(); return; }
     if (this.el && this.el !== el) this.el.pause(); this.el = el; this.failed = false; this.segment = seg;
     let from = seg ? (seg.loop && this.pos > seg.a && this.pos < seg.b - 60 ? this.pos : seg.a) : this.pos; if (from >= this.duration - 50) from = 0;
     el.playbackRate = this.rate; this.put(el, from); this.playing = true;
@@ -50,7 +51,8 @@ export class Player {
     if (s && t >= s.b) { if (s.loop) this.put(this.el, s.a); else { this.halt(); this.pos = this.at = s.a; this.onframe(); return; } }
     this.onframe(); this.raf = requestAnimationFrame(this.frame);
   };
-  private halt() { cancelAnimationFrame(this.raf); this.playing = false; this.waiting = false; this.segment = null; this.at = this.pos; this.el?.pause(); this.onframe(); }
+  private hush = () => this.pause();
+  private halt() { quiet.done(this.hush); cancelAnimationFrame(this.raf); this.playing = false; this.waiting = false; this.segment = null; this.at = this.pos; this.el?.pause(); this.onframe(); }
   pause() { if (!this.playing) return; this.pos = this.now(); this.halt(); }
   toggle(seg: Segment | null = null) { if (this.playing) this.pause(); else void this.play(seg); }
   /** 使用者跳到某處：離開正在播放的片段。 */

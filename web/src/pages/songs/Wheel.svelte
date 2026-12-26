@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Plus } from '@lucide/svelte';
+  import { Globe, LoaderCircle, Plus } from '@lucide/svelte';
   import { untrack } from 'svelte';
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
@@ -10,14 +10,15 @@
   import { heads, nameOf } from './groups';
   import KeyPick from './KeyPick.svelte';
   import { lib } from './library.svelte';
+  import { hitOf, online } from './online.svelte';
   import Row from './Row.svelte';
 
   let { onconfirm, song, leaving = false, key = $bindable(0), roomy = $bindable(false), cover = $bindable() }: { onconfirm: (s: Song) => void; song: Song | undefined; /** 開始演唱：其他列退場，只留下選中的 */ leaving?: boolean; key?: number; /** 選中的列已展開 */ roomy?: boolean; /** 選中歌曲的封面，開始演唱時移動到舞台 */ cover?: HTMLElement } = $props();
   let h = $state(800), w = $state(900), rem = $state(1), pos = $state(lib.index), foc = $state(lib.index); const today = Date.now();
-  const low = $derived(h < 420), open = $derived(!low && w / rem >= 640 && !lib.picking); $effect(() => { roomy = open; });
+  const low = $derived(h < 420), open = $derived(!low && w / rem >= 640 && !lib.picking && !hitOf(lib.song)); $effect(() => { roomy = open; });
   const H = $derived((low ? 60 : 80) * rem), ROW = $derived(H + 7 * rem), BIG = $derived((low ? 84 : open ? 212 : 132) * rem), HEAD = $derived((low ? 34 : 46) * rem);
   const half = $derived(Math.ceil(h / 2 / ROW) + 2);
-  const from = $derived(Math.max(0, Math.round(pos) - half)), to = $derived(Math.min(lib.items.length, Math.round(pos) + half + 1));
+  const from = $derived(Math.max(0, Math.round(pos) - half)), to = $derived(Math.min(lib.rows.length, Math.round(pos) + half + 1));
   /** 分組標題，與每一列前面累計有幾個標題。搜尋結果依相關程度排列，不分組。 */
   const titles = $derived(lib.q.trim() ? [] : heads(lib.items, lib.sort, today)), before = $derived.by(() => { let n = 0; return titles.map((x) => (x ? ++n : n)); });
 
@@ -27,7 +28,7 @@
   // 捲動位置（pos）與選取（foc）分開：滾輪和拖曳只是瀏覽，不會換歌；點選或按方向鍵才會。
   // 兩者都像彈簧一樣追著目標；跟著選取走時稍微越過再回來，瀏覽時不越過。
   let raf = 0, last = 0, speed = 0, turn = 0, aim = lib.index, free = false, drag = $state(false);
-  const clampPos = (p: number) => Math.max(-0.4, Math.min(lib.items.length - 0.6, p)), wakeUp = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
+  const clampPos = (p: number) => Math.max(-0.4, Math.min(lib.rows.length - 0.6, p)), wakeUp = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(step); } };
   /** 回到選中的歌。 */
   export function home() { free = false; aim = lib.index; wakeUp(); }
   /** 按下的那一列閃一下。 */
@@ -56,7 +57,7 @@
   function onwheel(e: WheelEvent) { e.preventDefault(); if (e.ctrlKey) return; free = true; aim = clampPos(aim + (e.deltaY * (e.deltaMode ? 33 : 1) * 1.4) / ROW); wakeUp(); }
   let y0 = 0, p0 = 0, moved = false, vy = 0, ly = 0, y1 = 0, /** 右鍵拖曳過，放開時不開選單 */ swept = false;
   /** 按住右鍵拖曳：整份清單對應到畫面高度，歌多時一下就能到想去的地方。 */
-  function jump(e: PointerEvent) { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), k = Math.max(0, Math.min(1, (e.clientY - r.top - r.height * 0.2) / (r.height * 0.6))); free = true; aim = clampPos(k * (lib.items.length - 1)); wakeUp(); }
+  function jump(e: PointerEvent) { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), k = Math.max(0, Math.min(1, (e.clientY - r.top - r.height * 0.2) / (r.height * 0.6))); free = true; aim = clampPos(k * (lib.rows.length - 1)); wakeUp(); }
   function down(e: PointerEvent) { if (e.button === 2) { y1 = e.clientY; swept = false; return; } if (e.button) return; y0 = ly = e.clientY; p0 = pos; moved = false; vy = 0; }
   function moveP(e: PointerEvent) {
     if (e.buttons === 2) { if (!swept && Math.abs(e.clientY - y1) < 6) return; if (!swept) { swept = true; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } jump(e); return; } if (e.buttons !== 1) return; if (!moved && Math.abs(e.clientY - y0) < 6) return;
@@ -64,20 +65,24 @@
     vy = vy * 0.6 + (e.clientY - ly) * 0.4; ly = e.clientY; pos = aim = clampPos(p0 - (e.clientY - y0) / ROW);
   }
   function up() { if (!moved) return; drag = false; free = true; aim = clampPos(pos - (vy * 8) / ROW); wakeUp(); setTimeout(() => (moved = false)); }
-  function pick(i: number) { if (moved || leaving) return; if (lib.picking) { lib.toggle(lib.items[i]); lib.go(i); } else if (i === lib.index) onconfirm(lib.items[i]); else lib.go(i); }
+  function pick(i: number) { if (moved || leaving) return; if (lib.picking) { if (hitOf(lib.rows[i])) return; lib.toggle(lib.rows[i]); lib.go(i); } else if (i === lib.index) onconfirm(lib.rows[i]); else lib.go(i); }
 </script>
 
 <div class={['w', { leaving }]} {onwheel} bind:clientWidth={w}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <ul bind:clientHeight={h} role="listbox" aria-label={t('common.songs')} aria-multiselectable={lib.picking} tabindex="0" aria-activedescendant={lib.song ? `opt-${lib.song.id}` : undefined} onpointerdown={down} onpointermove={moveP} onpointerup={up} onpointercancel={up} oncontextmenu={(e) => { if (swept) e.preventDefault(); }}>
-    {#each lib.items.slice(from, to) as s, k (s.id)}{const i = $derived(from + k)}
+    {#each lib.rows.slice(from, to) as s, k (s.id)}{const i = $derived(from + k)}
       <Row song={s} on={i === lib.index} {open} narrow={w / rem < 540} place={place(i)} {rem} at={queued.get(s.id)} {today} onclick={() => pick(i)} bind:cover />
     {/each}
   </ul>
   {#each titles.slice(from, to) as x, k (from + k)}{#if x}{const p = $derived(place(from + k))}<p class="head" aria-hidden="true" style:height="{HEAD}px" style:transform="translate3d({p.x}px, {p.y - p.h / 2 - HEAD}px, 0)"><span>{nameOf(x)}</span></p>{/if}{/each}
   {#if open && song && settled}<div class="open" style:transform="translate3d({here.x}px, {here.y - here.h / 2}px, 0)" style:--h="{BIG}px"><Decide {song} size={50 * rem} /><div class="set"><KeyPick {song} bind:key /></div></div>{/if}
-  {#if to === lib.items.length && !lib.q && lib.filter === 'all' && !lib.lang && !lib.picking && canImport()}{const p = $derived(place(lib.items.length))}
+  {#if to === lib.rows.length && !lib.q && lib.filter === 'all' && !lib.lang && !lib.picking && canImport()}{const p = $derived(place(lib.rows.length))}
     <a class="more" href="/import" draggable="false" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><Plus size={24 * rem} /></span>{t('songs.more_songs')}</a>{/if}
+  <!-- 搜尋時，清單最後說明上網找得怎麼樣 -->
+  {#if to === lib.rows.length && (online.waiting || online.failed)}{const p = $derived(place(lib.rows.length))}
+    {#if online.failed}<a class="more" href="/import?q={encodeURIComponent(lib.q.trim())}" draggable="false" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><Globe size={24 * rem} /></span>{t('songs.web.failed', { p: online.failed })}</a>
+    {:else}<p class="more" role="status" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><LoaderCircle class="spin" size={24 * rem} /></span>{t('songs.web.searching')}</p>{/if}{/if}
 </div>
 
 <style>
@@ -91,5 +96,5 @@
   .set { display: flex; flex-wrap: wrap; align-items: center; gap: 8px calc(16px * var(--scale)); }
   /* 開始演唱：其他列往右退場，選中的留到最後 */
   .w :global(li), .head, .more, .open { transition: translate .5s var(--ease), opacity .22s; } .leaving :global(li[aria-selected='false']), .leaving :is(.head, .more) { translate: 180px 0; opacity: 0; } .leaving .open { opacity: 0; }
-  .more { position: absolute; top: 0; left: 64px; display: flex; align-items: center; gap: calc(16px * var(--scale)); padding: 0 calc(16px * var(--scale)) 0 calc(8px * var(--scale)); color: var(--ink); font-weight: 700; text-shadow: 0 1px 12px rgb(0 0 0 / .6); } .more span { display: grid; place-items: center; height: calc(52px * var(--scale)); aspect-ratio: 1; border-radius: var(--radius); background: rgb(7 7 9 / .62); } .more:hover { text-decoration: underline; text-underline-offset: 4px; }
+  .more { position: absolute; top: 0; left: 64px; display: flex; align-items: center; gap: calc(16px * var(--scale)); padding: 0 calc(16px * var(--scale)) 0 calc(8px * var(--scale)); color: var(--ink); font-weight: 700; text-shadow: 0 1px 12px rgb(0 0 0 / .6); } .more span { display: grid; place-items: center; height: calc(52px * var(--scale)); aspect-ratio: 1; border-radius: var(--radius); background: rgb(7 7 9 / .62); } a.more:hover { text-decoration: underline; text-underline-offset: 4px; }
 </style>

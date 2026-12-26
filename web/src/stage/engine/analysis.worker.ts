@@ -5,9 +5,10 @@ import { Timeline } from './clock';
 import type { Detector } from './detector';
 import { loadDsp, parseLive, type Dsp, type WasmBleed, type WasmScorer } from './dsp';
 import { expectedNotes } from './expected';
+import { whoseTurn } from '@/lib/relay';
 import { FillIn } from './fillin';
 import type { FromPlayer } from './player.worklet';
-import { Take, type Recorded, type Voiced } from './take';
+import { Keys, Take, type Recorded, type Voiced } from './take';
 
 /** `who` 是這個人在這首歌裡固定的代號；mic 為 null 代表目前沒有麥克風，成績先留著。 */
 export type Voice = { who: string; part: Part; scorePart: Part; mic: number | null };
@@ -37,9 +38,11 @@ type Mic = { port: MessagePort; det: Detector; bleed: WasmBleed | null; next: nu
 let sr = 48000, dsp: Dsp | null = null, player: MessagePort | null = null, rt = 0.05, useBleed = false, useFill = false, fillTo = 0.9, shift = 0;
 /** 每個人一份成績，直到交出或換歌。麥克風中途不見的人也留著，成績才涵蓋整首歌。 */
 const scorers = new Map<string, WasmScorer>(); let terms = '';
-let voices: Voice[] = [], remote: Part[] = [], fill = new FillIn(null), lastTick = 0, sent = 0, shared = false, notes: Chart['notes'] = [], key = 0;
+let voices: Voice[] = [], remote: Part[] = [], fill = new FillIn(null), lastTick = 0, sent = 0, shared = false, notes: Chart['notes'] = [], sheet: Chart | null = null, key = 0;
 /** 每組人一份原聲，和用哪支麥克風無關：中途換麥克風仍接在同一份。 */
-const takes = new Map<string, Take>(); let recorded = new Map<number, string>(), speed = 1;
+const takes = new Map<string, Take>(); let recorded = new Map<number, string>(), speed = 1, keys = new Keys();
+/** 速度改變後，錄到的聲音和歌曲的對應不同，從頭錄。 */
+const paced = (rate: number) => { if (rate === speed) return; speed = rate; takes.clear(); keys = new Keys(); };
 const time = new Timeline(6), mics = new Map<number, Mic>(), remoteVoiced = new Map<Part, number>();
 const refs = new Map<number, { l: Float32Array; r: Float32Array; guide: Float32Array }>(); let guide: Detector | null = null;
 
@@ -62,13 +65,13 @@ function onMic(index: number, frame: number, data: Float32Array) {
   const m = mics.get(index); if (!m || !dsp) return;
   if (m.record) m.record.data.push(data.slice());
   const key_ = recorded.get(index);
-  if (key_ !== undefined) { const hear = frame / sr - (m.rt ?? rt); if (time.rate(hear) > 0) { let x = takes.get(key_); if (!x) takes.set(key_, (x = new Take(key_, sr))); x.push(time.position(hear) / 1000 / speed, data); } }
+  if (key_ !== undefined) { const hear = frame / sr - (m.rt ?? rt); if (time.rate(hear) > 0) { let x = takes.get(key_); if (!x) takes.set(key_, (x = new Take(key_, sr))); const ms = time.position(hear); x.mic = index; x.push(ms / 1000 / speed, data); keys.sung(ms, ms + (data.length / sr) * 1000 * speed, key); } }
   if (Math.abs(frame - m.next) > 1) { m.det.reset(); m.bleed?.reset(); m.origin = frame; }
   m.next = frame + data.length;
   const clean = m.bleed && useBleed && (m.rt === null || shared) ? m.bleed : null; // 現場收音時，手機也聽得到伴奏
   if (clean) { const r = refs.get(Math.round(frame / 480)); clean.process(data, r?.l ?? new Float32Array(data.length), r?.r ?? new Float32Array(data.length)); }
-  const lag = clean ? clean.latencyMs() : 0;
-  if (shared) { const hear = m.next / sr - lag / 1000 - 0.03 - (m.rt ?? rt); m.det.setExpected?.(time.rate(hear) > 0 ? expectedNotes(notes, time.position(hear) - shift, voices.find((v) => v.mic === index)?.scorePart ?? 'all', key) : new Float32Array()); }
+  const lag = clean ? clean.latencyMs() : 0, seats = voices.filter((v) => v.mic === index);
+  if (shared) { const hear = m.next / sr - lag / 1000 - 0.03 - (m.rt ?? rt); m.det.setExpected?.(time.rate(hear) > 0 ? expectedNotes(notes, time.position(hear) - shift, seats.length === 1 ? seats[0].scorePart : 'all', key) : new Float32Array()); }
   const n = m.det.push(data); clean?.filter(m.det);
   const frames: PitchFrame[] = [];
   for (let i = 0; i < n; i++) {
@@ -77,8 +80,11 @@ function onMic(index: number, frame: number, data: Float32Array) {
     if (time.rate(hear) > 0) frames.push({ t_ms: time.position(hear), midi: Number.isNaN(midi) ? null : midi, confidence, rms_db: db });
   }
   if (++m.count >= 5) { post({ t: 'level', mic: index, db: m.peak, midi: m.midi }); m.count = 0; m.peak = -120; m.midi = null; }
-  if (frames.length) for (const v of voices) {
-    if (v.mic !== index) continue; post({ t: 'pitch', part: v.part, frames }); const s = scorers.get(v.who); if (!s) continue;
+  if (frames.length && seats.length) { // 傳著唱：畫面上只有輪到的人
+    const who = seats.length > 1 ? whoseTurn(sheet, seats.map((v) => v.scorePart), frames[0].t_ms - shift) : null; post({ t: 'pitch', part: (seats.find((v) => v.scorePart === who) ?? seats[0]).part, frames });
+  }
+  if (frames.length) for (const v of seats) {
+    const s = scorers.get(v.who); if (!s) continue;
     for (const f of frames) { const live = s.push(f.t_ms - shift, f.midi ?? NaN, f.confidence, f.rms_db); if (live) post({ t: 'live', score: { ...parseLive(live), part: v.part } }); }
   }
 }
@@ -95,13 +101,13 @@ async function handle(m: ToWorker) {
     case 'load': {
       const chart = m.chart ? JSON.stringify(m.chart) : '', now = JSON.stringify([m.difficulty, m.scoring, m.shared, chart]), same = m.keep && now === terms, old = new Map(voices.map((v) => [v.who, v.scorePart])); terms = now;
       if (!same) { freeScorers(); shift = 0; fill = new FillIn(m.chart); sent = -1; remoteVoiced.clear(); }
-      if (shared && !m.shared) for (const x of mics.values()) x.det.setExpected?.(new Float32Array()); shared = m.shared; notes = m.chart?.notes ?? []; key = m.key; speed = m.rate; voices = m.voices; remote = m.remote;
+      if (shared && !m.shared) for (const x of mics.values()) x.det.setExpected?.(new Float32Array()); shared = m.shared; sheet = m.chart; notes = m.chart?.notes ?? []; key = m.key; paced(m.rate); voices = m.voices; remote = m.remote;
       // 已經不在演唱名單，或改唱別的句子的人重新算
       for (const [who, s] of scorers) if (voices.find((v) => v.who === who)?.scorePart !== old.get(who)) { s.free(); scorers.delete(who); }
       if (!dsp?.scorer || !m.scoring || !m.chart?.notes.length) break; const ref = m.f0 ? JSON.stringify(m.f0) : undefined;
       for (const v of voices) if (v.mic !== null && !scorers.has(v.who)) try { const s = new dsp.scorer(chart, v.scorePart, m.key, m.difficulty, ref); s.setRate(m.rate); scorers.set(v.who, s); } catch (e) { console.error('[stage] scorer', e); } break;
     }
-    case 'tune': key = m.key; speed = m.rate; for (const s of scorers.values()) { s.setKey(m.key); s.setRate(m.rate); } break;
+    case 'tune': key = m.key; paced(m.rate); for (const s of scorers.values()) { s.setKey(m.key); s.setRate(m.rate); } break;
     case 'shift': shift = m.ms; break;
     case 'options': rt = m.rt; useBleed = m.bleed; fillTo = m.fillTo; if (useFill && !m.fill) { fill.level = 0; sent = 0; player?.postMessage({ t: 'fill', level: 0, to: fillTo }); } useFill = m.fill; if (!useBleed) refs.clear(); break;
     case 'mic': addMic(m.index, m.port); break;
@@ -109,8 +115,8 @@ async function handle(m: ToWorker) {
     case 'mic-delay': { const x = mics.get(m.index); if (x) x.rt = m.rt; break; }
     case 'voiced': remoteVoiced.set(m.part, performance.now() + 250); break;
     case 'finish': { const results: { who: string; score: ScoreResult }[] = []; for (const [who, s] of scorers) try { results.push({ who, score: JSON.parse(s.finish()) as ScoreResult }); } catch (e) { console.error('[stage] finish', e); } scorers.clear(); post({ t: 'finished', id: m.id, results }); break; }
-    case 'record': recorded = new Map(m.mics.map((x) => [x.mic, x.key])); for (const k of takes.keys()) if (!k.split(',').every((p) => m.people.includes(p))) takes.delete(k); break;
-    case 'voices': { const list: Voiced[] = []; for (const [k, x] of takes) { const wav = x.wav(); if (wav) list.push({ people: k.split(','), heard: x.heard, wav }); } takes.clear(); post({ t: 'voices', id: m.id, list }); break; }
+    case 'record': recorded = new Map(m.mics.map((x) => [x.mic, x.key])); for (const k of takes.keys()) if (!k.split(',').every((p) => m.people.includes(p))) takes.delete(k); if (!takes.size && !recorded.size) keys = new Keys(); break;
+    case 'voices': { const list: Voiced[] = []; for (const [k, x] of takes) { const wav = x.wav(); if (wav) list.push({ people: k.split(','), mic: x.mic, heard: x.heard, wav, rate: speed, keys: keys.marks(key) }); } takes.clear(); keys = new Keys(); post({ t: 'voices', id: m.id, list }); break; }
     case 'calibrate': {
       const x = mics.get(m.mic); if (!x) { post({ t: 'calibrated', id: m.id, result: { roundTripMs: 0, confidence: 0 } }); break; }
       const from = x.next; x.record = { from, data: [] };

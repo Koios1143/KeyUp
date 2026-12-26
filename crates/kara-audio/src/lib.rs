@@ -7,7 +7,7 @@
 //! capture callbacks ───────────microphone rings──────────┘         fill-in level ◀──┘   events, recorder
 //! ```
 //! The callbacks use ring buffers and atomics only. [`Engine`] owns the devices; [`OfflineEngine`]
-//! runs the very same code without any, for tests and rendering to files.
+//! runs the very same code without any, for tests. [`take`] turns recordings into finished files.
 
 mod analysis;
 mod calibrate;
@@ -19,6 +19,7 @@ mod error;
 mod events;
 mod external;
 mod fillin;
+mod flac;
 mod mic;
 mod offline;
 mod record;
@@ -26,6 +27,7 @@ mod render;
 mod shared;
 mod source;
 mod stretch;
+pub mod take;
 mod timeline;
 #[cfg(windows)]
 mod win;
@@ -37,7 +39,7 @@ pub use error::{Error, Result};
 pub use external::{Capture, EXTERNAL_DEVICE, ExternalMic, ExternalStatus};
 pub use events::{AudioEvent, MicLevel, MicResult};
 pub use offline::{OfflineConfig, OfflineEngine};
-pub use record::{RecordFormat, RecordOptions};
+pub use record::{RecordOptions, Recorded, RecordedVoice};
 pub use shared::now_ns as clock_ns;
 pub use source::{SongPaths, StemFile};
 

@@ -54,5 +54,7 @@ export class LyricsView {
   }
   /** 捲動版面中，y（CSS 像素）落在哪一句。 */
   hit(y: number): PLine | null { const b = this.boxes.find((x) => y >= x.y0 && y < x.y1); return b ? (this.p?.lines[b.index] ?? null) : null; }
+  /** 兩行版面最高的一段佔多少（畫布像素），從下緣算起。名片放在這上面就不會蓋到歌詞。 */
+  get tall() { if (this.dirty) this.build(); return Math.max(0, ...this.slotH.map((m) => m.reduce((a, b) => a + b, 0) + (m.length - 1) * this.size * 0.2)); }
   dispose() { this.clear(); }
 }

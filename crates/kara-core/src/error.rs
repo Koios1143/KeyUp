@@ -26,6 +26,8 @@ model! {
         UploadQuota,
         /// 單一檔案超過大小上限。
         FileTooLarge,
+        /// 歌曲超過派對規則的長度上限，幾分鐘在 [`ApiError::limit`]。
+        SongTooLong,
         /// 輪播背景的檔案數已達上限。
         BackgroundLimit,
         /// 需要先下載工具，使用者還沒同意。項目在 [`ApiError::items`]。
@@ -36,7 +38,7 @@ model! {
 }
 
 model! {
-    /// 待唱上限：`max` 首。`personal` 是房主替這個帳號另外設定的，否則是所有人的規則。
+    /// 待唱上限：`max` 首；`SongTooLong` 時是幾分鐘。`personal` 是房主替這個帳號另外設定的，否則是所有人的規則。
     pub struct LimitHit { pub max: u32, pub personal: bool, pub name: Option<String> }
 }
 
@@ -51,7 +53,7 @@ model! {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(feature = "ts", ts(as = "Option<Vec<crate::NeededItem>>", optional))]
         pub items: Vec<crate::NeededItem>,
-        /// `QueueLimit` 時是誰的上限、幾首。其他錯誤沒有。
+        /// `QueueLimit` 時是誰的上限、幾首；`SongTooLong` 時 `max` 是幾分鐘。其他錯誤沒有。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         pub limit: Option<LimitHit>,
@@ -62,6 +64,11 @@ impl ApiError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         let retryable = matches!(code, ErrorCode::RateLimited | ErrorCode::Offline | ErrorCode::SourceUnavailable | ErrorCode::GpuOutOfMemory | ErrorCode::WorkerUnavailable | ErrorCode::FileHeld);
         Self { code, message: message.into(), retryable, items: vec![], limit: None }
+    }
+}
+impl ApiError {
+    pub fn song_too_long(minutes: u32) -> Self {
+        Self { limit: Some(LimitHit { max: minutes, personal: false, name: None }), ..Self::new(ErrorCode::SongTooLong, format!("longer than {minutes} minutes")) }
     }
 }
 impl std::fmt::Display for ApiError {

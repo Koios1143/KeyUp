@@ -145,6 +145,7 @@ function main() {
   const doc = [
     '第三方軟體授權\nThird-party software licences\n\n本程式碼採用 MIT 或 Apache-2.0。以下是成品裡包含的第三方套件與授權全文。\nyt-dlp、FFmpeg、Deno、uv、Python 套件與模型不包含在成品裡，使用時才從原作者的網站下載。它們的授權列在最後面。\nMPL-2.0 套件的原始碼可從列出的網址取得，本程式沒有修改。\n',
     part('套件清單 / Packages', rows.map((p) => `${p.name} ${p.version}\n    ${p.chosen.join(' AND ')}    ${p.url}`).join('\n')),
+    part('動態表情圖案 / Animated emoji (web/src/lib/rtc/emoji)', 'Animated Noto Emoji, Copyright Google LLC, CC BY 4.0\nhttps://googlefonts.github.io/noto-emoji-animation/\nhttps://creativecommons.org/licenses/by/4.0/legalcode\n\n縮小成 224 像素並降低影格率，另各取一格當靜止圖。\nResized to 224 pixels with fewer frames; one frame of each is used as a still image.'),
     ...own,
     ...(bare.length ? [part('套件裡沒有附授權全文 / No licence text in the package', bare.map((p) => `${p.name} ${p.version}: ${p.chosen.join(' AND ')}${p.authors.length ? `, Copyright (c) ${p.authors.map((x) => x.replace(/ *<.*>/, '')).join(', ')}` : ''}`).join('\n') + '\n\n授權全文與下方其他採用相同授權的套件相同。\nThe licence texts are the same as those of the other packages under the same licence below.')] : []),
     ...[...groups.values()].sort((a, b) => b.by.length - a.by.length).map((g) => part(g.by.join(', '), g.text)),

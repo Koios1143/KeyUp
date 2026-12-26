@@ -1,5 +1,6 @@
 /** 示範歌手：有滑音、抖音，也會唱偏。只在 mock 模式使用。 */
 import type { Chart, Judge, LineScore, Note, Part, Performance, PitchFrame, QueueItem, Rank, Tip } from '@/lib/api/types';
+import { applyPlan, EACH } from '@/lib/take/plan';
 import { credit } from '../chart/hits';
 import type { Stage } from '../stage.svelte';
 
@@ -12,8 +13,9 @@ const rank = (n: number): Rank => (n >= 98 ? 'sss_plus' : n >= 95 ? 'sss' : n >=
 const TIPS: Tip[] = ['flat', 'late_start', 'dropped_tail', 'unstable', 'slow_slide'];
 function lineScores(c: Chart, p: Part, w: number): LineScore[] { return c.lines.flatMap((l, i): LineScore[] => { if (l.background) return []; const ns = c.notes.filter((n) => n.line === i && mine(n, p)); if (!ns.length) return []; let s = 0, k = 0; for (const n of ns) for (let t = n.start_ms; t < n.end_ms; t += 20) { s += credit(sing(n, t, w) - n.midi); k++; } const score = Math.min(100, (s / k) * 100 - (ACE && !w ? 0 : rnd(i * 5.1 + w) * 14) + 4 + (ACE && !w ? 8 : 0)); return [{ line_id: l.id, score, judge: judge(score), cents_offset: score > 88 ? 3 : -18 - rnd(i) * 30, timing_ms: rnd(i + 2) * 60, tip: score > 88 ? 'accurate' : TIPS[i % TIPS.length] }]; }); }
 export function simulated(c: Chart, item: QueueItem): Performance[] {
-  return item.singers.map((s, w) => { const part = (['a', 'b', 'c', 'd'] as const)[w], lines = lineScores(c, item.song.parts > 1 && item.singers.length > 1 ? s.part : 'all', w), avg = lines.reduce((a, l) => a + l.score, 0) / lines.length, total = Math.min(100, avg + 1.2);
-    return { id: `demo${w}`, song_id: item.song.id, song_title: item.song.title, song_artist: item.song.artist, profile_id: s.profile?.id ?? null, part, key: item.key, rate: item.rate, partners: [], personal_best: w === 0, sung_at: Date.now(), recording: null, room_id: null, score: { total, rank: rank(total), bonus: 1.2, breakdown: { pitch: avg + 1, stability: avg - 6, expression: avg - 3, rhythm: avg + 2, long_tone: avg - 9, technique: 61 }, lines, techniques: [{ kind: 'vibrato', start_ms: 9000, end_ms: 10000 }, { kind: 'vibrato', start_ms: 19000, end_ms: 20000 }, { kind: 'scoop', start_ms: 29000, end_ms: 29300 }], max_combo: 31, coverage: 1, difficulty: 'normal', trace_hop_ms: 20, trace: [] } }; });
+  const plan = item.relay?.plan, chart = applyPlan(c, plan);
+  return item.singers.map((s, w) => { const part = plan ? s.part : EACH[w], lines = lineScores(chart, plan || (item.song.parts > 1 && item.singers.length > 1) ? s.part : 'all', w), avg = lines.reduce((a, l) => a + l.score, 0) / lines.length, total = Math.min(100, avg + 1.2);
+    return { id: `demo${w}`, song_id: item.song.id, song_title: item.song.title, song_artist: item.song.artist, profile_id: s.profile?.id ?? null, part, key: item.key, rate: item.rate, partners: [], personal_best: w === 0, sung_at: Date.now(), recording: item.record && s.profile && !item.unrecorded.includes(s.profile.id) ? '#' : null, room_id: null, take: item.id, relay: plan || null, score: { total, rank: rank(total), bonus: 1.2, breakdown: { pitch: avg + 1, stability: avg - 6, expression: avg - 3, rhythm: avg + 2, long_tone: avg - 9, technique: 61 }, lines, techniques: [{ kind: 'vibrato', start_ms: 9000, end_ms: 10000 }, { kind: 'vibrato', start_ms: 19000, end_ms: 20000 }, { kind: 'scoop', start_ms: 29000, end_ms: 29300 }], max_combo: 31, coverage: 1, difficulty: 'normal', trace_hop_ms: 20, trace: [] } }; });
 }
 /** 依目前播放位置送出示範歌聲與分數。 */
 export function attach(stage: Stage): () => void {

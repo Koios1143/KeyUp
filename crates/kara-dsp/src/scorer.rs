@@ -3,6 +3,10 @@
 //! Frames land in a 10 ms grid over song time. Singing a passage again overwrites that part of the
 //! grid, so loops and seeks need no special bookkeeping. A line is judged once its last note is
 //! over; `finish` judges everything again with full knowledge of the singer's level.
+//!
+//! With `Part::All` one voice sings everything. Where two parts sing something different at the same
+//! time, their lines are rivals (`SLine::rivals`): the one sung better counts, the others are treated
+//! as if they were not in the chart.
 
 use crate::technique;
 use crate::util::{falloff, mean, median, smooth_box, std_dev};
@@ -46,6 +50,19 @@ const SAID_PAUSE_MS: f64 = 150.0;
 const CONSONANT: usize = 12;
 /// For spoken lines: being there with the words, and starting them on time.
 const SAID_THERE: f32 = 0.6;
+/// Notes of different parts that overlap for less than this (ms) just follow each other.
+const TOUCH_MS: f64 = 60.0;
+/// Lines of different parts are rivals from this overlap on (share of the shorter one), if they
+/// differ for this share of what the shorter one sings meanwhile.
+const RIVAL_OVERLAP: f64 = 0.35;
+const RIVAL_CLASH: f64 = 0.25;
+/// A missed note is excused when the singer was on a note of another part for this share of it.
+const ELSEWHERE: f32 = 0.4;
+/// Share of a line that was hit from which it is clear that somebody sings it, or does not.
+const ON_IT: f32 = 0.6;
+const OFF_IT: f32 = 0.4;
+/// Any voice makes a said line look good, so it has to be this much better than a sung rival.
+const SAID_TRUST: f32 = 0.8;
 
 #[derive(Clone, Copy)]
 struct Slot {
@@ -72,8 +89,13 @@ struct SNote {
     prev: Option<(f32, f64)>,
     gap_after: f64,
     next_midi: Option<f32>,
+    /// Different notes of other parts at the same time, as (line, note). Only with `Part::All`.
+    clash: Vec<(usize, usize)>,
 }
 impl SNote {
+    fn new(start: f64, end: f64, midi: f32, weight: f32) -> Self {
+        Self { start, end, midi, weight, doubtful: false, spoken: midi.is_nan(), gap_before: 1000.0, prev: None, gap_after: 1000.0, next_midi: None, clash: vec![] }
+    }
     fn ms(&self) -> f32 {
         (self.end - self.start) as f32
     }
@@ -81,10 +103,20 @@ impl SNote {
 
 struct SLine {
     id: Id,
+    part: Part,
     start: f64,
     end: f64,
     notes: Vec<SNote>,
     eval: Option<LineEval>,
+    /// Lines of other parts that one voice cannot sing as well. Empty for nearly all lines.
+    rivals: Vec<usize>,
+    /// For lines with rivals: whether this is the one that counts. `None` while that is open.
+    counts: Option<bool>,
+}
+impl SLine {
+    fn out(&self) -> bool {
+        self.counts == Some(false)
+    }
 }
 
 #[derive(Clone)]
@@ -133,6 +165,10 @@ pub struct Scorer {
     difficulty: Difficulty,
     rate: f32,
     lines: Vec<SLine>,
+    /// Lines with rivals, by start time.
+    duels: Vec<usize>,
+    /// Lines with rivals whose result was decided but not reported yet.
+    ready: Vec<usize>,
     reference: Option<(f32, Vec<f32>)>,
     /// Pitch line of the original singer, one value per slot; NaN where nobody sings.
     melody: Vec<f32>,
@@ -151,10 +187,13 @@ pub struct Scorer {
 }
 
 impl Scorer {
-    /// `key` is the transposition being played, in semitones. `Part::All` scores every part.
+    /// `key` is the transposition being played, in semitones. `Part::All` scores every part, and
+    /// only the better one where parts sing different notes at the same time.
     pub fn new(chart: &Chart, part: Part, key: i8, difficulty: Difficulty) -> Self {
         let lines = prepare(chart, part);
         let end = lines.iter().map(|l| l.end).fold(0.0, f64::max);
+        let mut duels: Vec<usize> = (0..lines.len()).filter(|i| !lines[*i].rivals.is_empty()).collect();
+        duels.sort_by(|a, b| lines[*a].start.total_cmp(&lines[*b].start));
         Self {
             part,
             key,
@@ -162,6 +201,8 @@ impl Scorer {
             rate: 1.0,
             slots: vec![EMPTY; (((end + 30_000.0) / SLOT_MS) as usize).min(MAX_SLOTS)],
             lines,
+            duels,
+            ready: vec![],
             reference: None,
             melody: vec![],
             cursor: None,
@@ -189,7 +230,9 @@ impl Scorer {
             .collect();
         let support = |n: &SNote| {
             let (a, b) = span(n.start, n.end);
-            (a..b).filter(|s| melody.get(*s).is_some_and(|m| (m - n.midi).abs() <= SUPPORT_RANGE)).count() as f32 / (b - a) as f32
+            // While the line follows another part, it says nothing about this note.
+            let other = |s: usize, m: f32| n.clash.iter().map(|c| &self.lines[c.0].notes[c.1]).any(|o| (m - o.midi).abs() <= SUPPORT_RANGE && (span(o.start, o.end).0..span(o.start, o.end).1).contains(&s));
+            (a..b).filter(|s| melody.get(*s).is_some_and(|m| (m - n.midi).abs() <= SUPPORT_RANGE || other(*s, *m))).count() as f32 / (b - a) as f32
         };
         let notes = || self.lines.iter().flat_map(|l| &l.notes).filter(|n| !n.spoken);
         let all: f32 = notes().map(SNote::ms).sum();
@@ -197,8 +240,8 @@ impl Scorer {
         if notes().map(|n| support(n) * n.ms()).sum::<f32>() < 0.4 * all {
             return self;
         }
-        for n in self.lines.iter_mut().flat_map(|l| &mut l.notes).filter(|n| !n.spoken) {
-            let x = support(n);
+        let found: Vec<f32> = notes().map(support).collect();
+        for (n, x) in self.lines.iter_mut().flat_map(|l| &mut l.notes).filter(|n| !n.spoken).zip(found) {
             n.doubtful = x < SUPPORT;
             n.weight *= DOUBT_WEIGHT + (1.0 - DOUBT_WEIGHT) * (x / SUPPORT).min(1.0);
         }
@@ -231,6 +274,16 @@ impl Scorer {
         self.last_live = f64::NEG_INFINITY;
         self.next = self.lines.iter().position(|l| l.end + self.settle() > ms).unwrap_or(self.lines.len());
         self.reported.retain(|t| (t.end_ms as f64) < ms);
+        // What is sung again is decided again.
+        self.ready.clear();
+        for i in 0..self.lines.len() {
+            if i >= self.next || self.lines[i].rivals.iter().any(|r| *r >= self.next) {
+                self.lines[i].counts = None;
+            }
+        }
+        if !self.duels.is_empty() {
+            neighbours(&mut self.lines);
+        }
     }
 
     /// Push every frame, voiced or not, in song time. Returns an update about five times per second
@@ -254,10 +307,17 @@ impl Scorer {
         if self.next < self.lines.len() && self.lines[self.next].end + self.settle() <= now {
             let i = self.next;
             self.next += 1;
-            self.lag = self.find_lag((i + 1).saturating_sub(8)..i + 1);
+            let mut recent: Vec<usize> = (0..=i).rev().filter(|i| !self.lines[*i].out()).take(8).collect();
+            recent.reverse();
+            self.lag = self.find_lag(&recent);
             let eval = self.judge(i, f64::INFINITY);
-            finished = eval.as_ref().and_then(|e| e.score.clone());
+            finished = eval.as_ref().filter(|_| self.lines[i].rivals.is_empty()).and_then(|e| e.score.clone());
             self.lines[i].eval = eval;
+            self.decide();
+        }
+        if finished.is_none() && !self.ready.is_empty() {
+            let i = self.ready.remove(0);
+            finished = self.lines[i].eval.as_ref().and_then(|e| e.score.clone());
         }
         if finished.is_none() && now - self.last_live < LIVE_EVERY_MS {
             return None;
@@ -266,9 +326,23 @@ impl Scorer {
 
         // The line in progress counts with the notes already over.
         let current = self.next;
-        let partial = (current < self.lines.len() && self.lines[current].start < now).then(|| self.judge(current, now)).flatten();
+        let partial = self.lines.get(current).is_some_and(|l| l.start < now && l.rivals.is_empty()).then(|| self.judge(current, now)).flatten();
+        // Rivals are compared while they are sung.
+        for k in 0..self.duels.len() {
+            let i = self.duels[k];
+            if i >= current && !self.lines[i].out() && self.lines[i].start < now
+                && let Some(e) = self.judge(i, now)
+            {
+                self.lines[i].eval = Some(e);
+            }
+        }
+        self.decide();
+        let chosen = self.choose();
+        // Nothing counts as missed before the rival had its chance.
+        let early = |i: usize| self.share(i) < 0.5 && self.lines[i].rivals.iter().map(|r| &self.lines[*r]).any(|r| r.counts.is_none() && r.eval.is_none() && r.start < now);
+        let left_out: Vec<bool> = self.lines.iter().enumerate().map(|(i, l)| !l.rivals.is_empty() && !l.counts.unwrap_or_else(|| chosen.contains(&i) && !early(i))).collect();
         let evals = || {
-            self.lines.iter().enumerate().filter_map(|(i, l)| {
+            self.lines.iter().enumerate().filter(|(i, _)| !left_out[*i]).filter_map(|(i, l)| {
                 let e = if i == current && partial.is_some() { partial.as_ref() } else { l.eval.as_ref() };
                 e.map(|e| (l, e))
             })
@@ -291,15 +365,21 @@ impl Scorer {
     /// Final result. Only passages that were actually played count towards the total; `coverage`
     /// tells how much of the chart that was.
     pub fn finish(mut self) -> ScoreResult {
-        self.lag = self.find_lag(0..self.lines.len());
-        for i in 0..self.lines.len() {
-            let eval = self.judge(i, f64::INFINITY);
-            self.lines[i].eval = eval;
+        self.lines.iter_mut().for_each(|l| l.counts = None);
+        if !self.duels.is_empty() {
+            neighbours(&mut self.lines);
+            self.judge_all();
+            let chosen = self.choose();
+            for i in self.duels.clone() {
+                self.lines[i].counts = Some(chosen.contains(&i));
+            }
+            neighbours(&mut self.lines);
         }
-        let evals = || self.lines.iter().filter_map(|l| l.eval.as_ref().map(|e| (l, e)));
+        self.judge_all();
+        let evals = || self.lines.iter().filter(|l| !l.out()).filter_map(|l| l.eval.as_ref().map(|e| (l, e)));
         let (total, bonus, breakdown) = self.total(evals());
         let (mut all, mut covered) = (0.0f64, 0.0f64);
-        for l in &self.lines {
+        for l in self.lines.iter().filter(|l| !l.out()) {
             for n in &l.notes {
                 let (a, b) = span(n.start, n.end);
                 all += (b - a) as f64;
@@ -378,7 +458,111 @@ impl Scorer {
         -120.0
     }
 
+    // ---- rivals ----
+
+    /// How much of a line was hit, in ms, and how much of it was judged so far.
+    fn hit(&self, i: usize) -> (f32, f32) {
+        let l = &self.lines[i];
+        let notes = l.eval.iter().flat_map(|e| &e.notes);
+        notes.map(|e| (e.pitch, l.notes[e.index].ms())).fold((0.0, 0.0), |s, (p, ms)| (s.0 + p * ms, s.1 + ms))
+    }
+    fn share(&self, i: usize) -> f32 {
+        let (hit, all) = self.hit(i);
+        hit / all.max(1.0)
+    }
+
+    /// Of the open lines with rivals, those that together were sung best and do not get in each
+    /// other's way. Of lines that nobody sings, the longer ones.
+    fn choose(&self) -> Vec<usize> {
+        let open: Vec<usize> = self.duels.iter().copied().filter(|i| self.lines[*i].counts.is_none()).collect();
+        // (later lines that are excluded, value, lines chosen). Few lines overlap at a time, so
+        // there are few states; the limit is for odd charts.
+        let mut states: Vec<(Vec<usize>, f32, Vec<usize>)> = vec![(vec![], 0.0, vec![])];
+        for (k, i) in open.iter().enumerate() {
+            let l = &self.lines[*i];
+            let trust = if l.notes[0].spoken { SAID_TRUST } else { 1.0 };
+            let value = trust * self.hit(*i).0 + 0.001 * l.notes.iter().map(SNote::ms).sum::<f32>();
+            let mut next: Vec<(Vec<usize>, f32, Vec<usize>)> = vec![];
+            let mut add = |s: (Vec<usize>, f32, Vec<usize>)| match next.iter_mut().find(|o| o.0 == s.0) {
+                Some(o) if o.1 >= s.1 => {}
+                Some(o) => *o = s,
+                None => next.push(s),
+            };
+            for (mut barred, sum, picked) in states {
+                let free = !barred.contains(i);
+                barred.retain(|b| b != i);
+                if free {
+                    let both = open[k + 1..].iter().copied().filter(|j| barred.contains(j) || l.rivals.contains(j)).collect();
+                    let with = picked.iter().copied().chain([*i]).collect();
+                    add((both, sum + value, with));
+                }
+                add((barred, sum, picked));
+            }
+            next.sort_by(|a, b| b.1.total_cmp(&a.1));
+            next.truncate(64);
+            states = next;
+        }
+        states.into_iter().next().map_or(vec![], |s| s.2)
+    }
+
+    /// Settles between rivals that are over, or as soon as it is clear which one is being sung.
+    fn decide(&mut self) {
+        let over = |s: &Self, i: usize| i < s.next || s.lines[i].out();
+        if !self.duels.iter().any(|i| self.lines[*i].counts.is_none() && over(self, *i)) {
+            return;
+        }
+        let chosen = self.choose();
+        let mut changed = false;
+        for i in 0..self.next {
+            let l = &self.lines[i];
+            if l.rivals.is_empty() || l.counts.is_some() {
+                continue;
+            }
+            let rivals = l.rivals.clone();
+            let clear = |s: &Self, r: usize| s.share(i) >= ON_IT && s.lines[r].eval.is_some() && s.share(r) < OFF_IT;
+            if chosen.contains(&i) && rivals.iter().all(|r| over(self, *r) || clear(self, *r)) {
+                self.lines[i].counts = Some(true);
+                rivals.iter().for_each(|r| self.lines[*r].counts = Some(false));
+                self.ready.push(i);
+                changed = true;
+            }
+        }
+        if changed {
+            neighbours(&mut self.lines);
+        }
+    }
+
+    /// Whether the singer was on a note of another part instead of this one.
+    fn elsewhere(&self, li: usize, index: usize) -> bool {
+        let n = &self.lines[li].notes[index];
+        let (a, b) = span(n.start, n.end);
+        // A rival must really have been sung; matching it by chance is no excuse.
+        let sung = |j: usize| {
+            let o = &self.lines[j];
+            if o.rivals.contains(&li) { !o.notes[0].spoken && self.share(j) >= ON_IT } else { !o.out() }
+        };
+        let there = n.clash.iter().filter(|c| sung(c.0)).map(|c| {
+            let o = &self.lines[c.0].notes[c.1];
+            let (c, d) = span(o.start, o.end);
+            (a.max(c)..b.min(d))
+                .filter_map(|s| usize::try_from(s as i64 + self.lag).ok().and_then(|s| self.slots.get(s)))
+                .filter(|s| !s.midi.is_nan() && (o.spoken || apart(s.midi - s.key as f32, o.midi) <= 1.0))
+                .count()
+        });
+        there.sum::<usize>() as f32 >= ELSEWHERE * (b - a) as f32
+    }
+
     // ---- judging ----
+
+    /// Everything that counts, with one delay for the whole performance.
+    fn judge_all(&mut self) {
+        let lines: Vec<usize> = (0..self.lines.len()).filter(|i| !self.lines[*i].out()).collect();
+        self.lag = self.find_lag(&lines);
+        for i in lines {
+            let eval = self.judge(i, f64::INFINITY);
+            self.lines[i].eval = eval;
+        }
+    }
 
     /// Time to wait after a note before it is judged.
     fn settle(&self) -> f64 {
@@ -387,8 +571,8 @@ impl Scorer {
 
     /// The constant offset that explains the singing in these lines best; 0 unless it is large,
     /// clear, and the singing fits the melody at all. Octaves do not matter here.
-    fn find_lag(&self, lines: std::ops::Range<usize>) -> i64 {
-        let notes = || self.lines[lines.clone()].iter().flat_map(|l| &l.notes).filter(|n| !n.spoken);
+    fn find_lag(&self, lines: &[usize]) -> i64 {
+        let notes = || lines.iter().flat_map(|l| &self.lines[*l].notes).filter(|n| !n.spoken);
         if notes().count() < 8 {
             return 0;
         }
@@ -439,9 +623,11 @@ impl Scorer {
         }
 
         // One octave for the whole line. The previous line's choice wins near-ties.
-        let habit = self.lines[..li].iter().rev().find_map(|l| l.eval.as_ref().map(|e| e.octave)).unwrap_or(0);
+        let sung = |l: &&SLine| l.counts.unwrap_or(l.rivals.is_empty() || l.part == line.part);
+        let habit = self.lines[..li].iter().rev().filter(sung).find_map(|l| l.eval.as_ref().map(|e| e.octave)).unwrap_or(0);
         if line.notes[0].spoken {
-            let notes: Vec<NoteEval> = present.iter().map(|&(i, fed)| self.judge_said(line, i, fed, &track)).collect();
+            let mut notes: Vec<NoteEval> = present.iter().map(|&(i, fed)| self.judge_said(line, i, fed, &track)).collect();
+            notes.retain(|e| e.pitch >= 0.5 || !self.elsewhere(li, e.index));
             let score = self.line_score(line, &notes, &track);
             return Some(LineEval { notes, chunks: vec![], techniques: vec![], octave: habit, score });
         }
@@ -473,7 +659,10 @@ impl Scorer {
         let mut carry = (self.lag as i32, self.lag as i32);
         for &(i, fed) in &present {
             let eval = self.judge_note(line, i, fed, octave as f32, &track, &lim, &mut carry, &mut techniques);
-            notes.push(eval);
+            // Whoever is still, or already, on the other part has not missed this note.
+            if eval.pitch >= 0.5 || !self.elsewhere(li, i) {
+                notes.push(eval);
+            }
         }
         let chunks = self.loudness(line, &present, &track);
         let score = self.line_score(line, &notes, &track);
@@ -936,6 +1125,11 @@ fn span(start: f64, end: f64) -> (usize, usize) {
 fn near(v: f32, target: f32) -> f32 {
     if v.is_nan() { 0.0 } else { falloff((v - target).abs(), 0.5, 1.5) }
 }
+/// Distance of two pitches in semitones. Octaves do not matter; NaN if one of them has no pitch.
+fn apart(a: f32, b: f32) -> f32 {
+    let d = a - b;
+    (d - 12.0 * (d / 12.0).round()).abs()
+}
 fn on_time(ms: f32) -> f32 {
     falloff(ms.abs(), 25.0, 115.0)
 }
@@ -1087,9 +1281,11 @@ fn clean_runs(v: &mut [f32], slip: &dyn Fn(usize, usize) -> bool) {
 fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
     let offset = chart.offset_ms as f64;
     let mine = |p: Part| part == Part::All || p == Part::All || p == part;
-    let mut notes: Vec<(f64, f64, f32, f32, Option<usize>)> = chart
+    let words = chart.has_words();
+    let mut notes: Vec<(f64, f64, f32, f32, Option<usize>, Part)> = chart
         .notes
         .iter()
+        .filter(|n| words(n))
         .filter(|n| mine(n.part) && n.end_ms > n.start_ms && n.midi.is_finite() && n.midi > 0.0)
         .filter_map(|n| {
             let line = match n.line.map(|l| l as usize).filter(|l| *l < chart.lines.len()) {
@@ -1102,7 +1298,8 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
                     .filter(|(_, l)| mine(l.part) || l.background)
                     .map(|(i, l)| (i, n.end_ms.min(l.end_ms) as i64 - n.start_ms.max(l.start_ms) as i64))
                     .filter(|x| x.1 > 0)
-                    .max_by_key(|x| (x.1, std::cmp::Reverse(x.0)))
+                    // Where parts sing together, the line of the same part.
+                    .max_by_key(|x| (x.1, part == Part::All && chart.lines[x.0].part == n.part, std::cmp::Reverse(x.0)))
                     .map(|x| x.0),
             };
             if line.is_some_and(|l| chart.lines[l].background || chart.lines[l].is_spoken()) {
@@ -1110,14 +1307,15 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
             }
             let confidence = if n.confidence.is_finite() { n.confidence.clamp(0.0, 1.0) } else { 0.0 };
             // Below 0.1 the chart itself is guessing.
-            (confidence >= 0.1).then_some((n.start_ms as f64 + offset, n.end_ms as f64 + offset, n.midi, confidence, line))
+            (confidence >= 0.1).then_some((n.start_ms as f64 + offset, n.end_ms as f64 + offset, n.midi, confidence, line, n.part))
         })
         .filter(|n| n.1 > 0.0)
         .collect();
     notes.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
 
-    // Notes without lyrics are grouped by pauses.
-    let mut keys: Vec<(Option<usize>, usize)> = Vec::with_capacity(notes.len());
+    // In a song without lyrics, the notes are grouped by pauses.
+    type Key = (Option<usize>, usize, Option<Part>);
+    let mut keys: Vec<Key> = Vec::with_capacity(notes.len());
     let mut group = 0;
     let mut last_end = f64::NEG_INFINITY;
     for n in &notes {
@@ -1125,13 +1323,27 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
             group += 1;
         }
         last_end = n.1;
-        keys.push((n.4, if n.4.is_some() { 0 } else { group }));
+        keys.push((n.4, if n.4.is_some() { 0 } else { group }, None));
     }
-    let mut lines: Vec<((Option<usize>, usize), SLine)> = vec![];
+    // By part as well where the parts sing something different at the same time.
+    if part == Part::All {
+        // Within a line as well: in one that everybody sings each part may have its own notes.
+        let mut split: Vec<Key> = vec![];
+        for (i, n) in notes.iter().enumerate() {
+            let differs = |o: &&(f64, f64, f32, f32, Option<usize>, Part)| o.4 == n.4 && o.5 != n.5 && o.1.min(n.1) - n.0 >= TOUCH_MS && apart(o.2, n.2) > 0.5;
+            if !split.contains(&keys[i]) && notes[..i].iter().rev().take(16).any(|o| differs(&o)) {
+                split.push(keys[i]);
+            }
+        }
+        for (k, n) in keys.iter_mut().zip(&notes).filter(|(k, _)| split.contains(k)) {
+            k.2 = Some(n.5);
+        }
+    }
+    let mut lines: Vec<(Key, SLine)> = vec![];
     for (i, n) in notes.iter().enumerate() {
         let at = lines.iter().rposition(|l| l.0 == keys[i]).unwrap_or_else(|| {
-            let id = n.4.map_or_else(|| format!("segment-{}", keys[i].1), |l| chart.lines[l].id.clone());
-            lines.push((keys[i], SLine { id, start: n.0, end: n.1, notes: vec![], eval: None }));
+            let id = n.4.map_or_else(|| format!("segment-{}{}", keys[i].1, keys[i].2.map_or(String::new(), |p| format!("-{p:?}").to_lowercase())), |l| chart.lines[l].id.clone());
+            lines.push((keys[i], SLine { id, part: n.5, start: n.0, end: n.1, notes: vec![], eval: None, rivals: vec![], counts: None }));
             lines.len() - 1
         });
         let line = &mut lines[at].1;
@@ -1139,18 +1351,7 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
         if let Some(p) = line.notes.last_mut() {
             p.end = p.end.min(n.0);
         }
-        line.notes.push(SNote {
-            start: n.0,
-            end: n.1,
-            midi: n.2,
-            weight: if n.3 < GUESS { GUESS_WEIGHT } else { n.3 },
-            doubtful: false,
-            spoken: false,
-            gap_before: 1000.0,
-            prev: None,
-            gap_after: 1000.0,
-            next_midi: None,
-        });
+        line.notes.push(SNote::new(n.0, n.1, n.2, if n.3 < GUESS { GUESS_WEIGHT } else { n.3 }));
         line.end = line.end.max(n.1);
     }
     let mut lines: Vec<SLine> = lines.into_iter().map(|l| l.1).collect();
@@ -1176,28 +1377,73 @@ fn prepare(chart: &Chart, part: Part) -> Vec<SLine> {
         parts.retain(|p| p.1 > 0.0 && p.1 - p.0 >= 30.0);
         let notes: Vec<SNote> = parts
             .into_iter()
-            .map(|(start, end)| SNote { start, end, midi: f32::NAN, weight: (end - start) as f32, doubtful: false, spoken: true, gap_before: 1000.0, prev: None, gap_after: 1000.0, next_midi: None })
+            .map(|(start, end)| SNote::new(start, end, f32::NAN, (end - start) as f32))
             .collect();
         let end = notes.iter().map(|n| n.end).fold(0.0, f64::max);
-        lines.push(SLine { id: l.id.clone(), start: notes.first().map_or(0.0, |n| n.start), end, notes, eval: None });
+        lines.push(SLine { id: l.id.clone(), part: l.part, start: notes.first().map_or(0.0, |n| n.start), end, notes, eval: None, rivals: vec![], counts: None });
     }
     lines.retain(|l| !l.notes.is_empty());
     lines.sort_by(|a, b| a.end.total_cmp(&b.end).then(a.start.total_cmp(&b.start)));
 
-    // Neighbours, also across line breaks.
-    let order: Vec<(usize, usize, f64, f64, f32)> = {
-        let mut o: Vec<_> = lines.iter().enumerate().flat_map(|(i, l)| l.notes.iter().enumerate().map(move |(j, n)| (i, j, n.start, n.end, n.midi))).collect();
-        o.sort_by(|a, b| a.2.total_cmp(&b.2));
-        o
-    };
-    for w in order.windows(2) {
-        let (a, b) = (w[0], w[1]);
-        let gap = (b.2 - a.3).max(0.0);
-        let known = |midi: f32| !midi.is_nan();
-        let n = &mut lines[a.0].notes[a.1];
-        (n.gap_after, n.next_midi) = (gap, Some(b.4).filter(|m| known(*m)));
-        let n = &mut lines[b.0].notes[b.1];
-        (n.gap_before, n.prev) = (gap, Some((a.4, a.3 - a.2)).filter(|p| known(p.0)));
+    if part == Part::All {
+        find_rivals(&mut lines);
     }
+    neighbours(&mut lines);
     lines
+}
+
+/// Finds where parts sing different notes at the same time, see `SNote::clash` and `SLine::rivals`.
+fn find_rivals(lines: &mut [SLine]) {
+    for i in 0..lines.len() {
+        for j in 0..i {
+            let (a, b) = (&lines[i], &lines[j]);
+            let (from, to) = (a.start.max(b.start), a.end.min(b.end));
+            if a.part == b.part || to - from < TOUCH_MS {
+                continue;
+            }
+            let mut pairs = vec![];
+            let mut clash = 0.0;
+            for (x, n) in a.notes.iter().enumerate() {
+                for (y, o) in b.notes.iter().enumerate() {
+                    let ms = n.end.min(o.end) - n.start.max(o.start);
+                    // Said words have no pitch, and nobody sings while saying something else.
+                    if ms >= TOUCH_MS && (n.spoken || o.spoken || apart(n.midi, o.midi) > 0.5) {
+                        pairs.push((x, y));
+                        clash += ms;
+                    }
+                }
+            }
+            let short = if a.end - a.start <= b.end - b.start { a } else { b };
+            let sung: f64 = short.notes.iter().map(|n| (n.end.min(to) - n.start.max(from)).max(0.0)).sum();
+            if clash > 0.0 && to - from >= RIVAL_OVERLAP * (short.end - short.start) && clash >= RIVAL_CLASH * sung {
+                lines[i].rivals.push(j);
+                lines[j].rivals.push(i);
+            }
+            for (x, y) in pairs {
+                lines[i].notes[x].clash.push((j, y));
+                lines[j].notes[y].clash.push((i, x));
+            }
+        }
+    }
+}
+
+/// Neighbours of every note, also across line breaks. Notes that the same voice does not sing are
+/// passed over: rivals, and what sounds together with the note.
+fn neighbours(lines: &mut [SLine]) {
+    let mut order: Vec<(usize, usize, f64)> = lines.iter().enumerate().filter(|(_, l)| !l.out()).flat_map(|(i, l)| l.notes.iter().enumerate().map(move |(j, n)| (i, j, n.start))).collect();
+    order.sort_by(|a, b| a.2.total_cmp(&b.2));
+    for (k, &(i, j, _)) in order.iter().enumerate() {
+        let (l, n) = (&lines[i], &lines[i].notes[j]);
+        let same_voice = |o: &&(usize, usize, f64)| {
+            let other = &lines[o.0];
+            let open = !l.rivals.is_empty() && !other.rivals.is_empty() && l.part != other.part && (l.counts.is_none() || other.counts.is_none());
+            o.0 == i || !open && !n.clash.contains(&(o.0, o.1))
+        };
+        let before = order[..k].iter().rev().find(same_voice).map(|o| &lines[o.0].notes[o.1]);
+        let after = order[k + 1..].iter().find(same_voice).map(|o| &lines[o.0].notes[o.1]);
+        let (gap_before, prev) = before.map_or((1000.0, None), |p| ((n.start - p.end).max(0.0), Some((p.midi, p.end - p.start)).filter(|p| !p.0.is_nan())));
+        let (gap_after, next_midi) = after.map_or((1000.0, None), |q| ((q.start - n.end).max(0.0), Some(q.midi).filter(|m| !m.is_nan())));
+        let n = &mut lines[i].notes[j];
+        (n.gap_before, n.prev, n.gap_after, n.next_midi) = (gap_before, prev, gap_after, next_midi);
+    }
 }

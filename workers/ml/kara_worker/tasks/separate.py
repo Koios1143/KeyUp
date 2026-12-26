@@ -32,6 +32,8 @@ _B = {  # frequency bins per band
 ARCH = {
     "bs-roformer-leap-xe": dict(file="Xe/bs_leap_xe_voc.ckpt", chunk=881559, net=dict(dim=256, depth=16, bands=_B["xe"], hop=512)),
     "bs-roformer-karaoke-anvuew": dict(file="karaoke_bs_roformer_anvuew.ckpt", chunk=640000, net=dict(dim=256, depth=12, bands=_B["std"], hop=512)),
+    "bs-roformer-duet-sucial": dict(file="model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt", chunk=352800, net=dict(dim=384, depth=8, bands=_B["std"], hop=441, stems=2)),
+    "melband-roformer-duet": dict(file="model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt", chunk=352800, net=dict(dim=384, depth=6, mel_bands=60, mask_expansion=2, hop=441, stems=2)),
     "mel-roformer-kim": dict(file="MelBandRoformer.ckpt", chunk=352800, net=dict(dim=384, depth=6, mel_bands=60, hop=441)),
 }
 
@@ -45,7 +47,7 @@ class Separator:
         state = state.get("state_dict", state.get("state", state))
         net = BandRoformer(**a["net"])
         apply_weights(net, {k: v.float() for k, v in state.items()})
-        self.id, self.device, self.chunk = model_id, device, a["chunk"]
+        self.id, self.device, self.chunk, self.stems = model_id, device, a["chunk"], len(net.mask_estimators)
         self.net = net.eval().to(device)
 
     def _run(self, x: np.ndarray, ctx: Ctx, lo: float, hi: float) -> np.ndarray:
@@ -68,13 +70,13 @@ class Separator:
             return y[0].float().cpu().numpy()
 
     def __call__(self, x: np.ndarray, ctx: Ctx) -> np.ndarray:
-        """x: (2, n) at 44.1 kHz -> the model's target stem, same shape."""
+        """x: (2, n) at 44.1 kHz -> the model's target stem, same shape. Several stems share the channels."""
         n = x.shape[1]
         sizes = [c for c in (self.chunk, 660000, 485000, 352800, 264600, 176400, 110250) if c <= self.chunk]
         while len(sizes) > 1 and sizes[1] >= 1.5 * n:  # no need to fill a long chunk with padding
             sizes.pop(0)
         ladder = Adaptive(sizes, self.id)
-        out, weight = np.zeros_like(x), np.zeros(n, np.float32)
+        out, weight = np.zeros((2 * self.stems, n), x.dtype), np.zeros(n, np.float32)
         pos = -(ladder.size // 2)  # start of the next chunk; the edges are mirrored
         while pos < n:
             c = ladder.size

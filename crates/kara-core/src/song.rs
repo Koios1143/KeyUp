@@ -6,16 +6,21 @@ model! {
     pub enum Lang { #[default] Unknown, Zh, Yue, Nan, Ja, En, Ko, Other }
 }
 model! { pub enum Platform { Youtube, Bilibili, Local, Other } }
-model! { pub enum StemKind { Original, Instrumental, Vocals, Lead, Backing } }
+model! { /** `Male` 與 `Female` 只有男女對唱的歌才有，兩個加起來等於 `Vocals`。 */ pub enum StemKind { Original, Instrumental, Vocals, Lead, Backing, Male, Female } }
+model! { /** 對唱的歌只播其中一個人的導唱。 */ pub enum GuideVoice { Male, Female } }
 model! {
     #[derive(Default)]
     pub enum LyricOrigin { #[default] None, Lrclib, Amll, Netease, Qq, Kugou, Embedded, User, Model }
 }
 model! { pub enum SectionKind { Intro, Verse, PreChorus, Chorus, Bridge, Solo, Outro, Other } }
 model! {
-    /// 合唱分部。`All` 是齊唱。
-    #[derive(Default)]
-    pub enum Part { #[default] A, B, C, D, All }
+    /// 合唱分部。`All` 是齊唱。歌詞檔只用 A–D；接力最多 8 個人，用到 H。
+    #[derive(Default, PartialOrd, Ord)]
+    pub enum Part { #[default] A, B, C, D, E, F, G, H, All }
+}
+impl Part {
+    /// 一個人一個，依加入的順序。
+    pub const EACH: [Self; 8] = [Self::A, Self::B, Self::C, Self::D, Self::E, Self::F, Self::G, Self::H];
 }
 
 model! {
@@ -138,6 +143,12 @@ model! {
         /// 存放在歌曲庫主機，這台還沒有下載。點歌時會先下載。
         #[serde(default)]
         pub away: bool,
+        /// 使用者說這首是不是兩個人對唱。null 由程式判斷。改過後重跑 `align` 與 `melody` 才會生效。
+        #[serde(default)]
+        pub duet: Option<bool>,
+        /// 看起來是對唱，但缺少能把兩個人分開的模型：模型 id。沒有它也照樣處理，裝好後重跑 `align` 與 `melody`。
+        #[serde(default)]
+        pub duet_model: Option<String>,
     }
 }
 fn yes() -> bool { true }
@@ -227,13 +238,29 @@ impl Line {
     pub fn is_spoken(&self) -> bool { self.spoken == Some(true) }
 }
 impl Chart {
-    /// 要唱準的音：不含背景和聲，也不含用說的句子。
+    /// 對唱時一起唱的句子，每個聲部有自己的音。每句只留下音最多的那個聲部，讓一個人唱得完整首。
+    pub fn one_voice(&mut self) {
+        let mut sung: std::collections::BTreeMap<(u32, Part), u64> = Default::default();
+        for n in &self.notes { if let Some(l) = n.line { *sung.entry((l, n.part)).or_default() += n.end_ms.saturating_sub(n.start_ms) as u64; } }
+        let mut main: std::collections::BTreeMap<u32, (Part, u64)> = Default::default();
+        for ((l, p), ms) in sung { let m = main.entry(l).or_insert((p, ms)); if ms > m.1 { *m = (p, ms); } }
+        self.notes.retain(|n| n.line.is_none_or(|l| main.get(&l).is_none_or(|m| m.0 == n.part)));
+    }
+    /// 每個音有沒有歌詞可唱。沒有歌詞的段落常是切碎當樂器用的人聲，照著唱沒有意義。
+    /// 整首沒有歌詞，或有句子還沒對時，就無法判斷，全部算有。
+    pub fn has_words(&self) -> impl Fn(&Note) -> bool + '_ {
+        let mut main = self.lines.iter().filter(|l| !l.background).peekable();
+        let known = main.peek().is_some() && main.all(|l| l.end_ms > l.start_ms);
+        move |n| !known || n.line.is_some() || self.lines.iter().any(|l| n.start_ms < l.end_ms && l.start_ms < n.end_ms)
+    }
+    /// 要唱準的音：不含背景和聲、用說的句子，也不含沒有歌詞的地方。
     pub fn sung_notes(&self) -> impl Iterator<Item = &Note> {
-        self.notes.iter().filter(|n| n.line.and_then(|l| self.lines.get(l as usize)).is_none_or(|l| !l.background && !l.is_spoken()))
+        let words = self.has_words();
+        self.notes.iter().filter(move |n| words(n) && n.line.and_then(|l| self.lines.get(l as usize)).is_none_or(|l| !l.background && !l.is_spoken()))
     }
 }
 impl StemKind {
     pub fn key(self) -> &'static str {
-        match self { Self::Original => "original", Self::Instrumental => "instrumental", Self::Vocals => "vocals", Self::Lead => "lead", Self::Backing => "backing" }
+        match self { Self::Original => "original", Self::Instrumental => "instrumental", Self::Vocals => "vocals", Self::Lead => "lead", Self::Backing => "backing", Self::Male => "male", Self::Female => "female" }
     }
 }

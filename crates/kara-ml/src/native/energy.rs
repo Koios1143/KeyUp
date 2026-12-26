@@ -89,7 +89,7 @@ pub fn align(lines: &[AlignLine], phrases: &[(f32, f32)]) -> Option<Vec<AlignedL
             pos = end;
             r
         }).collect();
-        out.push(AlignedLine { id: l.id.clone(), tokens });
+        out.push(AlignedLine { id: l.id.clone(), tokens, fits: None });
     }
     Some(out)
 }
@@ -97,7 +97,7 @@ pub fn align(lines: &[AlignLine], phrases: &[(f32, f32)]) -> Option<Vec<AlignedL
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn line(id: &str, tokens: &[&str], start: Option<u32>) -> AlignLine { AlignLine { id: id.into(), text: tokens.concat(), tokens: tokens.iter().map(|s| s.to_string()).collect(), start_ms: start, end_ms: None } }
+    fn line(id: &str, tokens: &[&str], start: Option<u32>) -> AlignLine { AlignLine { id: id.into(), text: tokens.concat(), tokens: tokens.iter().map(|s| s.to_string()).collect(), start_ms: start, end_ms: None, kana: None, voice: None } }
     #[test]
     fn finds_phrases() {
         let mut db = vec![-90.0; 100];

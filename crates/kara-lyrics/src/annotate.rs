@@ -3,7 +3,7 @@
 
 use crate::{
     readings::{en, ja, ko, nan, yue, zh},
-    text::{class, convert_chinese, detect_language, is_kana, is_opening, is_word_joiner, line_language, to_hiragana, ChineseScript, Class},
+    text::{class, convert_chinese, detect_language, is_kana, is_opening, is_small_kana, is_word_joiner, line_language, to_hiragana, ChineseScript, Class},
     types::RawLyrics,
 };
 use kara_core::{Lang, Line, Token};
@@ -56,7 +56,18 @@ pub fn annotate_with(lines: &mut [Line], opt: &AnnotateOptions) {
     for (i, l) in lines.iter_mut().enumerate() {
         let heard = opt.heard.and_then(|h| h.get(i)).and_then(|h| h.as_deref());
         let roman = opt.roman.and_then(|r| r.get(i)).and_then(|r| r.as_deref());
-        annotate_line(l, main, heard, roman, opt);
+        annotate_line(l, main, heard, roman, &[], opt);
+    }
+}
+
+/// Changes the readings of Japanese words, given as line, first character, length and hiragana. All other readings
+/// stay as they are, and so do the times.
+pub(crate) fn set_readings(lines: &mut [Line], lang: Lang, readings: &[(usize, usize, usize, String)]) {
+    for (i, l) in lines.iter_mut().enumerate() {
+        let own: Vec<_> = readings.iter().filter(|r| r.0 == i).map(|r| (r.1, r.2, r.3.clone())).collect();
+        if !own.is_empty() {
+            annotate_line(l, lang, None, None, &own, &AnnotateOptions { lang, ..Default::default() });
+        }
     }
 }
 
@@ -122,7 +133,7 @@ pub(crate) fn basic_tokens(text: &str) -> Vec<(usize, usize)> {
                 continue;
             }
             Class::Han | Class::Kana | Class::Hangul => {
-                let small = matches!(c, 'ゃ' | 'ゅ' | 'ょ' | 'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ' | 'ゎ' | 'ャ' | 'ュ' | 'ョ' | 'ァ' | 'ィ' | 'ゥ' | 'ェ' | 'ォ' | 'ヮ');
+                let small = is_small_kana(c);
                 match out.last_mut() {
                     Some(l) if small && pending.is_none() && l.1 == i && is_kana(cs[i - 1]) => l.1 = i + 1,
                     _ => out.push((start, i + 1)),
@@ -158,7 +169,7 @@ struct Piece {
     roman: Option<String>,
 }
 
-fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, roman: Option<&str>, opt: &AnnotateOptions) {
+fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, roman: Option<&str>, sung: &[(usize, usize, String)], opt: &AnnotateOptions) {
     let text = text_of(l);
     let cs: Vec<char> = text.chars().collect();
     if cs.is_empty() {
@@ -187,7 +198,10 @@ fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, roman: Option<&s
     }
     let lang = line_language(&text, main);
     let pieces = match lang {
-        Lang::Ja => japanese(&text, &cs, &given, heard, roman),
+        Lang::Ja => {
+            given.retain(|g| sung.iter().all(|s| s.0 + s.1 <= g.0 || s.0 >= g.1));
+            japanese(&text, &cs, &given, heard, roman, sung)
+        }
         Lang::Zh | Lang::Yue | Lang::Nan => {
             let r = match lang {
                 Lang::Yue => yue::jyutping(&cs),
@@ -239,9 +253,12 @@ fn plain(text: &str, f: impl Fn(usize, usize) -> (Option<String>, Option<String>
         .collect()
 }
 
-fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Option<&str>, roman: Option<&str>) -> Vec<Piece> {
+fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Option<&str>, roman: Option<&str>, sung: &[(usize, usize, String)]) -> Vec<Piece> {
     let mut words = ja::analyze(text);
     ja::correct(&mut words, heard, roman);
+    for (start, len, reading) in sung {
+        ja::read_as(&mut words, *start, *len, reading);
+    }
     // Kana sung on each span of characters.
     let mut spans: Vec<(usize, usize, Option<String>)> = Vec::new();
     for w in &words {
@@ -253,12 +270,19 @@ fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Op
             continue;
         }
         let mut at = w.start;
+        let said: Vec<char> = w.surface.chars().collect();
         for (n, r) in ja::furigana(&w.surface, &w.reading) {
+            // 舞ひ is written so and sung まい.
+            let r = r.or_else(|| said.get(at - w.start).filter(|c| n == 1 && **c != cs[at]).map(|c| c.to_string()));
             spans.push((at, at + n, r));
             at += n;
         }
     }
     for g in given {
+        // Readings from before historical spelling was understood: 舞(まい)ひ.
+        if words.iter().any(|w| w.start <= g.0 && w.start + w.len > g.1 && w.reading == g.2) {
+            continue;
+        }
         spans.retain(|s| s.1 <= g.0 || s.0 >= g.1);
         spans.push((g.0, g.1, Some(g.2.clone())));
     }

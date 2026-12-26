@@ -96,7 +96,7 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
         (Some(s), _) => s,
         (None, Some(d)) => services::Services {
             imports: demo::fakes::DemoImports::new(library, Duration::from_millis(350)), search: Arc::new(demo::fakes::DemoSearch), models: Arc::new(demo::fakes::DemoModels::default()),
-            audio: Arc::new(demo::audio::DemoAudio::new(d.native_audio)), archives: adapters::LazyArchives::new(cfg.clone(), settings.clone()), lyrics: Arc::new(services::BasicLyrics),
+            audio: Arc::new(demo::audio::DemoAudio::new(d.native_audio)), archives: adapters::LazyArchives::new(cfg.clone(), settings.clone()), takes: adapters::takes(&cfg, &settings), lyrics: Arc::new(services::BasicLyrics),
         },
         (None, None) => adapters::connect(&cfg, &settings).await,
     };
@@ -110,6 +110,8 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     let app: AppState = Arc::new(App::new(cfg, db, settings, rooms, voices, services, remote));
     let a = Arc::downgrade(&app);
     app.services.imports.watch_songs(Arc::new(move |s| a.upgrade().is_some_and(|a| a.rooms.all().iter().any(|r| r.lock().sings(s)))));
+    let a = Arc::downgrade(&app);
+    app.remote.watch_rooms(Arc::new(move |s| a.upgrade().is_none_or(|a| { let now = util::now_ms(); a.rooms.all().iter().any(|r| r.lock().last_seen(s, now).is_some_and(|t| now - t < 3_600_000.0)) })));
     app.sync_rooms();
     app.net.set_router(Some(router(&app)));
     if !net::apply(&app).await { anyhow::bail!("無法開啟網路埠，可能已有另一個伺服器在執行；可用 --port 指定其他埠號"); }
@@ -148,12 +150,13 @@ async fn maintenance(app: AppState) {
         let (a, lib) = (app.clone(), app.library());
         // 讀不到清單時不刪錄音。
         // 訪客離開後成績不再掛名，沒有人能刪除他的錄音，所以一起清掉。
-        if let Err(e) = app.db.write(|c| Ok(c.execute("UPDATE performances SET recording=NULL WHERE recording IS NOT NULL AND profile_id IS NULL", [])?)).await { tracing::warn!("recordings of guests: {e}"); }
+        if let Err(e) = app.db.write(|c| Ok(c.execute("UPDATE performances SET recording=NULL,voice=NULL WHERE recording IS NOT NULL AND profile_id IS NULL", [])?)).await { tracing::warn!("recordings of guests: {e}"); }
         let kept = app.db.read(|c| Ok(c.prepare("SELECT recording FROM performances WHERE recording IS NOT NULL")?.query_map([], |r| r.get::<_, String>(0))?.collect::<Result<std::collections::HashSet<_>, _>>()?)).await.ok();
         // 順序不能反：還原會先寫好備份，才把成績從資料庫拿掉。
         let kept = kept.and_then(|mut k| backup::recordings(&app.cfg.data_dir).ok().map(|r| { k.extend(r); k }));
         let _ = tokio::task::spawn_blocking(move || {
             api::uploads::clean(&a, kept);
+            api::takes::prune(&a);
             for e in std::fs::read_dir(lib).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".trash-")) { let _ = std::fs::remove_dir_all(e.path()); }
         }).await;
     }

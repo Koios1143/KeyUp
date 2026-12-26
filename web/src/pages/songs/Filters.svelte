@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Dices, Download, ListChecks, ListPlus, Search, X } from '@lucide/svelte';
+  import { Dices, Download, ListChecks, ListPlus, LoaderCircle, Search, X } from '@lucide/svelte';
   import type { Lang } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { session } from '@/lib/state/session.svelte';
@@ -8,6 +8,7 @@
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Export from '../playlists/Export.svelte';
   import { lib, type Filter } from './library.svelte';
+  import { online } from './online.svelte';
   let { input = $bindable() }: { input?: HTMLInputElement } = $props();
   let timer: ReturnType<typeof setTimeout>, adding = $state(false), exporting = $state(false);
   const chosen = $derived([...lib.picked.values()]), member = $derived(!!session.me && !session.isGuest);
@@ -16,7 +17,8 @@
 </script>
 
 <div class="f">
-  <label class="s"><Search size={22} /><input bind:this={input} bind:value={lib.q} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder={t('songs.search_ph')} aria-label={t('songs.search')} oninput={typed} />
+  <label class="s"><Search size={22} /><input bind:this={input} bind:value={lib.q} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder={t(online.on ? 'songs.web.ph' : 'songs.search_ph')} aria-label={t('songs.search')} oninput={typed} />
+    {#if online.waiting}<LoaderCircle class="spin" size={22} aria-hidden="true" />{/if}
     {#if lib.q}<IconButton label={t('songs.clear')} onclick={() => { lib.q = ''; lib.load(); input?.focus(); }}><X size={20} /></IconButton>{/if}</label>
   {#if lib.picking}<div class="r pick" role="toolbar" aria-label={t('songs.pick.start')}><b class="num" role="status">{chosen.length ? t('songs.pick.n', { n: chosen.length }) : t('songs.pick.none')}</b><Button disabled={!chosen.length} onclick={() => (adding = true)}><ListPlus size={20} />{t('songs.pick.add')}</Button><Button disabled={!chosen.length} onclick={() => (exporting = true)}><Download size={20} />{t('songs.pick.export')}</Button><IconButton label={t('songs.pick.end')} onclick={() => lib.endPick()}><X size={20} /></IconButton></div>
   {:else}<div class="r">

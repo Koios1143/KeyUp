@@ -55,7 +55,7 @@ async fn pitch_and_notes() {
     let notes = [(500, 1100, 60.0), (1200, 1800, 64.0), (1900, 2900, 67.0), (3400, 4400, 57.0)];
     let f = d.path().join("a.flac");
     save(&melody(&notes, 5000), &f).await;
-    let m = e.melody(MelodyRequest { input: f, mix: None, bpm: None }, &ctx).await.unwrap();
+    let m = e.melody(MelodyRequest { input: f, mix: None, bpm: None, notes_only: false }, &ctx).await.unwrap();
     println!("{:?}", m.notes.iter().map(|n| (n.start_ms, n.end_ms, n.midi)).collect::<Vec<_>>());
     assert_eq!(m.notes.len(), notes.len());
     for (n, (a, b, midi)) in m.notes.iter().zip(notes) { assert!((n.midi - midi).abs() < 0.4 && n.start_ms.abs_diff(a) < 90 && n.end_ms.abs_diff(b) < 120, "{n:?}") }
@@ -103,8 +103,8 @@ async fn real_song() {
     let h = e.transcribe(TranscribeRequest { input: v.clone(), lang: Lang::Unknown }, &ctx).await.unwrap();
     println!("transcribed in {:.1} s", t.elapsed().as_secs_f32());
     for s in &h.segments { println!("{:>6}–{:<6} {}", s.start_ms, s.end_ms, s.text) }
-    let lines: Vec<AlignLine> = h.segments.iter().take(6).enumerate().map(|(i, s)| AlignLine { id: i.to_string(), text: s.text.clone(), tokens: s.tokens.iter().map(|t| t.text.clone()).collect(), start_ms: None, end_ms: None }).collect();
+    let lines: Vec<AlignLine> = h.segments.iter().take(6).enumerate().map(|(i, s)| AlignLine { id: i.to_string(), text: s.text.clone(), tokens: s.tokens.iter().map(|t| t.text.clone()).collect(), start_ms: None, end_ms: None, kana: None, voice: None }).collect();
     // Aligning what was just read has to give the same times back.
-    let a = e.align(AlignRequest { input: v, lang: h.lang, lines }, &ctx).await.unwrap();
+    let a = e.align(AlignRequest { input: v, lang: h.lang, lines, voices: Default::default(), pair: None }, &ctx).await.unwrap();
     for (l, s) in a.lines.iter().zip(&h.segments) { println!("{:?} vs {}", l.tokens.first(), s.start_ms) }
 }

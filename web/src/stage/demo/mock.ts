@@ -1,14 +1,15 @@
 /** 舞台的示範模式：在瀏覽器內模擬伺服器的流程（準備、演唱、成績、下一首）。由 src/dev/mock.ts 呼叫。 */
-import type { ClientMessage, Performance, Profile, QueueItem, Song } from '@/lib/api/types';
+import type { ClientMessage, Performance, Profile, QueueItem, RelayOrder, Song } from '@/lib/api/types';
 import { room } from '@/lib/state/room.svelte';
 import { socket } from '@/lib/state/socket';
 import { simulated } from './sim';
+import { EACH } from '@/lib/take/plan';
 import { realSong } from './real';
 import { demoChart, demoSong, demoStems } from './song';
 
 const Q = new URLSearchParams(location.search), here = location.pathname.startsWith('/stage');
 /**
- * 網址參數：`phase=idle|ready|singing|result`、`t=秒`（從哪裡開始）、`solo`、`four`、`empty`、`long`、`nochart`、`broken`、`hold`（不自動開始）、`mic`（用真的麥克風評分）、`simple`（簡易模式，逐句時間）、`plain`（簡易模式，純文字歌詞）、`unscored`（這次不評分）、`noart`（沒有封面與影片，會用輪播背景）、`badart`（封面與影片都載不出來）、`clip=網址`（歌曲自己的影片）、`mirror`（這裡是第二個舞台，只顯示歌詞）、`ace`（第一位歌手幾乎都唱準）、`real=資料夾網址`（用真歌，歌詞換成自編的，見 real.ts）。
+ * 網址參數：`phase=idle|ready|singing|result`、`t=秒`（從哪裡開始）、`solo`、`four`、`eight`、`empty`、`long`、`nochart`、`broken`、`hold`（不自動開始）、`relay`（接力）、`mic`（用真的麥克風評分）、`simple`（簡易模式，逐句時間）、`plain`（簡易模式，純文字歌詞）、`unscored`（這次不評分）、`noart`（沒有封面與影片，會用輪播背景）、`badart`（封面與影片都載不出來）、`clip=網址`（歌曲自己的影片）、`mirror`（這裡是第二個舞台，只顯示歌詞）、`ace`（第一位歌手幾乎都唱準）、`real=資料夾網址`（用真歌，歌詞換成自編的，見 real.ts）。
  */
 export function stageMock({ songs, profiles, performances }: { songs: Song[]; profiles: Profile[]; performances: Performance[] }) {
   const real = here && Q.get('real') ? realSong(Q.get('real')!) : null, chart = real?.chart ?? demoChart(), song = real?.song ?? demoSong(songs[0]); let stems: Promise<void> | null = real ? Promise.resolve() : null;
@@ -25,10 +26,12 @@ export function stageMock({ songs, profiles, performances }: { songs: Song[]; pr
     if (p === '/songs/demo/leaderboard') return room.room?.phase === 'result' || Q.has('phase') ? [91.24, 88.6, 79.31, 71.8].map((total, i) => ({ ...performances[i], id: `lb${i}`, song_id: 'demo', profile_id: profiles[(i + 1) % 3].id, score: { ...performances[i].score!, total } })) : [];
     if (/^\/songs\/[^/]+\/f0$/.test(p)) return p === '/songs/demo/f0' ? (real?.f0 ?? null) : null; return undefined;
   };
+  /** 網址加 `relay`：接力。真的分配由伺服器算，這裡照句數輪流。 */
+  const planOf = (order: RelayOrder, n: number) => { let k = -1; return chart.lines.map((l) => { if (!l.background) k++; return EACH[Math.floor(Math.max(0, k) / (order === 'section' ? 4 : 1)) % n]; }).join(''); };
   /** 回傳是否由示範伺服器接手。 */
   const start = () => {
-    if (!here) return false; const r = room.room!, now = () => socket.now(), who = Q.has('four') ? profiles : profiles.slice(0, Q.has('solo') ? 1 : 2);
-    const item: QueueItem = { id: 'demo', song, requested_by: profiles[1], singers: who.map((p, i) => ({ part: (['a', 'b', 'a', 'b'] as const)[i], profile: Q.has('long') ? { ...p, name: '名字特別長的一位歌手朋友' } : p })), key: 0, rate: 1, scoring: !Q.has('unscored') && !simple, added_at: Date.now() };
+    if (!here) return false; const r = room.room!, now = () => socket.now(), who = Q.has('eight') ? [...profiles, ...['小晴', 'Leo', '阿凱', '雅婷'].map((name, i): Profile => ({ ...profiles[i], id: `x${i}`, name, card: { ...profiles[i].card, color: ['#b9e4c9', '#ffb59a', '#d3c4ff', '#f3e29a'][i] } }))] : Q.has('four') ? profiles : profiles.slice(0, Q.has('solo') ? 1 : 2);
+    const item: QueueItem = { id: 'demo', song, requested_by: profiles[1], singers: who.map((p, i) => ({ part: Q.has('relay') ? EACH[i] : (['a', 'b', 'a', 'b'] as const)[i], profile: Q.has('long') ? { ...p, name: '名字特別長的一位歌手朋友' } : p })), key: 0, rate: 1, relay: Q.has('relay') ? { order: 'line', plan: planOf('line', who.length) } : null, record: Q.has('record') || Q.has('relay'), unrecorded: [], reactions: true, scoring: !Q.has('unscored') && !simple, added_at: Date.now() };
     let timer: ReturnType<typeof setTimeout> | undefined; const mix = { instrumental: 0.9, lead: 0.15, backing: 0.5, mic: 1 }, pos = () => room.position(), at = (p: number) => { r.transport.position_ms = Math.max(0, p); r.transport.at = now(); }, live = () => room.room!;
     const ready = () => { const x = live(); x.phase = 'ready'; x.transport = { playing: false, position_ms: 0, at: now(), rate: x.current?.rate ?? 1, key: x.current?.key ?? 0, mix, loop_ms: null, fill_in: false }; clearTimeout(timer); if (!Q.has('hold')) timer = setTimeout(sing, 4000); }, sing = () => { clearTimeout(timer); const x = live(); x.phase = 'singing'; x.transport = { ...x.transport, playing: true, position_ms: 0, at: now() }; };
     const next = () => { clearTimeout(timer); const x = live(); x.current = x.queue.shift() ?? null; if (x.current) { x.current = { ...x.current, song }; ready(); } else { x.phase = 'idle'; x.transport = { ...x.transport, playing: false, position_ms: 0 }; } };
@@ -50,8 +53,10 @@ export function stageMock({ songs, profiles, performances }: { songs: Song[]; pr
         case 'set_mix': tr.mix = m.mix; break; case 'set_loop': tr.loop_ms = m.loop_ms; break; case 'set_fill_in': tr.fill_in = m.on; break;
         case 'finished': if (x.phase === 'singing') result(m.result.length ? m.result : Q.has('mic') || !x.current?.scoring ? [] : simulated(chart, x.current)); break;
         case 'update_item': if (x.current?.id === m.item_id) { if (m.singers) x.current.singers = m.singers; if (m.scoring !== null) x.current.scoring = m.scoring; } break;
+        case 'set_relay': if (x.current?.id === m.item_id) { x.current.relay = m.relay && { ...m.relay, plan: m.relay.plan || planOf(m.relay.order, x.current.singers.length) }; x.current.record = !!m.relay || x.current.record; } break;
+        case 'set_record': { const c = x.current; if (c?.id !== m.item_id) break; if (m.profile_id) c.unrecorded = m.on ? c.unrecorded.filter((p) => p !== m.profile_id) : [...c.unrecorded, m.profile_id]; else c.record = m.on; break; }
         case 'make_main_stage': x.host = room.memberId; break;
-        case 'enqueue': { const s = songs.find((y) => y.id === m.song_id); if (s) x.queue.push({ ...item, id: `q${Date.now()}`, song: s }); break; }
+        case 'enqueue': { const s = m.song_id === song.id ? song : songs.find((y) => y.id === m.song_id); if (s) x.queue.push({ ...item, id: `q${Date.now()}`, song: s }); break; }
         case 'dequeue': x.queue = x.queue.filter((q) => q.id !== m.item_id); break;
       }
     };

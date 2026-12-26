@@ -144,6 +144,13 @@ pub async fn register(app: &App, me: &Client, job: &str, key: &str, upload: Opti
     if app.services.imports.jobs().await.iter().any(|j| j.id == job && !crate::services::active(j)) { app.db.write(move |c| finished(c, &job)).await?; }
     Ok(())
 }
+/// 以送出時的 key 找工作。
+pub async fn by_key(app: &App, me: &Client, key: String) -> ApiResult<Option<Id>> {
+    let client = me.id.clone();
+    // 對方可能還在送，等它登記好。
+    let _one = app.share.submitting.lock().await;
+    app.db.read(move |c| Ok(c.query_row("SELECT id FROM compute_jobs WHERE client=?1 AND key=?2", [client, key], |r| r.get(0)).optional()?)).await
+}
 /// 這台電腦送來的工作；別人的一律當作不存在。
 pub async fn job(app: &App, me: &Client, id: &str) -> ApiResult<ImportJob> {
     let (client, i) = (me.id.clone(), id.to_string());

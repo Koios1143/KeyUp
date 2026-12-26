@@ -1,6 +1,6 @@
 import { untrack } from 'svelte';
 import type { ClientKind, ClientMessage, LiveScore, Part, PitchFrame, Profile, Room } from '../api/types';
-import { MAX_DELAY_MS, isPerformer, oneWayMs, performers, planFor, settle, singersOf, type Settle } from './delays';
+import { MAX_DELAY_MS, isPerformer, oneWayMs, performers, planFor, settle, singersOf, singingMode, type Settle } from './delays';
 import { Mic, listMics, micError, type MicError } from './mic';
 import { Peer, type PeerState } from './peer';
 import { quality, type Quality } from './stats';
@@ -264,10 +264,10 @@ export class Rtc {
   private plan() {
     const room = this.link.room(), me = this.link.me(); if (!room || !me) return;
     const singers = singersOf(room), playing = this.playing && singers.length > 0, list = [...this.entries.values()].filter((e) => e.view.source === 'singer' && e.view.state === 'connected');
-    const p = planFor(room.mode, me, singers, list.map((e) => ({ id: e.view.id, delay: e.theirDelay, latency: e.latency })), playing);
+    const p = planFor(singingMode(room), me, singers, list.map((e) => ({ id: e.view.id, delay: e.theirDelay, latency: e.latency })), playing);
     this.settled = settle(this.settled, p.delay, performance.now(), playing); if (this.settled.delay !== this.delay) this.apply(this.settled.delay);
     // 一人一句遇到齊唱時，晚到的歌聲會干擾，所以壓低。
-    const duck = room.mode === 'split' && playing && this.part === 'all' && singers.includes(me) ? 0.35 : 1, extra = Math.max(0, this.settled.delay - p.delay);
+    const duck = singingMode(room) === 'split' && playing && this.part === 'all' && singers.includes(me) ? 0.35 : 1, extra = Math.max(0, this.settled.delay - p.delay);
     for (const v of p.voices) { const e = this.entries.get(v.id); if (!e) continue; e.view.audible = v.audible; e.view.late = Math.max(0, v.late - extra); this.voices.set(v.id, playing && p.delay > 0 && v.audible ? v.pad + extra : 0, v.audible ? this.volume * duck : 0); }
     for (const e of this.entries.values()) if (e.view.source === 'phone') this.voices.set(e.view.id, 0, 0);
   }
@@ -277,7 +277,7 @@ export class Rtc {
   /** 回報給伺服器。合唱模式回報「上一位到我」，其他情況回報「我到對方」。每次回報都會廣播整個房間，所以限制頻率。 */
   private report() {
     const room = this.link.room(), me = this.link.me(); if (!room || !me || !this.entries.size) return;
-    const order = singersOf(room), i = order.indexOf(me), ms = room.mode === 'chain' && i > 0 ? (this.entries.get(order[i - 1])?.latency ?? null) : this.heardMs, now = performance.now();
+    const order = singersOf(room), i = order.indexOf(me), ms = singingMode(room) === 'chain' && i > 0 ? (this.entries.get(order[i - 1])?.latency ?? null) : this.heardMs, now = performance.now();
     if (ms === null || now - this.reported.at < REPORT_MS || Math.abs(ms - this.reported.ms) < 15) return;
     this.reported = { at: now, ms }; this.link.send({ type: 'set_member', mic: null, order: null, latency_ms: Math.round(ms) });
   }

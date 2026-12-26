@@ -21,8 +21,9 @@
   import PinPad from './PinPad.svelte';
   import { leave } from './where';
 
+  /** 從邀請連結過來時不必再填房號。 */ const invited = /^\/r\/(\w+)/.exec(router.query.get('next') ?? '')?.[1] ?? '';
   const next = router.query.get('next'), convert = router.query.has('convert') && session.isGuest && !session.isPending, LAST = 'kara_last_profile';
-  let step = $state<'pick' | 'pin' | 'create'>(convert ? 'create' : 'pick'), list = $state.raw<Profile[] | null>(null), failed = $state(false), at = $state(0), busy = $state(false), error = $state<string | null>(null), guestName = $state(''), nextGuest = $state(''), guestCode = $state(''), askCode = $state(false), codeError = $state<string | null>(null), row = $state<HTMLElement>();
+  let step = $state<'pick' | 'pin' | 'create'>(convert ? 'create' : 'pick'), list = $state.raw<Profile[] | null>(null), failed = $state(false), at = $state(0), busy = $state(false), error = $state<string | null>(null), guestName = $state(''), nextGuest = $state(''), guestCode = $state(invited), askCode = $state(!!session.info?.outside), codeError = $state<string | null>(null), row = $state<HTMLElement>();
   const who = $derived(list?.[at] ?? null), canCreate = $derived(session.info?.features.accounts !== false || session.isOwner), canGuest = $derived(session.info?.features.guests !== false);
   /** 填寫到一半時主機關閉了這項功能。 */ const off = $derived(step === 'create' && !canCreate ? 'profile.login.create_off' : null);
   const last = (() => { try { return localStorage.getItem(LAST); } catch { return null; } })();
@@ -41,14 +42,14 @@
   async function login(p: Profile, pin?: string) {
     busy = true; error = null;
     try { session.signIn(await api.login(p.id, pin)); done(); }
-    catch (e) { const c = e instanceof ApiFail ? e.code : 'internal'; error = c === 'unauthorized' ? t('profile.login.pin_wrong') : c === 'rate_limited' ? t('profile.login.locked') : c === 'forbidden' ? t('profile.login.host_only') : t(`error.${c}`); if (c === 'unauthorized' && !pin) { step = 'pin'; error = null; } }
+    catch (e) { const c = e instanceof ApiFail ? e.code : 'internal'; error = c === 'unauthorized' ? t('profile.login.pin_wrong') : c === 'rate_limited' ? t('profile.login.locked') : c === 'forbidden' ? t(p.role === 'owner' ? 'profile.login.host_only' : 'profile.login.no_pin') : t(`error.${c}`); if (c === 'unauthorized' && !pin) { step = 'pin'; error = null; } }
     busy = false;
   }
   function pick(i: number) { at = i; error = null; const p = list![i]; if (p.has_pin) step = 'pin'; else void login(p); }
   async function asGuest(e: SubmitEvent) { e.preventDefault(); if (busy) return; busy = true; error = codeError = null; const c = askCode ? readCode(guestCode) : '';
     try { session.signIn(await api.guest(guestName.trim(), c || undefined)); if (c) room.enter(c, { name: session.me?.profile.name ?? null, kind: 'remote' }); done(); }
     // 從外部網路連線的訪客要有房號。第一次先顯示欄位，再錯才說不正確。
-    catch (x) { const e = x instanceof ApiFail ? x.code : 'internal'; if (e === 'room_code_required') { codeError = askCode ? t('profile.login.code_bad') : null; askCode = true; } else error = t(`error.${e}`); } busy = false; }
+    catch (x) { const e = x instanceof ApiFail ? x.code : 'internal'; if (e === 'room_code_required') { codeError = c ? t('profile.login.code_bad') : askCode ? t('profile.login.code_need') : null; askCode = true; } else error = t(`error.${e}`); } busy = false; }
   function onkeydown(e: KeyboardEvent) {
     if (document.querySelector('dialog[open]')) return;
     if (e.key === 'Escape' && step !== 'pin') { e.preventDefault(); if (step === 'pick' || !list?.length || convert) leave(next); else back(); return; }
@@ -68,7 +69,7 @@
   <div class="x"><IconButton label={t('common.close')} onclick={() => leave(next)}><X /></IconButton></div>
 
   {#if off}<Empty title={t(off)}><Button variant="primary" onclick={() => (convert || !list?.length ? leave(next) : back())}>{t('common.back')}</Button></Empty>
-  {:else if step === 'create'}<section class="mid"><Create {convert} taken={list?.length ?? 0} onback={() => (convert || !list?.length ? leave(next) : back())} ondone={done} /></section>
+  {:else if step === 'create'}<section class="mid"><Create {convert} code={invited} taken={list?.length ?? 0} onback={() => (convert || !list?.length ? leave(next) : back())} ondone={done} /></section>
   {:else if failed}<Empty title={t('profile.login.load_failed')} hint={t('error.offline')}><Button onclick={load}>{t('common.retry')}</Button></Empty>
   {:else if step === 'pin' && who}
     <section class="mid pinbox"><div class="big"><ProfileCard profile={who} layout="portrait" size="lg" /></div><div class="small"><ProfileCard profile={who} layout="compact" size="md" /></div>

@@ -2,6 +2,7 @@ use crossbeam_channel::{Receiver, Sender, TrySendError, bounded};
 use kara_core::{LiveScore, Part, PitchFrame, ScoreResult};
 use std::sync::{Arc, Mutex};
 
+/// Of one part. Somebody who sings alone has one; people who share a microphone have one each.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MicResult {
     pub mic_id: String,
@@ -20,10 +21,13 @@ pub struct MicLevel {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AudioEvent {
-    /// Frames are in song time with all latency removed.
+    /// Frames are in song time with all latency removed. When several parts share the microphone,
+    /// `part` is the one whose turn it was.
     Pitch { mic_id: String, part: Part, frames: Vec<PitchFrame> },
+    /// `score.part` tells whose it is.
     Live { mic_id: String, score: LiveScore },
-    /// The song finished or was finished early. One result per microphone that was scored.
+    /// The song finished or was finished early. One result per microphone and part that
+    /// was scored.
     Ended { results: Vec<MicResult> },
     /// The feedback protection found howling on this microphone, or has had nothing to do for five
     /// seconds. Sent only on changes. `reduced_db` is the gain change of the whole voice, 0 or less.

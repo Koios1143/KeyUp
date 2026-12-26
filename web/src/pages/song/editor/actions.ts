@@ -11,15 +11,16 @@ export type Do = (a: Action, opts?: { big?: boolean; fine?: boolean; caret?: num
 export function perform(ed: Editor, a: Action, o: { big?: boolean; fine?: boolean; caret?: number } = {}): boolean {
   const { doc, player } = ed, notes = ed.notes.size > 0, line = ed.current, tok = ed.token, ph = () => player.now() - doc.offset_ms;
   switch (a) {
-    case 'play': player.toggle(ed.looping && ed.range ? { ...ed.range, loop: true } : null); return true;
+    case 'play': if (ed.humming) { ed.stopNotes(); return true; } player.toggle(ed.looping && ed.range ? { ...ed.range, loop: true } : null); return true;
     case 'play_selection': ed.playSelection(); return true;
+    case 'play_notes': void ed.playNotes(); return true;
     case 'loop': ed.looping = !ed.looping; if (player.segment) player.segment = { ...player.segment, loop: ed.looping }; else if (ed.looping && player.playing) { const s = ed.span(); if (s) player.segment = { ...s, loop: true }; } return true;
     case 'slower': case 'faster': { const i = RATES.indexOf(player.rate) + (a === 'faster' ? 1 : -1); if (RATES[i]) player.setRate(RATES[i]); return true; }
     case 'left': case 'right': {
       const d = (a === 'left' ? -1 : 1) * (o.big ? 50 : 10);
       if (notes) ed.run(t('editor.op.move_note'), N.moveNotes(doc, ed.notes, d, 0), `nudge:${[...ed.notes].join()}`); else if (tok && line) ed.run(t('editor.op.time'), L.moveToken(doc, line.id, tok.id, d, ed.ripple), `nudge:${tok.id}`); else player.seek(player.now() + (a === 'left' ? -1 : 1) * (o.big ? 5000 : 1000)), ed.reveal(player.now()); return true;
     }
-    case 'up': case 'down': { const s = a === 'up' ? 1 : -1; if (notes) { ed.run(t('editor.op.pitch'), N.transpose(doc, ed.notes, s * (o.big ? 12 : o.fine ? 0.1 : 1)), `pitch:${[...ed.notes].join()}`); const n = ed.doc.notes.find((x) => ed.notes.has(x.id)); if (n && !player.playing) ed.synth.blip(n.midi); return true; } return step(ed, -s); }
+    case 'up': case 'down': { const s = a === 'up' ? 1 : -1; if (notes) { ed.run(t('editor.op.pitch'), N.transpose(doc, ed.notes, s * (o.big ? 12 : o.fine ? 0.1 : 1)), `pitch:${[...ed.notes].join()}`); const n = ed.doc.notes.find((x) => ed.notes.has(x.id)); if (n && !player.playing && !ed.humming) ed.synth.blip(n.midi); return true; } return step(ed, -s); }
     case 'prev': case 'next': return hop(ed, a === 'next' ? 1 : -1);
     case 'set_start': case 'set_end': {
       const e = a === 'set_start' ? 'start' : 'end'; if (ed.notes.size === 1) { const [id] = ed.notes; return ed.run(t('editor.op.resize'), N.resizeNote(doc, id, e, ph())); } if (tok && line) return ed.run(t('editor.op.time'), L.moveEdge(doc, line.id, tok.id, e, ph(), ed.ripple));

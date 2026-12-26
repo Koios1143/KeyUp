@@ -55,7 +55,7 @@ pub fn align(em: &Emissions, lines: &[AlignLine]) -> Option<Vec<AlignedLine>> {
     }
     Some(lines.iter().zip(found).map(|(l, f)| {
         let timed: Vec<Option<(f32, f32, f32)>> = f.iter().map(|x| x.map(|(a, b, p, n)| (em.ms(a as f32 - 0.5), em.ms(b as f32 + 0.5), p / n as f32))).collect();
-        AlignedLine { id: l.id.clone(), tokens: finish_line(em, l, &timed) }
+        AlignedLine { id: l.id.clone(), tokens: finish_line(em, l, &timed), fits: None }
     }).collect())
 }
 

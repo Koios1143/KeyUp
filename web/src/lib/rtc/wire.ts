@@ -33,7 +33,7 @@ export type PeerData =
   | { k: 'lat'; ms: number }
   | { k: 'p'; part: Part; f: PitchFrame[] }
   | { k: 's'; score: LiveScore };
-const PARTS = ['a', 'b', 'c', 'd', 'all'];
+const PARTS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'all'];
 export function packPitch(part: Part, frames: PitchFrame[]) { const r = (x: number) => Math.round(x * 100) / 100; return JSON.stringify({ k: 'p', part, f: frames.map((f) => [Math.round(f.t_ms), f.midi == null ? null : r(f.midi), r(f.confidence), Math.round(f.rms_db)]) }); }
 export function parseData(data: unknown): PeerData | null {
   if (typeof data !== 'string' || data.length > 20_000) return null;

@@ -1,14 +1,15 @@
 import type zh from '../zh-Hant/remote';
 import type { Same } from '../index';
 export default {
+  turn: { now: 'Your turn', in: 'You sing in {n} s', singing: '{name} is singing' },
   title: 'Remote', to_songs: 'Add songs', start_queue: 'Start', idle: 'Nothing playing', idle_hint: 'Add a song to see lyrics and controls here.', idle_queue: '{n} {n|song|songs} in the queue.',
   ready: 'Starting soon', result: 'Showing results', next_song: 'Next song', no_stage: 'The stage isn’t open, so songs won’t play. Open it on a TV or computer.', no_lyrics: 'This song has no lyrics', lyrics_failed: 'Couldn’t load lyrics', lyrics_open: 'Show full lyrics', lyrics: 'Lyrics', follow: 'Back to current line', lyrics_seek: 'Play from this line',
   seek: 'Playback position', singing: 'Singing:', singers: 'Singers', singers_none: 'no one yet', singers_hint: 'Tap a name to change the singer. The score goes to them.', singers_add: 'Add a singer', singers_drop: 'Remove “{name}”', swap_mics: 'Swap mics', sing: { now: 'I’ll sing', join: 'Join in', whose: 'Take over from', yours: 'You’re on mic {n}', phone: 'You’re using your phone' }, part: 'Part {part}', mix: 'Mix', fill_in: 'Fill in lead vocals', fill_in_hint: 'The original singer takes over when you stop',
   move: 'Reorder “{title}”. Use the up and down arrow keys.', moved: 'Moved to #{n}', by: '{name}’s request', swipe_delete: 'Remove',
-  react: 'React', reaction: { heart: 'Heart', like: 'Like', rock: 'Rock', star: 'Star' }, more: 'More', lockscreen: 'Lock screen controls', lockscreen_hint: 'Uses silent audio to keep the controls there. No music plays on your phone.', room: 'Room {code}',
+  react: 'React', react_show: 'Show emoji buttons', react_show_hint: 'Send emoji to the stage. Only affects this device.', reaction: { clap: 'Clap', fire: 'Fire', heart: 'Heart', laugh: 'Laugh', party: 'Celebrate', cry: 'Moved' }, more: 'More', lockscreen: 'Lock screen controls', lockscreen_hint: 'Uses silent audio to keep the controls there. No music plays on your phone.', room: 'Room {code}',
   limit: 'You can have {max} {max|song|songs} in the queue at once. Sing one, then add another.', limit_personal: 'The owner has limited you to {max} {max|song|songs} at once. Sing one, then add another.',
   limit_shared: 'You’ve reached the queue limit. People on the same network who aren’t signed in share one limit. Sign in to get your own.',
-  reason: { viewer: 'You’re viewing only, so you can’t control playback.', disrupt: '{who} and current singers only: skipping, restarting and seeking.', adjust: '{who} only: adjusting other people’s songs.', offline: 'You’re offline. Controls return when you reconnect.', },
+  reason: { reactions: 'The singer turned off reactions for this song.', viewer: 'You’re viewing only, so you can’t control playback.', disrupt: '{who} and current singers only: skipping, restarting and seeking.', adjust: '{who} only: adjusting other people’s songs.', offline: 'You’re offline. Controls return when you reconnect.', },
   off_by_host: 'The phone remote is turned off on the host computer', off_hint: 'You can still browse songs. When it’s back on, tap “Try again” to join.',
   not_joined: 'You’re not in a room', not_joined_hint: 'Scan the QR code on the screen or enter the room code.',
   guard: { title: 'Feedback guard', hint: 'Auto: on for speakers, off for headphones.', auto: 'Auto', on: 'On', off: 'Off', active: 'Feedback detected and suppressed. If it keeps happening, move the mic away from the speakers or turn it down.' },

@@ -7,9 +7,9 @@ use serde_json::{Value, json};
 pub fn server_info(app: &App) -> ServerInfo {
     let s = app.settings();
     let (urls, secure_urls) = app.net.urls(&s.network);
-    ServerInfo { name: PRODUCT_NAME.into(), host_name: s.party.host_name.clone(), version: env!("CARGO_PKG_VERSION").into(), setup_done: s.setup_done, features: s.features.clone(), urls, secure_urls, native_audio: app.native_active(), ice_servers: s.network.ice_servers.iter().filter(|x| x.credential.is_none()).cloned().collect() }
+    ServerInfo { outside: false, name: PRODUCT_NAME.into(), host_name: s.party.host_name.clone(), version: env!("CARGO_PKG_VERSION").into(), setup_done: s.setup_done, features: s.features.clone(), urls, secure_urls, native_audio: app.native_active(), ice_servers: s.network.ice_servers.iter().filter(|x| x.credential.is_none()).cloned().collect() }
 }
-pub async fn info(State(app): State<AppState>) -> Json<ServerInfo> { Json(server_info(&app)) }
+pub async fn info(State(app): State<AppState>, auth: Auth) -> Json<ServerInfo> { Json(ServerInfo { outside: auth.peer.outside(), ..server_info(&app) }) }
 
 #[derive(serde::Serialize)]
 pub struct SetupStatus { setup_done: bool, /** 這個裝置可以直接設定，不需要設定碼 */ allowed: bool, /** 只有在主機上才看得到，用來顯示在畫面上 */ code: Option<String>, scenario: Scenario, library_path: Option<String> }
@@ -74,7 +74,7 @@ pub async fn patch_settings(State(app): State<AppState>, auth: Auth, Body(mut p)
     let _guard = app.settings_lock.lock().await;
     app.save_mics();
     let old = app.settings();
-    let mut new: AppSettings = settings::patch(&*old, &p, &["models.overrides", "models.compute_host", "library_host"])?;
+    let mut new: AppSettings = settings::patch(&*old, &p, &["models.overrides", "library_host"])?;
     settings::keep_pairing(&old, &mut new)?;
     settings::validate(&mut new)?;
     // 只檢查有更動的時候，換了硬體的主機仍然可以改其他設定。

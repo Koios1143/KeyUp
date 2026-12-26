@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from kara_worker import audio, ctc, dsp
+from kara_worker import audio, ctc, dsp, text
 from kara_worker.tasks import melody as mel
 from kara_worker.vad import Activity, activity, phrases
 
@@ -297,3 +297,198 @@ def test_lines_without_notes_are_looked_at_again():
     midi[800:950] = 65
     assert mel.overlooked([(8.0, 9.5, 65.0)], midi) == [(100, 500)]
     assert mel.overlooked([(1.0, 5.0, 60.0), (8.03, 9.46, 65.0)], midi) == []
+
+
+def test_two_singers_with_different_words_at_once():
+    from kara_worker.tasks.align import _alone, _take_better
+
+    # One sings "bade" from 2 s, the other "koku" from 2.06 s; the emissions hold both.
+    logp = _emission([], 400, 27)
+    db = np.full(800, -80.0)
+    for word, t in (("bade", 100), ("koku", 103), ("mina", 250)):
+        db[t * 2 : t * 2 + 80] = -20
+        for i, c in enumerate(word):
+            logp[t + 8 * i] = np.maximum(logp[t + 8 * i], np.log(0.02))
+            logp[t + 8 * i, _FakeNet.vocab[c]] = np.log(0.6)
+            logp[t + 8 * i, 0] = np.log(0.2)
+    from kara_worker.context import Ctx
+    from kara_worker.tasks.align import place
+
+    act = Activity(db, db > -50, None)
+    lines = [
+        {"id": "a", "tokens": ["bade"], "voice": "x", "start_ms": 2000, "end_ms": 2800},
+        {"id": "b", "tokens": ["koku"], "voice": "y", "start_ms": 2000, "end_ms": 2800},
+        {"id": "c", "tokens": ["mina"], "start_ms": 5000, "end_ms": 5800},
+    ]
+    go = lambda ls: place(_FakeNet(), logp, act, ls, "en", Ctx())
+    out, alone = go(lines), _alone(lines)
+    assert alone == {"x": [0, 2], "y": [1, 2]}
+    start = lambda i: out[i]["tokens"][0]["start_ms"]
+    assert abs(start(0) - start(1)) > 200  # one after the other
+    for v, mine in alone.items():
+        _take_better(lines, out, mine, go([lines[i] for i in mine]), v, False)
+    assert abs(start(0) - 2000) <= 40 and abs(start(1) - 2060) <= 40 and abs(start(2) - 5000) <= 40
+    # Without names nothing is guessed.
+    assert _alone([{**l, "voice": None} for l in lines]) == {} == _alone(lines[:1])
+
+
+def _duet(man, woman, seconds=24):
+    """Two voices as triangles of harmonics, silent where the pitch is 0."""
+    sr, n = 44100, 44100 * seconds
+    t = np.arange(n) / sr
+    tone = lambda f: sum(np.sin(2 * np.pi * f * k * t) / k for k in range(1, 6)) * 0.1 * (f > 0)
+    return [np.stack([v, v]).astype(np.float32) for v in (tone(man(t)), tone(woman(t)))]
+
+
+def test_what_counts_as_a_duet():
+    from kara_worker.tasks.voices import evidence, is_duet
+
+    hz = lambda f: lambda t: np.full(len(t), float(f))
+    turn = lambda f, k: lambda t: np.where((t // 6).astype(int) % 4 == k, f, 0.0)
+    both = lambda f, k: lambda t: np.where((t // 6).astype(int) % 4 != k, f, 0.0)
+    m, w = _duet(both(140, 1), both(250, 0))  # alone, alone, together, together
+    got = evidence(m + w, m, w)
+    assert abs(got[0] - 0.25) < 0.03 and abs(got[1] - 0.25) < 0.03 and got[3] > 0.4 and is_duet(*got)
+    m, w = _duet(both(210, 1), both(210, 0))  # one voice, torn in two
+    assert not is_duet(*evidence(m + w, m, w))
+    m, w = _duet(turn(140, 9), hz(250))
+    assert not is_duet(*evidence(m + w, m, w))
+
+
+class _TwoVoices:
+    """A model that tells the left from the right channel perfectly, but numbers them at random."""
+
+    id, chunk = "fake", 44100 * 8
+
+    def __init__(self):
+        self.rng = np.random.default_rng(3)
+
+    def _run(self, x, ctx, lo, hi):
+        y = np.stack([x[0], x[0], x[1], x[1]])
+        return y[[2, 3, 0, 1]] if self.rng.random() < 0.5 else y
+
+
+def test_two_voices_stay_apart_although_the_model_numbers_them_anew():
+    from kara_worker.context import Ctx
+    from kara_worker.tasks import duet
+
+    m, w = _duet(lambda t: np.where((t < 20) | (t > 32), 200.0, 0.0), lambda t: np.where((t > 6) & (t < 40), 250.0, 0.0), 45)
+    x = np.stack([m[0], w[0]])
+    y, loose = duet.split(_TwoVoices(), x, Ctx())
+    assert np.isfinite(y).all() and y.shape == (4, x.shape[1]) and not loose
+    first = y[0] if np.abs(y[0] - x[0]).max() < np.abs(y[2] - x[0]).max() else y[2]
+    assert np.abs(first - x[0]).max() < 1e-3
+    # Nothing at all, and less than a chunk.
+    assert not duet.split(_TwoVoices(), np.zeros((2, 44100 * 20), np.float32), Ctx())[0].any()
+    assert np.isfinite(duet.split(_TwoVoices(), x[:, 44100 * 10 : 44100 * 12], Ctx())[0]).all()
+
+
+def test_nobody_is_followed_through_a_long_solo_by_guessing():
+    from kara_worker.tasks.duet import follow, is_pair
+
+    sing = lambda f, a, b: lambda t: np.where((t < a) | (t > b), f, 0.0)
+    low, high = _duet(sing(150.0, 99, 99), sing(330.0, 12, 24), 40)
+    y = np.concatenate([low, high])
+    cut = 44100 * 24
+    y[:, cut:] = y[[2, 3, 0, 1], cut:]
+    assert follow(y, []) == [] and np.abs(y[0] - low[0])[cut + 4410 :].max() < 1e-6, "clearly the other way around"
+    same = np.concatenate([low, low * np.repeat(high[:1] != 0, 2, axis=0)])
+    (cut,) = follow(same.copy(), [])
+    assert abs(cut / 44100 - 24) < 0.2
+    assert is_pair([0.23, 0.0, 0.12]) and not is_pair([0.34, 0.05]) and is_pair([0.1], True) and not is_pair([], True)
+
+
+def _sung(word, start, frames=200):
+    logp = _emission([], frames, 27)
+    for i, c in enumerate(word):
+        logp[start + 3 * i] = -9
+        logp[start + 3 * i, _FakeNet.vocab[c]] = -0.01
+    return logp
+
+
+def test_readings_are_judged_by_ear(monkeypatch):
+    from kara_worker.context import Ctx
+    from kara_worker.tasks import align
+
+    heard = align.Heard("mms-fa", "roman", _FakeNet.vocab, 0, None, False, _sung("harukazega", 50))
+    monkeypatch.setattr(align, "_models", lambda p, lang: ["mms-fa", "broken", "hubert-en"])
+    monkeypatch.setattr(align, "installed", lambda m: True)
+    monkeypatch.setitem(align.LENGTH, "broken", 0.3)
+
+    def listen(rt, lang, p, mid, ctx, x=None):
+        if mid == "broken":
+            raise align.ModelFailed("no")
+        return heard
+
+    monkeypatch.setattr(align, "listen", listen)
+    tokens = [{"start_ms": 1000, "end_ms": 1500, "kana": "しゅんぷう"}, {"start_ms": 1500, "end_ms": 1700, "kana": "が"}]
+    p = {"input": "x", "lang": "ja", "lines": [{"tokens": tokens}], "choices": [{"line": 0, "tokens": [0, 1], "readings": ["しゅんぷう", "はるかぜ", "はる"]}]}
+    got = align.readings(None, p, Ctx())["models"]
+    assert [m["model"] for m in got] == ["mms-fa"] and got[0]["exact"]
+    scores, fit = got[0]["scores"][0], got[0]["fit"][0]
+    assert scores[1] > max(scores[0], scores[2]) + 10 and fit[1] > -0.1 > fit[0]
+    with pytest.raises(align.InvalidInput):
+        align.readings(None, p | {"lang": "zh"}, Ctx())
+
+
+def test_each_line_says_which_voice_it_fits(monkeypatch):
+    from kara_worker.context import Ctx
+    from kara_worker.tasks import align
+
+    # Both sing at once: one word in each voice, a mess in the common recording.
+    heard = {"lead": _emission([], 200, 27), "one": _sung("haru", 50), "two": _sung("kaze", 55)}
+    monkeypatch.setattr(align, "_models", lambda p, lang: ["mms-fa"])
+    monkeypatch.setattr(align.audio, "load_mono", lambda f, sr: np.zeros(sr * 4, np.float32))
+    monkeypatch.setattr(align, "activity", lambda rt, x: Activity(np.zeros(400), np.ones(400, bool), None))
+    monkeypatch.setattr(align, "listen", lambda rt, lang, p, mid, ctx, x=None: align.Heard("mms-fa", "roman", _FakeNet.vocab, 0, None, False, heard[p["input"]]))
+    line = lambda i, w, v: {"id": i, "text": w, "tokens": [w], "start_ms": 1000, "end_ms": 1500, "voice": v}
+    ask = lambda **kw: align.align(None, {"input": "lead", "lang": "en", "lines": [line("x", "haru", "a"), line("y", "kaze", "b")], **kw}, Ctx())["lines"]
+    x, y = ask(pair=["one", "two"])
+    assert x["fits"][0] > x["fits"][1] + 0.2 and y["fits"][1] > y["fits"][0] + 0.2
+    assert all(abs(l["tokens"][0]["start_ms"] - t) <= 60 for l, t in ((x, 1000), (y, 1100)))
+    assert "fits" not in ask()[0]
+
+
+def test_the_stretch_around_a_word():
+    from kara_worker.tasks.align import _window
+
+    def tok(a, b, k):
+        return {"start_ms": a, "end_ms": b, "kana": k}
+
+    line = [tok(0, 100, "あ"), tok(5000, 5200, None), tok(5200, 5400, "い"), tok(5400, 5500, "う"), tok(5500, 5700, "え"), tok(5900, 6000, None)]
+    lines = [{"tokens": line}, {"tokens": [tok(9000, 9100, "お")]}]
+    # Stops at a word whose sound is unknown, and at the words next to it.
+    assert _window(lines, {"line": 0, "tokens": [3, 4]}) == ("い", "え", 5140, 5900)
+    assert _window(lines, {"line": 1, "tokens": [0, 1]}) == ("", "", 8400, 9700)
+
+
+def test_a_known_reading_beats_the_dictionary():
+    v = _FakeNet.vocab
+    assert ["".join(s) for s in text.symbols(["夜", "風"], "ja", "roman", v, ["よ", "かぜ"])] == ["yo", "kaze"]
+    assert text.symbols(["は"], "ja", "kana", {"わ": 1, "は": 2}, ["わ"]) == [["わ"]]
+
+
+def test_the_same_recording_is_heard_once(tmp_path, monkeypatch):
+    from kara_worker.context import Ctx
+    from kara_worker.tasks import align
+
+    calls = []
+
+    class Net(_FakeNet):
+        def emissions(self, x, ctx):
+            calls.append(len(x))
+            return np.zeros((10, 27), np.float32)
+
+    monkeypatch.setattr(align, "load_aligner", lambda *a: Net())
+    f = tmp_path / "a.flac"
+    f.write_bytes(b"1")
+    x = np.zeros(16000, np.float32)
+    align.forget()
+    for _ in range(2):
+        align.listen(None, "en", {"input": str(f)}, "hubert-en", Ctx(), x)
+    assert calls == [16000]
+    f.write_bytes(b"12")
+    align.listen(None, "en", {"input": str(f)}, "hubert-en", Ctx(), x)
+    assert len(calls) == 2
+    align.forget()
+    assert not align._kept

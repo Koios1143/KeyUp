@@ -67,6 +67,10 @@ impl WorkerEngine {
     }
     /// A model that only improves the result.
     fn optional(&self, task: &str) -> Option<ModelSpec> { self.model(task).filter(|m| self.store.is_ready(&m.id)) }
+    /// A model that would be of use here if it were installed.
+    fn to_offer(&self, task: &str) -> Option<String> {
+        self.model(task).filter(|m| self.env.accelerator() != Accelerator::Cpu && !m.files.is_empty() && !self.store.is_ready(&m.id)).map(|m| m.id)
+    }
 
     /// See [`crate::models::Manifest::for_lang`].
     fn for_lang(&self, task: &str, lang: Lang) -> Option<ModelSpec> {
@@ -122,11 +126,13 @@ impl WorkerEngine {
         if vram == 0 || self.env.accelerator() == Accelerator::Cpu { return self.call(method, params, ctx).await }
 
         let start = models.iter().map(|m| m.vram_to_start()).max().unwrap_or(0);
+        let smaller = { let s = self.settings.lock().unwrap_or_else(|e| e.into_inner()); self.store.manifest().smaller(models, &s) };
         const OOM_RETRIES: u32 = 2;
         let mut attempt = 0;
         loop {
             // First the turn: another task may still be working with the model that is loaded.
-            let turn = self.gate.turn(ctx).await?;
+            let mut turn = self.gate.turn(ctx).await?;
+            turn.smaller = smaller;
             let mut own = if self.sup.is_running() { self.resident.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { None };
             if own.as_ref().is_some_and(|(f, _)| *f != family) {
                 // Free the old family first so that the measurement is exact.
@@ -177,7 +183,7 @@ struct WireSegment { start_ms: f64, end_ms: f64, text: String, #[serde(default)]
 #[derive(Deserialize)]
 struct WireTranscript { #[serde(default)] lang: Option<String>, segments: Vec<WireSegment> }
 #[derive(Deserialize)]
-struct WireAligned { id: String, tokens: Vec<WireToken> }
+struct WireAligned { id: String, tokens: Vec<WireToken>, #[serde(default)] fits: Option<[f32; 2]> }
 #[derive(Deserialize)]
 struct WireAlignment { lines: Vec<WireAligned> }
 #[derive(Deserialize)]
@@ -252,6 +258,39 @@ impl MlEngine for WorkerEngine {
         Ok(out)
     }
 
+    fn duet_model(&self) -> Option<String> { self.to_offer("separation.voices") }
+    fn pair_model(&self) -> Option<String> { self.to_offer("separation.duet") }
+    async fn split_voices(&self, req: VoicesRequest, ctx: &TaskCtx) -> Result<Option<Voices>> {
+        #[derive(Deserialize)]
+        struct Wire { files: Option<WireVoices> }
+        #[derive(Deserialize)]
+        struct WireVoices { male: PathBuf, female: PathBuf }
+        // Longer than the song itself on a processor, for something that most songs do not need.
+        if self.env.accelerator() == Accelerator::Cpu { return Err(MlError::Unsupported("splitting duets without a graphics card".into())) }
+        let m = self.optional("separation.voices").ok_or_else(|| MlError::ModelMissing("separation.voices".into()))?;
+        let p = json!({ "input": path(&req.input), "out_dir": path(&req.out_dir), "model": m.id, "expected": req.expected });
+        let w: Wire = parse("split_voices", self.run("split_voices", p, &[&m], ctx).await?)?;
+        let Some(f) = w.files else { return Ok(None) };
+        // `join` leaves absolute paths as they are.
+        let v = Voices { male: req.out_dir.join(f.male), female: req.out_dir.join(f.female) };
+        if !v.male.is_file() || !v.female.is_file() { return Err(MlError::Worker("split_voices: a stem was not written".into())) }
+        Ok(Some(v))
+    }
+    async fn split_pair(&self, req: PairRequest, ctx: &TaskCtx) -> Result<Option<Pair>> {
+        #[derive(Deserialize)]
+        struct Wire { files: Option<WirePair>, #[serde(default)] breaks: Vec<f64> }
+        #[derive(Deserialize)]
+        struct WirePair { #[serde(rename = "1")] one: PathBuf, #[serde(rename = "2")] two: PathBuf }
+        if self.env.accelerator() == Accelerator::Cpu { return Err(MlError::Unsupported("splitting duets without a graphics card".into())) }
+        let m = self.optional("separation.duet").ok_or_else(|| MlError::ModelMissing("separation.duet".into()))?;
+        let p = json!({ "input": path(&req.input), "lead": path(&req.lead), "out_dir": path(&req.out_dir), "model": m.id, "spots": req.spots, "expected": req.expected });
+        let w: Wire = parse("split_duet", self.run("split_duet", p, &[&m], ctx).await?)?;
+        let Some(f) = w.files else { return Ok(None) };
+        let voices = [req.out_dir.join(f.one), req.out_dir.join(f.two)];
+        if !voices.iter().all(|v| v.is_file()) { return Err(MlError::Worker("split_duet: a voice was not written".into())) }
+        Ok(Some(Pair { voices, breaks: w.breaks.into_iter().map(ms).collect() }))
+    }
+
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript> {
         let [m] = many(self.ready(Work::Transcribe(req.lang), ctx)?)?;
         let mut p = json!({ "input": path(&req.input), "model": m.id });
@@ -268,16 +307,28 @@ impl MlEngine for WorkerEngine {
     async fn align(&self, req: AlignRequest, ctx: &TaskCtx) -> Result<Alignment> {
         let [m] = many(self.ready(Work::Align(req.lang), ctx)?)?;
         let mut p = json!({ "input": path(&req.input), "model": m.id, "lines": req.lines });
+        if !req.voices.is_empty() { p["voices"] = req.voices.iter().map(|(k, v)| (k.clone(), Value::from(path(v)))).collect::<serde_json::Map<_, _>>().into() }
+        if let Some(v) = &req.pair { p["pair"] = v.iter().map(|f| Value::from(path(f))).collect() }
         p["lang"] = lang_code(req.lang).unwrap_or_else(|| "other".into());
         let w: WireAlignment = parse("align", self.run("align", p, &[&m], ctx).await?)?;
-        let lines = w.lines.into_iter().map(|l| AlignedLine { id: l.id, tokens: l.tokens.into_iter().map(|t| AlignedToken { start_ms: ms(t.start_ms), end_ms: ms(t.end_ms), confidence: conf(t.confidence, 0.5) }).collect() }).collect();
+        let lines = w.lines.into_iter().map(|l| AlignedLine { id: l.id, tokens: l.tokens.into_iter().map(|t| AlignedToken { start_ms: ms(t.start_ms), end_ms: ms(t.end_ms), confidence: conf(t.confidence, 0.5) }).collect(), fits: l.fits }).collect();
         Ok(Alignment { lines, quality: Quality::High })
+    }
+
+    async fn score_readings(&self, req: ReadingsRequest, ctx: &TaskCtx) -> Result<Vec<ReadingScores>> {
+        #[derive(Deserialize)]
+        struct Wire { models: Vec<ReadingScores> }
+        let [m] = many(self.ready(Work::Align(req.lang), ctx)?)?;
+        let mut p = json!({ "input": path(&req.input), "model": m.id, "lines": req.lines, "choices": req.choices });
+        p["lang"] = lang_code(req.lang).unwrap_or_else(|| "other".into());
+        Ok(parse::<Wire>("score_readings", self.run("score_readings", p, &[&m], ctx).await?)?.models)
     }
 
     async fn melody(&self, req: MelodyRequest, ctx: &TaskCtx) -> Result<Melody> {
         let [f0, notes] = many(self.ready(Work::Melody, ctx)?)?;
-        let beats = self.optional("beats");
+        let beats = self.optional("beats").filter(|_| !req.notes_only);
         let mut p = json!({ "input": path(&req.input), "f0_model": f0.id, "note_model": notes.id });
+        if req.notes_only { p["beat_model"] = "none".into() }
         if let Some(b) = req.bpm { p["bpm"] = b.into() }
         if let Some(b) = &beats { p["beat_model"] = b.id.clone().into() }
         if let Some(m) = &req.mix { p["mix"] = path(m).into() }

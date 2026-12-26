@@ -39,7 +39,7 @@
   // 設定中的歌已開始播或被刪除時回到清單。
   $effect(() => { if (open && !item) open = null; });
 
-  const tags = (q: QueueItem) => [plan.starts[q.id] ? hhmm(plan.starts[q.id]) : '', singerNames(q), q.key ? t('queue.key_tag', { k: keyText(q.key) }) : '', q.rate !== 1 ? t('queue.rate_tag', { n: Math.round(q.rate * 100) }) : '', q.scoring ? '' : t('queue.no_score_tag')].filter(Boolean);
+  const tags = (q: QueueItem) => [plan.starts[q.id] ? hhmm(plan.starts[q.id]) : '', singerNames(q), q.relay ? t('queue.cast.relay') : '', q.key ? t('queue.key_tag', { k: keyText(q.key) }) : '', q.rate !== 1 ? t('queue.rate_tag', { n: Math.round(q.rate * 100) }) : '', q.scoring ? '' : t('queue.no_score_tag')].filter(Boolean);
   async function back() { const id = open; open = null; await tick(); root?.querySelector<HTMLElement>(`[data-item="${id}"]`)?.focus(); }
   function remove(q: QueueItem) { queue.remove(q.id); open = null; toast(t('queue.removed', { title: q.song.title })); }
   /** 只有擁有者能改設定。伺服器會立刻重排，可以復原。 */

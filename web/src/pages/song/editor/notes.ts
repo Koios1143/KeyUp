@@ -5,6 +5,8 @@ import { clamp, MIN_NOTE, nextId, sorted, type Doc, type ENote } from './model';
 /** 音符的所有編輯操作。純函式；同聲部的音符永遠不重疊，移動的音符會蓋過沒動的。 */
 
 const LO = 12, HI = 120;
+/** 要演奏哪些音符：選取的優先，否則是這段時間（原曲時間）裡的。 */
+export const heard = (doc: Doc, ids: ReadonlySet<number>, span: { a: number; b: number } | null): readonly ENote[] => (ids.size ? doc.notes.filter((n) => ids.has(n.id)) : span ? doc.notes.filter((n) => n.end_ms + doc.offset_ms > span.a + 20 && n.start_ms + doc.offset_ms < span.b - 20) : []);
 const change = (doc: Doc, notes: readonly ENote[]): Doc => (notes.length === doc.notes.length && notes.every((n, i) => n === doc.notes[i]) ? doc : { ...doc, notes });
 const setOf = (ids: Iterable<number>) => new Set(ids);
 const each = (doc: Doc, ids: Iterable<number>, f: (n: ENote) => ENote): Doc => { const s = setOf(ids); return change(doc, doc.notes.map((n) => (s.has(n.id) ? f(n) : n))); };

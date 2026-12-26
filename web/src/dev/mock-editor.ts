@@ -74,7 +74,7 @@ export function editorMock(w: World) {
   const pack = (id: string): Pack | null => {
     const old = packs.get(id); if (old) return old; const s = w.songs.find((x) => x.id === id); let p = demo(id);
     if (!p && s) { const c = structuredClone(w.chartOf(s)), beat = 60000 / (s.bpm ?? 100); if (c.beats_ms.length < 2) c.beats_ms = Array.from({ length: Math.floor(s.duration_ms / beat) }, (_, i) => Math.round(14000 % beat + i * beat)); p = { song: s, chart: c, conflicts: Array.from({ length: s.quality.conflicts }, (_, k) => { const l = c.lines[k * 3 + 1], t = l.tokens[2]; return { id: `c${k}`, line_id: l.id, start_ms: t.start_ms, end_ms: t.end_ms, source_text: t.text, heard_text: ['燈', '走', '裡'][k % 3], use_heard: false, confidence: 0.4 + k * 0.25, resolved: false }; }) }; }
-    if (p) { p.edited = flag('edited'); if (flag('listed')) p.song = { ...p.song, quality: { ...p.song.quality, needs_review: true } }; packs.set(id, p); } return p;
+    if (p) { p.edited = flag('edited'); if (flag('duet')) p.song = { ...p.song, duet_model: 'bs-roformer-duet-sucial' }; if (flag('listed')) p.song = { ...p.song, quality: { ...p.song.quality, needs_review: true } }; packs.set(id, p); } return p;
   };
   const f0 = (p: Pack) => (p.f0 ??= voice(p.chart.notes, p.song.duration_ms, 3));
   const publicSong = (p: Pack): Song => { p.urls ??= flag('noaudio') ? {} : render(f0(p), p.chart.beats_ms, 55, p.song.duration_ms); return { ...p.song, stems: Object.fromEntries(Object.entries(p.urls).filter(([k]) => k === 'original' || p.song.mode !== 'simple').map(([k, path]) => [k, { path, mime: 'audio/wav', bytes: p.song.duration_ms * 90, gain_db: 0 }])), readiness: { ...p.song.readiness, lyrics: p.chart.lines.length > 0 } }; };

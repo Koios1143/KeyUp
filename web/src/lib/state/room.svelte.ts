@@ -1,5 +1,6 @@
-import type { ClientKind, ClientMessage, IceServer, QueueItem, Room, SingerSlot, Song, Transport } from '../api/types';
+import type { ClientKind, ClientMessage, IceServer, QueueItem, Relay, Room, SingerSlot, Song, Transport } from '../api/types';
 import { getToken } from '../api/client';
+import { codeText } from '../api/error';
 import { t } from '../i18n';
 import { toast } from './toast.svelte';
 import { socket } from './socket';
@@ -43,12 +44,12 @@ class RoomState {
   onerror(f: (code: string) => void) { this.watchers.add(f); return () => { this.watchers.delete(f); }; }
   private watchers = new Set<(code: string) => void>();
   /** 回傳有沒有送出。 */
-  enqueue(song: Pick<Song, 'id' | 'title'> & { away?: boolean }, opts: { next?: boolean; key?: number | null; singers?: SingerSlot[] } = {}) {
+  enqueue(song: Pick<Song, 'id' | 'title'> & { away?: boolean }, opts: { next?: boolean; key?: number | null; singers?: SingerSlot[]; relay?: Relay | null; record?: boolean | null; reactions?: boolean | null } = {}) {
     if (this.room?.members.find((m) => m.id === this.memberId)?.kind === 'viewer') { toast(t('queue.reason.viewer'), 'bad'); return false; }
     if (this.refused === 'left') this.comeBack(); // 離開後又點歌，就是要回來
     if (this.outside) { toast(this.why, 'bad'); return false; }
     if (song.away) toast(t(this.online ? 'songs.fetching' : 'common.sent_later', { title: song.title })); else this.expect(song.id, song.title, opts.next ? 'songs.queued_next' : 'songs.queued');
-    this.send({ type: 'enqueue', song_id: song.id, key: opts.key ?? null, next: opts.next ?? false, singers: opts.singers ?? [] }); queueMicrotask(() => this.settle()); return true;
+    this.send({ type: 'enqueue', song_id: song.id, key: opts.key ?? null, next: opts.next ?? false, singers: opts.singers ?? [], relay: opts.relay ?? null, record: opts.record ?? null, reactions: opts.reactions ?? null }); queueMicrotask(() => this.settle()); return true;
   }
   /** 送出但還沒在清單裡看到的點歌。伺服器可能拒絕（已達上限、清單鎖定），看到了才說「已點」。 */
   private awaited: { song: string; title: string; key: 'songs.queued' | 'songs.queued_next'; until: number; /** 點的時候沒有歌在播放或排隊，會馬上開始 */ first: boolean; }[] = [];
@@ -124,7 +125,7 @@ class RoomState {
       // 功能停用後可能緊接著關閉連線，由 shutOut 說明。
       if (m.error.code === 'feature_disabled') { setTimeout(() => { if (this.refused !== 'feature_disabled') toast(t('error.feature_disabled'), 'bad'); }, 300); return; }
       const n = m.error.code === 'queue_limit' ? m.error.limit : undefined;
-      toast(m.error.code === 'queue_limit' && !getToken() ? t('remote.limit_shared') : n ? t(n.personal ? 'remote.limit_personal' : 'remote.limit', { max: n.max }) : t(`error.${m.error.code}`), 'bad'); });
+      toast(m.error.code === 'queue_limit' && !getToken() ? t('remote.limit_shared') : n ? t(n.personal ? 'remote.limit_personal' : 'remote.limit', { max: n.max }) : codeText(m.error), 'bad'); });
     if (hasLeft()) { this.refused = 'left'; socket.bar(); } else socket.connect();
   }
 }

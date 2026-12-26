@@ -61,12 +61,13 @@ The size of the models depends on the processing option and the song languages. 
 | Fast, Balanced (CPU only) | about 1.4 and 2.2 GB | about 0.2 GB more | No Python environment. Lyrics recognition is weaker, and separation takes about three times the length of the song |
 | Fast | 8.2 GB | about 10.7 GB | About 4 GB of video memory or more |
 | Balanced | 9.0 GB | about 11.4 GB | About 4 GB of video memory or more |
-| Best | 16.9 GB | about 19.4 GB | About 8 GB of video memory and 16 GB of memory or more |
+| Best | 16.9 GB | about 19.4 GB | 10 GB of video memory (8 GB works while nothing else needs it) and 16 GB of memory or more |
 
 - Adding Taiwanese Hokkien or Cantonese does not change the size of Fast and Balanced. In Best, Taiwanese adds 4.7 GB and Cantonese adds 3.6 GB. With both, the total is 25.2 GB.
 - Fewer languages mean smaller downloads. With Mandarin only, Balanced is 5.7 GB and Best is 10.1 GB.
 - The sizes for graphics cards include the language model that reads video titles (1.3 GB). You can turn it off under Settings → "Models" → "Advanced".
 - Songs in other languages can still be imported. If a model is missing, KeyUp asks before downloading it.
+- The models that separate the two singers of a duet are optional and not included in these sizes. They need a graphics card: one for a man and a woman (527 MB, no commercial use) and one for two similar voices (630 MB, its author states no licence). Download them under Settings → "Models" → "Duets (optional)". For songs that are already in the library, choose "Reprocess" on the song's page afterwards.
 
 If you only use Simple mode, which has no vocal separation or scoring, you need the tools but not the Python environment or the models.
 
@@ -95,7 +96,7 @@ The server only looks at `--data`, `KARAOKE_DATA` and the default location. It d
 | `worker-env/`, `worker/`, `tools/` | | Python environment and tools, can be downloaded again |
 | `cache/` | | Temporary downloads, possibly several GB. You can delete it while the program is closed |
 | `karaoke.db`, `settings.json` | | Accounts, scores and settings. **Close the program before you back up these two files and `library`** |
-| `backgrounds/`, `avatars/`, `recordings/` | | Rotating backgrounds, users' pictures and recordings. Back them up if you need them |
+| `backgrounds/`, `avatars/`, `recordings/` | | Rotating backgrounds, users' pictures and recordings. A recording file holds only the voice; KeyUp adds the music when it plays or exports it. Back them up if you need them |
 | `tls/` | | The self-signed certificate. If you delete it, phones have to install the certificate again |
 | `desktop.json` | | Window position and stage display |
 | `logs/` | | `desktop.log`, `crash-*.log` |
@@ -137,7 +138,7 @@ The computer does not go to sleep while importing or singing. You can turn this 
 
 ## Updating
 
-The desktop app asks GitHub once a day whether there is a new version, and shows a notice if there is. Go to Settings → "About" and select "Update" to download and install it. KeyUp closes, installs the new version and opens again. Songs and settings are kept. To stop checking, turn off "Check for new versions" in the same place.
+The desktop app asks GitHub when it starts and once a day whether there is a new version. If there is, it asks whether you want to update now, later, or skip that version. You can also update from Settings → "About". KeyUp closes, installs the new version and opens again. Songs and settings are kept. To stop checking, turn off "Check for new versions" in the same place.
 
 - You cannot update while songs are being imported or sung.
 - The portable copy and the `.deb` package only show the notice, and the server does not check. For these, download the new version and replace the files yourself.
@@ -229,7 +230,7 @@ docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker
 
 ## HTTPS and phone microphones
 
-Browsers only allow the microphone on https addresses or on the computer itself. Adding songs and remote control from a phone do not need https.
+Browsers only allow the microphone on https addresses or on the computer itself. Adding songs and remote control from a phone do not need https. Exporting a video has the same rule as the microphone: use the computer that runs KeyUp or an https address.
 
 You can set this up before singing. Open the stage, choose "Use a phone as a mic" on the preparation screen, scan the QR code with the phone and choose "Turn on mic". Each phone counts as one singer. If the phone cannot connect, the screen takes you to the "Network" settings.
 
@@ -253,7 +254,7 @@ If the reverse proxy is on another computer or in another container, add `--trus
 - The owner's PIN needs at least 6 digits. A shorter one cannot be saved while other devices can reach the host. We recommend PINs for the other accounts too.
 - Use a method that forwards the visitor's address, such as Cloudflare Tunnel or Caddy, so that the server can tell people apart.
 - With a plain TCP tunnel, such as frp or ngrok tcp, everyone appears to come from the same address and shares one rate limit. While someone keeps guessing room codes, new guests cannot join for a while. Devices that have joined before and members who are signed in are not affected. Run the tunnel on the same computer and always add `--untrusted-loopback`, or external connections count as the host itself. With this option, a browser on the host has to sign in as well. If the tunnel is on another computer or in a container, use `--shared-address <address of the tunnel>` instead, or external connections count as devices at home.
-- Guests from outside need the room code. If the code leaks, choose "New room code" on the room page or in the settings. People who are already in stay in. New accounts need the owner's approval by default. You can turn off "Approve new accounts" under Settings → "Users".
+- Guests from outside need the room code. So do people who create an account from outside, and they must set a PIN. If the code leaks, choose "New room code" on the room page or in the settings. People who are already in stay in. New accounts need the owner's approval by default. You can turn off "Approve new accounts" under Settings → "Users".
 - Repeated wrong PINs lock the account for longer each time. Devices that have signed in before are not affected by someone else's mistakes. On the host, `karaoke-server --reset-owner-pin` clears the owner's PIN.
 - Streaming songs to the public may need a licence.
 
@@ -267,13 +268,13 @@ One computer can do everything. If you have more, you can split three jobs betwe
 | Storing songs | A computer with a lot of disk space that is usually on |
 | Processing new songs | A computer with an NVIDIA graphics card |
 
-Install KeyUp on each of them. Under Settings → "Other computers", choose where this computer's songs are stored and who processes new songs. One computer can do both, or two can share the jobs. The song library can also pass new songs on to a third computer.
+Install KeyUp on each of them. Under Settings → "Other computers", choose where this computer's songs are stored and who processes new songs. One computer can do both, or two can share the jobs. You can connect up to 8 computers for processing: each song goes to one that is free. The song library can also pass new songs on to other computers.
 
 - **The computer that stores songs:** turn on "Allow other computers" and "Use as song library", then create a pairing code.
 - **The computer that processes songs:** turn on "Allow other computers" and "Process new songs", then create a pairing code.
-- **The computer for singing:** enter the address and pairing code under "Store songs on another computer" and "Process new songs on another computer". If they are the same computer, the second one needs no code.
+- **The computer for singing:** enter the address and pairing code under "Store songs on another computer" and "Process new songs on other computers". If they are the same computer, the second one needs no code. To add more computers for processing, choose "Connect another".
 
-The computer for singing lists every song in the library. With "Download all", it fetches them in the background, so you can sing even when the library is offline. "Download when added" saves space, but a song has to download the first time it is added.
+The computer for singing lists every song in the library. With "Download all", it fetches them in the background, so you can sing even when the library is offline. "Download when added" saves space, but a song has to download the first time it is added. With this choice, "Keep at most" limits the space for downloaded songs. When it is exceeded, the files of the songs sung longest ago are removed first. The songs stay in the list and download again when added. The limit is 20 GB when you connect a library for the first time.
 
 The example below uses two computers: one at home that processes songs, and a laptop that you take with you.
 
@@ -297,10 +298,10 @@ Do not open the port to the internet. The program only accepts https addresses a
 
 **3. The laptop**
 
-1. Choose "Split across computers" in setup, or go to Settings → "Other computers" → "Process new songs on another computer". Enter the home computer's address, for example `100.101.102.103:7800`, and the pairing code.
+1. Choose "Split across computers" in setup, or go to Settings → "Other computers" → "Process new songs on other computers". Enter the home computer's address, for example `100.101.102.103:7800`, and the pairing code.
 2. Before you leave, choose playlists on the same page and download them. An interrupted download can continue, and songs you already have are skipped. These songs no longer need a connection.
 
-When you import a song at the party, the video is downloaded and processed at home and the finished song is sent back. If the home computer cannot be reached, imports wait until it is back. You can also use Simple mode, or process the song on the laptop, which is slower. Songs that someone requests for the room do not wait: after 45 seconds the laptop makes them itself.
+When you import a song at the party, the video is downloaded and processed at home and the finished song is sent back. If the home computer cannot be reached, imports wait until it is back, or move to another connected computer after 45 seconds. You can also use Simple mode, or process the song on the laptop, which is slower. Songs that someone requests for the room do not wait: after 45 seconds without any computer to process them, the laptop makes them itself.
 
 When you no longer need it, remove the laptop under "Other computers" on the home computer.
 

@@ -92,7 +92,7 @@ pub async fn batch(State(app): State<AppState>, auth: Auth, Body(b): Body<Batch>
         let made = match allowed { Ok(()) => submit(&app, &auth, r).await, Err(e) => Err(e) };
         out.push(match made {
             Ok(j) => j,
-            Err(e) => ImportJob { id: new_id(), library_song: None, review: None, needs_models: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, for_room: false, asks_name: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.id.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
+            Err(e) => ImportJob { id: new_id(), library_song: None, review: None, needs_models: None, gpu: None, notes: vec![], song_id: None, title, artist, thumbnail: None, state: JobState::Failed, mode, temporary, host: None, needs_info: None, for_room: false, asks_name: None, stages: vec![], progress: 0.0, eta_ms: None, error: Some(e.0), requested_by: Some(me.id.clone()), created_at: now_ms(), finished_at: Some(now_ms()) },
         });
     }
     Ok((StatusCode::ACCEPTED, Json(out)))
@@ -138,7 +138,7 @@ async fn waiting(app: &AppState, auth: &Auth, me: &Profile, id: &str) -> ApiResu
     let member = g.present(&me.id).map(|m| m.id.as_str());
     if member.is_none() && !auth.peer.local { return Err(absent()); }
     g.may_queue(member, auth.peer.local, Some(me), pending, &ctx)?;
-    Ok(Waiting { room: cell.id.clone(), by: Some(me.clone()), trusted: auth.peer.local, since: now_ms(), key: None, next: false, singers: vec![] })
+    Ok(Waiting { room: cell.id.clone(), by: Some(me.clone()), trusted: auth.peer.local, since: now_ms(), wish: Default::default() })
 }
 /// 檢查請求、送出工作，並登記完成後要加入的房間與歌單。
 async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<ImportJob> {
@@ -164,6 +164,13 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
         ImportSource::Library { .. } => {}
     }
     tidy(&mut r)?;
+    let party = app.settings().party.clone();
+    if let ImportSource::Library { song_id } = &r.source {
+        let i = song_id.clone();
+        if let Some(s) = app.db.read(move |c| library::get(c, &i)).await? { party.check_length(Some(me), s.duration_ms)?; }
+    }
+    // 其他來源要讀到影片或檔案的資訊才知道，由匯入程式在下載前檢查。
+    r.max_minutes = party.song_limit(Some(me));
     let room = match r.enqueue_room.take() { Some(id) => Some(waiting(app, auth, me, &id).await?), None => None };
     r.for_room = room.is_some();
     let list = r.playlist_id.take();
@@ -239,6 +246,8 @@ pub async fn retry(State(app): State<AppState>, auth: Auth, Path(id): Path<Strin
     limit(&app, auth.login()?, "answer", 60)?;
     super::reviews::again(&app, auth.login()?, &j).await?;
     let r: RetryAs = if body.is_empty() { RetryAs::default() } else { serde_json::from_slice(&body).map_err(|e| AppError::invalid(e.to_string()))? };
+    // 規則或重試的人可能和第一次不同。
+    let r = RetryAs { max_minutes: app.settings().party.song_limit(auth.profile.as_ref()), ..r };
     Ok((StatusCode::ACCEPTED, Json(app.services.imports.retry(&id, r).await?)))
 }
 #[derive(serde::Deserialize)]

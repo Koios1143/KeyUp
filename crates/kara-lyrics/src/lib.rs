@@ -31,6 +31,7 @@ pub mod providers;
 pub mod rank;
 pub mod readings;
 pub mod service;
+pub mod sung;
 pub mod text;
 pub mod types;
 pub mod verify;

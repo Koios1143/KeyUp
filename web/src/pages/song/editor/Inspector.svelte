@@ -22,7 +22,7 @@
 <div class="i">
   {#if notes.length}
     <p class="num"><b>{one ? noteName(one.midi) : t('editor.n_notes', { n: notes.length })}</b><small>{one ? `${stamp(one.start_ms + o)}　${one.end_ms - one.start_ms} ms` : ''}{one ? `　${word ? t('editor.on_word', { word }) : t('editor.no_word')}` : ''}</small></p>
-    <Button onclick={() => run('snap_f0')} disabled={!ed.f0}>{t('editor.snap_f0')}</Button><Button onclick={() => run('octave')}>{t('editor.fix_octave')}</Button><Button onclick={() => run('assign')}>{t('editor.assign')}</Button>
+    <Button onclick={() => run('play_notes')}>{t(ed.humming ? 'editor.hum_end' : 'editor.hum_these')}</Button><Button onclick={() => run('snap_f0')} disabled={!ed.f0}>{t('editor.snap_f0')}</Button><Button onclick={() => run('octave')}>{t('editor.fix_octave')}</Button><Button onclick={() => run('assign')}>{t('editor.assign')}</Button>
     <Button variant="ghost" onclick={() => run('split')}>{t('editor.split')}</Button><Button variant="ghost" disabled={notes.length < 2} onclick={() => run('merge')}>{t('editor.merge')}</Button>
     <select aria-label={t('editor.part.label')} value={new Set(notes.map((n) => n.part)).size === 1 ? notes[0].part : ''} onchange={(e) => ed.run(t('editor.op.part'), N.setPart(ed.doc, ed.notes, e.currentTarget.value as Part))}><option value="" disabled>{t('editor.part.label')}</option>{#each parts as p (p)}<option value={p}>{t('editor.part.label')} {t(`editor.part.${p}`)}</option>{/each}</select>
     <Button variant="ghost" onclick={() => run('delete')}>{t('common.delete')}</Button>

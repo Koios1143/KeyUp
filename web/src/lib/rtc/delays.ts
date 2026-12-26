@@ -30,11 +30,13 @@ export function performerFor(slot: Pick<SingerSlot, 'member_id' | 'profile'>, ro
   const who = slot.profile?.id ?? room.members.find((m) => m.id === slot.member_id)?.profile?.id, mine = who ? all.filter((m) => m.profile?.id === who) : [];
   return mine.find((m) => m.mic) ?? mine[0] ?? null;
 }
+/** 接力時歌手都照原時間唱，和「一人一句」相同，不論房間平常怎麼唱。 */
+export const singingMode = (room: Room): RoomMode => (room.mode !== 'local' && room.current?.relay ? 'split' : room.mode);
 /** 這首歌由誰唱，依合唱順序。 */
 export function singersOf(room: Room): string[] {
   const all = performers(room), slots = room.current?.singers ?? [];
   if (!room.current || room.mode === 'local') return [];
-  if (room.mode === 'chain') return all.filter((m) => m.mic).map((m) => m.id);
+  if (singingMode(room) === 'chain') return all.filter((m) => m.mic).map((m) => m.id);
   const singing = new Set(slots.map((s) => performerFor(s, room)?.id));
   return all.filter((m) => singing.has(m.id)).map((m) => m.id);
 }

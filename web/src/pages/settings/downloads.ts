@@ -3,11 +3,14 @@ import { t, type Key } from '@/lib/i18n';
 
 export const LANGS: Lang[] = ['zh', 'ja', 'ko', 'en', 'nan', 'yue'];
 export const DEFAULT_LANGS: Lang[] = ['zh', 'ja', 'ko', 'en'];
-const ORDER = ['separation', 'separation.karaoke', 'asr.zh', 'asr.ja', 'asr.ko', 'asr.en', 'asr.nan', 'asr.yue', 'asr.other', 'lid', 'align.zh', 'align.ja', 'align.ko', 'align.en', 'align.nan', 'align.yue', 'align.other', 'f0', 'notes', 'beats', 'vad', 'titles', 'titles.runtime', 'runtime'];
+const ORDER = ['separation', 'separation.karaoke', 'separation.voices', 'separation.duet', 'asr.zh', 'asr.ja', 'asr.ko', 'asr.en', 'asr.nan', 'asr.yue', 'asr.other', 'lid', 'align.zh', 'align.ja', 'align.ko', 'align.en', 'align.nan', 'align.yue', 'align.other', 'f0', 'notes', 'beats', 'vad', 'titles', 'titles.runtime', 'runtime'];
 export const byTask = (a: string, b: string) => rank(a) - rank(b);
 const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? ORDER.length : i; };
 export const taskName = (k: string) => (ORDER.includes(k) ? t(`settings.models.task.${k.replace('.', '_')}` as Key) : k);
 export const langNames = (l: Lang[]) => l.map((x) => t(`common.lang.${x}`)).join(t('common.sep.and'));
+
+/** 只有對唱歌用得到，可以不裝。 */
+export const forDuets = (x: { tasks: string[] }) => x.tasks.some((k) => k === 'separation.voices' || k === 'separation.duet');
 
 /** 還要下載的項目。 */
 export const toGet = (items: PlanItem[]) => items.filter((i) => i.state === 'missing' || i.state === 'failed');

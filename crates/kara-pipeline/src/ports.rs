@@ -4,6 +4,7 @@
 use crate::Result;
 use async_trait::async_trait;
 use kara_core::{ImportSettings, Lang, Line, LyricCandidate, LyricConflict, LyricOrigin, NeededItem, Platform, SongGuess, ErrorCode};
+pub use kara_lyrics::sung::{Judged, ReadingChoice};
 use kara_ml::{HeardSegment, TitleQuestion};
 use serde::{Deserialize, Serialize};
 use std::{path::{Path, PathBuf}, sync::Arc};
@@ -171,4 +172,14 @@ pub trait LyricsPort: Send + Sync {
     /// Replaces the words of one line, with readings, spread over its time.
     fn retext(&self, line: &mut Line, text: &str, lang: Lang);
     fn detect_lang(&self, text: &str) -> Lang;
+    /// Sound of every token, for lines in which something is not read as a dictionary would.
+    fn unusual(&self, _: &Line, _: Lang) -> Option<Vec<Option<String>>> { None }
+    fn sound(&self, line: &Line) -> Vec<Option<String>> { vec![None; line.tokens.len()] }
+    /// Words that can be read in several ways. `kept` stay as they are: line, first character, length.
+    fn choices(&self, _: &[Line], _: Lang, _kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> { vec![] }
+    /// Readings that the source itself gives.
+    fn given(&self, _: &Sheet, _: &[Line]) -> Vec<(usize, usize, usize)> { vec![] }
+    /// Takes the readings that the models are sure of, one list of opinions per choice. Tokens may be joined or split.
+    /// Returns how many changed.
+    fn choose(&self, _: &mut [Line], _: Lang, _: &[ReadingChoice], _: &[Vec<Judged>]) -> usize { 0 }
 }

@@ -370,3 +370,47 @@ async fn resolving_and_replacing_lyrics_check_the_version() {
     assert_eq!(post(apply, None, json!({"text": "新的歌詞"})).await.0, 202);
     s.stop().await;
 }
+
+/// 擁有者打開「唱過的歌留在曲庫」後，點一次的歌唱完就留下，成績也留紀錄；唱之前移除的不留。
+#[tokio::test]
+async fn sung_requests_stay_when_the_owner_says_so() {
+    let s = start(Opts { patch: json!({"party": {"autoplay": false, "keep_requests": true}, "features": {"recording": true}}), ..Default::default() }).await;
+    template(&s);
+    let (o, _) = s.owner().await;
+    let (g, _) = s.guest("G").await;
+    let mut w = s.ws(json!({"kind": "stage", "token": o})).await;
+    let mut ids = vec![];
+    for u in ["sung", "removed"] {
+        let mut b = url(u);
+        (b["temporary"], b["enqueue_room"]) = (json!(true), json!("local"));
+        let job = s.post("/imports", Some(&g), b).await.1;
+        ids.push(settled(&s, &job, &o).await["song_id"].as_str().unwrap().to_string());
+    }
+    let r = w.room("both queued", |r| r["queue"].as_array().unwrap().len() == 2).await;
+    let last = r["queue"].as_array().unwrap().iter().find(|i| i["song"]["id"] == ids[1].as_str()).unwrap()["id"].clone();
+    // 會留下來的歌可以錄音
+    w.send(json!({"type": "set_record", "item_id": last, "on": true})).await;
+    w.room("recorded", |r| r["queue"].as_array().unwrap().iter().any(|i| i["id"] == last && i["record"] == true)).await;
+    w.send(json!({"type": "dequeue", "item_id": last})).await;
+    w.room("removed", |r| r["queue"].as_array().unwrap().len() == 1).await;
+    w.send(json!({"type": "play"})).await;
+    let r = w.room("started", |r| r["phase"] != "idle").await;
+    if r["phase"] == "ready" { w.send(json!({"type": "play"})).await; w.room("singing", |r| r["phase"] == "singing").await; }
+    w.send(json!({"type": "finished", "result": [result(&ids[0], "a", 90.0)]})).await;
+    let r = w.room("results", |r| r["phase"] == "result" || r["current"].is_null()).await;
+    if !r["current"].is_null() { assert_eq!(r["current"]["song"]["temporary"], false); }
+    let song = |id: String| { let (s, o) = (&s, &o); async move { s.get(&format!("/songs/{id}"), Some(o)).await.1 } };
+    assert_eq!(song(ids[0].clone()).await["temporary"], false);
+    assert_eq!(song(ids[1].clone()).await["temporary"], true);
+    // 成績在歌曲留下之後才寫入
+    for i in 0.. {
+        let sung = ids[0].clone();
+        if s.app().db.read(move |c| Ok(c.query_row("SELECT COUNT(*) FROM performances WHERE song_id=?1", [sung], |r| r.get::<_, i64>(0))?)).await.unwrap() == 1 { break; }
+        assert!(i < 200, "the score is not recorded");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // 就算過了很久，留下的歌也不清除
+    library::remove_expired(s.app(), now_ms() + 2.0 * 86_400_000.0).await.unwrap();
+    assert!(s.get("/songs", Some(&o)).await.1["items"].as_array().unwrap().iter().any(|x| x["id"] == ids[0].as_str()));
+    s.stop().await;
+}

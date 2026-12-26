@@ -6,6 +6,10 @@ import type { LibraryDownload } from "./LibraryDownload";
  */
 export type LibraryHost = { url: string, name: string, download: LibraryDownload, 
 /**
+ * 點歌時才下載時，下載的歌最多佔多少 GB；超過時從最久沒唱的開始移除。null 是不限制。
+ */
+keep_gb?: number | null, 
+/**
  * 這個時間之後加入這台的歌才會送到歌曲庫；0 代表全部。
  */
 since: number, 

@@ -21,11 +21,12 @@
   --gut: clamp(16px, 3.2vw, 56px);
   --ease: cubic-bezier(.16, 1, .3, 1);
   --nav-h: calc(64px * var(--scale));
-  --bar-h: calc(72px * var(--scale));
+  /* --job-h：匯出進度那幾列的高度，由 ExportRow 設定 */
+  --bar-h: calc(72px * var(--scale) + var(--job-h, 0px));
   --font: "Noto Sans TC Variable", "Noto Sans SC Variable", "Noto Sans JP Variable", "Noto Sans KR Variable", "Microsoft JhengHei UI", "PingFang TC", system-ui, sans-serif;
 }
 /* 手機橫放：導覽列變矮，把高度留給內容 */
-@media (max-height: 520px) { :root { --nav-h: 52px; --bar-h: 56px; } }
+@media (max-height: 520px) { :root { --nav-h: 52px; --bar-h: calc(56px + var(--job-h, 0px)); } }
 /* 頁面自己留白時用 --top：手機直放沒有上方導覽列 */
 :root { --top: var(--nav-h); }
 @media (max-width: 759px) { :root { --top: env(safe-area-inset-top, 0px); } }

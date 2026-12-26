@@ -15,8 +15,8 @@ export default {
   crop: { title: '調整圖片', hint: '拖曳移動，滾輪或雙指縮放', zoom: '縮放', left: '向左轉 90 度', right: '向右轉 90 度', use: '使用這張圖片', bad: '無法讀取這張圖片。請使用 JPG、PNG 或 WebP 檔案。' },
   login: {
     title: '選擇使用者', create: '建立帳號', guest: '以訪客身分使用', back: '返回', has_pin: '需要 PIN', empty: '這台主機還沒有帳號', load_failed: '無法載入使用者', scroll: '使用者',
-    pin_title: '輸入 PIN', pin_wrong: 'PIN 不正確', pin_clear: '刪除一個數字', pin_ok: '登入', pin_count: '已輸入 {n} 位', pin_text: 'PIN', pin_letters: '使用一般鍵盤', pin_digits: '使用數字鍵盤', locked: '嘗試次數過多，請稍後再試。', host_only: '這個帳號沒有設定 PIN，只能在主機上登入。',
-    name: '名稱', name_hint: '最多 24 個字', name_need: '請輸入名稱', name_taken: '這個名稱已經有人使用', color: '顏色', custom: '自訂顏色', optional: '頭像與 PIN（選填）', avatar: '選擇頭像', avatar_change: '更換頭像', avatar_remove: '移除頭像', pin: 'PIN', pin_hint: '{n} 位以上的數字。從其他裝置登入時需要輸入。', pin_bad: 'PIN 是 {n} 位以上的數字', code: '房號', code_hint: '從外部網路加入時需要。房號顯示在舞台上。', code_bad: '房號不正確', submit: '建立', part_failed: '帳號已建立，但頭像或顏色沒有存成。請到個人頁再試一次。', disabled: '這台主機不開放建立帳號，請聯絡擁有者。', outside: '從外部網路不能建立帳號。請連上主機所在的網路再建立，或請擁有者協助。',
+    pin_title: '輸入 PIN', pin_wrong: 'PIN 不正確', pin_clear: '刪除一個數字', pin_ok: '登入', pin_count: '已輸入 {n} 位', pin_text: 'PIN', pin_letters: '使用一般鍵盤', pin_digits: '使用數字鍵盤', locked: '嘗試次數過多，請稍後再試。', host_only: '這個帳號沒有設定 PIN，只能在主機上登入。', no_pin: '這個帳號沒有設定 PIN，不能從這裡登入。請擁有者到設定 →「使用者」幫你設定。',
+    name: '名稱', name_hint: '最多 24 個字', name_need: '請輸入名稱', name_taken: '這個名稱已經有人使用', color: '顏色', custom: '自訂顏色', optional: '頭像與 PIN（選填）', optional_photo: '頭像（選填）', avatar: '選擇頭像', avatar_change: '更換頭像', avatar_remove: '移除頭像', pin: 'PIN', pin_hint: '{n} 位以上的數字。從其他裝置登入時需要輸入。', pin_bad: 'PIN 是 {n} 位以上的數字', code: '房號', code_hint: '從外部網路加入時需要。房號顯示在舞台上。', code_bad: '房號不正確', code_need: '請輸入房號', submit: '建立', part_failed: '帳號已建立，但頭像或顏色沒有存成。請到個人頁再試一次。', disabled: '這台主機不開放建立帳號，請聯絡擁有者。',
     create_off: '主機已關閉建立帳號的功能',
     guest_name: '訪客名稱（選填）', guest_hint: '訪客可以點歌、演唱和評分。超過 24 小時沒有使用，成績與收藏就會刪除。', convert_title: '轉為帳號', convert_hint: '這次的成績、收藏和徽章都會保留。', convert_submit: '轉為帳號',
   },
@@ -35,6 +35,8 @@ export default {
     avatar: '更換頭像', avatar_off: '移除頭像', banner: '更換橫幅', banner_off: '移除橫幅', save: '儲存', saved: '名片已更新', image_saved: '圖片已更新', name_taken: '這個名稱已經有人使用',
   },
   singer: {
+    stage_back: '自動回到舞台', stage_back_hint: '有人點歌時（在這台電腦或用手機），或 30 秒沒有操作而且待唱清單有歌時，這台電腦會回到舞台。只影響這台裝置。',
+    stage_leave: '離開舞台時', stage_leave_hint: '正在播放的歌要怎麼處理。只影響這台裝置。', stage_leaves: { ask: '每次詢問', pause: '暫停', keep: '繼續播放' },
     confirm_add: '點歌前先確認', confirm_add_hint: '避免誤點。關閉後，按下就會直接點歌或插播。',
     fx: '套用我的麥克風效果', fx_hint: '登入後輪到你唱時自動套用。關閉時使用麥克風原本的設定。', fx_mine: '我的效果', fx_edit: '調整', fx_title: '我的麥克風效果', fx_custom: '自訂', fx_where: '變更會自動儲存。音準修正和變聲需要在主機輸出人聲時才有作用。',
     guide: '原唱引導音量', guide_hint: '演唱時原唱的音量。設為 0 就聽不到原唱。', fill_in: '自動補原唱', fill_in_hint: '停止演唱時由原唱接上。', record: '儲存錄音', record_hint: '每次演唱的歌聲存在主機，只有你、合唱者和主機擁有者能聽。共用麥克風時，每個人都開啟才會錄。', record_off: '擁有者已關閉錄音功能。', record_off_mine: '這台主機的錄音功能已關閉。', record_open: '到設定開啟', public: '公開成績', public_hint: '同一台主機的人可以看到你的成績、音域和徽章，並列入排行。',
@@ -44,7 +46,7 @@ export default {
   result: {
     title: '演唱成績', total: '總分', gone: '找不到這筆成績', private: '這位使用者沒有公開成績', no_score: '這次沒有評分', no_score_hint: '這首歌沒有音高譜，或演唱時關閉了評分。', simple_hint: '這首歌只有音樂、影片和歌詞，不提供評分。', song_gone: '這首歌已經從曲庫刪除。', best: '個人最佳', bonus: '技巧加分 {n}', combo: '最長連續 {n} 句', coverage: '唱了 {n}%', partial: '沒有唱完整首，不列入排行。', difficulty: { easy: '簡單', normal: '普通', hard: '困難' }, scoring: '{d}評分', rate: '速度 {n}×', with: '合唱：{names}', singer_gone: '已刪除的使用者',
     again: '再唱一次', share: '分享', ranking: '排行', play: '播放錄音', pause: '暫停錄音', play_line: '播放這一句', practice: '練習這一句', record_failed: '無法播放錄音',
-    remove: '刪除成績', remove_ask: '刪除「{title}」的這筆成績？', remove_hint: '分數、經驗值與錄音會一起刪除，無法復原。', removed: '已刪除成績', record_remove: '刪除錄音', record_ask: '刪除這次的錄音？', record_remove_hint: '成績會保留。合唱的錄音會從每個人的成績移除，無法復原。', record_removed: '已刪除錄音',
+    remove: '刪除成績', remove_ask: '刪除「{title}」的這筆成績？', remove_hint: '分數、經驗值與錄音會一起刪除，無法復原。', removed: '已刪除成績', record_remove: '刪除錄音', record_ask: '刪除這次的錄音？', record_remove_hint: '成績會保留，錄音刪除後無法復原。和別人共用麥克風時，對方的錄音也會一起刪除。', record_removed: '已刪除錄音',
     breakdown: '評分項目', explain: { pitch: '每個音和目標音的差距', stability: '長音是否平穩，不含抖音', expression: '大小聲變化是否接近原唱', rhythm: '每個音是否準時開始', long_tone: '長音是否撐滿長度', technique: '抖音、滑音、轉音等技巧' },
     map: '音高', map_hint: '拖曳移動，點一句看細節', map_label: '整首歌的音高圖，左右方向鍵移動', target: '目標音', voice: '你的歌聲', voice_of: '{name}的歌聲', off: '偏離超過 1 個半音', zoom: '縮放', prev: '上一句', next: '下一句', no_chart: '這首歌沒有音高譜', no_trace: '沒有保留音高資料', octave: '已換算到與目標相同的八度',
     lines: '逐句成績', all: '全部', weak: '需加強', no_weak: '沒有需要加強的句子', cents_high: '平均偏高 {n} 音分', cents_low: '平均偏低 {n} 音分', cents_ok: '音準誤差 {n} 音分內', late: '晚 {n} 毫秒', early: '早 {n} 毫秒', on_time: '準時', line_n: '第 {n} 句',

@@ -32,7 +32,7 @@
   onMount(() => { const f = () => (phone = small()); addEventListener('resize', f); return () => removeEventListener('resize', f); });
   $effect(() => { if (phone && ed?.panel === 'lyrics' && ed.tap) ed.endTap(false); if (ed?.panel === 'offset' && (!phone || ed.untimed)) ed.panel = 'lyrics'; });
   /** 簡易模式沒有音符，這些操作不適用。 */
-  const NOTE_ONLY = ['draw_tool', 'snap_f0', 'octave', 'assign'];
+  const NOTE_ONLY = ['draw_tool', 'play_notes', 'snap_f0', 'octave', 'assign'];
   // 播放時依音高譜發出提示音。
   $effect(() => { const e = ed; if (!e || !e.guide || !e.player.playing) return; e.synth.start(() => ({ list: e.doc.notes, offset: e.doc.offset_ms }), () => e.player.now(), () => e.player.rate); return () => e.synth.stop(); });
   const back = $derived(`/songs/${params.id}`);

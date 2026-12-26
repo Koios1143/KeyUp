@@ -12,7 +12,7 @@ use crate::device::{Backend, Fault, Hardware, Lost, Open, OutputRequest, StreamI
 use crate::events::{AudioEvent, Bus, MicLevel};
 use crate::external::{EXTERNAL_DEVICE, ExternalMic, ExternalStatus, Net, NetRx, external_link};
 use crate::mic::mic_link;
-use crate::record::{RecordOptions, Recorder, Session, SharedVoices, Voice, Voices};
+use crate::record::{RecordOptions, Recorded, Recorder, Session, SharedVoices, Voice};
 use crate::render::{MicChannel, MicSet, MicSource, RenderCore, ToRender, Trash, mic_gain};
 use crate::shared::{MONITOR_FULL, MONITOR_OFF, Shared, now_ns};
 use crate::source::{SongAudio, SongPaths};
@@ -22,7 +22,6 @@ use kara_core::{AudioSettings, Chart, Difficulty, MicConfig, Part, Transport, Un
 use kara_dsp::voice::{VoiceGuide, replaces_voice};
 use rtrb::RingBuffer;
 use std::collections::{HashMap, VecDeque};
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::*};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -46,8 +45,9 @@ pub trait StageAudio: Send + Sync {
     /// Takes effect within milliseconds, without clicks. Fine to call for every move of a slider.
     fn set_mic_fx(&self, mic_id: &str, fx: &VoiceFx) -> Result<()>;
     fn set_mic_gain(&self, mic_id: &str, gain_db: f32) -> Result<()>;
-    /// Microphone id → part. Unlisted ones are assigned automatically.
-    fn set_singers(&self, parts: HashMap<String, Part>, difficulty: Difficulty);
+    /// Microphone id → parts. Several people may share a microphone: each part is judged on its own
+    /// lines. Unlisted microphones are assigned automatically. Parts that stay keep their score.
+    fn set_singers(&self, parts: HashMap<String, Vec<Part>>, difficulty: Difficulty);
     /// Stops now and sends `Ended` with the results so far.
     fn finish(&self);
     /// What is audible at this moment.
@@ -71,7 +71,7 @@ pub struct EngineStatus {
     pub round_trip_ms: f32,
     pub calibrated: bool,
     /// Tune and voice change replace the singer's own voice, so they are only heard with
-    /// `MonitorMode::Software`. Recordings always have them.
+    /// `MonitorMode::Software`. Recordings have no effects at all, see `take`.
     pub voice_change_audible: bool,
     /// Extra delay of the monitored voice while tune or voice change is on, 0 otherwise.
     pub voice_change_latency_ms: f32,
@@ -310,6 +310,17 @@ impl Engine {
         self.known(mic_id)?;
         self.inner.device.send(DeviceCmd::Speaker(mic_id.into(), level_db.map_or(0.0, mic_gain))).map_err(|_| Error::Stopped)
     }
+    /// Gives the loaded song another chart without interrupting it. The score starts over, and only
+    /// what is sung from now on counts.
+    pub fn set_chart(&self, song: &SongPaths, chart: &Chart) {
+        let i = &self.inner;
+        if lock(&i.song).is_none() {
+            return;
+        }
+        let guide = Arc::new(VoiceGuide::new(Some(chart), song.musical_key.as_deref(), song.bpm));
+        i.run(lock(&i.control).chart(chart, song.f0.clone()));
+        let _ = i.device.send(DeviceCmd::Guide(guide));
+    }
     pub fn set_scoring(&self, on: bool) {
         let mut o = lock(&self.inner.options);
         o.scoring = on;
@@ -385,27 +396,27 @@ impl Engine {
         }
         Ok(c)
     }
-    /// Records until `stop_recording`; pauses are skipped. The voice is shifted by the round trip so
-    /// that it lies on the music as the singer heard it.
+    /// Records every microphone until `stop_recording`, each into a file of its own and at the place
+    /// in the song that the singer was hearing. What is sung again replaces what was there, pauses
+    /// leave nothing behind. Changing the speed, or loading another song, starts over.
     pub fn start_recording(&self, o: &RecordOptions) -> Result<()> {
         let i = &self.inner;
         let mut slot = lock(&i.recorder);
         if slot.is_some() {
             return Err(Error::Recording("already recording".into()));
         }
-        let (r, tx) = Recorder::start(Session::new(o, i.voices.clone(), i.shared.mic_gain.get(), i.shared.round_trip_ms())?)?;
+        let (r, tx) = Recorder::start(Session::new(o, i.voices.clone(), i.shared.round_trip_ms())?)?;
         i.analysis.send(Msg::Listen(tx)).map_err(|_| Error::Stopped)?;
         *slot = Some(r);
         Ok(())
     }
-    /// Records only these microphones, from now on and also in the next recording. `None` stands for all.
+    /// Records only these microphones, from now on and also in the next recording. `None` stands for
+    /// all. Leaving one out in the middle drops what it recorded so far.
     pub fn set_recorded_mics(&self, ids: Option<&[String]>) {
-        let mut v = lock(&self.inner.voices);
-        v.recorded = ids.map(|l| l.iter().map(|id| v.key(id)).collect());
-        v.version += 1;
+        lock(&self.inner.voices).record_only(ids);
     }
-    /// Finishes the files and returns their paths, the mix first.
-    pub fn stop_recording(&self) -> Result<Vec<PathBuf>> {
+    /// Writes the files, which takes about a second for a whole song.
+    pub fn stop_recording(&self) -> Result<Recorded> {
         let r = lock(&self.inner.recorder).take().ok_or_else(|| Error::Recording("not recording".into()))?;
         r.stop()
     }
@@ -487,7 +498,7 @@ impl StageAudio for Engine {
         self.known(mic_id)?;
         self.inner.device.send(DeviceCmd::Gain(mic_id.into(), gain_db)).map_err(|_| Error::Stopped)
     }
-    fn set_singers(&self, parts: HashMap<String, Part>, difficulty: Difficulty) {
+    fn set_singers(&self, parts: HashMap<String, Vec<Part>>, difficulty: Difficulty) {
         let _ = self.inner.analysis.send(Msg::Singers(parts, difficulty));
     }
     fn finish(&self) {
@@ -634,7 +645,6 @@ impl Supervisor {
                         self.update_mics();
                     }
                     Ok(DeviceCmd::Guide(g)) => {
-                        self.edit_voices(|v| v.guide = Some(g.clone()));
                         self.pending.retain(|p| !matches!(p, ToRender::Guide(_)));
                         self.pending.push_back(ToRender::Guide(Some(g)));
                         self.hand_over();
@@ -681,11 +691,6 @@ impl Supervisor {
         self.update_mics();
         Ok(())
     }
-    fn edit_voices(&self, f: impl FnOnce(&mut Voices)) {
-        let mut v = lock(&self.voices);
-        f(&mut v);
-        v.version += 1;
-    }
     /// Microphones of this machine that have a place.
     fn devices(&self) -> Vec<MicConfig> {
         self.wanted().take(self.placed).cloned().collect()
@@ -703,7 +708,6 @@ impl Supervisor {
             let mut v = lock(&self.voices);
             let key = v.key(&id);
             v.list.iter_mut().filter(|v| v.key == key).for_each(|v| v.fx = fx.clone());
-            v.version += 1;
             self.pending.extend([ToRender::Gain { key, gain }, ToRender::Speaker { key, gain: speaker }, ToRender::Fx { key, fx }]);
         }
         self.hand_over();
@@ -712,10 +716,11 @@ impl Supervisor {
     fn announce(&mut self, fresh: impl Fn(&str, bool) -> bool) -> u32 {
         self.epoch += 1;
         let devices = self.devices();
-        self.edit_voices(|v| {
+        {
+            let mut v = lock(&self.voices);
             let all = devices.iter().map(|m| (&m.id, &m.fx)).chain(self.externals.iter().map(|e| (&e.id, &e.level.fx)));
             v.list = all.map(|(id, fx)| Voice { key: v.key(id), id: id.clone(), fx: fx.clone() }).collect();
-        });
+        }
         let slot = |id: &str, part, external| Slot { id: id.into(), part, fresh: fresh(id, external), external };
         let slots = devices.iter().map(|m| slot(&m.id, None, false)).chain(self.externals.iter().map(|e| slot(&e.id, e.part, true))).collect();
         let _ = self.analysis.send(Msg::Mics { epoch: self.epoch, slots });

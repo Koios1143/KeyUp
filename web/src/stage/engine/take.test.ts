@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Profile } from '@/lib/api/types';
-import { recordable, Take } from './take';
+import { Keys, recordable, Take } from './take';
 
 const who = (id: string | null, mic?: number, source: 'local' | 'remote' | 'none' = mic === undefined ? 'none' : 'local') => ({ source, mic, profile: id ? ({ id } as Profile) : null });
 const set = (...x: string[]) => new Set(x), mics = (...a: Parameters<typeof recordable>) => recordable(...a).map((r) => r.mic);
@@ -32,3 +32,9 @@ test('速度微調時接續前一段，不留空隙', async () => {
   const { x } = await read(t); let holes = 0; for (let i = 1; i < x.length; i++) if (x[i] === 0 && x[i - 1] !== 0) holes++;
   expect(holes).toBe(0);
 });
+test('Key 依最後一次唱的為準', () => {
+  const k = new Keys(); expect(k.marks(2)).toEqual([{ at_ms: 0, key: 2 }]);
+  for (let t = 500; t < 9000; t += 10) k.sung(t, t + 10, t < 5000 ? 0 : 3); expect(k.marks(0)).toEqual([{ at_ms: 0, key: 0 }, { at_ms: 5000, key: 3 }]);
+  for (let t = 2000; t < 3000; t += 10) k.sung(t, t + 10, -1); expect(k.marks(0)).toEqual([{ at_ms: 0, key: 0 }, { at_ms: 2000, key: -1 }, { at_ms: 3000, key: 0 }, { at_ms: 5000, key: 3 }]);
+});
+test('小聲的不算有人在唱', () => { const t = new Take('a', 1000); t.push(0, new Float32Array(1000).fill(0.001)); expect(t.heard).toBe(0); t.push(1, new Float32Array(500).fill(0.1)); expect(t.heard).toBe(0.5); });

@@ -1,5 +1,5 @@
 import { del, get, patch, post } from './client';
-import type { ComputeLibrary, ComputePlaylist, ComputeShare, ComputeStatus, ComputeSync, LibraryDownload } from './types';
+import type { ComputeHostState, ComputeLibrary, ComputePlaylist, ComputeShare, ComputeStatus, ComputeSync, LibraryDownload } from './types';
 
 /** 交給另一台的工作 */
 export type ComputeJob = 'process' | 'library';
@@ -13,8 +13,9 @@ export const compute = {
   /** 立即重試；older：這台原有的歌也送過去。 */
   syncLibrary: (older = false) => post<ComputeLibrary | null>('/compute/library/sync', { older }),
   leaveLibrary: () => del('/compute/library'),
-  status: () => get<ComputeStatus>('/compute/host'),
-  disconnect: () => del('/compute/host'),
+  /** 替這台處理新歌的電腦，依加入順序。 */
+  hosts: () => get<ComputeHostState[]>('/compute/hosts'),
+  removeHost: (url: string) => del(`/compute/host?url=${encodeURIComponent(url)}`),
   playlists: () => get<ComputePlaylist[]>('/compute/host/playlists'),
   sync: () => get<ComputeSync | null>('/compute/host/sync'),
   /** 開始或接續下載；已有的歌會略過。 */

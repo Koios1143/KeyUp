@@ -145,3 +145,19 @@ async fn missing_models_do_not_stop_a_song_for_the_room() {
     assert!(song_done(&r, &id).await.readiness.stems);
 }
 async fn song_done(r: &Rig, id: &str) -> Song { r.end(id).await; song(r, id) }
+#[tokio::test]
+async fn a_song_that_is_too_long_is_not_downloaded() {
+    let r = party(ConfirmMode::Never);
+    // The fake video is half a minute long; zero minutes leave two seconds.
+    let ask = |max_minutes| r.p.submit(ImportRequest { max_minutes, ..request("https://example.com/abc") }, None).unwrap().id;
+    let id = ask(Some(0));
+    let j = r.end(&id).await;
+    let e = j.error.unwrap();
+    assert_eq!((j.state, e.code, e.limit.unwrap().max, r.script.count("fetch")), (JobState::Failed, ErrorCode::SongTooLong, 0, 0));
+    // The rule has changed, or somebody else tries again.
+    r.p.retry_limited(&id, None, Some(10)).unwrap();
+    assert_eq!((r.end(&id).await.state, r.script.count("fetch")), (JobState::Done, 1));
+    // The song is here now, which does not make it shorter.
+    assert_eq!(r.end(&ask(Some(0))).await.error.unwrap().code, ErrorCode::SongTooLong);
+    assert_eq!(r.end(&ask(None)).await.state, JobState::Done);
+}

@@ -20,7 +20,7 @@
 
 {#if mine && mic}<p class="mine" role="status"><Mic size={18} aria-hidden="true" />{mic.n ? t('remote.sing.yours', { n: mic.n }) : t('remote.sing.phone')}{#if mic.n && mic.label}<small class="cut">{mic.label}</small>{/if}</p>
 {:else if may && !mine}
-  <div class="act"><Button onclick={() => { if (slots.length > 1) asking = true; else go(slots[0]?.part ?? null); }}><Mic size={20} />{t('remote.sing.now')}</Button>{#if slots.length && slots.length < 4}<Button variant="ghost" onclick={() => go(null)}><UserPlus size={20} />{t('remote.sing.join')}</Button>{/if}</div>
+  <div class="act"><Button onclick={() => { if (slots.length > 1) asking = true; else go(slots[0]?.part ?? null); }}><Mic size={20} />{t('remote.sing.now')}</Button>{#if slots.length && slots.length < (room.current?.relay ? 8 : 4) && !(room.current?.relay && room.room?.phase === 'singing')}<Button variant="ghost" onclick={() => go(null)}><UserPlus size={20} />{t('remote.sing.join')}</Button>{/if}</div>
 {/if}
 
 <Sheet bind:open={asking} title={t('remote.sing.whose')} center>

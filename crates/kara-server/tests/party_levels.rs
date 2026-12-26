@@ -2,7 +2,7 @@
 mod common;
 use common::*;
 use kara_core::*;
-use kara_server::{rooms::RoomCell, settings};
+use kara_server::{library, rooms::RoomCell, settings};
 use reqwest::Method;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -288,5 +288,136 @@ async fn new_people_start_with_the_settings_of_the_host() {
     let (st, v) = s.post("/profiles", Some(&old), json!({"name": "Kept", "pin": null, "avatar": null})).await;
     assert_eq!(st, 201, "{v}");
     assert_eq!(singer(v["token"].as_str().unwrap()).await.1, false);
+    s.stop().await;
+}
+
+// ---- 手機反應 ----
+/// 送出一串反應，回傳舞台實際收到的。
+async fn react(s: &Server, room: &Arc<RoomCell>, from: &str, stage: &mut Ws, all: &[&str]) -> Vec<String> {
+    for e in all { s.app().with_room(room, |r, ctx, _| r.apply(from, ClientMessage::Reaction { emoji: (*e).into() }, ctx)).unwrap(); }
+    stage.send(json!({"type": "ping", "t": 1.0})).await;
+    let mut got = vec![];
+    loop {
+        let m = stage.next().await;
+        if m["type"] == "pong" { return got; }
+        if m["type"] == "reaction" { got.push(m["emoji"].as_str().unwrap().to_string()); }
+    }
+}
+#[tokio::test]
+async fn reactions_follow_the_host_and_the_singer() {
+    let s = start(Opts { patch: json!({"party": {"autoplay": false, "can_control": "owner", "show_result_ms": 60000}}), ..Default::default() }).await;
+    let (owner, _) = s.owner().await;
+    let (member, _) = s.account("M", Role::Member).await;
+    let (guest, _) = s.guest("G").await;
+    let mut stage = s.ws(json!({"kind": "stage"})).await;
+    let mut m = s.ws_as(json!({"kind": "remote", "token": member}), None, &[LAN]).await;
+    let mut g = s.ws_as(json!({"kind": "remote", "token": guest}), None, &[LAN]).await;
+    let room = s.app().rooms.local().clone();
+    let (mid, gid) = (m.id.clone(), g.id.clone());
+    assert_eq!(m.room["party"]["reactions"], "full");
+    assert_eq!(react(&s, &room, &gid, &mut stage, &["fire", "star"]).await, ["fire", "star"]);
+    // 不能把文字送上舞台
+    for bad in ["", "hello", "🔥", "Fire", " fire"] {
+        g.send(json!({"type": "reaction", "emoji": bad})).await;
+        assert_eq!(g.error().await, "invalid_input", "{bad}");
+    }
+    // 房主改了，每個人馬上知道
+    party(&s, &owner, json!({"reactions": "off"})).await;
+    g.room("off", |r| r["party"]["reactions"] == "off").await;
+    assert!(react(&s, &room, &gid, &mut stage, &["fire"]).await.is_empty());
+    party(&s, &owner, json!({"reactions": "float"})).await;
+    assert_eq!(react(&s, &room, &gid, &mut stage, &["heart"]).await, ["heart"]);
+    // 點歌時就說不要
+    let mut quiet = Ws::enqueue("song-0");
+    quiet["reactions"] = json!(false);
+    m.send(quiet).await;
+    m.send(Ws::enqueue("song-1")).await;
+    let r = m.room("two songs", |r| r["queue"].as_array().unwrap().len() == 2).await;
+    assert_eq!((&r["queue"][0]["reactions"], &r["queue"][1]["reactions"]), (&json!(false), &json!(true)));
+    let item = r["queue"][0]["id"].clone();
+    let set = |on: bool| json!({"type": "update_item", "item_id": item, "key": null, "rate": null, "scoring": null, "singers": null, "reactions": on});
+    // 還沒輪到這首，不影響
+    assert_eq!(react(&s, &room, &gid, &mut stage, &["clap"]).await, ["clap"]);
+    m.send(json!({"type": "play"})).await;
+    m.room("singing", |r| r["phase"] == "singing").await;
+    assert!(react(&s, &room, &gid, &mut stage, &["clap"]).await.is_empty());
+    // 別人不能替他打開，本人唱到一半也能改
+    assert!(!may(&s, &room, &gid, set(true)));
+    assert!(may(&s, &room, &mid, set(true)));
+    assert_eq!(react(&s, &room, &gid, &mut stage, &["clap"]).await, ["clap"]);
+    assert!(may(&s, &room, &mid, set(false)));
+    // 其他設定不會動到它
+    assert!(may(&s, &room, &mid, json!({"type": "update_item", "item_id": item, "key": 1, "rate": null, "scoring": null, "singers": null})));
+    assert!(!room.lock().room.current.as_ref().unwrap().reactions);
+    // 唱完就能拍手
+    m.send(json!({"type": "skip"})).await;
+    m.room("next", |r| r["current"]["id"] != item).await;
+    assert_eq!(react(&s, &room, &gid, &mut stage, &["clap"]).await, ["clap"]);
+    s.stop().await;
+}
+#[tokio::test]
+async fn too_many_reactions_are_dropped() {
+    let s = start(Opts::default()).await;
+    let mut stage = s.ws(json!({"kind": "stage"})).await;
+    let (a, b) = (s.ws(json!({"kind": "remote"})).await, s.ws(json!({"kind": "remote"})).await);
+    let room = s.app().rooms.local().clone();
+    let n = react(&s, &room, &a.id, &mut stage, &["fire"; 60]).await.len();
+    assert!((12..=16).contains(&n), "{n}");
+    // 每個人分開計算，過一會兒又能送
+    assert_eq!(react(&s, &room, &b.id, &mut stage, &["heart"; 3]).await.len(), 3);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let n = react(&s, &room, &a.id, &mut stage, &["fire"; 30]).await.len();
+    assert!((4..=8).contains(&n), "{n}");
+    s.stop().await;
+}
+
+// ---- 歌曲長度上限 ----
+async fn ended(s: &Server, t: &str, id: &Value) -> Value {
+    for _ in 0..400 {
+        let j = s.get(&format!("/imports/{}", id.as_str().unwrap()), Some(t)).await.1;
+        if j["state"] == "done" || j["state"] == "failed" { return j; }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the import does not end");
+}
+#[tokio::test]
+async fn long_songs_are_refused_except_for_the_owner() {
+    let s = start(Opts { patch: json!({"party": {"autoplay": false, "can_import": "everyone"}}), ..Default::default() }).await;
+    s.template();
+    let (o, _) = s.owner().await;
+    let (g, _) = s.guest("G").await;
+    for bad in [4, 31] { assert_eq!(s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"max_song_minutes": bad}})).await.0, 400); }
+    let mut w = s.ws_as(json!({"kind": "remote", "token": g}), None, &[LAN]).await;
+    assert_eq!(w.room["party"]["max_song_minutes"], 30);
+    party(&s, &o, json!({"max_song_minutes": 10})).await;
+    w.room("the new limit", |r| r["party"]["max_song_minutes"] == 10).await;
+
+    // 用戶端自己寫的上限不算
+    let long = json!({"source": {"type": "url", "url": "https://www.youtube.com/watch?v=long"}, "temporary": true, "max_minutes": 30});
+    let (st, j) = s.post("/imports", Some(&g), long.clone()).await;
+    assert_eq!(st, 202, "{j}");
+    let j = ended(&s, &g, &j["id"]).await;
+    assert_eq!((&j["state"], &j["error"]["code"], &j["error"]["limit"]["max"]), (&json!("failed"), &json!("song_too_long"), &json!(10)));
+    let b = s.post("/imports/batch", Some(&g), json!({"items": [long, {"source": {"type": "url", "url": "https://www.youtube.com/watch?v=ok"}}]})).await.1;
+    assert_eq!(ended(&s, &g, &b[0]["id"]).await["error"]["code"], "song_too_long");
+    assert_eq!(ended(&s, &g, &b[1]["id"]).await["state"], "done");
+    let mine = s.post("/imports", Some(&o), long).await.1;
+    assert_eq!(ended(&s, &o, &mine["id"]).await["state"], "done");
+    // 放寬之後再試，用新的上限
+    party(&s, &o, json!({"max_song_minutes": 25})).await;
+    assert_eq!(s.post(&format!("/imports/{}/retry", j["id"].as_str().unwrap()), Some(&g), json!({})).await.0, 202);
+    assert_eq!(ended(&s, &g, &j["id"]).await["state"], "done");
+    party(&s, &o, json!({"max_song_minutes": 10})).await;
+
+    // 曲庫裡的歌
+    s.app().db.write(|c| { let mut x = library::need(c, "song-0")?; x.duration_ms = 11 * 60_000; Ok(c.execute("UPDATE songs SET json=?1 WHERE id='song-0'", [serde_json::to_string(&x)?])?) }).await.unwrap();
+    w.send(Ws::enqueue("song-0")).await;
+    let e = w.until("error", |m| m["type"] == "error").await;
+    assert_eq!((&e["error"]["code"], &e["error"]["limit"]["max"]), (&json!("song_too_long"), &json!(10)));
+    w.send(Ws::enqueue("song-1")).await;
+    w.room("the short one", |r| r["queue"].as_array().unwrap().len() == 1).await;
+    let mut boss = s.ws_as(json!({"kind": "remote", "token": o}), None, &[LAN]).await;
+    boss.send(Ws::enqueue("song-0")).await;
+    w.room("the owner may", |r| r["queue"].as_array().unwrap().len() == 2).await;
     s.stop().await;
 }

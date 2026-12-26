@@ -24,6 +24,10 @@ export const laneOf = (l: { part: Part; background: boolean }) => `${l.part}${l.
 export const byStart = <T extends { start_ms: number }>(a: T, b: T) => a.start_ms - b.start_ms;
 export const sorted = <T extends { start_ms: number }>(list: readonly T[]): readonly T[] => { for (let i = 1; i < list.length; i++) if (list[i].start_ms < list[i - 1].start_ms) return [...list].sort(byStart); return list; };
 
+/** 模型對時間的把握低於這個值時，請使用者聽聽看。 */
+export const SURE = 0.6;
+export const doubtful = (l: ELine) => l.confidence < SURE;
+
 /** 讓字依序排列、不重疊，且都在句子範圍內。沒問題時回傳原物件。 */
 export function repairLine(l: ELine): ELine {
   const start = Math.max(0, Math.round(l.start_ms)); let cur = 0, changed = false;

@@ -1,4 +1,4 @@
-/** 房間、遙控、加入頁的示範資料。網址加 ?guest、?online=chain、?call、?full、?nostage、?phase=result、?mics、?simple、?plain、?out=room_closed、?silenced、?phone=live 可看不同狀態。 */
+/** 房間、遙控、加入頁的示範資料。網址加 ?guest、?online=chain、?call、?full、?nostage、?phase=result、?mics、?simple、?plain、?out=room_closed、?silenced、?elsewhere、?phone=live 可看不同狀態。 */
 import type { ClientMessage, Me, Profile, QueueItem, Room, Song } from '@/lib/api/types';
 import { ApiFail } from '@/lib/api/client';
 import { rtc } from '@/lib/rtc';
@@ -8,6 +8,7 @@ import { session } from '@/lib/state/session.svelte';
 import { presetFx } from '@/lib/ui/voice-fx/fx';
 
 const Q = new URLSearchParams(location.search);
+/** 示範中建立的線上房間 */ let made: Room | null = null; /** 換到線上房間之前的本機房間 */ let home: Room | null = null;
 let profiles: Profile[] = [];
 const tonight: Profile[] = [];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -15,15 +16,17 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** 回傳 undefined 代表交給原本的處理。 */
 export async function roomApi(method: string, path: string, body: unknown): Promise<unknown> {
   if (Q.has('plain') && path.endsWith('/chart')) return { offset_ms: 0, notes: [], lines: Array.from({ length: 24 }, (_, i) => ({ id: `t${i}`, start_ms: 0, end_ms: 0, background: false, tokens: [{ text: `沒有時間的示範歌詞第 ${i + 1} 行`, start_ms: 0, end_ms: 0 }] })) };
-  if (path === '/auth/guest' && Q.has('outside') && (body as { room?: string }).room !== '482715') throw new ApiFail({ code: 'room_code_required', message: '', retryable: false }, 403);
+  if ((path === '/auth/guest' || (path === '/profiles' && !session.me)) && method === 'POST' && Q.has('outside') && (body as { room?: string }).room !== '482715') throw new ApiFail({ code: 'room_code_required', message: '', retryable: false }, 403);
   if (path === '/guests' && method === 'GET') return [...tonight];
   if (path === '/guests') { const p: Profile = { ...profiles[3], id: `lg${tonight.length + 1}`, name: `訪客 ${tonight.length + 1}` }; tonight.unshift(p); return p; }
   if (path.startsWith('/guests/')) { const i = tonight.findIndex((p) => path.endsWith(p.id)); tonight[i] = { ...tonight[i], name: (body as { name: string }).name }; for (const q of [room.room!.current, ...room.room!.queue]) for (const s of q?.singers ?? []) if (s.profile?.id === tonight[i].id) s.profile = tonight[i]; return tonight[i]; }
   if (path === '/auth/guest' && method === 'GET') return { name: '訪客 1' };
   if (path === '/auth/guest') { const name = (body as { name?: string }).name ?? '訪客 1'; return { token: 'mock', me: { profile: { ...profiles[3], id: `g${Date.now()}`, name }, singer: { guide_level: 0.2, fill_in: true, save_recordings: false, public_scores: true }, ui: {}, favorites: [], pin_weak: false } as unknown as Me }; }
-  if (path === '/rooms' && method === 'POST') { const b = body as { name: string; mode: Room['mode'] }; return { ...structuredClone(plain(room.room!)), id: 'new', code: '583021', is_local: false, name: b.name, mode: b.mode, host: 'm1', queue: [], current: null, phase: 'idle' }; }
+  if (path === '/rooms' && method === 'POST') { const b = body as { name: string; mode: Room['mode'] }; if (Q.has('noroom')) throw new ApiFail({ code: 'room_limit', message: '', retryable: false }, 409); home = plain(room.room!); return (made = { ...structuredClone(plain(room.room!)), id: 'new', code: '583021', is_local: false, name: b.name, mode: b.mode, host: 'm1', queue: [], current: null, phase: 'idle' }); }
+  if (made && path === `/rooms/${made.code}`) return plain(made);
   if (/^\/rooms\/\w+\/code$/.test(path)) { await wait(120); const x = room.room!; x.code = String(100000 + Math.floor(Math.random() * 900000)); return plain(x); }
-  if (/^\/rooms\/\w+\/recorded$/.test(path)) return room.current?.singers.flatMap((s) => (s.profile ? [s.profile.id] : [])) ?? [];
+  if (path === '/rooms/local/pause') { home!.transport.playing = false; return null; }
+  if (path === '/rooms/local') return home ?? { ...plain(room.room!), phase: 'idle' };
   const r = /^\/rooms\/(\w+)$/.exec(path); if (r) { await wait(120); if (r[1] === '0000') throw new ApiFail({ code: 'not_found', message: '', retryable: false }, 404); if (r[1] === '1111') throw new ApiFail({ code: 'offline', message: '', retryable: true }); return { ...plain(room.room!), code: r[1] }; }
   return undefined;
 }
@@ -38,7 +41,7 @@ export function roomSend(m: ClientMessage): boolean {
   else if (m.type === 'set_mode') x.mode = m.mode;
   else if (m.type === 'set_feedback_guard') x.feedback.setting = m.on;
   else if (m.type === 'move_item') { const i = x.queue.findIndex((q) => q.id === m.item_id), [it] = x.queue.splice(i, 1); if (it) x.queue.splice(m.index, 0, it); }
-  else if (m.type === 'update_item') { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (q && m.singers) q.singers = m.singers; }
+  else if (m.type === 'update_item') { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (q && m.singers) q.singers = m.singers; if (q && m.reactions != null) q.reactions = m.reactions; }
   else if (m.type === 'set_member') { const me = x.members.find((y) => y.id === (m.member_id ?? room.memberId)); if (me && m.mic !== null) me.mic = m.mic; if (me && m.order !== null) { const l = x.members.filter((y) => y !== me).sort((a, b) => a.order - b.order); l.splice(m.order, 0, me); l.forEach((y, i) => (y.order = i)); } }
   else if (m.type === 'set_phone_mic') { const p = x.phone_mics.find((y) => y.mic_id === m.mic_id); if (p) Object.assign(p, { speaker: m.speaker ?? p.speaker, muted: m.muted ?? p.muted }); }
   else if (m.type === 'remove_member') x.members = x.members.filter((y) => y.id !== m.member_id);
@@ -49,8 +52,14 @@ export function roomSend(m: ClientMessage): boolean {
 }
 export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) => QueueItem) {
   profiles = p; const r = room.room!;
+  // ?elsewhere：從別的裝置連進來，聲音在主機那邊（加 ?outside 是不同網路）。?noonline 關閉線上房間，?noroom 建立失敗，?stuck 連不上新的房間
+  if (Q.has('elsewhere')) room.enter = (code) => {
+    room.room = null; room.refused = null; if (code && Q.has('stuck')) return;
+    setTimeout(() => { if (code && made) { const me = r.members.find((m) => m.id === room.memberId)!; made.members = [{ ...me, kind: 'singer', order: 0 }]; } room.room = code ? made : r; }, 500);
+  };
   if (Q.has('guest')) { me.profile = p[3]; room.memberId = 'm4'; }
   if (Q.has('native')) setTimeout(() => { if (session.info) session.info.native_audio = true; }, 300);
+  if (Q.has('voices') && r.current) { const f = { path: 'x.flac', mime: 'audio/flac', bytes: 1, gain_db: 0 } as unknown as Song['stems'][string]; r.current.song = { ...r.current.song, stems: { ...r.current.song.stems, instrumental: f, lead: f, backing: f, vocals: f, male: f, female: f } }; }
   if (Q.has('simple') && r.current) r.current.song = { ...r.current.song, mode: 'simple', stems: { original: { path: '', mime: '', bytes: 0 } as unknown as Song['stems'][string] } };
   if (Q.has('mics')) { r.mics = ['客廳無線 1', '客廳無線 2', 'USB 麥克風'].map((label, i) => ({ id: `mic-${i + 1}`, device_id: 'x', channel: 0, label, gain_db: i * 2, fx: presetFx('karaoke'), enabled: true, profile_id: null })); if (r.current) r.current.singers = [{ ...r.current.singers[0], mic_id: 'mic-1' }]; }
   if (Q.has('howl')) r.feedback.active = ['mic-1'];

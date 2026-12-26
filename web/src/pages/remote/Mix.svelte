@@ -2,6 +2,7 @@
   import type { Mix } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
+  import GuideVoice from '@/lib/ui/GuideVoice.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
 
@@ -18,6 +19,7 @@
 
 <h2>{t('remote.mix')}</h2>
 <div class="mix">{#each KEYS.filter((k) => has[k]) as k (k)}<Slider label={k === 'instrumental' && !files.instrumental ? t('stage.dock.music') : t(`common.${k}`)} value={mix[k]} max={1.2} step={0.01} format={(v) => `${Math.round(v * 100)}%`} {disabled} oninput={(v) => set(k, v)} />{/each}</div>
+<GuideVoice {disabled} />
 {#if !has.lead && song}<p class="dim">{t(song.mode === 'simple' ? 'stage.dock.simple_hint' : 'stage.dock.no_stems')}</p>{/if}
 {#if has.lead}<Toggle label={t('remote.fill_in')} hint={t('remote.fill_in_hint')} checked={room.transport?.fill_in ?? false} {disabled} onchange={(on) => room.send({ type: 'set_fill_in', on })} />{/if}
 

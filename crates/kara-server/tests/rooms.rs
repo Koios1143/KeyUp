@@ -227,6 +227,7 @@ async fn import_enqueues_when_playable_and_broadcasts() {
 struct Recorder { log: std::sync::Mutex<Vec<String>>, tx: tokio::sync::broadcast::Sender<AudioEvent> }
 impl Recorder {
     fn add(&self, s: String) { self.log.lock().unwrap().push(s); }
+    async fn wait(&self, s: &str) { for _ in 0..200 { if self.has(s) { return; } tokio::time::sleep(Duration::from_millis(20)).await; } panic!("no {s}: {:?}", self.log.lock().unwrap()); }
     fn has(&self, s: &str) -> bool { self.log.lock().unwrap().iter().any(|x| x == s) }
     fn count(&self, s: &str) -> usize { self.log.lock().unwrap().iter().filter(|x| x.starts_with(s)).count() }
 }
@@ -237,6 +238,7 @@ impl NativeAudio for Recorder {
     async fn calibrate(&self, _: AudioSettings, _: Option<String>) -> SvcResult<Calibration> { Err(ApiError::new(ErrorCode::Internal, "unused")) }
     async fn configure(&self, _: &AudioSettings) -> SvcResult<()> { Ok(()) }
     async fn load(&self, s: StageLoad) -> SvcResult<()> { self.add(format!("load {}", s.song.id)); Ok(()) }
+    fn set_chart(&self, s: StageLoad) { self.add(format!("chart {} {}", s.song.id, s.chart.is_some_and(|c| !c.notes.is_empty()))); }
     fn set_transport(&self, _: &Transport) {}
     fn set_mics(&self, _: &[MicConfig]) { self.add("mics".into()); }
     fn set_mic_fx(&self, m: &str, f: &VoiceFx) { self.add(format!("fx {m} {}", f.reverb)); }
@@ -244,6 +246,31 @@ impl NativeAudio for Recorder {
     fn set_singers(&self, s: &[SingerSlot], _: Difficulty) { self.add(format!("singers {}", s[0].mic_id.as_deref().unwrap_or("-"))); }
     fn stop(&self) {}
     fn subscribe(&self) -> tokio::sync::broadcast::Receiver<AudioEvent> { self.tx.subscribe() }
+}
+// 歌還在分析就先唱：音高算好時要交給正在播放的引擎，不然會一直是 0 分
+#[tokio::test]
+async fn a_melody_finished_while_singing_reaches_the_engine() {
+    let audio = std::sync::Arc::new(Recorder { log: Default::default(), tx: tokio::sync::broadcast::channel(8).0 });
+    let s = start(Opts { native: true, audio: Some(audio.clone()), ..Default::default() }).await;
+    let (o, _) = s.owner().await;
+    let file = s.dir.join("library/song-0/chart.json");
+    let done = std::fs::read(&file).unwrap();
+    let mut c: Value = serde_json::from_slice(&done).unwrap();
+    c["notes"] = json!([]);
+    std::fs::write(&file, serde_json::to_vec(&c).unwrap()).unwrap();
+    let mut w = s.ws(json!({"kind": "stage", "token": o})).await;
+    w.send(Ws::enqueue("song-0")).await;
+    w.send(json!({"type": "play"})).await;
+    w.room("singing", |r| r["phase"] == "singing").await;
+    audio.wait("load song-0").await;
+    std::fs::write(&file, &done).unwrap();
+    assert_eq!(s.call(Method::PATCH, "/songs/song-0", Some(&o), json!({"artist": "changed"})).await.0, 200);
+    audio.wait("chart song-0 true").await;
+    // 已經在評分的歌，改資料時不重來
+    assert_eq!(s.call(Method::PATCH, "/songs/song-0", Some(&o), json!({"artist": "again"})).await.0, 200);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(audio.log.lock().unwrap().iter().filter(|x| x.starts_with("chart")).count(), 1);
+    s.stop().await;
 }
 #[tokio::test]
 async fn microphone_effects() {
@@ -481,6 +508,47 @@ async fn fifty_clients_with_one_stalled() {
     let (st, r) = s.get("/rooms/local", None).await;
     assert_eq!((st.as_u16(), r["members"].as_array().unwrap().len()), (200, 50));
     drop(stalled);
+    s.stop().await;
+}
+
+/// 單房間模式：打開時關閉線上房間，之後不能再開；主機的房間不受影響。
+#[tokio::test]
+async fn single_room_mode_closes_the_online_rooms() {
+    let s = start(Opts::default()).await;
+    let (o, _) = s.owner().await;
+    let (_, [a, ..], [mut w, ..]) = online(&s).await;
+    let mut local = s.ws(json!({"kind": "stage"})).await;
+    s.call(Method::PATCH, "/settings", Some(&o), json!({"features": {"online_rooms": false}})).await;
+    assert_eq!(close_code(&mut w).await, 4410);
+    assert_eq!(s.post("/rooms", Some(&a), json!({"name": "再一間"})).await.1["code"], "feature_disabled");
+    assert_eq!(s.get("/rooms", Some(&a)).await.1.as_array().unwrap().len(), 1);
+    local.send(json!({"type": "ping", "t": 1.0})).await;
+    local.until("still here", |m| m["type"] == "pong").await;
+    s.stop().await;
+}
+/// 人進了線上房間，主機的房間還在播：不必換房間也能暫停。
+#[tokio::test]
+async fn the_local_room_can_be_paused_from_another_room() {
+    let s = start(Opts::default()).await;
+    let (a, _) = s.account("A", Role::Member).await;
+    let (g, _) = s.guest("G").await;
+    let (o, _) = s.owner().await;
+    let mut stage = s.ws(json!({"kind": "stage"})).await;
+    let mut phone = s.ws_as(json!({"kind": "remote", "token": a}), None, &[LAN]).await;
+    phone.send(Ws::enqueue("song-0")).await;
+    stage.room("singing", |r| r["phase"] == "singing" && r["transport"]["playing"] == true).await;
+    let code = s.post("/rooms", Some(&a), json!({"name": "線上"})).await.1["code"].as_str().unwrap().to_string();
+    let mut away = s.ws_as(json!({"kind": "remote", "room": code, "token": a}), Some("client-away-1"), &[LAN]).await;
+    // 主機以外的人照派對規則，自己點的歌一律可以。
+    s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"can_control": "owner"}})).await;
+    let from = |t: String| { let r = s.req(Method::POST, "/rooms/local/pause").header("x-forwarded-for", LAN.1).bearer_auth(t).json(&json!({})); async move { r.send().await.unwrap().status().as_u16() } };
+    assert_eq!(from(g).await, 403);
+    assert_eq!(s.get("/rooms/local", None).await.1["transport"]["playing"], true);
+    assert_eq!(from(a.clone()).await, 204);
+    stage.until("pause", |m| m["type"] == "transport" && m["transport"]["playing"] == false).await;
+    // 每個房間都知道主機什麼時候在出聲。
+    away.until("host stops", |m| m["type"] == "host_playing" && m["playing"] == false).await;
+    assert_eq!(s.post(&format!("/rooms/{code}/pause"), Some(&a), json!({})).await.0, 403);
     s.stop().await;
 }
 

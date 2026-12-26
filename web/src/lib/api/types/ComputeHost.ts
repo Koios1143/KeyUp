@@ -3,11 +3,11 @@
 /**
  * 另一台負責跑模型的主機（例如家裡有顯示卡的電腦）。唱歌、待唱清單、手機遙控仍在本機進行。
  */
-export type ComputeHost = { url: string, name: string, 
+export type ComputeHost = { 
 /**
- * 本機算得動時也優先交給它。
+ * 那台伺服器自己的編號，用來認出同一台的不同網址。較早配對的是空字串。
  */
-prefer: boolean, 
+id: string, url: string, name: string, 
 /**
  * 配對後的憑證；讀取設定時一律回空字串。
  */

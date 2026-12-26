@@ -188,7 +188,7 @@ async fn everyone_who_shares_a_link_gets_the_song() {
     // 示範的匯入程式不會合併相同的連結，所以直接登記第二個人。
     let (b2, room) = (b.clone(), s.app().rooms.local().id.clone());
     let by = s.app().db.read(move |c| kara_server::profiles::need(c, &b2)).await.unwrap();
-    s.app().waiting().get_mut(&id).unwrap().push(Waiting { room, by: Some(by), trusted: false, since: now_ms(), key: None, next: false, singers: vec![] });
+    s.app().waiting().get_mut(&id).unwrap().push(Waiting { room, by: Some(by), trusted: false, since: now_ms(), wish: Default::default() });
     s.post(&format!("/imports/{id}/retry"), Some(&t), Value::Null).await;
     let r = w.room("both requests", |r| r["queue"].as_array().unwrap().len() == 2).await;
     let who: HashSet<&str> = r["queue"].as_array().unwrap().iter().filter_map(|i| i["requested_by"]["id"].as_str()).collect();
@@ -404,31 +404,60 @@ fn damaged_settings_without_a_backup_stop_with_an_explanation() {
     assert!(e.contains("settings.json") && e.contains("首次設定"), "{e}");
 }
 
-// ---- 11 導唱與補唱不跟到下一位 ----
+// ---- 11 導唱與補唱調過就記住 ----
 #[tokio::test]
-async fn guide_vocals_do_not_follow_to_the_next_singer() {
+async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     let s = start(Opts { patch: json!({"party": {"autoplay": false, "fair_queue": false, "singer_defaults": {"guide_level": 0.25}}}), ..Default::default() }).await;
     let (a, _) = s.account("A", Role::Member).await;
-    let mut member = s.ws(json!({"kind": "remote", "token": a})).await;
-    // 主機上點歌的人沒有登入，沒有個人偏好可以套用
+    let (b, _) = s.account("B", Role::Member).await;
+    let own = async |who: &str, level: f64| assert_eq!(send(s.req(Method::PATCH, "/me").bearer_auth(who).json(&json!({"singer": {"guide_level": level, "fill_in": false, "save_recordings": false, "public_scores": true}}))).await.0.as_u16(), 200);
+    own(&a, 0.25).await;
+    own(&b, 0.5).await;
+    let (mut a, bt) = (s.ws(json!({"kind": "remote", "token": a})).await, b.clone());
+    let mut b = s.ws(json!({"kind": "remote", "token": b})).await;
     let mut host = s.ws(json!({"kind": "stage"})).await;
-    singing(&s, &mut member, "song-0").await;
-    for i in 1..3 { host.send(Ws::enqueue(&format!("song-{i}"))).await; }
-    host.room("queued", |r| queue(r) == ["song-1", "song-2"]).await;
-    let mut mix = local(&s).await["transport"]["mix"].clone();
-    (mix["lead"], mix["instrumental"]) = (json!(0.75), json!(0.5));
-    let on = |r: &Value| r["transport"]["mix"]["lead"] == 0.75 && r["transport"]["fill_in"] == true;
-    for (song, kept) in [("song-1", false), ("song-2", true)] {
-        host.send(json!({"type": "set_mix", "mix": mix})).await;
-        host.send(json!({"type": "set_fill_in", "on": true})).await;
-        becomes(&s, "guide on", on).await;
-        host.send(json!({"type": "skip"})).await;
-        host.send(json!({"type": "play"})).await;
-        let r = host.room("next song", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == song).await;
-        let (lead, fill) = if kept { (0.75, true) } else { (0.25, false) };
-        let t = &r["transport"];
-        assert_eq!((&t["mix"]["lead"], &t["fill_in"], &t["mix"]["instrumental"]), (&json!(lead), &json!(fill), &json!(0.5)), "{song}");
-    }
+    let mix = local(&s).await["transport"]["mix"].clone();
+    let is = |r: &Value, v: (f64, bool)| r["transport"]["mix"]["lead"] == v.0 && r["transport"]["fill_in"] == v.1;
+    // 主機上的人幫忙調，算在這首歌的歌手身上
+    let tune = async |host: &mut Ws, v: (f64, bool)| {
+        let mut m = mix.clone();
+        (m["lead"], m["instrumental"]) = (json!(v.0), json!(0.5));
+        host.send(json!({"type": "set_mix", "mix": m})).await;
+        host.send(json!({"type": "set_fill_in", "on": v.1})).await;
+        becomes(&s, "tuned", |r| is(r, v)).await;
+    };
+    let sings = async |ws: &mut Ws, song: &str, want: (f64, bool)| {
+        ws.send(Ws::enqueue(song)).await;
+        ws.send(json!({"type": "play"})).await;
+        becomes(&s, song, |r| r["phase"] == "singing" && r["current"]["song"]["id"] == song).await;
+        let r = local(&s).await;
+        assert!(is(&r, want), "{song}: {} instead of {want:?}", r["transport"]);
+    };
+    let skip = async |host: &mut Ws| { host.send(json!({"type": "skip"})).await; becomes(&s, "idle", |r| r["current"].is_null()).await; };
+
+    sings(&mut a, "song-0", (0.25, false)).await;
+    tune(&mut host, (0.75, true)).await;
+    skip(&mut host).await;
+    sings(&mut b, "song-1", (0.5, false)).await;
+    tune(&mut host, (0.0, false)).await;
+    skip(&mut host).await;
+    // 沒有登入的人用預設值，不拿別人的
+    sings(&mut host, "song-2", (0.25, false)).await;
+    assert_eq!(local(&s).await["transport"]["mix"]["instrumental"], 0.5, "the other volumes belong to the stage");
+    skip(&mut host).await;
+    sings(&mut a, "song-1", (0.75, true)).await;
+    skip(&mut host).await;
+    sings(&mut b, "song-0", (0.0, false)).await;
+    skip(&mut host).await;
+    own(&bt, 1.0).await;
+    sings(&mut b, "song-2", (1.0, false)).await;
+    skip(&mut host).await;
+
+    assert_eq!(s.call(Method::PATCH, "/settings", Some(&s.owner().await.0), json!({"party": {"stage_tuning": "stage"}})).await.0, 200);
+    sings(&mut a, "song-0", (0.25, false)).await;
+    tune(&mut host, (0.6, true)).await;
+    skip(&mut host).await;
+    sings(&mut b, "song-1", (0.6, true)).await;
     s.stop().await;
 }
 

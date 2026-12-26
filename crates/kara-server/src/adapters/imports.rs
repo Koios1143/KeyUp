@@ -116,7 +116,7 @@ impl ImportService for Importer {
     async fn submit(&self, req: ImportRequest, by: Option<Id>) -> SvcResult<ImportJob> { Ok(self.now().submit(req, by)?) }
     async fn jobs(&self) -> Vec<ImportJob> { self.now().list() }
     async fn cancel(&self, id: &str) -> SvcResult<()> { Ok(self.now().cancel(id)?) }
-    async fn retry(&self, id: &str, how: RetryAs) -> SvcResult<ImportJob> { Ok(self.now().retry_as(id, how.mode)?) }
+    async fn retry(&self, id: &str, how: RetryAs) -> SvcResult<ImportJob> { Ok(self.now().retry_limited(id, how.mode, how.max_minutes)?) }
     async fn set_info(&self, id: &str, info: Option<SongInfo>) -> SvcResult<ImportJob> {
         let (p, i) = (self.now(), id.to_string());
         tokio::task::spawn_blocking(move || match info {
@@ -152,6 +152,8 @@ impl ImportService for Importer {
     fn settings_changed(&self, s: &AppSettings) {
         let old = std::mem::replace(&mut *self.settings.write().unwrap_or_else(|e| e.into_inner()), s.clone());
         if old.models != s.models { self.engine.configure(&s.models); }
+        let models = |s: &AppSettings| { let m = &s.models; (m.tier, m.overrides.clone(), m.split_backing) };
+        if models(&old) != models(s) { self.now().models_changed(); }
         self.now().configure(s.import_plan());
         if old.library_path != s.library_path && let Some(me) = self.me.upgrade() { tokio::spawn(async move { me.switch_library().await }); }
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { BookmarkPlus, Ellipsis, ExternalLink, FileDown, FileText, Heart, MicVocal, Package, Pencil, RefreshCw, Target, Trash2 } from '@lucide/svelte';
+  import { BookmarkPlus, Ellipsis, ExternalLink, FileDown, FileText, Heart, MicVocal, Package, Pencil, RefreshCw, Target, Trash2, UsersRound } from '@lucide/svelte';
   import { askAdd } from '@/app/queue/ask.svelte';
+  import { listen } from '@/app/queue/sound.svelte';
   import { go } from '@/app/router.svelte';
   import { api, ApiFail, BASE, fileUrl, get, type ErrorCode, type ImportJob, type Performance, type Song, type VocalRange } from '@/lib/api';
   import { t } from '@/lib/i18n';
@@ -25,10 +26,12 @@
   import { canKeep } from '../import/allowed';
   import { jobLine } from '../import/line';
   import WrongLyrics from './WrongLyrics.svelte';
+  import Duet from './Duet.svelte';
+  import DuetModel from '@/lib/ui/DuetModel.svelte';
 
   let { params }: { params: Record<string, string> } = $props();
   let song = $state.raw<Song | null>(null), error = $state<ErrorCode | null>(null), mine = $state.raw<Performance[]>([]), range = $state.raw<VocalRange | null>(null), job = $state.raw<ImportJob | null>(null), key = $state(0);
-  let more = $state(false), redo = $state(false), remove = $state(false), exporting = $state(false), packing = $state(false), listing = $state(false), upgrading = $state(false), busy = $state(false), editing = $state(false), form = $state({ title: '', artist: '', tags: '' });
+  let more = $state(false), redo = $state(false), remove = $state(false), exporting = $state(false), packing = $state(false), listing = $state(false), upgrading = $state(false), pairing = $state(false), busy = $state(false), editing = $state(false), form = $state({ title: '', artist: '', tags: '' });
   const FORMATS = ['lrc', 'elrc', 'ttml', 'ass', 'srt', 'ultrastar'] as const, READY = ['stems', 'lyrics', 'timing', 'melody', 'video'] as const;
   const ACTIVE = ['queued', 'running', 'waiting_for_gpu', 'waiting_for_host', 'waiting_for_models', 'downloading_model'], simple = $derived(song?.mode === 'simple');
   const member = $derived(!!session.me && !session.isGuest && !song?.away), canDelete = $derived((session.isOwner && !song?.away) || (member && song?.added_by === session.me?.profile.id)), fav = $derived(song ? session.isFavorite(song.id) : false);
@@ -46,8 +49,8 @@
   // 處理中時更新進度，完成後重新載入。
   $effect(() => { const j = job; if (!j) return; const timer = setTimeout(async () => { try { const n = await get<ImportJob>(`/imports/${j.id}`); if (['done', 'failed', 'cancelled'].includes(n.state)) { job = null; if (n.state === 'failed') toast(t(`error.${n.error?.code ?? 'internal'}`), 'bad'); void load(params.id); } else job = n; } catch { job = { ...j }; } }, 1500); return () => clearTimeout(timer); });
 
-  function add(next = false) { const s = song, opts = { next, key }; if (s && canQueue(s)) askAdd.want(s, opts, () => addSong(s, opts)); }
-  function practice() { if (!song) return; room.enqueue(song, { next: true, key }); go(`/stage?song=${encodeURIComponent(song.id)}&practice=1`); }
+  function add(next = false) { const s = song, opts = { next, key }; if (s && canQueue(s)) askAdd.want(s, opts, (who) => addSong(s, { ...opts, ...who })); }
+  function practice() { if (!song) return; const s = song, to = `/stage?song=${encodeURIComponent(s.id)}&practice=1`; listen.gate({ song: { id: s.id, title: s.title }, key, to }, () => { room.enqueue(s, { next: true, key }); go(to); }); }
   function edit() { if (!song) return; form = { title: song.title, artist: song.artist, tags: song.tags.join(t('common.sep.and')) }; editing = true; more = false; requestAnimationFrame(() => document.getElementById('f-title')?.focus()); }
   async function save() {
     if (!song || !form.title.trim()) return; busy = true;
@@ -56,6 +59,7 @@
   async function keep() { if (!song) return; busy = true; try { song = await api.patchSong(song.id, { temporary: false }); toast(t('import.kept', { title: song.title })); } catch (x) { fail(x); } busy = false; }
   /** 簡易模式的歌補做分離、辨識與音高。 */
   async function upgrade() { if (!song) return; busy = true; try { job = await api.reprocess(song.id, ['separate', 'transcribe', 'verify', 'align', 'melody']); upgrading = false; toast(t('editor.info.redo.started'), 'info', { label: t('editor.info.redo.view'), run: () => go('/import') }); } catch (x) { fail(x); } busy = false; }
+  async function redoDuet() { if (!song) return; busy = true; try { job = await api.reprocess(song.id, ['align', 'melody']); toast(t('editor.info.redo.started')); } catch (x) { fail(x); } busy = false; }
   async function del() { if (!song) return; busy = true; try { await api.deleteSong(song.id); toast(t('editor.info.deleted', { title: song.title })); go('/', true); } catch (x) { fail(x); } busy = false; }
   const fail = (e: unknown) => toast(t(`error.${e instanceof ApiFail ? e.code : 'internal'}`), 'bad');
 </script>
@@ -107,8 +111,10 @@
         {#if job}<p class="job" role="status">{jobLine(job)}<i style:--p={job.progress}></i></p>{/if}
         {#if simple}<p class="mode"><b>{t('import.simple')}</b>{t('import.simple_hint')}</p>{#if member && !job}<p class="up"><Button onclick={() => (upgrading = true)}>{t('editor.info.upgrade')}</Button></p>{/if}{/if}
         {#if song.quality.conflicts && member && !simple}<p class="warn"><span>{t('editor.info.conflicts', { n: song.quality.conflicts })}</span><a href="/songs/{song.id}/edit">{t('editor.info.resolve')}</a></p>{/if}
+        {#if song.duet_model && member && !simple && !job}<div class="two"><DuetModel id={song.duet_model} disabled={busy} onredo={redoDuet} /></div>{/if}
         <dl>{#each READY.filter((r) => !simple || r === 'lyrics' || r === 'video') as r (r)}{const q = $derived(simple ? null : r === 'lyrics' || r === 'timing' || r === 'melody' ? trust(song.quality[r]) : null)}<div><dt>{t(`editor.info.ready.${r}`)}</dt><dd class={{ no: !song.readiness[r], low: song.readiness[r] && q === 'low' }}>{song.readiness[r] ? (q ? `${t(`editor.info.trust.${r as 'lyrics' | 'timing' | 'melody'}`)}${t(`editor.info.trust.${q}`)}` : t('editor.info.done')) : t('editor.info.missing')}</dd></div>{/each}
           {#if simple && song.readiness.lyrics}<div><dt>{t('editor.info.sync')}</dt><dd>{t(song.readiness.timing ? 'editor.info.synced' : 'editor.info.static')}</dd></div>{/if}
+          {#if song.stems.male && song.stems.female}<div><dt>{t('editor.duet.split')}</dt><dd>{t('editor.info.done')}</dd></div>{/if}
           {#if song.readiness.lyrics}<div><dt>{t('editor.info.lyric_source')}</dt><dd>{t(`editor.origin.${song.quality.origin}`)}</dd></div>{/if}</dl>
       </section>
       {#if song.sections.length > 1}
@@ -123,9 +129,10 @@
   </main>
   <Sheet bind:open={more} title={song.title} center><div class="menu">
     {#if session.me}<Button variant="ghost" onclick={() => { more = false; listing = true; }}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button>{/if}
-    {#if member}<Button variant="ghost" onclick={edit}><Pencil size={20} />{t('editor.info.edit_meta')}</Button>{/if}{#if !song.away}<WrongLyrics {song} onpick={() => (more = false)} />{/if}{#if member}<Button variant="ghost" disabled={!!job} onclick={() => { more = false; if (simple) upgrading = true; else redo = true; }}><RefreshCw size={20} />{t(simple ? 'editor.info.upgrade' : 'editor.info.reprocess')}</Button>{/if}
+    {#if member}<Button variant="ghost" onclick={edit}><Pencil size={20} />{t('editor.info.edit_meta')}</Button>{/if}{#if !song.away}<WrongLyrics {song} onpick={() => (more = false)} />{/if}{#if member}<Button variant="ghost" disabled={!!job} onclick={() => { more = false; if (simple) upgrading = true; else redo = true; }}><RefreshCw size={20} />{t(simple ? 'editor.info.upgrade' : 'editor.info.reprocess')}</Button>{#if !simple && song.readiness.stems}<Button variant="ghost" disabled={!!job} onclick={() => { more = false; pairing = true; }}><UsersRound size={20} />{t('editor.duet.title')}</Button>{/if}{/if}
     {#if !simple}<Button variant="ghost" href="/songs/{song.id}/ranking"><MicVocal size={20} />{t('editor.info.ranking')}</Button>{/if}{#if member && song.readiness.playable}<Button variant="ghost" onclick={() => { more = false; packing = true; }}><Package size={20} />{t('playlists.exp.title')}</Button>{/if}{#if song.readiness.lyrics}<Button variant="ghost" onclick={() => { more = false; exporting = true; }}><FileText size={20} />{t('editor.info.export')}</Button>{/if}
     {#if canDelete}<Button variant="danger" onclick={() => { more = false; remove = true; }}><Trash2 size={20} />{t('editor.info.delete')}</Button>{/if}</div></Sheet>
+  <Duet bind:open={pairing} {song} onstart={(j) => { job = j; void load(params.id); }} />
   <Sheet bind:open={exporting} title={t('editor.info.export')} center><ul class="menu">{#each FORMATS as f (f)}<li><a class="dl" href="{BASE}/songs/{song.id}/export?format={f}" download>{t(`editor.format.${f}`)}<FileDown size={18} /></a></li>{/each}</ul></Sheet>
   <Sheet bind:open={remove} title={t('editor.info.delete')} center><p>{t('editor.info.delete_text', { title: song.title })}</p>{#snippet footer()}<Button variant="ghost" onclick={() => (remove = false)}>{t('common.cancel')}</Button><Button variant="danger" {busy} onclick={del}>{t('editor.info.delete')}</Button>{/snippet}</Sheet>
   <Sheet bind:open={upgrading} title={t('editor.info.upgrade')} center><p>{t('editor.info.upgrade_text')}</p>{#snippet footer()}<Button variant="ghost" onclick={() => (upgrading = false)}>{t('common.cancel')}</Button><Button variant="primary" {busy} onclick={upgrade}>{t('editor.info.redo.start')}</Button>{/snippet}</Sheet>
@@ -135,6 +142,7 @@
 {:else}<div class="wait" role="status">{t('common.loading')}</div>{/if}
 
 <style>
+  .two { margin: 4px 0 18px; }
   .bg { position: fixed; inset: 0; background-size: cover; background-position: center; animation: show .5s var(--ease); } @keyframes show { from { opacity: 0; transform: scale(1.04); } } @keyframes fade { from { opacity: 0; } } .shade { position: fixed; inset: 0; background: linear-gradient(90deg, rgb(6 6 7 / .6), rgb(6 6 7 / .3) 40%, rgb(6 6 7 / .86) 62%), linear-gradient(0deg, rgb(6 6 7 / .8), transparent 50%); }
   main { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, calc(560px * var(--scale))); gap: 0 clamp(32px, 6vw, 120px); padding: calc(var(--nav-h) + 28px) var(--gut) calc(var(--bar-h) + 48px); }
   .hero { position: sticky; top: calc(var(--nav-h) + 28px); align-self: start; min-height: calc(100dvh - var(--nav-h) - var(--bar-h) - 76px); display: grid; align-content: end; text-shadow: 0 1px 18px rgb(0 0 0 / .5); }

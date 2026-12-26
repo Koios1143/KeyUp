@@ -23,4 +23,8 @@ temporary: boolean,
 /**
  * 替房間點的歌：沒有人守在匯入頁，所以缺少模型時不停下來等。伺服器依 `enqueue_room` 填寫，用戶端不必送。
  */
-for_room: boolean, };
+for_room: boolean, 
+/**
+ * 超過這個長度（分鐘）就不下載。伺服器依派對規則與送出的人填寫，用戶端送的不採用。
+ */
+max_minutes?: number | null, };

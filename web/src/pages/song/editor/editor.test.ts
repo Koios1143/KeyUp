@@ -4,7 +4,7 @@ import { fingerprint } from './draft';
 import { History } from './history';
 import { action, SHEET } from './keys';
 import * as L from './lyrics';
-import { difference, flatten, fromChart, lineText, problems, toChart, untimed, type Doc } from './model';
+import { difference, doubtful, flatten, fromChart, lineText, problems, toChart, untimed, type Doc } from './model';
 import * as N from './notes';
 import { columns, compute, fromRms } from './peaks';
 import { TapSession } from './tap';
@@ -24,6 +24,13 @@ const doc = () => fromChart(chart()), at = (d: Doc, id: string) => d.lines.find(
 const times = (d: Doc, id: string) => at(d, id).tokens.map((t) => [t.start_ms, t.end_ms]);
 const freeze = <T>(o: T): T => { if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); Object.values(o).forEach(freeze); } return o; };
 const ok = (d: Doc) => expect(problems(d)).toEqual([]);
+
+describe('heard', () => {
+  it('選取的優先，否則是這段時間裡的', () => {
+    const d = { ...doc(), offset_ms: 200 }, l2 = d.notes.filter((n) => n.line === 'l2'), a = at(d, 'l2'), span = { a: a.start_ms + 200, b: a.end_ms + 200 };
+    expect(N.heard(d, new Set([d.notes[0].id]), span)).toEqual([d.notes[0]]); expect(N.heard(d, new Set(), span)).toEqual(l2); expect(N.heard(d, new Set(), null)).toEqual([]);
+  });
+});
 
 describe('model', () => {
   it('round-trips an untouched chart exactly', () => { const c = chart(); expect(toChart(fromChart(c), 's', 1)).toEqual(c); });
@@ -92,6 +99,12 @@ describe('notes', () => {
 
 describe('tap', () => {
   it('writes each press as a start and keeps order', () => { const d = doc(), s = new TapSession(d, 'l1'); [900, 1300, 1800, 3000].forEach((t) => s.press(t)); s.release(3200); expect(s.current.text).toBe('home '); const r = L.applyTaps(d, s.result()); expect(times(r, 'l1')).toEqual([[900, 1300], [1300, 1800], [1800, 3000]]); expect(at(r, 'l2').tokens[0]).toMatchObject({ start_ms: 3000, end_ms: 3200 }); ok(r); });
+  it('is sure of a line once all of it is tapped or confirmed', () => {
+    const d = doc(), low = { ...d, lines: d.lines.map((l) => ({ ...l, confidence: 0.3, tokens: l.tokens.map((x) => ({ ...x, confidence: 0.3 })) })) }, line = (x: Doc) => x.lines.find((l) => l.id === 'l1')!;
+    const s = new TapSession(low, 'l1'); s.press(900); s.release(1000); const some = L.applyTaps(low, s.result()); expect(line(some).confidence).toBeLessThan(0.6);
+    [1300, 1800, 3000].forEach((x) => s.press(x)); s.release(3200); expect(doubtful(line(L.applyTaps(low, s.result())))).toBe(false);
+    const r = L.confirmLine(low, 'l1'); expect(line(r).confidence).toBe(1); expect(line(r).tokens.every((x) => x.confidence === 1)).toBe(true); expect(line(r).start_ms).toBe(line(low).start_ms); expect(L.confirmLine(r, 'l1')).toBe(r); expect(r.lines.filter((l) => l.confidence < 0.6)).toHaveLength(low.lines.length - 1);
+  });
   it('early release leaves a gap, back undoes a press', () => { const s = new TapSession(doc(), 'l1'); s.press(1000); s.release(1200); s.press(1500); expect(s.result()[0].end).toBe(1200); expect(s.back()).toBe(0); expect(s.index).toBe(1); });
   it('pushes or trims the following line', () => { const d = doc(), s = new TapSession(d, 'l1'); [2000, 2900, 3400].forEach((t) => s.press(t)); s.release(3900); ok(L.applyTaps(d, s.result())); });
   it('subtracts offset and latency', () => { const s = new TapSession(L.setOffset(doc(), 200), 'l1', 200, 50); s.press(1250); expect(s.result()[0].start).toBe(1000); });
@@ -144,6 +157,7 @@ describe('快捷鍵', () => {
   const k = (code: string, o: Partial<KeyboardEvent> = {}) => action({ code, key: '', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...o });
   it('以實體鍵位判斷，輸入法開著也能用', () => { expect(k('KeyS', { key: 'Process' })).toBe('split'); expect(k('KeyS', { ctrlKey: true })).toBe('save'); expect(k('KeyZ', { metaKey: true, shiftKey: true })).toBe('redo'); expect(k('Slash', { shiftKey: true })).toBe('help'); });
   it('不攔截瀏覽器的 Alt+方向鍵與其他組合', () => { expect(k('ArrowLeft', { altKey: true })).toBeNull(); expect(k('KeyT', { ctrlKey: true })).toBeNull(); expect(k('KeyS', { shiftKey: true })).toBeNull(); });
+  it('P 演奏音符', () => { expect(k('KeyP')).toBe('play_notes'); });
   it('說明頁每一列都有文案', () => { const words = JSON.stringify(copy); for (const g of SHEET) for (const [, id] of g.rows) expect(words, id).toContain(`"${id}":`); });
 });
 describe('格式與用詞', () => {

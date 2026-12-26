@@ -35,6 +35,8 @@ img, svg, video, canvas { display: block; }
 ::view-transition { pointer-events: none; }
 ::view-transition-old(root) { animation: page-out .16s ease-out both; } ::view-transition-new(root) { animation: page-in .42s var(--ease) both; }
 ::view-transition-image-pair(root) { isolation: auto; } ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
+/* 正在等待時的轉圈，用在 LoaderCircle 上。 */
+.spin { animation: spin 1s linear infinite; } @keyframes spin { to { rotate: 1turn; } }
 @keyframes page-out { to { opacity: 0; translate: calc(var(--to, 1) * -20px) 0; } } @keyframes page-in { from { opacity: 0; translate: calc(var(--to, 1) * 44px) 0; } }
 [data-turn='back']::view-transition { --to: -1; } [data-turn='stage']::view-transition { --to: 0; } .calm-motion::view-transition { --to: 0; }
 [data-turn='stage']::view-transition-old(root) { animation: stage-out .3s ease-out both; } @keyframes stage-out { to { opacity: 0; scale: .94; } }

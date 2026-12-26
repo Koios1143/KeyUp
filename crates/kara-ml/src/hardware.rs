@@ -65,11 +65,13 @@ fn starts_with_ci(p: &Path, root: &Path) -> bool {
     if cfg!(windows) { p.to_string_lossy().to_lowercase().starts_with(&root.to_string_lossy().to_lowercase()) } else { p.starts_with(root) }
 }
 
-/// By total rather than free VRAM: other programs come and go, and [`crate::GpuGate`] handles waiting.
+/// By total rather than free VRAM: other programs come and go, and [`crate::GpuGate`] handles waiting. The largest
+/// model of `Max` needs about 5.5 GB free. On an 8 GB card a game or a browser is enough to make it wait for hours, so
+/// there it has to be chosen.
 pub fn recommend_tier(gpus: &[GpuInfo], ram_mb: u32, threads: u32) -> ModelTier {
     let vram = gpus.iter().filter(|g| g.cuda).map(|g| g.vram_total_mb).max().unwrap_or(0);
     match vram {
-        v if v >= 7600 && ram_mb >= 15_000 => ModelTier::Max,
+        v if v >= 9_800 && ram_mb >= 15_000 => ModelTier::Max,
         v if v >= 3800 => ModelTier::Standard,
         _ if ram_mb >= 6_000 && threads >= 4 => ModelTier::Light,
         _ => ModelTier::Off,
@@ -111,6 +113,8 @@ mod tests {
     #[test]
     fn tiers() {
         assert_eq!(recommend_tier(&[gpu(12282)], 32000, 16), ModelTier::Max);
+        assert_eq!(recommend_tier(&[gpu(10240)], 32000, 16), ModelTier::Max);
+        assert_eq!(recommend_tier(&[gpu(8192)], 32000, 16), ModelTier::Standard);
         assert_eq!(recommend_tier(&[gpu(6144)], 16000, 8), ModelTier::Standard);
         assert_eq!(recommend_tier(&[gpu(2048)], 16000, 8), ModelTier::Light);
         assert_eq!(recommend_tier(&[], 2000, 2), ModelTier::Off);

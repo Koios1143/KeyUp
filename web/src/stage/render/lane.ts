@@ -5,8 +5,8 @@ import { feel, type Feel } from './feel';
 import { JUDGE } from '@/lib/ui/judge';
 import { halves } from './colors';
 
-export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean };
-type Flash = { part: Part; text: string; weak: boolean; at: number; judge: Judge | null; /** 連續第幾個 PERFECT */ run: number };
+export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean; /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean };
+export type Flash = { part: Part; text: string; weak: boolean; at: number; judge: Judge | null; /** 連續第幾個 PERFECT */ run: number };
 type Row = { y: number; h: number; tracks: Track[]; part: Part | null; low: number; high: number };
 /** 播放位置在畫面寬度的比例。左邊留給剛唱過的部分。 */
 const HEAD = 0.27, TAIL_MS = 1100;
@@ -29,7 +29,7 @@ export class LaneView {
   set(p: Prepared | null, tracks: Track[], o: LaneOptions) {
     const fresh = p !== this.p; this.p = p; this.o = o; this.still = 0; if (fresh) { this.flashes = []; this.ghost = []; this.runs.clear(); }
     // 兩人同時唱不同的音，或三人以上，才分成多列；否則疊在同一條比較好對照
-    const split = tracks.length > 2 || (tracks.length === 2 && !!p?.overlapping), n = split ? tracks.length : 1, old = this.rows; this.rows = Array.from({ length: n }, (_, i) => ({ y: i / n, h: 1 / n, tracks: split ? [tracks[i]] : tracks, part: split ? tracks[i].scorePart : null, low: (!fresh && old[i]?.low) || 0, high: (!fresh && old[i]?.high) || 0 }));
+    const split = !o.single && (tracks.length > 2 || (tracks.length === 2 && !!p?.overlapping)), n = split ? tracks.length : 1, old = this.rows; this.rows = Array.from({ length: n }, (_, i) => ({ y: i / n, h: 1 / n, tracks: split ? [tracks[i]] : tracks, part: split ? tracks[i].scorePart : null, low: (!fresh && old[i]?.low) || 0, high: (!fresh && old[i]?.high) || 0 }));
     this.words.clear(); if (p && o.words) { const seen = new Set<string>(); for (const n of p.notes) { const k = n.line != null && n.token != null ? p.chart.lines[n.line]?.tokens[n.token] : p.lines.flatMap((l) => l.tokens).find((t) => t.start_ms <= n.start_ms + 20 && t.end_ms > n.start_ms + 20); if (!k) continue; const id = `${k.start_ms}:${k.text}`; if (seen.has(id)) continue; seen.add(id); this.words.set(n, k.text.trim()); }
       // 字的大小以「大多數字不會碰到下一個字」為準；每個字寬約有多少毫秒，取偏小的十分位數
       const all = [...this.words], room = all.flatMap(([n, s], i) => { const next = all[i + 1]?.[0]; if (!next || next.start_ms <= n.start_ms) return []; const em = [...s].reduce((a, c) => a + (c > '\u2e80' ? 1 : 0.56), 0.1); return [(next.start_ms - n.start_ms) / em]; }).sort((a, b) => a - b); this.em = room[Math.floor(room.length * 0.1)] ?? Infinity; }
@@ -38,10 +38,13 @@ export class LaneView {
   judged(part: Part, judge: Judge) { const run = judge === 'perfect' ? (this.runs.get(part) ?? 0) + 1 : 0; this.runs.set(part, run); if (judge !== 'miss' && this.o) this.put({ part, text: this.o.judges[judge], weak: false, at: performance.now(), judge, run }); }
   /** 技巧名稱。 */
   flash(part: Part, text: string) { this.put({ part, text, weak: true, at: performance.now(), judge: null, run: 0 }); }
+  /** 直接指定畫面上的判定，不累計。匯出影片時由時間算出來，同一格每次都一樣。 */
+  show(list: Flash[]) { this.flashes = list; }
   private put(x: Flash) { this.flashes = [...this.flashes.filter((f) => f.part !== x.part || (x.weak && !f.weak)), x]; }
   /** 練習時留在畫面上的上一遍歌聲。 */
   setGhost(points: { t: number; m: number }[]) { this.ghost = points; this.still = 0; }
-  draw(t: number, dt: number) {
+  /** `now` 是判定動畫的時鐘。 */
+  draw(t: number, dt: number, now = performance.now()) {
     const { g, p, o, w, h } = this; if (!p || !o || o.prefs.style === 'off' || !w || (!p.notes.length && !this.flashes.length)) { if (!this.blank) { g.clearRect(0, 0, w, h); this.blank = true; } return; }
     if (t === this.lastT && !this.flashes.length) { if (++this.still > 90) return; } else this.still = 0; this.lastT = t; // 暫停時畫到穩定就停
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); this.blank = false; const ms = (w * (1 - HEAD)) / (Math.max(1.5, o.prefs.seconds_ahead) * 1000), x0 = w * HEAD, X = (a: number) => x0 + (a - t) * ms, u = this.dpr * o.scale, [i, j] = visibleNotes(p, t - x0 / ms - 200, t + (w - x0) / ms + 200), vis = p.notes.slice(i, j).filter((n) => X(n.end_ms) > -30);
@@ -54,13 +57,13 @@ export class LaneView {
       for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
     }
     // 兩側淡出直接在畫布上做，比 CSS mask 省
-    if (this.fade) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = this.fade[0]; g.fillRect(0, 0, w * 0.12, h); g.fillStyle = this.fade[1]; g.fillRect(w * 0.88, 0, w * 0.12, h); g.globalCompositeOperation = 'source-over'; } if (o.prefs.show_judge) this.judge(x0, u);
+    if (this.fade) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = this.fade[0]; g.fillRect(0, 0, w * 0.12, h); g.fillStyle = this.fade[1]; g.fillRect(w * 0.88, 0, w * 0.12, h); g.globalCompositeOperation = 'source-over'; } if (o.prefs.show_judge) this.judge(x0, u, now);
   }
   private grid(p: Prepared, t: number, X: (t: number) => number, Y: (m: number) => number, r: Row, y0: number, H: number, u: number) { const g = this.g; g.globalAlpha = 0.13; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, u * 0.75); g.beginPath(); for (let m = Math.ceil(r.low); m <= r.high; m++) if (m % 12 === 0 || m % 12 === 4 || m % 12 === 7) { const y = Math.round(Y(m)) + 0.5; g.moveTo(0, y); g.lineTo(this.w, y); } for (const b of p.chart.beats_ms) { const x = X(b); if (x > 0 && x < this.w) { g.moveTo(Math.round(x) + 0.5, y0 + H * 0.06); g.lineTo(Math.round(x) + 0.5, y0 + H * 0.94); } else if (b > t && x > this.w) break; } g.stroke(); g.globalAlpha = 1; }
   /** 在目前的路徑外圍描黑邊。w 是線本身的寬度。 */
   private halo(w: number, u: number) { const g = this.g; g.strokeStyle = '#000'; for (const [add, a] of HALO) { g.globalAlpha = a; g.lineWidth = w + add * u; g.stroke(); } g.globalAlpha = 1; }
   private notes(ns: Note[], row: Row, X: (t: number) => number, Y: (m: number) => number, th: number, u: number, t: number) {
-    const g = this.g, o = this.o!, st = o.prefs.style, /** 沒有人開麥克風時，不當成沒唱到 */ voices = row.tracks.filter((k) => k.trail.some((x) => !Number.isNaN(x.m))), lost = (n: Note) => (voices.length ? Math.min(...voices.map((k) => feel(n, k.hits.get(n), t).miss)) : 0), hue = (n: Note) => (o.solo || row.part ? '#fff' : n.part === 'all' ? o.colors.all : o.colors[n.part]);
+    const g = this.g, o = this.o!, st = o.prefs.style, /** 沒有人開麥克風時，不當成沒唱到 */ voices = row.tracks.filter((k) => k.trail.some((x) => !Number.isNaN(x.m))), lost = (n: Note) => (voices.length ? Math.min(...voices.map((k) => { const m = feel(n, k.hits.get(n), t).miss; return m && k.elsewhere(n) ? 0 : m; })) : 0), hue = (n: Note) => (o.solo || row.part ? '#fff' : n.part === 'all' ? o.colors.all : o.colors[n.part]);
     if (st === 'dots') { for (const n of ns) { const w = X(n.end_ms) - X(n.start_ms), k = Math.max(1, Math.round(w / (11 * u))), y = Y(n.midi); for (let i = 0; i < k; i++) { const at = n.start_ms + ((i + 0.5) / k) * (n.end_ms - n.start_ms); let c = 0, co = hue(n); g.fillStyle = '#000'; for (const [add, a] of HALO) { g.globalAlpha = a; g.beginPath(); g.arc(X(at), y, 2.8 * u + (add * u) / 2, 0, 7); g.fill(); } for (const tr of row.tracks) { const q = tr.hits.get(n)?.find((h) => at >= h.a - 12 && at <= h.b + 12); if (q && q.c >= c) { c = q.c; co = o.colors[tr.part]; } } g.globalAlpha = (IDLE + (1 - IDLE) * c) * (c ? 1 : 1 - 0.5 * lost(n)); g.fillStyle = co; g.beginPath(); g.arc(X(at), y, (2.8 + c * 1.7) * u, 0, 7); g.fill(); } } g.globalAlpha = 1; return; }
     if (st === 'curve') { // 相鄰的音連成一條平滑曲線；命中的部分用裁切重畫一次
       const runs: Note[][] = []; for (const n of ns) { const r = runs[runs.length - 1], q = r?.[r.length - 1]; if (q && n.start_ms - q.end_ms < 260 && n.part === q.part) r.push(n); else runs.push([n]); }
@@ -113,8 +116,8 @@ export class LaneView {
     g.globalAlpha = 1;
   }
   /** 判定：和歌詞一樣的粗體字與柔和陰影，沒有邊框，依等級上色。PERFECT 由左到右染成金色，並飛出幾點火花；連續 PERFECT 顯示次數。 */
-  private judge(x0: number, u: number) {
-    const g = this.g, o = this.o!, now = performance.now(); this.flashes = this.flashes.filter((f) => now - f.at < LIFE); if (!this.flashes.length) return; g.textAlign = 'center'; g.textBaseline = 'middle'; const strong = this.flashes.filter((f) => !f.weak), multi = this.rows.length > 1 || this.rows.some((r) => r.tracks.length > 1);
+  private judge(x0: number, u: number, now: number) {
+    const g = this.g, o = this.o!; this.flashes = this.flashes.filter((f) => now - f.at < LIFE); if (!this.flashes.length) return; g.textAlign = 'center'; g.textBaseline = 'middle'; const strong = this.flashes.filter((f) => !f.weak), multi = this.rows.length > 1 || this.rows.some((r) => r.tracks.length > 1);
     for (const f of this.flashes) {
       const ms = now - f.at, i = strong.indexOf(f), j = f.judge, best = j === 'perfect', z = (j ? SIZE[j] : 15) * u, row = this.rows.find((r) => r.tracks.some((t) => t.part === f.part)), top = row && this.rows.length > 1 ? row.y * this.h : 0;
       const x = x0 + (strong.length > 1 && this.rows.length === 1 && i >= 0 ? (i - (strong.length - 1) / 2) * 170 * u : 0), y = top + (f.weak ? 58 * u : 34 * u) - (o.still ? 0 : (ms / LIFE) ** 2 * 6 * u), alpha = Math.min(1, ms / 60, (LIFE - ms) / 260) * (f.weak ? 0.85 : 1), color = j ? JUDGE[j] : o.colors[f.part];

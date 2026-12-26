@@ -14,11 +14,14 @@ class Library {
   stats = $state.raw<ProfileStats | null>(null);
   /** 上一次選取移動的方向，背景依此移動。 */ dir = $state(1);
   /** 多選：保留整首歌，換頁或篩選後仍在。 */ picking = $state(false); picked = new SvelteMap<string, Song>();
+  /** 網路上找到的歌，接在曲庫的後面。只有搜尋時才有。 */ web = $state.raw<Song[]>([]);
+  /** 畫面上的整份清單。 */ get rows() { return this.web.length ? [...this.items, ...this.web] : this.items; }
+  setWeb(list: Song[]) { if (!list.length && !this.web.length) return; const keep = this.song?.id; this.web = list; const at = this.rows.findIndex((s) => s.id === keep); this.index = at >= 0 ? at : Math.max(0, Math.min(this.index, this.items.length - 1)); }
   private cursor: string | null = null; private abort?: AbortController; private who = '';
   toggle(s: Song) { if (!this.picked.delete(s.id)) this.picked.set(s.id, s); }
   endPick() { this.picking = false; this.picked.clear(); }
   go(i: number) { if (i === this.index) return; this.dir = i > this.index ? 1 : -1; this.index = i; if (i > this.items.length - 40) void this.more(); }
-  get song(): Song | undefined { return this.items[this.index]; }
+  get song(): Song | undefined { return this.items[this.index] ?? this.web[this.index - this.items.length]; }
   async load() {
     this.abort?.abort(); const a = (this.abort = new AbortController()), keep = this.song?.id; this.loading = true; this.failed = null; store('kara_sort', this.sort);
     try {
@@ -43,7 +46,7 @@ class Library {
   /** 歌曲被刪除。選取的歌不變；刪掉的正是它時選下一首。 */
   removed(id: string) {
     this.picked.delete(id); const i = this.items.findIndex((x) => x.id === id); if (i < 0) return;
-    this.items = this.items.toSpliced(i, 1); this.total = Math.max(0, this.total - 1); if (i < this.index || this.index >= this.items.length) this.index = Math.max(0, this.index - 1);
+    this.items = this.items.toSpliced(i, 1); this.total = Math.max(0, this.total - 1); if (i < this.index || this.index >= this.rows.length) this.index = Math.max(0, this.index - 1);
   }
   private async refill() {
     if (this.loading || this.q || this.lang || this.filter !== 'all') return; const at = this.stamp;
@@ -54,7 +57,7 @@ class Library {
     void mine.load(); const id = session.me?.profile.id ?? ''; if (!id) { this.stats = null; this.who = ''; return; }
     if (this.who === id && this.stats) return; const stats = await api.stats(id).catch(() => null); this.who = id; this.stats = stats;
   }
-  move(d: number) { if (!this.items.length) return; this.go(Math.min(this.items.length - 1, Math.max(0, this.index + d))); }
+  move(d: number) { const n = this.items.length + this.web.length; if (!n) return; this.go(Math.min(n - 1, Math.max(0, this.index + d))); }
   /** 隨機選過的歌先不重複；全部輪過一次才重來。 */ private drawn = new Set<string>(); private trail: string[] = [];
   random() {
     const now = this.song; if (!now || this.items.length < 2) return; this.drawn.add(now.id); let left = this.items.flatMap((s, i) => (this.drawn.has(s.id) ? [] : [i])); if (!left.length) { this.drawn = new Set([now.id]); left = this.items.flatMap((s, i) => (s.id === now.id ? [] : [i])); }

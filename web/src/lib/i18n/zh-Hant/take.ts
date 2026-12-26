@@ -1,0 +1,16 @@
+export default {
+  open: '匯出影片', title: '匯出影片', preview: '影片預覽', play: '播放', pause: '暫停', seek: '播放位置', loading: '載入聲音 {n}%', load_failed: '無法載入聲音', listen: '聽錄音', no_music: '無法載入伴奏，目前只能播放歌聲。', private: '這次演唱有錄音，只有演唱者和主機擁有者能聽。請改用演唱時的帳號登入。', voice_only: '只能播放歌聲，不能匯出影片。', away: '這首歌的檔案已經從這台移除，目前只能播放歌聲。重新下載後可以播放伴奏和匯出影片。', fetch: '重新下載歌曲', fetching: '正在下載歌曲', fetch_failed: '無法下載歌曲，請確認存放歌曲庫的電腦連得上。',
+  picture: '畫面', shape: '形狀', square: '方形', wide: '橫式', tall: '直式', card: '歌手卡片', lane: '音高線', score: '分數', end: '結尾成績', advanced: '進階', res: '解析度', fps: '每秒格數',
+  size: '歌詞大小', small: '小', medium: '中', large: '大', place: '歌詞位置', bottom: '下方', middle: '中間', side: '並排', roman: '羅馬拼音', both: '有假名的漢字也標拼音',
+  back: '背景', back_auto: '自動', back_blur: '模糊', back_own: '自己的圖片', back_hint: '圖片只存在這個瀏覽器，不會上傳。', dim: '壓暗', back_change: '更換圖片', back_remove: '移除', back_bad: '無法讀取這個檔案。請選擇 JPEG、PNG 或 WebP 圖片。', back_big: '這張圖片太大，請先縮小再選。', back_unkept: '瀏覽器無法保存這張圖片，關閉分頁後要重新選擇。',
+  sound: '聲音', instrumental: '伴奏', backing: '和聲', lead: '原唱', fill: '沒有錄音的句子用原唱補上', singers: '歌手', volume: '{name} 的音量', mute: '靜音 {name}', unmute: '取消 {name} 的靜音', delay: '時間', delay_of: '{name} 的時間', align: '自動對齊', aligning: '正在對齊', align_done: '已對齊伴奏', align_none: '沒有找到明顯的時間差，維持不變', align_failed: '無法自動對齊', align_maybe: '可能差 {ms}，套用後先聽聽看', align_use: '套用', delay_hint: '歌聲比伴奏慢時調成負值。', effect: '效果', effect_of: '{name} 的效果', same: '和演唱時相同', fx_off: '無效果', reset: '重設',
+  next: '下一位', together: '一起唱', average: '接力平均',
+  kind: '要匯出什麼', song: '整首歌', clip: '片段', only: '只有聲音', only_hint: 'M4A 或 FLAC', format: '格式',
+  range: '匯出範圍', from: '開始', to: '結束', length: '長度', move: '移動整段', chorus: '副歌', seconds: '{n} 秒', whole: '整首', fade: '頭尾淡入淡出',
+  still: '封面圖片', still_hint: '使用預覽目前的畫面，大小和影片相同。', still_save: '儲存圖片', still_failed: '無法儲存圖片',
+  exports: '匯出進度', queued: '排隊中', more: '還有 {n} 個在排隊', paused: '有人在唱歌，先暫停', dismiss: '收起',
+  make: '匯出 {f}', checking: '正在檢查這台裝置', mixing: '正在混音', drawing: '正在製作影片 {n}%', finishing: '正在完成檔案', left_min: '約剩 {n} 分鐘', left_sec: '約剩 {n} 秒', keep: '可以關閉這個畫面繼續點歌，但不要關閉分頁。', cancel: '取消', stop_ask: '停止匯出？', stop_hint: '已經完成的部分不會保留。', stop: '停止匯出', go_on: '繼續匯出',
+  done: '影片完成', done_info: '{len}，{size} MB', no_video: '這台裝置無法解碼歌曲的影片，背景改用封面。', save: '下載', share: '分享', share_failed: '無法分享，請改用下載。',
+  fail: { insecure: '瀏覽器只在安全連線下提供影片編碼功能。請在執行 KeyUp 的電腦上打開這個成績，或改用 https 網址。', browser: '這個瀏覽器不能製作影片。請更新瀏覽器，或改用電腦上的 Chrome、Edge。', h264: '這台裝置不能編碼這個大小的 H.264 影片。請在進階設定選擇 720p，或改用其他裝置。', sound: '收到的聲音檔無法使用，請再試一次。', space: '儲存空間不足，請清出空間後再試一次。', encode: '編碼途中發生錯誤。請再試一次，或在進階設定選擇 720p。' }, failed: '影片沒有完成', audio_ok: '仍然可以匯出聲音。',
+  rights: '歌曲與影片通常受著作權保護，公開上傳可能會被封鎖或靜音。',
+};

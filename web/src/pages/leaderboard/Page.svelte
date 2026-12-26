@@ -45,7 +45,7 @@
 {:else}
   <main>
     <div class="bg" aria-hidden="true" style:background-image={song.cover ? `url("${fileUrl(song.id, song.cover.path)}")` : ''} style:background-color={song.color ?? '#1b1b20'}></div>
-    <header><div class="tt"><h1><a href="/songs/{song.id}">{song.title}</a></h1><p>{song.artist}</p></div><AddButton disabled={!canQueue(song)} onclick={() => { const s = song!; askAdd.want(s, {}, () => addSong(s)); }} /></header>
+    <header><div class="tt"><h1><a href="/songs/{song.id}">{song.title}</a></h1><p>{song.artist}</p></div><AddButton disabled={!canQueue(song)} onclick={() => { const s = song!; askAdd.want(s, {}, (who) => addSong(s, who)); }} /></header>
     <div class="bar"><h2>{t('profile.ranking.title')}</h2>{#if !simple}<Segmented label={t('profile.ranking.title')} options={[{ value: 'all', label: t('profile.ranking.all') }, { value: 'month', label: t('profile.ranking.month') }]} bind:value={period} />{/if}
       {#if !waiting && list.length}<p class="you num">{#if mine}<b>{t('profile.ranking.mine')}　{t('profile.ranking.mine_n', { n: mine.place })}</b>{#if gap}<span>{t('profile.ranking.mine_gap', { n: gap.place, gap: gap.gap.toFixed(2) })}</span>{/if}{:else if myId}<span>{t('profile.ranking.not_yet')}</span>{/if}</p>{/if}</div>
 

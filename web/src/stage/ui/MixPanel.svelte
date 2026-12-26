@@ -4,6 +4,7 @@
   import { room } from '@/lib/state/room.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { clock } from '@/lib/ui/format';
+  import GuideVoice from '@/lib/ui/GuideVoice.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   let { from, ona, onb, onclear, onmic, simple, can }: { can: boolean; simple: boolean; onmic: () => void; from: number | null; ona: () => void; onb: () => void; onclear: () => void } = $props();
@@ -15,6 +16,7 @@
 {#if tr}
   {#if !can}<p class="dim">{t('stage.dock.not_yours')}</p>{/if}
   {#each ['instrumental', 'lead', 'backing', 'mic'] as const as k (k)}{#if has[k]}<Slider label={k === 'instrumental' && !stems.instrumental ? t('stage.dock.music') : t(`common.${k}`)} value={(draft ?? tr.mix)[k]} min={0} max={1.2} disabled={!can} format={pct} oninput={(v) => set(k, v)} />{/if}{/each}
+  <GuideVoice disabled={!can} />
   {#if simple}<p class="dim">{t('stage.dock.simple_hint')}</p>{:else if !has.lead}<p class="dim">{t('stage.dock.no_stems')}</p>{/if}
   <div class="fx"><Button onclick={onmic}>{t('stage.dock.mic')}</Button></div>
   {#if has.lead}<Toggle label={t('stage.dock.fill')} hint={t('stage.dock.fill_hint')} disabled={!can} checked={tr.fill_in} onchange={(on) => room.send({ type: 'set_fill_in', on })} />{/if}

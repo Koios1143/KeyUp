@@ -12,6 +12,7 @@ pub mod playlists;
 pub mod rooms;
 pub mod songs;
 pub mod system;
+pub mod takes;
 pub mod uploads;
 pub mod upkeep;
 
@@ -131,10 +132,16 @@ pub fn router() -> Router<AppState> {
         .route("/me/favorites/{song_id}", put(accounts::add_favorite).delete(accounts::remove_favorite))
         .route("/performances", post(performances::create).layer(big()))
         .route("/performances/{id}", get(performances::get).delete(performances::delete))
+        .route("/performances/{id}/take", get(takes::take))
+        .route("/performances/{id}/voice", get(takes::voice))
+        .route("/performances/{id}/stem/{stem}", get(takes::stem))
+        .route("/performances/{id}/delay", get(takes::delay))
+        .route("/performances/{id}/mix", post(takes::mix))
+        .route("/performances/{id}/mixes/{file}", get(takes::mixed))
         .route("/performances/{id}/recording", get(performances::recording).put(performances::put_recording).delete(performances::delete_recording).layer(DefaultBodyLimit::disable()))
         .route("/compute/pair", post(compute::pair).delete(compute::unpair))
         .route("/compute/status", get(compute::status))
-        .route("/compute/jobs", post(compute::submit))
+        .route("/compute/jobs", post(compute::submit).delete(compute::cancel_key))
         .route("/compute/jobs/{id}", get(compute::job).delete(compute::cancel))
         .route("/compute/jobs/{id}/events", get(compute::events))
         .route("/compute/jobs/{id}/models", post(compute::answer_models))
@@ -153,6 +160,7 @@ pub fn router() -> Router<AppState> {
         .route("/compute/library", get(compute::library).delete(compute::leave_library))
         .route("/compute/library/sync", post(compute::sync_library))
         .route("/compute/host", get(compute::host).post(compute::connect).delete(compute::disconnect))
+        .route("/compute/hosts", get(compute::hosts))
         .route("/compute/host/playlists", get(compute::host_playlists))
         .route("/compute/host/sync", get(compute::sync).post(compute::start_sync).delete(compute::stop_sync))
         .route("/compute/share", get(compute::share).patch(compute::patch_share))
@@ -165,6 +173,7 @@ pub fn router() -> Router<AppState> {
         .route("/rooms/{code}", get(rooms::get).delete(rooms::delete))
         .route("/rooms/{code}/chain", get(rooms::chain))
         .route("/rooms/{code}/recorded", get(rooms::recorded))
+        .route("/rooms/{code}/pause", post(rooms::pause))
         .route("/rooms/{code}/code", post(rooms::renew_code))
         .route("/ws", any(ws::upgrade))
         .route("/mic", any(crate::phone_mics::upgrade))

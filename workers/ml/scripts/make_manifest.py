@@ -47,6 +47,11 @@ MODELS = [
     m("bs-roformer-karaoke-anvuew", "BS-RoFormer Karaoke (lead / backing)", ["separation.karaoke"], "standard", "separation", "anvuew/karaoke_bs_roformer",
       ["karaoke_bs_roformer_anvuew.ckpt"], 2400, 3000, "GPL-3.0", True,
       notice="Weights are GPL-3.0 and are only loaded as data. Do not bundle them with the application."),
+    m("bs-roformer-duet-sucial", "BS-RoFormer Duet (male / female)", ["separation.voices"], "standard", "separation", "Sucial/Chorus_Male_Female_BS_Roformer",
+      ["model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt"], 1400, 3000, "CC-BY-NC-SA-4.0", False),
+    m("melband-roformer-duet", "MelBand RoFormer Duet", ["separation.duet"], "standard", "separation", "DryPaintMan/MelBandRoformer-Duet",
+      ["model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt"], 1700, 3000, "unspecified", False,
+      notice="The author publishes no licence, so commercial use needs the author's permission. The user downloads it."),
     # -- recognition --------------------------------------------------------
     m("firered-asr2-aed", "FireRedASR2-AED", ["asr.zh", "asr.nan", "asr.yue"], "max", "firered", "FireRedTeam/FireRedASR2-AED",
       ["cmvn.ark", "dict.txt", "model.pth.tar"], 4100, 6000, "Apache-2.0", True, "https://github.com/FireRedTeam/FireRedASR2S"),
@@ -92,13 +97,17 @@ def _tier(sep, notes, asr, lid):
     return d | {"f0": "rmvpe", "notes": notes, "beats": "beat-this", "vad": "firered-vad", "lid": lid}
 
 
+# Too slow without a GPU, and most songs have one singer.
+VOICES = {"separation.voices": "bs-roformer-duet-sucial", "separation.duet": "melband-roformer-duet"}
+
+
 def _asr(zh, nan, asia, en, other):
     return {"asr.zh": zh, "asr.nan": nan, "asr.yue": asia, "asr.ja": asia, "asr.ko": asia, "asr.en": en, "asr.other": other}
 
 
 DEFAULTS = {
-    "max": _tier("bs-roformer-leap-xe", "game-1.0.3-large", _asr("qwen3-asr-1.7b", "firered-asr2-aed", "qwen3-asr-1.7b", "cohere-transcribe-2", "qwen3-asr-1.7b"), "firered-lid"),
-    "standard": _tier("mel-roformer-kim", "game-1.0.3-medium", _asr("qwen3-asr-0.6b", "qwen3-asr-0.6b", "qwen3-asr-0.6b", "cohere-transcribe-2-nano", "qwen3-asr-0.6b"), "qwen3-asr-0.6b"),
+    "max": _tier("bs-roformer-leap-xe", "game-1.0.3-large", _asr("qwen3-asr-1.7b", "firered-asr2-aed", "qwen3-asr-1.7b", "cohere-transcribe-2", "qwen3-asr-1.7b"), "firered-lid") | VOICES,
+    "standard": _tier("mel-roformer-kim", "game-1.0.3-medium", _asr("qwen3-asr-0.6b", "qwen3-asr-0.6b", "qwen3-asr-0.6b", "cohere-transcribe-2-nano", "qwen3-asr-0.6b"), "qwen3-asr-0.6b") | VOICES,
     "light": _tier("mel-roformer-kim", "game-1.0.3-small", _asr("qwen3-asr-0.6b", "qwen3-asr-0.6b", "qwen3-asr-0.6b", "qwen3-asr-0.6b", "qwen3-asr-0.6b"), "qwen3-asr-0.6b"),
     "commercial": {"separation": "mel-roformer-kim", "align.zh": "w2v-bert-lyrics", "align.ja": "w2v-bert-lyrics", "align.yue": "w2v-bert-lyrics", "align.nan": "w2v-bert-lyrics", "align.ko": "w2v-bert-lyrics", "align.other": "w2v-bert-lyrics"},
 }

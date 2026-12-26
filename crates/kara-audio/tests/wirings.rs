@@ -184,7 +184,7 @@ impl<'a> Stage<'a> {
         let ids: Vec<String> = (0..mics.len()).map(|i| format!("m{i}")).collect();
         let config = |id: &String| MicConfig { id: id.clone(), device_id: String::new(), channel: 0, label: id.clone(), gain_db: 0.0, fx: FxPreset::Off.fx(), enabled: true, profile_id: None };
         e.set_mics(&ids.iter().map(config).collect::<Vec<_>>());
-        e.set_singers(ids.iter().cloned().zip(parts.iter().copied()).collect::<HashMap<_, _>>(), Difficulty::Normal);
+        e.set_singers(ids.iter().cloned().zip(parts.iter().map(|p| vec![*p])).collect::<HashMap<_, _>>(), Difficulty::Normal);
         let ev = e.events();
         let (mut out, mut results) = (vec![], None);
         for _ in 0..(self.take.ms / 1000.0) as usize + 2 {

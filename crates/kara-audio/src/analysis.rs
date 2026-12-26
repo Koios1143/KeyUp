@@ -64,10 +64,13 @@ pub(crate) fn real_judge() -> JudgeFactory {
 
 pub(crate) enum Msg {
     Load { serial: u32, chart: Arc<Chart>, f0: Option<Arc<F0Track>> },
+    /// The melody or lyrics of the song on the deck became known, or changed. Scoring starts over.
+    Chart { serial: u32, chart: Arc<Chart>, f0: Option<Arc<F0Track>> },
     Unload,
     /// In tap order. Has to be sent before the callback can learn of the new epoch.
     Mics { epoch: u32, slots: Vec<Slot> },
-    Singers(HashMap<String, Part>, Difficulty),
+    /// Every part a microphone is used for. Unlisted ones are assigned automatically.
+    Singers(HashMap<String, Vec<Part>>, Difficulty),
     Tune { key: i8, rate: f32 },
     Options { fill_in: bool, cancel_bleed: bool, scoring: bool },
     /// Each microphone hears everybody, see `MicWiring::shared`.
@@ -88,9 +91,16 @@ pub(crate) struct Slot {
     pub external: bool,
 }
 
+/// A part sung into a microphone. Several people can share one and are judged separately.
+struct Seat {
+    part: Part,
+    judge: Option<Box<dyn Judge>>,
+}
+
 struct Mic {
     id: String,
-    part: Part,
+    /// At least one.
+    seats: Vec<Seat>,
     hint: Option<Part>,
     external: bool,
     /// Sample count at which the detector heard its first sample.
@@ -103,14 +113,42 @@ struct Mic {
     detector: PitchDetector,
     canceller: BleedCanceller,
     guard: BleedGuard,
-    judge: Option<Box<dyn Judge>>,
     /// Song time expected next, and the pass it belongs to.
     last: Option<(f64, u32)>,
     voiced_until: u64,
     howling: bool,
     level: MicLevel,
-    out: Vec<PitchFrame>,
-    live: Option<LiveScore>,
+    /// With the part whose turn it was.
+    out: Vec<(Part, PitchFrame)>,
+}
+impl Mic {
+    fn sings(&self, p: Part) -> bool {
+        p == Part::All || self.seats.iter().any(|s| s.part == p || s.part == Part::All)
+    }
+    fn judged(&self) -> bool {
+        self.seats.iter().any(|s| s.judge.is_some())
+    }
+    fn dismiss(&mut self) {
+        self.seats.iter_mut().for_each(|s| s.judge = None);
+    }
+    /// Whoever shares this microphone and has a line at `t`, or else the nearest one.
+    fn turn(&self, t: f64, lines: &[(f64, f64, Part)]) -> Part {
+        let first = self.seats[0].part;
+        if self.seats.len() == 1 {
+            return first;
+        }
+        let mine = lines.iter().filter(|l| self.seats.iter().any(|s| s.part == l.2));
+        mine.map(|l| (l.2, (l.0 - t).max(t - l.1).max(0.0))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(first, |l| l.0)
+    }
+}
+
+/// (start, end, part) of all lines and notes in song time, by start.
+fn turns(chart: &Chart) -> Vec<(f64, f64, Part)> {
+    let off = chart.offset_ms as f64;
+    let lines = chart.lines.iter().filter(|l| !l.background).map(|l| (l.start_ms, l.end_ms, l.part));
+    let mut v: Vec<_> = lines.chain(chart.sung_notes().map(|n| (n.start_ms, n.end_ms, n.part))).map(|(a, b, p)| (a as f64 + off, b as f64 + off, p)).collect();
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v
 }
 
 const HISTORY: usize = 4096; // 5.4 s of quanta
@@ -141,10 +179,11 @@ pub(crate) struct Analysis {
     gone: Vec<Mic>,
     /// Longest round trip of all microphones.
     trip: f32,
-    singers: HashMap<String, Part>,
+    singers: HashMap<String, Vec<Part>>,
     difficulty: Difficulty,
     serial: u32,
     song: Option<(Arc<Chart>, Option<Arc<F0Track>>)>,
+    turns: Vec<(f64, f64, Part)>,
     key: i8,
     rate: f32,
     fill_in: bool,
@@ -182,6 +221,7 @@ impl Analysis {
             difficulty: Difficulty::Normal,
             serial: 0,
             song: None,
+            turns: vec![],
             key: 0,
             rate: 1.0,
             fill_in: false,
@@ -198,8 +238,11 @@ impl Analysis {
             listeners: vec![],
         }
     }
-    fn part_for(&self, index: usize, id: &str) -> Part {
-        if let Some(p) = self.singers.get(id).copied().or(self.mics[index].hint) {
+    fn assigned(&self, id: &str) -> Option<&Vec<Part>> {
+        self.singers.get(id).filter(|p| !p.is_empty())
+    }
+    fn part_for(&self, index: usize) -> Part {
+        if let Some(p) = self.mics[index].hint {
             return p;
         }
         let Some((chart, _)) = &self.song else { return Part::All };
@@ -219,43 +262,57 @@ impl Analysis {
     }
     fn assign(&mut self) {
         for i in 0..self.mics.len() {
-            let part = self.part_for(i, &self.mics[i].id);
-            let explicit = self.singers.contains_key(&self.mics[i].id);
-            let m = &mut self.mics[i];
+            let explicit = self.assigned(&self.mics[i].id).cloned();
+            let m = &self.mics[i];
             // Somebody joining in the middle must not cost the others their score.
-            if m.part != part && (explicit || m.judge.is_none()) {
-                m.part = part;
-                m.judge = None;
+            if explicit.is_none() && m.judged() {
+                continue;
             }
+            let parts = explicit.unwrap_or_else(|| vec![self.part_for(i)]);
+            let mut old = std::mem::take(&mut self.mics[i].seats);
+            let mut seats: Vec<Seat> = vec![];
+            for part in parts {
+                if seats.iter().all(|s| s.part != part) {
+                    // Whoever stays keeps the score.
+                    let judge = old.iter_mut().find(|s| s.part == part).and_then(|s| s.judge.take());
+                    seats.push(Seat { part, judge });
+                }
+            }
+            self.mics[i].seats = seats;
         }
     }
     pub fn handle(&mut self, msg: Msg) {
         match msg {
-            Msg::Load { serial, chart, f0 } => {
+            Msg::Chart { serial, .. } if serial != self.serial || self.song.is_none() => {}
+            Msg::Load { serial, chart, f0 } | Msg::Chart { serial, chart, f0 } => {
                 self.fill = FillIn::new(&chart);
+                self.turns = turns(&chart);
                 self.serial = serial;
                 self.song = Some((chart, f0));
                 self.gone.clear();
-                self.mics.iter_mut().for_each(|m| (m.judge, m.last, m.live, m.sang) = (None, None, None, 0));
+                for m in &mut self.mics {
+                    m.dismiss();
+                    (m.last, m.sang) = (None, 0);
+                }
                 self.assign();
             }
             Msg::Unload => {
                 self.song = None;
                 self.fill = FillIn::default();
                 self.gone.clear();
-                self.mics.iter_mut().for_each(|m| m.judge = None);
+                self.mics.iter_mut().for_each(Mic::dismiss);
             }
             Msg::Mics { epoch, slots } => self.coming.push_back((epoch, slots)),
             Msg::Singers(map, difficulty) => {
                 if difficulty != self.difficulty {
-                    self.mics.iter_mut().chain(&mut self.gone).for_each(|m| m.judge = None);
+                    self.mics.iter_mut().chain(&mut self.gone).for_each(Mic::dismiss);
                 }
                 (self.singers, self.difficulty) = (map, difficulty);
                 self.assign();
             }
             Msg::Tune { key, rate } => {
                 (self.key, self.rate) = (key, rate);
-                for j in self.mics.iter_mut().chain(&mut self.gone).filter_map(|m| m.judge.as_mut()) {
+                for j in self.mics.iter_mut().chain(&mut self.gone).flat_map(|m| &mut m.seats).filter_map(|s| s.judge.as_mut()) {
                     j.set_key(key);
                     j.set_rate(rate);
                 }
@@ -290,7 +347,7 @@ impl Analysis {
                         let mut m = Mic {
                             level: MicLevel { mic_id: s.id.clone(), rms_db: -120.0, peak_db: -120.0, midi: None },
                             id: s.id,
-                            part: Part::All,
+                            seats: vec![Seat { part: Part::All, judge: None }],
                             hint: None,
                             external: false,
                             origin: None,
@@ -299,17 +356,15 @@ impl Analysis {
                             detector: PitchDetector::listening(SAMPLE_RATE as f32),
                             canceller: BleedCanceller::new(SAMPLE_RATE as f32, 350.0),
                             guard: BleedGuard::new(),
-                            judge: None,
                             last: None,
                             voiced_until: 0,
                             howling: false,
                             out: vec![],
-                            live: None,
                         };
                         m.guard.set_latency_ms(m.canceller.latency_ms());
                         // Neither a change of device nor a lost connection may cost the score so far.
                         if let Some(b) = before {
-                            (m.part, m.judge, m.sang, m.howling) = (b.part, b.judge, b.sang, b.howling);
+                            (m.seats, m.sang, m.howling) = (b.seats, b.sang, b.howling);
                         }
                         m
                     }
@@ -323,7 +378,7 @@ impl Analysis {
                 self.bus.send(AudioEvent::Feedback { mic_id: m.id.clone(), active: false, hz: 0.0, reduced_db: 0.0 });
             }
         }
-        self.gone = old.into_iter().filter(|m| m.external && m.judge.is_some()).collect();
+        self.gone = old.into_iter().filter(|m| m.external && m.judged()).collect();
         self.assign();
     }
     fn finish(&mut self) {
@@ -332,9 +387,9 @@ impl Analysis {
             .mics
             .iter_mut()
             .chain(&mut self.gone)
-            .filter_map(|m| {
-                let judge = m.judge.take()?;
-                Some(MicResult { mic_id: m.id.clone(), part: m.part, result: judge.finish() })
+            .flat_map(|m| {
+                let id = &m.id;
+                m.seats.iter_mut().filter_map(move |s| Some(MicResult { mic_id: id.clone(), part: s.part, result: s.judge.take()?.finish() }))
             })
             .collect();
         self.gone.clear();
@@ -365,9 +420,10 @@ impl Analysis {
         }
         if any {
             for m in &mut self.mics {
-                if !m.out.is_empty() {
-                    self.bus.send(AudioEvent::Pitch { mic_id: m.id.clone(), part: m.part, frames: std::mem::take(&mut m.out) });
+                for turn in m.out.chunk_by(|a, b| a.0 == b.0) {
+                    self.bus.send(AudioEvent::Pitch { mic_id: m.id.clone(), part: turn[0].0, frames: turn.iter().map(|f| f.1.clone()).collect() });
                 }
+                m.out.clear();
             }
             if let Ok(mut l) = self.levels.lock() {
                 l.clear();
@@ -425,7 +481,7 @@ impl Analysis {
             let t = self.count * QUANTUM as u64;
             let mics = &self.mics;
             let voiced = |p: Part| {
-                let mut some = mics.iter().filter(|m| m.part == p || m.part == Part::All || p == Part::All).peekable();
+                let mut some = mics.iter().filter(|m| m.sings(p)).peekable();
                 some.peek()?;
                 Some(some.any(|m| m.voiced_until > t))
             };
@@ -460,7 +516,7 @@ impl Analysis {
         if let (Some(h), Some((chart, _))) = (self.heard(newest, trip).filter(|h| h.playing && h.song == self.serial), &self.song) {
             let t = h.pos_ms - chart.offset_ms as f64;
             for x in &chart.notes {
-                if x.start_ms as f64 <= t + EARLY_MS && x.end_ms as f64 + LATE_MS >= t && (m.part == Part::All || x.part == Part::All || x.part == m.part) {
+                if x.start_ms as f64 <= t + EARLY_MS && x.end_ms as f64 + LATE_MS >= t && m.sings(x.part) {
                     if n == notes.len() {
                         notes.rotate_left(1);
                         n -= 1;
@@ -509,19 +565,21 @@ impl Analysis {
             let f = PitchFrame { t_ms: h.pos_ms, midi: r.midi, confidence: r.confidence, rms_db: r.rms_db };
             let m = &mut self.mics[i];
             if self.scoring {
-                let judge = m.judge.get_or_insert_with(|| {
-                    (self.make_judge)(&JudgeSpec { chart: chart.clone(), f0: f0.clone(), part: m.part, key: self.key, rate: self.rate, difficulty: self.difficulty })
-                });
                 let jumped = m.last.is_none_or(|(t, g)| g != h.generation || (h.pos_ms - t).abs() > 60.0);
-                if jumped {
-                    judge.seek(h.pos_ms);
-                }
-                if let Some(score) = judge.push(f.clone()) {
-                    self.bus.send(AudioEvent::Live { mic_id: m.id.clone(), score });
+                for s in &mut m.seats {
+                    let judge = s.judge.get_or_insert_with(|| {
+                        (self.make_judge)(&JudgeSpec { chart: chart.clone(), f0: f0.clone(), part: s.part, key: self.key, rate: self.rate, difficulty: self.difficulty })
+                    });
+                    if jumped {
+                        judge.seek(h.pos_ms);
+                    }
+                    if let Some(score) = judge.push(f.clone()) {
+                        self.bus.send(AudioEvent::Live { mic_id: m.id.clone(), score });
+                    }
                 }
             }
             m.last = Some((h.pos_ms, h.generation));
-            m.out.push(f);
+            m.out.push((m.turn(h.pos_ms, &self.turns), f));
         }
     }
 }

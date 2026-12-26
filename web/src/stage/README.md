@@ -93,4 +93,4 @@
 
 ## 示範
 
-`pnpm dev --mode mock` 後開 `/stage`，網址參數：`phase=idle|ready|singing|result`、`t=秒`、`hold`（不自動換階段）、`solo`、`four`、`long`、`empty`、`nochart`、`broken`、`simple`、`plain`、`unscored`、`noart`（沒有封面與影片）、`badart`（封面與影片載不出來）、`nobg`（輪播清單是空的）、`bgbroken`（清單裡有壞檔）、`mic`（用真的麥克風，不用模擬歌手）。`window.__stage.perf()` 回報每格花費的 JavaScript 時間。
+`pnpm dev --mode mock` 後開 `/stage`，網址參數：`phase=idle|ready|singing|result`、`t=秒`、`hold`（不自動換階段）、`solo`、`four`、`eight`、`long`、`empty`、`nochart`、`broken`、`simple`、`plain`、`unscored`、`noart`（沒有封面與影片）、`badart`（封面與影片載不出來）、`nobg`（輪播清單是空的）、`bgbroken`（清單裡有壞檔）、`mic`（用真的麥克風，不用模擬歌手）。`window.__stage.perf()` 回報每格花費的 JavaScript 時間。

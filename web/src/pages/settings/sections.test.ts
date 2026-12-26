@@ -14,5 +14,5 @@ test('出現在兩處的設定，兩處都會列出', () => {
   expect(at('訪客', 'f_guests')).toEqual(['scenario', 'users']); expect(at('評分', 'f_scoring')).toEqual(['scenario', 'scoring']); expect(at('公開 API', 'f_public_api')).toEqual(['api', 'scenario']);
 });
 test('成員能找到自己的演唱設定，但找不到擁有者的設定', () => {
-  expect(find('錄音', false).map((x) => x.section)).toEqual(['personal']); expect(find('PIN', false).some((x) => x.section === 'personal')).toBe(true); expect(find('待唱', false)).toEqual([]);
+  expect(find('錄音', false).map((x) => x.section)).toEqual(['personal']); expect(find('PIN', false).some((x) => x.section === 'personal')).toBe(true); expect(find('待唱', false).map((x) => x.id)).toEqual(['stage_back']);
 });

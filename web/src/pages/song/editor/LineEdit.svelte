@@ -2,10 +2,11 @@
   import { ArrowDownToLine, Play, Trash2 } from '@lucide/svelte';
   import type { Part } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
+  import Button from '@/lib/ui/Button.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import * as L from './lyrics';
-  import { lineText, type ELine } from './model';
+  import { doubtful, lineText, type ELine } from './model';
   import type { Editor } from './store.svelte';
 
   /** 選取的句子：直接改文字、翻譯、分部。 */
@@ -17,6 +18,10 @@
 </script>
 
 <div class="e">
+  {#if !ed.untimed && doubtful(line) && !ed.pending.some((c) => c.line_id === line.id)}<div class="vague">
+    <p>{t('editor.vague.text')}</p>
+    <Button onclick={() => ed.run(t('editor.op.confirm'), L.confirmLine(ed.doc, line.id))}>{t('editor.vague.ok')}</Button>
+  </div>{/if}
   <input bind:this={input} class="text" value={text} aria-label={t('editor.line_text')} autocomplete="off" spellcheck="false" enterkeyhint="next" onchange={(e) => commit(e.currentTarget)} onkeydown={keys} />
   <input value={translation} placeholder={t('editor.translation')} aria-label={t('editor.translation')} autocomplete="off" onchange={(e) => ed.run(t('editor.op.translation'), L.setTranslation(ed.doc, line.id, lang, e.currentTarget.value))} />
   <div class="r">
@@ -33,5 +38,6 @@
 
 <style>
   .e { display: grid; gap: 8px; padding: 4px 0 10px; } input { width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--fill); caret-color: var(--accent); } input:focus { outline: 0; border-color: rgb(255 255 255 / .6); } input::placeholder { color: var(--ink-3); } .text { font-size: var(--t-lg); font-weight: 700; min-height: 48px; }
+  .vague { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--t-sm); line-height: 1.5; } .vague p { margin: 0; } .vague :global(button) { flex: none; }
   .r { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; } .r :global(label) { padding: 0 13px; } .bg { min-height: var(--ctl); padding: 0 14px; border-radius: 99px; font-weight: 700; color: var(--ink-3); } .bg:hover { color: var(--ink); } .bg.on { background: var(--fill-3); color: var(--ink); } .act { display: flex; margin-left: auto; margin-right: -10px; }
 </style>

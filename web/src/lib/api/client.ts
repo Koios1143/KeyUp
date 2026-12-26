@@ -1,11 +1,13 @@
 import { words } from '../i18n/state.svelte';
-import type { ApiError, ErrorCode, NeededItem } from './types';
+import type { ApiError, ErrorCode, LimitHit, NeededItem } from './types';
 
 export class ApiFail extends Error {
   code: ErrorCode; retryable: boolean; status: number;
   /** `tools_missing` 時要先下載的項目。 */
   items: NeededItem[];
-  constructor(e: ApiError, status = 0) { super(e.message); this.code = e.code; this.retryable = e.retryable; this.status = status; this.items = e.items ?? []; }
+  /** `song_too_long` 時 `max` 是幾分鐘。 */
+  limit: LimitHit | undefined;
+  constructor(e: ApiError, status = 0) { super(e.message); this.code = e.code; this.retryable = e.retryable; this.status = status; this.items = e.items ?? []; this.limit = e.limit; }
 }
 export type Page<T> = { items: T[]; next_cursor?: string | null; total: number };
 type Query = Record<string, string | number | boolean | null | undefined>;

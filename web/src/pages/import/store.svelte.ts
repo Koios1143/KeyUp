@@ -1,6 +1,7 @@
 import { askAdd } from '@/app/queue/ask.svelte';
 import { which } from '@/app/queue/which.svelte';
 import { api, ApiFail, type ErrorCode, type ImportJob, type ArchiveInfo, type ImportSource, type Lang, type ModelAnswer, type NeededItem, type OnDuplicate, type Playlist, type SearchHit, type Song } from '@/lib/api';
+import { errorText } from '@/lib/api/error';
 import { lang, t } from '@/lib/i18n';
 import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
@@ -8,8 +9,10 @@ import { socket } from '@/lib/state/socket';
 import { held, why } from '@/lib/progress';
 import { toast } from '@/lib/state/toast.svelte';
 import { lyricsTooBig } from '@/lib/ui/lyrics';
-import { canKeep } from './allowed';
+import { canKeep, tooLong } from './allowed';
 import { readText, upload, type Picked } from './files';
+import { patchOf } from '../settings/options';
+import { store } from '../settings/store.svelte';
 import { guess, isArchive, listKind, listOf, merge, nameless, pair, platformOf, type Platform } from './parse';
 import { isLive as live, isSimple, ready } from './progress';
 import { reviews } from './reviews.svelte';
@@ -22,7 +25,7 @@ export type Pack = { key: string; name: string; file: File; phase: 'upload' | 'r
 /** '' 不加入歌單；'new' 建立新歌單；其他為歌單 id。 */
 export type Target = string;
 export type Site = 'youtube' | 'bilibili';
-export const codeText = (e: unknown) => t(`error.${e instanceof ApiFail ? e.code : 'internal'}`);
+export const codeText = errorText;
 const flag = (k: string, v?: boolean) => { try { if (v === undefined) return localStorage.getItem(k) === '1'; localStorage.setItem(k, v ? '1' : '0'); } catch { /* 略 */ } return false; };
 
 /** 匯入頁狀態。離開頁面後搜尋結果與準備清單仍保留。 */
@@ -104,7 +107,7 @@ class Imports {
   /** 補上連結的影片名稱與封面，以及曲庫是否已有。讀不到也不影響匯入。 */
   private async peek(url: string) {
     const find = () => this.drafts.find((d) => d.key === url); let d = find(); if (!d || d.blocked || d.peeking || d.thumbnail) return; d.peeking = true;
-    try { const h = (await api.resolveLinks(url))[0]; d = find(); if (h && d) { d.name = h.title || d.name; d.thumbnail = h.thumbnail; d.song_id = h.song_id; } }
+    try { const h = (await api.resolveLinks(url))[0]; d = find(); if (h && d) { d.name = h.title || d.name; d.thumbnail = h.thumbnail; d.song_id = h.song_id; const long = tooLong(h.duration_ms); if (long) { d.error = long; d.blocked = true; } } }
     catch (e) { this.lack(e, `peek ${url}`, () => this.peek(url)); }
     d = find(); if (d) d.peeking = false;
   }
@@ -145,6 +148,13 @@ class Imports {
     if (answer !== 'download' && !all && rest.length && session.me?.profile.role !== 'guest') toast(t('import.need.rest', { n: rest.length }), 'info', { label: t('import.need.rest_do'), run: () => void this.answerModels(rest[0], answer, true) });
     return true;
   }
+  /** 等顯示卡記憶體太久時，把模型改為「均衡」。正在等的工作會用新的模型接著做。 */
+  async smaller() {
+    try {
+      const [o, s] = await Promise.all([api.modelOptions(), api.settings()]), { tier, overrides, split_backing } = o.presets.find((p) => p.id === 'balanced')!, n = await api.patchSettings({ models: patchOf({ tier, overrides, split_backing }, s.models.overrides) });
+      if (store.s) store.s = n; this.poll(); toast(t('import.smaller.done', { name: t('settings.models.balanced.l') }));
+    } catch (e) { toast(codeText(e), 'bad'); }
+  }
   /** 運算主機連不上時，改在這台處理。 */
   async runHere(j: ImportJob) { try { this.put(await api.retryImport(j.id, { local: true })); this.poll(); } catch (e) { toast(codeText(e), 'bad'); } }
   /** 完成後查一次歌詞是否可靠，需要檢查才提示。 */
@@ -161,7 +171,7 @@ class Imports {
     try {
       const r = await api.resolveLinks(ask.join('\n'), a.signal); if (a.signal.aborted) return; const seen = new Set(old.map((h) => h.url)), add = [...new Map(r.filter((h) => !seen.has(h.url)).map((h) => [h.url, h])).values()];
       const single = ask.every((u) => !isList(u)); this.batch = { urls: ask, phase: 'ready', error: r.length ? null : t('import.batch.nothing'), hits: [...old, ...add], missing: single ? Math.max(0, ask.length - r.length) : 0 };
-      this.picked = new Set([...this.picked, ...add.filter((h) => !h.song_id).map((h) => h.url)]); if (this.simple) this.simples = new Set([...this.simples, ...add.map((h) => h.url)]);
+      this.picked = new Set([...this.picked, ...add.filter((h) => !h.song_id && !tooLong(h.duration_ms)).map((h) => h.url)]); if (this.simple) this.simples = new Set([...this.simples, ...add.map((h) => h.url)]);
     } catch (e) { if (!a.signal.aborted) this.lack(e, 'resolve', () => (this.batch && !a.signal.aborted ? this.resolve(ask) : undefined)); if (!a.signal.aborted) this.batch = { urls: ask, phase: 'ready', error: codeText(e), hits: old, missing: 0 }; }
   }
   closeBatch() { this.reading?.abort(); this.batch = null; this.picked = new Set(); this.simples = new Set(); this.target = this.into?.id ?? ''; this.listName = ''; }
@@ -170,7 +180,7 @@ class Imports {
   async setInto(id: string | null) { this.into = null; if (id && canKeep()) { await this.loadLists(); this.into = this.lists.find((l) => l.id === id) ?? null; } this.target = this.into?.id ?? ''; }
   private async loadLists() { try { const me = session.me?.profile.id; this.lists = (await api.playlists()).filter((l) => l.collaborative || l.owner?.id === me); } catch { this.lists = []; } }
   /** 已在曲庫的歌只有要加入歌單時才需要送出。 */
-  get chosen() { return (this.batch?.hits ?? []).filter((h) => this.picked.has(h.url) && (!h.song_id || this.target)); }
+  get chosen() { return (this.batch?.hits ?? []).filter((h) => this.picked.has(h.url) && (!h.song_id || this.target) && !tooLong(h.duration_ms)); }
   async startBatch() {
     const b = this.batch, chosen = this.chosen; if (!b || !chosen.length || b.phase === 'sending') return; this.batch = { ...b, phase: 'sending', error: null };
     try {
@@ -248,4 +258,4 @@ const named = (name: string) => { if (nameless(name)) return { nameless: true };
 const isList = (u: string) => listKind(u) === 'list';
 export const imports = new Imports();
 /** 點歌只需要 id 與歌名。 */
-export const enqueue = (id: string, title: string) => askAdd.want({ id, title }, {}, () => room.enqueue({ id, title }));
+export const enqueue = (id: string, title: string) => askAdd.want({ id, title }, {}, (who) => room.enqueue({ id, title }, who));

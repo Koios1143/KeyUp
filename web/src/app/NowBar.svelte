@@ -41,9 +41,9 @@
 
 <style>
   .bar { view-transition-name: now-bar; transition: translate .5s var(--ease); animation: rise .5s var(--ease); } @keyframes rise { from { translate: 0 100%; } } :global(.no-chrome) .bar { translate: 0 100%; }
-  .bar { position: fixed; z-index: 20; inset: auto 0 0; height: var(--bar-h); display: flex; align-items: center; gap: 14px; padding: 0 max(var(--gut), var(--k-room, 0px)) 0 var(--gut); border-width: 1px 0 0; box-shadow: none; }
+  .bar { position: fixed; z-index: 20; inset: auto 0 var(--job-h, 0px); height: calc(var(--bar-h) - var(--job-h, 0px)); display: flex; align-items: center; gap: 14px; padding: 0 max(var(--gut), var(--k-room, 0px)) 0 var(--gut); border-width: 1px 0 0; box-shadow: none; }
   .bar i { position: absolute; left: 0; top: -1px; width: 100%; height: 2px; background: var(--accent); transform-origin: 0; }
   .song { flex: 1; display: flex; align-items: center; gap: 14px; } .song b, .song small { display: block; } small { font-size: var(--t-xs); color: var(--ink-2); }
   .q { display: flex; align-items: center; gap: 10px; height: var(--ctl); padding: 0 16px; border-radius: 99px; font-weight: 700; } .q:hover { background: var(--fill); }
-  @media (max-width: 759px) { .bar { inset: auto 8px calc(68px + env(safe-area-inset-bottom)); height: 60px; padding: 0 6px 0 8px; border-width: 1px; border-radius: 12px; overflow: hidden; background: rgb(14 14 17 / max(.9, var(--glass-alpha))); } .bar i { top: auto; bottom: 0; } .wide { display: none; } .q { padding: 0 10px; } }
+  @media (max-width: 759px) { .bar { inset: auto 8px calc(68px + var(--job-h, 0px) + env(safe-area-inset-bottom)); height: 60px; padding: 0 6px 0 8px; border-width: 1px; border-radius: 12px; overflow: hidden; background: rgb(14 14 17 / max(.9, var(--glass-alpha))); } .bar i { top: auto; bottom: 0; } .wide { display: none; } .q { padding: 0 10px; } }
 </style>

@@ -1,4 +1,4 @@
-use crate::{Difficulty, Lang, VoiceFx};
+use crate::{ApiError, Difficulty, Lang, Profile, Role, VoiceFx};
 use std::collections::BTreeMap;
 
 model! {
@@ -134,19 +134,22 @@ model! {
         /// 以小型語言模型從影片標題讀出歌名與歌手。關閉時不下載也不使用，只用規則。
         #[serde(default = "on")]
         pub read_titles: bool,
-        /// 有值時，需要模型的匯入交給這台主機處理，完成後把歌曲抓回本機。
+        /// 需要模型的匯入交給這些主機處理，完成後把歌曲抓回本機。哪一台有空就給哪一台；最多 8 台。
         #[serde(default)]
-        pub compute_host: Option<ComputeHost>,
+        pub compute_hosts: Vec<ComputeHost>,
+        /// 本機算得動時也優先交給它們。
+        #[serde(default = "on")]
+        pub prefer_hosts: bool,
     }
 }
 model! {
     /// 另一台負責跑模型的主機（例如家裡有顯示卡的電腦）。唱歌、待唱清單、手機遙控仍在本機進行。
     pub struct ComputeHost {
+        /// 那台伺服器自己的編號，用來認出同一台的不同網址。較早配對的是空字串。
+        #[serde(default)]
+        pub id: String,
         pub url: String,
         pub name: String,
-        /// 本機算得動時也優先交給它。
-        #[serde(default)]
-        pub prefer: bool,
         /// 配對後的憑證；讀取設定時一律回空字串。
         #[serde(default)]
         pub token: String,
@@ -164,6 +167,9 @@ model! {
         pub name: String,
         #[serde(default)]
         pub download: LibraryDownload,
+        /// 點歌時才下載時，下載的歌最多佔多少 GB；超過時從最久沒唱的開始移除。null 是不限制。
+        #[serde(default)]
+        pub keep_gb: Option<f32>,
         /// 這個時間之後加入這台的歌才會送到歌曲庫；0 代表全部。
         #[serde(default)]
         pub since: crate::UnixMs,
@@ -219,6 +225,28 @@ model! {
     pub struct SingerDefaults { /** 導唱音量 0–1.5 */ pub guide_level: f32, /** 補唱 */ pub fill_in: bool }
 }
 model! {
+    /// 在舞台上調過的導唱音量與補唱，之後用在誰的歌。
+    #[derive(Default)]
+    pub enum StageTuning {
+        /// 只用在同一個人的歌，其他人用自己的設定。
+        #[default] Person,
+        /// 所有人的歌，也不看個人設定。
+        Stage,
+    }
+}
+model! {
+    /// 演唱時，其他人能不能用手機把表情送到舞台。
+    #[derive(Default)]
+    pub enum ReactionLevel {
+        /// 不能送。
+        Off,
+        /// 只有飄過畫面的表情。
+        Float,
+        /// 很多人送同一個表情時，再加上特效。
+        #[default] Full,
+    }
+}
+model! {
     #[serde(default)]
     pub struct PartySettings {
         pub fair_queue: bool,
@@ -251,11 +279,28 @@ model! {
         /// 加入時、QR 旁與房間裡顯示的主機名稱，最多 40 個字。
         pub host_name: String,
         pub singer_defaults: SingerDefaults,
+        pub stage_tuning: StageTuning,
         /// 同一首歌可以重複排在待唱清單。
         pub allow_duplicates: bool,
         pub max_per_person: Option<u32>,
+        /// 點歌與加入新歌的長度上限，5–30 分鐘。擁有者不受限制。
+        pub max_song_minutes: u32,
+        /// 點一次的歌唱完後留在曲庫，成績也留紀錄。
+        pub keep_requests: bool,
         pub autoplay: bool,
         pub show_result_ms: u32,
+        /// 手機反應。演唱的人可以用 `QueueItem.reactions` 關掉自己那首歌的。
+        pub reactions: ReactionLevel,
+    }
+}
+/// 歌曲是不是比 `minutes` 分鐘長。各網站的長度只精確到秒，解碼後也會多出一點，所以留兩秒。
+pub fn longer_than(ms: u32, minutes: u32) -> bool { ms > minutes.saturating_mul(60_000).saturating_add(2000) }
+impl PartySettings {
+    /// 這個人點歌與加入新歌的長度上限（分鐘）。
+    pub fn song_limit(&self, who: Option<&Profile>) -> Option<u32> { (!who.is_some_and(|p| p.role == Role::Owner)).then_some(self.max_song_minutes) }
+    /// 這個人能不能點這麼長的歌。
+    pub fn check_length(&self, who: Option<&Profile>, ms: u32) -> Result<(), ApiError> {
+        match self.song_limit(who) { Some(n) if longer_than(ms, n) => Err(ApiError::song_too_long(n)), _ => Ok(()) }
     }
 }
 model! {
@@ -333,7 +378,7 @@ impl Default for SingerDefaults {
     fn default() -> Self { Self { guide_level: 0.15, fill_in: false } }
 }
 impl Default for PartySettings {
-    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), allow_duplicates: true, max_per_person: None, autoplay: true, show_result_ms: 12000 } }
+    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), stage_tuning: StageTuning::Person, allow_duplicates: true, max_per_person: None, max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: ReactionLevel::Full } }
 }
 
 // ---- 介面自訂。跟著使用者帳號走 ----
@@ -434,7 +479,7 @@ impl AppSettings {
             setup_done: false, scenario: s, library_path, locale: "zh-Hant".into(),
             features: Features { microphone: !server, phone_mic: true, scoring: true, video: true, phone_remote: s != Scenario::Personal, online_rooms: server, online_import: true, accounts: true, guests: s != Scenario::Personal, recording: false, public_api: server, approve_accounts: s != Scenario::Personal },
             audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: !server, master: 0.9, feedback_guard: None, mic_wiring: None },
-            models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), start_vram_mb: None, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_host: None },
+            models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), start_vram_mb: None, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_hosts: vec![], prefer_hosts: true },
             library_host: None,
             network: NetworkSettings { port: 7800, lan: s != Scenario::Personal, https: if s == Scenario::Personal { HttpsMode::Off } else { HttpsMode::SelfSigned }, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
             import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always },
@@ -581,6 +626,9 @@ model! {
         pub host_name: String,
         pub version: String,
         pub setup_done: bool,
+        /// 問的人不在同一個網路：以訪客加入或註冊都要房號，註冊還要設 PIN。
+        #[serde(default)]
+        pub outside: bool,
         pub features: Features,
         /// 可供手機開啟的網址，第一個最適合做成 QR。
         pub urls: Vec<String>,
@@ -601,5 +649,17 @@ mod tests {
         v["models"].as_object_mut().unwrap().remove("languages");
         let s: AppSettings = serde_json::from_value(v).unwrap();
         assert_eq!(s.models.languages, [Lang::Zh, Lang::Ja, Lang::Ko, Lang::En]);
+    }
+    #[test]
+    fn old_party_settings_allow_every_reaction_and_length() {
+        let mut v = serde_json::to_value(PartySettings { reactions: ReactionLevel::Off, max_song_minutes: 5, keep_requests: true, ..Default::default() }).unwrap();
+        assert_eq!(v["reactions"], "off");
+        for k in ["reactions", "max_song_minutes", "keep_requests"] { v.as_object_mut().unwrap().remove(k); }
+        let p: PartySettings = serde_json::from_value(v).unwrap();
+        assert_eq!((p.reactions, p.max_song_minutes, p.keep_requests), (ReactionLevel::Full, 30, false));
+    }
+    #[test]
+    fn a_length_that_a_site_rounds_down_still_fits() {
+        assert!(!longer_than(600_000, 10) && !longer_than(601_400, 10) && longer_than(603_000, 10));
     }
 }

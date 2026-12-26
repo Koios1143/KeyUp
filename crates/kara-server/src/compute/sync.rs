@@ -1,4 +1,4 @@
-//! 出門前同步：把運算主機開放的歌單下載到這台。可以中斷，下次接著抓；已有的歌略過。
+//! 出門前同步：把處理主機開放的歌單下載到這台。可以中斷，下次接著抓；已有的歌略過。
 use super::{SharedPlaylist, SongRef, client::{self, Host, temporary}, remote::Remote};
 use crate::{db, error::ApiResult, playlists, services::*, util::now_ms};
 use kara_core::*;
@@ -33,13 +33,20 @@ impl Remote {
     }
     /// 對方開放的歌單，以及這台還缺多少。
     pub async fn host_playlists(&self) -> SvcResult<Vec<ComputePlaylist>> {
-        let h = Host::of(&self.host().ok_or_else(|| ApiError::new(ErrorCode::NotFound, "no compute host"))?).await?;
-        let mut out = vec![];
-        for l in h.get::<Vec<SharedPlaylist>>("/playlists").await? {
-            let missing: Vec<f64> = self.songs(&h, &l.id).await?.into_iter().filter(|s| s.1.is_none()).map(|s| s.0.bytes).collect();
-            out.push(ComputePlaylist { id: l.id, name: l.name, count: l.count, missing: missing.len() as u32, missing_bytes: missing.iter().sum() });
-        }
-        Ok(out)
+        let hosts = self.hosts();
+        if hosts.is_empty() { return Err(ApiError::new(ErrorCode::NotFound, "no compute host")); }
+        let all = futures_util::future::join_all(hosts.iter().map(|c| async move {
+            let h = Host::of(c).await?;
+            let mut out = vec![];
+            for l in h.get::<Vec<SharedPlaylist>>("/playlists").await? {
+                let missing: Vec<f64> = self.songs(&h, &l.id).await?.into_iter().filter(|s| s.1.is_none()).map(|s| s.0.bytes).collect();
+                out.push(ComputePlaylist { id: l.id, name: l.name, host: c.name.clone(), count: l.count, missing: missing.len() as u32, missing_bytes: missing.iter().sum() });
+            }
+            Ok::<_, ApiError>(out)
+        })).await;
+        // 一台連不上時，其他台的照樣列出來。
+        if all.iter().any(Result::is_ok) { return Ok(all.into_iter().flatten().flatten().collect()); }
+        all.into_iter().next().unwrap_or_else(|| Ok(vec![]))
     }
     pub fn sync_state(&self) -> Option<ComputeSync> { lock(&self.sync.rec).as_ref().map(|r| r.view.clone()) }
     fn update(&self, f: impl FnOnce(&mut Rec)) { if let Some(r) = lock(&self.sync.rec).as_mut() { f(r); } }
@@ -56,7 +63,7 @@ impl Remote {
     }
     pub async fn start_sync(&self, ids: Vec<Id>, by: Id) -> SvcResult<ComputeSync> {
         if ids.is_empty() || ids.len() > 200 { return Err(ApiError::new(ErrorCode::InvalidInput, "choose at least one playlist")); }
-        if self.host().is_none() { return Err(ApiError::new(ErrorCode::NotFound, "no compute host")); }
+        if self.hosts().is_empty() { return Err(ApiError::new(ErrorCode::NotFound, "no compute host")); }
         let view = ComputeSync { state: SyncState::Running, playlist_ids: ids, done: 0, total: 0, bytes_done: 0.0, bytes_total: 0.0, eta_ms: None, error: None };
         {
             let mut g = lock(&self.sync.rec);
@@ -96,23 +103,31 @@ impl Remote {
         self.save().await;
     }
     async fn sync_once(&self) -> SvcResult<()> {
-        let h = Host::of(&self.host().ok_or_else(|| ApiError::new(ErrorCode::WorkerUnavailable, "no compute host"))?).await?;
         let Some(rec) = lock(&self.sync.rec).clone() else { return Ok(()) };
-        let names: HashMap<Id, String> = h.get::<Vec<SharedPlaylist>>("/playlists").await?.into_iter().map(|l| (l.id, l.name)).collect();
+        let hosts = self.hosts();
+        if hosts.is_empty() { return Err(ApiError::new(ErrorCode::WorkerUnavailable, "no compute host")); }
+        let (mut names, mut away): (HashMap<Id, (String, Host)>, _) = (HashMap::new(), None);
+        for r in futures_util::future::join_all(hosts.iter().map(|c| async move { let h = Host::of(c).await?; let l = h.get::<Vec<SharedPlaylist>>("/playlists").await?; Ok::<_, ApiError>((h, l)) })).await {
+            match r { Ok((h, l)) => names.extend(l.into_iter().map(|l| (l.id, (l.name, h.clone())))), Err(e) => away = Some(e) }
+        }
         let (mut lists, mut all, mut seen) = (vec![], vec![], HashSet::new());
         for id in &rec.view.playlist_ids {
-            let Some(name) = names.get(id) else { return Err(ApiError::new(ErrorCode::NotFound, "this playlist is not shared any more")) };
-            let songs = self.songs(&h, id).await?;
+            // 可能在連不上的那一台。
+            let Some((name, h)) = names.get(id) else { return Err(away.unwrap_or_else(|| ApiError::new(ErrorCode::NotFound, "this playlist is not shared any more"))) };
+            let songs = self.songs(h, id).await?;
             lists.push((id.clone(), name.clone(), songs.iter().map(|s| s.0.id.clone()).collect::<Vec<_>>()));
-            all.extend(songs.into_iter().filter(|s| seen.insert(s.0.id.clone())));
+            all.extend(songs.into_iter().filter(|s| seen.insert(s.0.id.clone())).map(|(s, x)| (s, x, h.clone())));
         }
-        let mut local: HashMap<Id, Id> = all.iter().filter_map(|(s, x)| Some((s.id.clone(), x.clone()?))).collect();
-        let missing: Vec<SongRef> = all.iter().filter(|s| s.1.is_none()).map(|s| s.0.clone()).collect();
-        let total: f64 = missing.iter().map(|s| s.bytes).sum();
+        let mut local: HashMap<Id, Id> = all.iter().filter_map(|(s, x, _)| Some((s.id.clone(), x.clone()?))).collect();
+        let missing: Vec<(SongRef, Host)> = all.iter().filter(|s| s.1.is_none()).map(|s| (s.0.clone(), s.2.clone())).collect();
+        let total: f64 = missing.iter().map(|s| s.0.bytes).sum();
         self.update(|r| { let v = &mut r.view; (v.state, v.error, v.done, v.total) = (SyncState::Running, None, local.len() as u32, all.len() as u32); (v.bytes_done, v.bytes_total) = (0.0, total); });
         self.fill(&lists, &local, &rec.by).await?;
         let (start, mut before, mut failed) = (now_ms(), 0.0, None);
-        for s in missing {
+        for (s, h) in missing {
+            // 兩台都有同一首時只抓一次。
+            let x = s.clone();
+            if let Some(id) = self.read(move |c| have(c, &x)).await? { before += s.bytes; local.insert(s.id.clone(), id); self.fill(&lists, &local, &rec.by).await?; continue; }
             let file = self.dir.join(format!("sync-{}.kara", s.id));
             let first = std::sync::OnceLock::new();
             let got = h.download(&format!("/songs/{}/archive", s.id), &file, |a, b| {

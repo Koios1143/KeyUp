@@ -15,8 +15,9 @@ export class FakeEngine {
   emit<K extends keyof EngineEvents>(t: K, e: EngineEvents[K]) { for (const f of this.on_.get(t) ?? []) f(e as never); }
   set(p: Partial<EngineState>) { this.state = { ...this.state, ...p }; this.emit('state', this.state); }
   position() { return this.pos; }
-  async load(src: SongSource, opts: LoadOptions) { this.loads.push({ src, opts }); this.pos = opts.startMs ?? 0; this.set({ status: 'ready', loaded: 1 }); }
-  unload() { this.set({ status: 'empty' }); }
+  /** 和 BrowserEngine 相同：載入前先清掉上一首，包含錄音設定。 */
+  async load(src: SongSource, opts: LoadOptions) { this.unload(); this.loads.push({ src, opts }); this.pos = opts.startMs ?? 0; this.set({ status: 'ready', loaded: 1 }); }
+  unload() { this.setRecorded([], []); this.set({ status: 'empty' }); }
   setSingers(singers: Singer[], chart: Chart | null, opts?: { keep?: boolean }) { this.cast.push({ singers, chart, opts }); }
   setTune(t: Partial<Tune>) { this.playing = t.playing ?? this.playing; } setOffset(ms: number) { this.offsets.push(ms); } seek(ms: number) { this.seeks.push(ms); this.pos = ms; }
   async setMics(o: { mics: unknown[] }) { this.micOptions = o as never; this.mics.push(o as never); }

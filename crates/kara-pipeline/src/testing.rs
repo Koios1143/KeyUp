@@ -3,7 +3,7 @@
 use crate::{Library, Pipeline, PipelineConfig, PipelineError, PipelineEvent, Result, ports::*};
 use async_trait::async_trait;
 use kara_core::*;
-use kara_ml::{AlignRequest, AlignedLine, AlignedToken, Alignment, Capabilities, HeardSegment, Melody, MelodyRequest, MlEngine, MlError, Needs, Quality, Work, SeparateOutput, SeparateRequest, TaskCtx, TaskEvent, TitleAnswer, TitleQuestion, TranscribeRequest, Transcript};
+use kara_ml::{Pair, PairRequest, Voices, VoicesRequest, AlignRequest, AlignedLine, AlignedToken, Alignment, Capabilities, HeardSegment, Melody, MelodyRequest, MlEngine, MlError, Needs, Quality, ReadingScores, ReadingsRequest, Work, SeparateOutput, SeparateRequest, TaskCtx, TaskEvent, TitleAnswer, TitleQuestion, TranscribeRequest, Transcript};
 use std::{collections::{BTreeMap, HashMap, VecDeque}, path::{Path, PathBuf}, sync::{Arc, Mutex}, time::Duration};
 use tokio::sync::{Notify, broadcast};
 use tokio_util::sync::CancellationToken;
@@ -13,7 +13,7 @@ pub const LYRICS: &str = "2000|hello my world\n8000|sing with me now\n14000|hell
 
 pub fn song(id: &str) -> Song {
     Song {
-            mode: Default::default(), temporary: false, confirmed: true, away: false,
+            mode: Default::default(), temporary: false, duet: None, duet_model: None, confirmed: true, away: false,
         id: id.into(), title: "Title".into(), title_reading: None, artist: "Artist".into(), artist_reading: None, album: None, year: None, lang: Lang::En, duration_ms: DURATION, bpm: None, musical_key: None, tags: vec![],
         source: SourceRef { platform: Platform::Youtube, url: None, external_id: Some(format!("ext-{id}")), uploader: None }, stems: BTreeMap::new(), video: None, cover: None, color: None, preview_ms: 0, sections: vec![],
         range: None, difficulty: None, difficulty_parts: None, contour: None, parts: 1, readiness: Readiness::default(), quality: ChartQuality::default(), added_at: 1.0, added_by: None, play_count: 0, last_played_at: None,
@@ -27,6 +27,8 @@ pub enum Act {
     Panic,
     /// Reports that it waits for a GPU until `Script::release` is called.
     WaitGpu,
+    /// Waits for the GPU for good, with these amounts of free memory one after another. Smaller models would help.
+    FullGpu(&'static [u32]),
     /// Reports a half-finished model download until `Script::release` is called.
     Download,
     /// Runs until `Script::release` is called or the task is cancelled.
@@ -47,7 +49,7 @@ impl Script {
             Some(Act::Fail(e)) => Err(e()),
             Some(Act::Ml(e)) => Err(e().into()),
             Some(Act::Panic) => panic!("scripted panic"),
-            Some(Act::WaitGpu | Act::Download | Act::Block) => tokio::select! { _ = cancel.cancelled() => Err(PipelineError::cancelled()), _ = self.go.notified() => Ok(()) },
+            Some(Act::WaitGpu | Act::FullGpu(_) | Act::Download | Act::Block) => tokio::select! { _ = cancel.cancelled() => Err(PipelineError::cancelled()), _ = self.go.notified() => Ok(()) },
         }
     }
     async fn ml(&self, task: &'static str, ctx: &TaskCtx) -> Result<(), MlError> {
@@ -56,12 +58,19 @@ impl Script {
             Some(Act::Ml(e)) => Err(e()),
             Some(Act::Fail(_)) => unreachable!("use Act::Ml for models"),
             Some(Act::Panic) => panic!("scripted panic"),
+            Some(Act::FullGpu(free)) => {
+                for mb in free.iter().chain(std::iter::repeat(free.last().unwrap())) {
+                    ctx.emit(TaskEvent::WaitingForGpu { needed_mb: 5068, free_mb: *mb, smaller: true });
+                    tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), _ = tokio::time::sleep(std::time::Duration::from_millis(5)) => {} }
+                }
+                unreachable!()
+            }
             Some(a) => {
                 let gpu = matches!(a, Act::WaitGpu);
                 let load = matches!(a, Act::Download);
                 let step = |value| ctx.emit(TaskEvent::Preparing { step: "download:x".into(), value });
                 if load { step(0.5) }
-                if gpu { ctx.emit(TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600 }) }
+                if gpu { ctx.emit(TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600, smaller: false }) }
                 tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), _ = self.go.notified() => {} }
                 if gpu { ctx.emit(TaskEvent::GpuAcquired) }
                 if load { step(1.0) }
@@ -113,7 +122,7 @@ impl Recorded {
 
 /// Lyrics are lines of `start|text` or just `text`. Sources are named `<origin>:<id>`.
 #[derive(Default)]
-pub struct FakeLyrics { pub script: Arc<Script>, pub sheets: Mutex<Vec<Sheet>>, /** Titles that were searched for. */ pub asked: Mutex<Vec<String>>, /** Title of all search results. */ pub title: Mutex<Option<String>>, /** Artist of all search results. */ pub artist: Mutex<Option<String>>, /** Real search results to answer with instead, compared as in real life. */ pub recorded: Mutex<Vec<LyricCandidate>>, /** Result of a search by words: title, artist, lyrics. */ pub known: Mutex<Vec<(&'static str, &'static str, Option<Sheet>)>>, /** What the sources have for a keyword that somebody typed. */ pub by_hand: Mutex<Vec<Sheet>>, /** Sources that fail. */ pub failing: Mutex<Vec<(LyricOrigin, ErrorCode)>> }
+pub struct FakeLyrics { pub script: Arc<Script>, pub sheets: Mutex<Vec<Sheet>>, /** Titles that were searched for. */ pub asked: Mutex<Vec<String>>, /** Title of all search results. */ pub title: Mutex<Option<String>>, /** Artist of all search results. */ pub artist: Mutex<Option<String>>, /** Real search results to answer with instead, compared as in real life. */ pub recorded: Mutex<Vec<LyricCandidate>>, /** Result of a search by words: title, artist, lyrics. */ pub known: Mutex<Vec<(&'static str, &'static str, Option<Sheet>)>>, /** What the sources have for a keyword that somebody typed. */ pub by_hand: Mutex<Vec<Sheet>>, /** Sources that fail. */ pub failing: Mutex<Vec<(LyricOrigin, ErrorCode)>>, /** Another reading for the first word of every line. */ pub reading: Mutex<Option<&'static str>> }
 pub fn sheet(origin: LyricOrigin, id: &str, text: &str) -> Sheet {
     Sheet { origin, external_id: id.into(), lang: Lang::En, duration_ms: Some(DURATION), has_line_sync: text.contains('|'), has_word_sync: false, text: text.into(), same_artist: false, raw: serde_json::Value::Null }
 }
@@ -165,6 +174,15 @@ impl LyricsPort for FakeLyrics {
         line.tokens = w.into_iter().enumerate().map(|(i, t)| Token { text: t, start_ms: line.start_ms + each * i as u32, end_ms: line.start_ms + each * (i as u32 + 1), ruby: None, roman: None, confidence: 1.0 }).collect();
     }
     fn detect_lang(&self, _: &str) -> Lang { Lang::En }
+    fn choices(&self, lines: &[Line], _: Lang, kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> {
+        let Some(r) = *self.reading.lock().unwrap() else { return vec![] };
+        let one = |kana: &str| kara_lyrics::sung::Reading { kana: kana.into(), doubt: 0.0 };
+        lines.iter().enumerate().filter(|(i, l)| l.tokens[0].ruby.as_deref() != Some(r) && !kept.iter().any(|k| k.0 == *i && k.1 == 0)).map(|(line, l)| ReadingChoice { line, start: 0, len: l.tokens[0].text.chars().count(), tokens: (0, 1), readings: vec![one("?"), one(r)], broken: false }).collect()
+    }
+    fn choose(&self, lines: &mut [Line], _: Lang, c: &[ReadingChoice], by: &[Vec<Judged>]) -> usize {
+        for (c, by) in c.iter().zip(by) { assert!(by[0].scores[1] > by[0].scores[0]); lines[c.line].tokens[0].ruby = Some(c.readings[1].kana.clone()) }
+        c.len()
+    }
 }
 pub fn line_text(l: &Line) -> String { l.tokens.iter().map(|t| t.text.as_str()).collect() }
 
@@ -186,6 +204,24 @@ impl MlEngine for FakeEngine {
         if self.script.voices.lock().unwrap().contains_key("lead.flac") { for k in [StemKind::Lead, StemKind::Backing] { let f = r.out_dir.join(format!("{}.flac", k.key())); std::fs::write(&f, k.key()).map_err(|e| MlError::Internal(e.to_string()))?; files.insert(k.key(), f); } }
         Ok(SeparateOutput { files, quality: Quality::High })
     }
+    fn duet_model(&self) -> Option<String> { (!self.script.voices.lock().unwrap().contains_key("male.flac")).then(|| "duo".into()) }
+    /// A duet if the script knows what the man sings.
+    async fn split_voices(&self, r: VoicesRequest, _: &TaskCtx) -> Result<Option<Voices>, MlError> {
+        assert!(r.input.ends_with("vocals.flac"));
+        if !self.script.voices.lock().unwrap().contains_key("male.flac") { return Err(MlError::Unsupported("off".into())) }
+        self.script.next("voices");
+        let [male, female] = ["male", "female"].map(|n| { let f = r.out_dir.join(n); std::fs::write(&f, n).unwrap(); f });
+        Ok(Some(Voices { male, female }))
+    }
+    fn pair_model(&self) -> Option<String> { (!self.script.voices.lock().unwrap().contains_key("voice-1.flac")).then(|| "two".into()) }
+    async fn split_pair(&self, r: PairRequest, _: &TaskCtx) -> Result<Option<Pair>, MlError> {
+        assert!(r.input.ends_with("vocals.flac") && r.lead.is_file());
+        if !self.script.voices.lock().unwrap().contains_key("voice-1.flac") { return Err(MlError::Unsupported("off".into())) }
+        self.script.next("pair");
+        if self.script.voices.lock().unwrap()["voice-1.flac"].is_empty() { return Ok(None) }
+        let voices = ["one", "two"].map(|n| { let f = r.out_dir.join(n); std::fs::write(&f, n).unwrap(); f });
+        Ok(Some(Pair { voices, breaks: vec![] }))
+    }
     async fn transcribe(&self, r: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript, MlError> {
         assert!(r.input.ends_with("vocals.flac") || r.input.ends_with("lead.flac"));
         self.langs.lock().unwrap().push(r.lang);
@@ -197,12 +233,24 @@ impl MlEngine for FakeEngine {
     async fn align(&self, r: AlignRequest, ctx: &TaskCtx) -> Result<Alignment, MlError> {
         self.note("align", ctx);
         self.script.ml("align", ctx).await?;
-        let lines = r.lines.iter().enumerate().map(|(i, l)| { let s = l.start_ms.unwrap_or(2000 + i as u32 * 6000); AlignedLine { id: l.id.clone(), tokens: (0..l.tokens.len() as u32).map(|k| AlignedToken { start_ms: s + k * 700, end_ms: s + k * 700 + 600, confidence: 0.9 }).collect() } }).collect();
+        assert!(r.voices.iter().all(|(v, f)| f.is_file() && r.lines.iter().any(|l| l.voice.as_ref() == Some(v))));
+        if !r.voices.is_empty() { self.script.next("align voices"); }
+        let lines = r.lines.iter().enumerate().map(|(i, l)| { let s = l.start_ms.unwrap_or(2000 + i as u32 * 6000); AlignedLine { id: l.id.clone(), tokens: (0..l.tokens.len() as u32).map(|k| AlignedToken { start_ms: s + k * 700, end_ms: s + k * 700 + 600, confidence: 0.9 }).collect(), fits: r.pair.as_ref().and(l.voice.as_ref()).map(|v| if v == "a" { [0.8, 0.3] } else { [0.3, 0.8] }) } }).collect();
         Ok(Alignment { lines, quality: Quality::High })
     }
+    async fn score_readings(&self, r: ReadingsRequest, ctx: &TaskCtx) -> Result<Vec<ReadingScores>, MlError> {
+        self.script.ml("readings", ctx).await?;
+        for c in &r.choices { let t = &r.lines[c.line].tokens[c.tokens.0]; assert!(t.end_ms > t.start_ms) }
+        Ok(vec![ReadingScores { model: "m".into(), exact: true, scores: vec![vec![-9.0, -1.0]; r.choices.len()], fit: vec![vec![-1.0, 0.0]; r.choices.len()] }])
+    }
     async fn melody(&self, r: MelodyRequest, ctx: &TaskCtx) -> Result<Melody, MlError> {
-        assert!(r.input.ends_with("vocals.flac") || r.input.ends_with("lead.flac"));
+        assert_eq!(r.notes_only, !(r.input.ends_with("vocals.flac") || r.input.ends_with("lead.flac")));
         self.script.ml("melody", ctx).await?;
+        if r.notes_only {
+            let (name, midi) = [("male.flac", 48.0), ("female.flac", 72.0), ("voice-1.flac", 65.0), ("voice-2.flac", 69.0)].into_iter().find(|n| r.input.ends_with(n.0)).unwrap();
+            let notes = self.script.voices.lock().unwrap()[name].iter().map(|s| Note { start_ms: s.0, end_ms: s.1, midi, part: Part::A, line: None, token: None, confidence: 0.9 }).collect();
+            return Ok(Melody { f0: F0Track { hop_ms: 10.0, cents: vec![], rms_db: vec![] }, notes, bpm: None, beats_ms: vec![], downbeats_ms: vec![], talk: None, quality: Quality::High });
+        }
         let note = |a: u32, m: f32| Note { start_ms: a, end_ms: a + 500, midi: m, part: Part::A, line: None, token: None, confidence: 0.9 };
         let notes = [2000, 8000, 14000].iter().flat_map(|s| [note(*s, 60.0), note(s + 700, 62.0), note(s + 1400, 64.0)]).collect();
         let mut f0 = F0Track { hop_ms: 10.0, cents: vec![0; 100], rms_db: vec![-60; 100] };
@@ -263,7 +311,7 @@ impl Rig {
     }
     pub fn import(&self) -> ImportJob { self.p.submit(request("https://example.com/abc"), Some("user1".into())).unwrap() }
     pub async fn until(&self, what: &str, f: impl Fn(&Pipeline) -> bool) {
-        for _ in 0..1000 { if f(&self.p) { return } tokio::time::sleep(Duration::from_millis(5)).await }
+        for _ in 0..4000 { if f(&self.p) { return } tokio::time::sleep(Duration::from_millis(5)).await }
         panic!("never happened: {what}; jobs: {:#?}", self.p.list());
     }
     pub async fn end(&self, job: &str) -> ImportJob {
@@ -281,4 +329,4 @@ pub fn open_with(dir: &Path, media: Arc<dyn MediaPort>, lyrics: &Arc<FakeLyrics>
 fn open(dir: &Path, script: &Arc<Script>, lyrics: &Arc<FakeLyrics>, engine: &Arc<FakeEngine>, settings: &ImportSettings) -> Arc<Pipeline> {
     open_with(dir, Arc::new(FakeMedia { script: script.clone() }), lyrics, engine, settings)
 }
-pub fn request(url: &str) -> ImportRequest { ImportRequest { source: ImportSource::Url { url: url.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: Some("ROOM".into()), playlist_id: None, mode: Default::default(), temporary: false, for_room: false } }
+pub fn request(url: &str) -> ImportRequest { ImportRequest { source: ImportSource::Url { url: url.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: Some("ROOM".into()), playlist_id: None, mode: Default::default(), temporary: false, for_room: false, max_minutes: None } }

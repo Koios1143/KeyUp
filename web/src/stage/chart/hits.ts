@@ -27,7 +27,7 @@ export class Track {
   push(frames: PitchFrame[], key: number) {
     for (const f of frames) {
       const prev = this.last, dt = f.t_ms - prev; if (dt < -30 || dt > 600) this.clearFrom(f.t_ms); const gap = Number.isFinite(dt) && dt > 0 && dt < 60 ? dt : 10; this.last = f.t_ms;
-      const near = noteNear(this.chart, f.t_ms, this.scorePart), midi = f.midi == null || f.confidence < 0.2 ? NaN : f.midi - key; if (near) this.ref = near.midi; const said = !near && this.chart.said.some(([a, b]) => f.t_ms >= a && f.t_ms <= b);
+      const midi = f.midi == null || f.confidence < 0.2 ? NaN : f.midi - key, near = noteNear(this.chart, f.t_ms, this.scorePart, 400, midi); if (near) this.ref = near.midi; const said = !near && this.chart.said.some(([a, b]) => f.t_ms >= a && f.t_ms <= b);
       const m = Number.isNaN(midi) ? NaN : this.ref === null ? midi : this.fold.push(midi, this.ref, gap); const point: TrailPoint = { t: f.t_ms, m: NaN }; this.trail.push(point); if (!Number.isNaN(m) && !said) this.settle(point, midi, gap); if (this.trail.length > 900) this.trail.splice(0, 300);
       if (Number.isNaN(m)) continue; const [i, j] = visibleNotes(this.chart, f.t_ms, f.t_ms);
       for (let k = i; k < j; k++) {
@@ -36,6 +36,10 @@ export class Track {
         if (l && a - l.b < 35 && Math.abs(l.c - c) < 0.25) l.b = f.t_ms; else if (list) list.push({ a, b: f.t_ms, c }); else this.hits.set(n, [{ a, b: f.t_ms, c }]);
       }
     }
+  }
+  /** 一個人唱全部的句子時，這個音沒唱到是因為在唱同時的另一句。這樣不算沒唱到。 */
+  elsewhere(n: Note): boolean {
+    const r = this.scorePart === 'all' ? this.chart.rivals.get(n) : undefined; if (!r) return false; const sung = (l: Note[]) => l.reduce((a, x) => (this.hits.get(x) ?? []).reduce((s, h) => s + (h.b - h.a) * h.c, a), 0), own = sung(r.own); return r.others.some((o) => sung(o) > own);
   }
   /** 音高突然跳開又馬上回來的幾格不畫，免得譜面最上面和最下面出現碎點。 */
   private settle(p: TrailPoint, raw: number, gap: number) {

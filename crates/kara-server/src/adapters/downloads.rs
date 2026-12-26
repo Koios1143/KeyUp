@@ -21,7 +21,7 @@ pub fn python(a: Accelerator, state: ModelState, progress: f32, error: Option<Er
     let cuda = a == Accelerator::Cuda;
     PlanItem { id: PYTHON.into(), kind: PlanKind::Runtime, name: if cuda { "Python、PyTorch（CUDA）" } else { "Python、PyTorch" }.into(), tasks: vec![], languages: vec![], bytes: download_bytes(a), approximate: true, license: "PSF-2.0 / BSD-3-Clause".into(), commercial_use: true, homepage: "https://pytorch.org".into(), state, progress, error }
 }
-/// 已經下載、但這份清單用不到的模型。
+/// 已經下載、但這份清單用不到的模型。自己選擇加裝的不算。
 pub fn unused(m: &Manifest, items: &[PlanItem], ready: impl Fn(&str) -> bool) -> Vec<String> {
-    m.models.iter().filter(|x| !x.files.is_empty() && !items.iter().any(|i| i.id == x.id) && ready(&x.id)).map(|x| x.id.clone()).collect()
+    m.models.iter().filter(|x| !x.files.is_empty() && !x.is_extra() && !items.iter().any(|i| i.id == x.id) && ready(&x.id)).map(|x| x.id.clone()).collect()
 }

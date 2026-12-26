@@ -46,6 +46,8 @@ fn in_context(s: &[char], i: usize) -> Option<&'static str> {
         '为' => "wéi",
         '行' if matches!(prev, Some('一' | '两' | '几')) => "háng",
         '落' if next == Some('下') => "luò",
+        // 重來一次、重走舊路
+        '重' if matches!(next, Some('来' | '盖' | '回' | '走' | '拾' | '写' | '读' | '听' | '见' | '建' | '启' | '播' | '唱' | '做' | '置' | '组' | '塑' | '拍' | '开' | '归' | '遇' | '聚' | '燃' | '蹈')) => "chóng",
         '兴' if prev == Some('高') => "xìng",
         '中' => "zhōng",
         '好' => "hǎo",
@@ -150,6 +152,9 @@ mod tests {
         assert_eq!(py("快樂"), "kuài lè");
         assert_eq!(py("銀行"), "yín háng");
         assert_eq!(py("重新"), "chóng xīn");
+        assert_eq!(py("重來"), "chóng lái");
+        assert_eq!(py("重蓋"), "chóng gài");
+        assert_eq!(py("重量"), "zhòng liàng");
         assert_eq!(py("長大"), "zhǎng dà");
         assert_eq!(py("忘不了"), "wàng bù liǎo");
         assert_eq!(py("慢慢地走"), "màn màn de zǒu");

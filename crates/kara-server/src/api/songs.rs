@@ -47,7 +47,7 @@ pub async fn get(State(app): State<AppState>, auth: Auth, Path(id): Path<String>
 
 pub async fn patch(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(p): Body<Value>) -> ApiResult<Json<Song>> {
     auth.member()?;
-    const ALLOWED: [&str; 15] = ["temporary", "title", "title_reading", "artist", "artist_reading", "album", "year", "lang", "tags", "musical_key", "bpm", "preview_ms", "color", "difficulty", "sections"];
+    const ALLOWED: [&str; 16] = ["duet", "temporary", "title", "title_reading", "artist", "artist_reading", "album", "year", "lang", "tags", "musical_key", "bpm", "preview_ms", "color", "difficulty", "sections"];
     if let Some(k) = p.as_object().and_then(|o| o.keys().find(|k| !ALLOWED.contains(&k.as_str()))) { return Err(AppError::invalid(format!("{k} cannot be changed here"))); }
     let old = song(&app, &id).await?;
     let mut s: Song = settings::patch(&old, &p, &[])?;
@@ -90,13 +90,7 @@ pub async fn remove(app: &AppState, id: &str) -> ApiResult<()> {
         let mine = |j: &&ImportJob| j.song_id.as_deref() == Some(&id) && active(j);
         for j in app.services.imports.jobs().await.iter().filter(mine) { let _ = app.services.imports.cancel(&j.id).await; }
         let (root, sid) = (app.library(), id.clone());
-        // 先改名再刪除：檔案還在串流時，也能立刻從曲庫消失。
-        tokio::task::spawn_blocking(move || -> ApiResult<()> {
-            let dir = library::dir(&root, &sid)?;
-            if !dir.exists() { return Ok(()); }
-            let trash = root.join(format!(".trash-{sid}"));
-            if std::fs::rename(&dir, &trash).is_ok() { let _ = std::fs::remove_dir_all(&trash); Ok(()) } else { Ok(std::fs::remove_dir_all(&dir)?) }
-        }).await.map_err(AppError::internal)??;
+        tokio::task::spawn_blocking(move || library::drop_folder(&root, &sid)).await.map_err(AppError::internal)??;
     }
     forget(app, id).await
 }
@@ -263,6 +257,7 @@ pub async fn file(State(app): State<AppState>, auth: Auth, Path((id, name)): Pat
         if s.cover.is_none_or(|c| c.path != name) { return Err(AppError::not_found("file")); }
         return files::serve(&app.remote.away_cover(&id).await?, &method, &headers, mime, "private, max-age=3600, must-revalidate").await;
     }
+    if !mime.starts_with("image/") { app.remote.library.touch(&id); }
     let path = library::dir(&app.library(), &id)?.join(&name);
     // 重新處理會換掉檔案：帶 ?v= 的網址才永久快取，其餘每次以 ETag 確認。
     let cache = if v.v.is_some() { "private, max-age=31536000, immutable" } else { "private, max-age=3600, must-revalidate" };

@@ -112,11 +112,12 @@ impl Host {
         }
         Ok(())
     }
-    /// 工作的進度，直到工作結束。
-    pub async fn watch(&self, job: &str, mut on: impl FnMut(ImportJob)) -> SvcResult<ImportJob> {
+    /// 工作的進度，直到工作結束。只收到保持連線的訊息時，`on` 得到 None。
+    pub async fn watch(&self, job: &str, mut on: impl FnMut(Option<ImportJob>)) -> SvcResult<ImportJob> {
         let mut r = Self::send(self.req(Method::GET, &format!("/jobs/{job}/events"))).await?;
         let mut buf: Vec<u8> = vec![];
         while let Some(c) = r.chunk().await.map_err(network)? {
+            on(None);
             buf.extend_from_slice(&c);
             if buf.len() > 1 << 20 { return Err(offline("unexpected answer")); }
             while let Some(n) = buf.iter().position(|b| *b == b'\n') {
@@ -124,7 +125,7 @@ impl Host {
                 let Some(d) = line.strip_prefix(b"data:") else { continue };
                 let j: ImportJob = serde_json::from_slice(d).map_err(offline)?;
                 if !crate::services::active(&j) { return Ok(j); }
-                on(j);
+                on(Some(j));
             }
         }
         Err(offline("connection closed"))
@@ -164,6 +165,12 @@ impl Host {
         if at == total { Ok(()) } else { Err(offline("connection closed")) }
     }
 }
+/// 問一台主機的狀態。`hops` 是前面已經問過幾台，到上限就不再往下問。
+pub async fn status(h: &ComputeHost, hops: usize) -> SvcResult<ComputeStatus> {
+    let limit = Duration::from_secs(12 - 2 * hops.min(super::MAX_HOPS) as u64);
+    tokio::time::timeout(limit, async { Host::of(h).await?.get(&format!("/status?hops={hops}")).await }).await.unwrap_or_else(|_| Err(offline("no answer")))
+}
+pub fn unreachable(h: &ComputeHost, e: ApiError) -> ComputeStatus { ComputeStatus { online: false, name: h.name.clone(), version: String::new(), gpu: None, queued: 0, error: Some(e), process: false, songs: None, path: vec![], hosts: vec![], busy: None, parallel: 0, tier: None } }
 /// 刪除下載用的暫存檔。
 pub async fn discard(to: &Path) { for p in [to.to_path_buf(), to.with_extension("etag")] { let _ = tokio::fs::remove_file(p).await; } }
 

@@ -1,10 +1,14 @@
-import type { Member, PartyLevel, PartySettings, QueueItem, Room } from '@/lib/api/types';
+import type { Member, PartyLevel, PartySettings, QueueItem, ReactionLevel, Room } from '@/lib/api/types';
 import { isOnline } from '@/lib/rtc/topology';
 
 /** 與 kara-server rooms/state.rs 相同的規則，只用來提早停用按鈕；真正的判斷在伺服器。 */
 export type PartyRule = { [K in keyof PartySettings]-?: PartySettings[K] extends PartyLevel ? K : never }[keyof PartySettings];
 /** 派對規則目前的設定。還不知道時照預設值。 */
 export const levelOf = (room: Pick<Room, 'party'> | null | undefined, rule: PartyRule): PartyLevel => room?.party?.[rule] ?? (rule === 'can_once' || rule === 'can_sing' ? 'everyone' : 'members');
+/** 房主允許的手機反應。還不知道時照預設值。 */
+export const reactionLevel = (room: Pick<Room, 'party'> | null | undefined): ReactionLevel => room?.party?.reactions ?? 'full';
+/** 現在能不能送出反應：房主關閉，或正在準備、演唱的人關掉時不能。 */
+export const canReact = (room: Room | null | undefined) => !!room && reactionLevel(room) !== 'off' && !((room.phase === 'ready' || room.phase === 'singing') && room.current?.reactions === false);
 export type Can = {
   /** 派對規則是否允許這個人。自己點或自己唱的歌另外判斷 */ may: (rule: PartyRule) => boolean;
   /** 點歌、反應、調整自己的麥克風 */ control: boolean;

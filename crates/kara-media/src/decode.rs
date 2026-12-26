@@ -284,6 +284,15 @@ fn plain_audio(format: &str) -> bool {
     matches!(format, "mp3" | "aac" | "ogg" | "flac" | "wav" | "w64" | "aiff" | "ape" | "wv" | "tta" | "tak" | "dsf")
 }
 
+/// AAC in MP4, ready to be copied into a video. The edit list says how much of the start belongs to the encoder.
+pub async fn encode_aac(f: &Ffmpeg, src: &Path, dest: &Path, cancel: &CancellationToken) -> Result<()> {
+    let mut c = ffmpeg(f, false);
+    input(&mut c, src)?;
+    c.args(["-map", "0:a:0", "-vn", "-map_metadata", "-1", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-f", "mp4", "-y"]).arg(file_arg(dest)?);
+    check(run(c, RunOptions { cancel: Some(cancel), timeout: Some(Duration::from_secs(900)), memory: Some(MEMORY), ..Default::default() }).await?, "encode the mix")?;
+    Ok(())
+}
+
 /// Reads the length from the FLAC header, which is exact.
 fn flac_duration_ms(p: &Path) -> Result<u32> {
     use std::io::Read;

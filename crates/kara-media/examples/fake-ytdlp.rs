@@ -33,7 +33,8 @@ fn main() {
         std::process::exit(2);
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(home.join("calls.log")) {
-        let _ = writeln!(f, "{}", args.join("\u{1f}"));
+        // In one piece: the audio and the video are fetched at the same time.
+        let _ = f.write_all(format!("{}\n", args.join("\u{1f}")).as_bytes());
     }
     let variant = after("--extractor-args").unwrap_or_default();
     if let Some(info) = after("--load-info-json") {
@@ -115,6 +116,11 @@ fn download(home: &Path, info: &str, format: &str, variant: &str) {
         std::process::exit(1);
     }
     if info.contains("firstfails1") && variant.is_empty() {
+        eprintln!("ERROR: unable to download video data: HTTP Error 403: Forbidden");
+        std::process::exit(1);
+    }
+    // Like Bilibili in December 2026: the page still reads, only a newer version gets the file.
+    if info.contains("BV1oldrefuse") && std::fs::read_to_string(home.join("version.txt")).is_ok_and(|v| v.trim() == "2026.12.12") {
         eprintln!("ERROR: unable to download video data: HTTP Error 403: Forbidden");
         std::process::exit(1);
     }

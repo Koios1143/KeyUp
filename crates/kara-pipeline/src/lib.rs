@@ -2,6 +2,7 @@
 
 pub mod adapters;
 mod analysis;
+mod duet;
 pub mod archive;
 mod error;
 mod eta;

@@ -55,13 +55,19 @@ def ensure_models(p: dict, ctx: Ctx) -> dict:
     return {"paths": ensure(ids, ctx, p.get("mirror"))}
 
 
+def _forget() -> None:
+    if m := sys.modules.get(f"{__package__}.tasks.align"):
+        m.forget()
+
+
 def unload(p: dict, ctx: Ctx) -> dict:
+    _forget()
     if _runtime is not None:
         _runtime.unload()
     return {}
 
 
-def _task(module: str, *needed: str) -> Callable[[dict, Ctx], dict]:
+def _task(module: str, *needed: str, name: str | None = None) -> Callable[[dict, Ctx], dict]:
     def run(p: dict, ctx: Ctx) -> dict:
         import importlib
 
@@ -69,7 +75,9 @@ def _task(module: str, *needed: str) -> Callable[[dict, Ctx], dict]:
             if not p.get(k) and p.get(k) != []:
                 raise InvalidInput(f"{k} is missing")
         ctx.progress(0.0)
-        fn = getattr(importlib.import_module(f".tasks.{module}", __package__), module if module != "detect" else "detect_language")
+        if module != "align":
+            _forget()
+        fn = getattr(importlib.import_module(f".tasks.{module}", __package__), name or module)
         return fn(runtime(), p, ctx)
 
     return run
@@ -79,9 +87,12 @@ METHODS: dict[str, Callable[[dict, Ctx], dict]] = {
     "probe": probe,
     "ensure_models": ensure_models,
     "separate": _task("separate", "input", "out_dir"),
+    "split_voices": _task("voices", "input", "out_dir", name="split_voices"),
+    "split_duet": _task("duet", "input", "lead", "out_dir", name="split_duet"),
     "transcribe": _task("transcribe", "input"),
     "align": _task("align", "input", "lines"),
+    "score_readings": _task("align", "input", "lines", "choices", name="readings"),
     "melody": _task("melody", "input"),
-    "detect_language": _task("detect", "input"),
+    "detect_language": _task("detect", "input", name="detect_language"),
     "unload": unload,
 }

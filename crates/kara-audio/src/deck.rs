@@ -15,7 +15,7 @@ pub const BLOCK: usize = QUANTUM * 2;
 /// take this long to be heard; mixing, pausing and seeking do not.
 pub const AHEAD: usize = 32;
 const MAX_IN: usize = BLOCK * 2;
-const FADE: usize = 1024;
+pub const FADE: usize = 1024;
 
 pub struct Block {
     pub generation: u32,
@@ -27,6 +27,8 @@ pub struct Block {
     pub v: f64,
     pub pos_ms: f64,
     pub rate: f32,
+    /// Transposition in semitones.
+    pub key: f32,
     /// Stereo interleaved, per slot: instrumental, lead, backing.
     pub stems: [[f32; BLOCK * 2]; 3],
 }
@@ -151,7 +153,7 @@ impl Tune {
         let rate = if rate.is_finite() { rate.clamp(0.5, 1.5) as f64 } else { 1.0 };
         Self { rate, key: if key.is_finite() { key.clamp(-12.0, 12.0) } else { 0.0 } }
     }
-    fn plain(self) -> bool {
+    pub fn plain(self) -> bool {
         (self.rate - 1.0).abs() < 1e-4 && self.key.abs() < 1e-3
     }
 }
@@ -356,6 +358,7 @@ impl Deck {
             v,
             pos_ms: frames_to_ms(self.tl.song_frame(v)),
             rate: self.tune.rate as f32,
+            key: self.tune.key,
             stems,
         })
     }

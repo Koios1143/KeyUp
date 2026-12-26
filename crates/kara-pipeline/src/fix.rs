@@ -13,7 +13,7 @@ const FORMER: &str = "former";
 /// The chart from which a draft was made.
 const BASE: &str = "base.json";
 const PARTS: [&str; 3] = [CHART, CONFLICTS, CANDIDATES];
-const WORK_PARTS: [&str; 6] = [SOURCE, EVIDENCE, SHEETS, HEARD, TIMING, EDITED];
+const WORK_PARTS: [&str; 8] = [SOURCE, EVIDENCE, SHEETS, HEARD, TIMING, EDITED, READINGS, SINGERS];
 /// How often to look whether the song is still being sung.
 const LOOK: Duration = if cfg!(test) { Duration::from_millis(5) } else { Duration::from_secs(1) };
 
@@ -30,6 +30,7 @@ fn same_words(a: Option<&Chart>, b: Option<&Chart>) -> bool {
 fn take_words(s: &mut Song, from: &Song) {
     let f = from.clone();
     (s.readiness.lyrics, s.readiness.timing, s.lang, s.parts, s.quality, s.range) = (f.readiness.lyrics, f.readiness.timing, f.lang, f.parts, f.quality, f.range);
+    s.duet_model = f.duet_model;
     (s.difficulty, s.difficulty_parts, s.contour, s.sections, s.preview_ms) = (f.difficulty, f.difficulty_parts, f.contour, f.sections, f.preview_ms);
 }
 fn conflict(m: &str) -> PipelineError { PipelineError::new(ErrorCode::Conflict, m) }
@@ -57,7 +58,7 @@ impl Library {
         let (from, to) = (self.dir(&song.id)?, self.dir(&id)?);
         copy_words(&from, &to)?;
         copy_part(&from.join(crate::library::F0), &to.join(crate::library::F0))?;
-        for f in [NOTES, TALK, FOUND] { copy_part(&from.join(WORK).join(f), &to.join(WORK).join(f))? }
+        for f in [NOTES, TALK, VOICES, VOICE_NOTES, PAIR, FOUND] { copy_part(&from.join(WORK).join(f), &to.join(WORK).join(f))? }
         if let Some(c) = read_json::<Chart>(&from.join(CHART))? { write_json(&to.join(CHART), &Chart { song_id: id.clone(), ..c.clone() })?; write_json(&to.join(WORK).join(BASE), &c)? }
         // Nobody is asked about a draft.
         State { answered: true, ..Default::default() }.save(self, &id)?;

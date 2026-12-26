@@ -206,6 +206,9 @@ pub(crate) fn classify(stderr: &str) -> MediaError {
         ErrorCode::UnsupportedFormat
     } else if has(&["getaddrinfo", "name resolution", "timed out", "connection refused", "connection reset", "connection aborted", "network is unreachable", "no route to host", "unable to connect to proxy", "certificate verify", "ssl:", "remotedisconnected", "incompleteread", "nodename nor servname", "failed to resolve"]) {
         ErrorCode::Offline
+    } else if t.contains("unable to download video data") && has(&["http error 403", "http error 567"]) {
+        // The page was read, only the file was refused: the video is there, but this yt-dlp asks in an old way.
+        ErrorCode::SourceToolOutdated
     } else if has(&["http error 5", "http error 403", "forbidden"]) {
         ErrorCode::SourceUnavailable
     } else if has(&["nsig", "signature", "challenge", "no video formats", "unable to extract", "please report this issue", "latest version", "failed to parse json", "keyerror", "no such option"]) {
@@ -327,71 +330,87 @@ impl Shared {
         let tmp = self.cache.temp()?;
         step(FetchPhase::Preparing, 0.03);
 
-        let y = YtDlp::new(self, site, cancel).await?;
-        let mut json = json;
+        let mut y = YtDlp::new(self, site, cancel).await?;
+        let (mut json, mut first) = (json, first);
+        let mut updated = false;
         let (mut audio, mut video): (Option<PathBuf>, Option<PathBuf>) = (None, None);
         let mut video_error = None;
-        let start = site.variants.iter().position(|v| *v == first).unwrap_or(0);
-        let mut last = MediaError::new(ErrorCode::SourceUnavailable, "download failed");
-        for (n, variant) in site.variants.iter().enumerate().skip(start) {
-            if n > start {
-                match self.gate.run(self.host(url), |_| y.json(url, &[], *variant, cancel)).await {
-                    Ok(v) => json = v,
-                    Err(e) if is(&e, &[ErrorCode::Cancelled, ErrorCode::DiskFull, ErrorCode::RateLimited]) => return Err(e),
-                    Err(_) => continue,
-                }
-            }
-            let Some(choice) = formats::choose(&json["formats"], opts.video, opts.max_height) else {
-                last = MediaError::unsupported("no format with sound");
-                continue;
-            };
-            ensure_space(tmp.path(), choice.audio_bytes.unwrap_or(0) + choice.video_bytes.unwrap_or(0))?;
-            tokio::fs::write(tmp.path().join("info.json"), serde_json::to_vec(&json)?).await?;
-
-            let meter = Meter::new(progress, choice.audio_bytes, choice.video_bytes);
-            let get_audio = async {
-                if audio.is_some() {
-                    return Ok(None);
-                }
-                y.download(tmp.path(), &choice.audio, "audio", *variant, cancel, |d, t, s| meter.update(0, d, t, s)).await.map(Some)
-            };
-            let get_video = async {
-                match &choice.video {
-                    Some(f) if video.is_none() => y.download(tmp.path(), f, "video", *variant, cancel, |d, t, s| meter.update(1, d, t, s)).await.map(Some),
-                    _ => Ok(None),
-                }
-            };
-            let (a, v) = tokio::join!(get_audio, get_video);
-            for r in [&a, &v] {
-                if let Err(e) = r
-                    && is(e, &[ErrorCode::Cancelled, ErrorCode::DiskFull])
-                {
-                    return Err(e.clone());
-                }
-            }
-            match a {
-                Ok(Some(p)) => {
-                    if choice.muxed && choice.video.is_none() && opts.video {
-                        video = Some(p.clone());
+        let mut last;
+        loop {
+            let start = site.variants.iter().position(|v| *v == first).unwrap_or(0);
+            last = MediaError::new(ErrorCode::SourceUnavailable, "download failed");
+            for (n, variant) in site.variants.iter().enumerate().skip(start) {
+                if n > start {
+                    match self.gate.run(self.host(url), |_| y.json(url, &[], *variant, cancel)).await {
+                        Ok(v) => json = v,
+                        Err(e) if is(&e, &[ErrorCode::Cancelled, ErrorCode::DiskFull, ErrorCode::RateLimited]) => return Err(e),
+                        Err(_) => continue,
                     }
-                    audio = Some(p);
                 }
-                Ok(None) => {}
-                // Another client is for broken formats only, not for getting around a refusal.
-                Err(e) if !is(&e, OTHER_CLIENT_MAY_HELP) => return Err(e),
-                Err(e) => last = e,
-            }
-            match v {
-                Ok(Some(p)) => {
-                    video = Some(p);
-                    video_error = None;
+                let Some(choice) = formats::choose(&json["formats"], opts.video, opts.max_height) else {
+                    last = MediaError::unsupported("no format with sound");
+                    continue;
+                };
+                ensure_space(tmp.path(), choice.audio_bytes.unwrap_or(0) + choice.video_bytes.unwrap_or(0))?;
+                tokio::fs::write(tmp.path().join("info.json"), serde_json::to_vec(&json)?).await?;
+
+                let meter = Meter::new(progress, choice.audio_bytes, choice.video_bytes);
+                let get_audio = async {
+                    if audio.is_some() {
+                        return Ok(None);
+                    }
+                    y.download(tmp.path(), &choice.audio, "audio", *variant, cancel, |d, t, s| meter.update(0, d, t, s)).await.map(Some)
+                };
+                let get_video = async {
+                    match &choice.video {
+                        Some(f) if video.is_none() => y.download(tmp.path(), f, "video", *variant, cancel, |d, t, s| meter.update(1, d, t, s)).await.map(Some),
+                        _ => Ok(None),
+                    }
+                };
+                let (a, v) = tokio::join!(get_audio, get_video);
+                for r in [&a, &v] {
+                    if let Err(e) = r
+                        && is(e, &[ErrorCode::Cancelled, ErrorCode::DiskFull])
+                    {
+                        return Err(e.clone());
+                    }
                 }
-                Ok(None) => {}
-                Err(e) => video_error = Some(e),
+                match a {
+                    Ok(Some(p)) => {
+                        if choice.muxed && choice.video.is_none() && opts.video {
+                            video = Some(p.clone());
+                        }
+                        audio = Some(p);
+                    }
+                    Ok(None) => {}
+                    // Another client is for broken formats only, not for getting around a refusal.
+                    Err(e) if !is(&e, OTHER_CLIENT_MAY_HELP) => return Err(e),
+                    Err(e) => last = e,
+                }
+                match v {
+                    Ok(Some(p)) => {
+                        video = Some(p);
+                        video_error = None;
+                    }
+                    Ok(None) => {}
+                    Err(e) => video_error = Some(e),
+                }
+                if audio.is_some() && video_error.as_ref().is_none_or(|e| !is(e, OTHER_CLIENT_MAY_HELP)) {
+                    break;
+                }
             }
-            if audio.is_some() && video_error.as_ref().is_none_or(|e| !is(e, OTHER_CLIENT_MAY_HELP)) {
+            // Sites also change how files are served, so a page that reads well does not mean that yt-dlp still works.
+            let broken = if audio.is_none() { is(&last, OTHER_CLIENT_MAY_HELP) } else { video_error.as_ref().is_some_and(|e| is(e, OTHER_CLIENT_MAY_HELP)) };
+            if !broken || updated || !self.tools.refresh_after_failure(Tool::YtDlp, &y.tool, cancel).await {
                 break;
             }
+            updated = true;
+            match self.probe_json(site, url, cancel).await {
+                Ok(p) => (json, first) = p,
+                Err(e) if e.code == ErrorCode::Cancelled => return Err(e),
+                Err(_) => break,
+            }
+            y = YtDlp::new(self, site, cancel).await?;
         }
         let audio = audio.ok_or(last)?;
         step(FetchPhase::Finishing, 0.97);
@@ -482,7 +501,9 @@ mod tests {
             ("ERROR: Unsupported URL: https://example.com/", UnsupportedFormat),
             ("ERROR: [youtube] abc: nsig extraction failed: Some formats may be missing", SourceToolOutdated),
             ("ERROR: [youtube] abc: Unable to extract initial data; please report this issue on https://github.com/yt-dlp/yt-dlp/issues", SourceToolOutdated),
-            ("ERROR: unable to download video data: HTTP Error 403: Forbidden", SourceUnavailable),
+            ("ERROR: unable to download video data: HTTP Error 403: Forbidden", SourceToolOutdated),
+            ("ERROR: unable to download video data: HTTP Error 567: Unknown Status", SourceToolOutdated),
+            ("ERROR: [x] 1: Unable to download webpage: HTTP Error 403: Forbidden", SourceUnavailable),
             ("ERROR: [generic] Unable to download webpage: <urlopen error [Errno 11001] getaddrinfo failed>", Offline),
             ("ERROR: unable to write data: [Errno 28] No space left on device", DiskFull),
             ("", SourceUnavailable),

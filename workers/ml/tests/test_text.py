@@ -1,5 +1,6 @@
 import pytest
 
+import numpy as np
 from kara_worker import text as T
 from kara_worker.tasks.detect import vote
 from kara_worker.tasks.transcribe import Heard, implausible, shorten_loops
@@ -58,3 +59,20 @@ def test_language_follows_the_script_not_the_label():
     assert written_in("hello my friend", "en") == "en"
     assert written_in("oh yeah さ come on baby tonight", "en") == "en"
     assert written_in("", None) is None
+
+
+def test_language_from_a_speech_model(monkeypatch):
+    """The model is called the way that transcription calls it."""
+    from kara_worker.context import Ctx
+    from kara_worker.tasks import asr, detect
+
+    class Net:
+        def __call__(self, clips, lang, ctx):
+            return [asr.Heard("", 0.9, "ja", False) for _ in clips]
+
+    monkeypatch.setattr(detect.audio, "load_mono", lambda *_: np.zeros(detect.SR * 4, np.float32))
+    monkeypatch.setattr(detect, "activity", lambda *_: None)
+    monkeypatch.setattr(detect, "phrases", lambda *_, **__: [(0, 2000), (2000, 4000)])
+    monkeypatch.setattr(detect, "resolve", lambda *_: "qwen3-asr-1.7b")
+    monkeypatch.setattr(detect, "load_asr", lambda *_: Net())
+    assert detect.detect_language(None, {"input": "x"}, Ctx())["lang"] == "ja"

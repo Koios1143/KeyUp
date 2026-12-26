@@ -46,12 +46,20 @@ pub async fn renew_code(State(app): State<AppState>, auth: Auth, Path(code): Pat
     let v = r.lock().full();
     Ok(Json(v))
 }
-/// 目前歌曲的歌手中，同意錄音的人。舞台收音前先問，沒列出的人不錄。
+/// 目前歌曲會錄音的歌手。舞台收音前先問，沒列出的人不錄。
 pub async fn recorded(State(app): State<AppState>, auth: Auth, Path(code): Path<String>) -> ApiResult<Json<Vec<Id>>> {
-    let ids: Vec<Id> = find(&app, &auth, &code)?.lock().room.current.iter().flat_map(|c| &c.singers).filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
-    let mut v: Vec<Id> = app.agreed(ids).await.into_iter().collect();
+    let r = find(&app, &auth, &code)?;
+    if !app.settings().features.recording { return Ok(Json(vec![])); }
+    let mut v: Vec<Id> = r.lock().room.current.iter().flat_map(|c| c.recorded()).filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
     v.sort();
     Ok(Json(v))
+}
+/// 不必加入就能讓主機的房間暫停：人在別的房間時，主機可能還在播歌。
+pub async fn pause(State(app): State<AppState>, auth: Auth, Path(code): Path<String>) -> ApiResult<StatusCode> {
+    let r = find(&app, &auth, &code)?;
+    if !r.is_local { return Err(AppError::forbidden("only the room of this host can be paused from outside")); }
+    app.with_room(&r, |r, ctx, _| r.pause_from_away(auth.profile.as_ref(), auth.peer.local, ctx))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 #[derive(serde::Serialize)]
 pub struct ChainItem { member_id: Id, order: u8, delay_ms: f64 }

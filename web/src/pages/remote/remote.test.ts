@@ -4,13 +4,19 @@ import { chainDelays, serverIndex } from '../room/order';
 import { inviteUrl, mayRenew, readCode } from '../room/invite';
 import { currentLine, readable, untimed } from './lines';
 import { holders } from './mics';
-import { permissions } from './permissions';
+import { canReact, permissions, reactionLevel } from './permissions';
 
 const who = (id: string, role: string) => ({ id, name: id, role }) as Member['profile'];
 const mem = (id: string, kind: Member['kind'], role: string, order = 0): Member => ({ id, kind, order, mic: true, connected: true, profile: who(`p-${id}`, role), latency_ms: null });
 const item = (by: string) => ({ id: 'q', requested_by: who(`p-${by}`, 'guest'), singers: [] }) as unknown as QueueItem;
 const mk = (code: string, members: Member[], o: Partial<Room> = {}) => ({ code, is_local: code.length === 4, members, host: 'h', current: item('nobody'), mode: 'chain', ...o }) as unknown as Room;
 
+describe('reactions', () => {
+  const at = (phase: Room['phase'], reactions: boolean | undefined, level?: string) => mk('4827', [], { phase, current: { ...item('a'), reactions } as QueueItem, party: { reactions: level } as unknown as Room['party'] });
+  it('the host can switch them off for everybody', () => { expect((['off', 'float', 'full'] as const).map((l) => canReact(at('singing', true, l)))).toEqual([false, true, true]); expect(canReact(at('idle', true, 'off'))).toBe(false); });
+  it('a singer switches them off only while their song is on', () => expect((['ready', 'singing', 'result', 'idle'] as const).map((p) => canReact(at(p, false, 'full')))).toEqual([false, false, true, true]));
+  it('an older server allows them', () => { expect(reactionLevel(at('singing', undefined))).toBe('full'); expect(canReact(at('singing', undefined))).toBe(true); expect(canReact(null)).toBe(false); });
+});
 describe('permissions mirror the server', () => {
   const m = [mem('h', 'stage', 'guest'), mem('g', 'remote', 'guest'), mem('u', 'remote', 'member'), mem('v', 'viewer', 'owner')];
   it('guest', () => { const c = permissions(mk('4827', m), 'g'); expect(c).toMatchObject({ control: true, disrupt: false, manage: false }); expect(c.remove(item('g'))).toBe(true); expect(c.remove(item('u'))).toBe(false); expect(permissions(mk('4827', m, { party: { can_skip: 'everyone' } as Room['party'] }), 'g').disrupt).toBe(true); expect(permissions(mk('4827', m, { current: item('g') }), 'g').disrupt).toBe(true); });

@@ -6,7 +6,7 @@
   import Choice from './Choice.svelte';
   import { changes } from './patch';
   import PinSheet from './PinSheet.svelte';
-  import { FEATURES, preset, presetItems } from './presets';
+  import { FEATURES, flipped, preset, presetItems } from './presets';
   import Row from './Row.svelte';
   import { label } from './sections';
   import { store } from './store.svelte';
@@ -33,7 +33,7 @@
 <TextRow id="host_name" value={s.party.host_name} placeholder={t('settings.scenario.host_ph')} check={(v) => (v.length > 40 ? t('settings.scenario.host_long') : null)} onsave={(v) => store.save({ party: { host_name: v } })} />
 
 <h3>{t('settings.scenario.features')}</h3>
-{#each FEATURES as f (f)}<Switch id={`f_${f}`} checked={s.features[f]} onchange={(v) => store.save({ features: { [f]: v } as Partial<Features> })} />{/each}
+{#each FEATURES as f (f)}<Switch id={`f_${f}`} checked={s.features[f] !== flipped(f)} onchange={(v) => store.save({ features: { [f]: v !== flipped(f) } as Partial<Features> })} />{/each}
 <PinSheet bind:open={ask} title={t('settings.net.need_pin')} hint={t('settings.net.need_pin_hint')} ondone={() => use(wanted)} />
 
 <style>

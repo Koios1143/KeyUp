@@ -1,6 +1,6 @@
 //! 運算主機的端點。前半給已配對的電腦（憑證），後半給這台的擁有者（一般登入）。
 use super::{Body, Q, imports, reviews, uploads};
-use crate::{compute::{self as shared, MAX_HOPS, PairRequest, Paired, SharedPlaylist, SongList, SongRef, Stored, client::Host, share::{self, Client}}, error::{ApiResult, AppError}, files::{self, Content}, playlists as lists, security::{Auth, Peer}, services::{Download, ImportEvent, SvcResult, active}, state::{App, AppState}};
+use crate::{compute::{self as shared, MAX_HOPS, PairRequest, Paired, SharedPlaylist, SongList, SongRef, Stored, client::{Host, unreachable}, pool::MAX_HOSTS, share::{self, Client}}, error::{ApiResult, AppError}, files::{self, Content}, playlists as lists, security::{Auth, Peer}, services::{Download, ImportEvent, active}, state::{App, AppState}};
 use axum::{Json, body::Body as Raw, extract::{FromRequestParts, Path, State}, http::{HeaderMap, Method, StatusCode, request::Parts}, response::{IntoResponse, Response, sse::{Event, KeepAlive, Sse}}};
 use kara_core::*;
 use std::time::Duration;
@@ -21,22 +21,30 @@ pub async fn unpair(State(app): State<AppState>, me: Client) -> ApiResult<Status
 #[derive(serde::Deserialize)]
 pub struct Hops { #[serde(default)] hops: usize }
 pub async fn status(State(app): State<AppState>, me: Client, Q(h): Q<Hops>) -> ApiResult<Json<ComputeStatus>> {
-    let gpu = app.services.models.hardware().await.ok().and_then(|h| h.gpus.into_iter().next()).map(|g| g.name);
-    let queued = app.services.imports.jobs().await.iter().filter(|j| active(j)).count() as u32;
+    let hw = app.services.models.hardware().await.ok();
+    let (parallel, tier) = app.remote.capacity(hw.as_ref().map(|h| h.recommended_tier)).await;
+    let gpu = hw.and_then(|h| h.gpus.into_iter().next()).map(|g| g.name);
+    let jobs: Vec<ImportJob> = app.services.imports.jobs().await.into_iter().filter(active).collect();
+    let busy = Some(jobs.iter().filter(|j| j.state != JobState::WaitingForModels && j.library_song.is_none()).count() as u32);
     let id = app.db.write(shared::server_id).await?;
     let mut path = vec![ComputeHop { id, name: host_name(), gpu: gpu.clone() }];
     // 這台也把新歌交給別台時，一路問到真正處理的那台。
     let s = app.settings();
-    if h.hops + 1 < MAX_HOPS && let Some(next) = &s.models.compute_host {
-        path.extend(ask(next, h.hops + 1).await.map(|n| n.path).unwrap_or_else(|_| vec![ComputeHop { id: String::new(), name: next.name.clone(), gpu: None }]));
+    let mut hosts: Vec<ComputeHop> = vec![];
+    if h.hops + 1 < MAX_HOPS {
+        let all = &s.models.compute_hosts;
+        for (c, n) in all.iter().zip(futures_util::future::join_all(all.iter().map(|c| app.remote.ask_host(c, h.hops + 1))).await) {
+            let n = n.unwrap_or_else(|_| { let mut n = unreachable(c, AppError::not_found("host").0); n.path = vec![ComputeHop { id: c.id.clone(), name: c.name.clone(), gpu: None }]; n });
+            // 只有一台時順序是固定的，分給好幾台時沒有先後。
+            if all.len() == 1 { path.extend(n.path.iter().cloned()); }
+            for x in n.path.into_iter().chain(n.hosts) { if x.id.is_empty() || !hosts.iter().any(|o| o.id == x.id) { hosts.push(x); } }
+        }
         path.truncate(MAX_HOPS);
+        hosts.truncate(MAX_HOSTS * MAX_HOPS);
     }
-    let process = me.config.process && (s.models.tier != ModelTier::Off || s.models.compute_host.is_some());
+    let process = me.config.process && (s.models.tier != ModelTier::Off || !s.models.compute_hosts.is_empty());
     let songs = if me.config.library { Some(app.db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM songs WHERE temporary=0 AND confirmed=1 AND away=0", [], |r| r.get(0))?)).await?) } else { None };
-    Ok(Json(ComputeStatus { online: true, name: host_name(), version: env!("CARGO_PKG_VERSION").into(), gpu, queued, error: None, process, songs, path }))
-}
-async fn ask(h: &ComputeHost, hops: usize) -> SvcResult<ComputeStatus> {
-    tokio::time::timeout(Duration::from_secs(12 - 2 * hops.min(4) as u64), async { Host::of(h).await?.get(&format!("/status?hops={hops}")).await }).await.unwrap_or_else(|_| Err(ApiError::new(ErrorCode::Offline, "no answer")))
+    Ok(Json(ComputeStatus { online: true, name: host_name(), version: env!("CARGO_PKG_VERSION").into(), gpu, queued: jobs.len() as u32, error: None, process, songs, path, hosts, busy, parallel, tier }))
 }
 fn host_name() -> String { std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).ok().filter(|n| !n.is_empty()).unwrap_or_else(|| PRODUCT_NAME.into()) }
 
@@ -88,6 +96,13 @@ pub async fn cancel(State(app): State<AppState>, me: Client, Path(id): Path<Stri
     if active(&share::job(&app, &me, &id).await?) { app.services.imports.cancel(&id).await?; }
     Ok(StatusCode::NO_CONTENT)
 }
+#[derive(serde::Deserialize)]
+pub struct Sent { key: String }
+/// 對方沒收到編號，但工作可能已經開始。
+pub async fn cancel_key(State(app): State<AppState>, me: Client, Q(k): Q<Sent>) -> ApiResult<StatusCode> {
+    if let Some(id) = share::by_key(&app, &me, k.key).await? && share::job(&app, &me, &id).await.is_ok_and(|j| active(&j)) { app.services.imports.cancel(&id).await?; }
+    Ok(StatusCode::NO_CONTENT)
+}
 pub async fn info(State(app): State<AppState>, me: Client, Path(id): Path<String>, Body(b): Body<imports::Info>) -> ApiResult<(StatusCode, Json<ImportJob>)> {
     share::job(&app, &me, &id).await?;
     let j = app.services.imports.set_info(&id, b.check()?).await?;
@@ -116,6 +131,8 @@ pub async fn events(State(app): State<AppState>, me: Client, Path(id): Path<Stri
             if tx.send(shown(&a, now).await).await.is_err() || end { return; }
             now = loop {
                 tokio::select! {
+                    // 取消配對時先中斷連線，對方才不會把跟著取消的工作當成有人按了取消。
+                    biased;
                     _ = a.shutdown.cancelled() => return,
                     _ = tx.closed() => return,
                     r = revoked.recv() => if !matches!(&r, Ok(h) if *h != me.token_hash) { return },
@@ -222,6 +239,8 @@ pub async fn connect(State(app): State<AppState>, auth: Auth, Body(b): Body<Pair
     app.limiter.check(&format!("compute:{}", me.id), 20, 600.0)?;
     if b.jobs.is_empty() { return Err(AppError::invalid("choose what the other computer does")); }
     let place = crate::compute::client::origin(&b.url)?;
+    let full = |s: &AppSettings, url: &str| b.jobs.contains(&Job::Process) && s.models.compute_hosts.len() >= MAX_HOSTS && !s.models.compute_hosts.iter().any(|h| h.url == url);
+    if full(&app.settings(), &place) { return Err(AppError::invalid(format!("at most {MAX_HOSTS} compute hosts"))); }
     let have = tokens(&app.settings()).into_iter().find(|t| t.0 == place);
     let (url, token, paired) = match (b.code.as_deref().filter(|c| !c.trim().is_empty()), have) {
         (Some(c), _) => { let (u, t) = Host::pair(&b.url, c, &host_name()).await?; (u, t, true) }
@@ -235,20 +254,32 @@ pub async fn connect(State(app): State<AppState>, auth: Auth, Body(b): Body<Pair
         if st.path.first().is_some_and(|h| h.id == id) { return Err(AppError::invalid("this is the same computer")); }
         if b.jobs.contains(&Job::Process) && !st.path.is_empty() {
             if !st.process { return Err(AppError::disabled("processing for other computers")); }
-            if st.path.iter().any(|h| h.id == id) { return Err(AppError::conflict("that computer already hands new songs to this one")); }
+            if st.path.iter().chain(&st.hosts).any(|h| h.id == id) { return Err(AppError::conflict("that computer already hands new songs to this one")); }
         }
         if b.jobs.contains(&Job::Library) && st.songs.is_none() { return Err(AppError::disabled("library sharing")); }
         let _guard = app.settings_lock.lock().await;
         app.save_mics();
         let mut s = (*app.settings()).clone();
         let (old, name) = (tokens(&s), crate::util::clean_text(&st.name, 60));
-        if b.jobs.contains(&Job::Process) { s.models.compute_host = Some(ComputeHost { url: url.clone(), name: name.clone(), prefer: s.models.compute_host.as_ref().is_none_or(|h| h.prefer), token: token.clone() }); }
+        if b.jobs.contains(&Job::Process) {
+            let id = st.path.first().map(|h| h.id.clone()).unwrap_or_default();
+            let all = &mut s.models.compute_hosts;
+            if all.is_empty() { s.models.prefer_hosts = true; }
+            let new = ComputeHost { id: id.clone(), url: url.clone(), name: name.clone(), token: token.clone() };
+            // 同一台換了網址時取代原本的，不能算成兩台。
+            let same = |h: &ComputeHost| h.url == url || !id.is_empty() && (h.id == id || app.remote.seen_id(&h.url).as_ref() == Some(&id));
+            match all.iter().position(same) { Some(i) => all[i] = new, None => all.push(new) }
+            let mut first = true;
+            all.retain(|h| !same(h) || std::mem::take(&mut first));
+            if all.len() > MAX_HOSTS { return Err(AppError::invalid(format!("at most {MAX_HOSTS} compute hosts"))); }
+        }
         if b.jobs.contains(&Job::Library) {
-            let since = s.library_host.as_ref().filter(|h| h.url == url).map_or_else(crate::util::now_ms, |h| h.since);
-            s.library_host = Some(LibraryHost { url: url.clone(), name: name.clone(), download: b.download, since, token: token.clone() });
+            // 新連接的預設留 20 GB；已經在用的維持原本的設定。
+            let (since, keep_gb) = s.library_host.as_ref().filter(|h| h.url == url).map_or_else(|| (crate::util::now_ms(), Some(20.0)), |h| (h.since, h.keep_gb));
+            s.library_host = Some(LibraryHost { url: url.clone(), name: name.clone(), download: b.download, keep_gb, since, token: token.clone() });
         }
         // 同一台只留一份憑證。
-        if let Some(h) = s.models.compute_host.as_mut().filter(|h| h.url == url) { h.token = token.clone(); }
+        for h in s.models.compute_hosts.iter_mut().filter(|h| h.url == url) { h.token = token.clone(); }
         if let Some(h) = s.library_host.as_mut().filter(|h| h.url == url) { h.token = token.clone(); }
         app.apply_settings(s).await?;
         Ok((st, old))
@@ -260,7 +291,7 @@ pub async fn connect(State(app): State<AppState>, auth: Auth, Body(b): Body<Pair
     }
 }
 /// 目前使用中的網址與憑證。
-fn tokens(s: &AppSettings) -> Vec<(String, String)> { s.models.compute_host.iter().map(|h| (h.url.clone(), h.token.clone())).chain(s.library_host.iter().map(|h| (h.url.clone(), h.token.clone()))).collect() }
+fn tokens(s: &AppSettings) -> Vec<(String, String)> { s.models.compute_hosts.iter().map(|h| (h.url.clone(), h.token.clone())).chain(s.library_host.iter().map(|h| (h.url.clone(), h.token.clone()))).collect() }
 /// 在背景撤銷不再使用的憑證；連不上就算了，對方仍可自己撤銷。
 fn forget_unused(app: &AppState, old: Vec<(String, String)>) {
     let now = tokens(&app.settings());
@@ -270,9 +301,10 @@ fn forget_unused(app: &AppState, old: Vec<(String, String)>) {
 }
 pub async fn host(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Option<ComputeStatus>>> {
     auth.owner()?;
-    let Some(h) = app.remote.host() else { return Ok(Json(None)) };
-    Ok(Json(Some(ask(&h, 0).await.unwrap_or_else(|e| ComputeStatus { online: false, name: h.name, version: String::new(), gpu: None, queued: 0, error: Some(e), process: false, songs: None, path: vec![] }))))
+    let Some(h) = app.remote.hosts().into_iter().next() else { return Ok(Json(None)) };
+    Ok(Json(Some(app.remote.ask_host(&h, 0).await.unwrap_or_else(|e| unreachable(&h, e)))))
 }
+pub async fn hosts(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<ComputeHostState>>> { auth.owner()?; Ok(Json(app.remote.host_states().await)) }
 async fn stop_using(app: &AppState, f: impl FnOnce(&mut AppSettings)) -> ApiResult<StatusCode> {
     let _guard = app.settings_lock.lock().await;
     app.save_mics();
@@ -283,7 +315,14 @@ async fn stop_using(app: &AppState, f: impl FnOnce(&mut AppSettings)) -> ApiResu
     forget_unused(app, old);
     Ok(StatusCode::NO_CONTENT)
 }
-pub async fn disconnect(State(app): State<AppState>, auth: Auth) -> ApiResult<StatusCode> { auth.owner()?; stop_using(&app, |s| s.models.compute_host = None).await }
+#[derive(serde::Deserialize)]
+pub struct Which { url: Option<String> }
+/// 不再使用一台處理主機；沒指定時全部中斷。
+pub async fn disconnect(State(app): State<AppState>, auth: Auth, Q(w): Q<Which>) -> ApiResult<StatusCode> {
+    auth.owner()?;
+    if let Some(u) = &w.url && !app.settings().models.compute_hosts.iter().any(|h| &h.url == u) { return Err(AppError::not_found("compute host")); }
+    stop_using(&app, |s| match &w.url { Some(u) => s.models.compute_hosts.retain(|h| &h.url != u), None => s.models.compute_hosts.clear() }).await
+}
 /// 這台和歌曲庫主機之間的狀態。
 pub async fn library(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Option<ComputeLibrary>>> { auth.owner()?; Ok(Json(app.remote.library_view().await?)) }
 /// 不再使用歌曲庫。已下載的歌留在這台。

@@ -35,7 +35,7 @@
     {#if why}<p class="dim">{whyText(why, room.room)}</p>{/if}
     <ul aria-busy={busy}>
       {#each items as s (s.id)}{const on = $derived(waiting.has(s.id))}
-        <li><Cover song={s} size={52} /><span class="txt"><b class="cut">{s.title}</b><small class="cut">{s.artist}</small></span>{#if on}<Check size={20} aria-label={t('common.queue')} />{/if}<IconButton label="{t('songs.add')}{t('common.sep.colon')}{s.title}" disabled={!canQueue(s) || !!why} onclick={() => askAdd.want(s, {}, () => room.enqueue(s))}><Plus /></IconButton></li>
+        <li><Cover song={s} size={52} /><span class="txt"><b class="cut">{s.title}</b><small class="cut">{s.artist}</small></span>{#if on}<Check size={20} aria-label={t('common.queue')} />{/if}<IconButton label="{t('songs.add')}{t('common.sep.colon')}{s.title}" disabled={!canQueue(s) || !!why} onclick={() => askAdd.want(s, {}, (who) => room.enqueue(s, who))}><Plus /></IconButton></li>
       {/each}
     </ul>
     {#if failed}<div class="none"><p>{t('songs.load_failed')}</p><Button onclick={() => void load()}>{t('common.retry')}</Button></div>

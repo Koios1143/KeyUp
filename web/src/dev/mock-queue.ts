@@ -1,6 +1,6 @@
 /** 待唱清單與歌單的示範行為，規則照 kara-server rooms/state.rs。網址加 ?locked（暫停點歌）、?openparty（開放訪客插播與排序）、?busy（處理中的歌與有重複的歌單）、?nohistory、?longq（60 首）。搭配 ?guest 看訪客權限。 */
 import { api } from '@/lib/api';
-import type { ClientMessage, ErrorCode, ImportJob, Me, Profile, QueueItem, ServerMessage, Song } from '@/lib/api/types';
+import type { Chart, ClientMessage, ErrorCode, ImportJob, Me, Profile, QueueItem, Relay, ServerMessage, Song } from '@/lib/api/types';
 import { queueCan, type Why } from '@/app/queue/queue';
 import { room } from '@/lib/state/room.svelte';
 import { socket } from '@/lib/state/socket';
@@ -15,19 +15,26 @@ function emit(m: ServerMessage) { for (const h of (socket as unknown as { handle
 function refuse(code: ErrorCode) { for (const f of (room as unknown as { watchers: Set<(c: string) => void> }).watchers) f(code); toast(t(`error.${code}`), 'bad'); return true; }
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
-function insert(song: Song, key: number | null, next: boolean): ErrorCode | null {
+/** 接力的分配。示範的譜面不讀取，依歌曲的句數大約算出長度；真的由伺服器算。 */
+let lines: Promise<Chart | null> | null = null;
+function divide(q: QueueItem, r: Relay | null) {
+  if (!r || q.singers.length < 2) { q.relay = null; if (!q.unrecorded.length) q.record = false; return; }
+  q.relay = { ...r, plan: r.plan || (r.order === 'custom' ? (q.relay?.plan ?? '') : '') }; q.record = true; const id = q.id;
+  lines = api.chart(q.song.id).catch(() => null); void lines.then((c) => { const x = [room.room?.current, ...(room.room?.queue ?? [])].find((y) => y?.id === id); if (!c || !x?.relay || x.relay.plan.length === c.lines.length) return; const parts = x.singers.map((s) => s.part), order = x.relay.order; let n = -1, k = 0; x.relay = { order, plan: c.lines.map((l) => { if (!l.background) n = order === 'section' ? Math.floor(k++ / 4) : order === 'random' ? Math.floor(Math.random() * 99) : n + 1; return parts[Math.max(0, n) % parts.length]; }).join('') }; });
+}
+function insert(song: Song, key: number | null, next: boolean, who?: Pick<Extract<ClientMessage, { type: 'enqueue' }>, 'singers' | 'relay' | 'reactions'>): ErrorCode | null {
   const x = room.room!, can = queueCan(x, room.memberId, true); if (can.add === 'locked') return 'queue_locked'; if (can.add) return 'forbidden';
-  if (song.away) { setTimeout(() => { Object.assign(song, { away: false, readiness: { ...song.readiness, playable: true } }); insert(song, key, next); }, 4000); return null; }
+  if (song.away) { setTimeout(() => { Object.assign(song, { away: false, readiness: { ...song.readiness, playable: true } }); insert(song, key, next, who); }, 4000); return null; }
   if (!song.readiness.playable) return 'song_not_ready'; if (!x.party.allow_duplicates && x.queue.some((q) => q.song.id === song.id)) return 'queue_duplicate';
   if (next && can.insert) return 'forbidden';
-  const it: QueueItem = { ...make(0, me.profile), id: `n${++n}`, song, key: key ?? 0 }; if (next) x.queue.unshift(it); else x.queue.push(it); return null;
+  const it: QueueItem = { ...make(0, me.profile), id: `n${++n}`, song, key: key ?? 0 }; if (who?.singers.length) it.singers = plain(who.singers); it.reactions = who?.reactions ?? true; divide(it, who?.relay ?? null); if (next) x.queue.unshift(it); else x.queue.push(it); return null;
 }
 /** 回傳 false 代表交給原本的處理。 */
 export function queueSend(m: ClientMessage): boolean {
   const x = room.room; if (!x) return false; const can = queueCan(x, room.memberId, true), at = (id: string) => x.queue.findIndex((q) => q.id === id);
   const remember = () => { undo.push(plain(x.queue)); undo = undo.slice(-20); x.can_undo = true; }, no = (w: Why | null) => !!w;
   switch (m.type) {
-    case 'enqueue': { const e = insert(songs.find((s) => s.id === m.song_id)!, m.key, m.next); return e ? refuse(e) : true; }
+    case 'enqueue': { const e = insert(songs.find((s) => s.id === m.song_id)!, m.key, m.next, m); return e ? refuse(e) : true; }
     case 'enqueue_playlist': void api.playlist(m.playlist_id).then((l) => { let list = l.items.filter((i) => i.song?.readiness.playable || i.song?.away); if (m.shuffle) list = list.toSorted(() => Math.random() - 0.5); let ok = 0, last: ErrorCode | null = null; for (const i of list) { const e = insert(i.song!, i.key ?? null, false); if (e) last = e; else ok++; } if (!ok) refuse(last ?? 'song_not_ready'); }); return true;
     case 'dequeue': { const i = at(m.item_id); if (i < 0) return refuse('not_found'); if (can.remove(x.queue[i])) return refuse('forbidden'); remember(); x.queue.splice(i, 1); return true; }
     case 'move_item': { if (no(can.reorder)) return refuse('forbidden'); const i = at(m.item_id); if (i < 0) return refuse('not_found'); remember(); const [it] = x.queue.splice(i, 1); x.queue.splice(m.index, 0, it); return true; }
@@ -37,7 +44,9 @@ export function queueSend(m: ClientMessage): boolean {
     case 'undo_queue': { const old = undo.pop(); if (!old) return refuse('not_found'); x.queue = [...old, ...x.queue.filter((q) => !old.some((o) => o.id === q.id))]; x.can_undo = undo.length > 0; return true; }
     case 'lock_queue': if (no(can.lock)) return refuse('forbidden'); x.queue_locked = m.on; return true;
     case 'save_queue': { if (no(can.save)) return refuse('forbidden'); const items = m.history ? x.history.map((h) => h.item).toReversed() : x.queue, uniq = [...new Map(items.map((q) => [q.song.id, q])).values()]; void (async () => { const l = await api.createPlaylist({ name: m.name, shared: false, collaborative: false }); for (const q of uniq) await api.addToPlaylist(l.id, q.song.id, q.key || null); emit({ type: 'playlist_changed', playlist_id: l.id }); })(); return true; }
-    case 'update_item': { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (!q) return refuse('not_found'); if (can.edit(q)) return refuse('forbidden'); if (m.key != null) q.key = m.key; if (m.rate != null) q.rate = m.rate; if (m.scoring != null) q.scoring = m.scoring; if (m.singers) q.singers = m.singers; return true; }
+    case 'update_item': { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (!q) return refuse('not_found'); if (can.edit(q)) return refuse('forbidden'); if (m.key != null) q.key = m.key; if (m.rate != null) q.rate = m.rate; if (m.scoring != null) q.scoring = m.scoring; if (m.reactions != null) q.reactions = m.reactions; if (m.singers) { q.singers = m.singers; divide(q, q.relay ? { ...q.relay, plan: q.relay.order === 'custom' ? q.relay.plan : '' } : null); } return true; }
+    case 'set_relay': { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (!q) return refuse('not_found'); if (can.edit(q)) return refuse('forbidden'); divide(q, m.relay); return true; }
+    case 'set_record': { const q = [x.current, ...x.queue].find((y) => y?.id === m.item_id); if (!q) return refuse('not_found'); if (m.profile_id) q.unrecorded = m.on ? q.unrecorded.filter((p) => p !== m.profile_id) : [...q.unrecorded, m.profile_id]; else q.record = m.on; return true; }
     default: return false;
   }
 }

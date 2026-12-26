@@ -4,7 +4,7 @@
 use super::PhraseTable;
 use crate::{
     error::{LyricsError, Result},
-    text::{class, Class, is_han, is_kana, similarity, to_hiragana},
+    text::{class, Class, is_han, is_kana, is_small_kana, similarity, to_hiragana},
 };
 use lindera::{dictionary::load_dictionary, mode::Mode, segmenter::Segmenter};
 use std::{borrow::Cow, sync::LazyLock};
@@ -38,13 +38,14 @@ const SPECIAL: &[(&str, &[&str])] = &[
 ];
 
 /// Words IPADIC reads in a way lyrics do not.
-const FIX: &[(&str, &str)] = &[("明日", "あした"), ("昨日", "きのう"), ("私", "わたし"), ("貴方", "あなた"), ("貴女", "あなた"), ("何処", "どこ"), ("何時", "いつ"), ("何故", "なぜ"), ("一人", "ひとり"), ("二人", "ふたり"), ("永久", "とわ"), ("今日", "きょう")];
+const FIX: &[(&str, &str)] = &[("明日", "あした"), ("昨日", "きのう"), ("私", "わたし"), ("貴方", "あなた"), ("貴女", "あなた"), ("何処", "どこ"), ("何時", "いつ"), ("何故", "なぜ"), ("一人", "ひとり"), ("二人", "ふたり"), ("永久", "とわ"), ("今日", "きょう"), ("一手", "いって")];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Word {
     /// Char range in the analysed text.
     pub start: usize,
     pub len: usize,
+    /// In modern spelling, see [`modern`].
     pub surface: String,
     /// Hiragana. Equal to the surface when nothing better is known.
     pub reading: String,
@@ -71,6 +72,7 @@ pub fn analyze(text: &str) -> Vec<Word> {
 
 fn analyze_part(text: &str) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
+    let text = &*modern(text);
     let offsets: Vec<usize> = text.char_indices().map(|(b, _)| b).chain([text.len()]).collect();
     let char_at = |byte: usize| offsets.partition_point(|&o| o < byte);
     let tokens = match SEGMENTER.as_ref() {
@@ -96,7 +98,9 @@ fn analyze_part(text: &str) -> Vec<Word> {
             continue;
         }
         let d: Vec<String> = t.details().iter().map(|s| s.to_string()).collect();
-        let particle = d.first().is_some_and(|p| p == "助詞") && matches!(surface.as_str(), "は" | "へ" | "には" | "とは" | "では" | "へは");
+        // はぁと is a word, whatever the dictionary makes of its first letter.
+        let drawn = text[t.byte_end..].chars().next().is_some_and(|c| is_small_kana(c) || c == 'ー');
+        let particle = !drawn && d.first().is_some_and(|p| p == "助詞") && matches!(surface.as_str(), "は" | "へ" | "には" | "とは" | "では" | "へは");
         let dict = d.get(7).filter(|r| r.as_str() != "*" && !r.is_empty()).map(|r| to_hiragana(r));
         let known = dict.is_some();
         let fixed = FIX.iter().find(|(s, _)| *s == surface).map(|(_, r)| (*r).to_string());
@@ -104,7 +108,95 @@ fn analyze_part(text: &str) -> Vec<Word> {
         let reading = if all_kana { to_hiragana(&surface) } else { fixed.or(dict).unwrap_or_else(|| guess_reading(&surface)) };
         words.push(Word { start, len: surface.chars().count(), surface, reading, particle, known });
     }
+    // 我 is わが only before a noun.
+    for i in 1..words.len() {
+        if words[i - 1].surface == "我" && words[i - 1].reading == "わが" && matches!(words[i].surface.as_str(), "を" | "は" | "に" | "も" | "と" | "へ" | "や" | "こそ") {
+            words[i - 1].reading = "われ".into();
+        }
+    }
     words
+}
+
+/// Every reading that the dictionary has for exactly this word, and whether it is a verb in う.
+fn entries(surface: &str) -> Vec<(String, bool)> {
+    let Ok(s) = SEGMENTER.as_ref() else { return Vec::new() };
+    let mut out: Vec<(String, bool)> = Vec::new();
+    for e in s.dictionary.prefix_dictionary.find_surface(surface) {
+        let d = s.dictionary.word_details(e.word_id().id() as usize);
+        let Some(r) = d.get(7).filter(|r| !r.is_empty() && **r != "*") else { continue };
+        let e = (to_hiragana(r), d.first() == Some(&"動詞") && d.get(6).is_some_and(|b| b.ends_with('う')));
+        if !out.contains(&e) {
+            out.push(e);
+        }
+    }
+    out
+}
+
+/// Readings of a word, the usual one not necessarily first.
+pub(crate) fn dictionary(surface: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (r, _) in entries(surface) {
+        if !out.contains(&r) {
+            out.push(r);
+        }
+    }
+    out
+}
+
+/// Makes one word of these characters, with this reading.
+pub(crate) fn read_as(words: &mut Vec<Word>, start: usize, len: usize, reading: &str) {
+    let Some(i) = words.iter().position(|w| w.start == start) else { return };
+    let Some(n) = words[i..].iter().position(|w| w.start + w.len == start + len) else { return };
+    let surface = words[i..=i + n].iter().map(|w| w.surface.as_str()).collect();
+    words.splice(i..=i + n, [Word { start, len, surface, reading: reading.to_string(), particle: false, known: true }]);
+}
+
+/// What singers make of a word against the dictionary, as far as that is known.
+pub(crate) fn special(surface: &str) -> &'static [&'static str] { SPECIAL.iter().find(|(s, _)| *s == surface).map_or(&[], |x| x.1) }
+
+/// Historical spelling as it is spoken: 舞ひ → 舞い, 恋ふ → 恋う, 思はず → 思わず. Only verbs, letter for letter.
+pub(crate) fn modern(text: &str) -> Cow<'_, str> {
+    let mut cs: Vec<char> = text.chars().collect();
+    let old = |cs: &[char], i: usize| i > 0 && is_han(cs[i - 1]) && matches!(cs[i], 'は' | 'ひ' | 'ふ' | 'へ');
+    if !(0..cs.len()).any(|i| old(&cs, i)) {
+        return Cow::Borrowed(text);
+    }
+    // 花ひとひら, 舞ふたり: the letter belongs to the next word.
+    let mut alone = vec![false; cs.len()];
+    if let Ok(s) = SEGMENTER.as_ref() {
+        let mut at = 0;
+        for t in s.segment(Cow::Borrowed(text)).unwrap_or_default() {
+            let n = t.surface.chars().count();
+            // Spaces are no tokens.
+            at = text[..t.byte_start].chars().count().max(at);
+            if n == 1 && at < alone.len() {
+                alone[at] = true;
+            }
+            at += n;
+        }
+    }
+    let mut changed = false;
+    for i in 1..cs.len() {
+        if !old(&cs, i) {
+            continue;
+        }
+        let next = cs.get(i + 1).copied().unwrap_or(' ');
+        let to = match cs[i] {
+            'ひ' if alone[i] => 'い',
+            'ふ' if alone[i] => 'う',
+            // Mostly particles.
+            'は' if "ずぬれせむん".contains(next) => 'わ',
+            'へ' if "るてたばどずぬら".contains(next) => 'え',
+            _ => continue,
+        };
+        let run = (0..i).rev().take_while(|&k| is_han(cs[k])).count();
+        let verb = |k: usize| entries(&cs[i - k..i].iter().copied().chain([to]).collect::<String>()).iter().any(|e| e.1);
+        if (1..=run).any(verb) {
+            cs[i] = to;
+            changed = true;
+        }
+    }
+    if changed { Cow::Owned(cs.into_iter().collect()) } else { Cow::Borrowed(text) }
 }
 
 fn fallback(text: &str) -> Vec<Word> {
@@ -146,7 +238,10 @@ fn guess_reading(surface: &str) -> String {
     out
 }
 
-fn voiced(c: char) -> Option<(char, Option<char>)> {
+/// All readings of one kanji in the character table.
+pub(crate) fn kanji(c: char) -> Vec<&'static str> { KANJI.char_readings(c).collect() }
+
+pub(crate) fn voiced(c: char) -> Option<(char, Option<char>)> {
     let i = "かきくけこさしすせそたちつてと".chars().position(|x| x == c);
     if let Some(i) = i {
         return "がぎぐげござじずぜぞだぢづでど".chars().nth(i).map(|v| (v, None));
@@ -156,7 +251,7 @@ fn voiced(c: char) -> Option<(char, Option<char>)> {
 }
 
 /// Forms one kanji's reading can take inside a compound.
-fn variants(c: char, first: bool, last: bool) -> Vec<String> {
+pub(crate) fn variants(c: char, first: bool, last: bool) -> Vec<String> {
     let mut base: Vec<String> = Vec::new();
     for r in KANJI.char_readings(c) {
         base.push(r.to_string());
@@ -216,6 +311,8 @@ fn split_run(run: &[char], reading: &str) -> Option<Vec<String>> {
         }
         let src = if run[i] == '々' && i > 0 { run[i - 1] } else { run[i] };
         let mut vs = variants(src, i == 0, i + 1 == run.len());
+        // 頬 as ほほ
+        vs.extend(dictionary(&src.to_string()));
         // Longest first keeps こう+えん from becoming こ+うえん.
         vs.sort_by_key(|v| std::cmp::Reverse(v.len()));
         for v in vs {
@@ -587,6 +684,23 @@ mod tests {
         assert!(available().is_ok());
         assert_eq!(to_kana("今日も空を見上げる"), "きょうもそらをみあげる");
         assert_eq!(to_kana("二人で歩いた道"), "ふたりであるいたみち");
+    }
+    #[test]
+    fn historical_spelling() {
+        assert_eq!(modern("舞ひ踊る"), "舞い踊る");
+        assert_eq!(modern("君を恋ふ夜"), "君を恋う夜");
+        assert_eq!(modern("思はず願へば"), "思わず願えば");
+        for s in ["花ひとひら", "歌は続く", "君はぬくもり", "町へ帰る", "舞ふたり", "部屋へ", "日はまた"] {
+            assert_eq!(modern(s), s);
+        }
+        assert_eq!(to_kana("舞ひ踊る"), "まいおどる");
+    }
+    #[test]
+    fn all_dictionary_readings() {
+        let has = |s: &str, r: &str| assert!(dictionary(s).iter().any(|x| x == r), "{s}: {:?}", dictionary(s));
+        has("春風", "はるかぜ");
+        has("春風", "しゅんぷう");
+        has("夜", "よ");
     }
     #[test]
     fn heard_reading_wins_only_with_context() {

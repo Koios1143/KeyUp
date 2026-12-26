@@ -31,7 +31,7 @@ const MANIFEST: &str = "manifest.json";
 const PARTS: [&str; 4] = [CHART, F0, CONFLICTS, CANDIDATES];
 const VIDEOS: [&str; 4] = ["video.mp4", "video.m4v", "video.webm", "video.mkv"];
 const COVERS: [&str; 4] = ["cover.jpg", "cover.jpeg", "cover.png", "cover.webp"];
-const STEMS: [StemKind; 5] = [StemKind::Original, StemKind::Instrumental, StemKind::Vocals, StemKind::Lead, StemKind::Backing];
+const STEMS: [StemKind; 7] = [StemKind::Original, StemKind::Instrumental, StemKind::Vocals, StemKind::Lead, StemKind::Backing, StemKind::Male, StemKind::Female];
 
 const MAX_SONGS: usize = 2000;
 const MAX_MANIFEST: u64 = 8 << 20;
@@ -544,7 +544,7 @@ fn package_version(song: &[u8]) -> Result<u32> {
     match serde_json::from_slice::<Version>(song).map_err(damaged)?.version { 0 => Err(damaged("no version")), v if v > PACKAGE_VERSION => Err(too_new(format_args!("song version {v}"))), v => Ok(v) }
 }
 fn read_song(dir: &Path) -> Result<Song> { part(dir, SONG)?.ok_or_else(|| damaged("no song.json")) }
-fn part<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>> { read_json(&dir.join(name)).map_err(|e| damaged(e.message)) }
+fn part<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>> { read_json(&dir.join(name)).map_err(|e| { tracing::warn!("archive: {}", e.message); damaged(format_args!("{name} cannot be read")) }) }
 
 /// What an archive contains, before importing it. Checksums of large files are left for the import.
 /// One archive at a time, together with imports; [`ErrorCode::RateLimited`] if another one takes too long.

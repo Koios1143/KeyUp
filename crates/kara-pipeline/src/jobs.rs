@@ -114,6 +114,8 @@ pub fn add_missing(first: &mut ImportRequest, more: &ImportRequest) {
     if first.lang.is_none_or(|l| l == Lang::Unknown) { first.lang = more.lang }
     if given(&first.lyrics).is_none() { first.lyrics = more.lyrics }
 }
+/// Two people want the same song: whoever may have the longer one decides.
+pub fn longer_limit(first: Option<u32>, more: Option<u32>) -> Option<u32> { Some(first?.max(more?)) }
 /// A stage that waits for models, and what it wants to do with them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Asked { pub stage: Stage, pub work: Vec<Work>, pub lang: Option<Lang> }
@@ -126,7 +128,7 @@ impl JobRecord {
     /// `stages` are the ones to run. The job lists all stages of the mode, the others as skipped.
     pub fn new(what: JobKind, mode: ImportMode, stages: &[Stage], now: f64) -> Self {
         let stages = of_mode(mode).iter().map(|s| StageStatus { stage: *s, state: if stages.contains(s) { StageState::Pending } else { StageState::Skipped }, progress: 0.0, done: None, total: None }).collect();
-        Self { what, song_ms: None, ready_sent: false, playlists: vec![], name_asked: false, named: false, renamed: false, relisten: false, redo: vec![], draft: false, passive: false, answered: None, expected: None, used: None, interrupted: 0, closed: false, models: None, asked: None, lang: None, told: None, job: ImportJob { library_song: None, needs_info: None, for_room: false, asks_name: None, review: None, needs_models: None, notes: vec![], host: None, mode, temporary: false, id: crate::library::new_id(), song_id: None, title: String::new(), artist: String::new(), thumbnail: None, state: JobState::Queued, stages, progress: 0.0, eta_ms: None, error: None, requested_by: None, created_at: now, finished_at: None } }
+        Self { what, song_ms: None, ready_sent: false, playlists: vec![], name_asked: false, named: false, renamed: false, relisten: false, redo: vec![], draft: false, passive: false, answered: None, expected: None, used: None, interrupted: 0, closed: false, models: None, asked: None, lang: None, told: None, job: ImportJob { library_song: None, needs_info: None, for_room: false, asks_name: None, review: None, needs_models: None, gpu: None, notes: vec![], host: None, mode, temporary: false, id: crate::library::new_id(), song_id: None, title: String::new(), artist: String::new(), thumbnail: None, state: JobState::Queued, stages, progress: 0.0, eta_ms: None, error: None, requested_by: None, created_at: now, finished_at: None } }
     }
     /// The song that the stages work on.
     pub fn subject(&self) -> Option<String> { self.job.song_id.as_deref().map(|s| if self.draft { crate::library::draft_of(s) } else { s.into() }) }
@@ -186,6 +188,7 @@ impl JobRecord {
         self.job.error = None;
         self.job.finished_at = None;
         self.job.eta_ms = None;
+        self.job.gpu = None;
     }
     /// Counts a start that finds the job in the middle of its work. False if it must not go on by itself any more.
     pub fn may_continue(&mut self, now: f64) -> bool {
@@ -264,7 +267,7 @@ mod tests {
     #[test]
     fn rewind_repeats_what_depended_on_a_failure() {
         let states = |r: &JobRecord| r.job.stages.iter().filter(|s| s.state == StageState::Pending).map(|s| s.stage).collect::<Vec<_>>();
-        let request = ImportRequest { source: kara_core::ImportSource::Url { url: "https://x".into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false };
+        let request = ImportRequest { source: kara_core::ImportSource::Url { url: "https://x".into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: None, playlist_id: None, mode: Default::default(), temporary: false, for_room: false, max_minutes: None };
         let mut r = JobRecord::new(JobKind::Import { request, input: MediaInput::Url("https://x".into()) }, ImportMode::Full, &STAGES, 0.0);
         for s in &mut r.job.stages { s.state = StageState::Done }
         r.stage_mut(Stage::Transcribe).state = StageState::Skipped;

@@ -13,6 +13,8 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { PIN_MIN, pinOk } from '@/lib/ui/pin';
   import Slider from '@/lib/ui/Slider.svelte';
+  import { stageBack } from '@/app/stage-back.svelte';
+  import Segmented from '@/lib/ui/Segmented.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   import { fullFx, presetFx } from '@/lib/ui/voice-fx/fx';
   import VoiceFxPanel from '@/lib/ui/voice-fx/VoiceFxPanel.svelte';
@@ -46,6 +48,8 @@
 <div class="cols">
   <div>
     <div id="p-confirm_add"><Toggle label={t('profile.singer.confirm_add')} hint={t('profile.singer.confirm_add_hint')} checked={prefs.ui.confirm_add} onchange={(v) => { prefs.ui.confirm_add = v; prefs.save(); }} /></div>
+    <div id="p-stage_back"><Toggle label={t('profile.singer.stage_back')} hint={t('profile.singer.stage_back_hint')} checked={stageBack.on} onchange={(v) => stageBack.set(v)} /></div>
+    <div class="g" id="p-stage_leave"><span class="cap">{t('profile.singer.stage_leave')}</span><Segmented label={t('profile.singer.stage_leave')} value={stageBack.leave} options={(['ask', 'pause', 'keep'] as const).map((v) => ({ value: v, label: t(`profile.singer.stage_leaves.${v}`) }))} onchange={(v) => stageBack.setLeave(v)} /><small>{t('profile.singer.stage_leave_hint')}</small></div>
     <div id="p-fill_in"><Toggle label={t('profile.singer.fill_in')} hint={t('profile.singer.fill_in_hint')} checked={me.singer.fill_in} onchange={(v) => change({ fill_in: v })} /></div>
     <div id="p-record"><Toggle label={t('profile.singer.record')} hint={t('profile.singer.record_hint')} checked={me.singer.save_recordings} disabled={session.info?.features.recording === false} onchange={(v) => change({ save_recordings: v })} />{#if session.info?.features.recording === false}<p class="why">{t(session.isOwner ? 'profile.singer.record_off_mine' : 'profile.singer.record_off')}{#if session.isOwner} <a href="/settings/scenario?f=f_recording">{t('profile.singer.record_open')}</a>{/if}</p>{/if}</div>
     <div id="p-public"><Toggle label={t('profile.singer.public')} hint={t('profile.singer.public_hint')} checked={me.singer.public_scores} onchange={(v) => change({ public_scores: v })} /></div>

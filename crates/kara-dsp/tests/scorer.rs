@@ -547,3 +547,199 @@ fn said_lines_count_the_time() {
     show("nothing but rap", &r);
     assert!(r.total >= 95.0 && live >= 95.0 && r.lines.iter().all(|l| l.judge == Judge::Perfect));
 }
+
+// ---- one voice for a song with parts ----
+
+/// Adds a line of part B over each of these lines: other words in another rhythm, a fourth or so apart.
+fn with_b(c: &Chart, over: &[usize]) -> Chart {
+    let mut c = c.clone();
+    for &l in over {
+        let (a, b) = (c.lines[l].start_ms, c.lines[l].end_ms);
+        let at = c.lines.len() as u32;
+        c.lines.push(Line { id: format!("B{l}"), part: Part::B, start_ms: a + 150, end_ms: b - 200, ..c.lines[l].clone() });
+        for (k, t) in (a + 150..b - 550).step_by(420).enumerate() {
+            let below = c.notes.iter().filter(|n| n.line == Some(l as u32) && n.start_ms < t + 380 && n.end_ms > t).map(|n| n.midi).fold(f32::MAX, f32::min);
+            let below = if below == f32::MAX { 60.0 } else { below };
+            c.notes.push(Note { start_ms: t, end_ms: t + 380, midi: below - [5.0, 4.0, 3.0][k % 3], part: Part::B, line: Some(at), token: Some(k as u32), confidence: 0.9 });
+        }
+    }
+    c.notes.sort_by_key(|n| (n.start_ms, n.end_ms));
+    c
+}
+fn only(c: &Chart, keep: impl Fn(&str) -> bool) -> Chart {
+    let mut c = c.clone();
+    let lines = c.lines.clone();
+    c.notes.retain(|n| keep(&lines[n.line.unwrap() as usize].id));
+    c
+}
+fn run(c: &Chart, f0: Option<&F0Track>, part: Part, frames: &[PitchFrame]) -> (Vec<(f64, LiveScore)>, ScoreResult) {
+    let mut s = Scorer::new(c, part, 0, N);
+    if let Some(f) = f0 { s = s.with_reference(f) }
+    let live = frames.iter().filter_map(|f| s.push(f.clone()).map(|l| (f.t_ms, l))).collect();
+    (live, s.finish())
+}
+fn steady_live(live: &[(f64, LiveScore)], after: f64, drop: f32) {
+    for w in live.windows(2).filter(|w| w[0].0 > after) {
+        assert!(w[1].1.total > w[0].1.total - drop, "{} -> {} at {}", w[0].1.total, w[1].1.total, w[1].0);
+    }
+}
+fn ids(live: &[(f64, LiveScore)]) -> Vec<&str> {
+    live.iter().filter_map(|l| l.1.last_line.as_ref()).map(|l| l.line_id.as_str()).collect()
+}
+const OVER: [usize; 5] = [1, 2, 5, 8, 9];
+
+#[test]
+fn a_solo_singer_may_keep_to_one_part() {
+    for seed in 1..=6 {
+        let (c, f0) = song(seed, 12);
+        let duet = with_b(&c, &OVER);
+        for style in [PERFECT, AMATEUR] {
+            let frames = sing(&c, &f0, &style, seed);
+            for f in [Some(&f0), None] {
+                let (live, r) = run(&duet, f, Part::All, &frames);
+                let (alone_live, alone) = run(&c, f, Part::All, &frames);
+                show("A over B", &r);
+                assert_eq!(r, alone);
+                let mut order = ids(&live);
+                order.sort_by_key(|i| i[1..].parse::<usize>().unwrap());
+                assert_eq!(order, ids(&alone_live));
+                assert!((live.last().unwrap().1.total - alone.total).abs() < 1.5);
+            }
+        }
+        // While singing, the other line is neither held against the singer nor reported.
+        let (live, _) = run(&duet, Some(&f0), Part::All, &sing(&c, &f0, &PERFECT, seed));
+        steady_live(&live, 4000.0, 3.0);
+        assert!(live.iter().filter_map(|l| l.1.last_line.as_ref()).all(|l| l.judge != Judge::Miss));
+    }
+}
+
+#[test]
+fn each_passage_is_decided_by_itself() {
+    let (c, f0) = song(3, 12);
+    let duet = with_b(&c, &OVER);
+    // B in the second and the last passage.
+    let mine = |id: &str| !matches!(id, "L2" | "L9" | "B1" | "B5" | "B8");
+    let sung = only(&duet, mine);
+    let frames = sing(&sung, &f0, &PERFECT, 3);
+    let (live, r) = run(&duet, None, Part::All, &frames);
+    show("A, B, A, A, B", &r);
+    assert_eq!(r, run(&sung, None, Part::All, &frames).1);
+    assert!(r.total > 95.0 && r.coverage > 0.99 && r.lines.len() == 12 && r.lines.iter().all(|l| mine(&l.line_id)));
+    assert!(ids(&live).len() == 12 && ids(&live).into_iter().all(mine));
+    steady_live(&live, 4000.0, 3.0);
+    // The original singer's line follows part A.
+    assert!(run(&duet, Some(&f0), Part::All, &frames).1.total > 95.0);
+}
+
+#[test]
+fn singing_neither_part_is_missed_once() {
+    let (c, f0) = song(3, 12);
+    let duet = with_b(&c, &OVER);
+    let quiet = |t: f64| OVER.iter().any(|l| t > c.lines[*l].start_ms as f64 - 100.0 && t < c.lines[*l].end_ms as f64 + 100.0);
+    let frames: Vec<PitchFrame> = sing(&c, &f0, &PERFECT, 3).into_iter().map(|f| if quiet(f.t_ms) { PitchFrame { midi: None, confidence: 0.0, rms_db: -72.0, ..f } } else { f }).collect();
+    let (live, r) = run(&duet, None, Part::All, &frames);
+    let alone = run(&c, None, Part::All, &frames).1;
+    show("silent in the passages", &r);
+    let missed = |r: &ScoreResult| r.lines.iter().filter(|l| l.judge == Judge::Miss).count();
+    assert_eq!((missed(&r), r.lines.len()), (OVER.len(), 12));
+    assert!((r.total - alone.total).abs() < 4.0, "{} vs {}", r.total, alone.total);
+    assert_eq!(ids(&live).len(), 12);
+}
+
+#[test]
+fn the_end_of_a_line_may_be_given_up_for_the_next() {
+    // Four notes of A, of which the last one goes on under the first note of B.
+    let l = |id: &str, a: u32, b: u32, part| Line { id: id.into(), start_ms: a, end_ms: b, part, background: false, spoken: None, tokens: vec![], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 };
+    let n = |a: u32, b: u32, midi: f32, part, line| Note { start_ms: a, end_ms: b, midi, part, line: Some(line), token: None, confidence: 0.9 };
+    let (a, b) = (Part::A, Part::B);
+    let chart = Chart {
+        version: 1, song_id: "x".into(), offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![], lines: vec![l("A", 1000, 4000, a), l("B", 3200, 6000, b)],
+        notes: vec![n(1000, 1700, 60.0, a, 0), n(1700, 2400, 62.0, a, 0), n(2400, 3100, 64.0, a, 0), n(3200, 4000, 60.0, a, 0), n(3200, 3900, 67.0, b, 1), n(3900, 4800, 65.0, b, 1), n(4800, 6000, 64.0, b, 1)],
+    };
+    let sing = |last_a: bool| {
+        constant(&chart, |i| {
+            let t = i as u32 * 10;
+            chart.notes.iter().filter(|n| (n.start_ms..n.end_ms).contains(&t)).find(|n| n.start_ms != 3200 || (n.part == a) == last_a || t >= 3900).map(|n| n.midi)
+        })
+    };
+    for last_a in [true, false] {
+        let (live, r) = run(&chart, None, Part::All, &sing(last_a));
+        show("handover", &r);
+        assert!(r.lines.len() == 2 && r.breakdown.pitch > 97.0 && r.lines.iter().all(|l| l.score > 85.0), "{:?}", r.lines);
+        assert_eq!(ids(&live), ["A", "B"]);
+    }
+    // Neither of the two: both were there to sing.
+    let silent: Vec<PitchFrame> = sing(true).into_iter().map(|f| if (3200.0..3900.0).contains(&f.t_ms) { PitchFrame { midi: None, confidence: 0.0, ..f } } else { f }).collect();
+    assert!(run(&chart, None, Part::All, &silent).1.breakdown.pitch < 85.0);
+}
+
+#[test]
+fn unison_and_two_singers_are_unchanged() {
+    let (c, f0) = song(4, 8);
+    // B sings the same an octave higher: nothing to choose, both lines count.
+    let mut both = c.clone();
+    for i in 0..8 { both.lines.push(Line { id: format!("B{i}"), part: Part::B, ..c.lines[i].clone() }) }
+    both.notes.extend(c.notes.iter().map(|n| Note { part: Part::B, line: n.line.map(|l| l + 8), midi: n.midi + 12.0, ..n.clone() }));
+    let r = run(&both, None, Part::All, &sing(&c, &f0, &PERFECT, 4)).1;
+    show("unison", &r);
+    assert!(r.lines.len() == 16 && r.total > 90.0);
+    // With a singer for each part, everybody has their own lines, sung or not.
+    let duet = with_b(&c, &[1, 2, 5]);
+    let frames = sing(&c, &f0, &PERFECT, 4);
+    assert_eq!(run(&duet, None, Part::A, &frames).1, run(&c, None, Part::A, &frames).1);
+    let r = run(&duet, None, Part::B, &frames).1;
+    assert!(r.lines.len() == 3 && r.total < 50.0);
+}
+
+#[test]
+fn a_shared_line_may_have_two_melodies() {
+    let (c, f0) = song(3, 12);
+    let duet = with_b(&c, &OVER);
+    // The same notes, but in one line that both sing.
+    let mut shared = duet.clone();
+    shared.lines.truncate(12);
+    for l in OVER { shared.lines[l].part = Part::All }
+    for n in &mut shared.notes { if n.line.is_some_and(|l| l >= 12) { n.line = Some(OVER[n.line.unwrap() as usize - 12] as u32) } }
+    let mine = |id: &str| !id.starts_with('B');
+    for sung in [only(&duet, mine), only(&duet, |id| !OVER.iter().any(|l| id == format!("L{l}")))] {
+        let frames = sing(&sung, &f0, &PERFECT, 3);
+        let (live, r) = run(&shared, None, Part::All, &frames);
+        show("one of two melodies", &r);
+        assert!(r.total > 95.0 && r.coverage > 0.99 && r.lines.len() == 12, "{}", r.total);
+        assert_eq!(ids(&live).len(), 12);
+    }
+    let frames = sing(&only(&duet, mine), &f0, &PERFECT, 3);
+    assert!(run(&shared, None, Part::A, &frames).1.total > 95.0);
+}
+
+#[test]
+fn notes_without_lyrics_have_parts_too() {
+    let (c, f0) = song(2, 12);
+    let mut duet = with_b(&c, &OVER);
+    duet.lines.clear();
+    duet.notes.iter_mut().for_each(|n| (n.line, n.token) = (None, None));
+    let mut alone = c.clone();
+    alone.lines.clear();
+    alone.notes.iter_mut().for_each(|n| (n.line, n.token) = (None, None));
+    let frames = sing(&c, &f0, &PERFECT, 2);
+    let (r, a) = (run(&duet, None, Part::All, &frames).1, run(&alone, None, Part::All, &frames).1);
+    assert_eq!((r.total, r.max_combo, r.coverage, r.lines.len()), (a.total, a.max_combo, a.coverage, a.lines.len()));
+}
+
+#[test]
+fn chopped_vocals_between_the_lines_do_not_count() {
+    let (c, f0) = song(2, 12);
+    let mut cut = c.clone();
+    let end = c.lines.iter().map(|l| l.end_ms).max().unwrap() + 2_000;
+    for i in 0..100 {
+        cut.notes.push(Note { start_ms: end + i * 180, end_ms: end + i * 180 + 150, midi: 70.0, line: None, token: None, ..c.notes[0].clone() });
+    }
+    let frames = sing(&c, &f0, &PERFECT, 2);
+    let (r, plain) = (run(&cut, None, Part::All, &frames).1, run(&c, None, Part::All, &frames).1);
+    assert_eq!((r.total, r.coverage, r.lines.len()), (plain.total, plain.coverage, plain.lines.len()));
+    assert_eq!(cut.sung_notes().count(), c.sung_notes().count());
+    // Without lyrics nothing tells them apart.
+    cut.lines.clear();
+    cut.notes.iter_mut().for_each(|n| (n.line, n.token) = (None, None));
+    assert_eq!(cut.sung_notes().count(), cut.notes.len());
+}

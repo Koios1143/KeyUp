@@ -17,8 +17,8 @@ export default {
   crop: { title: '画像を調整', hint: 'ドラッグで移動、ホイールか2本指で拡大・縮小', zoom: '拡大・縮小', left: '左に90度回転', right: '右に90度回転', use: 'この画像を使う', bad: '画像を読み込めません。JPG、PNG、WebPのファイルを使用してください。' },
   login: {
     title: 'ユーザーを選択', create: 'アカウントを作成', guest: 'ゲストとして使う', back: '戻る', has_pin: 'PINが必要', empty: 'このホストにはアカウントがありません', load_failed: 'ユーザーを読み込めません', scroll: 'ユーザー',
-    pin_title: 'PINを入力', pin_wrong: 'PINが正しくありません', pin_clear: '1文字削除', pin_ok: 'ログイン', pin_count: '{n}桁入力済み', pin_text: 'PIN', pin_letters: '通常のキーボードを使う', pin_digits: 'テンキーを使う', locked: '試行回数が多すぎます。時間をおいて再試行してください。', host_only: 'このアカウントはPINが未設定のため、ホストでのみログインできます。',
-    name: '名前', name_hint: '24文字まで', name_need: '名前を入力してください', name_taken: 'この名前はすでに使われています', color: '色', custom: 'カスタムの色', optional: 'アイコンとPIN（任意）', avatar: 'アイコンを選択', avatar_change: 'アイコンを変更', avatar_remove: 'アイコンを削除', pin: 'PIN', pin_hint: '{n}桁以上の数字。ほかの端末からログインするときに入力します。', pin_bad: 'PINは{n}桁以上の数字で入力してください', code: 'ルーム番号', code_hint: '外部ネットワークから参加するときに必要です。番号はステージに表示されます。', code_bad: 'ルーム番号が正しくありません', submit: '作成', part_failed: 'アカウントを作成しましたが、アイコンか色を保存できませんでした。マイページでもう一度設定してください。', disabled: 'このホストではアカウントを作成できません。オーナーに問い合わせてください。', outside: '外部ネットワークからはアカウントを作成できません。ホストと同じネットワークに接続して作成するか、オーナーに依頼してください。',
+    pin_title: 'PINを入力', pin_wrong: 'PINが正しくありません', pin_clear: '1文字削除', pin_ok: 'ログイン', pin_count: '{n}桁入力済み', pin_text: 'PIN', pin_letters: '通常のキーボードを使う', pin_digits: 'テンキーを使う', locked: '試行回数が多すぎます。時間をおいて再試行してください。', host_only: 'このアカウントはPINが未設定のため、ホストでのみログインできます。', no_pin: 'このアカウントはPINが未設定のため、ここからはログインできません。オーナーに、設定 →「ユーザー」でPINの設定を依頼してください。',
+    name: '名前', name_hint: '24文字まで', name_need: '名前を入力してください', name_taken: 'この名前はすでに使われています', color: '色', custom: 'カスタムの色', optional: 'アイコンとPIN（任意）', optional_photo: 'アイコン（任意）', avatar: 'アイコンを選択', avatar_change: 'アイコンを変更', avatar_remove: 'アイコンを削除', pin: 'PIN', pin_hint: '{n}桁以上の数字。ほかの端末からログインするときに入力します。', pin_bad: 'PINは{n}桁以上の数字で入力してください', code: 'ルーム番号', code_hint: '外部ネットワークから参加するときに必要です。番号はステージに表示されます。', code_bad: 'ルーム番号が正しくありません', code_need: 'ルーム番号を入力してください', submit: '作成', part_failed: 'アカウントを作成しましたが、アイコンか色を保存できませんでした。マイページでもう一度設定してください。', disabled: 'このホストではアカウントを作成できません。オーナーに問い合わせてください。',
     create_off: 'ホストがアカウントの作成をオフにしています',
     guest_name: 'ゲストの名前（任意）', guest_hint: 'ゲストは予約、歌唱、採点ができます。24時間以上使わないと、成績とお気に入りは削除されます。', convert_title: 'アカウントに移行', convert_hint: '今回の成績、お気に入り、バッジはすべて引き継がれます。', convert_submit: 'アカウントに移行',
   },
@@ -37,6 +37,8 @@ export default {
     avatar: 'アイコンを変更', avatar_off: 'アイコンを削除', banner: 'バナーを変更', banner_off: 'バナーを削除', save: '保存', saved: 'カードを更新しました', image_saved: '画像を更新しました', name_taken: 'この名前はすでに使われています',
   },
   singer: {
+    stage_back: '自動でステージに戻る', stage_back_hint: 'このパソコンやスマホから曲が予約されたとき、または予約曲があって30秒間操作がないときに、このパソコンがステージへ戻ります。この端末だけに適用されます。',
+    stage_leave: 'ステージを離れるとき', stage_leave_hint: '再生中の曲をどうするかを選びます。この端末だけに適用されます。', stage_leaves: { ask: '毎回確認', pause: '一時停止', keep: '再生を続ける' },
     confirm_add: '予約前に確認', confirm_add_hint: '押し間違いを防ぎます。オフにすると、押した時点で予約または割り込み予約します。',
     fx: '自分のマイクエフェクトを使う', fx_hint: 'ログイン中、自分が歌う番になると自動で適用します。オフのときは、マイク側の設定を使います。', fx_mine: '自分のエフェクト', fx_edit: '調整', fx_title: '自分のマイクエフェクト', fx_custom: 'カスタム', fx_where: '変更は自動で保存されます。音程補正とボイスチェンジは、ホストが歌声を出力しているときのみ機能します。',
     guide: 'ガイドボーカルの音量', guide_hint: '歌唱中に流れるガイドボーカルの音量です。0にすると聞こえません。', fill_in: '自動ガイドボーカル', fill_in_hint: '歌が途切れると、ガイドボーカルが続きを歌います。', record: '録音を保存', record_hint: '歌声をホストに保存します。聴けるのは自分、一緒に歌った人、ホストのオーナーのみです。マイクを共用する場合は、全員がオンのときのみ録音します。', record_off: 'オーナーが録音をオフにしています。', record_off_mine: 'このホストの録音はオフになっています。', record_open: '設定でオンにする', public: '成績を公開', public_hint: '同じホストの人に成績、音域、バッジを公開し、ランキングにも載ります。',
@@ -46,7 +48,7 @@ export default {
   result: {
     title: '採点結果', total: '総合得点', gone: '成績が見つかりません', private: 'このユーザーは成績を公開していません', no_score: '採点なし', no_score_hint: 'この曲に音程データがないか、歌唱時に採点がオフになっていました。', simple_hint: 'この曲は音楽、動画、歌詞のみで、採点に対応していません。', song_gone: 'この曲はライブラリから削除されています。', best: '自己ベスト', bonus: 'テクニック加点 {n}', combo: '最長{n}フレーズ連続', coverage: '歌った割合 {n}%', partial: '曲の一部しか歌っていないため、ランキングの対象外です。', difficulty: { easy: 'やさしい', normal: '標準', hard: 'きびしい' }, scoring: '採点：{d}', rate: 'テンポ{n}倍', with: '一緒に歌った人：{names}', singer_gone: '削除済みのユーザー',
     again: 'もう一度歌う', share: '共有', ranking: 'ランキング', play: '録音を再生', pause: '録音を一時停止', play_line: 'このフレーズを再生', practice: 'このフレーズを練習', record_failed: '録音を再生できません',
-    remove: '成績を削除', remove_ask: '「{title}」のこの成績を削除しますか？', remove_hint: '得点、経験値、録音も削除されます。元に戻せません。', removed: '成績を削除しました', record_remove: '録音を削除', record_ask: 'この録音を削除しますか？', record_remove_hint: '成績は残ります。一緒に歌った録音は、全員の成績から削除されます。元に戻せません。', record_removed: '録音を削除しました',
+    remove: '成績を削除', remove_ask: '「{title}」のこの成績を削除しますか？', remove_hint: '得点、経験値、録音も削除されます。元に戻せません。', removed: '成績を削除しました', record_remove: '録音を削除', record_ask: 'この録音を削除しますか？', record_remove_hint: '成績は残りますが、録音は元に戻せません。1本のマイクを一緒に使った場合は、相手の録音も削除されます。', record_removed: '録音を削除しました',
     breakdown: '採点項目', explain: { pitch: '各音と目標の音との差', stability: 'ロングトーンの安定度（ビブラートを除く）', expression: '声の強弱が原曲に近いか', rhythm: '各音の出だしのタイミング', long_tone: '長い音を最後まで伸ばせているか', technique: 'ビブラート、しゃくり、こぶしなど' },
     map: '音程', map_hint: 'ドラッグで移動、フレーズを押すと詳細を表示', map_label: '曲全体の音程グラフ。左右の方向キーで移動', target: '目標の音', voice: '自分の歌声', voice_of: '{name}の歌声', off: '半音以上のずれ', zoom: '拡大・縮小', prev: '前のフレーズ', next: '次のフレーズ', no_chart: 'この曲には音程データがありません', no_trace: '歌声の音程データが残っていません', octave: '目標と同じオクターブに換算済み',
     lines: 'フレーズ別', all: 'すべて', weak: '要練習', no_weak: '練習が必要なフレーズはありません', cents_high: '平均{n}セント高め', cents_low: '平均{n}セント低め', cents_ok: '音程のずれ{n}セント以内', late: '{n} ms遅れ', early: '{n} ms早め', on_time: 'タイミング良好', line_n: 'フレーズ{n}',

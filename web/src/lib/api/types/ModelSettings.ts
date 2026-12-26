@@ -29,6 +29,10 @@ split_backing: boolean,
  */
 read_titles: boolean, 
 /**
- * 有值時，需要模型的匯入交給這台主機處理，完成後把歌曲抓回本機。
+ * 需要模型的匯入交給這些主機處理，完成後把歌曲抓回本機。哪一台有空就給哪一台；最多 8 台。
  */
-compute_host?: ComputeHost | null, };
+compute_hosts: Array<ComputeHost>, 
+/**
+ * 本機算得動時也優先交給它們。
+ */
+prefer_hosts: boolean, };

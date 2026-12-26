@@ -52,6 +52,9 @@ model! {
         /// 替房間點的歌：沒有人守在匯入頁，所以缺少模型時不停下來等。伺服器依 `enqueue_room` 填寫，用戶端不必送。
         #[serde(default)]
         pub for_room: bool,
+        /// 超過這個長度（分鐘）就不下載。伺服器依派對規則與送出的人填寫，用戶端送的不採用。
+        #[serde(default)]
+        pub max_minutes: Option<u32>,
     }
 }
 model! {
@@ -73,6 +76,19 @@ model! {
     }
 }
 model! { pub enum JobState { Queued, Running, WaitingForGpu, WaitingForHost, DownloadingModel, /** 等使用者決定缺少的模型，見 `needs_models`。 */ WaitingForModels, Done, Failed, Cancelled } }
+model! {
+    pub struct GpuWait {
+        pub needed_mb: u32,
+        pub free_mb: u32,
+        /// 已經等了約一分鐘，而且「均衡」的模型需要的記憶體較少。
+        #[serde(default)]
+        pub try_smaller: bool,
+    }
+}
+impl GpuWait {
+    /// 畫面上看不看得出差別：GB 取到小數一位，需要的進位、剩下的捨去，才不會出現需要與剩餘相同卻還在等的情形。
+    pub fn looks_like(&self, o: &Self) -> bool { let shown = |w: &Self| ((w.needed_mb * 10).div_ceil(1024), w.free_mb * 10 / 1024, w.try_smaller); shown(self) == shown(o) }
+}
 model! {
     pub struct ImportJob {
         pub id: Id,
@@ -108,6 +124,9 @@ model! {
         /// 需要尚未安裝的模型。工作停在這裡等使用者決定，其他歌曲照常進行。
         #[serde(default)]
         pub needs_models: Option<ModelRequest>,
+        /// `waiting_for_gpu` 時還差多少記憶體，其他狀態為 null。
+        #[serde(default)]
+        pub gpu: Option<GpuWait>,
         #[serde(default)]
         pub notes: Vec<JobNote>,
         pub stages: Vec<StageStatus>,
@@ -143,7 +162,19 @@ model! {
         #[serde(default)] pub songs: Option<u32>,
         /// 新歌經過哪些主機，第一個是那台自己，最後一個負責處理。
         #[serde(default)] pub path: Vec<ComputeHop>,
+        /// 那台再把新歌分給哪些主機，包含更後面的。
+        #[serde(default)] pub hosts: Vec<ComputeHop>,
+        /// 正在處理或排隊的工作，不含等使用者決定的。舊版沒有這一項。
+        #[serde(default)] pub busy: Option<u32>,
+        /// 同時處理幾首；0 是舊版，不知道。
+        #[serde(default)] pub parallel: u32,
+        /// 實際使用的等級，不會是 auto。
+        #[serde(default)] pub tier: Option<crate::ModelTier>,
     }
+}
+model! {
+    /// 已配對的一台處理主機。
+    pub struct ComputeHostState { pub url: String, pub name: String, /** 正在替這台處理的歌曲數 */ pub jobs: u32, pub status: ComputeStatus }
 }
 model! { pub struct ComputeHop { pub id: Id, pub name: String, #[serde(default)] pub gpu: Option<String> } }
 model! {
@@ -156,13 +187,15 @@ model! {
         pub older: u32,
         /// 還沒下載的大小。
         pub missing_bytes: f64,
+        /// 下載到這台的歌佔用的大小。
+        #[serde(default)] pub used_bytes: f64,
         /// 正在傳輸的歌。
         #[serde(default)] pub now: Option<LibraryTransfer>,
         #[serde(default)] pub error: Option<ApiError>,
     }
 }
 model! { pub struct LibraryTransfer { pub title: String, pub upload: bool, pub progress: f32 } }
-model! { pub struct ComputePlaylist { pub id: Id, pub name: String, pub count: u32, pub missing: u32, pub missing_bytes: f64 } }
+model! { pub struct ComputePlaylist { pub id: Id, pub name: String, /** 在哪一台主機 */ #[serde(default)] pub host: String, pub count: u32, pub missing: u32, pub missing_bytes: f64 } }
 model! { pub enum SyncState { Running, Waiting, Stopped, Done, Failed } }
 model! {
     /// 從運算主機把歌單下載到本機的進度。
@@ -285,6 +318,9 @@ model! {
         /// 開始唱的時間；還沒聽過，或沒有人唱時為 null。
         #[serde(default)]
         pub first_voice_ms: Option<u32>,
+        /// 見 `Song.duet_model`。只是提議，不影響匯入。
+        #[serde(default)]
+        pub duet_model: Option<String>,
     }
 }
 model! {

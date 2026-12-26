@@ -16,6 +16,6 @@ message: string, retryable: boolean,
  */
 items?: Array<NeededItem>, 
 /**
- * `QueueLimit` 時是誰的上限、幾首。其他錯誤沒有。
+ * `QueueLimit` 時是誰的上限、幾首；`SongTooLong` 時 `max` 是幾分鐘。其他錯誤沒有。
  */
 limit?: LimitHit, };

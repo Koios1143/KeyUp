@@ -12,10 +12,11 @@
   import { clock } from '@/lib/ui/format';
   import { isNew } from './extra';
   import { lib } from './library.svelte';
+  import { hitOf, online } from './online.svelte';
 
   export type Place = { x: number; y: number; h: number; /** 離選取多遠，0 到 1 */ far: number; /** 離中央多近，1 是正中央；大小跟著它連續變化，不會突然跳一下 */ near: number };
   let { song: s, on, open, narrow, place: p, rem, at, today, onclick, cover = $bindable() }: { song: Song; on: boolean; /** 選中的列展開 */ open: boolean; narrow: boolean; place: Place; rem: number; /** 待唱第幾首，0 是正在播放 */ at: number | undefined; today: number; onclick: () => void; cover?: HTMLElement } = $props();
-  let box = $state<HTMLElement>();
+  let box = $state<HTMLElement>(); const web = $derived(hitOf(s)), job = $derived(web && online.job(web));
   const best = $derived(mine.best.get(s.id)?.score), diff = $derived(difficulty(s)), tone = $derived(levelColor(s.difficulty ?? 1)), yes = $derived(lib.picking && lib.picked.has(s.id)), big = $derived(p.near > 0.5);
   // 外框與焦點框用同一條線。寬度往右超出畫面。
   const h = $derived(Math.round(p.h * 10) / 10), slant = $derived(h * 0.2), radius = $derived(prefs.ui.theme.radius_px * rem), block = $derived((narrow ? 54 + 8 * p.near : 66 + 16 * p.near) * rem);
@@ -24,11 +25,11 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events -->
-<li id="opt-{s.id}" data-song={s.id} role="option" aria-selected={lib.picking ? yes : on} class={{ on: big, mid: p.near > 0, open, narrow }} style:height="{h}px" style:clip-path="path('{edge}')" style:--h="{h}px" style:--s="{slant}px" style:--l="{block}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)" style:--x="{p.x}px" style:--far={p.far} style:--n={Math.round(p.near * 200) / 200} {onclick}>
-  <span class="art" bind:this={box}>{#if s.cover}<img src={fileUrl(s.id, s.cover.path)} alt="" decoding="async" draggable="false" />{:else}<i style:background={s.color ?? '#2a2a30'}></i>{/if}</span><span class="side"></span>
-  {#if s.mode === 'simple'}<span class="lv plain" title={t('import.simple_hint')}>{t('import.simple_tag')}</span>{:else if !s.readiness.stems}<span class="lv wait">{t('songs.not_ready')}</span>{:else if diff}<span class="lv num" style:background={tone.bg} style:color={tone.ink} title={t('songs.difficulty')}><span class="sr">{t('songs.difficulty')} </span>{diff.text}</span>{:else}<span class="lv wait" title={t('songs.difficulty')}>–</span>{/if}
+<li id="opt-{s.id}" data-song={s.id} role="option" aria-selected={lib.picking ? yes : on} class={{ on: big, mid: p.near > 0, open, narrow, web }} style:height="{h}px" style:clip-path="path('{edge}')" style:--h="{h}px" style:--s="{slant}px" style:--l="{block}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)" style:--x="{p.x}px" style:--far={p.far} style:--n={Math.round(p.near * 200) / 200} {onclick}>
+  <span class="art" bind:this={box}>{#if s.cover}<img src={fileUrl(s.id, s.cover.path)} alt="" decoding="async" draggable="false" referrerpolicy="no-referrer" />{:else}<i style:background={s.color ?? '#2a2a30'}></i>{/if}</span><span class="side"></span>
+  {#if web}<span class="lv wait">{t('songs.web.tag')}</span>{:else if s.mode === 'simple'}<span class="lv plain" title={t('import.simple_hint')}>{t('import.simple_tag')}</span>{:else if !s.readiness.stems}<span class="lv wait">{t('songs.not_ready')}</span>{:else if diff}<span class="lv num" style:background={tone.bg} style:color={tone.ink} title={t('songs.difficulty')}><span class="sr">{t('songs.difficulty')} </span>{diff.text}</span>{:else}<span class="lv wait" title={t('songs.difficulty')}>–</span>{/if}
   <div class="txt"><b class="cut">{s.title}</b>
-    <small class="num">{#if at !== undefined}<span class="m strong"><ListMusic size={15 * rem} aria-hidden="true" />{at ? t('songs.in_queue', { n: at }) : t('songs.now')}</span>{:else if isNew(s, today)}<span class="m strong">{t('songs.fresh')}</span>{/if}{#if s.away}<span class="m" title={t('songs.away')}><CloudDownload size={16 * rem} aria-label={t('songs.away')} /></span>{/if}{#if session.isFavorite(s.id)}<span class="m"><Heart size={14 * rem} fill="currentColor" aria-label={t('songs.filter.favorites')} /></span>{/if}<span class={['cut', { none: !s.artist }]}>{s.artist || t('songs.no_artist')}</span><span>{clock(s.duration_ms)}</span></small></div>
+    <small class="num">{#if at !== undefined}<span class="m strong"><ListMusic size={15 * rem} aria-hidden="true" />{at ? t('songs.in_queue', { n: at }) : t('songs.now')}</span>{:else if job}<span class="m strong">{t(job.temporary ? 'songs.web.getting' : 'songs.web.adding', { n: Math.round(job.progress * 100) })}</span>{:else if web?.song_id}<span class="m strong">{t('import.in_library')}</span>{:else if !web && isNew(s, today)}<span class="m strong">{t('songs.fresh')}</span>{/if}{#if s.away}<span class="m" title={t('songs.away')}><CloudDownload size={16 * rem} aria-label={t('songs.away')} /></span>{/if}{#if session.isFavorite(s.id)}<span class="m"><Heart size={14 * rem} fill="currentColor" aria-label={t('songs.filter.favorites')} /></span>{/if}<span class={['cut', { none: !s.artist }]}>{s.artist || t('songs.no_artist')}</span>{#if s.duration_ms}<span>{clock(s.duration_ms)}</span>{/if}</small></div>
   {#if best && !(big && open)}<span class="em"><Emblem rank={best.rank} size={(42 + (open ? 0 : 12 * p.near)) * rem} /></span>{/if}
   {#if lib.picking}<span class={['ck', { yes }]}>{#if yes}<Check size={18 * rem} strokeWidth={3} />{/if}</span>{/if}
   <span class="hv"></span><span class="fl"></span>
@@ -53,5 +54,7 @@
 
   @media (max-width: 1700px) { .side::after { background: linear-gradient(90deg, #0c0c0f 34%, rgb(12 12 15 / .82) 60%, rgb(12 12 15 / .62) 76%, rgb(12 12 15 / .2) 87%, transparent 94%); } .txt { width: calc(48% - var(--l) - var(--s) - 14px * var(--u)); } .em { left: 50%; } }
   .narrow .txt { width: calc(64% - var(--l) - var(--s)); } .narrow .side::before, .narrow .side::after { background: linear-gradient(90deg, #0c0c0f 40%, rgb(12 12 15 / .93) 60%, rgb(12 12 15 / .4) 76%, transparent 90%); } .narrow .txt b { font-size: calc((19px + 2px * var(--n)) * var(--u)); } .narrow .em { left: 66%; }
+  /* 網路上的標題通常很長，也沒有評級要讓位 */
+  .web .txt, .web.open.on .txt { width: calc(74% - var(--l) - var(--s)); } .web .side::before, .web.mid .side::after { background: linear-gradient(90deg, #0c0c0f 40%, rgb(12 12 15 / .86) 64%, rgb(12 12 15 / .5) 78%, rgb(12 12 15 / .1) 90%); }
   @media (max-height: 520px) { .txt b { font-size: 19px; } li:not(.on) .em { display: none; } }
 </style>

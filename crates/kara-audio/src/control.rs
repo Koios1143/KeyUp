@@ -5,7 +5,7 @@ use crate::deck::{Deck, Tune};
 use crate::shared::{MONITOR_FULL, MONITOR_OFF, MONITOR_WET, Shared};
 use crate::source::SongAudio;
 use kara_core::{Chart, F0Track, MonitorMode, Transport, UnixMs};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::sync::atomic::Ordering::*;
 
 pub(crate) enum DeckCmd {
@@ -38,6 +38,8 @@ pub(crate) struct Control {
     serial: u32,
     /// Seek target and when it was requested.
     pending: Option<(f64, u64)>,
+    /// The song on the deck, for the choice of the guide voice.
+    song: Weak<SongAudio>,
 }
 
 pub(crate) struct Commands {
@@ -55,7 +57,7 @@ fn wrap(ms: f64, l: Option<(f64, f64)>) -> f64 {
 
 impl Control {
     pub fn new(shared: Arc<Shared>) -> Self {
-        Self { shared, transport: Transport::default(), serial: 0, pending: None }
+        Self { shared, transport: Transport::default(), serial: 0, pending: None, song: Weak::new() }
     }
     pub fn position(&self, now: u64) -> f64 {
         let read = self.shared.clock.at(now);
@@ -77,10 +79,16 @@ impl Control {
         // Speed, key and mix stay as they are until the next transport.
         self.transport = Transport { playing: false, position_ms: 0.0, at: 0.0, loop_ms: None, ..self.transport.clone() };
         self.pending = Some((0.0, now));
+        song.set_guide(self.transport.guide_voice);
+        self.song = Arc::downgrade(&song);
         Commands {
             deck: vec![DeckCmd::Loop(None), DeckCmd::Load(song, self.serial, 0.0)],
             analysis: vec![Msg::Load { serial: self.serial, chart: Arc::new(chart.clone()), f0: f0.map(Arc::new) }],
         }
+    }
+    /// Leaves playback alone.
+    pub fn chart(&self, chart: &Chart, f0: Option<F0Track>) -> Commands {
+        Commands { deck: vec![], analysis: vec![Msg::Chart { serial: self.serial, chart: Arc::new(chart.clone()), f0: f0.map(Arc::new) }] }
     }
     pub fn unload(&mut self) -> Commands {
         self.serial += 1;
@@ -112,6 +120,9 @@ impl Control {
             deck.push(DeckCmd::Tune(Tune::new(t.rate, t.key as f32)));
             self.shared.key.set((t.key as f32).clamp(-12.0, 12.0));
             analysis.push(Msg::Tune { key: t.key, rate: t.rate });
+        }
+        if let Some(song) = self.song.upgrade() {
+            song.set_guide(t.guide_voice);
         }
         let s = &self.shared;
         let gain = |v: f32| if v.is_finite() { v.clamp(0.0, 2.0) } else { 0.0 };

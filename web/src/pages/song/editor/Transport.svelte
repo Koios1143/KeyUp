@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { AudioLines, Gauge, Pause, Play, Repeat } from '@lucide/svelte';
+  import { AudioLines, Gauge, KeyboardMusic, Pause, Play, Repeat, Square } from '@lucide/svelte';
   import { t } from '@/lib/i18n';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
@@ -22,7 +22,7 @@
   <label class="rate"><Gauge size={20} /><span class="sr">{t('common.rate')}</span><select value={p.rate} onchange={(e) => p.setRate(Number(e.currentTarget.value))}>{#each RATES as r (r)}<option value={r}>{r}×</option>{/each}</select></label>
   {#if p.sources.length > 1}{#if compact || w < 760}<select class="src" aria-label={t('editor.source_label')} value={p.source} onchange={(e) => { const s = e.currentTarget.value as typeof p.source; p.setSource(s); if (!compact) void ed.wave(s); }}>{#each p.sources as s (s)}<option value={s}>{t(`editor.stem.${s}`)}</option>{/each}</select>{:else}<Segmented label={t('editor.source_label')} bind:value={source} options={p.sources.map((s) => ({ value: s, label: t(`editor.stem.${s}`) }))} onchange={(s) => { p.setSource(s); void ed.wave(s); }} />{/if}{/if}
   {#if !compact}
-    {#if !ed.simple}<IconButton label={t('editor.guide')} pressed={ed.guide} onclick={() => (ed.guide = !ed.guide)}><AudioLines size={20} /></IconButton>{/if}
+    {#if !ed.simple}<IconButton label={t(ed.humming ? 'editor.hum_stop' : 'editor.hum')} pressed={ed.humming} disabled={!ed.doc.notes.length} onclick={() => run('play_notes')}>{#if ed.humming}<Square size={18} fill="currentColor" />{:else}<KeyboardMusic size={20} />{/if}</IconButton><IconButton label={t('editor.guide')} pressed={ed.guide} onclick={() => (ed.guide = !ed.guide)}><AudioLines size={20} /></IconButton>{/if}
     {#if !ed.untimed}<span class="off"><span>{t('editor.offset.label')}</span><Stepper label={t('editor.offset.label')} min={-30000} max={30000} step={10} value={offset} format={(v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} ms`} onchange={(v) => ed.run(t('editor.op.offset'), L.setOffset(ed.doc, v), 'offset')} /></span>{/if}
   {/if}
   {#if p.failed || !p.sources.length}<p class="bad" role="alert">{t('editor.no_audio')}</p>{/if}

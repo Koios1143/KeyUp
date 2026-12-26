@@ -1,5 +1,6 @@
-import type { HistoryItem, ImportJob, MicConfig, Part, Profile, QueueItem, Room, SingerSlot, Song } from '@/lib/api/types';
+import type { HistoryItem, ImportJob, Line, MicConfig, Part, Profile, QueueItem, Room, SingerSlot, Song } from '@/lib/api/types';
 import { t } from '@/lib/i18n';
+import { EACH as PARTS } from '@/lib/take/plan';
 import { levelOf, permissions, type PartyRule } from '@/pages/remote/permissions';
 
 /** 兩首歌之間：倒數（派對規則的 start_countdown_s）加上成績畫面（show_result_ms）。 */
@@ -21,23 +22,24 @@ export function leftMs(room: Room | null, position: number) {
 }
 export const singerNames = (q: QueueItem) => q.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || q.requested_by?.name || '';
 
-const PARTS: Part[] = ['a', 'b', 'c', 'd'];
-/** 加入或移除一位演唱者；至少保留一位，最多四位。沒有變化時回傳 null。 */
-export function toggleSinger(list: SingerSlot[], p: Profile, member: string | null): SingerSlot[] | null {
+/** 一起唱最多四位，接力最多八位。 */
+export const maxSingers = (relay: boolean) => (relay ? 8 : 4);
+/** 加入或移除一位演唱者；至少保留一位，最多 `max` 位。沒有變化時回傳 null。 */
+export function toggleSinger(list: SingerSlot[], p: Profile, member: string | null, max = 4, keep = false): SingerSlot[] | null {
   const now = list.filter((s) => s.profile), has = now.some((s) => s.profile?.id === p.id);
-  // 移除後往前遞補，否則會空著 A 部沒有人唱。
+  // 移除後往前遞補，否則會空著 A 部沒有人唱。接力（`keep`）時每個人保留原本的，自己分配的句子才不會換人
   if (has) {
     const left = now.filter((s) => s.profile?.id !== p.id), order = left.map((s) => s.part).sort();
-    return left.length ? left.map((s) => ({ ...s, part: PARTS[order.indexOf(s.part)] })) : null;
+    return keep && left.length > 1 ? left : left.length ? left.map((s) => ({ ...s, part: PARTS[order.indexOf(s.part)] })) : null;
   }
-  if (now.length >= PARTS.length) return null;
+  if (now.length >= max) return null;
   return [...now, { part: PARTS.find((x) => !now.some((s) => s.part === x)) ?? 'a', profile: p, mic_id: sharesMic(now) ? now[0].mic_id : null, member_id: member }];
 }
 /** 第 `at` 位換成另一個人，分部與麥克風不變；`at` 等於人數時是加一個人。對方已經在唱就兩人對調。沒有變化時回傳 null。 */
-export function putSinger(list: SingerSlot[], at: number, p: Profile, member: string | null, mics: MicConfig[]): SingerSlot[] | null {
+export function putSinger(list: SingerSlot[], at: number, p: Profile, member: string | null, mics: MicConfig[], max = 4): SingerSlot[] | null {
   const now = list.filter((s) => s.profile), from = now.findIndex((s) => s.profile?.id === p.id);
-  if (from === at || (at >= now.length && (from >= 0 || now.length >= PARTS.length))) return null;
-  if (at >= now.length) return toggleSinger(now, p, member);
+  if (from === at || (at >= now.length && (from >= 0 || now.length >= max))) return null;
+  if (at >= now.length) return toggleSinger(now, p, member, max);
   const phone = (id?: string | null) => mics.some((m) => m.id === id && m.device_id === 'external');
   if (from >= 0 && (phone(now[at].mic_id) || phone(now[from].mic_id))) return now.map((s, i) => (i === at ? { ...s, profile: p, member_id: member, mic_id: null } : i === from ? { ...s, profile: now[at].profile, member_id: now[at].member_id, mic_id: null } : s));
   if (from >= 0) return now.map((s, i) => (i === at ? { ...s, profile: p, member_id: member } : i === from ? { ...s, profile: now[at].profile, member_id: now[at].member_id } : s));
@@ -57,6 +59,25 @@ export function shareMic(l: SingerSlot[], on: boolean, mics: MicConfig[]): Singe
   if (!on) return l.map((s, i) => (i ? { ...s, mic_id: null } : s));
   const list = mics.filter((m) => m.enabled), one = list.find((m) => l.some((s) => s.mic_id === m.id)) ?? list.find((m) => m.profile_id && l.some((s) => s.profile?.id === m.profile_id)) ?? list[0];
   return one ? l.map((s) => ({ ...s, mic_id: one.id })) : null;
+}
+/** 可以選的人：房間裡連線中的、已經選的，以及在主機上加入的訪客。 */
+export function peopleOf(room: Room | null, singers: readonly SingerSlot[], guests: readonly Profile[]) {
+  const m = new Map<string, { p: Profile; member: string | null }>();
+  for (const x of room?.members ?? []) if (x.connected && x.kind !== 'viewer' && x.profile && !m.has(x.profile.id)) m.set(x.profile.id, { p: x.profile, member: x.id });
+  for (const s of singers) if (s.profile && !m.has(s.profile.id)) m.set(s.profile.id, { p: s.profile, member: s.member_id ?? null });
+  for (const p of guests) if (!m.has(p.id)) m.set(p.id, { p, member: null });
+  return [...m.values()];
+}
+/** 每句輪流，伺服器回傳分配之前先這樣顯示。 */
+export function alternate(lines: readonly Pick<Line, 'background'>[], parts: readonly Part[]) { let n = -1; return lines.map((l) => (l.background ? parts[Math.max(0, n) % parts.length] : parts[++n % parts.length])).join(''); }
+/** 把選取的句子分給 `who`（聲部的字母，或 `*` 一起唱）。背景和聲跟著前一句的人。 */
+export function assign(plan: string, lines: readonly Pick<Line, 'background'>[], sel: ReadonlySet<number>, who: string) {
+  const out = [...plan]; lines.forEach((l, i) => { if (sel.has(i)) out[i] = who; else if (l.background && sel.has(i - 1)) out[i] = who === '*' ? out[i] : who; }); return out.join('');
+}
+/** 能不能改這個人要不要錄音，規則和伺服器相同：誰都能替別人退出，改回要錄只有本人可以；沒有拿著手機的人用主機的畫面。 */
+export function mayRecord(room: Room | null, member: string | null, item: QueueItem, who: string, me: string | undefined, on: boolean, fixed: boolean) {
+  if (who === me) return item.singers.some((s) => s.profile?.id === who); if (!on) return !fixed;
+  return !!room?.is_local && room.members.find((m) => m.id === member)?.kind === 'stage' && !room.members.some((m) => m.connected && m.id !== member && m.profile?.id === who);
 }
 /** 再次點歌：同一個人沿用上次的 Key，換人就重新建議。 */
 export const againKey = (h: HistoryItem, me: string | undefined) => (me && h.item.singers.length === 1 && h.item.singers[0].profile?.id === me ? h.item.key : null);
