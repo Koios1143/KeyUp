@@ -220,3 +220,32 @@ fn a_new_sender_and_nonsense_are_handled() {
     assert!(mic.push(&[0.0; 10], 48_000, Capture { index: u64::MAX, at_ns: None }).is_err());
     mic.push(&[f32::NAN, f32::INFINITY, 1e30], 48_000, c).unwrap();
 }
+#[test]
+fn a_phone_that_paused_is_heard_again() {
+    // The numbers of the samples stand still while the phone does not record.
+    for pause in [0.02, 0.03, 0.05, 0.07, 0.09, 0.1, 0.15, 0.2, 0.3, 0.45, 0.8, 3.0] {
+        let (mut mic, mut rx, _) = external_link("x", None);
+        let ns = |s: f64| 1_000_000_000 + (s * 1e9) as u64;
+        let (mut k, mut loud) = (0u64, vec![]);
+        for c in 0..2500 {
+            let now = c as f64 * 0.01;
+            while (k + 1) as f64 * 0.008 + if k >= 250 { pause } else { 0.0 } + 0.004 <= now {
+                let sung = k as f64 * 0.008 + if k >= 250 { pause } else { 0.0 };
+                let x: Vec<f32> = (0..384).map(|i| song((k * 384 + i) as f64 / 48000.0) as f32).collect();
+                mic.push_at(&x, 48_000, Capture { index: k * 384, at_ns: Some(ns(sung)) }, ns(sung + 0.012)).unwrap();
+                k += 1;
+            }
+            rx.begin(ns(now), 480);
+            let mut q = [0.0; QUANTUM];
+            let mut peak = 0.0f32;
+            for _ in 0..7 + c % 2 {
+                rx.pull(&mut q);
+                peak = q.iter().fold(peak, |a, v| a.max(v.abs()));
+            }
+            loud.push(peak);
+        }
+        let back = 2.0 + pause + 2.0;
+        let heard = loud[(back * 100.0) as usize..].iter().filter(|p| **p > 0.01).count() as f64 / (2500.0 - back * 100.0);
+        assert!(heard > 0.95, "pause of {pause} s: heard {heard:.2}");
+    }
+}

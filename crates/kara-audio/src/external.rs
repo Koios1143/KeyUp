@@ -100,6 +100,10 @@ const STALL_NS: f64 = 5e8;
 /// Lateness is judged by the worst packet of each 0.1 s over the last 8 s.
 const SLOT_NS: u64 = 100_000_000;
 const SLOTS: usize = 80;
+/// Slots that are enough to tell a lasting change from a stall.
+const RECENT: usize = 5;
+/// Too far from the right position for anything gentle.
+const FAR_OFF_NS: f64 = 8e7;
 /// Beyond this it is better to lose a syllable than to make everyone wait.
 const MAX_LATENESS_NS: f64 = 1.5e8;
 
@@ -161,6 +165,15 @@ impl ExternalMic {
         }
         while self.slots.len() > SLOTS {
             self.slots.pop_front();
+        }
+        // A phone that paused goes on with the next number, so from then on everything is later.
+        // Waiting for the old times to expire would lose seconds of the voice.
+        if let Some(older) = self.slots.len().checked_sub(RECENT) {
+            let first = |s: &(u64, f64, f64)| s.1;
+            let recent = self.slots.iter().skip(older).map(first).fold(f64::INFINITY, f64::min);
+            if self.slots.iter().take(older).map(first).fold(f64::INFINITY, f64::min) < recent - FAR_OFF_NS {
+                self.slots.drain(..older);
+            }
         }
         if let Some(at) = capture.at_ns {
             // Nothing arrives before it was sung, and a wrong clock must not shift the score far.
@@ -419,7 +432,10 @@ impl NetRx {
         let e = wait(self.position()) - want;
         self.since_splice += dt;
         self.err += (e - self.err) * (dt / 0.25).min(1.0);
-        if e.abs() > 8e7 && !self.covering {
+        if self.covering && self.cover.age >= self.cover.fade.1 && e < -5e6 {
+            // Ahead of the phone: whatever arrives counts as late, so the cover would never end.
+            self.stop();
+        } else if e.abs() > FAR_OFF_NS && !self.covering {
             // Too far off for anything gentle.
             let to = (self.read as f64 + e / ns).max(0.0) as u64;
             if self.has_all(self.read, FADE) && self.has_all(to, FADE) {
