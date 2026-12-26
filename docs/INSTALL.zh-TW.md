@@ -154,6 +154,12 @@ Wi-Fi 如果設定為「公用網路」，允許私人網路的規則不會生�
 
 這兩個平台的版本由 GitHub Actions 設定檔產生，**尚未在實機上測試**。系統需求與畫面操作依文件撰寫，實際情況可能不同。Linux 的網頁元件對影片與音訊的支援較弱，遇到問題時請改用伺服器版加 Chromium。
 
+在 Linux 上：
+
+- WebKitGTK 需要 GStreamer 外掛才能播放歌曲影片：Arch 為 `gst-libav` 和 `gst-plugins-bad`，Debian、Ubuntu 為 `gstreamer1.0-libav` 和 `gstreamer1.0-plugins-bad`。找不到 H.264 解碼器時，KeyUp 會提醒。
+- Wayland 不讓程式決定視窗的位置，所以舞台只有在全螢幕時才會開在你選的螢幕。
+- KeyUp 不會修改防火牆。手機連不上而且 ufw 或 firewalld 開著時，QR 碼視窗會列出要執行的指令。
+
 ## 伺服器版
 
 一個執行檔，網頁介面包含在裡面。

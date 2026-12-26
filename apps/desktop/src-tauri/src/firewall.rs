@@ -1,12 +1,12 @@
 //! 只讀取 Windows 防火牆的規則來說明狀況，不新增或修改規則。允許與否由使用者在 Windows 自己的視窗決定。
 use serde::Serialize;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(not(windows), allow(dead_code))]
-pub enum Firewall { Allowed, Blocked, /** 還沒決定，Windows 會詢問 */ Undecided, /** 這個系統沒有檢查 */ Unknown }
+pub enum Firewall { Allowed, Blocked, /** 還沒決定，Windows 會詢問 */ Undecided, /** Linux 的 ufw 開著；讀取規則需要管理員權限，所以只能說明 */ Ufw, /** 同上，firewalld */ Firewalld, /** 這個系統沒有檢查 */ Unknown }
 
 #[cfg(windows)]
 pub fn status() -> Firewall {
@@ -43,8 +43,16 @@ fn profile() -> Option<&'static str> {
 }
 #[cfg(all(windows, not(feature = "embedded")))]
 fn profile() -> Option<&'static str> { None }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub fn status() -> Firewall {
+    if std::fs::read_to_string("/etc/ufw/ufw.conf").is_ok_and(|c| ufw_enabled(&c)) { Firewall::Ufw }
+    else if Path::new("/run/firewalld").exists() { Firewall::Firewalld }
+    else { Firewall::Unknown }
+}
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn status() -> Firewall { Firewall::Unknown }
+#[cfg(any(target_os = "linux", test))]
+fn ufw_enabled(conf: &str) -> bool { conf.lines().any(|l| l.trim().eq_ignore_ascii_case("ENABLED=yes")) }
 
 /// 規則是 `v2.31|Action=Allow|Active=TRUE|Dir=In|…|App=C:\…\karaoke.exe|…`。封鎖優先於允許。
 /// 沒有 `Profile=` 的規則適用於所有網路；`profile` 不明時每條規則都算。
@@ -65,6 +73,11 @@ fn judge(rules: impl Iterator<Item = String>, exe: &Path, profile: Option<&str>)
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reads_the_ufw_switch() {
+        assert!(ufw_enabled("# comment\nENABLED=yes\nLOGLEVEL=low\n"));
+        assert!(!ufw_enabled("ENABLED=no\n") && !ufw_enabled("#ENABLED=yes\n"));
+    }
     #[test]
     fn block_wins_over_allow() {
         let exe = Path::new(r"C:\Apps\karaoke.exe");

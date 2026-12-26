@@ -127,6 +127,15 @@ pub async fn open_firewall_settings() {
     #[cfg(windows)]
     if let Err(e) = std::process::Command::new("control.exe").args(["/name", "Microsoft.WindowsFirewall", "/page", "pageConfigureApps"]).spawn() { tracing::warn!("open firewall settings: {e}"); }
 }
+/// 只提醒一次。
+#[tauri::command]
+pub async fn no_decoder(app: AppHandle) {
+    tracing::warn!("no H.264 decoder for GStreamer");
+    let s = get(&app);
+    if s.prefs().decoder_explained { return; }
+    s.update(|p| p.decoder_explained = true);
+    app.dialog().message(text::no_decoder()).title(text::no_decoder_title()).kind(MessageDialogKind::Warning).show(|_| {});
+}
 
 #[tauri::command]
 pub async fn update_state(app: AppHandle) -> Result<update::UpdateState, ()> { Ok(update::state(&app)) }

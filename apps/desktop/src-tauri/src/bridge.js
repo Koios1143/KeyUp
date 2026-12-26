@@ -69,13 +69,23 @@
     if (!e.data?.karaFiles || !e.additionalObjects) return;
     try { deliver(await Promise.all([...e.additionalObjects].map((h) => h.getFile()))); } catch (x) { console.warn('[desktop]', x); }
   });
-  Object.defineProperty(window, '__karaHost', { value: Object.freeze({ files: importFiles, go, separate: (on) => { separate = on; } }) });
+  // Linux 沒有上面的功能：網頁要求選檔，由桌面程式回答。
+  function choose() {
+    const i = document.createElement('input');
+    i.type = 'file'; i.multiple = true;
+    i.onchange = () => deliver([...i.files]);
+    i.click();
+  }
+  Object.defineProperty(window, '__karaHost', { value: Object.freeze({ files: importFiles, choose, go, separate: (on) => { separate = on; } }) });
 
   // 系統匣與對話框跟著主視窗的語言。
   if (label === 'main') addEventListener('DOMContentLoaded', () => {
     let last = window.__lang;
     new MutationObserver(() => { const l = document.documentElement.lang; if (l !== last) { last = l; quiet(call('desktop_set', { patch: { language: l } })); } }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
   });
+
+  // Linux 的影片解碼器是另外安裝的套件，缺少時舞台只有黑色背景。
+  if (label === 'main' && navigator.userAgent.includes('Linux') && !document.createElement('video').canPlayType('video/mp4; codecs="avc1.640028"')) quiet(call('no_decoder'));
 
   // 網頁全螢幕只會填滿視窗，讓視窗本身跟著切換。
   document.addEventListener('fullscreenchange', () => quiet(call('set_fullscreen', { on: !!document.fullscreenElement })));

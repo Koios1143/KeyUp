@@ -47,6 +47,11 @@ webview2-com = "0.39"
 windows-core = "0.62"
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_Networking_NetworkListManager", "Win32_System_Com", "Win32_System_Ole", "Win32_System_Variant"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Same version as tauri itself; used to hand a .kara file to the import page.
+webkit2gtk = "3"
+glib = "0.22"
+
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }
 

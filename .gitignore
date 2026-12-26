@@ -1,4 +1,5 @@
 target/
+/apps/desktop/src-tauri/gen/schemas/linux-schema.json
 target-*/
 node_modules/
 dist/
