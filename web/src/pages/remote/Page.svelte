@@ -9,6 +9,7 @@
   import { rtc } from '@/lib/rtc';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
+  import { socket } from '@/lib/state/socket';
   import { toast } from '@/lib/state/toast.svelte';
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -50,7 +51,13 @@
   function readFlag(k: string) { try { return localStorage.getItem(k) !== '0'; } catch { return true; } }
 
   onMount(() => { const a = queue.watch(), b = head.run(); const go = () => { if (lock) void mediaStart().then(media); }; addEventListener('pointerup', go, { once: true }); return () => { a(); b(); removeEventListener('pointerup', go); mediaStop(); }; });
-  $effect(() => { const id = song?.id, ready = song?.readiness.lyrics; chart = null; if (!id || !ready) { chartState = 'ok'; return; } chartState = 'loading'; let on = true; api.chart(id).then((c) => { if (on) { chart = c; chartState = 'ok'; } }, () => { if (on) chartState = 'failed'; }); return () => { on = false; }; });
+  // 每次操作都會收到整個房間，歌曲資料也是新的物件；真的換歌才清掉歌詞，不然畫面會閃一下。
+  const songId = $derived(song?.id), hasLyrics = $derived(!!song?.readiness.lyrics);
+  $effect(() => {
+    const id = songId; chart = null; if (!id || !hasLyrics) { chartState = 'ok'; return; } chartState = 'loading'; let on = true;
+    const get = () => void api.chart(id).then((c) => { if (on) { chart = c; chartState = 'ok'; } }, () => { if (on && !chart) chartState = 'failed'; });
+    get(); const off = socket.on('song_updated', (m) => { if (m.song.id === id) get(); }); return () => { on = false; off(); };
+  });
   $effect(() => { if (full && !dlg?.open) dlg?.showModal(); else if (!full) dlg?.close(); });
   $effect(() => { if (!song) full = false; });
   $effect(() => { void [song, tr?.playing, tr?.rate, tr?.position_ms, whyCut, why]; untrack(media); });
