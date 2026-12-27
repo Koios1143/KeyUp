@@ -25,6 +25,10 @@ const SETTLE_MS: f64 = 1500.0;
 const LEAD_MS: f64 = 4000.0;
 /// 線上模式等其他人交成績的時間。
 const GRACE_MS: f64 = 6000.0;
+/// 提早結束的歌等成績多久。引擎沒有回應時才會等到這麼久。
+const CUT_MS: f64 = 10_000.0;
+/// 唱到第一句之後這麼久，提早結束也算唱過。不知道第一句在哪裡時，從頭算起。
+const SUNG_MS: f64 = 2000.0;
 const REMOVE_MEMBER_MS: f64 = 120_000.0;
 const HOST_HANDOVER_MS: f64 = 15_000.0;
 /// 被移出的人多久不能再加入。
@@ -180,6 +184,12 @@ pub struct RoomInner {
     undo: Vec<Undo>,
     /// 目前這首唱到最後，不是被切掉。
     sung: bool,
+    /// 提早結束，正在等引擎交出成績和錄音。
+    cut: bool,
+    /// 引擎載入失敗，不會有成績。
+    broken: bool,
+    /// 按了立即播放的歌：前一首的成績看完就開始，不倒數。
+    rush: Option<Id>,
     /// 被移出的人：帳號編號或重連碼雜湊，與到期時間。
     blocked: Vec<(String, f64)>,
     /// 沒有登入的人點的歌：成員編號與來源位址。
@@ -218,7 +228,7 @@ impl RoomInner {
         Self {
             room: Room { party: Default::default(), feedback: Default::default(), shared_mic: false, is_local, id, code, name, mode, phase: RoomPhase::Idle, host: None, members: vec![], queue: vec![], current: None, history: vec![], queue_locked: false, can_undo: false, transport: Transport::default(), mics, phone_mics: vec![], revision: 1.0 },
             is_local, creator, conns: HashMap::new(), dirty: true, empty_since: Some(0.0), prefs: HashMap::new(), tuned: None, tuned_by: HashMap::new(), counter: 0, timer: None, hold: false, command_at: 0.0,
-            finished: HashSet::new(), results: vec![], last: None, takes: HashMap::new(), last_broadcast: 0.0, sings_at: None, borrowed: HashMap::new(), mics_dirty: false, history: vec![], undo: vec![], sung: false, blocked: vec![], origins: HashMap::new(), stuck: HashSet::new(), old_codes: vec![], phones: HashMap::new(), main_left: 0, main_back: None, pinned: HashSet::new(), fair: None,
+            finished: HashSet::new(), results: vec![], last: None, takes: HashMap::new(), last_broadcast: 0.0, sings_at: None, borrowed: HashMap::new(), mics_dirty: false, history: vec![], undo: vec![], sung: false, cut: false, broken: false, rush: None, blocked: vec![], origins: HashMap::new(), stuck: HashSet::new(), old_codes: vec![], phones: HashMap::new(), main_left: 0, main_back: None, pinned: HashSet::new(), fair: None,
         }
     }
 
@@ -511,12 +521,15 @@ impl RoomInner {
         self.finished.clear();
         self.timer = None;
         self.hold = false;
+        (self.cut, self.broken) = (false, false);
+        let rush = self.rush.take();
         let t = &mut self.room.transport;
         *t = Transport { playing: false, position_ms: 0.0, at: ctx.now, rate: 1.0, key: 0, mix: t.mix.clone(), loop_ms: None, fill_in: t.fill_in, guide_voice: None };
         self.command_at = ctx.now;
         self.room.phase = RoomPhase::Idle;
         self.prune_prefs();
-        if !(ctx.party.autoplay || force) { return; }
+        let rush = rush.is_some_and(|i| self.room.queue.first().is_some_and(|q| q.id == i));
+        if !(ctx.party.autoplay || force || rush) { return; }
         // 還在準備的歌留在原來的位置，先唱後面的。
         let Some(at) = self.room.queue.iter().position(|i| i.job_id.is_none()) else { return };
         let mut item = self.room.queue.remove(at);
@@ -535,7 +548,7 @@ impl RoomInner {
         }
         (self.room.transport.mix.lead, self.room.transport.fill_in) = v;
         self.make_current(item);
-        self.arm_start(ctx.now);
+        if rush { self.start(ctx.now); } else { self.arm_start(ctx.now); }
     }
     fn make_current(&mut self, mut item: QueueItem) {
         self.assign_mics(&mut item);
@@ -615,6 +628,7 @@ impl RoomInner {
         self.finished.clear();
         self.results.clear();
         self.sung = false;
+        (self.cut, self.broken, self.rush) = (false, false, None);
         if let Some(c) = &self.room.current {
             let keep: Vec<&Id> = self.last.iter().map(|l| &l.id).collect();
             self.takes.retain(|k, _| keep.contains(&k));
@@ -625,11 +639,27 @@ impl RoomInner {
         self.room.transport.at = now;
         self.command_at = now;
     }
+    /// 提早結束：跳到歌曲結尾，之後和唱完一樣，由引擎交出到這裡為止的成績和錄音。
+    /// 還沒開始唱、沒有人能交成績，或已經在等的時候再按一次，傳回 false，直接換下一首。
+    fn cut_short(&mut self, ctx: &Ctx) -> bool {
+        let Some(c) = self.room.current.as_ref().filter(|_| self.room.phase == RoomPhase::Singing && !self.cut && !self.broken) else { return false };
+        let first = self.sings_at.as_ref().filter(|(i, _)| *i == c.id).map_or(0.0, |x| x.1.max(0.0));
+        let (now, end) = (ctx.now, c.song.duration_ms as f64);
+        let singer = if self.room.mode == RoomMode::Local { self.authority().is_some() || (self.is_local && ctx.native) } else { !self.expected().is_empty() };
+        if !singer || self.position(now) < first + SUNG_MS { return false; }
+        self.anchor(end, now);
+        let t = &mut self.room.transport;
+        (t.playing, t.loop_ms) = (true, None);
+        self.command_at = now;
+        self.cut = true;
+        self.timer = Some((Timer::Collect, now + CUT_MS));
+        true
+    }
     /// 演唱結束。沒有成績就直接換下一首。
     fn finish(&mut self, ctx: &Ctx, fx: &mut Vec<Effect>) {
         let Some(cur) = &self.room.current else { return };
-        fx.push(Effect::Played(cur.song.id.clone()));
-        self.sung = true;
+        if !self.cut { fx.push(Effect::Played(cur.song.id.clone())); }
+        self.sung = !self.cut;
         let p = self.position(ctx.now);
         self.anchor(p, ctx.now);
         self.room.transport.playing = false;
@@ -640,7 +670,7 @@ impl RoomInner {
             self.advance(ctx, false);
         } else {
             self.room.phase = RoomPhase::Result;
-            self.timer = ctx.party.autoplay.then_some((Timer::Next, ctx.now + ctx.party.show_result_ms as f64));
+            self.timer = (ctx.party.autoplay || self.rush.is_some()).then_some((Timer::Next, ctx.now + ctx.party.show_result_ms as f64));
             self.broadcast(&ServerMessage::Result { performances: self.results.clone() }, false, None);
         }
         self.changed();
@@ -869,6 +899,7 @@ impl RoomInner {
                     RoomPhase::Singing => {
                         if self.room.transport.playing { return Ok(()); }
                         self.need_control(id, ctx)?;
+                        self.broken = false;
                         self.room.transport.at = now;
                         self.room.transport.playing = true;
                         self.command_at = now;
@@ -894,7 +925,7 @@ impl RoomInner {
             M::Skip => {
                 self.need_disrupt(id, ctx)?;
                 if self.room.current.is_none() { return err(ErrorCode::NotFound, "nothing is playing"); }
-                self.advance(ctx, false);
+                if !self.cut_short(ctx) { self.advance(ctx, false); }
                 self.changed();
             }
             M::DismissResult => {
@@ -970,9 +1001,9 @@ impl RoomInner {
                 // 會切掉別人正在唱的歌或成績畫面，要有切歌權限。
                 if self.room.phase != RoomPhase::Idle { self.need_disrupt(id, ctx)?; }
                 let item = self.room.queue.remove(i);
+                self.rush = Some(item.id.clone());
                 self.room.queue.insert(0, item);
-                self.advance(ctx, true);
-                self.start(now);
+                if !self.cut_short(ctx) { self.advance(ctx, true); }
                 self.changed();
             }
             M::ShuffleQueue => {
@@ -1348,6 +1379,7 @@ impl RoomInner {
     pub fn hold_for_load(&mut self, item: &str, now: f64) {
         if self.room.current.as_ref().is_none_or(|c| c.id != item) { return; }
         if self.room.phase == RoomPhase::Ready { self.hold = true; self.timer = None; }
+        self.broken = true;
         self.pause_for_device(now);
     }
     /// 睡眠或校正時間之後：歌曲留在原來的位置，各種期限跟著平移。睡過的話先暫停，喇叭才不會突然出聲。
@@ -1368,7 +1400,7 @@ impl RoomInner {
         self.transport_changed(None);
     }
     /// 有人回頭再唱或暫停：不再等著收成績結束這首歌。
-    fn stop_collecting(&mut self) { if matches!(self.timer, Some((Timer::Collect, _))) { self.timer = None; } }
+    fn stop_collecting(&mut self) { if matches!(self.timer, Some((Timer::Collect, _))) { self.timer = None; } (self.cut, self.rush) = (false, None); }
 
     // ---- 成績 ----
     /// 檢查並補齊用戶端送來的成績。回傳所屬的歌曲項目與整理後的成績。

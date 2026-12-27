@@ -154,8 +154,9 @@ async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     w.send(json!({"type": "seek", "position_ms": 5000.0})).await;
     audio.wait("playing").await;
     assert!(position().2 >= 5000.0);
-    // 前奏夠長的歌照常開始
+    // 前奏夠長的歌照常開始。再按一次切歌，不等上一首的成績
     w.send(Ws::enqueue("song-1")).await;
+    w.send(json!({"type": "skip"})).await;
     w.send(json!({"type": "skip"})).await;
     w.room("the next song", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == "song-1").await;
     assert!(position().2 >= 0.0);
