@@ -63,13 +63,16 @@ class SkinState {
     // 粗細寫成範圍，瀏覽器才不會把單一粗細的字型再加粗一次
     const face = new FontFace(name, `url("${fileOf(s!, f!.path)}")`, { weight: '100 900', display: 'swap' }); this.face = face; document.fonts.add(face); void face.load().catch(() => {});
   }
-  /** `style.css`。不套用的頁面只是停用，回來時不必重新載入。 */
+  /**
+   * `style.css`。不套用的頁面上整個拿掉，不能只是停用：還在載入的樣式設成 `disabled` 之後，Chrome 有時仍會套用。
+   * 內容一直留在瀏覽器的快取裡，回來時不必重新下載。
+   */
   style(path: string) {
-    const s = this.current, url = s && this.rules('css') ? fileOf(s, 'style.css') : null;
-    if (!url) { this.link?.remove(); this.link = null; return; }
-    if (this.link?.getAttribute('href') !== url) { const old = this.link, l = document.createElement('link'); l.rel = 'stylesheet'; l.href = url; l.dataset.ku = 'skin'; l.onload = l.onerror = () => { old?.remove(); l.disabled = this.closed; }; document.head.append(l); this.link = l; }
-    this.closed = bare(path); this.link!.disabled = this.closed;
+    const s = this.current, url = s && this.rules('css') && !bare(path) ? fileOf(s, 'style.css') : null, all = () => document.querySelectorAll<HTMLLinkElement>('link[data-ku=skin]');
+    if (!url) { this.link = null; all().forEach((x) => x.remove()); return; }
+    if (this.link?.getAttribute('href') === url) return;
+    // 舊的留到新的載入完成，換版本時才不會閃過沒有樣式的畫面
+    const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = url; l.dataset.ku = 'skin'; l.onload = l.onerror = () => { if (this.link === l) all().forEach((x) => { if (x !== l) x.remove(); }); }; this.link = l; document.head.append(l);
   }
-  private closed = false;
 }
 export const skin = new SkinState();

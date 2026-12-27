@@ -11,7 +11,7 @@
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Field from '@/lib/ui/Field.svelte';
-  import { bytes, clock } from '@/lib/ui/format';
+  import { bytes } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import Pick from '../settings/Pick.svelte';
@@ -85,7 +85,7 @@
 
 <section><h3>{t('skin.parts.sounds')}</h3><p class="dim">{t('skin.ed.sounds_hint')}</p>
   <ul>{#each SOUNDS as n (n)}{const p = $derived(`sounds/${n}`)}{const f = $derived(fileAt(s, p))}{const label = $derived(t(`skin.ed.sound.${n}`))}
-    <li class="file"><b class="cut">{label}</b>{#if f}<span class="dim num">{clock(f.duration_ms ?? 0)}</span><IconButton label={t('skin.ed.play', { name: label })} onclick={() => sound.try(fileOf(s, f.path))}><Play /></IconButton>{/if}<Button busy={busy[p]} onclick={() => { soundAt = p; soundIn?.click(); }}>{t(f ? 'skin.ed.replace' : 'skin.ed.add')}</Button>{#if f}<IconButton label={t('skin.ed.take_out', { name: label })} onclick={() => drop(p)}><X /></IconButton>{/if}</li>{/each}</ul>
+    <li class="file"><b class="cut">{label}</b>{#if f}<span class="dim num">{t('settings.look.seconds', { n: Math.max(0.1, Math.round((f.duration_ms ?? 0) / 100) / 10) })}</span><IconButton label={t('skin.ed.play', { name: label })} onclick={() => sound.try(fileOf(s, f.path))}><Play /></IconButton>{/if}<Button busy={busy[p]} onclick={() => { soundAt = p; soundIn?.click(); }}>{t(f ? 'skin.ed.replace' : 'skin.ed.add')}</Button>{#if f}<IconButton label={t('skin.ed.take_out', { name: label })} onclick={() => drop(p)}><X /></IconButton>{/if}</li>{/each}</ul>
   <input bind:this={soundIn} type="file" accept={SOUND} hidden onchange={(e) => { const f = e.currentTarget.files?.[0]; e.currentTarget.value = ''; if (f) void put(soundAt, f); }} /></section>
 
 <section><h3>{t('skin.ed.theme')}</h3><p class="dim">{t('skin.ed.theme_hint')}</p>
@@ -114,5 +114,5 @@
   input[type='color'] { width: 46px; height: 40px; padding: 0; border: 0; border-radius: 10px; background: none; cursor: pointer; } input[type='color']::-webkit-color-swatch-wrapper { padding: 0; } input[type='color']::-webkit-color-swatch { border: 1px solid var(--line); border-radius: 10px; }
   input[role='switch'] { appearance: none; position: relative; width: 44px; height: 26px; margin: 0; border-radius: 13px; background: var(--fill-3); cursor: pointer; transition: background .18s; } input[role='switch']::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .2s var(--ease); } input[role='switch']:checked { background: #fff; } input[role='switch']:checked::after { transform: translateX(18px); background: #0b0b0d; }
   textarea { display: block; width: 100%; resize: vertical; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius); background: rgb(255 255 255 / .04); font: 500 14px/1.6 ui-monospace, Consolas, monospace; tab-size: 2; white-space: pre; overflow: auto; } textarea.bad { border-color: var(--bad); } #css-e { padding-top: 10px; font-size: var(--t-sm); min-height: 34px; } .err { color: var(--bad); font-weight: 700; } .probs { margin: 6px 0 0; } .probs button { width: 100%; min-height: 44px; text-align: left; font-weight: 500; } .probs button:hover { text-decoration: underline; }
-  @media (max-width: 859px) { .five { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } } @media (max-width: 480px) { .fld { grid-template-columns: minmax(0, 1fr); } .val { justify-content: flex-start; } .three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 859px) { .five { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } } @media (max-width: 480px) { .fld { display: flex; flex-wrap: wrap; } .use { flex: 1; } .val:has(.rng), .val:has(:nth-child(5)) { flex-basis: 100%; justify-content: flex-start; } .three { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

@@ -33,6 +33,9 @@
   const off = $derived<SkinPart[]>(!cur ? [] : onMe ? mine!.off : onHost ? host.off : (loose[cur.id] ?? [])), parts = $derived(cur ? partsOf(cur) : null);
   const show = (id: string, edit = false) => go(`/settings/skins?id=${id}${edit ? '&edit' : ''}`, true);
   onMount(() => { void skin.load(); });
+  let rail = $state<HTMLElement>();
+  /** 手機上清單是橫的，選到的要捲進來。 */
+  $effect(() => { void [at, items.length, rowW]; const li = rail?.querySelector('.on')?.parentElement; if (rail && li && rail.scrollWidth > rail.clientWidth) rail.scrollTo({ left: li.offsetLeft - (rail.clientWidth - li.clientWidth) / 2 }); });
 
   async function guard(f: () => Promise<void> | void) { try { await f(); } catch (e) { toast(why(e), 'bad'); } }
   function part(p: SkinPart, on: boolean) {
@@ -75,7 +78,7 @@
 
   <div class="cols">
     {#if !editing}<section class="pick">
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions --><ul onkeydown={arrows} aria-label={t('skin.title')}>
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions --><ul bind:this={rail} onkeydown={arrows} aria-label={t('skin.title')}>
         {#each items as s, i (s?.id ?? '')}{const on = $derived((s?.id ?? '') === (cur?.id ?? ''))}{const pic = $derived(face(s))}
           <li><button type="button" class={{ on }} aria-current={on ? 'true' : undefined} onclick={() => show(s?.id ?? '')} bind:clientWidth={() => rowW, (v) => { if (!i) rowW = v; }} bind:clientHeight={() => rowH, (v) => { if (!i) rowH = v; }} style:clip-path={rowW ? `path('${edge}')` : null}>
             {#if pic}<img src={pic} alt="" loading="lazy" />{:else if s}<span class="tone" style:--x={s.theme.colors?.[0] ?? '#fff'} style:--y={s.theme.colors?.[1] ?? '#9ccaff'}></span>{:else}<span class="mark"><Logo size={56} /></span>{/if}<span class="sh"></span>
@@ -127,6 +130,6 @@
   @media (max-width: 1360px) { .cols { grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); gap: 32px; padding-inline: 32px; } .info { grid-column: 2; } .edit .cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .edit .info { grid-column: auto; } header, footer { padding-inline: 24px 32px; } .note { margin-inline: 32px; } }
   @media (max-width: 859px) { .cols, .edit .cols { grid-template-columns: minmax(0, 1fr); gap: 28px; padding: 12px 20px 32px; } .info, .edit .info { grid-column: 1; } .edit .see { position: static; }
     header { flex-wrap: wrap; gap: 4px 8px; padding: calc(8px + env(safe-area-inset-top)) 16px 0 8px; min-height: 0; } h1 { font-size: 24px; } .r { margin: 4px 0 0 4px; flex-basis: 100%; flex-wrap: wrap; } .edit .r { flex-basis: auto; margin: 0 0 0 auto; }
-    .pick ul { display: flex; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 2px 20px; gap: 8px; } .pick li { flex: 0 0 min(76vw, 300px); } .pick button { height: 80px; }
+    .pick ul { position: relative; display: flex; overflow-x: auto; scrollbar-width: none; margin: 0 -20px; padding: 2px 20px; gap: 8px; } .pick li { flex: 0 0 min(76vw, 300px); } .pick button { height: 80px; }
     footer { flex-wrap: wrap; padding: 10px 20px calc(10px + env(safe-area-inset-bottom)); gap: 4px 8px; } footer b { flex-basis: 100%; font-size: var(--t-sm); } footer > span { display: none; } .to { margin: 0 -10px; } .note { margin-inline: 20px; } }
 </style>

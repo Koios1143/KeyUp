@@ -11,4 +11,4 @@
 <!-- 圖的高度比照字的高度，上下多出來的部分用負的外距收掉，換成圖時版面不會移動 -->
 <b data-skin="rank" data-rank={rank} style:font-size={size ? `${size}px` : null} style:color>{#if url && bad !== url}<img src={url} alt={text} onerror={() => (bad = url)} />{:else}{text}{/if}</b>
 
-<style>b { font-weight: 900; line-height: 1; letter-spacing: -.02em; } img { display: inline-block; vertical-align: middle; height: 1.3em; margin: -.15em 0; width: auto; max-width: 3.6em; object-fit: contain; }</style>
+<style>b { font-weight: 900; line-height: 1; letter-spacing: -.02em; } img { display: inline-block; vertical-align: middle; height: 1.16em; margin: -.08em 0; width: auto; max-width: 3.6em; object-fit: contain; }</style>
