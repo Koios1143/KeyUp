@@ -4,7 +4,7 @@ export default {
   sort: { label: '排序', recent: '最近演唱', added: '最近加入', title: '歌名', artist: '歌手', played: '演唱次數', difficulty: '難度' },
   all_langs: '全部語言', lang: '語言', filter_label: '篩選', random: '隨機選歌',
   filter: { all: '全部', favorites: '收藏', unsung: '未唱過', review: '待檢查' },
-  difficulty: '難度', bpm: 'BPM', duration: '長度', range: '音域', your_range: '你的音域', key_fit: '建議 {key} Key', key_ok: '原 Key 適合你', key_used: '建議的 Key', key_last: '上次：{key}', key_unknown: '唱過幾首歌後會建議 Key',
+  difficulty: '難度', bpm: 'BPM', duration: '長度', range: '音域', your_range: '你的音域', key_fit: '建議 {key} Key', key_ok: '原 Key 適合你', key_last: '上次：{key}', key_unknown: '唱過幾首歌後會建議 Key',
   best: '個人最佳', plays: '演唱 {n} 次', never: '尚未演唱', leaderboard: '排行', no_scores: '還沒有成績', not_ready: '處理中', simple: '簡易模式，只有音樂、影片與歌詞，不評分', no_melody: '沒有音高譜，不評分', needs_review: '歌詞待檢查',
   empty: '曲庫沒有歌曲', empty_hint: '貼上 YouTube 或 Bilibili 的連結，或選擇電腦裡的音樂檔案。', first: '匯入第一首歌', no_match: '曲庫沒有符合「{q}」的歌曲', load_failed: '無法載入曲庫',
   keys: { move: '選歌', add: '點歌', next: '插播', search: '搜尋' }, preview_on: '試聽開', preview_off: '試聽關', recent_added: '最近加入', fits_you: '適合你的音域', singer: '演唱者',
