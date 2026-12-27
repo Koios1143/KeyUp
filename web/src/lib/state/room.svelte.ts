@@ -34,7 +34,8 @@ class RoomState {
   get queue(): QueueItem[] { return this.room?.queue ?? []; }
   get current(): QueueItem | null { return this.room?.current ?? null; }
   get transport(): Transport | null { return this.room?.transport ?? null; }
-  position() { const x = this.transport; if (!x) return 0; return x.playing ? x.position_ms + (socket.now() - x.at) * x.rate : x.position_ms; }
+  /** 開唱前的空檔算在開頭。 */
+  position() { const x = this.transport; if (!x) return 0; return Math.max(0, x.playing ? x.position_ms + (socket.now() - x.at) * x.rate : x.position_ms); }
   /** 沒有加入任何房間。這時的操作不會送出，也不會留到加入下一個房間才送。 */
   private get outside() { return !!this.refused && !this.room; }
   /** 沒有加入房間的原因。 */

@@ -114,6 +114,53 @@ async fn a_song_that_fails_to_load_waits_in_silence() {
     assert_eq!(audio.take()[..2], ["load song-1", "playing"]);
     s.stop().await;
 }
+// 沒有前奏的歌：畫面先開始，聲音等四秒的空檔過了才出來
+#[tokio::test]
+async fn a_song_without_an_intro_leaves_time_to_get_ready() {
+    let audio = Engine::new();
+    let s = start(Opts { native: true, audio: Some(audio.clone()), patch: json!({"party": {"start_countdown_s": 1}}), ..Default::default() }).await;
+    let first = |song: &str, ms: u32| {
+        let file = s.dir.join("library").join(song).join("chart.json");
+        let mut c: Chart = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        (c.offset_ms, c.lines[0].start_ms) = (0, ms);
+        c.lines.iter_mut().skip(1).for_each(|l| l.start_ms = l.start_ms.max(ms));
+        std::fs::write(&file, serde_json::to_vec(&c).unwrap()).unwrap();
+    };
+    first("song-0", 2500);
+    first("song-1", 9000);
+    let position = || { let r = s.app().rooms.local().lock(); (r.room.phase, r.room.transport.playing, r.position(now_ms())) };
+    let mut w = s.ws(json!({"kind": "stage"})).await;
+    w.send(Ws::enqueue("song-0")).await;
+    w.room("singing", |r| r["phase"] == "singing").await;
+    let (_, playing, at) = position();
+    assert!(playing && (-1500.0..-1000.0).contains(&at), "{at}");
+    // 引擎停在開頭的回報不會讓空檔提早結束
+    audio.tx.send(AudioEvent::Position { position_ms: 0.0, playing: false }).unwrap();
+    sleep(300).await;
+    assert!(position().2 < -500.0 && !audio.log.lock().unwrap().contains(&"playing".into()));
+    // 空檔裡也能暫停，再按播放時接著數
+    w.send(json!({"type": "pause"})).await;
+    becomes(&s, "paused", |r| r["transport"]["playing"] == false).await;
+    let at = position().2;
+    sleep(1500).await;
+    assert!(at < 0.0 && position().2 == at && !audio.log.lock().unwrap().contains(&"playing".into()));
+    w.send(json!({"type": "play"})).await;
+    audio.wait("playing").await;
+    assert!((0.0..200.0).contains(&position().2), "{}", position().2);
+    // 重唱也有空檔；直接跳到後面就不等
+    w.send(json!({"type": "restart"})).await;
+    becomes(&s, "restarted", |r| r["transport"]["position_ms"] == -1500.0).await;
+    audio.take();
+    w.send(json!({"type": "seek", "position_ms": 5000.0})).await;
+    audio.wait("playing").await;
+    assert!(position().2 >= 5000.0);
+    // 前奏夠長的歌照常開始
+    w.send(Ws::enqueue("song-1")).await;
+    w.send(json!({"type": "skip"})).await;
+    w.room("the next song", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == "song-1").await;
+    assert!(position().2 >= 0.0);
+    s.stop().await;
+}
 #[tokio::test]
 async fn a_singer_who_joins_during_the_song_gets_a_microphone() {
     let s = start(Opts { native: true, audio: Some(Engine::new()), patch: quiet(), ..Default::default() }).await;

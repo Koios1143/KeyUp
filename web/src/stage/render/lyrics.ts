@@ -32,7 +32,7 @@ export class LyricsView {
   draw(t: number, dt: number, rate: number, reduced = false) {
     if (this.dirty) this.build(); const { g, p, o, w, h } = this; if (!p || !o || !this.blocks.length) { if (!this.blank) { g.clearRect(0, 0, w, h); this.blank = true; } return; }
     const cur = lineAt(p, t, 300); if (o.prefs.layout === 'scroll') { g.clearRect(0, 0, w, h); this.blank = false; this.drawScroll(t, dt, rate, reduced); this.warm(cur < 0 ? this.blocks.length : cur); return; }
-    const shown = karaokeSlots(p, t), dotsOf = (l: PLine) => { const q = p.paragraphs[l.paragraph]; return l.index === q.first ? countdown(q.start, t, q.start - (l.paragraph ? p.paragraphs[l.paragraph - 1].end : 0), rate) : null; };
+    const shown = karaokeSlots(p, t), dotsOf = (l: PLine) => { const q = p.paragraphs[l.paragraph]; return l.index === q.first ? countdown(q.start, t, l.paragraph ? q.start - p.paragraphs[l.paragraph - 1].end : Infinity, rate) : null; };
     // 沒有任何像素會改變時不重畫（長音、兩句之間、暫停），省下整張畫布的上傳與合成
     const stamp = shown.map((s) => { const b = this.blocks[s.line.index], c = dotsOf(s.line); return `${s.line.index}:${Math.round(s.alpha * 100)}:${[b.art, ...b.under].map((a) => a.stamp(t)).join('/')}:${c?.dots ? `${c.dots},${Math.round(c.alpha * 50)}` : ''}`; }).join('|'); if (stamp === this.last) { this.warm(cur < 0 ? this.blocks.length : cur); return; } this.last = stamp; if (shown.length || !this.blank) g.clearRect(0, 0, w, h); this.blank = !shown.length;
     for (const s of shown) {
@@ -49,7 +49,7 @@ export class LyricsView {
     if (!Number.isFinite(this.scroll) || Math.abs(target - this.scroll) > h * 1.6 || reduced) this.scroll = target; else this.scroll += (target - this.scroll) * (1 - Math.exp(-dt / 150)); this.boxes = [];
     for (let i = 0; i < this.blocks.length; i++) {
       const b = this.blocks[i], y = this.tops[i] - this.scroll; if (y > h || y + b.h < 0) continue; const on = active.includes(i), d = Math.abs(i - focus), edge = Math.min(1, Math.max(0, (h - y) / (h * 0.22)), Math.max(0, (y + b.h) / (h * 0.16))), alpha = (on ? 1 : i < focus ? 0.42 : Math.max(0.34, 0.86 - d * 0.14)) * edge;
-      this.put(b, size * 0.1, y, on || i === focus ? t : i < focus ? -1 : t, alpha); this.boxes.push({ index: i, y0: y / this.dpr, y1: (y + b.h) / this.dpr }); const q = p.paragraphs[b.line.paragraph]; if (i === q.first) { const before = b.line.paragraph ? p.paragraphs[b.line.paragraph - 1].end : 0, c = countdown(q.start, t, q.start - before, rate); if (c.dots) this.dots(size * 0.1, y - size * 0.22, c.dots, c.alpha, b.art.style.color); }
+      this.put(b, size * 0.1, y, on || i === focus ? t : i < focus ? -1 : t, alpha); this.boxes.push({ index: i, y0: y / this.dpr, y1: (y + b.h) / this.dpr }); const q = p.paragraphs[b.line.paragraph]; if (i === q.first) { const c = countdown(q.start, t, b.line.paragraph ? q.start - p.paragraphs[b.line.paragraph - 1].end : Infinity, rate); if (c.dots) this.dots(size * 0.1, y - size * 0.22, c.dots, c.alpha, b.art.style.color); }
     }
   }
   /** 捲動版面中，y（CSS 像素）落在哪一句。 */
