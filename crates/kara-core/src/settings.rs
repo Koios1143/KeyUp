@@ -433,7 +433,7 @@ model! {
     pub enum Motion { #[default] Full, Calm, Off }
 }
 model! {
-    pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, pub show_judge: bool, pub seconds_ahead: f32 }
+    pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, /** 在播放位置畫一條直線，音符碰到時開口唱 */ #[serde(default)] pub show_start: bool, pub show_judge: bool, pub seconds_ahead: f32 }
 }
 model! {
     pub struct LyricPrefs { pub layout: LyricLayout, pub scale: f32, /** 顯示讀音的語言 */ #[serde(default = "ruby", deserialize_with = "ruby_langs")] pub ruby: Vec<Lang>, pub roman: bool, pub translation: Option<String>, pub outline: f32, pub idle_opacity: f32,
@@ -467,7 +467,7 @@ impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full) },
-            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6.0 },
+            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6.0 },
             lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: ruby(), roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
             confirm_first: false,

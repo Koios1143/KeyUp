@@ -36,7 +36,7 @@
         {:else if p.style === 'dots'}{#each notes as n (n.id)}<path d="M{n.a + 8} {n.y}H{n.b - 6}" stroke-width="12" stroke-dasharray="0 26" />{/each}
         {:else}{#each notes as n (n.id)}<rect x={n.a + 2} y={n.y - 14} width={Math.max(4, n.b - n.a - 5)} height="28" rx="9" stroke-width="2.5" fill="rgb(255 255 255 / .22)" />{/each}{/if}
       </g>
-      <path d="M{HEAD} {H * 0.06}V{H * 0.96}" stroke="rgb(255 255 255 / .3)" stroke-width="2" />
+      {#if p.show_start}<path d="M{HEAD} {H * 0.06}V{H * 0.96}" stroke="rgb(255 255 255 / .6)" stroke-width="3" />{/if}
       <path d={trail} fill="none" stroke="var(--a)" stroke-width={p.style === 'bars' ? 12 : 8} stroke-linecap="round" stroke-linejoin="round" />
       {#if dot !== null}<circle cx={HEAD} cy={y(dot)} r="13" fill="var(--a)" />{/if}
       {#if l.layout === 'on_pitch'}<g class="words" style:font-family={font} font-size={44 * l.scale}>{#each notes as n (n.id)}<text x={n.a} y={n.y - 26} fill={n.b < HEAD ? 'var(--a)' : '#fff'} opacity={n.b < HEAD ? 1 : n.a < HEAD ? 1 : l.idle_opacity + 0.2} stroke="#000" stroke-width={l.outline * 2} paint-order="stroke">{n.text}</text>{/each}</g>{/if}

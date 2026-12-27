@@ -52,7 +52,7 @@ export class LaneView {
     for (const row of this.rows) {
       if (para) { const k = row.high ? 1 - Math.exp(-dt / 420) : 1; row.low += (para.low - row.low) * k; row.high += (para.high - row.high) * k; }
       const y0 = row.y * h, H = row.h * h, pad = H * (o.words ? 0.2 : 0.14), Y = (m: number) => y0 + H - pad - ((m - row.low) / (row.high - row.low)) * (H - 2 * pad), th = (o.prefs.style === 'bars' ? Math.min(15, (H / u) * 0.07) : o.words ? 5.6 : 4.6) * u, notes = row.part && row.part !== 'all' ? vis.filter((n) => n.part === row.part || n.part === 'all') : vis;
-      if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); if (p.notes.length) this.head(x0, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
+      if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); if (o.prefs.show_start && p.notes.length) this.head(x0, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
       if (o.words) this.labels(notes, t, X, Y, th, u, H); if (this.ghost.length && row.tracks[0]) this.line(this.ghost, X, Y, o.colors[row.tracks[0].part], 2.6 * u, 0.5);
       for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
     }

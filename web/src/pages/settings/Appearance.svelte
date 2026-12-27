@@ -62,6 +62,7 @@
   {@render range('pitch_height', ui.pitch.height, LIMITS.height, 0.01, pct, (v) => (prefs.ui.pitch.height = v))}
   {@render range('seconds_ahead', ui.pitch.seconds_ahead, LIMITS.seconds_ahead, 0.5, (v) => t('settings.look.seconds', { n: v }), (v) => (prefs.ui.pitch.seconds_ahead = v))}
   <Switch id="tail" checked={ui.pitch.show_tail} onchange={(v) => { prefs.ui.pitch.show_tail = v; prefs.save(); }} />
+  <Switch id="start_line" checked={ui.pitch.show_start} onchange={(v) => { prefs.ui.pitch.show_start = v; prefs.save(); }} />
   <Switch id="grid" checked={ui.pitch.show_grid} onchange={(v) => { prefs.ui.pitch.show_grid = v; prefs.save(); }} />
 {/if}
 <Switch id="judge" checked={ui.pitch.show_judge} onchange={(v) => { prefs.ui.pitch.show_judge = v; prefs.save(); }} />
