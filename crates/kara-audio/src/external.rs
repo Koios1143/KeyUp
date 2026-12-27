@@ -173,6 +173,7 @@ impl ExternalMic {
             let recent = self.slots.iter().skip(older).map(first).fold(f64::INFINITY, f64::min);
             if self.slots.iter().take(older).map(first).fold(f64::INFINITY, f64::min) < recent - FAR_OFF_NS {
                 self.slots.drain(..older);
+                self.capture = None;
             }
         }
         if let Some(at) = capture.at_ns {
