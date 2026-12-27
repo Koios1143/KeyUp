@@ -66,7 +66,7 @@ model! {
         /// `QueueLimit` 時是誰的上限、幾首；`SongTooLong` 時 `max` 是幾分鐘。其他錯誤沒有。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
-        pub limit: Option<LimitHit>,
+        pub limit: Option<Box<LimitHit>>,
         /// `SkinCss` 時的每一處問題。其他錯誤是空的。
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(feature = "ts", ts(as = "Option<Vec<crate::CssProblem>>", optional))]
@@ -86,7 +86,7 @@ impl ApiError {
 }
 impl ApiError {
     pub fn song_too_long(minutes: u32) -> Self {
-        Self { limit: Some(LimitHit { max: minutes, personal: false, name: None }), ..Self::new(ErrorCode::SongTooLong, format!("longer than {minutes} minutes")) }
+        Self { limit: Some(Box::new(LimitHit { max: minutes, personal: false, name: None })), ..Self::new(ErrorCode::SongTooLong, format!("longer than {minutes} minutes")) }
     }
 }
 impl std::fmt::Display for ApiError {

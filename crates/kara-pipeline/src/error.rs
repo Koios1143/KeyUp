@@ -6,7 +6,7 @@ pub type Result<T, E = PipelineError> = std::result::Result<T, E>;
 /// Carries the stable code for the interface; the message is for logs.
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{message}")]
-pub struct PipelineError { pub code: ErrorCode, pub message: String, /** See [`ApiError::limit`]. */ pub limit: Option<LimitHit> }
+pub struct PipelineError { pub code: ErrorCode, pub message: String, /** See [`ApiError::limit`]. */ pub limit: Option<Box<LimitHit>> }
 
 impl PipelineError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self { Self { code, message: message.into(), limit: None } }

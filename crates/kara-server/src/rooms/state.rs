@@ -733,7 +733,7 @@ impl RoomInner {
         if let Some(max) = max && mine + waiting >= max as usize {
             let name = profile.map(|p| p.name.clone());
             let text = format!("{} can have {max} waiting songs", name.as_deref().filter(|_| own.is_some()).unwrap_or("everyone"));
-            return Err(ApiError { limit: Some(LimitHit { max, personal: own.is_some(), name }), ..ApiError::new(ErrorCode::QueueLimit, text) });
+            return Err(ApiError { limit: Some(Box::new(LimitHit { max, personal: own.is_some(), name })), ..ApiError::new(ErrorCode::QueueLimit, text) });
         }
         Ok(())
     }

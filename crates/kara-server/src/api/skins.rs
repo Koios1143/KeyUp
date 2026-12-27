@@ -27,7 +27,7 @@ async fn change<F: Future<Output = ApiResult<Skin>> + Send + 'static>(app: &AppS
 pub async fn import(State(app): State<AppState>, auth: Auth, headers: HeaderMap, form: Multipart) -> ApiResult<(StatusCode, Json<Skin>)> {
     let me = auth.owner()?;
     app.skins.room()?;
-    let up = receive(&app, &me, &headers, pack::MAX_BYTES, form).await?;
+    let up = receive(&app, me, &headers, pack::MAX_BYTES, form).await?;
     let a = app.clone();
     Ok((StatusCode::CREATED, change(&app, async move { blocking(move || { let r = a.skins.import(&up.file()); drop(up); r }).await }).await?))
 }
@@ -76,7 +76,7 @@ pub async fn put_file(State(app): State<AppState>, auth: Auth, Path((id, folder,
     let me = auth.owner()?;
     let (path, slot) = place(&folder, &name)?;
     app.skins.get(&id)?;
-    let up = receive(&app, &me, &headers, slot.limit(), form).await?;
+    let up = receive(&app, me, &headers, slot.limit(), form).await?;
     let a = app.clone();
     change(&app, async move { blocking(move || {
         let bytes = std::fs::read(up.file())?;
