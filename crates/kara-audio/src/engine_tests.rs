@@ -330,6 +330,28 @@ fn records_through_all_threads() {
     assert!(r.voices[0].path.is_file() && (600.0..1300.0).contains(&r.voices[0].heard_ms), "{r:?}");
 }
 
+/// The room jumps to the end when a song is skipped: what was sung until then is kept.
+#[test]
+fn a_jump_to_the_end_delivers_what_was_sung() {
+    let dir = TempDir(crate::testing::temp_dir("engine-cut"));
+    let e = Engine::with_backend(&settings(None, vec![mic("1", "")]), Box::new(Fake::new(&["speaker", "mic"]))).unwrap();
+    e.load(song(&dir), &chart()).unwrap();
+    let events = e.events();
+    e.start_recording(&RecordOptions { dir: dir.0.join("out"), name: "take".into() }).unwrap();
+    e.play();
+    position(&e, |p| p > 1000.0);
+    e.seek(10_000.0);
+    let until = Instant::now() + Duration::from_secs(5);
+    let results = loop {
+        if let AudioEvent::Ended { results } = events.recv_deadline(until).expect("the end") {
+            break results;
+        }
+    };
+    assert!(!results.is_empty());
+    let r = e.stop_recording().unwrap();
+    assert!((600.0..1300.0).contains(&r.voices[0].heard_ms), "{r:?}");
+}
+
 /// Sends a tone in real time until told otherwise.
 fn phone(mut m: ExternalMic) -> (Sender<()>, JoinHandle<ExternalMic>) {
     let (tx, rx) = bounded(0);
