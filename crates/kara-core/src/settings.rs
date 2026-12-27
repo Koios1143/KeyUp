@@ -438,9 +438,16 @@ model! {
     pub enum TechniqueStyle { Line, #[default] Color, Badge }
 }
 model! {
+    /// 技巧次數放在舞台的哪一邊。
+    #[derive(Default)]
+    pub enum TechniqueSide { #[default] Left, Right }
+}
+model! {
     pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, /** 在播放位置畫一條直線，音符碰到時開口唱 */ #[serde(default)] pub show_start: bool, pub show_judge: bool, pub seconds_ahead: f32,
         #[serde(default)]
         pub technique_style: TechniqueStyle,
+        #[serde(default)]
+        pub technique_side: TechniqueSide,
         /// 偵測到技巧時，在那個音的上面畫符號。
         #[serde(default = "on")]
         pub show_techniques: bool,
@@ -481,7 +488,7 @@ impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full) },
-            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6.0, technique_style: TechniqueStyle::Color, show_techniques: true, show_technique_count: true },
+            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6.0, technique_style: TechniqueStyle::Color, technique_side: TechniqueSide::Left, show_techniques: true, show_technique_count: true },
             lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: ruby(), roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
             confirm_first: false,
@@ -676,9 +683,9 @@ mod tests {
     #[test]
     fn old_pitch_settings_show_techniques_in_colour() {
         let mut v = serde_json::to_value(UiPrefs::default()).unwrap();
-        for k in ["technique_style", "show_techniques", "show_technique_count"] { v["pitch"].as_object_mut().unwrap().remove(k).unwrap(); }
+        for k in ["technique_style", "technique_side", "show_techniques", "show_technique_count"] { v["pitch"].as_object_mut().unwrap().remove(k).unwrap(); }
         let p = serde_json::from_value::<UiPrefs>(v).unwrap().pitch;
-        assert!(p.technique_style == TechniqueStyle::Color && p.show_techniques && p.show_technique_count);
+        assert!(p.technique_style == TechniqueStyle::Color && p.technique_side == TechniqueSide::Left && p.show_techniques && p.show_technique_count);
     }
     #[test]
     fn old_party_settings_allow_every_reaction_and_length() {

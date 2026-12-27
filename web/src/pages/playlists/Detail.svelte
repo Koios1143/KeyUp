@@ -72,7 +72,7 @@
   async function enqueue(which: PlaylistItem[], next = false, who?: Who) {
     const l = which.filter(isReady); if (!l.length) { toast(t('playlists.nothing_ready'), 'bad'); return; } if (blocked()) return; busy = true;
     // 插播一律排到最前面，反過來送出才會維持順序。
-    await queue.addMany(l.length, () => { for (const i of next ? l.toReversed() : l) room.send({ type: 'enqueue', song_id: i.song!.id, key: i.key ?? null, next, singers: who?.singers ?? [], relay: who?.relay ?? null }); }); busy = false; if (picking) { picking = false; sel = new Set(); }
+    await queue.addMany(l.length, () => { for (const i of next ? l.toReversed() : l) room.send({ type: 'enqueue', song_id: i.song!.id, key: who?.key ?? i.key ?? null, next, singers: who?.singers ?? [], relay: who?.relay ?? null }); }); busy = false; if (picking) { picking = false; sel = new Set(); }
   }
   const one = (i: PlaylistItem, next = false) => { if (i.song) askAdd.want(i.song, { next, key: i.key }, (who) => void enqueue([i], next, who)); };
   const playAll = (shuffle: boolean) => { if (list) listen.gate({ playlist: { id: list.id, shuffle } }, () => void enqueueAll(shuffle)); };

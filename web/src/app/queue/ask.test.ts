@@ -12,6 +12,9 @@ test('a tap only asks; the song is added on yes', () => {
   askAdd.no(); askAdd.yes(false); expect(run).not.toHaveBeenCalled();
   askAdd.want(song, {}, run); askAdd.yes(false); askAdd.yes(false); expect(run).toHaveBeenCalledOnce(); expect(prefs.ui.confirm_first).toBe(true);
 });
+test('the key can still be changed while asking', () => {
+  const run = vi.fn(); askAdd.want(song, { key: 1 }, run); askAdd.yes(false, { key: -2 }); expect(run).toHaveBeenCalledWith({ key: -2 });
+});
 test('a song over the length limit is refused before anything is asked', () => {
   const run = vi.fn(); askAdd.want({ ...song, duration_ms: 490_000 }, {}, run); expect(askAdd.now).toBeNull();
   prefs.ui.confirm_first = false; askAdd.want({ ...song, duration_ms: 490_000 }, {}, run); expect(run).not.toHaveBeenCalled();
