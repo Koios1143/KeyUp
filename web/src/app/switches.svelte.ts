@@ -9,12 +9,20 @@ export function watchSwitches() {
   // 關閉麥克風：手機麥克風用到這首歌結束。
   $effect(() => {
     if (session.phoneMic || !rtc.use.phoneMic || room.room?.phase === 'singing') return;
-    rtc.stopPhoneMic(); toast(t('remote.mic.off_by_host'));
+    rtc.stopPhoneMic();
+    toast(t('remote.mic.off_by_host'));
   });
   // 手機遙控關閉後沒有連線，收不到重新開啟的通知：回到這個頁面時再問一次。
   $effect(() => {
     if (room.refused !== 'feature_disabled') return;
-    const f = () => { if (!document.hidden) void session.reload().then(() => { if (session.info?.features.phone_remote && room.refused === 'feature_disabled') room.rejoin(); }); };
-    document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f);
+    const f = () => {
+      if (!document.hidden)
+        void session.reload().then(() => {
+          if (session.info?.features.phone_remote && room.refused === 'feature_disabled')
+            room.rejoin();
+        });
+    };
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
   });
 }

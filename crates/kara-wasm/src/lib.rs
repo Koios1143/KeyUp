@@ -13,7 +13,8 @@ fn parse<T: DeserializeOwned>(what: &str, json: &str) -> Result<T, JsError> {
 }
 /// snake_case enum names such as "a", "all" or "normal".
 fn parse_name<T: DeserializeOwned>(what: &str, name: &str) -> Result<T, JsError> {
-    serde_json::from_value(serde_json::Value::from(name)).map_err(|_| JsError::new(&format!("unknown {what}: {name}")))
+    serde_json::from_value(serde_json::Value::from(name))
+        .map_err(|_| JsError::new(&format!("unknown {what}: {name}")))
 }
 fn to_json<T: serde::Serialize>(v: &T) -> Result<String, JsError> {
     serde_json::to_string(v).map_err(|e| JsError::new(&e.to_string()))
@@ -61,7 +62,12 @@ impl PitchDetector {
     }
     /// All frames as [t_ms, midi, confidence, rms_db, …]; allocates a new array.
     pub fn frames(&self) -> Vec<f64> {
-        self.frames.iter().flat_map(|f| [f.t_ms, f.midi.map_or(f64::NAN, f64::from), f.confidence as f64, f.rms_db as f64]).collect()
+        self.frames
+            .iter()
+            .flat_map(|f| {
+                [f.t_ms, f.midi.map_or(f64::NAN, f64::from), f.confidence as f64, f.rms_db as f64]
+            })
+            .collect()
     }
     #[wasm_bindgen(js_name = latencyMs)]
     pub fn latency_ms(&self) -> f64 {
@@ -93,9 +99,20 @@ impl Scorer {
     /// `chart`: Chart JSON. `part`: "a"…"d" or "all". `difficulty`: "easy", "normal" or "hard".
     /// `reference`: optional F0Track JSON, used for the expression score.
     #[wasm_bindgen(constructor)]
-    pub fn new(chart: &str, part: &str, key: i8, difficulty: &str, reference: Option<String>) -> Result<Scorer, JsError> {
+    pub fn new(
+        chart: &str,
+        part: &str,
+        key: i8,
+        difficulty: &str,
+        reference: Option<String>,
+    ) -> Result<Scorer, JsError> {
         let chart: Chart = parse("chart", chart)?;
-        let mut inner = dsp::Scorer::new(&chart, parse_name("part", part)?, key, parse_name("difficulty", difficulty)?);
+        let mut inner = dsp::Scorer::new(
+            &chart,
+            parse_name("part", part)?,
+            key,
+            parse_name("difficulty", difficulty)?,
+        );
         if let Some(r) = reference {
             inner = inner.with_reference(&parse::<F0Track>("reference", &r)?);
         }
@@ -103,9 +120,18 @@ impl Scorer {
     }
     /// `t_ms` is song time with latency removed; `midi` is NaN when unvoiced. Push unvoiced frames
     /// too. Returns LiveScore JSON about five times per second, otherwise undefined.
-    pub fn push(&mut self, t_ms: f64, midi: f32, confidence: f32, rms_db: f32) -> Result<Option<String>, JsError> {
+    pub fn push(
+        &mut self,
+        t_ms: f64,
+        midi: f32,
+        confidence: f32,
+        rms_db: f32,
+    ) -> Result<Option<String>, JsError> {
         let midi = (!midi.is_nan()).then_some(midi);
-        self.inner.push(PitchFrame { t_ms, midi, confidence, rms_db }).map(|l| to_json(&l)).transpose()
+        self.inner
+            .push(PitchFrame { t_ms, midi, confidence, rms_db })
+            .map(|l| to_json(&l))
+            .transpose()
     }
     pub fn seek(&mut self, ms: f64) {
         self.inner.seek(ms);
@@ -167,9 +193,18 @@ impl VoiceChain {
     /// Melody, key and tempo for tune, harmony and echo in time. `chart`: Chart JSON. `key`: such
     /// as "C#m". Call it when a song is loaded, not on every block.
     #[wasm_bindgen(js_name = setSong)]
-    pub fn set_song(&mut self, chart: Option<String>, key: Option<String>, bpm: Option<f32>) -> Result<(), JsError> {
+    pub fn set_song(
+        &mut self,
+        chart: Option<String>,
+        key: Option<String>,
+        bpm: Option<f32>,
+    ) -> Result<(), JsError> {
         let chart = chart.map(|c| parse::<Chart>("chart", &c)).transpose()?;
-        self.inner.set_guide(Some(std::sync::Arc::new(dsp::voice::VoiceGuide::new(chart.as_ref(), key.as_deref(), bpm))));
+        self.inner.set_guide(Some(std::sync::Arc::new(dsp::voice::VoiceGuide::new(
+            chart.as_ref(),
+            key.as_deref(),
+            bpm,
+        ))));
         Ok(())
     }
     /// Semitones by which the playback is transposed.
@@ -264,7 +299,10 @@ pub fn estimate_difficulty(chart: &str) -> Result<f32, JsError> {
 /// Semitones (-6…6) from two VocalRange JSON strings.
 #[wasm_bindgen(js_name = suggestKey)]
 pub fn suggest_key(song: &str, singer: &str) -> Result<i8, JsError> {
-    Ok(dsp::suggest_key(&parse::<VocalRange>("song range", song)?, &parse::<VocalRange>("singer range", singer)?))
+    Ok(dsp::suggest_key(
+        &parse::<VocalRange>("song range", song)?,
+        &parse::<VocalRange>("singer range", singer)?,
+    ))
 }
 /// "C#m", 2 → "D#m"; undefined when the key is not recognised.
 #[wasm_bindgen(js_name = transposeKeyName)]
@@ -278,7 +316,11 @@ mod tests {
     #[test]
     fn voice_chain_takes_presets_and_songs() {
         let mut c = VoiceChain::new(48000.0);
-        let x: Vec<f32> = (0..48000).map(|i| (1..16).map(|h| (i as f32 * 0.0349 * h as f32).sin() / h as f32).sum::<f32>() * 0.15).collect();
+        let x: Vec<f32> = (0..48000)
+            .map(|i| {
+                (1..16).map(|h| (i as f32 * 0.0349 * h as f32).sin() / h as f32).sum::<f32>() * 0.15
+            })
+            .collect();
         let (mut l, mut r) = ([0.0; 128], [0.0; 128]);
         for (name, latency) in [("off", 0.0), ("karaoke", 0.0), ("tune", 20.0), ("robot", 20.0)] {
             assert!(c.set_fx(&fx_preset(name).ok().unwrap()).is_ok());

@@ -17,7 +17,9 @@ pub struct DataDir {
 }
 
 #[derive(Serialize, Deserialize)]
-struct Pointer { data_dir: PathBuf }
+struct Pointer {
+    data_dir: PathBuf,
+}
 
 pub struct Lookup {
     pub arg: Option<PathBuf>,
@@ -27,7 +29,9 @@ pub struct Lookup {
 }
 
 pub fn resolve(l: Lookup) -> DataDir {
-    if let Some(path) = l.arg.or(l.env) { return DataDir { path, portable: false, fixed: true, missing: false }; }
+    if let Some(path) = l.arg.or(l.env) {
+        return DataDir { path, portable: false, fixed: true, missing: false };
+    }
     if let Some(d) = l.exe_dir.filter(|d| d.join(PORTABLE_MARKER).exists()) {
         return DataDir { path: d.join("data"), portable: true, fixed: true, missing: false };
     }
@@ -49,7 +53,12 @@ pub fn set_pointer(default: &Path, to: &Path) -> anyhow::Result<()> {
     std::fs::remove_file(probe)?;
     std::fs::create_dir_all(default)?;
     let file = default.join(POINTER);
-    if to == default { if file.exists() { std::fs::remove_file(file)?; } return Ok(()); }
+    if to == default {
+        if file.exists() {
+            std::fs::remove_file(file)?;
+        }
+        return Ok(());
+    }
     write_atomic(&file, &serde_json::to_vec_pretty(&Pointer { data_dir: to.into() })?)
 }
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
@@ -64,15 +73,21 @@ pub fn default_dir() -> PathBuf {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let home = || var("HOME").or_else(|| var("USERPROFILE")).unwrap_or_else(|| PathBuf::from("."));
     let slug = kara_core::PRODUCT_SLUG;
-    if cfg!(windows) { var("LOCALAPPDATA").unwrap_or_else(home).join(slug) }
-    else if cfg!(target_os = "macos") { home().join("Library/Application Support").join(slug) }
-    else { var("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share")).join(slug) }
+    if cfg!(windows) {
+        var("LOCALAPPDATA").unwrap_or_else(home).join(slug)
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support").join(slug)
+    } else {
+        var("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share")).join(slug)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn at(t: &Path) -> Lookup { Lookup { arg: None, env: None, exe_dir: Some(t.join("app")), default: t.join("default") } }
+    fn at(t: &Path) -> Lookup {
+        Lookup { arg: None, env: None, exe_dir: Some(t.join("app")), default: t.join("default") }
+    }
 
     #[test]
     fn follows_the_documented_order() {
@@ -84,12 +99,21 @@ mod tests {
         let d = resolve(at(t.path()));
         assert_eq!((d.path, d.fixed, d.missing), (other.clone(), false, false));
         std::fs::remove_dir_all(&other).unwrap();
-        assert!(resolve(at(t.path())).missing, "a disconnected drive must be reported, not replaced");
+        assert!(
+            resolve(at(t.path())).missing,
+            "a disconnected drive must be reported, not replaced"
+        );
         std::fs::write(t.path().join("app").join(PORTABLE_MARKER), "").unwrap();
         let d = resolve(at(t.path()));
         assert_eq!((d.path, d.portable, d.fixed), (t.path().join("app/data"), true, true));
-        assert_eq!(resolve(Lookup { env: Some("/e".into()), ..at(t.path()) }).path, PathBuf::from("/e"));
-        assert_eq!(resolve(Lookup { env: Some("/e".into()), arg: Some("/a".into()), ..at(t.path()) }).path, PathBuf::from("/a"));
+        assert_eq!(
+            resolve(Lookup { env: Some("/e".into()), ..at(t.path()) }).path,
+            PathBuf::from("/e")
+        );
+        assert_eq!(
+            resolve(Lookup { env: Some("/e".into()), arg: Some("/a".into()), ..at(t.path()) }).path,
+            PathBuf::from("/a")
+        );
     }
     #[test]
     fn choosing_the_default_again_removes_the_pointer() {

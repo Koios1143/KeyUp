@@ -6,16 +6,56 @@
 
   /** 確認自己的網址連到這台。網址改過後，之前的結果就不算數。 */
   const url = $derived(store.s!.network.public_url);
-  let r = $state.raw<AddressCheck | null>(null), error = $state<string | null>(null), busy = $state(false);
+  let r = $state.raw<AddressCheck | null>(null),
+    error = $state<string | null>(null),
+    busy = $state(false);
   const now = $derived(r && r.url === url ? r : null);
-  async function check() { busy = true; error = null; r = null; try { await store.settled(); r = await link.check(); } catch (e) { error = errorText(e); } busy = false; }
+  async function check() {
+    busy = true;
+    error = null;
+    r = null;
+    try {
+      await store.settled();
+      r = await link.check();
+    } catch (e) {
+      error = errorText(e);
+    }
+    busy = false;
+  }
 </script>
 
 {#if url}
   <div class="own">
     <Button onclick={check} {busy}>{busy ? t('link.own.checking') : t('link.own.check')}</Button>
-    <div aria-live="polite">{#if error}<p class="warn">{error}</p>{:else if now?.problem}<p class="warn">{t(`link.problem.${now.problem}`)}</p><p class="dim">{t('link.own.self')}</p>{:else if now}<p>{t('link.own.ok', { ms: Math.round(now.latency_ms) })}</p>{/if}{#if url.startsWith('http:')}<p class="warn">{t('link.own.http')}</p>{/if}</div>
+    <div aria-live="polite">
+      {#if error}<p class="warn">{error}</p>{:else if now?.problem}<p class="warn">
+          {t(`link.problem.${now.problem}`)}
+        </p>
+        <p class="dim">{t('link.own.self')}</p>{:else if now}<p>
+          {t('link.own.ok', { ms: Math.round(now.latency_ms) })}
+        </p>{/if}{#if url.startsWith('http:')}<p class="warn">{t('link.own.http')}</p>{/if}
+    </div>
   </div>
 {/if}
 
-<style>.own { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px 18px; padding-bottom: 14px; } .own > div { flex: 1 1 280px; max-width: 60ch; padding-top: 9px; } p { font-size: var(--t-sm); text-wrap: pretty; } .warn { color: var(--warn); }</style>
+<style>
+  .own {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px 18px;
+    padding-bottom: 14px;
+  }
+  .own > div {
+    flex: 1 1 280px;
+    max-width: 60ch;
+    padding-top: 9px;
+  }
+  p {
+    font-size: var(--t-sm);
+    text-wrap: pretty;
+  }
+  .warn {
+    color: var(--warn);
+  }
+</style>

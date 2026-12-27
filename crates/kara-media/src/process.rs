@@ -112,10 +112,15 @@ impl Output {
         if self.success {
             return Ok(self);
         }
-        let mut tail: Vec<&str> = self.stderr.lines().filter(|l| !l.trim().is_empty()).rev().take(4).collect();
+        let mut tail: Vec<&str> =
+            self.stderr.lines().filter(|l| !l.trim().is_empty()).rev().take(4).collect();
         tail.reverse();
-        let code = if says_disk_full(&self.stderr) { ErrorCode::DiskFull } else { ErrorCode::Internal };
-        Err(MediaError::new(code, format!("{what} exited with {:?}: {}", self.code, tail.join(" | "))))
+        let code =
+            if says_disk_full(&self.stderr) { ErrorCode::DiskFull } else { ErrorCode::Internal };
+        Err(MediaError::new(
+            code,
+            format!("{what} exited with {:?}: {}", self.code, tail.join(" | ")),
+        ))
     }
 }
 
@@ -142,8 +147,12 @@ pub fn command(program: impl AsRef<OsStr>, background: bool) -> Command {
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
-        c.creation_flags(CREATE_NO_WINDOW | if background { BELOW_NORMAL_PRIORITY_CLASS } else { 0 });
+        use windows_sys::Win32::System::Threading::{
+            BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW,
+        };
+        c.creation_flags(
+            CREATE_NO_WINDOW | if background { BELOW_NORMAL_PRIORITY_CLASS } else { 0 },
+        );
     }
     #[cfg(unix)]
     {
@@ -177,7 +186,11 @@ pub async fn run(cmd: Command, opts: RunOptions<'_>) -> Result<Output> {
 }
 
 /// Runs to completion and calls `on_line` for each stdout line.
-pub async fn run_lines(cmd: Command, opts: RunOptions<'_>, mut on_line: impl FnMut(&str) + Send) -> Result<Output> {
+pub async fn run_lines(
+    cmd: Command,
+    opts: RunOptions<'_>,
+    mut on_line: impl FnMut(&str) + Send,
+) -> Result<Output> {
     let mut pending: Vec<u8> = Vec::new();
     let out = run_with(cmd, opts, |chunk: &[u8]| {
         for &b in chunk {
@@ -200,7 +213,11 @@ pub async fn run_lines(cmd: Command, opts: RunOptions<'_>, mut on_line: impl FnM
 }
 
 /// Runs to completion and hands raw stdout to `sink`.
-pub async fn run_with(mut cmd: Command, opts: RunOptions<'_>, mut sink: impl FnMut(&[u8]) -> Result<()> + Send) -> Result<Output> {
+pub async fn run_with(
+    mut cmd: Command,
+    opts: RunOptions<'_>,
+    mut sink: impl FnMut(&[u8]) -> Result<()> + Send,
+) -> Result<Output> {
     if opts.cancel.is_some_and(CancellationToken::is_cancelled) {
         return Err(MediaError::cancelled());
     }
@@ -210,18 +227,27 @@ pub async fn run_with(mut cmd: Command, opts: RunOptions<'_>, mut sink: impl FnM
         let m = (m + (512 << 20)) as libc::rlim_t;
         // SAFETY: `setrlimit` is async-signal-safe and touches only the new process.
         unsafe {
-            cmd.pre_exec(move || match libc::setrlimit(libc::RLIMIT_DATA, &libc::rlimit { rlim_cur: m, rlim_max: m }) {
-                0 => Ok(()),
-                _ => Err(std::io::Error::last_os_error()),
+            cmd.pre_exec(move || {
+                match libc::setrlimit(libc::RLIMIT_DATA, &libc::rlimit { rlim_cur: m, rlim_max: m })
+                {
+                    0 => Ok(()),
+                    _ => Err(std::io::Error::last_os_error()),
+                }
             })
         };
     }
     let never = CancellationToken::new();
     let cancel = opts.cancel.unwrap_or(&never);
     let patience = if opts.impatient { Duration::ZERO } else { held::SCAN };
-    let waiting = |w| if let Some(f) = opts.waiting { f(w) };
+    let waiting = |w| {
+        if let Some(f) = opts.waiting {
+            f(w)
+        }
+    };
     let started = held::retry(cancel, patience, waiting, || std::future::ready(cmd.spawn())).await;
-    let mut child = started.map_err(|e| MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program())))?;
+    let mut child = started.map_err(|e| {
+        MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program()))
+    })?;
     let mut tree = Tree::attach(&child, opts.memory)?;
     let (Some(mut stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(MediaError::internal("child pipes missing"));
@@ -284,7 +310,11 @@ pub async fn run_with(mut cmd: Command, opts: RunOptions<'_>, mut sink: impl FnM
 
 /// Runs a program that stays open until `cancel` and calls `on_line` for each line of its log (stderr). Returns when it
 /// ends; dropping the future or this process ends it too.
-pub async fn run_service(mut cmd: Command, cancel: &CancellationToken, mut on_line: impl FnMut(&str) + Send) -> Result<Output> {
+pub async fn run_service(
+    mut cmd: Command,
+    cancel: &CancellationToken,
+    mut on_line: impl FnMut(&str) + Send,
+) -> Result<Output> {
     cmd.stdout(Stdio::null());
     #[cfg(target_os = "linux")]
     // SAFETY: `prctl` is async-signal-safe and touches only the new process.
@@ -295,9 +325,13 @@ pub async fn run_service(mut cmd: Command, cancel: &CancellationToken, mut on_li
         });
     }
     let started = held::retry(cancel, held::SCAN, |_| {}, || std::future::ready(cmd.spawn())).await;
-    let mut child = started.map_err(|e| MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program())))?;
+    let mut child = started.map_err(|e| {
+        MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program()))
+    })?;
     let mut tree = Tree::attach(&child, None)?;
-    let Some(stderr) = child.stderr.take() else { return Err(MediaError::internal("child pipes missing")) };
+    let Some(stderr) = child.stderr.take() else {
+        return Err(MediaError::internal("child pipes missing"));
+    };
     let work = async {
         let (mut r, mut line) = (BufReader::new(stderr), Vec::new());
         // Bounded, so that a program that never ends a line cannot fill the memory.
@@ -314,7 +348,12 @@ pub async fn run_service(mut cmd: Command, cancel: &CancellationToken, mut on_li
     match ended {
         Ok(s) => {
             tree.release();
-            Ok(Output { success: s.success(), code: s.code(), stdout: Vec::new(), stderr: String::new() })
+            Ok(Output {
+                success: s.success(),
+                code: s.code(),
+                stdout: Vec::new(),
+                stderr: String::new(),
+            })
         }
         Err(e) => {
             tree.kill();

@@ -1,6 +1,10 @@
 //! OpenAPI 3.1 文件。型別由 build.rs 從 kara-core 產生；路由列在下面這張表，
 //! 測試會逐一確認每一條都真的存在。
-use crate::{error::{ApiResult, AppError}, security::Auth, state::AppState};
+use crate::{
+    error::{ApiResult, AppError},
+    security::Auth,
+    state::AppState,
+};
 use axum::{Json, extract::State, response::Html};
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
@@ -8,7 +12,15 @@ use std::sync::LazyLock;
 const SCHEMAS: &str = include_str!(concat!(env!("OUT_DIR"), "/schemas.json"));
 
 /// 權限：compute 為已配對電腦的憑證、any 免登入、read 已登入或本機、member、owner。
-pub struct Op { pub method: &'static str, pub path: &'static str, access: &'static str, summary: &'static str, query: &'static [&'static str], body: &'static str, response: &'static str }
+pub struct Op {
+    pub method: &'static str,
+    pub path: &'static str,
+    access: &'static str,
+    summary: &'static str,
+    query: &'static [&'static str],
+    body: &'static str,
+    response: &'static str,
+}
 macro_rules! ops { ($($m:ident $p:literal $a:ident $s:literal [$($q:literal),*] $b:literal => $r:literal;)*) => { &[$(Op { method: stringify!($m), path: $p, access: stringify!($a), summary: $s, query: &[$($q),*], body: $b, response: $r }),*] } }
 
 /// 型別寫法：`X` 為 JSON，`X[]` 為陣列，`Page<X>` 為分頁，`{a,b?}` 為簡單物件，`204` 為無內容，其餘含 `/` 的是 MIME。
@@ -217,7 +229,9 @@ fn schema(t: &str) -> Value {
     if let Some(x) = t.strip_prefix("Page<").and_then(|x| x.strip_suffix('>')) {
         return json!({ "type": "object", "required": ["items", "total"], "properties": { "items": { "type": "array", "items": schema(x) }, "next_cursor": { "type": ["string", "null"] }, "total": { "type": "integer" } } });
     }
-    if let Some(x) = t.strip_suffix("[]") { return json!({ "type": "array", "items": schema(x) }); }
+    if let Some(x) = t.strip_suffix("[]") {
+        return json!({ "type": "array", "items": schema(x) });
+    }
     if let Some(x) = t.strip_prefix('{').and_then(|x| x.strip_suffix('}')) {
         let mut props = Map::new();
         for f in x.split(',') {
@@ -233,24 +247,51 @@ fn schema(t: &str) -> Value {
         }
         return json!({ "type": "object", "properties": props, "required": x.split(',').filter(|f| !f.ends_with('?')).collect::<Vec<_>>() });
     }
-    if t == "object" || t == "string" { json!({ "type": t }) } else { json!({ "$ref": format!("#/components/schemas/{t}") }) }
+    if t == "object" || t == "string" {
+        json!({ "type": t })
+    } else {
+        json!({ "$ref": format!("#/components/schemas/{t}") })
+    }
 }
 fn content(t: &str) -> Value {
-    if t == "multipart/form-data" { return json!({ t: { "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "binary" } }, "required": ["file"] } } }); }
-    if t.contains('/') { json!({ t: { "schema": { "type": "string", "format": "binary" } } }) } else { json!({ "application/json": { "schema": schema(t) } }) }
+    if t == "multipart/form-data" {
+        return json!({ t: { "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "binary" } }, "required": ["file"] } } });
+    }
+    if t.contains('/') {
+        json!({ t: { "schema": { "type": "string", "format": "binary" } } })
+    } else {
+        json!({ "application/json": { "schema": schema(t) } })
+    }
 }
 pub static DOCUMENT: LazyLock<Value> = LazyLock::new(|| {
     let mut paths = Map::new();
     for o in OPS {
         let mut params: Vec<Value> = o.path.split('{').skip(1).filter_map(|x| x.split('}').next()).map(|n| json!({ "name": n, "in": "path", "required": true, "schema": { "type": "string" } })).collect();
-        params.extend(o.query.iter().map(|n| json!({ "name": n, "in": "query", "schema": { "type": "string" } })));
-        let ok = if o.response == "204" { json!({ "204": { "description": "完成" } }) } else { json!({ "200": { "description": "成功", "content": content(o.response) } }) };
+        params.extend(
+            o.query
+                .iter()
+                .map(|n| json!({ "name": n, "in": "query", "schema": { "type": "string" } })),
+        );
+        let ok = if o.response == "204" {
+            json!({ "204": { "description": "完成" } })
+        } else {
+            json!({ "200": { "description": "成功", "content": content(o.response) } })
+        };
         let mut responses = ok;
         responses["default"] = json!({ "description": "錯誤", "content": content("ApiError") });
-        let access = match o.access { "any" => "免登入", "read" => "需登入（含訪客）或在主機上", "member" => "成員以上", _ => "擁有者" };
+        let access = match o.access {
+            "any" => "免登入",
+            "read" => "需登入（含訪客）或在主機上",
+            "member" => "成員以上",
+            _ => "擁有者",
+        };
         let mut op = json!({ "summary": o.summary, "description": format!("權限：{access}"), "tags": [o.path.split('/').nth(1).unwrap_or("")], "parameters": params, "responses": responses });
-        if !o.body.is_empty() { op["requestBody"] = json!({ "required": true, "content": content(o.body) }); }
-        if o.access == "any" { op["security"] = json!([]); }
+        if !o.body.is_empty() {
+            op["requestBody"] = json!({ "required": true, "content": content(o.body) });
+        }
+        if o.access == "any" {
+            op["security"] = json!([]);
+        }
         paths.entry(o.path.to_string()).or_insert_with(|| json!({}))[o.method] = op;
     }
     json!({
@@ -266,9 +307,21 @@ pub static DOCUMENT: LazyLock<Value> = LazyLock::new(|| {
     })
 });
 
-fn allowed(app: &AppState, auth: &Auth) -> ApiResult<()> { if auth.peer.local || auth.profile.is_some() || app.settings().features.public_api { Ok(()) } else { Err(AppError::disabled("public_api")) } }
-pub async fn json(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<&'static Value>> { allowed(&app, &auth)?; Ok(Json(&DOCUMENT)) }
-pub async fn docs(State(app): State<AppState>, auth: Auth) -> ApiResult<Html<&'static str>> { allowed(&app, &auth)?; Ok(Html(include_str!("docs.html"))) }
+fn allowed(app: &AppState, auth: &Auth) -> ApiResult<()> {
+    if auth.peer.local || auth.profile.is_some() || app.settings().features.public_api {
+        Ok(())
+    } else {
+        Err(AppError::disabled("public_api"))
+    }
+}
+pub async fn json(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<&'static Value>> {
+    allowed(&app, &auth)?;
+    Ok(Json(&DOCUMENT))
+}
+pub async fn docs(State(app): State<AppState>, auth: Auth) -> ApiResult<Html<&'static str>> {
+    allowed(&app, &auth)?;
+    Ok(Html(include_str!("docs.html")))
+}
 
 #[cfg(test)]
 mod tests {
@@ -277,8 +330,17 @@ mod tests {
     fn every_reference_resolves() {
         let text = DOCUMENT.to_string();
         let known = DOCUMENT["components"]["schemas"].as_object().unwrap();
-        for r in text.split("#/components/schemas/").skip(1) { let n = r.split('"').next().unwrap(); assert!(known.contains_key(n), "missing schema {n}"); }
-        assert!(DOCUMENT["components"]["schemas"]["ClientMessage"]["oneOf"].as_array().unwrap().len() > 20);
-        assert_eq!(DOCUMENT["components"]["schemas"]["Role"]["enum"], json!(["owner", "member", "guest"]));
+        for r in text.split("#/components/schemas/").skip(1) {
+            let n = r.split('"').next().unwrap();
+            assert!(known.contains_key(n), "missing schema {n}");
+        }
+        assert!(
+            DOCUMENT["components"]["schemas"]["ClientMessage"]["oneOf"].as_array().unwrap().len()
+                > 20
+        );
+        assert_eq!(
+            DOCUMENT["components"]["schemas"]["Role"]["enum"],
+            json!(["owner", "member", "guest"])
+        );
     }
 }

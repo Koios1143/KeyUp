@@ -59,15 +59,44 @@ struct Conv {
     taps: Vec<isize>,
 }
 impl Conv {
-    fn new(w: &mut Reader, outputs: usize, inputs: usize, mels: usize, frames: usize, dilation: usize) -> Self {
+    fn new(
+        w: &mut Reader,
+        outputs: usize,
+        inputs: usize,
+        mels: usize,
+        frames: usize,
+        dilation: usize,
+    ) -> Self {
         let taps = (0..inputs)
-            .flat_map(|i| (0..mels).flat_map(move |m| (0..frames).map(move |f| (i * PLANE) as isize + (m as isize - (mels / 2) as isize) * dilation as isize + (f as isize - (frames / 2) as isize) * ROW as isize)))
+            .flat_map(|i| {
+                (0..mels).flat_map(move |m| {
+                    (0..frames).map(move |f| {
+                        (i * PLANE) as isize
+                            + (m as isize - (mels / 2) as isize) * dilation as isize
+                            + (f as isize - (frames / 2) as isize) * ROW as isize
+                    })
+                })
+            })
             .collect::<Vec<_>>();
-        Self { inputs, outputs, weights: w.floats(outputs * taps.len()), bias: w.floats(outputs), taps }
+        Self {
+            inputs,
+            outputs,
+            weights: w.floats(outputs * taps.len()),
+            bias: w.floats(outputs),
+            taps,
+        }
     }
     /// `out = max(0, conv(x) + skip)` for the given frames and the first `bands` bands (rounded up to a block).
     #[inline(always)]
-    fn run(&self, x: &[f32], out: &mut [f32], skip: Option<&[f32]>, frames: std::ops::Range<usize>, bands: usize, relu: bool) {
+    fn run(
+        &self,
+        x: &[f32],
+        out: &mut [f32],
+        skip: Option<&[f32]>,
+        frames: std::ops::Range<usize>,
+        bands: usize,
+        relu: bool,
+    ) {
         let low = if relu { 0.0 } else { f32::MIN };
         assert!(x.len() >= self.inputs * PLANE && out.len() >= self.outputs * PLANE);
         for (o, weights) in self.weights.chunks_exact(self.taps.len()).enumerate() {
@@ -112,8 +141,17 @@ struct Scale {
 impl Scale {
     fn new(w: &mut Reader, size: usize) -> Self {
         let spans: Vec<_> = (0..MELS).map(|_| (w.short(), w.short())).collect();
-        let window = (0..size).map(|i| (0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / size as f64).cos()) as f32).collect();
-        Self { fft: RealFft::new(size), window, mel: w.floats(spans.iter().map(|s| s.1).sum()), spans }
+        let window = (0..size)
+            .map(|i| {
+                (0.5 - 0.5 * (2.0 * std::f64::consts::PI * i as f64 / size as f64).cos()) as f32
+            })
+            .collect();
+        Self {
+            fft: RealFft::new(size),
+            window,
+            mel: w.floats(spans.iter().map(|s| s.1).sum()),
+            spans,
+        }
     }
     fn run(&self, x: &[f32], time: &mut [f32], spec: &mut [C32], plane: &mut [f32]) {
         let n = self.window.len();
@@ -123,7 +161,9 @@ impl Scale {
             let (skip, first) = ((n / 2).saturating_sub(f * HOP), (f * HOP).saturating_sub(n / 2));
             let used = (n - skip).min(x.len() - first);
             time.fill(0.0);
-            for ((t, w), x) in time[skip..skip + used].iter_mut().zip(&self.window[skip..]).zip(&x[first..]) {
+            for ((t, w), x) in
+                time[skip..skip + used].iter_mut().zip(&self.window[skip..]).zip(&x[first..])
+            {
                 *t = w * x;
             }
             self.fft.forward(time, spec);
@@ -131,7 +171,13 @@ impl Scale {
             for ((first, bins), out) in self.spans.iter().zip(&mut plane[(f + 1) * ROW + PAD..]) {
                 let (own, rest) = mel.split_at(*bins);
                 mel = rest;
-                *out = (own.iter().zip(&spec[*first..]).map(|(w, s)| w * s.norm_sqr().sqrt()).sum::<f32>() + 1e-8).ln();
+                *out = (own
+                    .iter()
+                    .zip(&spec[*first..])
+                    .map(|(w, s)| w * s.norm_sqr().sqrt())
+                    .sum::<f32>()
+                    + 1e-8)
+                    .ln();
             }
         }
     }
@@ -149,7 +195,10 @@ impl Reader {
         u16::from_le_bytes([b[0], b[1]]) as usize
     }
     fn floats(&mut self, n: usize) -> Vec<f32> {
-        self.take(n * 4).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect()
+        self.take(n * 4)
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect()
     }
 }
 
@@ -172,7 +221,9 @@ impl Net {
         let c = CHANNELS;
         let scales = [512, 1024, 2048].map(|n| Scale::new(w, n));
         let first = Conv::new(w, c, 3, 3, 3, 1);
-        let pairs = [(7, 3, 1), (7, 1, 17), (5, 1, 27), (3, 1, 40), (3, 1, 48), (7, 3, 2)].map(|(m, f, d)| (Conv::new(w, c, c, m, f, d), Conv::new(w, c, c, m, f, d))).into();
+        let pairs = [(7, 3, 1), (7, 1, 17), (5, 1, 27), (3, 1, 40), (3, 1, 48), (7, 3, 2)]
+            .map(|(m, f, d)| (Conv::new(w, c, c, m, f, d), Conv::new(w, c, c, m, f, d)))
+            .into();
         let narrow = Conv::new(w, 4, c, 3, 3, 1);
         let loudest = Conv::new(w, 4, 4, 5, 1, 1);
         let note = Conv::new(w, 1, 4, 1, 1, 1);
@@ -207,7 +258,13 @@ impl Ear {
         let map = |planes: usize| vec![0.0f32; planes * PLANE];
         Self {
             net: Net::new(),
-            work: Work { segment: vec![0.0; SEGMENT], time: vec![0.0; 2048], spec: vec![C32::ZERO; 1025], maps: [map(CHANNELS), map(CHANNELS), map(CHANNELS)], small: [map(4), map(4)] },
+            work: Work {
+                segment: vec![0.0; SEGMENT],
+                time: vec![0.0; 2048],
+                spec: vec![C32::ZERO; 1025],
+                maps: [map(CHANNELS), map(CHANNELS), map(CHANNELS)],
+                small: [map(4), map(4)],
+            },
             resampler: Resampler::new(in_rate),
             ring: vec![0.0; 2 * (BEFORE + AFTER)],
             pos: 0,
@@ -239,7 +296,11 @@ impl Ear {
         let oldest = (self.written as i64 - n).max(0);
         for (k, s) in self.work.segment[..BEFORE + AFTER].iter_mut().enumerate() {
             let i = first + k as i64;
-            *s = if (oldest..self.written as i64).contains(&i) { self.ring[((self.pos as i64 + i - self.written as i64).rem_euclid(n)) as usize] } else { 0.0 };
+            *s = if (oldest..self.written as i64).contains(&i) {
+                self.ring[((self.pos as i64 + i - self.written as i64).rem_euclid(n)) as usize]
+            } else {
+                0.0
+            };
         }
         self.think()
     }
@@ -270,7 +331,10 @@ fn run_wide(net: &Net, work: &mut Work) -> Heard {
 }
 
 #[inline(always)]
-fn run(net: &Net, Work { segment, time, spec, maps: [a, b, c], small: [d, e] }: &mut Work) -> Heard {
+fn run(
+    net: &Net,
+    Work { segment, time, spec, maps: [a, b, c], small: [d, e] }: &mut Work,
+) -> Heard {
     let (heard, mirrored) = segment.split_at_mut(BEFORE + AFTER);
     mirrored.iter_mut().zip(heard.iter().rev()).for_each(|(m, x)| *m = *x);
     for (scale, plane) in net.scales.iter().zip([2, 0, 1]) {
@@ -279,7 +343,12 @@ fn run(net: &Net, Work { segment, time, spec, maps: [a, b, c], small: [d, e] }: 
     let all = 0..FRAMES;
     let near = ASKED - 2..FRAMES;
     // How loud it is, for the confidence.
-    let level: [f32; FRAMES] = std::array::from_fn(|f| (0..3).map(|p| a[p * PLANE + (f + 1) * ROW + PAD..][..MELS].iter().sum::<f32>()).sum::<f32>() / (3 * MELS) as f32);
+    let level: [f32; FRAMES] = std::array::from_fn(|f| {
+        (0..3)
+            .map(|p| a[p * PLANE + (f + 1) * ROW + PAD..][..MELS].iter().sum::<f32>())
+            .sum::<f32>()
+            / (3 * MELS) as f32
+    });
     net.first.run(a, b, None, all.clone(), MELS, true);
     // The three inputs used the first planes of a map that from here on belongs to the network.
     for (one, two) in &net.pairs {
@@ -302,16 +371,22 @@ fn run(net: &Net, Work { segment, time, spec, maps: [a, b, c], small: [d, e] }: 
         for k in 0..3 {
             let f = ASKED - 1 + k;
             for p in 0..4 {
-                *h += w[p * 3 + k] * e[p * PLANE + (f + 1) * ROW + PAD..][..NOTES].iter().fold(f32::MIN, |x, y| x.max(*y));
+                *h += w[p * 3 + k]
+                    * e[p * PLANE + (f + 1) * ROW + PAD..][..NOTES]
+                        .iter()
+                        .fold(f32::MIN, |x, y| x.max(*y));
             }
             *h += w[12 + k] * level[f];
         }
     }
-    let sure = net.last.1 + hidden.iter().zip(&net.last.0).map(|(h, w)| h.max(0.0) * w).sum::<f32>();
+    let sure =
+        net.last.1 + hidden.iter().zip(&net.last.0).map(|(h, w)| h.max(0.0) * w).sum::<f32>();
 
     net.note.run(d, e, None, ASKED..ASKED + 1, NOTES, false);
     let notes = &e[(ASKED + 1) * ROW + PAD..][..NOTES];
-    let top = |r: std::ops::RangeInclusive<usize>| r.max_by(|a, b| notes[*a].total_cmp(&notes[*b])).unwrap_or(38);
+    let top = |r: std::ops::RangeInclusive<usize>| {
+        r.max_by(|a, b| notes[*a].total_cmp(&notes[*b])).unwrap_or(38)
+    };
     let best = top(SUNG);
     // Something else is clearer than any voice.
     let other = !SUNG.contains(&top(0..=NOTES - 1));
@@ -322,7 +397,10 @@ fn run(net: &Net, Work { segment, time, spec, maps: [a, b, c], small: [d, e] }: 
         centre += p * i as f32;
     }
     let ln_hz = LOWEST + STEP * centre / sum;
-    Heard { midi: 69.0 + 12.0 * (ln_hz * std::f32::consts::LOG2_E - 440f32.log2()), confidence: if other { 0.0 } else { 1.0 / (1.0 + (-sure).exp()) } }
+    Heard {
+        midi: 69.0 + 12.0 * (ln_hz * std::f32::consts::LOG2_E - 440f32.log2()),
+        confidence: if other { 0.0 } else { 1.0 / (1.0 + (-sure).exp()) },
+    }
 }
 
 /// To 16 kHz from any rate.
@@ -352,14 +430,26 @@ impl Resampler {
             for i in 0..taps {
                 // The newest sample is the last. Phase p asks for the instant p/PHASES before the usual one.
                 let x = i as f64 - (taps / 2) as f64 + p as f64 / PHASES as f64;
-                let sinc = if x.abs() < 1e-9 { 2.0 * cutoff } else { (2.0 * pi * cutoff * x).sin() / (pi * x) };
+                let sinc = if x.abs() < 1e-9 {
+                    2.0 * cutoff
+                } else {
+                    (2.0 * pi * cutoff * x).sin() / (pi * x)
+                };
                 let w = (x / (taps / 2) as f64).clamp(-1.0, 1.0) * pi;
                 fir.push((sinc * (0.42 + 0.5 * w.cos() + 0.08 * (2.0 * w).cos())) as f32);
             }
             let gain: f32 = fir[at..].iter().sum();
             fir[at..].iter_mut().for_each(|v| *v /= gain);
         }
-        let mut r = Self { step: in_rate / RATE, in_rate, fir, taps, hist: vec![0.0; taps * 2], pos: 0, wait: 0.0 };
+        let mut r = Self {
+            step: in_rate / RATE,
+            in_rate,
+            fir,
+            taps,
+            hist: vec![0.0; taps * 2],
+            pos: 0,
+            wait: 0.0,
+        };
         r.reset();
         r
     }
@@ -400,7 +490,9 @@ mod tests {
         let mut e = Ear::new(16000.0);
         for (i, s) in e.work.segment[..BEFORE + AFTER].iter_mut().enumerate() {
             let t = i as f64 / RATE;
-            *s = (0.2 * (TAU * 220.0 * t).sin() + 0.1 * (TAU * 440.0 * t + 1.0).sin() + 0.05 * (TAU * 3300.0 * t + 2.0).sin()) as f32;
+            *s = (0.2 * (TAU * 220.0 * t).sin()
+                + 0.1 * (TAU * 440.0 * t + 1.0).sin()
+                + 0.05 * (TAU * 3300.0 * t + 2.0).sin()) as f32;
         }
         let heard = e.think();
         let logits = &e.work.small[1][(ASKED + 1) * ROW + PAD..];
@@ -420,11 +512,22 @@ mod tests {
         for wide in [e.wide, false] {
             e.wide = wide;
             let t = std::time::Instant::now();
-            (0..500).for_each(|_| { std::hint::black_box(e.think()); });
+            (0..500).for_each(|_| {
+                std::hint::black_box(e.think());
+            });
             println!("wide {wide}: {:.3} ms", t.elapsed().as_secs_f64() * 2.0);
         }
         let t = std::time::Instant::now();
-        (0..500).for_each(|_| for (s, p) in e.net.scales.iter().zip([2, 0, 1]) { s.run(&e.work.segment, &mut e.work.time, &mut e.work.spec, &mut e.work.maps[0][p * PLANE..(p + 1) * PLANE]) });
+        (0..500).for_each(|_| {
+            for (s, p) in e.net.scales.iter().zip([2, 0, 1]) {
+                s.run(
+                    &e.work.segment,
+                    &mut e.work.time,
+                    &mut e.work.spec,
+                    &mut e.work.maps[0][p * PLANE..(p + 1) * PLANE],
+                )
+            }
+        });
         println!("spectra: {:.3} ms", t.elapsed().as_secs_f64() * 2.0);
     }
     #[test]
@@ -438,7 +541,12 @@ mod tests {
                 for i in 0..(rate * 0.2) as usize {
                     r.push((TAU * hz * i as f64 / rate).sin() as f32, |v| y.push(v));
                 }
-                let worst = y.iter().enumerate().skip(200).map(|(i, v)| (*v as f64 - gain * (TAU * hz * i as f64 / RATE).sin()).abs()).fold(0.0, f64::max);
+                let worst = y
+                    .iter()
+                    .enumerate()
+                    .skip(200)
+                    .map(|(i, v)| (*v as f64 - gain * (TAU * hz * i as f64 / RATE).sin()).abs())
+                    .fold(0.0, f64::max);
                 assert!(worst < 0.02, "{rate} {hz}: {worst}");
                 assert!((y.len() as f64 - 0.2 * RATE).abs() < 0.02 * RATE);
             }

@@ -40,7 +40,10 @@ impl LyricsError {
         }
     }
     pub fn retryable(&self) -> bool {
-        matches!(self, Self::Network(_) | Self::Timeout | Self::RateLimited(_) | Self::Unavailable(_))
+        matches!(
+            self,
+            Self::Network(_) | Self::Timeout | Self::RateLimited(_) | Self::Unavailable(_)
+        )
     }
     /// Whether this failure says something about the provider's health.
     pub(crate) fn counts_against_provider(&self) -> bool {

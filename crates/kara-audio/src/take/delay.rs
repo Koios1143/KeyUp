@@ -16,17 +16,26 @@ const ENOUGH: i64 = 72 * SAMPLE_RATE as i64;
 const PIECE: usize = BLOCK * 16;
 
 /// Finds the `delay_ms` that puts a voice in its place. Takes one to two seconds for a song of 4 minutes.
-pub fn delay(paths: &SongPaths, raw: &Path, melody: Option<&F0Track>, meta: &VoiceMeta, progress: &mut Progress) -> Result<TakeDelay> {
+pub fn delay(
+    paths: &SongPaths,
+    raw: &Path,
+    melody: Option<&F0Track>,
+    meta: &VoiceMeta,
+    progress: &mut Progress,
+) -> Result<TakeDelay> {
     let slots = paths.slots().ok_or(Error::NoStems)?;
     let file = pick(&slots, Stem::Instrumental).ok_or(Error::NoStems)?;
     let rate = speed(meta);
     let total = frames(raw)?.min((frames(&file.path)? as f64 / rate) as i64);
     let mono = |x: &[f32]| x.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5).collect::<Vec<_>>();
-    let mut step = |at: i64| if progress(at as f32 / total.max(1) as f32) { Ok(()) } else { Err(Error::Cancelled) };
+    let mut step = |at: i64| {
+        if progress(at as f32 / total.max(1) as f32) { Ok(()) } else { Err(Error::Cancelled) }
+    };
     let (mut a, mut b) = (vec![0.0f32; PIECE * 2], vec![0.0f32; PIECE * 2]);
 
     // Where the microphone was on, and what was sung.
-    let (mut detector, mut pitch, mut on) = (PitchDetector::new(SAMPLE_RATE as f32), vec![], vec![]);
+    let (mut detector, mut pitch, mut on) =
+        (PitchDetector::new(SAMPLE_RATE as f32), vec![], vec![]);
     let mut voice = Tape::open(raw)?;
     for at in (0..total).step_by(PIECE) {
         voice.read(at, &mut a)?;
@@ -38,10 +47,15 @@ pub fn delay(paths: &SongPaths, raw: &Path, melody: Option<&F0Track>, meta: &Voi
     }
     let keys = Keys::new(meta);
     let plain = keys.0.iter().all(|k| Tune { rate, key: k.1 }.plain());
-    let (from, to) = if plain { (0, total) } else { on.get(on.len() / 5).map_or((0, 0), |s| (*s, total.min(s + ENOUGH))) };
+    let (from, to) = if plain {
+        (0, total)
+    } else {
+        on.get(on.len() / 5).map_or((0, 0), |s| (*s, total.min(s + ENOUGH)))
+    };
 
     let mut leak = Leak::new();
-    let (mut voice, mut song) = (Tape::open(raw)?, StemSource::new(file, Stem::Instrumental, meta)?);
+    let (mut voice, mut song) =
+        (Tape::open(raw)?, StemSource::new(file, Stem::Instrumental, meta)?);
     song.at = from;
     for at in (from..to).step_by(PIECE) {
         voice.read(at, &mut a)?;
@@ -50,7 +64,12 @@ pub fn delay(paths: &SongPaths, raw: &Path, melody: Option<&F0Track>, meta: &Voi
         step(total / 4 + (at - from) / 4 * 3)?;
     }
     let sung = melody.filter(|m| m.hop_ms > 0.0).and_then(|m| {
-        let at = |ms: f64| m.cents.get((ms * rate / m.hop_ms as f64).round() as usize).filter(|c| **c > 0).map(|c| *c as f32 / 100.0 + keys.at((ms * SR / 1000.0) as i64));
+        let at = |ms: f64| {
+            m.cents
+                .get((ms * rate / m.hop_ms as f64).round() as usize)
+                .filter(|c| **c > 0)
+                .map(|c| *c as f32 / 100.0 + keys.at((ms * SR / 1000.0) as i64))
+        };
         sung_lag(&pitch, at)
     });
     let leaked = leak.finish();
@@ -63,7 +82,11 @@ pub fn delay(paths: &SongPaths, raw: &Path, melody: Option<&F0Track>, meta: &Voi
         _ => None,
     };
     let found = found.filter(|f| f.0.abs() <= MOST_MS);
-    Ok(TakeDelay { delay_ms: found.map(|f| -f.0.round() as f32 + 0.0), sure: found.is_some_and(|f| f.1 == DelayBy::Speaker), by: found.map(|f| f.1) })
+    Ok(TakeDelay {
+        delay_ms: found.map(|f| -f.0.round() as f32 + 0.0),
+        sure: found.is_some_and(|f| f.1 == DelayBy::Speaker),
+        by: found.map(|f| f.1),
+    })
 }
 
 #[cfg(test)]

@@ -1,21 +1,47 @@
 //! 新歌加入曲庫前的核對，見 docs/CONTRACTS.md 的「Confirming imports」。
 //! 核對的內容有歌詞的前幾行，不寫進記錄檔。
-use super::{Body, imports::{can_import, find}};
-use crate::{error::{ApiResult, AppError}, library, security::Auth, services::active, state::{App, AppState}, util::{clean_text, is_id}};
-use axum::{Json, extract::{Path, State}, http::StatusCode};
+use super::{
+    Body,
+    imports::{can_import, find},
+};
+use crate::{
+    error::{ApiResult, AppError},
+    library,
+    security::Auth,
+    services::active,
+    state::{App, AppState},
+    util::{clean_text, is_id},
+};
+use axum::{
+    Json,
+    extract::{Path, State},
+    http::StatusCode,
+};
 use kara_core::*;
 
 const MAX_BATCH: usize = 200;
 
 /// 訪客只看得到自己匯入的歌。
-pub fn sees(me: Option<&Profile>, j: &ImportJob) -> bool { me.is_some_and(|p| (p.role != Role::Guest && !p.pending) || j.requested_by.as_ref() == Some(&p.id)) }
-pub fn hide(me: Option<&Profile>, j: &mut ImportJob) { if !sees(me, j) { (j.review, j.asks_name) = (None, None); } }
-fn own(me: &Profile, j: &ImportJob) -> bool { me.role == Role::Owner || j.requested_by.as_ref() == Some(&me.id) }
+pub fn sees(me: Option<&Profile>, j: &ImportJob) -> bool {
+    me.is_some_and(|p| {
+        (p.role != Role::Guest && !p.pending) || j.requested_by.as_ref() == Some(&p.id)
+    })
+}
+pub fn hide(me: Option<&Profile>, j: &mut ImportJob) {
+    if !sees(me, j) {
+        (j.review, j.asks_name) = (None, None);
+    }
+}
+fn own(me: &Profile, j: &ImportJob) -> bool {
+    me.role == Role::Owner || j.requested_by.as_ref() == Some(&me.id)
+}
 /// 只有匯入的人與擁有者可以核對。
 async fn mine(app: &App, auth: &Auth, id: &str) -> ApiResult<ImportJob> {
     let me = auth.login()?;
     let j = find(app, id).await?;
-    if !own(me, &j) { return Err(AppError::forbidden("not your import")); }
+    if !own(me, &j) {
+        return Err(AppError::forbidden("not your import"));
+    }
     unsettled(app, me, &j).await?;
     Ok(j)
 }
@@ -27,53 +53,108 @@ pub(super) async fn unsettled(app: &App, me: &Profile, j: &ImportJob) -> ApiResu
 }
 /// 做完的工作重做會重新處理那首歌，訪客只能對自己帶來的歌這樣做。失敗的不受限。
 pub(super) async fn again(app: &App, me: &Profile, j: &ImportJob) -> ApiResult<()> {
-    if j.state != JobState::Done { return Ok(()); }
+    if j.state != JobState::Done {
+        return Ok(());
+    }
     settled(app, me, j, |mine| mine).await
 }
 /// 訪客的工作指向曲庫裡的歌時，由 `ok(是不是他帶來的)` 決定。
-async fn settled(app: &App, me: &Profile, j: &ImportJob, ok: impl Fn(bool) -> bool) -> ApiResult<()> {
-    if me.role != Role::Guest { return Ok(()); }
+async fn settled(
+    app: &App,
+    me: &Profile,
+    j: &ImportJob,
+    ok: impl Fn(bool) -> bool,
+) -> ApiResult<()> {
+    if me.role != Role::Guest {
+        return Ok(());
+    }
     let Some(id) = j.song_id.clone() else { return Ok(()) };
     match app.db.read(move |c| library::get(c, &id)).await? {
-        Some(s) if s.confirmed && !ok(s.added_by.as_ref() == Some(&me.id)) => Err(AppError::forbidden("the song is in the library already")),
+        Some(s) if s.confirmed && !ok(s.added_by.as_ref() == Some(&me.id)) => {
+            Err(AppError::forbidden("the song is in the library already"))
+        }
         _ => Ok(()),
     }
 }
 fn tidy(mut c: ConfirmRequest) -> ApiResult<ConfirmRequest> {
     c.title = c.title.map(|t| clean_text(&t, 300));
-    if c.title.as_deref() == Some("") { return Err(AppError::invalid("title is required")); }
+    if c.title.as_deref() == Some("") {
+        return Err(AppError::invalid("title is required"));
+    }
     c.artist = c.artist.map(|t| clean_text(&t, 300));
     c.lyrics = c.lyrics.filter(|l| !l.trim().is_empty());
     library::check_lyrics(c.lyrics.as_deref().unwrap_or(""))?;
-    if c.lyrics.is_some() && c.candidate.is_some() { return Err(AppError::invalid("choose either lyrics or a candidate")); }
-    if c.candidate.as_ref().is_some_and(|c| c.external_id.len() > 200) { return Err(AppError::invalid("unknown lyrics")); }
+    if c.lyrics.is_some() && c.candidate.is_some() {
+        return Err(AppError::invalid("choose either lyrics or a candidate"));
+    }
+    if c.candidate.as_ref().is_some_and(|c| c.external_id.len() > 200) {
+        return Err(AppError::invalid("unknown lyrics"));
+    }
     Ok(c)
 }
-pub(super) async fn apply(app: &App, id: &str, c: ConfirmRequest) -> ApiResult<ImportJob> { Ok(app.services.imports.confirm(id, tidy(c)?).await?) }
+pub(super) async fn apply(app: &App, id: &str, c: ConfirmRequest) -> ApiResult<ImportJob> {
+    Ok(app.services.imports.confirm(id, tidy(c)?).await?)
+}
 
-pub async fn confirm(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(c): Body<ConfirmRequest>) -> ApiResult<(StatusCode, Json<ImportJob>)> {
+pub async fn confirm(
+    State(app): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Body(c): Body<ConfirmRequest>,
+) -> ApiResult<(StatusCode, Json<ImportJob>)> {
     mine(&app, &auth, &id).await?;
     super::imports::limit(&app, auth.login()?, "answer", 60)?;
     Ok((StatusCode::ACCEPTED, Json(apply(&app, &id, c).await?)))
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Many { ids: Vec<Id> }
-pub async fn confirm_many(State(app): State<AppState>, auth: Auth, Body(b): Body<Many>) -> ApiResult<Json<Vec<ConfirmResult>>> {
+pub struct Many {
+    ids: Vec<Id>,
+}
+pub async fn confirm_many(
+    State(app): State<AppState>,
+    auth: Auth,
+    Body(b): Body<Many>,
+) -> ApiResult<Json<Vec<ConfirmResult>>> {
     auth.login()?;
-    if b.ids.is_empty() || b.ids.len() > MAX_BATCH { return Err(AppError::invalid(format!("choose 1-{MAX_BATCH} songs"))); }
+    if b.ids.is_empty() || b.ids.len() > MAX_BATCH {
+        return Err(AppError::invalid(format!("choose 1-{MAX_BATCH} songs")));
+    }
     let mut out = vec![];
     for id in b.ids {
-        let r = async { if !is_id(&id) { return Err(AppError::not_found("import")); } mine(&app, &auth, &id).await?; super::imports::limit(&app, auth.login()?, "answer", 60)?; apply(&app, &id, ConfirmRequest::default()).await }.await;
-        out.push(match r { Ok(j) => ConfirmResult { id, job: Some(j), error: None }, Err(e) => ConfirmResult { id, job: None, error: Some(e.0) } });
+        let r = async {
+            if !is_id(&id) {
+                return Err(AppError::not_found("import"));
+            }
+            mine(&app, &auth, &id).await?;
+            super::imports::limit(&app, auth.login()?, "answer", 60)?;
+            apply(&app, &id, ConfirmRequest::default()).await
+        }
+        .await;
+        out.push(match r {
+            Ok(j) => ConfirmResult { id, job: Some(j), error: None },
+            Err(e) => ConfirmResult { id, job: None, error: Some(e.0) },
+        });
     }
     Ok(Json(out))
 }
 pub(super) async fn look_up(app: &App, id: &str, s: LyricSearch) -> ApiResult<LyricSearchResult> {
     let clean = |v: Option<String>| v.map(|v| clean_text(&v, 200)).filter(|v| !v.is_empty());
-    Ok(app.services.imports.search_lyrics(id, LyricSearch { query: clean(s.query), title: clean(s.title), artist: clean(s.artist) }).await?)
+    Ok(app
+        .services
+        .imports
+        .search_lyrics(
+            id,
+            LyricSearch { query: clean(s.query), title: clean(s.title), artist: clean(s.artist) },
+        )
+        .await?)
 }
-pub async fn search(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(s): Body<LyricSearch>) -> ApiResult<Json<LyricSearchResult>> {
+pub async fn search(
+    State(app): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Body(s): Body<LyricSearch>,
+) -> ApiResult<Json<LyricSearchResult>> {
     let me = can_import(&app, &auth)?;
     mine(&app, &auth, &id).await?;
     // 每次都會問全部的歌詞來源。
@@ -87,14 +168,29 @@ pub async fn search(State(app): State<AppState>, auth: Auth, Path(id): Path<Stri
 async fn editable(app: &AppState, auth: &Auth, id: &str) -> ApiResult<Id> {
     let me = auth.login()?;
     let s = super::songs::song(app, id).await?;
-    if me.role == Role::Guest && s.temporary && (s.added_by.as_ref() == Some(&me.id) || app.rooms.all().iter().any(|r| r.lock().requested(id, &me.id))) { return Ok(me.id.clone()); }
+    if me.role == Role::Guest
+        && s.temporary
+        && (s.added_by.as_ref() == Some(&me.id)
+            || app.rooms.all().iter().any(|r| r.lock().requested(id, &me.id)))
+    {
+        return Ok(me.id.clone());
+    }
     Ok(auth.member()?.id.clone())
 }
-pub async fn song_review(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Json<SongFix>> {
+pub async fn song_review(
+    State(app): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+) -> ApiResult<Json<SongFix>> {
     editable(&app, &auth, &id).await?;
     Ok(Json(app.services.imports.review_song(&id).await?))
 }
-pub async fn song_search(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(s): Body<LyricSearch>) -> ApiResult<Json<LyricSearchResult>> {
+pub async fn song_search(
+    State(app): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Body(s): Body<LyricSearch>,
+) -> ApiResult<Json<LyricSearchResult>> {
     let me = editable(&app, &auth, &id).await?;
     app.limiter.check(&format!("lyrics:{me}"), 30, 60.0)?;
     Ok(Json(look_up(&app, &id, s).await?))
@@ -104,7 +200,12 @@ async fn fixed(app: &AppState, r: FixResult) -> ApiResult<(StatusCode, Json<FixR
     super::songs::refresh(app, &r.song.id).await?;
     Ok((if r.job.is_some() { StatusCode::ACCEPTED } else { StatusCode::OK }, Json(r)))
 }
-pub async fn fix(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(c): Body<ConfirmRequest>) -> ApiResult<(StatusCode, Json<FixResult>)> {
+pub async fn fix(
+    State(app): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    Body(c): Body<ConfirmRequest>,
+) -> ApiResult<(StatusCode, Json<FixResult>)> {
     let me = editable(&app, &auth, &id).await?;
     let mut c = tidy(c)?;
     // 接力的分句跟著歌詞；換了歌詞就對不上，等唱完再換。
@@ -113,14 +214,23 @@ pub async fn fix(State(app): State<AppState>, auth: Auth, Path(id): Path<String>
     let r = app.services.imports.fix_song(&id, c, Some(me)).await?;
     fixed(&app, r).await
 }
-pub async fn undo(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, body: Option<Json<UndoRequest>>) -> ApiResult<(StatusCode, Json<FixResult>)> {
+pub async fn undo(
+    State(app): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+    body: Option<Json<UndoRequest>>,
+) -> ApiResult<(StatusCode, Json<FixResult>)> {
     editable(&app, &auth, &id).await?;
     let _one = app.chart_lock.lock().await;
     let r = app.services.imports.undo_fix(&id, body.is_some_and(|b| b.discard_edits)).await?;
     fixed(&app, r).await
 }
 /// 不能編輯的人（訪客）回報歌詞不對，歌會出現在「待檢查」。
-pub async fn report(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub async fn report(
+    State(app): State<AppState>,
+    auth: Auth,
+    Path(id): Path<String>,
+) -> ApiResult<StatusCode> {
     let me = auth.login()?;
     app.limiter.check(&format!("report:{}", me.id), 20, 600.0)?;
     super::songs::song(&app, &id).await?;
@@ -132,7 +242,9 @@ pub async fn report(State(app): State<AppState>, auth: Auth, Path(id): Path<Stri
 pub(super) async fn discard(app: &App, auth: &Auth, j: &ImportJob) -> ApiResult<bool> {
     let Some(id) = j.song_id.clone() else { return Ok(false) };
     let i = id.clone();
-    if app.db.read(move |c| library::get(c, &i)).await?.is_none_or(|s| s.confirmed || s.temporary) { return Ok(false); }
+    if app.db.read(move |c| library::get(c, &i)).await?.is_none_or(|s| s.confirmed || s.temporary) {
+        return Ok(false);
+    }
     let used = app.rooms.all().iter().any(|r| r.lock().uses(&id));
     match (active(j), own(auth.login()?, j)) {
         (true, mine) => Ok(mine && !used),

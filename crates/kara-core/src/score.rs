@@ -2,15 +2,60 @@ use crate::{Id, Part, Profile, Song, UnixMs, VoiceFx};
 
 model! {
     #[derive(Default)]
-    pub enum Difficulty { Easy, #[default] Normal, Hard }
+    pub enum Difficulty {
+        Easy,
+        #[default]
+        Normal,
+        Hard,
+    }
 }
-model! { pub enum Judge { Perfect, Great, Good, Miss } }
-model! { pub enum Rank { SssPlus, Sss, Ss, S, Aaa, Aa, A, B, C, D } }
+model! {
+    pub enum Judge {
+        Perfect,
+        Great,
+        Good,
+        Miss,
+    }
+}
+model! {
+    pub enum Rank {
+        SssPlus,
+        Sss,
+        Ss,
+        S,
+        Aaa,
+        Aa,
+        A,
+        B,
+        C,
+        D,
+    }
+}
 model! {
     /// 介面依代碼顯示建議文字。
-    pub enum Tip { Accurate, Flat, Sharp, LateStart, EarlyStart, SlowSlide, DroppedTail, Unstable, ShortNote, TooQuiet, NotSung }
+    pub enum Tip {
+        Accurate,
+        Flat,
+        Sharp,
+        LateStart,
+        EarlyStart,
+        SlowSlide,
+        DroppedTail,
+        Unstable,
+        ShortNote,
+        TooQuiet,
+        NotSung,
+    }
 }
-model! { pub enum Technique { Vibrato, Scoop, Fall, Kobushi, Hold } }
+model! {
+    pub enum Technique {
+        Vibrato,
+        Scoop,
+        Fall,
+        Kobushi,
+        Hold,
+    }
+}
 
 model! {
     /// 每項 0–100。加權：音準45 穩定15 抑揚15 節奏10 長音10 技巧5。
@@ -26,10 +71,19 @@ model! {
 }
 model! {
     /// 即時音高，每 10–20 ms 一格。t_ms 是扣除延遲後的歌曲時間。
-    pub struct PitchFrame { pub t_ms: f64, pub midi: Option<f32>, pub confidence: f32, pub rms_db: f32 }
+    pub struct PitchFrame {
+        pub t_ms: f64,
+        pub midi: Option<f32>,
+        pub confidence: f32,
+        pub rms_db: f32,
+    }
 }
 model! {
-    pub struct TechniqueHit { pub kind: Technique, pub start_ms: u32, pub end_ms: u32 }
+    pub struct TechniqueHit {
+        pub kind: Technique,
+        pub start_ms: u32,
+        pub end_ms: u32,
+    }
 }
 model! {
     pub struct LineScore {
@@ -99,8 +153,13 @@ model! {
         pub voice: Option<VoiceMeta>,
     }
 }
-model! { /// 從歌曲的 `at_ms` 起用這個 Key。
-    pub struct KeyMark { pub at_ms: f64, pub key: i8 } }
+model! {
+    /// 從歌曲的 `at_ms` 起用這個 Key。
+    pub struct KeyMark {
+        pub at_ms: f64,
+        pub key: i8,
+    }
+}
 model! {
     /// 錄音第 t 秒是歌曲的 `t × 1000 × rate` 毫秒。跳段、重唱與暫停都不影響。
     pub struct VoiceMeta {
@@ -152,7 +211,12 @@ model! {
 }
 model! {
     #[derive(Default)]
-    pub enum TakeFormat { /** 放進影片 */ #[default] M4a, Flac }
+    pub enum TakeFormat {
+        /** 放進影片 */
+        #[default]
+        M4a,
+        Flac,
+    }
 }
 model! {
     /// 匯出用的混音。音量是倍率。
@@ -181,7 +245,12 @@ model! {
 }
 model! {
     /// 從哪裡看出聲音晚了多久。
-    pub enum DelayBy { /** 麥克風收到的伴奏：只有裝置的延遲，很準 */ Speaker, /** 唱的時間：也包含這個人自己習慣早一點或晚一點唱，差幾十毫秒是正常的 */ Singing }
+    pub enum DelayBy {
+        /** 麥克風收到的伴奏：只有裝置的延遲，很準 */
+        Speaker,
+        /** 唱的時間：也包含這個人自己習慣早一點或晚一點唱，差幾十毫秒是正常的 */
+        Singing,
+    }
 }
 model! {
     /// 自動對齊的結果。
@@ -197,17 +266,40 @@ model! {
 impl Rank {
     pub fn from_total(t: f32) -> Self {
         match t {
-            t if t >= 98.0 => Self::SssPlus, t if t >= 95.0 => Self::Sss, t if t >= 92.0 => Self::Ss, t if t >= 88.0 => Self::S,
-            t if t >= 84.0 => Self::Aaa, t if t >= 80.0 => Self::Aa, t if t >= 75.0 => Self::A, t if t >= 65.0 => Self::B, t if t >= 50.0 => Self::C, _ => Self::D,
+            t if t >= 98.0 => Self::SssPlus,
+            t if t >= 95.0 => Self::Sss,
+            t if t >= 92.0 => Self::Ss,
+            t if t >= 88.0 => Self::S,
+            t if t >= 84.0 => Self::Aaa,
+            t if t >= 80.0 => Self::Aa,
+            t if t >= 75.0 => Self::A,
+            t if t >= 65.0 => Self::B,
+            t if t >= 50.0 => Self::C,
+            _ => Self::D,
         }
     }
 }
 impl Judge {
-    pub fn from_score(s: f32) -> Self { if s >= 85.0 { Self::Perfect } else if s >= 70.0 { Self::Great } else if s >= 50.0 { Self::Good } else { Self::Miss } }
+    pub fn from_score(s: f32) -> Self {
+        if s >= 85.0 {
+            Self::Perfect
+        } else if s >= 70.0 {
+            Self::Great
+        } else if s >= 50.0 {
+            Self::Good
+        } else {
+            Self::Miss
+        }
+    }
 }
 impl ScoreBreakdown {
     pub fn weighted(&self) -> f32 {
-        self.pitch * 0.45 + self.stability * 0.15 + self.expression * 0.15 + self.rhythm * 0.10 + self.long_tone * 0.10 + self.technique * 0.05
+        self.pitch * 0.45
+            + self.stability * 0.15
+            + self.expression * 0.15
+            + self.rhythm * 0.10
+            + self.long_tone * 0.10
+            + self.technique * 0.05
     }
 }
 #[cfg(test)]
@@ -215,7 +307,14 @@ mod tests {
     use super::*;
     #[test]
     fn weights_sum_to_one() {
-        let b = ScoreBreakdown { pitch: 100., stability: 100., expression: 100., rhythm: 100., long_tone: 100., technique: 100. };
+        let b = ScoreBreakdown {
+            pitch: 100.,
+            stability: 100.,
+            expression: 100.,
+            rhythm: 100.,
+            long_tone: 100.,
+            technique: 100.,
+        };
         assert!((b.weighted() - 100.0).abs() < 1e-3);
         assert_eq!(Rank::from_total(100.0), Rank::SssPlus);
     }

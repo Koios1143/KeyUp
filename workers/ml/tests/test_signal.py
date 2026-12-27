@@ -43,7 +43,9 @@ def test_ctc_windows_choose_the_right_repeat():
     e = ctc.extend(_emission(seq, 50), 0)
     s = ctc.align(e, [1, 2], 0, np.array([25, 25]), np.array([45, 45]))
     assert s.start.tolist() == [30, 31]
-    assert ctc.align(e, [1, 2, 3], 0, np.array([10, 10, 10]), np.array([11, 11, 11])) is None  # no room
+    assert (
+        ctc.align(e, [1, 2, 3], 0, np.array([10, 10, 10]), np.array([11, 11, 11])) is None
+    )  # no room
 
 
 def test_ctc_star_and_unknown_sounds():
@@ -71,7 +73,9 @@ def test_ctc_matches_brute_force():
 
 
 def _tone(sr, parts):
-    return np.concatenate([a * np.sin(2 * np.pi * f * np.arange(int(sr * s)) / sr) for f, a, s in parts]).astype(np.float32)
+    return np.concatenate(
+        [a * np.sin(2 * np.pi * f * np.arange(int(sr * s)) / sr) for f, a, s in parts]
+    ).astype(np.float32)
 
 
 def test_activity_and_phrases():
@@ -159,7 +163,9 @@ def test_place_repeated_line_punctuation_and_order():
     for l in out:
         t = l["tokens"]
         assert t[2]["start_ms"] == t[2]["end_ms"] == t[1]["end_ms"]
-        assert all(a["end_ms"] <= b["start_ms"] and a["end_ms"] >= a["start_ms"] for a, b in zip(t, t[1:]))
+        assert all(
+            a["end_ms"] <= b["start_ms"] and a["end_ms"] >= a["start_ms"] for a, b in zip(t, t[1:])
+        )
         assert t[0]["confidence"] > 0.9
     # Only the second repeat is asked for, by its time.
     out = _place([line(2, start_ms=5800, end_ms=7000)], sung)
@@ -168,21 +174,43 @@ def test_place_repeated_line_punctuation_and_order():
 
 def test_place_ignores_times_of_another_recording():
     sung = [("love", 50), ("you", 80)]
-    out = _place([{"id": "a", "text": "love you", "tokens": ["love", "you"], "start_ms": 7000, "end_ms": 8000}], sung)
+    out = _place(
+        [
+            {
+                "id": "a",
+                "text": "love you",
+                "tokens": ["love", "you"],
+                "start_ms": 7000,
+                "end_ms": 8000,
+            }
+        ],
+        sung,
+    )
     assert abs(out[0]["tokens"][0]["start_ms"] - 975) < 1
 
 
 def test_place_without_any_words():
-    out = _place([{"id": "a", "text": "...", "tokens": ["..."], "start_ms": 1000, "end_ms": 2000}], [("a", 50)])
+    out = _place(
+        [{"id": "a", "text": "...", "tokens": ["..."], "start_ms": 1000, "end_ms": 2000}],
+        [("a", 50)],
+    )
     assert out[0]["tokens"] == [{"start_ms": 1000, "end_ms": 2000, "confidence": 0.0}]
 
 
 def test_agreement_outvotes_one_wrong_model():
     from kara_worker.tasks.align import agree
 
-    one = lambda *a: [{"id": "x", "tokens": [{"start_ms": s, "end_ms": s + 300, "confidence": c} for s, c in a]}]
+    one = lambda *a: [
+        {"id": "x", "tokens": [{"start_ms": s, "end_ms": s + 300, "confidence": c} for s, c in a]}
+    ]
     good = one((1000, 0.8), (1500, 0.8), (2000, 0.8))
-    t = agree([good, one((1010, 0.7), (1520, 0.7), (3400, 0.2)), one((990, 0.9), (1490, 0.9), (2020, 0.9))])[0]["tokens"]
+    t = agree(
+        [
+            good,
+            one((1010, 0.7), (1520, 0.7), (3400, 0.2)),
+            one((990, 0.9), (1490, 0.9), (2020, 0.9)),
+        ]
+    )[0]["tokens"]
     assert [k["start_ms"] for k in t] == [1000, 1500, 2020]
     assert all(a["end_ms"] <= b["start_ms"] for a, b in zip(t, t[1:]))
     split = agree([good, one((1000, 0.8), (1500, 0.8), (2900, 0.8))])[0]["tokens"]
@@ -219,7 +247,23 @@ def test_audio_limits(tmp_path, monkeypatch):
     if not exe:
         pytest.skip("no ffmpeg")
     mkv, listed = tmp_path / "long.mkv", tmp_path / "list.m4a"
-    subprocess.run([exe, "-v", "error", "-i", str(long), "-c:a", "libopus", "-f", "matroska", "-live", "1", str(mkv)], check=True)
+    subprocess.run(
+        [
+            exe,
+            "-v",
+            "error",
+            "-i",
+            str(long),
+            "-c:a",
+            "libopus",
+            "-f",
+            "matroska",
+            "-live",
+            "1",
+            str(mkv),
+        ],
+        check=True,
+    )
     with pytest.raises(WorkerError, match="longer"):
         audio.read(mkv)
     listed.write_text(f"ffconcat version 1.0\nfile '{good.as_posix()}'\n")
@@ -253,9 +297,14 @@ def test_refine_splits_corrects_and_moves_borders():
     from kara_worker.tasks.melody import refine
 
     m = _line((62, 20), (64, 30), (0, 10), (67, 20), (65, 20))
-    near = lambda got, want: len(got) == len(want) and all(np.allclose(g, w, atol=0.025) for g, w in zip(got, want))
+    near = lambda got, want: (
+        len(got) == len(want) and all(np.allclose(g, w, atol=0.025) for g, w in zip(got, want))
+    )
     # One note over two held pitches.
-    assert near(refine([(0.0, 0.5, 64.0), (0.6, 0.8, 67.0), (0.8, 1.0, 65.0)], m, m), [(0, 0.2, 62), (0.2, 0.5, 64), (0.6, 0.8, 67), (0.8, 1.0, 65)])
+    assert near(
+        refine([(0.0, 0.5, 64.0), (0.6, 0.8, 67.0), (0.8, 1.0, 65.0)], m, m),
+        [(0, 0.2, 62), (0.2, 0.5, 64), (0.6, 0.8, 67), (0.8, 1.0, 65)],
+    )
     # A border 100 ms early, one 100 ms late, and a pitch that is not sung.
     assert near(refine([(0.0, 0.1, 62.0), (0.1, 0.5, 64.0)], m, m), [(0, 0.2, 62), (0.2, 0.5, 64)])
     assert near(refine([(0.0, 0.3, 62.0), (0.3, 0.5, 64.0)], m, m), [(0, 0.2, 62), (0.2, 0.5, 64)])
@@ -348,7 +397,9 @@ def test_what_counts_as_a_duet():
     both = lambda f, k: lambda t: np.where((t // 6).astype(int) % 4 != k, f, 0.0)
     m, w = _duet(both(140, 1), both(250, 0))  # alone, alone, together, together
     got = evidence(m + w, m, w)
-    assert abs(got[0] - 0.25) < 0.03 and abs(got[1] - 0.25) < 0.03 and got[3] > 0.4 and is_duet(*got)
+    assert (
+        abs(got[0] - 0.25) < 0.03 and abs(got[1] - 0.25) < 0.03 and got[3] > 0.4 and is_duet(*got)
+    )
     m, w = _duet(both(210, 1), both(210, 0))  # one voice, torn in two
     assert not is_duet(*evidence(m + w, m, w))
     m, w = _duet(turn(140, 9), hz(250))
@@ -372,7 +423,11 @@ def test_two_voices_stay_apart_although_the_model_numbers_them_anew():
     from kara_worker.context import Ctx
     from kara_worker.tasks import duet
 
-    m, w = _duet(lambda t: np.where((t < 20) | (t > 32), 200.0, 0.0), lambda t: np.where((t > 6) & (t < 40), 250.0, 0.0), 45)
+    m, w = _duet(
+        lambda t: np.where((t < 20) | (t > 32), 200.0, 0.0),
+        lambda t: np.where((t > 6) & (t < 40), 250.0, 0.0),
+        45,
+    )
     x = np.stack([m[0], w[0]])
     y, loose = duet.split(_TwoVoices(), x, Ctx())
     assert np.isfinite(y).all() and y.shape == (4, x.shape[1]) and not loose
@@ -391,11 +446,18 @@ def test_nobody_is_followed_through_a_long_solo_by_guessing():
     y = np.concatenate([low, high])
     cut = 44100 * 24
     y[:, cut:] = y[[2, 3, 0, 1], cut:]
-    assert follow(y, []) == [] and np.abs(y[0] - low[0])[cut + 4410 :].max() < 1e-6, "clearly the other way around"
+    assert follow(y, []) == [] and np.abs(y[0] - low[0])[cut + 4410 :].max() < 1e-6, (
+        "clearly the other way around"
+    )
     same = np.concatenate([low, low * np.repeat(high[:1] != 0, 2, axis=0)])
     (cut,) = follow(same.copy(), [])
     assert abs(cut / 44100 - 24) < 0.2
-    assert is_pair([0.23, 0.0, 0.12]) and not is_pair([0.34, 0.05]) and is_pair([0.1], True) and not is_pair([], True)
+    assert (
+        is_pair([0.23, 0.0, 0.12])
+        and not is_pair([0.34, 0.05])
+        and is_pair([0.1], True)
+        and not is_pair([], True)
+    )
 
 
 def _sung(word, start, frames=200):
@@ -421,8 +483,16 @@ def test_readings_are_judged_by_ear(monkeypatch):
         return heard
 
     monkeypatch.setattr(align, "listen", listen)
-    tokens = [{"start_ms": 1000, "end_ms": 1500, "kana": "しゅんぷう"}, {"start_ms": 1500, "end_ms": 1700, "kana": "が"}]
-    p = {"input": "x", "lang": "ja", "lines": [{"tokens": tokens}], "choices": [{"line": 0, "tokens": [0, 1], "readings": ["しゅんぷう", "はるかぜ", "はる"]}]}
+    tokens = [
+        {"start_ms": 1000, "end_ms": 1500, "kana": "しゅんぷう"},
+        {"start_ms": 1500, "end_ms": 1700, "kana": "が"},
+    ]
+    p = {
+        "input": "x",
+        "lang": "ja",
+        "lines": [{"tokens": tokens}],
+        "choices": [{"line": 0, "tokens": [0, 1], "readings": ["しゅんぷう", "はるかぜ", "はる"]}],
+    }
     got = align.readings(None, p, Ctx())["models"]
     assert [m["model"] for m in got] == ["mms-fa"] and got[0]["exact"]
     scores, fit = got[0]["scores"][0], got[0]["fit"][0]
@@ -439,10 +509,34 @@ def test_each_line_says_which_voice_it_fits(monkeypatch):
     heard = {"lead": _emission([], 200, 27), "one": _sung("haru", 50), "two": _sung("kaze", 55)}
     monkeypatch.setattr(align, "_models", lambda p, lang: ["mms-fa"])
     monkeypatch.setattr(align.audio, "load_mono", lambda f, sr: np.zeros(sr * 4, np.float32))
-    monkeypatch.setattr(align, "activity", lambda rt, x: Activity(np.zeros(400), np.ones(400, bool), None))
-    monkeypatch.setattr(align, "listen", lambda rt, lang, p, mid, ctx, x=None: align.Heard("mms-fa", "roman", _FakeNet.vocab, 0, None, False, heard[p["input"]]))
-    line = lambda i, w, v: {"id": i, "text": w, "tokens": [w], "start_ms": 1000, "end_ms": 1500, "voice": v}
-    ask = lambda **kw: align.align(None, {"input": "lead", "lang": "en", "lines": [line("x", "haru", "a"), line("y", "kaze", "b")], **kw}, Ctx())["lines"]
+    monkeypatch.setattr(
+        align, "activity", lambda rt, x: Activity(np.zeros(400), np.ones(400, bool), None)
+    )
+    monkeypatch.setattr(
+        align,
+        "listen",
+        lambda rt, lang, p, mid, ctx, x=None: align.Heard(
+            "mms-fa", "roman", _FakeNet.vocab, 0, None, False, heard[p["input"]]
+        ),
+    )
+    line = lambda i, w, v: {
+        "id": i,
+        "text": w,
+        "tokens": [w],
+        "start_ms": 1000,
+        "end_ms": 1500,
+        "voice": v,
+    }
+    ask = lambda **kw: align.align(
+        None,
+        {
+            "input": "lead",
+            "lang": "en",
+            "lines": [line("x", "haru", "a"), line("y", "kaze", "b")],
+            **kw,
+        },
+        Ctx(),
+    )["lines"]
     x, y = ask(pair=["one", "two"])
     assert x["fits"][0] > x["fits"][1] + 0.2 and y["fits"][1] > y["fits"][0] + 0.2
     assert all(abs(l["tokens"][0]["start_ms"] - t) <= 60 for l, t in ((x, 1000), (y, 1100)))
@@ -455,7 +549,14 @@ def test_the_stretch_around_a_word():
     def tok(a, b, k):
         return {"start_ms": a, "end_ms": b, "kana": k}
 
-    line = [tok(0, 100, "あ"), tok(5000, 5200, None), tok(5200, 5400, "い"), tok(5400, 5500, "う"), tok(5500, 5700, "え"), tok(5900, 6000, None)]
+    line = [
+        tok(0, 100, "あ"),
+        tok(5000, 5200, None),
+        tok(5200, 5400, "い"),
+        tok(5400, 5500, "う"),
+        tok(5500, 5700, "え"),
+        tok(5900, 6000, None),
+    ]
     lines = [{"tokens": line}, {"tokens": [tok(9000, 9100, "お")]}]
     # Stops at a word whose sound is unknown, and at the words next to it.
     assert _window(lines, {"line": 0, "tokens": [3, 4]}) == ("い", "え", 5140, 5900)
@@ -464,7 +565,10 @@ def test_the_stretch_around_a_word():
 
 def test_a_known_reading_beats_the_dictionary():
     v = _FakeNet.vocab
-    assert ["".join(s) for s in text.symbols(["夜", "風"], "ja", "roman", v, ["よ", "かぜ"])] == ["yo", "kaze"]
+    assert ["".join(s) for s in text.symbols(["夜", "風"], "ja", "roman", v, ["よ", "かぜ"])] == [
+        "yo",
+        "kaze",
+    ]
     assert text.symbols(["は"], "ja", "kana", {"わ": 1, "は": 2}, ["わ"]) == [["わ"]]
 
 

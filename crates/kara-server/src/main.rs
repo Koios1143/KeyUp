@@ -65,33 +65,59 @@ struct Args {
     #[arg(long)]
     reset_owner_pin: bool,
 }
-fn scenario(s: &str) -> Result<Scenario, String> { serde_json::from_value(serde_json::Value::String(s.into())).map_err(|_| "可用值：personal、console、party、friends、server".into()) }
+fn scenario(s: &str) -> Result<Scenario, String> {
+    serde_json::from_value(serde_json::Value::String(s.into()))
+        .map_err(|_| "可用值：personal、console、party、friends、server".into())
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info,mdns_sd=warn".into())).with_target(false).init();
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| "info,mdns_sd=warn".into()),
+        )
+        .with_target(false)
+        .init();
     let a = Args::parse();
     let mut c = ServerConfig::from_env();
-    if let Some(d) = a.data { if std::env::var_os("KARAOKE_MODELS").is_none() { c.models_dir = d.join("models"); } c.data_dir = d; }
-    if let Some(m) = a.models { c.models_dir = m; }
-    (c.port, c.https_port, c.bind, c.scenario, c.headless) = (a.port, a.https_port, a.bind, a.scenario, a.headless);
+    if let Some(d) = a.data {
+        if std::env::var_os("KARAOKE_MODELS").is_none() {
+            c.models_dir = d.join("models");
+        }
+        c.data_dir = d;
+    }
+    if let Some(m) = a.models {
+        c.models_dir = m;
+    }
+    (c.port, c.https_port, c.bind, c.scenario, c.headless) =
+        (a.port, a.https_port, a.bind, a.scenario, a.headless);
     (c.dev_proxy, c.allow_hosts, c.allow_origins) = (a.dev_proxy, a.allow_host, a.allow_origin);
     (c.mdns, c.trust_local) = (!a.no_mdns, !a.untrusted_loopback);
     (c.trusted_proxies, c.shared_addresses) = (a.trusted_proxy, a.shared_address);
     c.demo = a.demo.then_some(DemoOptions { setup: a.demo_setup, native_audio: a.demo_native });
     if a.reset_owner_pin {
         let dir = if a.demo { c.data_dir.join("demo") } else { c.data_dir };
-        let n = kara_server::db::Db::open(&dir.join("karaoke.db"))?.write_sync(profiles::reset_owner_pin)?;
+        let n = kara_server::db::Db::open(&dir.join("karaoke.db"))?
+            .write_sync(profiles::reset_owner_pin)?;
         println!("已清除 {n} 個擁有者的 PIN 並登出所有裝置。請在這台主機上登入後重新設定。");
         return Ok(());
     }
-    if kara_ml::crt_missing() { tracing::error!("找不到 Microsoft Visual C++ 執行階段，模型無法執行。請把 zip 裡的 msvcp140*.dll 與 vcruntime140*.dll 放在 karaoke-server.exe 旁邊。"); }
+    if kara_ml::crt_missing() {
+        tracing::error!(
+            "找不到 Microsoft Visual C++ 執行階段，模型無法執行。請把 zip 裡的 msvcp140*.dll 與 vcruntime140*.dll 放在 karaoke-server.exe 旁邊。"
+        );
+    }
     let server = kara_server::run(c).await?;
     let info = server.info();
     println!("\n  {} {}\n  這台電腦：{}", info.name, info.version, server.local_url());
-    for u in info.urls.iter().chain(&info.secure_urls).filter(|u| !u.contains("localhost")) { println!("  其他裝置：{u}"); }
+    for u in info.urls.iter().chain(&info.secure_urls).filter(|u| !u.contains("localhost")) {
+        println!("  其他裝置：{u}");
+    }
     println!("  API 文件：{}/api/v1/docs\n  按 Ctrl+C 結束\n", server.local_url());
-    if a.open { let _ = webbrowser::open(&server.local_url()); }
+    if a.open {
+        let _ = webbrowser::open(&server.local_url());
+    }
     stop_signal().await;
     println!("正在關閉…");
     server.shutdown().await;
@@ -101,7 +127,10 @@ async fn stop_signal() {
     #[cfg(unix)]
     {
         let term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate());
-        if let Ok(mut t) = term { tokio::select! { _ = tokio::signal::ctrl_c() => {} _ = t.recv() => {} } return; }
+        if let Ok(mut t) = term {
+            tokio::select! { _ = tokio::signal::ctrl_c() => {} _ = t.recv() => {} }
+            return;
+        }
     }
     let _ = tokio::signal::ctrl_c().await;
 }

@@ -1,5 +1,12 @@
 import { get, post } from './client';
-import type { ConfirmRequest, FixResult, LyricSearch, LyricSearchResult, SongFix, UndoRequest } from './types';
+import type {
+  ConfirmRequest,
+  FixResult,
+  LyricSearch,
+  LyricSearchResult,
+  SongFix,
+  UndoRequest,
+} from './types';
 
 /** 「歌詞不對」。處理完成之前，這首歌仍然用原本的歌詞；`job` 為 null 代表已經生效。`discard_edits`：同意取代手動修改過的內容，沒有同意時回 `conflict`。 */
 export const songFix = {

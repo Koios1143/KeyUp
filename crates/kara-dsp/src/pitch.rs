@@ -76,7 +76,12 @@ pub struct RawPitch {
 impl RawPitch {
     /// `origin_ms` is the song time at which input sample 0 was sung (latency already removed).
     pub fn to_frame(self, origin_ms: f64, rate: f64) -> PitchFrame {
-        PitchFrame { t_ms: origin_ms + self.t_ms * rate, midi: self.midi, confidence: self.confidence, rms_db: self.rms_db }
+        PitchFrame {
+            t_ms: origin_ms + self.t_ms * rate,
+            midi: self.midi,
+            confidence: self.confidence,
+            rms_db: self.rms_db,
+        }
     }
 }
 
@@ -121,7 +126,8 @@ pub struct PitchDetector {
 impl PitchDetector {
     /// Any sample rate from 8 kHz up. Non-finite or lower rates are clamped to 8 kHz.
     pub fn new(sample_rate: f32) -> Self {
-        let in_rate = if sample_rate.is_finite() { (sample_rate as f64).max(8000.0) } else { 48000.0 };
+        let in_rate =
+            if sample_rate.is_finite() { (sample_rate as f64).max(8000.0) } else { 48000.0 };
         let decim = ((in_rate / 16000.0).round() as usize).max(1);
         let rate = in_rate / decim as f64;
         // Blackman low-pass, 3 kHz transition around 4 kHz: sung fundamentals plus enough harmonics.
@@ -131,7 +137,11 @@ impl PitchDetector {
         let mut fir: Vec<f32> = (0..taps)
             .map(|i| {
                 let x = i as f64 - mid;
-                let sinc = if x == 0.0 { 2.0 * cutoff } else { (2.0 * std::f64::consts::PI * cutoff * x).sin() / (std::f64::consts::PI * x) };
+                let sinc = if x == 0.0 {
+                    2.0 * cutoff
+                } else {
+                    (2.0 * std::f64::consts::PI * cutoff * x).sin() / (std::f64::consts::PI * x)
+                };
                 let p = 2.0 * std::f64::consts::PI * (i as f64 + 1.0) / (taps as f64 + 1.0);
                 (sinc * (0.42 - 0.5 * p.cos() + 0.08 * (2.0 * p).cos())) as f32
             })
@@ -271,9 +281,11 @@ impl PitchDetector {
         let rms_db = power_db((energy / w as f64) as f32);
         // Internal sample k sits at input index (k + 1) * decim - 1, minus the FIR delay.
         let centre = (end as f64 - w as f64 / 2.0) * self.decim as f64 - self.fir_delay();
-        let mut frame = RawPitch { t_ms: centre / self.in_rate * 1000.0, midi: None, confidence: 0.0, rms_db };
+        let mut frame =
+            RawPitch { t_ms: centre / self.in_rate * 1000.0, midi: None, confidence: 0.0, rms_db };
 
-        let gate = self.gate_db.max((self.floor_db + 8.0).min(-35.0)) - if self.voiced { 3.0 } else { 0.0 };
+        let gate = self.gate_db.max((self.floor_db + 8.0).min(-35.0))
+            - if self.voiced { 3.0 } else { 0.0 };
         if let Some(ear) = &mut self.ear {
             if rms_db <= gate - 3.0 {
                 (self.heard, self.since_heard) = (NOTHING, 0);
@@ -286,8 +298,16 @@ impl PitchDetector {
         let best = if rms_db > gate - 3.0 && energy > 0.0 { self.find_pitch(energy) } else { None };
         let clarity = best.map_or(0.0, |b| b.1);
         let wanted = best.is_some_and(|b| self.is_expected(hz_to_midi(b.0)));
-        let (on, off) = if wanted { (EXPECTED_ON, EXPECTED_ON) } else if self.ear.is_some() { (ALONE - ALONE_BELIEF * sure, ALONE - 0.05 - ALONE_BELIEF * sure) } else { (VOICE_ON, VOICE_OFF) };
-        let sung = best.is_some() && (clarity >= EAR_PERIOD || sure >= EAR_CERTAIN) && sure >= if self.voiced { EAR_OFF } else { EAR_ON };
+        let (on, off) = if wanted {
+            (EXPECTED_ON, EXPECTED_ON)
+        } else if self.ear.is_some() {
+            (ALONE - ALONE_BELIEF * sure, ALONE - 0.05 - ALONE_BELIEF * sure)
+        } else {
+            (VOICE_ON, VOICE_OFF)
+        };
+        let sung = best.is_some()
+            && (clarity >= EAR_PERIOD || sure >= EAR_CERTAIN)
+            && sure >= if self.voiced { EAR_OFF } else { EAR_ON };
         if clarity < 0.55 && sure < EAR_OFF {
             // Only noise-like frames teach the floor, so long notes never raise it.
             let k = if rms_db < self.floor_db { 0.2 } else { 0.01 };
@@ -298,11 +318,14 @@ impl PitchDetector {
         let edge = w * 3 / 10;
         let core = &self.buf[self.fill - w + edge..self.fill - edge];
         let core_db = power_db(core.iter().map(|v| v * v).sum::<f32>() / core.len() as f32);
-        self.voiced = rms_db > gate && core_db > rms_db - 15.0 && (sung || clarity >= if self.voiced { off } else { on });
+        self.voiced = rms_db > gate
+            && core_db > rms_db - 15.0
+            && (sung || clarity >= if self.voiced { off } else { on });
         if let (true, Some((hz, _))) = (self.voiced, best) {
             let midi = hz_to_midi(hz);
             frame.midi = Some(midi);
-            frame.confidence = ((clarity - 0.55) / 0.4).max(if sung { sure } else { 0.0 }).clamp(0.05, 1.0);
+            frame.confidence =
+                ((clarity - 0.55) / 0.4).max(if sung { sure } else { 0.0 }).clamp(0.05, 1.0);
             self.since_voiced = 0;
         } else {
             self.since_voiced += 1;
@@ -332,7 +355,8 @@ impl PitchDetector {
         self.nsdf[0] = 1.0;
         for lag in 1..self.nsdf.len() {
             m -= (x[lag - 1] as f64).powi(2) + (x[w - lag] as f64).powi(2);
-            self.nsdf[lag] = if m > energy * 1e-6 { (2.0 * self.time[lag] as f64 / m) as f32 } else { 0.0 };
+            self.nsdf[lag] =
+                if m > energy * 1e-6 { (2.0 * self.time[lag] as f64 / m) as f32 } else { 0.0 };
         }
 
         let heard = (self.heard.confidence >= EAR_OFF).then_some(self.heard);
@@ -343,13 +367,18 @@ impl PitchDetector {
         };
         let n = &self.nsdf;
         // Skip the lobe around lag zero.
-        let Some(start) = (1..self.max_lag).find(|&i| n[i] < 0.2 || n[i] > n[i - 1]) else { return heard.map(|h| given(self, h)) };
+        let Some(start) = (1..self.max_lag).find(|&i| n[i] < 0.2 || n[i] > n[i - 1]) else {
+            return heard.map(|h| given(self, h));
+        };
         let start = start.max(self.min_lag);
         let mut best: Option<(usize, f32)> = None;
         let mut lines = [(0.0f32, f32::NEG_INFINITY); LINES];
         let mut count = 0;
         let mut wanted: Option<(usize, f32)> = None;
-        let top = (start..=self.max_lag).filter(|&i| n[i] >= n[i - 1] && n[i] > n[i + 1]).map(|i| n[i]).fold(0.0f32, f32::max);
+        let top = (start..=self.max_lag)
+            .filter(|&i| n[i] >= n[i - 1] && n[i] > n[i + 1])
+            .map(|i| n[i])
+            .fold(0.0f32, f32::max);
         let doubt = (1.0 - top).max(0.0);
         // A nearly perfect period that the ear's note does not have: a low voice with a weak fundamental, heard an octave up.
         let heard = heard.filter(|h| {
@@ -379,14 +408,30 @@ impl PitchDetector {
                 wanted = Some((i, height));
             }
             let midi = hz_to_midi(self.rate as f32 / i as f32);
-            let past = self.lines[..self.line_count].iter().map(|l| l.1 - leap * (((midi - l.0).abs() - GLIDE.0) / (GLIDE.1 - GLIDE.0)).clamp(0.0, 1.0)).fold(f32::NEG_INFINITY, f32::max);
-            let away = heard.map_or(0.0, |h| EAR_PULL * h.confidence * (((midi - h.midi).abs() - EAR_NEAR) / (EAR_FAR - EAR_NEAR)).clamp(0.0, 1.0));
-            let score = height.min(1.0) - away - cost * (i as f32 / self.min_lag as f32).log2() + if self.line_count > 0 { MEMORY * past } else { 0.0 };
+            let past = self.lines[..self.line_count]
+                .iter()
+                .map(|l| {
+                    l.1 - leap
+                        * (((midi - l.0).abs() - GLIDE.0) / (GLIDE.1 - GLIDE.0)).clamp(0.0, 1.0)
+                })
+                .fold(f32::NEG_INFINITY, f32::max);
+            let away = heard.map_or(0.0, |h| {
+                EAR_PULL
+                    * h.confidence
+                    * (((midi - h.midi).abs() - EAR_NEAR) / (EAR_FAR - EAR_NEAR)).clamp(0.0, 1.0)
+            });
+            let score = height.min(1.0) - away - cost * (i as f32 / self.min_lag as f32).log2()
+                + if self.line_count > 0 { MEMORY * past } else { 0.0 };
             if best.is_none_or(|b| score > b.1) {
                 best = Some((i, score));
             }
             // Keep the strongest.
-            let at = if count < LINES { count += 1; count - 1 } else { (0..LINES).min_by(|a, b| lines[*a].1.total_cmp(&lines[*b].1)).unwrap_or(0) };
+            let at = if count < LINES {
+                count += 1;
+                count - 1
+            } else {
+                (0..LINES).min_by(|a, b| lines[*a].1.total_cmp(&lines[*b].1)).unwrap_or(0)
+            };
             if score > lines[at].1 {
                 lines[at] = (midi, score);
             }
@@ -412,7 +457,9 @@ impl PitchDetector {
         {
             return Some(given(self, h));
         }
-        (MIN_HZ * 0.98..=MAX_HZ * 1.02).contains(&hz).then(|| (hz, self.interp(pos).clamp(0.0, 1.0)))
+        (MIN_HZ * 0.98..=MAX_HZ * 1.02)
+            .contains(&hz)
+            .then(|| (hz, self.interp(pos).clamp(0.0, 1.0)))
     }
 
     /// Band-limited interpolation of the NSDF.
@@ -462,7 +509,11 @@ impl Biquad {
         let alpha = w.sin() / std::f64::consts::SQRT_2;
         let (c, a0) = (w.cos(), 1.0 + alpha);
         let b = ((1.0 + c) / 2.0 / a0) as f32;
-        Self { b: [b, -2.0 * b, b], a: [(-2.0 * c / a0) as f32, ((1.0 - alpha) / a0) as f32], z: [0.0; 2] }
+        Self {
+            b: [b, -2.0 * b, b],
+            a: [(-2.0 * c / a0) as f32, ((1.0 - alpha) / a0) as f32],
+            z: [0.0; 2],
+        }
     }
     fn run(&mut self, x: f32) -> f32 {
         let y = self.b[0] * x + self.z[0];

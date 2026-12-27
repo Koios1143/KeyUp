@@ -6,27 +6,36 @@ pub mod backup;
 pub mod compute;
 pub mod imports;
 pub mod link;
-pub mod reviews;
 pub mod openapi;
 pub mod performances;
 pub mod playlists;
+pub mod reviews;
 pub mod rooms;
 pub mod skins;
 pub mod songs;
 pub mod system;
 pub mod takes;
-pub mod uploads;
 pub mod upkeep;
+pub mod uploads;
 
 use crate::{error::AppError, state::AppState, ws};
-use axum::{Router, extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, rejection::JsonRejection}, http::request::Parts, response::IntoResponse, routing::{any, delete, get, patch, post, put}};
+use axum::{
+    Router,
+    extract::{DefaultBodyLimit, FromRequest, FromRequestParts, Request, rejection::JsonRejection},
+    http::request::Parts,
+    response::IntoResponse,
+    routing::{any, delete, get, patch, post, put},
+};
 
 /// 錯誤格式一致的 JSON 內容。
 pub struct Body<T>(pub T);
 impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     type Rejection = AppError;
     async fn from_request(req: Request, s: &S) -> Result<Self, AppError> {
-        axum::Json::<T>::from_request(req, s).await.map(|j| Self(j.0)).map_err(|e: JsonRejection| AppError::invalid(e.body_text()))
+        axum::Json::<T>::from_request(req, s)
+            .await
+            .map(|j| Self(j.0))
+            .map_err(|e: JsonRejection| AppError::invalid(e.body_text()))
     }
 }
 /// 錯誤格式一致的查詢參數。
@@ -34,7 +43,10 @@ pub struct Q<T>(pub T);
 impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Q<T> {
     type Rejection = AppError;
     async fn from_request_parts(p: &mut Parts, s: &S) -> Result<Self, AppError> {
-        axum::extract::Query::<T>::from_request_parts(p, s).await.map(|q| Self(q.0)).map_err(|e| AppError::invalid(e.body_text()))
+        axum::extract::Query::<T>::from_request_parts(p, s)
+            .await
+            .map(|q| Self(q.0))
+            .map_err(|e| AppError::invalid(e.body_text()))
     }
 }
 
@@ -108,7 +120,10 @@ pub fn router() -> Router<AppState> {
         .route("/imports/confirm", post(reviews::confirm_many))
         .route("/imports/batch", post(imports::batch).layer(big()))
         .route("/import/cookies", get(upkeep::cookies))
-        .route("/import/cookies/{platform}", put(upkeep::put_cookies).delete(upkeep::delete_cookies))
+        .route(
+            "/import/cookies/{platform}",
+            put(upkeep::put_cookies).delete(upkeep::delete_cookies),
+        )
         .route("/import/resolve", post(imports::resolve))
         .route("/uploads", post(imports::upload).layer(DefaultBodyLimit::disable()))
         .route("/uploads/resumable", post(uploads::create))
@@ -118,11 +133,20 @@ pub fn router() -> Router<AppState> {
         .route("/archives/{id}", get(archives::info))
         .route("/archives/{id}/import", post(archives::import))
         .route("/playlists", get(playlists::list).post(playlists::create))
-        .route("/playlists/{id}", get(playlists::get).patch(playlists::patch).delete(playlists::delete))
+        .route(
+            "/playlists/{id}",
+            get(playlists::get).patch(playlists::patch).delete(playlists::delete),
+        )
         .route("/playlists/{id}/items", post(playlists::add).patch(playlists::reorder))
-        .route("/playlists/{id}/items/{item}", axum::routing::patch(playlists::patch_item).delete(playlists::remove_item))
+        .route(
+            "/playlists/{id}/items/{item}",
+            axum::routing::patch(playlists::patch_item).delete(playlists::remove_item),
+        )
         .route("/profiles", get(accounts::list).post(accounts::create))
-        .route("/profiles/{id}", get(accounts::get).patch(accounts::admin_patch).delete(accounts::admin_delete))
+        .route(
+            "/profiles/{id}",
+            get(accounts::get).patch(accounts::admin_patch).delete(accounts::admin_delete),
+        )
         .route("/profiles/{id}/avatar", get(accounts::avatar))
         .route("/profiles/{id}/banner", get(accounts::banner))
         .route("/profiles/{id}/stats", get(accounts::stats))
@@ -136,7 +160,10 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(accounts::me).patch(accounts::patch_me))
         .route("/me/avatar", put(accounts::put_avatar).delete(accounts::delete_avatar).layer(big()))
         .route("/me/banner", put(accounts::put_banner).delete(accounts::delete_banner).layer(big()))
-        .route("/me/favorites/{song_id}", put(accounts::add_favorite).delete(accounts::remove_favorite))
+        .route(
+            "/me/favorites/{song_id}",
+            put(accounts::add_favorite).delete(accounts::remove_favorite),
+        )
         .route("/performances", post(performances::create).layer(big()))
         .route("/performances/{id}", get(performances::get).delete(performances::delete))
         .route("/performances/{id}/take", get(takes::take))
@@ -145,7 +172,13 @@ pub fn router() -> Router<AppState> {
         .route("/performances/{id}/delay", get(takes::delay))
         .route("/performances/{id}/mix", post(takes::mix))
         .route("/performances/{id}/mixes/{file}", get(takes::mixed))
-        .route("/performances/{id}/recording", get(performances::recording).put(performances::put_recording).delete(performances::delete_recording).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/performances/{id}/recording",
+            get(performances::recording)
+                .put(performances::put_recording)
+                .delete(performances::delete_recording)
+                .layer(DefaultBodyLimit::disable()),
+        )
         .route("/compute/pair", post(compute::pair).delete(compute::unpair))
         .route("/compute/status", get(compute::status))
         .route("/compute/jobs", post(compute::submit).delete(compute::cancel_key))
@@ -157,7 +190,10 @@ pub fn router() -> Router<AppState> {
         .route("/compute/jobs/{id}/search", post(compute::search))
         .route("/compute/jobs/{id}/archive", get(compute::job_archive))
         .route("/compute/uploads", post(compute::new_upload))
-        .route("/compute/uploads/{id}", get(compute::get_upload).put(compute::put_upload).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/compute/uploads/{id}",
+            get(compute::get_upload).put(compute::put_upload).layer(DefaultBodyLimit::disable()),
+        )
         .route("/compute/playlists", get(compute::playlists))
         .route("/compute/playlists/{id}/songs", get(compute::playlist_songs))
         .route("/compute/songs", get(compute::songs).post(compute::store))
@@ -166,14 +202,26 @@ pub fn router() -> Router<AppState> {
         .route("/compute/songs/{id}/cover", get(compute::song_cover))
         .route("/compute/library", get(compute::library).delete(compute::leave_library))
         .route("/compute/library/sync", post(compute::sync_library))
-        .route("/compute/host", get(compute::host).post(compute::connect).delete(compute::disconnect))
+        .route(
+            "/compute/host",
+            get(compute::host).post(compute::connect).delete(compute::disconnect),
+        )
         .route("/compute/hosts", get(compute::hosts))
         .route("/compute/host/playlists", get(compute::host_playlists))
-        .route("/compute/host/sync", get(compute::sync).post(compute::start_sync).delete(compute::stop_sync))
+        .route(
+            "/compute/host/sync",
+            get(compute::sync).post(compute::start_sync).delete(compute::stop_sync),
+        )
         .route("/compute/share", get(compute::share).patch(compute::patch_share))
         .route("/compute/share/code", post(compute::new_code))
         .route("/compute/share/clients/{id}", delete(compute::revoke))
-        .route("/backgrounds", get(backgrounds::list).post(backgrounds::add).patch(backgrounds::reorder).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/backgrounds",
+            get(backgrounds::list)
+                .post(backgrounds::add)
+                .patch(backgrounds::reorder)
+                .layer(DefaultBodyLimit::disable()),
+        )
         .route("/backgrounds/{id}", delete(backgrounds::remove))
         .route("/backgrounds/{id}/file", get(backgrounds::file))
         .route("/skins", get(skins::list).post(skins::import).layer(DefaultBodyLimit::disable()))
@@ -181,7 +229,10 @@ pub fn router() -> Router<AppState> {
         .route("/skins/{id}", patch(skins::patch).delete(skins::remove).layer(big()))
         .route("/skins/{id}/css", get(skins::css))
         .route("/skins/{id}/export", get(skins::export))
-        .route("/skins/{id}/files/{folder}/{name}", put(skins::put_file).delete(skins::delete_file).layer(DefaultBodyLimit::disable()))
+        .route(
+            "/skins/{id}/files/{folder}/{name}",
+            put(skins::put_file).delete(skins::delete_file).layer(DefaultBodyLimit::disable()),
+        )
         .route("/skins/{id}/at/{rev}/{*path}", get(skins::file))
         .route("/rooms", get(rooms::list).post(rooms::create))
         .route("/rooms/{code}", get(rooms::get).delete(rooms::delete))
@@ -192,5 +243,11 @@ pub fn router() -> Router<AppState> {
         .route("/ws", any(ws::upgrade))
         .route("/mic", any(crate::phone_mics::upgrade))
         .fallback(|| async { AppError::not_found("route").into_response() })
-        .method_not_allowed_fallback(|| async { (axum::http::StatusCode::METHOD_NOT_ALLOWED, axum::Json(AppError::invalid("method not allowed").0)).into_response() })
+        .method_not_allowed_fallback(|| async {
+            (
+                axum::http::StatusCode::METHOD_NOT_ALLOWED,
+                axum::Json(AppError::invalid("method not allowed").0),
+            )
+                .into_response()
+        })
 }

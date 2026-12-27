@@ -5,7 +5,9 @@ type Scope = { registerProcessor(name: string, ctor: unknown): void };
 const scope = globalThis as unknown as Scope;
 const real = scope.registerProcessor.bind(globalThis);
 let taken: Ctor | null = null;
-scope.registerProcessor = (_name, ctor) => { taken = ctor as Ctor; };
+scope.registerProcessor = (_name, ctor) => {
+  taken = ctor as Ctor;
+};
 export function release(): { base: Ctor; register: (name: string, ctor: unknown) => void } {
   scope.registerProcessor = real;
   if (!taken) throw new Error('signalsmith-stretch did not register');

@@ -3,7 +3,7 @@
 
 use crate::{
     readings,
-    text::{class, fold, similarity, Class},
+    text::{Class, class, fold, similarity},
     types::SongQuery,
 };
 use kara_core::LyricCandidate;
@@ -42,29 +42,59 @@ macro_rules! re {
 re!(LIVE, r"\blive\b|现场|演唱会|音乐会|らいぶ|\bconcert\b|라이브|\btour\b");
 re!(REMIX, r"\bremix\b|\bmix\b|\bdj\b|りみっくす|\bedm\b|混音版|\bbootleg\b|\bmashup\b");
 re!(COVER, r"\bcover(ed)?\b|翻唱|歌ってみた|うたってみた|カバー|かばー|翻自|커버");
-re!(INST, r"\binst(rumental)?\b|伴奏|\boff ?vocal\b|\bkaraoke\b|からおけ|纯音乐|\bbgm\b|반주|\bbacking track\b|\bguide melody\b");
+re!(
+    INST,
+    r"\binst(rumental)?\b|伴奏|\boff ?vocal\b|\bkaraoke\b|からおけ|纯音乐|\bbgm\b|반주|\bbacking track\b|\bguide melody\b"
+);
 re!(ACOUSTIC, r"\bacoustic\b|不插电|\bunplugged\b|\bpiano ver|弾き语り|あこーすてぃっく");
 re!(TV, r"\btv ?(size|edit|ver)|てれびさいず|\bshort ver|\bopening ver|\btv ?さいず");
 re!(FAST, r"\bsped ?up\b|\bspeed ?up\b|\bnightcore\b|加速版");
 re!(SLOW, r"\bslowed\b|减速版|\bdaycore\b");
 re!(DEMO, r"\bdemo\b|小样");
-re!(MANDARIN, r"(国语|华语|中文|中国[语語]|중국어)\s*(版|ver\b|version|ばーじょん|버전)|\b(chinese|mandarin) ver");
+re!(
+    MANDARIN,
+    r"(国语|华语|中文|中国[语語]|중국어)\s*(版|ver\b|version|ばーじょん|버전)|\b(chinese|mandarin) ver"
+);
 re!(CANTONESE, r"(粤语|广东话|广东语)\s*(版|ver\b|version)|\bcantonese ver");
 re!(TAIWANESE, r"(台语|闽南语)\s*(版|ver\b|version)|\btaiwanese ver");
-re!(JAPANESE, r"(日[语語]|日文|日本[语語]|일본어)\s*(版|ver\b|version|ばーじょん|버전)|\bjapanese ver");
-re!(KOREAN, r"(韩[语語]|韩文|韩国[语語]|韓国語|한국어)\s*(版|ver\b|version|ばーじょん|버전)|\bkorean ver");
+re!(
+    JAPANESE,
+    r"(日[语語]|日文|日本[语語]|일본어)\s*(版|ver\b|version|ばーじょん|버전)|\bjapanese ver"
+);
+re!(
+    KOREAN,
+    r"(韩[语語]|韩文|韩国[语語]|韓国語|한국어)\s*(版|ver\b|version|ばーじょん|버전)|\bkorean ver"
+);
 re!(ENGLISH, r"(英[语語]|英文|영어)\s*(版|ver\b|version|ばーじょん|버전)|\benglish ver");
-re!(REMAKE, r"\b(19|20)\d{2}\s*(ver\b|version|重?制?版)|\p{L}['’ ]?s ver(sion)?\b|\bre-?recorded\b");
+re!(
+    REMAKE,
+    r"\b(19|20)\d{2}\s*(ver\b|version|重?制?版)|\p{L}['’ ]?s ver(sion)?\b|\bre-?recorded\b"
+);
 re!(BRACKET, r"[\(（\[［【〔<＜]([^\)）\]］】〕>＞]*)[\)）\]］】〕>＞]");
 // These words are a remark only at the end, or before one of `VERSION_NOTE`: "Live Forever" and "Cover Me" are names.
-re!(VERSION_WORD, r"^(live|concert|tour|remix|mix|dj|edm|bootleg|mashup|covered|cover|inst|instrumental|karaoke|bgm|acoustic|unplugged|nightcore|slowed|daycore|demo|らいぶ|かばー|からおけ|あこーすてぃっく|라이브|커버|반주)$");
-re!(VERSION_NOTE, r"^\s*($|ver\b|version\b|edit\b|at\b|from\b|session|take\b|mix\b|remix\b|performance\b|video\b|clip\b|audio\b|\d|版|ばーじょん|버전)");
-re!(FEAT, r"(?i)\s*[\(（\[]?\s*\b(?:feat\.?|ft\.?|featuring)\s+([^\)）\]\-–|]+)[\)）\]]?|\s*[\(（\[]\s*with\s+([^\)）\]]+)[\)）\]]");
+re!(
+    VERSION_WORD,
+    r"^(live|concert|tour|remix|mix|dj|edm|bootleg|mashup|covered|cover|inst|instrumental|karaoke|bgm|acoustic|unplugged|nightcore|slowed|daycore|demo|らいぶ|かばー|からおけ|あこーすてぃっく|라이브|커버|반주)$"
+);
+re!(
+    VERSION_NOTE,
+    r"^\s*($|ver\b|version\b|edit\b|at\b|from\b|session|take\b|mix\b|remix\b|performance\b|video\b|clip\b|audio\b|\d|版|ばーじょん|버전)"
+);
+re!(
+    FEAT,
+    r"(?i)\s*[\(（\[]?\s*\b(?:feat\.?|ft\.?|featuring)\s+([^\)）\]\-–|]+)[\)）\]]?|\s*[\(（\[]\s*with\s+([^\)）\]]+)[\)）\]]"
+);
 // Between artists, unlike in a title, "with" always joins two names.
-re!(ARTIST_FEAT, r"(?i)\s*[\(（\[]?\s*\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)）\]\-–|]+)[\)）\]]?");
+re!(
+    ARTIST_FEAT,
+    r"(?i)\s*[\(（\[]?\s*\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)）\]\-–|]+)[\)）\]]?"
+);
 // A name with its translation behind it, often without a space: "楓Maple Leaf", "夜曲Nocturne". One Latin word must look
 // like one, or "LOVEマシーン" would be a translation as well.
-re!(TRANSLATED, r"^\s*([\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー]+)\s*([A-Za-z][A-Za-z'’.]*(?:\s+[A-Za-z'’.]+)+)\s*$|^\s*(\p{Han}+)\s*([A-Z][a-z]{5,})\s*$");
+re!(
+    TRANSLATED,
+    r"^\s*([\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー]+)\s*([A-Za-z][A-Za-z'’.]*(?:\s+[A-Za-z'’.]+)+)\s*$|^\s*(\p{Han}+)\s*([A-Z][a-z]{5,})\s*$"
+);
 re!(QUOTED, r"[「『《]([^」』》]{1,60})[」』》]");
 re!(
     NOISE,
@@ -79,8 +109,14 @@ re!(
     (?:official\s+(?:(?:music|lyrics?|hd|4k)\s+)*(?:video|audio|visuali[sz]er|m/?v|clip)|(?:music|lyrics?)\s+video|visuali[sz]er|m/?v|hd|hq|[48]k|\d{3,4}p|60fps|full\s+ver(?:sion)?|colou?r\s+coded(?:\s+lyrics)?
     |(?:\d{4}\s+)?remaster(?:ed)?(?:\s+\d{4})?|eng(?:lish)?\s+sub(?:s|titles)?|hi-?res|flac|官方\s*(?:m/?v)?|歌词|歌詞|字幕|가사|공식)[^\p{L}\p{N}]*$"
 );
-re!(TAIL_CJK, r"(?i)(?:官方\s*(?:m/?v|版|完整版)|完整版|高清版?|高音[质質]|动态歌词|動態歌詞|歌[词詞]版|歌詞付き|中文字幕|无损|無損|超清|正式版|ミュージックビデオ)[^\p{L}\p{N}]*$");
-re!(HEAD, r"(?i)^[^\p{L}\p{N}]*(?:m/?v|(?:official\s+)?(?:music|lyrics?)\s+video|official\s+(?:video|audio|m/?v)|官方\s*m/?v)[^\p{L}\p{N}]+");
+re!(
+    TAIL_CJK,
+    r"(?i)(?:官方\s*(?:m/?v|版|完整版)|完整版|高清版?|高音[质質]|动态歌词|動態歌詞|歌[词詞]版|歌詞付き|中文字幕|无损|無損|超清|正式版|ミュージックビデオ)[^\p{L}\p{N}]*$"
+);
+re!(
+    HEAD,
+    r"(?i)^[^\p{L}\p{N}]*(?:m/?v|(?:official\s+)?(?:music|lyrics?)\s+video|official\s+(?:video|audio|m/?v)|官方\s*m/?v)[^\p{L}\p{N}]+"
+);
 /// Said about a recording, but also how names end: "Radio Video", "Half Full", "我的 主題曲".
 const DOUBTFUL: &str = r"official|video|audio|lyrics?|full(?:\s+(?:size|song|audio))?|teaser|performance|clip|sub|cc|topic|vevo|stereo";
 static DOUBTFUL_TAIL: LazyLock<Regex> = LazyLock::new(|| {
@@ -98,7 +134,8 @@ fn only_noise(s: &str) -> bool {
 fn cut(s: &str, re: &Regex) -> Option<String> {
     let c = re.captures(s)?;
     let m = c.get(0)?;
-    let rest = format!("{}{}{}", &s[..m.start()], c.name("cjk").map_or("", |x| x.as_str()), &s[m.end()..]);
+    let rest =
+        format!("{}{}{}", &s[..m.start()], c.name("cjk").map_or("", |x| x.as_str()), &s[m.end()..]);
     has_word(&rest).then_some(rest)
 }
 /// Removes what is certainly not part of a name. Remarks stand at the ends; anywhere else, the words belong to it.
@@ -115,7 +152,9 @@ fn spaced(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 4);
     let mut last: Option<char> = None;
     for c in s.chars() {
-        if last.is_some_and(|l| l.is_alphanumeric() && c.is_alphanumeric() && l.is_ascii() != c.is_ascii()) {
+        if last.is_some_and(|l| {
+            l.is_alphanumeric() && c.is_alphanumeric() && l.is_ascii() != c.is_ascii()
+        }) {
             out.push(' ');
         }
         out.push(c);
@@ -125,8 +164,24 @@ fn spaced(s: &str) -> String {
 }
 fn version_words() -> [(&'static Regex, Version); 16] {
     use Version::*;
-    [(&LIVE, Live), (&REMIX, Remix), (&COVER, Cover), (&INST, Instrumental), (&ACOUSTIC, Acoustic), (&TV, TvSize), (&FAST, SpedUp), (&SLOW, Slowed), (&DEMO, Demo),
-     (&MANDARIN, Mandarin), (&CANTONESE, Cantonese), (&TAIWANESE, Taiwanese), (&JAPANESE, Japanese), (&KOREAN, Korean), (&ENGLISH, English), (&REMAKE, Remake)]
+    [
+        (&LIVE, Live),
+        (&REMIX, Remix),
+        (&COVER, Cover),
+        (&INST, Instrumental),
+        (&ACOUSTIC, Acoustic),
+        (&TV, TvSize),
+        (&FAST, SpedUp),
+        (&SLOW, Slowed),
+        (&DEMO, Demo),
+        (&MANDARIN, Mandarin),
+        (&CANTONESE, Cantonese),
+        (&TAIWANESE, Taiwanese),
+        (&JAPANESE, Japanese),
+        (&KOREAN, Korean),
+        (&ENGLISH, English),
+        (&REMAKE, Remake),
+    ]
 }
 /// False for the "ライブ" in "ドライブ": kana and hangul have no spaces to tell words apart.
 fn whole(s: &str, m: &regex::Match) -> bool {
@@ -137,17 +192,28 @@ fn whole(s: &str, m: &regex::Match) -> bool {
 /// Versions named in a remark, such as the text of a bracket.
 fn versions(folded: &str) -> BTreeSet<Version> {
     let s = spaced(folded);
-    version_words().into_iter().filter(|(r, _)| r.find_iter(&s).any(|m| whole(&s, &m))).map(|x| x.1).collect()
+    version_words()
+        .into_iter()
+        .filter(|(r, _)| r.find_iter(&s).any(|m| whole(&s, &m)))
+        .map(|x| x.1)
+        .collect()
 }
 /// Whether a version word in the name itself speaks about the recording.
 fn is_note(s: &str, m: &regex::Match) -> bool {
     let after = &s[m.end()..];
-    let by = after.trim_start().starts_with("by ") && ["cover", "covered", "remix", "mashup"].contains(&m.as_str());
-    whole(s, m) && (!VERSION_WORD.is_match(m.as_str()) || m.start() > 0 && (by || VERSION_NOTE.is_match(after)))
+    let by = after.trim_start().starts_with("by ")
+        && ["cover", "covered", "remix", "mashup"].contains(&m.as_str());
+    whole(s, m)
+        && (!VERSION_WORD.is_match(m.as_str())
+            || m.start() > 0 && (by || VERSION_NOTE.is_match(after)))
 }
 fn versions_in_name(folded: &str) -> BTreeSet<Version> {
     let s = spaced(folded);
-    version_words().into_iter().filter(|(r, _)| r.find_iter(&s).any(|m| is_note(&s, &m))).map(|x| x.1).collect()
+    version_words()
+        .into_iter()
+        .filter(|(r, _)| r.find_iter(&s).any(|m| is_note(&s, &m)))
+        .map(|x| x.1)
+        .collect()
 }
 
 /// A name in comparable form, with the original kept for working out how it sounds.
@@ -261,7 +327,11 @@ fn strip_version_words(s: &str) -> String {
     }
     let t = t.replace(" version", " ").replace(" ver ", " ");
     let t = t.trim_end();
-    let t = [" ver", " 版", " ばーじょん"].iter().find_map(|x| t.strip_suffix(x).filter(|r| any && !r.trim().is_empty())).or(t.strip_suffix(" ver")).unwrap_or(t);
+    let t = [" ver", " 版", " ばーじょん"]
+        .iter()
+        .find_map(|x| t.strip_suffix(x).filter(|r| any && !r.trim().is_empty()))
+        .or(t.strip_suffix(" ver"))
+        .unwrap_or(t);
     t.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -270,16 +340,29 @@ fn sound(s: &str, japanese: bool) -> String {
     let cs: Vec<char> = s.chars().collect();
     let has = |k: Class| cs.iter().any(|&c| class(c) == k);
     let r = if has(Class::Hangul) {
-        readings::ko::romanize(&cs).into_iter().zip(&cs).map(|(r, c)| r.unwrap_or_else(|| c.to_string())).collect()
+        readings::ko::romanize(&cs)
+            .into_iter()
+            .zip(&cs)
+            .map(|(r, c)| r.unwrap_or_else(|| c.to_string()))
+            .collect()
     } else if has(Class::Kana) || (japanese && has(Class::Han)) {
         let k = readings::ja::to_kana(s);
         readings::ja::romaji(&[&k]).concat()
     } else if has(Class::Han) {
-        readings::zh::pinyin(&cs).into_iter().zip(&cs).map(|(r, c)| r.map_or_else(|| c.to_string(), |p| readings::zh::toneless(&p))).collect::<String>()
+        readings::zh::pinyin(&cs)
+            .into_iter()
+            .zip(&cs)
+            .map(|(r, c)| r.map_or_else(|| c.to_string(), |p| readings::zh::toneless(&p)))
+            .collect::<String>()
     } else {
         s.to_string()
     };
-    let r: String = r.to_lowercase().chars().map(crate::text::strip_diacritic).filter(char::is_ascii_alphanumeric).collect();
+    let r: String = r
+        .to_lowercase()
+        .chars()
+        .map(crate::text::strip_diacritic)
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
     // toukyou / tokyo / tōkyō
     r.replace("ou", "o").replace("uu", "u").replace("oo", "o")
 }
@@ -337,7 +420,11 @@ pub fn title_similarity(query: &[TitleKey], cand: &TitleKey) -> f32 {
 
 fn artists(s: &str) -> Vec<Name> {
     let s = ARTIST_FEAT.replace_all(s, " / $1");
-    let mut v: Vec<Name> = s.split(['/', '&', ',', '、', '，', ';', '+', '×', '＆', '|', '(', ')', '（', '）', '・']).map(Name::new).filter(|x| !x.fold.is_empty()).collect();
+    let mut v: Vec<Name> = s
+        .split(['/', '&', ',', '、', '，', ';', '+', '×', '＆', '|', '(', ')', '（', '）', '・'])
+        .map(Name::new)
+        .filter(|x| !x.fold.is_empty())
+        .collect();
     let whole = Name::new(&s);
     if !v.contains(&whole) {
         v.push(whole);
@@ -347,7 +434,11 @@ fn artists(s: &str) -> Vec<Name> {
 
 pub fn artist_similarity(query: &[String], cand: &str) -> f32 {
     let c = artists(cand);
-    query.iter().flat_map(|q| artists(q)).flat_map(|q| c.iter().map(move |x| name_similarity(&q, x)).collect::<Vec<_>>()).fold(0.0, f32::max)
+    query
+        .iter()
+        .flat_map(|q| artists(q))
+        .flat_map(|q| c.iter().map(move |x| name_similarity(&q, x)).collect::<Vec<_>>())
+        .fold(0.0, f32::max)
 }
 
 fn duration_score(a: u32, b: u32) -> f32 {
@@ -363,7 +454,13 @@ fn duration_score(a: u32, b: u32) -> f32 {
 /// How well a recording of length `a` fits the song `b`. A shorter one may be a TV size or another edit; which lines
 /// it has is found by listening, so its length says little against the song.
 fn length_score(a: u32, b: u32, short: bool) -> f32 {
-    let cut = if a >= b { 0.0 } else if short || a <= 150_000 { 0.7 } else { 0.3 };
+    let cut = if a >= b {
+        0.0
+    } else if short || a <= 150_000 {
+        0.7
+    } else {
+        0.3
+    };
     duration_score(a, b).max(cut)
 }
 
@@ -377,7 +474,8 @@ pub struct Ranker {
 
 impl Ranker {
     pub fn new(q: &SongQuery) -> Self {
-        let titles: Vec<TitleKey> = std::iter::once(&q.title).chain(&q.title_aliases).map(|t| TitleKey::new(t)).collect();
+        let titles: Vec<TitleKey> =
+            std::iter::once(&q.title).chain(&q.title_aliases).map(|t| TitleKey::new(t)).collect();
         Self {
             versions: titles.first().map(|t| t.versions.clone()).unwrap_or_default(),
             titles,
@@ -387,7 +485,13 @@ impl Ranker {
     }
 
     /// 0–1. Below about 0.5 the candidate is probably another song.
-    pub fn score(&self, title: &str, extra_titles: &[String], artist: &str, duration_ms: Option<u32>) -> f32 {
+    pub fn score(
+        &self,
+        title: &str,
+        extra_titles: &[String],
+        artist: &str,
+        duration_ms: Option<u32>,
+    ) -> f32 {
         let key = TitleKey::new(title);
         let mut t = title_similarity(&self.titles, &key);
         for x in extra_titles {
@@ -408,12 +512,25 @@ impl Ranker {
         for v in self.versions.symmetric_difference(&key.versions) {
             s -= match v {
                 // The full song has all lines of its TV size, but not the other way round, unless it is as long.
-                Version::TvSize if self.versions.contains(v) || self.duration_ms.zip(duration_ms).is_some_and(|(a, b)| duration_score(a, b) >= 0.8) => 0.0,
+                Version::TvSize
+                    if self.versions.contains(v)
+                        || self
+                            .duration_ms
+                            .zip(duration_ms)
+                            .is_some_and(|(a, b)| duration_score(a, b) >= 0.8) =>
+                {
+                    0.0
+                }
                 Version::Instrumental => 0.35,
                 Version::Remix | Version::TvSize | Version::SpedUp | Version::Slowed => 0.12,
                 Version::Live | Version::Demo | Version::Acoustic => 0.08,
                 // Other words, but the title is only a hint and the language is heard.
-                Version::Mandarin | Version::Cantonese | Version::Taiwanese | Version::Japanese | Version::Korean | Version::English => 0.08,
+                Version::Mandarin
+                | Version::Cantonese
+                | Version::Taiwanese
+                | Version::Japanese
+                | Version::Korean
+                | Version::English => 0.08,
                 Version::Cover | Version::Remake => 0.04,
             };
         }
@@ -438,14 +555,21 @@ pub(crate) fn query_from_video_title(title: &str, uploader: Option<&str>) -> Son
     let t = FEAT.replace_all(title, " ").into_owned();
     // Brackets holding only noise go; the rest may be the title or a version note.
     let t = BRACKET
-        .replace_all(&t, |c: &regex::Captures| {
-            if only_noise(&c[1]) { " ".to_string() } else { c[0].to_string() }
-        })
+        .replace_all(
+            &t,
+            |c: &regex::Captures| {
+                if only_noise(&c[1]) { " ".to_string() } else { c[0].to_string() }
+            },
+        )
         .into_owned();
     let tidy = |s: &str| {
         // A part between dashes may be nothing but a remark.
         let s = if only_noise(s) && TAIL.is_match(s) { String::new() } else { cut_noise(s) };
-        s.split_whitespace().collect::<Vec<_>>().join(" ").trim_matches(|c: char| c.is_whitespace() || "-–—|｜/／:：,，·、\"".contains(c)).to_string()
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim_matches(|c: char| c.is_whitespace() || "-–—|｜/／:：,，·、\"".contains(c))
+            .to_string()
     };
     if let Some(c) = QUOTED.captures(&t) {
         q.title = tidy(&c[1]);
@@ -453,14 +577,20 @@ pub(crate) fn query_from_video_title(title: &str, uploader: Option<&str>) -> Son
         let rest = tidy(&BRACKET.replace_all(&rest, " "));
         q.artist = (!rest.is_empty()).then_some(rest);
     } else {
-        let parts: Vec<String> = t.replace(" - ", "|").split(['–', '—', '|', '｜', '／']).map(tidy).filter(|s| !s.is_empty()).collect();
+        let parts: Vec<String> = t
+            .replace(" - ", "|")
+            .split(['–', '—', '|', '｜', '／'])
+            .map(tidy)
+            .filter(|s| !s.is_empty())
+            .collect();
         match parts.as_slice() {
             [] => q.title = title.trim().to_string(),
             [one] => q.title.clone_from(one),
             [a, b, ..] => {
                 // YouTube uploads mostly write "artist - title"; keep the other order as an alias.
                 let up = Name::new(uploader.unwrap_or(""));
-                let swap = name_similarity(&up, &Name::new(b)) > name_similarity(&up, &Name::new(a)).max(0.7);
+                let swap = name_similarity(&up, &Name::new(b))
+                    > name_similarity(&up, &Name::new(a)).max(0.7);
                 let (ar, ti) = if swap { (b, a) } else { (a, b) };
                 q.title.clone_from(ti);
                 q.artist = Some(ar.clone());
@@ -500,9 +630,36 @@ mod tests {
     #[test]
     fn a_translation_behind_the_name() {
         let t = |s: &str| translated(s).map(|t| t.0);
-        assert_eq!(["燈Paper Lantern", "燈 Paper Lantern (Official Video)", "遠方Horizon", "LOVEの歌", "君とDance", "晴天 Official Video", "晴天 Live Version", "Paper Lantern", "晴天"].map(t), [Some("燈".into()), Some("燈".into()), Some("遠方".into()), None, None, None, None, None, None]);
+        assert_eq!(
+            [
+                "燈Paper Lantern",
+                "燈 Paper Lantern (Official Video)",
+                "遠方Horizon",
+                "LOVEの歌",
+                "君とDance",
+                "晴天 Official Video",
+                "晴天 Live Version",
+                "Paper Lantern",
+                "晴天"
+            ]
+            .map(t),
+            [
+                Some("燈".into()),
+                Some("燈".into()),
+                Some("遠方".into()),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None
+            ]
+        );
         let q = SongQuery::new("燈Paper Lantern", "山谷樂團").duration(240_000);
-        assert!(rank(&q, "灯", "山谷乐团", 240_500) > 0.9 && rank(&q, "近處的人", "山谷樂團", 240_000) < 0.45);
+        assert!(
+            rank(&q, "灯", "山谷乐团", 240_500) > 0.9
+                && rank(&q, "近處的人", "山谷樂團", 240_000) < 0.45
+        );
         assert!(crate::providers::phrases(&q).contains(&"燈 山谷樂團".to_string()));
     }
     #[test]
@@ -515,11 +672,17 @@ mod tests {
     #[test]
     fn guests_do_not_hurt() {
         let q = SongQuery::new("Paper Boats", "Nora Vale");
-        assert!(Ranker::new(&q).score("Paper Boats (feat. K. Lin)", &[], "Nora Vale / K. Lin", None) > 0.97);
+        assert!(
+            Ranker::new(&q).score("Paper Boats (feat. K. Lin)", &[], "Nora Vale / K. Lin", None)
+                > 0.97
+        );
     }
     #[test]
     fn video_titles() {
-        let q = SongQuery::from_video_title("山谷樂團 - 遠方的燈火 (Official Music Video) [4K]", Some("Valley Band"));
+        let q = SongQuery::from_video_title(
+            "山谷樂團 - 遠方的燈火 (Official Music Video) [4K]",
+            Some("Valley Band"),
+        );
         assert_eq!((q.title.as_str(), q.artist.as_deref()), ("遠方的燈火", Some("山谷樂團")));
         let q = SongQuery::from_video_title("【MV】小林一『夏の線路』", None);
         assert_eq!((q.title.as_str(), q.artist.as_deref()), ("夏の線路", Some("小林一")));
@@ -529,25 +692,57 @@ mod tests {
     /// What two titles say about the version does not make them one song.
     #[test]
     fn versions_are_no_names() {
-        for note in ["中文版", "粵語版", "Japanese Version", "2024 版", "Mara's Version", "Kestrel Remix", "Live at Rivergate", "TV Size"] {
-            let r = Ranker::new(&SongQuery::new(format!("紙船の歌 ({note})"), "Mara Quill").duration(200_000));
+        for note in [
+            "中文版",
+            "粵語版",
+            "Japanese Version",
+            "2024 版",
+            "Mara's Version",
+            "Kestrel Remix",
+            "Live at Rivergate",
+            "TV Size",
+        ] {
+            let r = Ranker::new(
+                &SongQuery::new(format!("紙船の歌 ({note})"), "Mara Quill").duration(200_000),
+            );
             let other = r.score(&format!("遠い灯台 ({note})"), &[], "Mara Quill", Some(200_000));
             assert!(other < 0.45, "{note}: {other}");
-            let (same, plain) = (r.score(&format!("紙船の歌 ({note})"), &[], "Mara Quill", Some(200_000)), r.score("紙船の歌", &[], "Mara Quill", Some(200_000)));
-            assert!(same >= 0.99 && plain >= 0.8 && (same > plain || note == "TV Size"), "{note}: {same} {plain}");
+            let (same, plain) = (
+                r.score(&format!("紙船の歌 ({note})"), &[], "Mara Quill", Some(200_000)),
+                r.score("紙船の歌", &[], "Mara Quill", Some(200_000)),
+            );
+            assert!(
+                same >= 0.99 && plain >= 0.8 && (same > plain || note == "TV Size"),
+                "{note}: {same} {plain}"
+            );
         }
         let r = Ranker::new(&SongQuery::new("紙船 (粵語版)", "Mara Quill"));
-        assert!(r.score("纸船 (粤语版)", &[], "Mara Quill", None) > r.score("纸船 (国语版)", &[], "Mara Quill", None) + 0.1);
+        assert!(
+            r.score("纸船 (粤语版)", &[], "Mara Quill", None)
+                > r.score("纸船 (国语版)", &[], "Mara Quill", None) + 0.1
+        );
     }
 
     /// Databases have the full song only. That a recording is shorter, or says so, is no reason against it.
     #[test]
     fn a_short_version_is_the_same_song() {
-        for title in ["紙飛機の歌 (TV Size)", "紙飛機の歌 TV size ver.", "紙飛機の歌 (Short Ver.)", "紙飛機の歌"] {
+        for title in [
+            "紙飛機の歌 (TV Size)",
+            "紙飛機の歌 TV size ver.",
+            "紙飛機の歌 (Short Ver.)",
+            "紙飛機の歌",
+        ] {
             let r = Ranker::new(&SongQuery::new(title, "Mara Quill").duration(90_000));
             let full = r.score("紙飛機の歌", &[], "Mara Quill", Some(245_000));
             assert!(full >= 0.9, "{title}: {full}");
-            for (t, a, d) in [("紙飛機の歌", "Other Band", 91_000), ("紙飛機", "Mara Quill", 90_000), ("紙飛機の歌 (Remix)", "Mara Quill", 90_000), ("紙飛機の歌 (Live)", "Mara Quill", 300_000), ("紙飛機の歌 (Instrumental)", "Mara Quill", 90_000), ("別の歌", "Mara Quill", 90_000)] {
+            for (t, a, d) in [
+                ("紙飛機の歌", "Other Band", 91_000),
+                ("紙飛機", "Mara Quill", 90_000),
+                ("紙飛機の歌 (Remix)", "Mara Quill", 90_000),
+                ("紙飛機の歌 (Live)", "Mara Quill", 300_000),
+                ("紙飛機の歌 (Instrumental)", "Mara Quill", 90_000),
+                ("別の歌", "Mara Quill", 90_000),
+            ] {
                 assert!(r.score(t, &[], a, Some(d)) < full, "{title}: {t} {a}");
             }
             // An entry for just this version is still the best.
@@ -555,41 +750,117 @@ mod tests {
         }
         // Asked for the full song, a TV size entry lacks most of the words.
         let r = Ranker::new(&SongQuery::new("紙飛機の歌", "Mara Quill").duration(245_000));
-        assert!(r.score("紙飛機の歌 (TV Size)", &[], "Mara Quill", Some(90_000)) < r.score("紙飛機の歌", &[], "Mara Quill", Some(249_000)) - 0.1);
+        assert!(
+            r.score("紙飛機の歌 (TV Size)", &[], "Mara Quill", Some(90_000))
+                < r.score("紙飛機の歌", &[], "Mara Quill", Some(249_000)) - 0.1
+        );
     }
     #[test]
     fn words_of_a_title_are_not_noise() {
         let first = |t: &str| crate::providers::phrases(&SongQuery::new(t, ""))[0].clone();
-        for t in ["カラフル", "ビューティフル", "フルムーン", "Video Games", "Stereo Hearts", "Stay With Me", "Die With A Smile", "Full Moon", "With You", "插曲", "Live Forever", "Cover Me", "我的主題曲", "Half Full", "Make It Official"] {
+        for t in [
+            "カラフル",
+            "ビューティフル",
+            "フルムーン",
+            "Video Games",
+            "Stereo Hearts",
+            "Stay With Me",
+            "Die With A Smile",
+            "Full Moon",
+            "With You",
+            "插曲",
+            "Live Forever",
+            "Cover Me",
+            "我的主題曲",
+            "Half Full",
+            "Make It Official",
+        ] {
             assert_eq!(first(t), t);
         }
         let fit = |a: &str, b: &str| title_similarity(&[TitleKey::new(a)], &TitleKey::new(b));
-        for (a, b) in [("カラフル", "カラ"), ("フルムーン", "ムーン"), ("Video Games", "Games"), ("Stereo Hearts", "Hearts"), ("Stay With Me", "Stay"), ("Full Moon", "Moon"), ("Live Forever", "Forever"), ("Cover Me", "Me"), ("光 Full", "花 Full")] {
+        for (a, b) in [
+            ("カラフル", "カラ"),
+            ("フルムーン", "ムーン"),
+            ("Video Games", "Games"),
+            ("Stereo Hearts", "Hearts"),
+            ("Stay With Me", "Stay"),
+            ("Full Moon", "Moon"),
+            ("Live Forever", "Forever"),
+            ("Cover Me", "Me"),
+            ("光 Full", "花 Full"),
+        ] {
             assert!(fit(a, b) < 0.9, "{a} / {b}: {}", fit(a, b));
         }
         // What uploaders add is still left out.
-        for (t, name) in [("夜曲 Official Music Video", "夜曲"), ("夜曲 官方MV 高清", "夜曲"), ("夜曲歌词版", "夜曲"), ("Paper Boats (Official Video) [4K]", "Paper Boats"), ("MV 夜曲", "夜曲"), ("Paper Boats feat. K. Lin", "Paper Boats"), ("Paper Boats (with K. Lin)", "Paper Boats"), ("Paper Boats 2011 Remaster", "Paper Boats"), ("夜曲 MV", "夜曲")] {
+        for (t, name) in [
+            ("夜曲 Official Music Video", "夜曲"),
+            ("夜曲 官方MV 高清", "夜曲"),
+            ("夜曲歌词版", "夜曲"),
+            ("Paper Boats (Official Video) [4K]", "Paper Boats"),
+            ("MV 夜曲", "夜曲"),
+            ("Paper Boats feat. K. Lin", "Paper Boats"),
+            ("Paper Boats (with K. Lin)", "Paper Boats"),
+            ("Paper Boats 2011 Remaster", "Paper Boats"),
+            ("夜曲 MV", "夜曲"),
+        ] {
             assert_eq!(first(t), name, "{t}");
             assert_eq!(fit(t, name), 1.0, "{t}");
         }
         // Words that may belong to the name or not: both are tried.
-        for t in ["夜曲 Full", "夜曲 フル", "Paper Boats Audio", "Paper Boats Lyrics", "夜曲 插曲"] {
+        for t in ["夜曲 Full", "夜曲 フル", "Paper Boats Audio", "Paper Boats Lyrics", "夜曲 插曲"]
+        {
             let q = SongQuery::new(t, "山谷樂團");
             assert_eq!(crate::providers::phrases(&q)[0], format!("{t} 山谷樂團"));
-            assert!(crate::providers::phrases(&q).iter().any(|p| t.starts_with(p.trim_end_matches(" 山谷樂團")) && !p.contains(t)), "{t}");
+            assert!(
+                crate::providers::phrases(&q)
+                    .iter()
+                    .any(|p| t.starts_with(p.trim_end_matches(" 山谷樂團")) && !p.contains(t)),
+                "{t}"
+            );
             assert!(fit(t, t.rsplit_once(' ').unwrap().0) >= 0.9, "{t}");
         }
     }
     #[test]
     fn version_words_inside_a_name() {
         let v = |t: &str| TitleKey::new(t).versions.into_iter().collect::<Vec<_>>();
-        for t in ["Live Forever", "Live and Let Die", "Cover Me", "Demo", "Karaoke Queen", "DJ Got Us", "We Live In Time", "ドライブ", "ディスカバー", "드라이브", "歌 (ドライブ)"] { assert_eq!(v(t), [], "{t}") }
-        for (t, x) in [("Song (Live)", Version::Live), ("Song - Live at Wembley", Version::Live), ("Song Live 2019", Version::Live), ("Song Live", Version::Live), ("歌 现场版", Version::Live), ("Song Someone Remix", Version::Remix), ("Song Karaoke Version", Version::Instrumental), ("Song (Acoustic)", Version::Acoustic), ("Song cover by X", Version::Cover), ("歌 (Live版)", Version::Live)] { assert_eq!(v(t), [x], "{t}") }
+        for t in [
+            "Live Forever",
+            "Live and Let Die",
+            "Cover Me",
+            "Demo",
+            "Karaoke Queen",
+            "DJ Got Us",
+            "We Live In Time",
+            "ドライブ",
+            "ディスカバー",
+            "드라이브",
+            "歌 (ドライブ)",
+        ] {
+            assert_eq!(v(t), [], "{t}")
+        }
+        for (t, x) in [
+            ("Song (Live)", Version::Live),
+            ("Song - Live at Wembley", Version::Live),
+            ("Song Live 2019", Version::Live),
+            ("Song Live", Version::Live),
+            ("歌 现场版", Version::Live),
+            ("Song Someone Remix", Version::Remix),
+            ("Song Karaoke Version", Version::Instrumental),
+            ("Song (Acoustic)", Version::Acoustic),
+            ("Song cover by X", Version::Cover),
+            ("歌 (Live版)", Version::Live),
+        ] {
+            assert_eq!(v(t), [x], "{t}")
+        }
     }
     #[test]
     fn video_titles_keep_the_names() {
-        let q = SongQuery::from_video_title("Official HIGE DANdism - Full Moon (Official Video)", None);
-        assert_eq!((q.title.as_str(), q.artist.as_deref()), ("Full Moon", Some("Official HIGE DANdism")));
+        let q =
+            SongQuery::from_video_title("Official HIGE DANdism - Full Moon (Official Video)", None);
+        assert_eq!(
+            (q.title.as_str(), q.artist.as_deref()),
+            ("Full Moon", Some("Official HIGE DANdism"))
+        );
         let q = SongQuery::from_video_title("Nora Vale - Stay With Me", None);
         assert_eq!((q.title.as_str(), q.artist.as_deref()), ("Stay With Me", Some("Nora Vale")));
     }

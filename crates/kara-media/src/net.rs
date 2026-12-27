@@ -18,9 +18,14 @@ use tokio_util::sync::CancellationToken;
 pub const USER_AGENT: &str = "karaoke/0.1";
 
 pub fn client(proxy: Option<&str>) -> Result<Client> {
-    let mut b = Client::builder().user_agent(USER_AGENT).connect_timeout(Duration::from_secs(15)).read_timeout(Duration::from_secs(30)).cookie_store(true);
+    let mut b = Client::builder()
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(30))
+        .cookie_store(true);
     if let Some(p) = proxy.filter(|p| !p.is_empty()) {
-        b = b.proxy(reqwest::Proxy::all(p).map_err(|e| MediaError::invalid(format!("proxy: {e}")))?);
+        b = b
+            .proxy(reqwest::Proxy::all(p).map_err(|e| MediaError::invalid(format!("proxy: {e}")))?);
     }
     b.build().map_err(MediaError::from)
 }
@@ -44,7 +49,13 @@ pub async fn get_bytes(req: reqwest::RequestBuilder, limit: usize) -> Result<Vec
 }
 
 /// Streams to `dest` and returns the SHA-256 in lowercase hex. The file is removed on failure.
-pub async fn download(client: &Client, url: &str, dest: &Path, cancel: &CancellationToken, mut progress: impl FnMut(u64, Option<u64>)) -> Result<String> {
+pub async fn download(
+    client: &Client,
+    url: &str,
+    dest: &Path,
+    cancel: &CancellationToken,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<String> {
     let res = async {
         let res = client.get(url).send().await?.error_for_status()?;
         let total = res.content_length();
@@ -98,13 +109,12 @@ pub fn parse_web_url(raw: &str) -> Result<Url> {
     }
     // People paste "youtu.be/xyz" without a scheme.
     let first = raw.split(['/', '?', '#']).next().unwrap_or_default();
-    let bare = !raw.contains("://") && first.contains('.') && !first.starts_with(['-', '.']) && !first.contains([':', '\\', ' ']);
-    let url = if bare {
-        Url::parse(&format!("https://{raw}"))
-    } else {
-        Url::parse(raw)
-    }
-    .map_err(|e| MediaError::invalid(format!("malformed URL: {e}")))?;
+    let bare = !raw.contains("://")
+        && first.contains('.')
+        && !first.starts_with(['-', '.'])
+        && !first.contains([':', '\\', ' ']);
+    let url = if bare { Url::parse(&format!("https://{raw}")) } else { Url::parse(raw) }
+        .map_err(|e| MediaError::invalid(format!("malformed URL: {e}")))?;
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         return Err(MediaError::invalid("only http and https URLs are supported"));
     }
@@ -146,7 +156,11 @@ fn v6_is_public(ip: Ipv6Addr) -> bool {
     if s[0] == 0x64 && s[1] == 0xff9b {
         return v4_is_public(Ipv4Addr::from(((s[6] as u32) << 16) | s[7] as u32));
     }
-    !(ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80)
+    !(ip.is_loopback()
+        || ip.is_unspecified()
+        || ip.is_multicast()
+        || (s[0] & 0xfe00) == 0xfc00
+        || (s[0] & 0xffc0) == 0xfe80)
 }
 
 pub fn ip_is_public(ip: IpAddr) -> bool {
@@ -168,16 +182,32 @@ pub(crate) async fn public_addrs(url: &Url, resolve: bool) -> Result<Vec<SocketA
     match url.host() {
         Some(reqwest_host) => {
             let host = reqwest_host.to_string();
-            let bare = host.trim_start_matches('[').trim_end_matches(']').trim_end_matches('.').to_ascii_lowercase();
+            let bare = host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .trim_end_matches('.')
+                .to_ascii_lowercase();
             if let Ok(ip) = bare.parse::<IpAddr>() {
-                return if ip_is_public(ip) { Ok(vec![SocketAddr::new(ip, url.port_or_known_default().unwrap_or(443))]) } else { Err(blocked()) };
+                return if ip_is_public(ip) {
+                    Ok(vec![SocketAddr::new(ip, url.port_or_known_default().unwrap_or(443))])
+                } else {
+                    Err(blocked())
+                };
             }
-            if bare == "localhost" || !bare.contains('.') || [".localhost", ".local", ".internal", ".lan", ".home.arpa"].iter().any(|s| bare.ends_with(s)) {
+            if bare == "localhost"
+                || !bare.contains('.')
+                || [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
+                    .iter()
+                    .any(|s| bare.ends_with(s))
+            {
                 return Err(blocked());
             }
             if resolve {
                 let port = url.port_or_known_default().unwrap_or(443);
-                let addrs: Vec<_> = tokio::net::lookup_host((bare.as_str(), port)).await.map_err(|e| MediaError::new(ErrorCode::Offline, format!("name lookup: {e}")))?.collect();
+                let addrs: Vec<_> = tokio::net::lookup_host((bare.as_str(), port))
+                    .await
+                    .map_err(|e| MediaError::new(ErrorCode::Offline, format!("name lookup: {e}")))?
+                    .collect();
                 if addrs.is_empty() || addrs.iter().any(|a| !ip_is_public(a.ip())) {
                     return Err(blocked());
                 }
@@ -193,13 +223,24 @@ pub(crate) async fn public_addrs(url: &Url, resolve: bool) -> Result<Vec<SocketA
 pub(crate) fn split_proxy(proxy: &str) -> Result<(String, u16, Option<String>)> {
     use base64::Engine;
     let bad = || MediaError::invalid("other sites can only be used with an http:// proxy");
-    let url = Url::parse(&if proxy.contains("://") { proxy.to_owned() } else { format!("http://{proxy}") }).map_err(|_| bad())?;
+    let url = Url::parse(&if proxy.contains("://") {
+        proxy.to_owned()
+    } else {
+        format!("http://{proxy}")
+    })
+    .map_err(|_| bad())?;
     if url.scheme() != "http" {
         return Err(bad());
     }
-    let host = url.host_str().ok_or_else(bad)?.trim_start_matches('[').trim_end_matches(']').to_owned();
+    let host =
+        url.host_str().ok_or_else(bad)?.trim_start_matches('[').trim_end_matches(']').to_owned();
     let login = (!url.username().is_empty()).then(|| {
-        let l = [percent_decode(url.username()), b":".to_vec(), percent_decode(url.password().unwrap_or_default())].concat();
+        let l = [
+            percent_decode(url.username()),
+            b":".to_vec(),
+            percent_decode(url.password().unwrap_or_default()),
+        ]
+        .concat();
         format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(l))
     });
     Ok((host, url.port_or_known_default().unwrap_or(80), login))
@@ -209,7 +250,10 @@ fn percent_decode(s: &str) -> Vec<u8> {
     let b = s.as_bytes();
     let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
     while i < b.len() {
-        let code = (b[i] == b'%').then(|| s.get(i + 1..i + 3)).flatten().and_then(|h| u8::from_str_radix(h, 16).ok());
+        let code = (b[i] == b'%')
+            .then(|| s.get(i + 1..i + 3))
+            .flatten()
+            .and_then(|h| u8::from_str_radix(h, 16).ok());
         out.push(code.unwrap_or(b[i]));
         i += if code.is_some() { 3 } else { 1 };
     }
@@ -248,19 +292,40 @@ impl HostGate {
     fn host(&self, name: &str) -> Arc<HostState> {
         let mut map = self.hosts.lock().unwrap_or_else(|e| e.into_inner());
         if map.len() > 256 {
-            map.retain(|_, h| Arc::strong_count(h) > 1 || h.limited.lock().is_ok_and(|l| l.1.is_some_and(|t| t > Instant::now())));
+            map.retain(|_, h| {
+                Arc::strong_count(h) > 1
+                    || h.limited.lock().is_ok_and(|l| l.1.is_some_and(|t| t > Instant::now()))
+            });
         }
-        map.entry(name.to_owned()).or_insert_with(|| Arc::new(HostState { slots: Semaphore::new(Self::PER_HOST), limited: Mutex::new((0, None)) })).clone()
+        map.entry(name.to_owned())
+            .or_insert_with(|| {
+                Arc::new(HostState {
+                    slots: Semaphore::new(Self::PER_HOST),
+                    limited: Mutex::new((0, None)),
+                })
+            })
+            .clone()
     }
 
-    pub async fn run<T, F: Future<Output = Result<T>> + Send>(&self, host: &str, mut op: impl FnMut(u32) -> F + Send) -> Result<T> {
+    pub async fn run<T, F: Future<Output = Result<T>> + Send>(
+        &self,
+        host: &str,
+        mut op: impl FnMut(u32) -> F + Send,
+    ) -> Result<T> {
         let state = self.host(host);
-        let _slot = state.slots.acquire().await.map_err(|_| MediaError::internal("host gate closed"))?;
+        let _slot =
+            state.slots.acquire().await.map_err(|_| MediaError::internal("host gate closed"))?;
         let mut attempt = 0;
         loop {
             let until = state.limited.lock().unwrap_or_else(|e| e.into_inner()).1;
-            if let Some(left) = until.and_then(|t| t.checked_duration_since(Instant::now())).filter(|d| !d.is_zero()) {
-                return Err(MediaError::new(ErrorCode::RateLimited, format!("{host} asked us to slow down; next try in {} s", left.as_secs() + 1)));
+            if let Some(left) = until
+                .and_then(|t| t.checked_duration_since(Instant::now()))
+                .filter(|d| !d.is_zero())
+            {
+                return Err(MediaError::new(
+                    ErrorCode::RateLimited,
+                    format!("{host} asked us to slow down; next try in {} s", left.as_secs() + 1),
+                ));
             }
             match op(attempt).await {
                 Ok(v) => {
@@ -273,9 +338,13 @@ impl HostGate {
                     *l = (l.0 + 1, Some(Instant::now() + pause));
                     return Err(e);
                 }
-                Err(e) if matches!(e.code, ErrorCode::Offline | ErrorCode::SourceUnavailable) && attempt + 1 < Self::ATTEMPTS => {
+                Err(e)
+                    if matches!(e.code, ErrorCode::Offline | ErrorCode::SourceUnavailable)
+                        && attempt + 1 < Self::ATTEMPTS =>
+                {
                     let jitter = u32::from(uuid::Uuid::now_v7().as_bytes()[15]);
-                    let delay = self.base_delay * 3u32.pow(attempt) + self.base_delay * jitter / 1024;
+                    let delay =
+                        self.base_delay * 3u32.pow(attempt) + self.base_delay * jitter / 1024;
                     tracing::debug!(host, attempt, "retrying in {delay:?}: {e}");
                     tokio::time::sleep(delay).await;
                     attempt += 1;
@@ -293,7 +362,20 @@ mod tests {
     #[test]
     fn url_validation() {
         assert_eq!(parse_web_url("youtu.be/abc").unwrap().as_str(), "https://youtu.be/abc");
-        for bad in ["--exec=calc", "file:///etc/passwd", "ftp://example.com/a", "javascript:alert(1)", "https://u:p@example.com/", "ytsearch:hello", "", "https://a\n.com", "C:\\Windows\\win.ini", "/etc/passwd", "../x.mp4", "song.mp3 name"] {
+        for bad in [
+            "--exec=calc",
+            "file:///etc/passwd",
+            "ftp://example.com/a",
+            "javascript:alert(1)",
+            "https://u:p@example.com/",
+            "ytsearch:hello",
+            "",
+            "https://a\n.com",
+            "C:\\Windows\\win.ini",
+            "/etc/passwd",
+            "../x.mp4",
+            "song.mp3 name",
+        ] {
             assert!(parse_web_url(bad).is_err(), "{bad}");
         }
         let u = parse_web_url("https://evil-youtube.com/watch").unwrap();
@@ -304,7 +386,21 @@ mod tests {
 
     #[tokio::test]
     async fn private_addresses_are_rejected() {
-        for bad in ["http://127.0.0.1/", "http://192.168.1.1/x", "http://10.0.0.1", "http://169.254.169.254/latest", "http://[::1]/", "http://[::ffff:127.0.0.1]/", "http://[fd00::1]/", "http://localhost:7800/", "http://nas/", "http://nas.local/", "http://2130706433/", "http://0x7f.1/", "http://100.64.0.1/"] {
+        for bad in [
+            "http://127.0.0.1/",
+            "http://192.168.1.1/x",
+            "http://10.0.0.1",
+            "http://169.254.169.254/latest",
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://[fd00::1]/",
+            "http://localhost:7800/",
+            "http://nas/",
+            "http://nas.local/",
+            "http://2130706433/",
+            "http://0x7f.1/",
+            "http://100.64.0.1/",
+        ] {
             assert!(ensure_public(&Url::parse(bad).unwrap(), false).await.is_err(), "{bad}");
         }
         assert!(ensure_public(&Url::parse("https://1.1.1.1/").unwrap(), true).await.is_ok());
@@ -318,7 +414,11 @@ mod tests {
         let r = gate
             .run("a", |_| {
                 n += 1;
-                std::future::ready(if n < 3 { Err(MediaError::new(ErrorCode::Offline, "x")) } else { Ok(n) })
+                std::future::ready(if n < 3 {
+                    Err(MediaError::new(ErrorCode::Offline, "x"))
+                } else {
+                    Ok(n)
+                })
             })
             .await;
         assert_eq!(r.unwrap(), 3);

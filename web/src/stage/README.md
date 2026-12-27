@@ -2,15 +2,15 @@
 
 演唱畫面。`pages/stage/Page.svelte` 只負責掛上 `ui/View.svelte`。
 
-| 位置 | 內容 |
-|---|---|
-| `stage.svelte.ts` | 舞台狀態：跟隨房間、選引擎、載歌、分數、練習、歌詞位移、麥克風設定 |
-| `engine/` | `StageEngine` 介面（`types.ts`）與瀏覽器、原生兩種實作；時鐘、解碼、收音、效果、評分 Worker |
-| `engine/wasm/` | `crates/kara-wasm` 產生，不要手改 |
-| `chart/`、`render/` | 歌譜整理與時間換算；歌詞與音高的 canvas |
-| `ui/` | 各階段畫面、播放器、面板、版面編輯 |
-| `parts.ts` | 對唱分配 |
-| `demo/` | 示範歌曲與模擬房間（只在 mock 模式載入） |
+| 位置                | 內容                                                                                        |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `stage.svelte.ts`   | 舞台狀態：跟隨房間、選引擎、載歌、分數、練習、歌詞位移、麥克風設定                          |
+| `engine/`           | `StageEngine` 介面（`types.ts`）與瀏覽器、原生兩種實作；時鐘、解碼、收音、效果、評分 Worker |
+| `engine/wasm/`      | `crates/kara-wasm` 產生，不要手改                                                           |
+| `chart/`、`render/` | 歌譜整理與時間換算；歌詞與音高的 canvas                                                     |
+| `ui/`               | 各階段畫面、播放器、面板、版面編輯                                                          |
+| `parts.ts`          | 對唱分配                                                                                    |
+| `demo/`             | 示範歌曲與模擬房間（只在 mock 模式載入）                                                    |
 
 ## 誰播放聲音
 
@@ -21,16 +21,16 @@
 
 ## BrowserEngine 給其他模組的介面
 
-| 方法 | 用途 |
-|---|---|
-| `on('pitch', …)`、`on('live', …)` | 音高與即時分數。`local` 為真表示本機產生，需要送出去 |
-| `pushPitch(part, frames)`、`pushLive(score)` | 遠端歌手的音高與分數送進畫面 |
-| `audio()` | `{ context, destination }`，遠端歌聲接到這裡，音量跟著混音的麥克風 |
-| `micStream(index)` | 已加效果的本機麥克風，給 WebRTC。與本機監聽方式無關，一律含原聲 |
-| `addMicStream(index, stream, latencyMs)` | 外部串流當作一支麥克風評分，回傳移除函式。手機麥克風的 index 從 8 開始 |
-| `setPlaybackDelay(ms)` | 接唱模式的播放延後，單位是實際毫秒，不隨變速改變 |
-| `follow(clock)` | 跟隨外部時鐘；小誤差微調速度，大誤差才跳。`null` 為自己當時鐘 |
-| `setMicFx(index, fx)`、`setOffset(ms)` | 即時改效果、歌詞位移，不中斷評分 |
+| 方法                                         | 用途                                                                   |
+| -------------------------------------------- | ---------------------------------------------------------------------- |
+| `on('pitch', …)`、`on('live', …)`            | 音高與即時分數。`local` 為真表示本機產生，需要送出去                   |
+| `pushPitch(part, frames)`、`pushLive(score)` | 遠端歌手的音高與分數送進畫面                                           |
+| `audio()`                                    | `{ context, destination }`，遠端歌聲接到這裡，音量跟著混音的麥克風     |
+| `micStream(index)`                           | 已加效果的本機麥克風，給 WebRTC。與本機監聽方式無關，一律含原聲        |
+| `addMicStream(index, stream, latencyMs)`     | 外部串流當作一支麥克風評分，回傳移除函式。手機麥克風的 index 從 8 開始 |
+| `setPlaybackDelay(ms)`                       | 接唱模式的播放延後，單位是實際毫秒，不隨變速改變                       |
+| `follow(clock)`                              | 跟隨外部時鐘；小誤差微調速度，大誤差才跳。`null` 為自己當時鐘          |
+| `setMicFx(index, fx)`、`setOffset(ms)`       | 即時改效果、歌詞位移，不中斷評分                                       |
 
 `Singer.part` 是顏色與網路上的識別，`scorePart` 是實際要唱的句子（`'all'` 為整首）。多人唱同一份歌譜時兩者不同，由 `parts.ts` 決定。
 
@@ -41,6 +41,7 @@
 - 更換麥克風、移動歌詞不會清掉已有的分數；改變難度、評分開關、共用麥克風才重新計分。
 
 ## 主機改了設定
+
 - `session.info` 由 `session.reload()` 更新（收到 `info_changed` 或重新連線後），頁面不用重新整理。
 - 要不要評分在歌曲開始時決定（`judged`），重試時沿用；開始前改的立即生效。
 - 麥克風開關（`micAllowed`）在兩首歌之間套用，演唱中不動。錄音關閉則立即停止，已錄下的不上傳。

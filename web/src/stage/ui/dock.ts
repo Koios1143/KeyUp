@@ -7,9 +7,18 @@ const LEAVE = 180;
 export class DockTimer {
   over = false;
   /** 回傳還要顯示的毫秒數；null 為維持原本的狀態。 */
-  move(inside: boolean): number | null { if (!inside) return this.leave(); this.over = true; return HOLD; }
+  move(inside: boolean): number | null {
+    if (!inside) return this.leave();
+    this.over = true;
+    return HOLD;
+  }
   /** 離開下方，或整個離開畫面。 */
-  leave(): number | null { if (!this.over) return null; this.over = false; return LEAVE; }
+  leave(): number | null {
+    if (!this.over) return null;
+    this.over = false;
+    return LEAVE;
+  }
 }
 /** 下方多高算是要用工具列：至少蓋住工具列本身，再多留一點。 */
-export const zone = (height: number, dock: number) => Math.min(height * 0.5, Math.max(height * 0.18, dock + 40));
+export const zone = (height: number, dock: number) =>
+  Math.min(height * 0.5, Math.max(height * 0.18, dock + 40));

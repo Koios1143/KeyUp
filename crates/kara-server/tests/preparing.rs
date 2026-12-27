@@ -6,13 +6,36 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-fn body(u: &str) -> Value { json!({"source": {"type": "url", "url": format!("https://www.youtube.com/watch?v={u}")}, "title": u, "temporary": true, "enqueue_room": "local", "duration_ms": 200_000}) }
-fn party(v: Value) -> Value { let mut p = json!({"autoplay": false, "can_import": "everyone", "allow_duplicates": true}); for (k, v) in v.as_object().unwrap() { p[k] = v.clone(); } json!({"party": p}) }
-fn queue(r: &Value) -> Vec<String> { r["queue"].as_array().unwrap().iter().map(|i| i["song"]["title"].as_str().unwrap().to_string()).collect() }
-async fn local(s: &Server, t: &str) -> Value { s.get("/rooms/local", Some(t)).await.1 }
+fn body(u: &str) -> Value {
+    json!({"source": {"type": "url", "url": format!("https://www.youtube.com/watch?v={u}")}, "title": u, "temporary": true, "enqueue_room": "local", "duration_ms": 200_000})
+}
+fn party(v: Value) -> Value {
+    let mut p = json!({"autoplay": false, "can_import": "everyone", "allow_duplicates": true});
+    for (k, v) in v.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    json!({"party": p})
+}
+fn queue(r: &Value) -> Vec<String> {
+    r["queue"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["song"]["title"].as_str().unwrap().to_string())
+        .collect()
+}
+async fn local(s: &Server, t: &str) -> Value {
+    s.get("/rooms/local", Some(t)).await.1
+}
 /// 每一步很慢，測試期間不會做完。
-async fn slow(p: Value) -> Server { let s = start(Opts { patch: p, step: 60_000, ..Default::default() }).await; s.template(); s }
-async fn state(s: &Server, t: &str, job: &Value) -> Value { s.get(&format!("/imports/{}", job["id"].as_str().unwrap()), Some(t)).await.1["state"].clone() }
+async fn slow(p: Value) -> Server {
+    let s = start(Opts { patch: p, step: 60_000, ..Default::default() }).await;
+    s.template();
+    s
+}
+async fn state(s: &Server, t: &str, job: &Value) -> Value {
+    s.get(&format!("/imports/{}", job["id"].as_str().unwrap()), Some(t)).await.1["state"].clone()
+}
 
 #[tokio::test]
 async fn a_song_takes_its_place_at_once_and_later_ones_are_sung_first() {
@@ -23,7 +46,16 @@ async fn a_song_takes_its_place_at_once_and_later_ones_are_sung_first() {
     let (st, j) = s.post("/imports", Some(&g), body("新歌")).await;
     assert_eq!(st, 202, "{j}");
     let q = local(&s, &g).await["queue"].clone();
-    assert_eq!((&q[0]["job_id"], &q[0]["song"]["title"], &q[0]["song"]["duration_ms"], &q[0]["requested_by"]["name"], &q[0]["song"]["readiness"]["playable"]), (&j["id"], &json!("新歌"), &json!(200_000), &json!("G"), &json!(false)));
+    assert_eq!(
+        (
+            &q[0]["job_id"],
+            &q[0]["song"]["title"],
+            &q[0]["song"]["duration_ms"],
+            &q[0]["requested_by"]["name"],
+            &q[0]["song"]["readiness"]["playable"]
+        ),
+        (&j["id"], &json!("新歌"), &json!(200_000), &json!("G"), &json!(false))
+    );
     // 全部都還沒好時說明原因。
     host.send(json!({"type": "play"})).await;
     assert_eq!(host.error().await, "song_not_ready");
@@ -34,7 +66,10 @@ async fn a_song_takes_its_place_at_once_and_later_ones_are_sung_first() {
     w.room("both", |r| queue(r).len() == 2).await;
     host.send(json!({"type": "play"})).await;
     let r = host.room("the later one first", |r| !r["current"].is_null()).await;
-    assert_eq!((&r["current"]["song"]["id"], queue(&r)), (&json!("song-0"), vec!["新歌".to_string()]));
+    assert_eq!(
+        (&r["current"]["song"]["id"], queue(&r)),
+        (&json!("song-0"), vec!["新歌".to_string()])
+    );
     s.stop().await;
 }
 
@@ -51,7 +86,15 @@ async fn settings_made_while_it_is_prepared_stay() {
     assert!(r["queue"][0]["job_id"].is_string());
     w.send(json!({"type": "update_item", "item_id": item, "key": -2, "rate": null, "scoring": null, "singers": null})).await;
     let r = w.room("can be sung", ready(2)).await;
-    assert_eq!((&r["queue"][0]["id"], &r["queue"][0]["key"], &r["queue"][0]["song"]["title"], &r["queue"][0]["song"]["readiness"]["playable"]), (&item, &json!(-2), &json!("一"), &json!(true)));
+    assert_eq!(
+        (
+            &r["queue"][0]["id"],
+            &r["queue"][0]["key"],
+            &r["queue"][0]["song"]["title"],
+            &r["queue"][0]["song"]["readiness"]["playable"]
+        ),
+        (&item, &json!(-2), &json!("一"), &json!(true))
+    );
     s.stop().await;
 }
 
@@ -78,7 +121,13 @@ async fn a_removed_song_can_come_back_for_a_while() {
     // 直接取消工作，位置也一起拿掉。
     let j = s.post("/imports", Some(&g), body("二")).await.1;
     w.room("queued", |r| queue(r).len() == 1).await;
-    s.call(Method::DELETE, &format!("/imports/{}", j["id"].as_str().unwrap()), Some(&g), Value::Null).await;
+    s.call(
+        Method::DELETE,
+        &format!("/imports/{}", j["id"].as_str().unwrap()),
+        Some(&g),
+        Value::Null,
+    )
+    .await;
     w.room("gone with the job", |r| queue(r).is_empty()).await;
     drop(app);
     s.stop().await;
@@ -92,7 +141,12 @@ async fn places_come_back_after_a_restart() {
     s.post("/imports", Some(&g), body("一")).await;
     w.send(Ws::enqueue("song-1")).await;
     w.room("both", |r| r["queue"].as_array().unwrap().len() == 2).await;
-    for _ in 0..100 { if s.app().waiting().len() == 1 { break; } tokio::time::sleep(Duration::from_millis(20)).await; }
+    for _ in 0..100 {
+        if s.app().waiting().len() == 1 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     drop(w);
     // 示範的工作不會保留，所以位置沒有登記的工作可以等。
     let s = start(Opts { dir: Some(s.pause().await), ..Default::default() }).await;
@@ -108,7 +162,10 @@ async fn the_queue_has_a_length_limit() {
     let ((o, _), (g, _)) = (s.owner().await, s.guest("G").await);
     let mut w = s.ws_as(json!({"room": "local", "token": g, "kind": "remote"}), None, &[LAN]).await;
     assert_eq!(w.room["party"]["max_queue"], 3);
-    let ask = async |u: &str, t: &str| send(s.req(Method::POST, "/imports").bearer_auth(t).header(LAN.0, LAN.1).json(&body(u))).await;
+    let ask = async |u: &str, t: &str| {
+        send(s.req(Method::POST, "/imports").bearer_auth(t).header(LAN.0, LAN.1).json(&body(u)))
+            .await
+    };
     assert_eq!(ask("一", &g).await.0, 202);
     w.send(Ws::enqueue("song-0")).await;
     w.send(Ws::enqueue("song-1")).await;
@@ -121,12 +178,34 @@ async fn the_queue_has_a_length_limit() {
     let mut me = s.ws(json!({"room": "local", "token": o, "kind": "remote"})).await;
     me.send(Ws::enqueue("song-2")).await;
     me.room("the owner may", |r| queue(r).len() == 4).await;
-    for bad in [0, 201] { assert_eq!(s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"max_queue": bad}})).await.0, 400); }
+    for bad in [0, 201] {
+        assert_eq!(
+            s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"max_queue": bad}}))
+                .await
+                .0,
+            400
+        );
+    }
     // null 是不限，之後改別的設定也不會變回預設值。
-    let (st, v) = s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"max_queue": null, "max_list_songs": null}})).await;
-    assert_eq!((st.as_u16(), &v["party"]["max_queue"], &v["party"]["max_list_songs"]), (200, &Value::Null, &Value::Null), "{v}");
-    let v = s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"autoplay": false}})).await.1;
-    assert_eq!((&v["party"]["max_queue"], &v["party"]["max_list_songs"]), (&Value::Null, &Value::Null));
+    let (st, v) = s
+        .call(
+            Method::PATCH,
+            "/settings",
+            Some(&o),
+            json!({"party": {"max_queue": null, "max_list_songs": null}}),
+        )
+        .await;
+    assert_eq!(
+        (st.as_u16(), &v["party"]["max_queue"], &v["party"]["max_list_songs"]),
+        (200, &Value::Null, &Value::Null),
+        "{v}"
+    );
+    let v =
+        s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"autoplay": false}})).await.1;
+    assert_eq!(
+        (&v["party"]["max_queue"], &v["party"]["max_list_songs"]),
+        (&Value::Null, &Value::Null)
+    );
     w.send(Ws::enqueue("song-2")).await;
     w.room("no limit", |r| queue(r).len() == 5).await;
     s.stop().await;
@@ -149,8 +228,14 @@ async fn only_a_few_songs_of_a_list_are_added_at_once() {
     assert!(s.post("/imports/batch", Some(&o), items(3, json!("local"))).await.0.is_success());
     w.room("all of the owner's", |r| queue(r).len() == 5).await;
     // 曲庫的歌單也一樣。
-    let l = s.post("/playlists", Some(&t), json!({"name": "單"})).await.1["id"].as_str().unwrap().to_string();
-    for i in 0..3 { s.post(&format!("/playlists/{l}/items"), Some(&t), json!({"song_id": format!("song-{i}")})).await; }
+    let l = s.post("/playlists", Some(&t), json!({"name": "單"})).await.1["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    for i in 0..3 {
+        s.post(&format!("/playlists/{l}/items"), Some(&t), json!({"song_id": format!("song-{i}")}))
+            .await;
+    }
     w.send(json!({"type": "enqueue_playlist", "playlist_id": l, "shuffle": false})).await;
     let r = w.room("two from the playlist", |r| queue(r).len() > 5).await;
     assert_eq!(queue(&r).len(), 7);
@@ -175,18 +260,35 @@ async fn guests_correct_the_lyrics_of_their_own_requests() {
     let ((g, _), (h, _)) = (s.guest("G").await, s.guest("H").await);
     let mut w = s.ws(json!({"room": "local", "token": g, "kind": "remote"})).await;
     s.post("/imports", Some(&g), body("我的歌")).await;
-    let id = w.room("queued", ready(1)).await["queue"][0]["song"]["id"].as_str().unwrap().to_string();
+    let id =
+        w.room("queued", ready(1)).await["queue"][0]["song"]["id"].as_str().unwrap().to_string();
     let at = |x: &str| format!("/songs/{id}/{x}");
     let v = s.get(&at("review"), Some(&g)).await;
     assert_eq!(v.0, 200, "{}", v.1);
-    assert_eq!((s.get(&at("review"), Some(&h)).await.0.as_u16(), s.get("/songs/song-0/review", Some(&g)).await.0.as_u16()), (403, 403));
+    assert_eq!(
+        (
+            s.get(&at("review"), Some(&h)).await.0.as_u16(),
+            s.get("/songs/song-0/review", Some(&g)).await.0.as_u16()
+        ),
+        (403, 403)
+    );
     assert_eq!(s.post(&at("fix"), Some(&h), json!({"hide_lyrics": true})).await.0, 403);
     // 不顯示歌詞，再打開。
     let (st, v) = s.post(&at("fix"), Some(&g), json!({"hide_lyrics": true})).await;
-    assert_eq!((st.as_u16(), &v["song"]["hide_lyrics"], &v["job"]), (200, &json!(true), &Value::Null), "{v}");
+    assert_eq!(
+        (st.as_u16(), &v["song"]["hide_lyrics"], &v["job"]),
+        (200, &json!(true), &Value::Null),
+        "{v}"
+    );
     w.room("the queue knows", |r| r["queue"][0]["song"]["hide_lyrics"] == true).await;
     // 換一份歌詞會再顯示出來。
-    let (st, v) = s.post(&at("fix"), Some(&g), json!({"candidate": {"origin": "netease", "external_id": "demo-1"}, "now": true})).await;
+    let (st, v) = s
+        .post(
+            &at("fix"),
+            Some(&g),
+            json!({"candidate": {"origin": "netease", "external_id": "demo-1"}, "now": true}),
+        )
+        .await;
     assert!(st.is_success() && v["job"].is_object() && v["song"]["hide_lyrics"] == false, "{v}");
     s.stop().await;
 }
@@ -194,15 +296,24 @@ async fn guests_correct_the_lyrics_of_their_own_requests() {
 /// 點歌的人隨時可以決定唱完要不要留在曲庫；不能匯入到曲庫的人不能留。
 #[tokio::test]
 async fn a_request_can_be_kept_after_singing() {
-    let s = start(Opts { patch: json!({"party": {"autoplay": false}}), step: 60, ..Default::default() }).await;
+    let s = start(Opts {
+        patch: json!({"party": {"autoplay": false}}),
+        step: 60,
+        ..Default::default()
+    })
+    .await;
     s.template();
     let ((t, _), (g, _)) = (s.account("A", Role::Member).await, s.guest("G").await);
     let mut w = s.ws(json!({"kind": "stage", "token": t})).await;
-    let mut guest = s.ws_as(json!({"room": "local", "token": g, "kind": "remote"}), None, &[LAN]).await;
+    let mut guest =
+        s.ws_as(json!({"room": "local", "token": g, "kind": "remote"}), None, &[LAN]).await;
     s.post("/imports", Some(&t), body("留")).await;
     let r = w.room("queued", |r| queue(r).len() == 1).await;
     let (item, url) = (r["queue"][0]["id"].clone(), r["queue"][0]["song"]["source"]["url"].clone());
-    assert_eq!((&r["queue"][0]["keep"], url), (&json!(false), json!("https://www.youtube.com/watch?v=留")));
+    assert_eq!(
+        (&r["queue"][0]["keep"], url),
+        (&json!(false), json!("https://www.youtube.com/watch?v=留"))
+    );
     let set = |item: &Value, on: bool| json!({"type": "update_item", "item_id": item, "key": null, "rate": null, "scoring": null, "singers": null, "keep": on});
     w.send(set(&item, true)).await;
     w.room("kept", |r| r["queue"][0]["keep"] == true).await;
@@ -214,12 +325,18 @@ async fn a_request_can_be_kept_after_singing() {
     (b["keep"], b["shown_title"]) = (json!(true), json!("影片的標題"));
     s.post("/imports", Some(&g), b).await;
     let r = guest.room("the guest's", |r| queue(r).len() == 2).await;
-    assert_eq!((&r["queue"][1]["keep"], &r["queue"][1]["song"]["title"]), (&json!(false), &json!("影片的標題")));
+    assert_eq!(
+        (&r["queue"][1]["keep"], &r["queue"][1]["song"]["title"]),
+        (&json!(false), &json!("影片的標題"))
+    );
     guest.send(set(&r["queue"][1]["id"], true)).await;
     assert_eq!(guest.error().await, "forbidden");
     w.send(json!({"type": "play"})).await;
     let r = w.room("started", |r| r["phase"] != "idle").await;
-    if r["phase"] == "ready" { w.send(json!({"type": "play"})).await; w.room("singing", |r| r["phase"] == "singing").await; }
+    if r["phase"] == "ready" {
+        w.send(json!({"type": "play"})).await;
+        w.room("singing", |r| r["phase"] == "singing").await;
+    }
     w.send(json!({"type": "finished", "result": [result(&song, "a", 90.0)]})).await;
     w.room("results", |r| r["phase"] != "singing").await;
     assert_eq!(s.get(&format!("/songs/{song}"), Some(&t)).await.1["temporary"], false);
@@ -238,8 +355,16 @@ async fn the_title_seen_when_asking_stays_until_the_video_is_read() {
     b.as_object_mut().unwrap().remove("title");
     b["shown_title"] = json!("影片的標題");
     let (_, j) = s.post("/imports", Some(&g), b).await;
-    for _ in 0..100 { if state(&s, &g, &j).await == "running" { break } tokio::time::sleep(Duration::from_millis(20)).await; }
+    for _ in 0..100 {
+        if state(&s, &g, &j).await == "running" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(state(&s, &g, &j).await, "running");
-    for _ in 0..10 { tokio::time::sleep(Duration::from_millis(50)).await; assert_eq!(queue(&local(&s, &g).await), ["影片的標題"]); }
+    for _ in 0..10 {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(queue(&local(&s, &g).await), ["影片的標題"]);
+    }
     s.stop().await;
 }

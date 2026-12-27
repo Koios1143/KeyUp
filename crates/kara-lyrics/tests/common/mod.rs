@@ -59,7 +59,14 @@ const CLICHE: [&[&str]; 5] = [
     &["我愛你", "不要離開我", "我們在一起", "我好想你", "為什麼", "在我身邊"],
     &["我愛你", "唔好離開我", "我哋一齊", "我好掛住你", "點解", "喺我身邊"],
     &["愛してる", "ずっと一緒に", "君がいるから", "抱きしめたい", "忘れないで", "どうして"],
-    &["i love you", "baby don't go", "you and me", "all night long", "oh my baby", "never let you go"],
+    &[
+        "i love you",
+        "baby don't go",
+        "you and me",
+        "all night long",
+        "oh my baby",
+        "never let you go",
+    ],
     &["사랑해", "떠나지 마", "너와 나", "보고 싶어", "내 곁에 있어줘", "왜 그래"],
 ];
 
@@ -75,11 +82,17 @@ fn vocabulary(lang: Lang) -> Vec<&'static str> {
 /// Lines per song, hand-written first, then generated ones.
 pub fn texts(lang: Lang, generated: usize, seed: u64) -> Vec<Vec<String>> {
     let own: &[&str] = [ZH, YUE, JA, EN, KO][index(lang)];
-    let mut out: Vec<Vec<String>> = own.iter().map(|s| s.lines().filter(|l| !l.is_empty()).map(str::to_string).collect()).collect();
+    let mut out: Vec<Vec<String>> = own
+        .iter()
+        .map(|s| s.lines().filter(|l| !l.is_empty()).map(str::to_string).collect())
+        .collect();
     let words = vocabulary(lang);
     let space = matches!(lang, Lang::En | Lang::Ko);
     for g in 0..generated {
-        let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ (g as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03) ^ index(lang) as u64 ^ seed.wrapping_mul(0xA24B_AED4_963E_E407));
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15
+            ^ (g as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03)
+            ^ index(lang) as u64
+            ^ seed.wrapping_mul(0xA24B_AED4_963E_E407));
         for _ in 0..8 {
             rng.next();
         }
@@ -146,7 +159,28 @@ impl Asr {
 }
 
 /// Characters that sound the same or nearly so, the usual kind of recognition error.
-const SOUNDALIKE: &[&str] = &["在再", "他她它", "的得地", "是事式市", "心新星興", "燈登等", "聲生升", "情晴清輕", "夜葉頁", "風封瘋", "路錄陸", "想像向", "愛礙", "遠院願", "時十石", "見件建", "手首守", "期其奇", "雨語與", "分份紛"];
+const SOUNDALIKE: &[&str] = &[
+    "在再",
+    "他她它",
+    "的得地",
+    "是事式市",
+    "心新星興",
+    "燈登等",
+    "聲生升",
+    "情晴清輕",
+    "夜葉頁",
+    "風封瘋",
+    "路錄陸",
+    "想像向",
+    "愛礙",
+    "遠院願",
+    "時十石",
+    "見件建",
+    "手首守",
+    "期其奇",
+    "雨語與",
+    "分份紛",
+];
 
 /// What a speech model might write for this performance.
 pub fn hear(song: &RawLyrics, lang: Lang, asr: Asr, seed: u64) -> Vec<HeardSegment> {
@@ -164,7 +198,13 @@ pub fn hear(song: &RawLyrics, lang: Lang, asr: Asr, seed: u64) -> Vec<HeardSegme
             Lang::Ko => "시청해주셔서 감사합니다",
             _ => "請不吝點贊訂閱轉發打賞支持明鏡與點點欄目",
         };
-        out.push(HeardSegment { start_ms: 500, end_ms: 4000, text: p.into(), tokens: vec![], lang });
+        out.push(HeardSegment {
+            start_ms: 500,
+            end_ms: 4000,
+            text: p.into(),
+            tokens: vec![],
+            lang,
+        });
     }
     for l in &song.lines {
         if rng.unit() < asr.lost_lines {
@@ -176,7 +216,14 @@ pub fn hear(song: &RawLyrics, lang: Lang, asr: Asr, seed: u64) -> Vec<HeardSegme
         let mut tokens: Vec<HeardToken> = Vec::new();
         for (i, u) in us.iter().enumerate() {
             let at = s + per * i as u32 + rng.below(60) as u32;
-            let mut put = |t: String, c: f32| tokens.push(HeardToken { text: t, start_ms: at, end_ms: at + per * 9 / 10, confidence: c });
+            let mut put = |t: String, c: f32| {
+                tokens.push(HeardToken {
+                    text: t,
+                    start_ms: at,
+                    end_ms: at + per * 9 / 10,
+                    confidence: c,
+                })
+            };
             let x = rng.unit();
             let good = 0.75 + rng.unit() * 0.24;
             let bad = 0.35 + rng.unit() * 0.5;
@@ -201,8 +248,18 @@ pub fn hear(song: &RawLyrics, lang: Lang, asr: Asr, seed: u64) -> Vec<HeardSegme
         if tokens.is_empty() {
             continue;
         }
-        let text = tokens.iter().map(|t| t.text.as_str()).collect::<Vec<_>>().join(if lang == Lang::En { " " } else { "" });
-        out.push(HeardSegment { start_ms: s, end_ms: e, text, tokens: if asr.no_tokens { vec![] } else { tokens }, lang });
+        let text = tokens
+            .iter()
+            .map(|t| t.text.as_str())
+            .collect::<Vec<_>>()
+            .join(if lang == Lang::En { " " } else { "" });
+        out.push(HeardSegment {
+            start_ms: s,
+            end_ms: e,
+            text,
+            tokens: if asr.no_tokens { vec![] } else { tokens },
+            lang,
+        });
     }
     out
 }

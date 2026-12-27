@@ -5,8 +5,8 @@ use crate::deck::{Deck, Tune};
 use crate::shared::{MONITOR_FULL, MONITOR_OFF, MONITOR_WET, Shared};
 use crate::source::SongAudio;
 use kara_core::{Chart, F0Track, MonitorMode, Transport, UnixMs};
-use std::sync::{Arc, Weak};
 use std::sync::atomic::Ordering::*;
+use std::sync::{Arc, Weak};
 
 pub(crate) enum DeckCmd {
     Load(Arc<SongAudio>, u32, f64),
@@ -57,38 +57,79 @@ fn wrap(ms: f64, l: Option<(f64, f64)>) -> f64 {
 
 impl Control {
     pub fn new(shared: Arc<Shared>) -> Self {
-        Self { shared, transport: Transport::default(), serial: 0, pending: None, song: Weak::new() }
+        Self {
+            shared,
+            transport: Transport::default(),
+            serial: 0,
+            pending: None,
+            song: Weak::new(),
+        }
     }
     pub fn position(&self, now: u64) -> f64 {
         let read = self.shared.clock.at(now);
         match self.pending {
             Some((target, at)) if now.saturating_sub(at) < PENDING_NS => {
-                let speed = if self.shared.playing.load(Relaxed) { self.transport.rate as f64 } else { 0.0 };
+                let speed = if self.shared.playing.load(Relaxed) {
+                    self.transport.rate as f64
+                } else {
+                    0.0
+                };
                 let guess = target + now.saturating_sub(at) as f64 / 1e6 * speed;
                 // As soon as the callback has caught up, its own clock is the truth.
                 read.filter(|r| (r - guess).abs() < 250.0).unwrap_or(target)
             }
             // Nothing has been rendered since the last seek: no output device.
-            Some((target, _)) if self.shared.head.read().is_none_or(|h| h[0] != self.shared.generation.load(Acquire) as u64) => target,
+            Some((target, _))
+                if self
+                    .shared
+                    .head
+                    .read()
+                    .is_none_or(|h| h[0] != self.shared.generation.load(Acquire) as u64) =>
+            {
+                target
+            }
             _ => read.unwrap_or(0.0),
         }
     }
-    pub fn load(&mut self, song: Arc<SongAudio>, chart: &Chart, f0: Option<F0Track>, now: u64) -> Commands {
+    pub fn load(
+        &mut self,
+        song: Arc<SongAudio>,
+        chart: &Chart,
+        f0: Option<F0Track>,
+        now: u64,
+    ) -> Commands {
         self.serial += 1;
         self.shared.playing.store(false, Relaxed);
         // Speed, key and mix stay as they are until the next transport.
-        self.transport = Transport { playing: false, position_ms: 0.0, at: 0.0, loop_ms: None, ..self.transport.clone() };
+        self.transport = Transport {
+            playing: false,
+            position_ms: 0.0,
+            at: 0.0,
+            loop_ms: None,
+            ..self.transport.clone()
+        };
         self.pending = Some((0.0, now));
         song.set_guide(self.transport.guide_voice);
         self.song = Arc::downgrade(&song);
         Commands {
             deck: vec![DeckCmd::Loop(None), DeckCmd::Load(song, self.serial, 0.0)],
-            analysis: vec![Msg::Load { serial: self.serial, chart: Arc::new(chart.clone()), f0: f0.map(Arc::new) }],
+            analysis: vec![Msg::Load {
+                serial: self.serial,
+                chart: Arc::new(chart.clone()),
+                f0: f0.map(Arc::new),
+            }],
         }
     }
     /// Leaves playback alone.
     pub fn chart(&self, chart: &Chart, f0: Option<F0Track>) -> Commands {
-        Commands { deck: vec![], analysis: vec![Msg::Chart { serial: self.serial, chart: Arc::new(chart.clone()), f0: f0.map(Arc::new) }] }
+        Commands {
+            deck: vec![],
+            analysis: vec![Msg::Chart {
+                serial: self.serial,
+                chart: Arc::new(chart.clone()),
+                f0: f0.map(Arc::new),
+            }],
+        }
     }
     pub fn unload(&mut self) -> Commands {
         self.serial += 1;
@@ -135,7 +176,8 @@ impl Control {
         if t.loop_ms != old.loop_ms {
             deck.push(DeckCmd::Loop(t.loop_ms));
         }
-        let (want, was) = (wrap(t.position_at(unix), t.loop_ms), wrap(old.position_at(unix), old.loop_ms));
+        let (want, was) =
+            (wrap(t.position_at(unix), t.loop_ms), wrap(old.position_at(unix), old.loop_ms));
         if (want - was).abs() > SEEK_THRESHOLD_MS && (want - here).abs() > SEEK_THRESHOLD_MS {
             self.pending = Some((want.max(0.0), now));
             deck.push(DeckCmd::Seek(want));

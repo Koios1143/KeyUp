@@ -44,7 +44,15 @@ impl Row {
             self.totals[i].push(r.total);
             if d == Difficulty::Normal {
                 let b = &r.breakdown;
-                for (a, v) in self.parts.iter_mut().zip([b.pitch, b.stability, b.expression, b.rhythm, b.long_tone, b.technique, r.bonus]) {
+                for (a, v) in self.parts.iter_mut().zip([
+                    b.pitch,
+                    b.stability,
+                    b.expression,
+                    b.rhythm,
+                    b.long_tone,
+                    b.technique,
+                    r.bonus,
+                ]) {
                     *a += v;
                 }
             }
@@ -60,7 +68,18 @@ impl Row {
         let p = self.parts.map(|x| x / n);
         println!(
             "{name:<32} easy {:5.1} normal {:5.1} hard {:5.1} | normal {:4.1} to {:5.1} | pitch {:3.0} stab {:3.0} expr {:3.0} rhy {:3.0} long {:3.0} tech {:3.0} bonus {:3.1}",
-            self.mean(0), self.mean(1), self.mean(2), v[0], v[v.len() - 1], p[0], p[1], p[2], p[3], p[4], p[5], p[6]
+            self.mean(0),
+            self.mean(1),
+            self.mean(2),
+            v[0],
+            v[v.len() - 1],
+            p[0],
+            p[1],
+            p[2],
+            p[3],
+            p[4],
+            p[5],
+            p[6]
         );
     }
 }
@@ -72,7 +91,12 @@ struct Take {
     raw: Vec<RawPitch>,
 }
 fn takes(s: Split) -> Vec<Take> {
-    parallel(&clips(s), |c| Take { chart: chart(c, 0.0, 1.0), f0: reference(c, 1.0), raw: detect(SR, &c.audio), clip: c.clone() })
+    parallel(&clips(s), |c| Take {
+        chart: chart(c, 0.0, 1.0),
+        f0: reference(c, 1.0),
+        raw: detect(SR, &c.audio),
+        clip: c.clone(),
+    })
 }
 fn row(takes: &[Take], f: impl Fn(&Take, &mut Row)) -> Row {
     let mut r = Row::default();
@@ -99,30 +123,48 @@ fn order_of_performances() {
         best.show("the reference singer");
         assert!(best.mean(1) > 95.0);
         for cents in [-20.0f32, 20.0, -50.0, 50.0, -100.0, 100.0] {
-            row(&t, |t, r| r.add(&setup(t, &t.chart), &frames(&t.raw, 1.0, 0.0, cents / 100.0))).show(&format!("constant error {cents:+} cents"));
+            row(&t, |t, r| r.add(&setup(t, &t.chart), &frames(&t.raw, 1.0, 0.0, cents / 100.0)))
+                .show(&format!("constant error {cents:+} cents"));
         }
         // The same singer against the piano version of the melody: their real intonation.
         row(&t, |t, r| {
             let mut c = t.chart.clone();
-            let (a, b) = c.notes.iter().map(|n| (n.midi as f64 * std::f64::consts::TAU).sin_cos()).fold((0.0, 0.0), |x, y| (x.0 + y.0, x.1 + y.1));
+            let (a, b) = c
+                .notes
+                .iter()
+                .map(|n| (n.midi as f64 * std::f64::consts::TAU).sin_cos())
+                .fold((0.0, 0.0), |x, y| (x.0 + y.0, x.1 + y.1));
             let tuning = (a.atan2(b) / std::f64::consts::TAU) as f32;
             c.notes.iter_mut().for_each(|n| n.midi = (n.midi - tuning).round() + tuning);
             r.add(&setup(t, &c), &frames(&t.raw, 1.0, 0.0, 0.0));
-        }).show("against tempered notes");
+        })
+        .show("against tempered notes");
         for up in [-12.0, 12.0] {
-            row(&t, |t, r| r.add(&setup(t, &t.chart), &frames(&t.raw, 1.0, 0.0, up))).show(&format!("{up:+} semitones"));
+            row(&t, |t, r| r.add(&setup(t, &t.chart), &frames(&t.raw, 1.0, 0.0, up)))
+                .show(&format!("{up:+} semitones"));
         }
         for late in [-100.0, -50.0, 30.0, 50.0, 80.0, 100.0, 150.0, 200.0, 300.0] {
-            row(&t, |t, r| r.add(&setup(t, &t.chart), &frames(&t.raw, 1.0, late, 0.0))).show(&format!("everything {late:+} ms late"));
+            row(&t, |t, r| r.add(&setup(t, &t.chart), &frames(&t.raw, 1.0, late, 0.0)))
+                .show(&format!("everything {late:+} ms late"));
         }
         for key in [-4i8, 3] {
-            row(&t, |t, r| r.add(&Setup { key, ..setup(t, &t.chart) }, &frames(&t.raw, 1.0, 0.0, key as f32))).show(&format!("key {key:+}, sung in that key"));
+            row(&t, |t, r| {
+                r.add(&Setup { key, ..setup(t, &t.chart) }, &frames(&t.raw, 1.0, 0.0, key as f32))
+            })
+            .show(&format!("key {key:+}, sung in that key"));
         }
-        row(&t, |t, r| r.add(&Setup { key: 3, ..setup(t, &t.chart) }, &frames(&t.raw, 1.0, 0.0, 0.0))).show("key +3, sung in the old key");
+        row(&t, |t, r| {
+            r.add(&Setup { key: 3, ..setup(t, &t.chart) }, &frames(&t.raw, 1.0, 0.0, 0.0))
+        })
+        .show("key +3, sung in the old key");
         row(&t, |t, r| {
             let (c, f0) = (chart(&t.clip, 0.0, 0.8), reference(&t.clip, 0.8));
-            r.add(&Setup { chart: &c, f0: &f0, part: Part::A, key: 0, rate: 0.8 }, &frames(&t.raw, 0.8, 0.0, 0.0));
-        }).show("80 % speed");
+            r.add(
+                &Setup { chart: &c, f0: &f0, part: Part::A, key: 0, rate: 0.8 },
+                &frames(&t.raw, 0.8, 0.0, 0.0),
+            );
+        })
+        .show("80 % speed");
     });
 }
 
@@ -130,44 +172,81 @@ fn order_of_performances() {
 #[test]
 #[ignore = "needs recordings, see ASSETS.md"]
 fn not_singing_the_song() {
-    let speech: Vec<Vec<RawPitch>> = (0..9).map(|i| assets().join(format!("speech/speech_{i}.wav"))).filter(|p| p.exists()).map(|p| detect(SR, &wav(&p)[0])).collect();
+    let speech: Vec<Vec<RawPitch>> = (0..9)
+        .map(|i| assets().join(format!("speech/speech_{i}.wav")))
+        .filter(|p| p.exists())
+        .map(|p| detect(SR, &wav(&p)[0]))
+        .collect();
     both(|s| {
         println!("\n== {s:?}");
         let t = takes(s);
         let still = |t: &Take, midi: Option<f32>, db: f32| -> Vec<PitchFrame> {
-            t.raw.iter().map(|f| PitchFrame { t_ms: f.t_ms, midi, confidence: if midi.is_some() { 0.95 } else { 0.0 }, rms_db: db }).collect()
+            t.raw
+                .iter()
+                .map(|f| PitchFrame {
+                    t_ms: f.t_ms,
+                    midi,
+                    confidence: if midi.is_some() { 0.95 } else { 0.0 },
+                    rms_db: db,
+                })
+                .collect()
         };
         row(&t, |t, r| r.add(&setup(t, &t.chart), &still(t, None, -70.0))).show("silence");
         row(&t, |t, r| {
             let mut x = vec![0.0; t.clip.audio.len()];
             add_noise(&mut x, 0.05, t.clip.id as u64);
             r.add(&setup(t, &t.chart), &frames(&detect(SR, &x), 1.0, 0.0, 0.0));
-        }).show("noise");
+        })
+        .show("noise");
         row(&t, |t, r| {
             // The note that pays best.
-            let best = (36..72).map(|m| still(t, Some(m as f32), -20.0)).max_by(|a, b| judge(&setup(t, &t.chart), Difficulty::Normal, a).total.total_cmp(&judge(&setup(t, &t.chart), Difficulty::Normal, b).total)).unwrap();
+            let best = (36..72)
+                .map(|m| still(t, Some(m as f32), -20.0))
+                .max_by(|a, b| {
+                    judge(&setup(t, &t.chart), Difficulty::Normal, a)
+                        .total
+                        .total_cmp(&judge(&setup(t, &t.chart), Difficulty::Normal, b).total)
+                })
+                .unwrap();
             r.add(&setup(t, &t.chart), &best);
-        }).show("one held note, the best choice");
+        })
+        .show("one held note, the best choice");
         row(&t, |t, r| {
             // Right words and rhythm on the median pitch.
             let mut v: Vec<f32> = t.raw.iter().filter_map(|f| f.midi).collect();
             v.sort_by(f32::total_cmp);
             let m = v[v.len() / 2];
-            let f: Vec<PitchFrame> = frames(&t.raw, 1.0, 0.0, 0.0).into_iter().map(|f| PitchFrame { midi: f.midi.map(|_| m), ..f }).collect();
+            let f: Vec<PitchFrame> = frames(&t.raw, 1.0, 0.0, 0.0)
+                .into_iter()
+                .map(|f| PitchFrame { midi: f.midi.map(|_| m), ..f })
+                .collect();
             r.add(&setup(t, &t.chart), &f);
-        }).show("words on one note");
+        })
+        .show("words on one note");
         for (i, x) in speech.iter().enumerate() {
             row(&t, |t, r| {
                 let end = x.last().map_or(1.0, |f| f.t_ms);
-                let f: Vec<PitchFrame> = t.raw.iter().map(|q| { let k = ((q.t_ms % end) / 10.0) as usize; PitchFrame { t_ms: q.t_ms, ..x[k.min(x.len() - 1)].to_frame(0.0, 1.0) } }).collect();
+                let f: Vec<PitchFrame> = t
+                    .raw
+                    .iter()
+                    .map(|q| {
+                        let k = ((q.t_ms % end) / 10.0) as usize;
+                        PitchFrame { t_ms: q.t_ms, ..x[k.min(x.len() - 1)].to_frame(0.0, 1.0) }
+                    })
+                    .collect();
                 r.add(&setup(t, &t.chart), &f);
-            }).show(&format!("speech, voice {i}"));
+            })
+            .show(&format!("speech, voice {i}"));
         }
         let mut other = Row::default();
         for (i, a) in t.iter().enumerate() {
             let b = &t[(i + 5) % t.len()];
             let k = a.raw.len().min(b.raw.len());
-            let f: Vec<PitchFrame> = a.raw[..k].iter().zip(&b.raw).map(|(x, y)| PitchFrame { t_ms: x.t_ms, ..y.to_frame(0.0, 1.0) }).collect();
+            let f: Vec<PitchFrame> = a.raw[..k]
+                .iter()
+                .zip(&b.raw)
+                .map(|(x, y)| PitchFrame { t_ms: x.t_ms, ..y.to_frame(0.0, 1.0) })
+                .collect();
             other.add(&setup(a, &a.chart), &f);
         }
         other.show("a different song");
@@ -183,7 +262,15 @@ fn speakers_only() {
         println!("\n== {s:?}, speakers only, leak at -30 dBFS");
         let t: Vec<Take> = takes(s).into_iter().step_by(4).collect();
         for guided in [false, true] {
-            let rooms = parallel(&t, |t| playback(&backings[t.clip.id % 2], guided.then_some(&t.clip), t.clip.ms() as f32 / 1000.0, 0.0, t.clip.id as u64));
+            let rooms = parallel(&t, |t| {
+                playback(
+                    &backings[t.clip.id % 2],
+                    guided.then_some(&t.clip),
+                    t.clip.ms() as f32 / 1000.0,
+                    0.0,
+                    t.clip.id as u64,
+                )
+            });
             for how in [Cleaning::Off, Cleaning::Cancel, Cleaning::CancelAndGuard] {
                 let jobs: Vec<usize> = (0..t.len()).collect();
                 let heard = parallel(&jobs, |&i| {
@@ -194,9 +281,14 @@ fn speakers_only() {
                     live(&mic, &rooms[i], guided.then_some(&t[i].clip), how)
                 });
                 let mut r = Row::default();
-                t.iter().zip(&heard).for_each(|(t, h)| r.add(&setup(t, &t.chart), &frames(h, 1.0, 0.0, 0.0)));
+                t.iter()
+                    .zip(&heard)
+                    .for_each(|(t, h)| r.add(&setup(t, &t.chart), &frames(h, 1.0, 0.0, 0.0)));
                 assert!(how != Cleaning::CancelAndGuard || r.mean(0) < 5.0);
-                r.show(&format!("{} {how:?}", if guided { "with guide vocal" } else { "music only" }));
+                r.show(&format!(
+                    "{} {how:?}",
+                    if guided { "with guide vocal" } else { "music only" }
+                ));
             }
         }
     });
@@ -209,12 +301,25 @@ fn same_take_other_microphone() {
     type Mic<'a> = (&'a str, &'a (dyn Fn(&mut Vec<f32>) + Sync));
     let mics: [Mic; 7] = [
         ("gain -20 dB", &|x| gain(x, -20.0)),
-        ("gain +12 dB, clipped", &|x| { gain(x, 12.0); x.iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0)) }),
-        ("laptop: 200 Hz low cut, 3 kHz +8", &|x| { high_pass(x, 200.0); peak(x, 3000.0, 1.0, 8.0) }),
-        ("phone: 350-3400 Hz", &|x| { high_pass(x, 350.0); low_pass(x, 3400.0) }),
+        ("gain +12 dB, clipped", &|x| {
+            gain(x, 12.0);
+            x.iter_mut().for_each(|v| *v = v.clamp(-1.0, 1.0))
+        }),
+        ("laptop: 200 Hz low cut, 3 kHz +8", &|x| {
+            high_pass(x, 200.0);
+            peak(x, 3000.0, 1.0, 8.0)
+        }),
+        ("phone: 350-3400 Hz", &|x| {
+            high_pass(x, 350.0);
+            low_pass(x, 3400.0)
+        }),
         ("dynamic, close: 150 Hz +9", &|x| peak(x, 150.0, 0.7, 9.0)),
         ("room noise -50 dBFS", &|x| add_noise(x, 0.00316, 3)),
-        ("reverberant room", &|x| { let mut h = room(SR, 0.0, 0.4, 5); h.truncate(9000); *x = convolve(x, &h) }),
+        ("reverberant room", &|x| {
+            let mut h = room(SR, 0.0, 0.4, 5);
+            h.truncate(9000);
+            *x = convolve(x, &h)
+        }),
     ];
     both(|s| {
         println!("\n== {s:?}");
@@ -225,13 +330,27 @@ fn same_take_other_microphone() {
                 let mut x = t.clip.audio.clone();
                 f(&mut x);
                 let raw = detect(SR, &x);
-                [0.0, 0.4].map(|up| [&t.raw, &raw].map(|r| judge(&setup(t, &t.chart), Difficulty::Normal, &frames(r, 1.0, 0.0, up)).total))
+                [0.0, 0.4].map(|up| {
+                    [&t.raw, &raw].map(|r| {
+                        judge(&setup(t, &t.chart), Difficulty::Normal, &frames(r, 1.0, 0.0, up))
+                            .total
+                    })
+                })
             });
             let of = |k: usize| {
                 let v: Vec<f32> = d.iter().map(|d| d[k][1] - d[k][0]).collect();
-                (v.iter().sum::<f32>() / v.len() as f32, v.iter().fold(0.0f32, |a, b| if b.abs() > a.abs() { *b } else { a }))
+                (
+                    v.iter().sum::<f32>() / v.len() as f32,
+                    v.iter().fold(0.0f32, |a, b| if b.abs() > a.abs() { *b } else { a }),
+                )
             };
-            println!("{name:<34} in tune {:+.1} (worst {:+.1})   40 cents off {:+.1} (worst {:+.1})", of(0).0, of(0).1, of(1).0, of(1).1);
+            println!(
+                "{name:<34} in tune {:+.1} (worst {:+.1})   40 cents off {:+.1} (worst {:+.1})",
+                of(0).0,
+                of(0).1,
+                of(1).0,
+                of(1).1
+            );
         }
     });
 }
@@ -255,15 +374,29 @@ fn duet() {
                 gain(&mut level[1], g[1]);
                 let n = a.audio.len();
                 let k = 10f32.powf(spill / 20.0);
-                let one: Vec<f32> = level[0].iter().copied().chain(level[1].iter().map(|v| v * k)).collect();
-                let two: Vec<f32> = level[0].iter().map(|v| v * k).chain(level[1].iter().copied()).collect();
+                let one: Vec<f32> =
+                    level[0].iter().copied().chain(level[1].iter().map(|v| v * k)).collect();
+                let two: Vec<f32> =
+                    level[0].iter().map(|v| v * k).chain(level[1].iter().copied()).collect();
                 let at = n as f64 / SR as f64 * 1000.0;
                 let mut c = t[i].chart.clone();
-                for x in &mut c.notes { x.part = Part::A }
+                for x in &mut c.notes {
+                    x.part = Part::A
+                }
                 let mut d = t[j].chart.clone();
                 let lines = c.lines.len() as u32;
-                for l in &mut d.lines { l.part = Part::B; l.id = format!("B{}", l.id); l.start_ms += at as u32; l.end_ms += at as u32 }
-                for x in &mut d.notes { x.part = Part::B; x.line = x.line.map(|l| l + lines); x.start_ms += at as u32; x.end_ms += at as u32 }
+                for l in &mut d.lines {
+                    l.part = Part::B;
+                    l.id = format!("B{}", l.id);
+                    l.start_ms += at as u32;
+                    l.end_ms += at as u32
+                }
+                for x in &mut d.notes {
+                    x.part = Part::B;
+                    x.line = x.line.map(|l| l + lines);
+                    x.start_ms += at as u32;
+                    x.end_ms += at as u32
+                }
                 c.lines.append(&mut d.lines);
                 c.notes.append(&mut d.notes);
                 let mut f0 = t[i].f0.clone();
@@ -276,7 +409,10 @@ fn duet() {
             });
             for (c, f0, one, two) in &heard {
                 for (row, part, raw) in [(0, Part::A, one), (1, Part::B, two)] {
-                    rows[row].add(&Setup { chart: c, f0, part, key: 0, rate: 1.0 }, &frames(raw, 1.0, 0.0, 0.0));
+                    rows[row].add(
+                        &Setup { chart: c, f0, part, key: 0, rate: 1.0 },
+                        &frames(raw, 1.0, 0.0, 0.0),
+                    );
                 }
             }
             println!("spill {spill} dB");
@@ -298,14 +434,20 @@ struct Skill {
 }
 fn with_mistakes(t: &Take, k: &Skill, seed: u64) -> Vec<PitchFrame> {
     let mut r = Rng::new(seed);
-    let mut out: Vec<PitchFrame> = t.raw.iter().map(|f| PitchFrame { midi: None, confidence: 0.0, ..f.to_frame(0.0, 1.0) }).collect();
+    let mut out: Vec<PitchFrame> = t
+        .raw
+        .iter()
+        .map(|f| PitchFrame { midi: None, confidence: 0.0, ..f.to_frame(0.0, 1.0) })
+        .collect();
     let notes = &t.chart.notes;
     for (i, n) in notes.iter().enumerate() {
-        let (mut off, late) = (k.pitch / 100.0 * r.normal(), (k.timing * r.normal() / 10.0).round() as i64);
+        let (mut off, late) =
+            (k.pitch / 100.0 * r.normal(), (k.timing * r.normal() / 10.0).round() as i64);
         if r.uniform() < k.wrong {
             off += if r.uniform() < 0.5 { -2.0 } else { 2.0 };
         }
-        let (gone, cut) = (r.uniform() < k.missing, r.uniform() < k.cut && n.end_ms - n.start_ms > 450);
+        let (gone, cut) =
+            (r.uniform() < k.missing, r.uniform() < k.cut && n.end_ms - n.start_ms > 450);
         // Everything up to the middle of the pause belongs to the note.
         let from = if i == 0 { 0 } else { (notes[i - 1].end_ms + n.start_ms) / 20 };
         let mut to = notes.get(i + 1).map_or(n.end_ms / 10 + 30, |m| (n.end_ms + m.start_ms) / 20);
@@ -317,7 +459,12 @@ fn with_mistakes(t: &Take, k: &Skill, seed: u64) -> Vec<PitchFrame> {
             if let (Some(f), false) = (t.raw.get(s as usize), gone)
                 && at < out.len()
             {
-                out[at] = PitchFrame { t_ms: out[at].t_ms, midi: f.midi.map(|m| m + off), confidence: f.confidence, rms_db: f.rms_db };
+                out[at] = PitchFrame {
+                    t_ms: out[at].t_ms,
+                    midi: f.midi.map(|m| m + off),
+                    confidence: f.confidence,
+                    rms_db: f.rms_db,
+                };
             }
         }
     }
@@ -332,14 +479,25 @@ fn kinds_of_singers() {
         Skill { name: "good", pitch: 30.0, timing: 25.0, wrong: 0.02, missing: 0.01, cut: 0.1 },
         Skill { name: "average", pitch: 50.0, timing: 40.0, wrong: 0.05, missing: 0.03, cut: 0.2 },
         Skill { name: "beginner", pitch: 90.0, timing: 70.0, wrong: 0.12, missing: 0.08, cut: 0.4 },
-        Skill { name: "cannot hold the tune", pitch: 200.0, timing: 120.0, wrong: 0.2, missing: 0.15, cut: 0.5 },
+        Skill {
+            name: "cannot hold the tune",
+            pitch: 200.0,
+            timing: 120.0,
+            wrong: 0.2,
+            missing: 0.15,
+            cut: 0.5,
+        },
     ];
     both(|s| {
         println!("\n== {s:?}");
         let t = takes(s);
         let mut last = f32::MAX;
         for k in &skills {
-            let r = row(&t, |t, r| (0..3).for_each(|seed| r.add(&setup(t, &t.chart), &with_mistakes(t, k, seed * 100 + t.clip.id as u64))));
+            let r = row(&t, |t, r| {
+                (0..3).for_each(|seed| {
+                    r.add(&setup(t, &t.chart), &with_mistakes(t, k, seed * 100 + t.clip.id as u64))
+                })
+            });
             r.show(k.name);
             assert!(r.mean(1) < last - 8.0 || last == f32::MAX);
             last = r.mean(1);

@@ -1,4 +1,16 @@
-import type { Chart, Difficulty, F0Track, GuideVoice, LiveScore, Mix, Part, PitchFrame, Profile, ScoreResult, Song } from '@/lib/api/types';
+import type {
+  Chart,
+  Difficulty,
+  F0Track,
+  GuideVoice,
+  LiveScore,
+  Mix,
+  Part,
+  PitchFrame,
+  Profile,
+  ScoreResult,
+  Song,
+} from '@/lib/api/types';
 import type { FxFeature } from '@/lib/ui/voice-fx/fx';
 import type { Recorded, Voiced } from './take';
 
@@ -14,9 +26,23 @@ export type Singer = {
   memberId?: string | null;
 };
 export type SongSource = { song: Song; chart: Chart | null; f0?: F0Track | null };
-export type LoadOptions = { singers: Singer[]; difficulty: Difficulty; startMs?: number; scoring?: boolean; /** 一支麥克風收到所有人的聲音，可能連同音樂與回音。 */ shared?: boolean };
+export type LoadOptions = {
+  singers: Singer[];
+  difficulty: Difficulty;
+  startMs?: number;
+  scoring?: boolean;
+  /** 一支麥克風收到所有人的聲音，可能連同音樂與回音。 */ shared?: boolean;
+};
 /** 引擎需要跟隨的播放設定。位置另外用 seek 給。 */
-export type Tune = { playing: boolean; rate: number; key: number; mix: Mix; loop: [number, number] | null; fillIn: boolean; /** 導唱只播這個人；見 `Transport.guide_voice` */ voice: GuideVoice | null };
+export type Tune = {
+  playing: boolean;
+  rate: number;
+  key: number;
+  mix: Mix;
+  loop: [number, number] | null;
+  fillIn: boolean;
+  /** 導唱只播這個人；見 `Transport.guide_voice` */ voice: GuideVoice | null;
+};
 
 export type EngineState = {
   status: 'empty' | 'loading' | 'ready' | 'failed';
@@ -30,7 +56,12 @@ export type EngineState = {
   scoring: boolean;
   mics: MicState[];
 };
-export type MicState = { index: number; label: string; status: 'off' | 'starting' | 'on' | 'denied' | 'missing' | 'failed'; /** 正在抑制嘯叫。 */ feedback?: boolean };
+export type MicState = {
+  index: number;
+  label: string;
+  status: 'off' | 'starting' | 'on' | 'denied' | 'missing' | 'failed';
+  /** 正在抑制嘯叫。 */ feedback?: boolean;
+};
 
 export type EngineEvents = {
   /** 歌曲時間（已扣延遲）。本機與遠端歌手都會送。 */
@@ -56,7 +87,11 @@ export interface StageEngine {
   readonly broken?: boolean;
   load(src: SongSource, opts: LoadOptions): Promise<void>;
   /** 更換演唱者或譜面但不重新載入聲音。`keep` 為真且譜面沒變時，留下來的人成績不中斷；否則評分重新開始。 */
-  setSingers(singers: Singer[], chart: Chart | null, opts?: { keep?: boolean; scoring?: boolean; shared?: boolean }): void;
+  setSingers(
+    singers: Singer[],
+    chart: Chart | null,
+    opts?: { keep?: boolean; scoring?: boolean; shared?: boolean },
+  ): void;
   unload(): void;
   /** 淡出後停止，換歌或離開舞台前呼叫，聲音才不會突然切斷。下一次載入時恢復音量。 */
   hush?(ms: number): Promise<void>;
@@ -86,9 +121,17 @@ export interface StageEngine {
 export class Emitter {
   private map = new Map<string, Set<(e: never) => void>>();
   on<K extends keyof EngineEvents>(type: K, fn: (e: EngineEvents[K]) => void) {
-    let s = this.map.get(type); if (!s) this.map.set(type, (s = new Set())); s.add(fn as never);
-    return () => { s.delete(fn as never); };
+    let s = this.map.get(type);
+    if (!s) this.map.set(type, (s = new Set()));
+    s.add(fn as never);
+    return () => {
+      s.delete(fn as never);
+    };
   }
-  emit<K extends keyof EngineEvents>(type: K, e: EngineEvents[K]) { for (const f of this.map.get(type) ?? []) (f as (e: EngineEvents[K]) => void)(e); }
-  clear() { this.map.clear(); }
+  emit<K extends keyof EngineEvents>(type: K, e: EngineEvents[K]) {
+    for (const f of this.map.get(type) ?? []) (f as (e: EngineEvents[K]) => void)(e);
+  }
+  clear() {
+    this.map.clear();
+  }
 }

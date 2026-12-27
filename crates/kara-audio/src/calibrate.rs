@@ -39,7 +39,8 @@ fn chirp() -> Vec<f32> {
 pub fn test_signal(level_db: f32) -> Vec<f32> {
     let c = chirp();
     let g = 10f32.powf(level_db.clamp(-80.0, -3.0) / 20.0);
-    let mut out = vec![0.0; ((STARTS_S[REPEATS - 1] + CHIRP_S + MAX_LAG_S) * SAMPLE_RATE as f32) as usize];
+    let mut out =
+        vec![0.0; ((STARTS_S[REPEATS - 1] + CHIRP_S + MAX_LAG_S) * SAMPLE_RATE as f32) as usize];
     for s in STARTS_S {
         let at = (s * SAMPLE_RATE as f32) as usize;
         out[at..at + c.len()].iter_mut().zip(&c).for_each(|(o, x)| *o = x * g);
@@ -64,7 +65,10 @@ pub fn measure(recorded: &[f32]) -> Result<Calibration> {
     let mut runs: Vec<Vec<f32>> = vec![];
     for s in STARTS_S {
         let at = (s * SAMPLE_RATE as f32) as usize;
-        let Some(x) = recorded.get(at..(at + max_lag + c.len()).min(recorded.len())).filter(|x| x.len() > c.len()) else {
+        let Some(x) = recorded
+            .get(at..(at + max_lag + c.len()).min(recorded.len()))
+            .filter(|x| x.len() > c.len())
+        else {
             return Err(Error::Calibration("recording too short".into()));
         };
         let mut buf = x.to_vec();
@@ -90,19 +94,26 @@ pub fn measure(recorded: &[f32]) -> Result<Calibration> {
         runs.push(e);
     }
     let sum: Vec<f32> = (0..max_lag).map(|i| runs.iter().map(|r| r[i]).sum()).collect();
-    let (best, peak) = sum.iter().enumerate().fold((0, 0.0), |m, (i, v)| if *v > m.1 { (i, *v) } else { m });
+    let (best, peak) =
+        sum.iter().enumerate().fold((0, 0.0), |m, (i, v)| if *v > m.1 { (i, *v) } else { m });
     // The direct sound comes first; a wall may be louder but never earlier.
     let window = SAMPLE_RATE as usize / 100;
     let first = (best.saturating_sub(window)..best)
         .find(|&i| sum[i] > peak * 0.6 && (i == 0 || sum[i] >= sum[i - 1]) && sum[i] >= sum[i + 1])
         .unwrap_or(best);
     let guard = SAMPLE_RATE as usize / 50;
-    let rival = sum.iter().enumerate().filter(|(i, _)| i.abs_diff(best) > guard).map(|(_, v)| *v).fold(0.0, f32::max);
+    let rival = sum
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| i.abs_diff(best) > guard)
+        .map(|(_, v)| *v)
+        .fold(0.0, f32::max);
     // Every chirp has to agree, which rejects a slamming door or a dropout.
     let agree = runs
         .iter()
         .filter(|r| {
-            let (i, _) = r.iter().enumerate().fold((0, 0.0), |m, (i, v)| if *v > m.1 { (i, *v) } else { m });
+            let (i, _) =
+                r.iter().enumerate().fold((0, 0.0), |m, (i, v)| if *v > m.1 { (i, *v) } else { m });
             i.abs_diff(best) <= SAMPLE_RATE as usize / 500
         })
         .count() as f32
@@ -116,7 +127,10 @@ pub fn measure(recorded: &[f32]) -> Result<Calibration> {
     } else {
         0.0
     };
-    Ok(Calibration { round_trip_ms: (first as f32 + frac) * 1000.0 / SAMPLE_RATE as f32, confidence: clear * agree })
+    Ok(Calibration {
+        round_trip_ms: (first as f32 + frac) * 1000.0 / SAMPLE_RATE as f32,
+        confidence: clear * agree,
+    })
 }
 
 /// Collects what one microphone hears from the first frame of the test signal on.

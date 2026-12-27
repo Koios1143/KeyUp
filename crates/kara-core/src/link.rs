@@ -4,10 +4,12 @@ use crate::PlanItem;
 model! {
     #[derive(Default)]
     pub enum LinkState {
-        #[default] Off,
+        #[default]
+        Off,
         /// 要先下載工具，等房主同意。內容在 [`LinkStatus::tool`]。
         NeedsDownload,
-        Downloading, Starting,
+        Downloading,
+        Starting,
         /// 已經從外面確認連得到。
         Ready,
         Failed,
@@ -52,5 +54,10 @@ model! {
 }
 model! {
     /// 從這台電腦連自己的網址的結果。沒有 `problem` 就是連得到。
-    pub struct AddressCheck { pub url: String, #[serde(default)] pub problem: Option<LinkProblem>, pub latency_ms: f64 }
+    pub struct AddressCheck {
+        pub url: String,
+        #[serde(default)]
+        pub problem: Option<LinkProblem>,
+        pub latency_ms: f64,
+    }
 }

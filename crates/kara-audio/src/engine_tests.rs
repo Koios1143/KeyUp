@@ -39,22 +39,40 @@ fn clocked(mut f: impl FnMut() -> bool + Send + 'static) -> Handle {
         let mut n = 0;
         while !s.load(Relaxed) && f() {
             n += 1;
-            std::thread::sleep((start + Duration::from_millis(10) * n).saturating_duration_since(Instant::now()));
+            std::thread::sleep(
+                (start + Duration::from_millis(10) * n).saturating_duration_since(Instant::now()),
+            );
         }
     });
     Handle::Fake(Box::new(Worker(stop, Some(t))))
 }
 fn info(id: &str) -> StreamInfo {
-    StreamInfo { device_id: id.into(), name: id.into(), sample_rate: SAMPLE_RATE, channels: 2, period_frames: Some(PERIOD as u32), mode: StreamMode::Shared }
+    StreamInfo {
+        device_id: id.into(),
+        name: id.into(),
+        sample_rate: SAMPLE_RATE,
+        channels: 2,
+        period_frames: Some(PERIOD as u32),
+        mode: StreamMode::Shared,
+    }
 }
 
 impl Fake {
     fn new(ids: &[&str]) -> Self {
-        Self(Arc::new(Mutex::new(World { plugged: ids.iter().map(|s| s.to_string()).collect(), air: VecDeque::from(vec![0.0; AIR]), played: vec![], mics: vec![] })))
+        Self(Arc::new(Mutex::new(World {
+            plugged: ids.iter().map(|s| s.to_string()).collect(),
+            air: VecDeque::from(vec![0.0; AIR]),
+            played: vec![],
+            mics: vec![],
+        })))
     }
     fn plug(&self, id: &str, on: bool) {
         let mut w = lock(&self.0);
-        if on { w.plugged.insert(id.into()) } else { w.plugged.remove(id) };
+        if on {
+            w.plugged.insert(id.into())
+        } else {
+            w.plugged.remove(id)
+        };
     }
 }
 impl Backend for Fake {
@@ -71,7 +89,14 @@ impl Backend for Fake {
     fn input_rate(&self, id: &str) -> Result<u32> {
         if self.exists(id, true) { Ok(SAMPLE_RATE) } else { Err(Error::DeviceNotFound(id.into())) }
     }
-    fn open_output(&self, req: &OutputRequest, core: Box<RenderCore>, home: Sender<Box<RenderCore>>, _: &Arc<Shared>, fault: Fault) -> Result<Open> {
+    fn open_output(
+        &self,
+        req: &OutputRequest,
+        core: Box<RenderCore>,
+        home: Sender<Box<RenderCore>>,
+        _: &Arc<Shared>,
+        fault: Fault,
+    ) -> Result<Open> {
         let mut mix = Some(DeviceMix::new(core, home, SAMPLE_RATE));
         if !self.exists(req.id, false) {
             return Err(Error::DeviceNotFound(req.id.into()));
@@ -98,7 +123,15 @@ impl Backend for Fake {
         });
         Ok(Open { info: info(req.id), token, _handle })
     }
-    fn open_input(&self, id: &str, _: Option<u32>, _: u32, taps: Taps, _: &Arc<Shared>, fault: Fault) -> Result<Open> {
+    fn open_input(
+        &self,
+        id: &str,
+        _: Option<u32>,
+        _: u32,
+        taps: Taps,
+        _: &Arc<Shared>,
+        fault: Fault,
+    ) -> Result<Open> {
         let (me, name, token) = (self.clone(), id.to_owned(), fault.token);
         lock(&self.0).mics.push((token, taps));
         let watch = clocked(move || {
@@ -126,10 +159,27 @@ fn position(e: &Engine, f: impl Fn(f64) -> bool) -> f64 {
     }
 }
 fn mic(id: &str, device: &str) -> MicConfig {
-    MicConfig { id: id.into(), device_id: device.into(), channel: 0, label: String::new(), gain_db: 0.0, fx: kara_core::FxPreset::Off.fx(), enabled: true, profile_id: None }
+    MicConfig {
+        id: id.into(),
+        device_id: device.into(),
+        channel: 0,
+        label: String::new(),
+        gain_db: 0.0,
+        fx: kara_core::FxPreset::Off.fx(),
+        enabled: true,
+        profile_id: None,
+    }
 }
 fn chart() -> Chart {
-    Chart { version: 1, song_id: String::new(), lines: vec![], notes: vec![], offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] }
+    Chart {
+        version: 1,
+        song_id: String::new(),
+        lines: vec![],
+        notes: vec![],
+        offset_ms: 0,
+        beats_ms: vec![],
+        downbeats_ms: vec![],
+    }
 }
 /// Declare before the engine, so that the files are closed when it is removed.
 struct TempDir(PathBuf);
@@ -140,7 +190,12 @@ impl Drop for TempDir {
 }
 /// Puts a ten-second tone into the folder as `original.wav`.
 fn song(dir: &TempDir) -> SongPaths {
-    let spec = hound::WavSpec { channels: 2, sample_rate: SAMPLE_RATE, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let spec = hound::WavSpec {
+        channels: 2,
+        sample_rate: SAMPLE_RATE,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
     let mut w = hound::WavWriter::create(dir.0.join("original.wav"), spec).unwrap();
     for i in 0..SAMPLE_RATE * 10 {
         let v = ((i as f32 * 0.05).sin() * 8000.0) as i16;
@@ -213,7 +268,14 @@ fn lost_output_falls_back_and_returns_without_losing_the_song() {
     position(&e, |p| p > 200.0);
     world.plug("hdmi", false);
     let lost = wait(&ev, "loss", |e| matches!(e, AudioEvent::DeviceLost { .. }));
-    assert_eq!(lost, AudioEvent::DeviceLost { device_id: "hdmi".into(), input: false, fallback: Some("speaker".into()) });
+    assert_eq!(
+        lost,
+        AudioEvent::DeviceLost {
+            device_id: "hdmi".into(),
+            input: false,
+            fallback: Some("speaker".into())
+        }
+    );
     assert_eq!(e.status().missing, ["hdmi"]);
     let p = e.position_ms();
     assert!(p < 3000.0, "did not start over or jump: {p}");
@@ -228,15 +290,27 @@ fn lost_output_falls_back_and_returns_without_losing_the_song() {
 fn microphones_come_and_go() {
     let world = Fake::new(&["speaker", "a"]);
     // "b" is not there yet, and there is no default microphone either.
-    let e = Engine::with_backend(&settings(None, vec![mic("1", "a"), mic("2", "b")]), Box::new(world.clone())).unwrap();
+    let e = Engine::with_backend(
+        &settings(None, vec![mic("1", "a"), mic("2", "b")]),
+        Box::new(world.clone()),
+    )
+    .unwrap();
     let ev = e.events();
     assert_eq!(e.status().inputs.len(), 1);
     assert_eq!(e.status().missing, ["b"]);
     world.plug("b", true);
-    wait(&ev, "b", |e| matches!(e, AudioEvent::DeviceRestored { device_id, input: true } if device_id == "b"));
+    wait(
+        &ev,
+        "b",
+        |e| matches!(e, AudioEvent::DeviceRestored { device_id, input: true } if device_id == "b"),
+    );
     assert_eq!(e.status().inputs.len(), 2);
     world.plug("a", false);
-    wait(&ev, "loss of a", |e| matches!(e, AudioEvent::DeviceLost { device_id, input: true, .. } if device_id == "a"));
+    wait(
+        &ev,
+        "loss of a",
+        |e| matches!(e, AudioEvent::DeviceLost { device_id, input: true, .. } if device_id == "a"),
+    );
     assert_eq!(e.status().inputs.len(), 1);
     assert_eq!(e.mic_levels().len(), 2, "the other microphone keeps its place");
     assert!(e.set_mics(&[mic("3", "nowhere")]).is_err());
@@ -321,12 +395,17 @@ fn records_through_all_threads() {
     e.set_recorded_mics(Some(&["2".into()]));
     let out = dir.0.join("out");
     e.start_recording(&RecordOptions { dir: out.clone(), name: "take".into() }).unwrap();
-    assert!(e.recording() && e.start_recording(&RecordOptions { dir: out, name: "x".into() }).is_err());
+    assert!(
+        e.recording() && e.start_recording(&RecordOptions { dir: out, name: "x".into() }).is_err()
+    );
     e.play();
     position(&e, |p| p > 1000.0);
     let r = e.stop_recording().unwrap();
     assert!(!e.recording());
-    assert_eq!((r.voices.len(), r.voices[0].mic_id.as_str(), r.rate, r.keys.len()), (1, "2", 1.0, 1));
+    assert_eq!(
+        (r.voices.len(), r.voices[0].mic_id.as_str(), r.rate, r.keys.len()),
+        (1, "2", 1.0, 1)
+    );
     assert!(r.voices[0].path.is_file() && (600.0..1300.0).contains(&r.voices[0].heard_ms), "{r:?}");
 }
 
@@ -334,7 +413,11 @@ fn records_through_all_threads() {
 #[test]
 fn a_jump_to_the_end_delivers_what_was_sung() {
     let dir = TempDir(crate::testing::temp_dir("engine-cut"));
-    let e = Engine::with_backend(&settings(None, vec![mic("1", "")]), Box::new(Fake::new(&["speaker", "mic"]))).unwrap();
+    let e = Engine::with_backend(
+        &settings(None, vec![mic("1", "")]),
+        Box::new(Fake::new(&["speaker", "mic"])),
+    )
+    .unwrap();
     e.load(song(&dir), &chart()).unwrap();
     let events = e.events();
     e.start_recording(&RecordOptions { dir: dir.0.join("out"), name: "take".into() }).unwrap();
@@ -361,7 +444,12 @@ fn phone(mut m: ExternalMic) -> (Sender<()>, JoinHandle<ExternalMic>) {
         while rx.try_recv() == Err(crossbeam_channel::TryRecvError::Empty) {
             while n * 1_000_000_000 / 48_000 < now_ns() - start {
                 let s: Vec<f32> = (0..480).map(|i| ((n + i) as f32 * 0.05).sin() * 0.3).collect();
-                m.push(&s, 48_000, crate::Capture { index: n, at_ns: Some(start + n * 1_000_000_000 / 48_000) }).unwrap();
+                m.push(
+                    &s,
+                    48_000,
+                    crate::Capture { index: n, at_ns: Some(start + n * 1_000_000_000 / 48_000) },
+                )
+                .unwrap();
                 n += 480;
             }
             std::thread::sleep(Duration::from_millis(5));
@@ -389,7 +477,15 @@ fn phones_attach_next_to_devices() {
     let (stop, thread) = phone(e.add_external_mic("p", "Phone", None).unwrap());
     until("sound", &|| level("p").is_some_and(|l| l > -15.0));
     let st = e.status();
-    assert_eq!((st.external.len(), st.external[0].label.as_str(), st.external[0].connected, st.external[0].speaker), (1, "Phone", true, false));
+    assert_eq!(
+        (
+            st.external.len(),
+            st.external[0].label.as_str(),
+            st.external[0].connected,
+            st.external[0].speaker
+        ),
+        (1, "Phone", true, false)
+    );
     assert!(st.external[0].latency_ms > 5.0 && st.external[0].latency_ms < 150.0, "{st:?}");
     // The room lists the phone among its microphones; that must not open anything.
     s.mics.push(MicConfig { enabled: false, ..mic("p", EXTERNAL_DEVICE) });
@@ -419,7 +515,9 @@ fn phones_attach_next_to_devices() {
     drop(thread2.join().unwrap());
     until("gone", &|| e.status().external.is_empty() && e.mic_levels().len() == 1);
 
-    let more: Vec<_> = (0..MAX_MICS - 1).map(|i| e.add_external_mic(&format!("x{i}"), "", None).unwrap()).collect();
+    let more: Vec<_> = (0..MAX_MICS - 1)
+        .map(|i| e.add_external_mic(&format!("x{i}"), "", None).unwrap())
+        .collect();
     assert!(e.add_external_mic("one too many", "", None).is_err());
     // A second microphone of this machine finds no room until a phone leaves.
     s.mics.push(mic("2", ""));

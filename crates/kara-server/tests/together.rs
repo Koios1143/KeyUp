@@ -8,26 +8,58 @@ use std::time::Duration;
 
 fn me(v: Value) -> Value {
     let mut m = json!({"type": "set_member", "mic": null, "order": null, "latency_ms": null});
-    for (k, x) in v.as_object().unwrap() { m[k] = x.clone(); }
+    for (k, x) in v.as_object().unwrap() {
+        m[k] = x.clone();
+    }
     m
 }
-fn go() -> Value { me(json!({"ready": true, "loaded": 100})) }
-fn who<'a>(r: &'a Value, id: &str) -> &'a Value { r["members"].as_array().unwrap().iter().find(|m| m["id"] == json!(id)).unwrap() }
-fn singers(r: &Value) -> Vec<String> { r["current"]["singers"].as_array().unwrap().iter().map(|s| s["member_id"].as_str().unwrap().to_string()).collect() }
-fn sings(r: &Value, id: &str) -> bool { singers(r).iter().any(|m| m == id) }
-struct Party { s: Server, code: String, owner: String, t: Vec<String>, p: Vec<String> }
+fn go() -> Value {
+    me(json!({"ready": true, "loaded": 100}))
+}
+fn who<'a>(r: &'a Value, id: &str) -> &'a Value {
+    r["members"].as_array().unwrap().iter().find(|m| m["id"] == json!(id)).unwrap()
+}
+fn singers(r: &Value) -> Vec<String> {
+    r["current"]["singers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["member_id"].as_str().unwrap().to_string())
+        .collect()
+}
+fn sings(r: &Value, id: &str) -> bool {
+    singers(r).iter().any(|m| m == id)
+}
+struct Party {
+    s: Server,
+    code: String,
+    owner: String,
+    t: Vec<String>,
+    p: Vec<String>,
+}
 /// 房間與 n 個帳號，第一個人是主持人。
 async fn party(n: usize) -> Party {
     let s = start(Opts::default()).await;
     let owner = s.owner().await.0;
     let (mut t, mut p) = (vec![], vec![]);
-    for i in 0..n { let (a, b) = s.account(&format!("P{i}"), Role::Member).await; t.push(a); p.push(b); }
+    for i in 0..n {
+        let (a, b) = s.account(&format!("P{i}"), Role::Member).await;
+        t.push(a);
+        p.push(b);
+    }
     let r = s.post("/rooms", Some(&t[0]), json!({"name": "線上", "mode": "together"})).await.1;
     Party { code: r["code"].as_str().unwrap().into(), s, owner, t, p }
 }
 impl Party {
-    async fn set(&self, v: Value) { assert_eq!(self.s.call(reqwest::Method::PATCH, "/settings", Some(&self.owner), v).await.0, 200); }
-    async fn join(&self, i: usize, kind: &str) -> Ws { self.s.ws(json!({"kind": kind, "room": self.code, "token": self.t[i]})).await }
+    async fn set(&self, v: Value) {
+        assert_eq!(
+            self.s.call(reqwest::Method::PATCH, "/settings", Some(&self.owner), v).await.0,
+            200
+        );
+    }
+    async fn join(&self, i: usize, kind: &str) -> Ws {
+        self.s.ws(json!({"kind": kind, "room": self.code, "token": self.t[i]})).await
+    }
 }
 
 #[tokio::test]
@@ -36,10 +68,20 @@ async fn everyone_ready_starts_the_countdown() {
     let (mut a, mut b) = (p.join(0, "singer").await, p.join(1, "singer").await);
     // 自動播放關著也會進到等待室
     p.set(json!({"party": {"autoplay": false, "start_countdown_s": 1}})).await;
-    b.send(json!({"type": "enqueue", "song_id": "song-0", "key": 3, "next": false, "singers": []})).await;
+    b.send(json!({"type": "enqueue", "song_id": "song-0", "key": 3, "next": false, "singers": []}))
+        .await;
     let r = a.room("waiting room", |r| r["phase"] == "ready").await;
     // 兩個人都在名單上，各有一個聲部；點歌的人選的 Key 只用在他自己
-    assert_eq!((singers(&r).len(), r["round"].as_u64(), &r["transport"]["key"], &who(&r, &b.id)["key"], &who(&r, &a.id)["key"]), (2, Some(1), &json!(0), &json!(3), &Value::Null));
+    assert_eq!(
+        (
+            singers(&r).len(),
+            r["round"].as_u64(),
+            &r["transport"]["key"],
+            &who(&r, &b.id)["key"],
+            &who(&r, &a.id)["key"]
+        ),
+        (2, Some(1), &json!(0), &json!(3), &Value::Null)
+    );
     assert_ne!(r["current"]["singers"][0]["part"], r["current"]["singers"][1]["part"]);
     // 原本的倒數不會自己開始；只按準備、歌還沒載好也不行
     a.send(go()).await;
@@ -67,14 +109,18 @@ async fn everyone_ready_starts_the_countdown() {
     c.send(go()).await;
     let r = c.room("singing", |r| r["phase"] == "singing").await;
     // 同一個人的手機不另外算一個
-    assert_eq!((singers(&r).len(), &r["starts_at"], &r["transport"]["playing"]), (3, &Value::Null, &json!(true)));
+    assert_eq!(
+        (singers(&r).len(), &r["starts_at"], &r["transport"]["playing"]),
+        (3, &Value::Null, &json!(true))
+    );
     p.s.stop().await;
 }
 
 #[tokio::test]
 async fn singers_cannot_disturb_each_other() {
     let p = party(3).await;
-    let (mut a, mut b, mut c) = (p.join(0, "singer").await, p.join(1, "singer").await, p.join(2, "singer").await);
+    let (mut a, mut b, mut c) =
+        (p.join(0, "singer").await, p.join(1, "singer").await, p.join(2, "singer").await);
     b.send(Ws::enqueue("song-0")).await;
     a.room("ready", |r| r["phase"] == "ready").await;
     // 別人不能替他準備；主持人可以請人旁觀，但不能替人加入
@@ -99,19 +145,32 @@ async fn singers_cannot_disturb_each_other() {
     let r = a.room("singing", |r| r["phase"] == "singing").await;
     assert_eq!(singers(&r).len(), 2);
     // 唱的人不能暫停、跳段、切歌；混音不影響別人
-    for m in [json!({"type": "pause"}), json!({"type": "seek", "position_ms": 9000.0}), json!({"type": "skip"}), json!({"type": "restart"}), json!({"type": "set_rate", "rate": 1.2})] {
+    for m in [
+        json!({"type": "pause"}),
+        json!({"type": "seek", "position_ms": 9000.0}),
+        json!({"type": "skip"}),
+        json!({"type": "restart"}),
+        json!({"type": "set_rate", "rate": 1.2}),
+    ] {
         b.send(m.clone()).await;
         assert_eq!(b.error().await, "forbidden", "{m}");
     }
     b.send(json!({"type": "set_mix", "mix": {"instrumental": 0.1, "lead": 1.0, "backing": 0.0, "mic": 0.0}})).await;
     // 分數每個人都看得到，聲部以伺服器為準；音高只給旁觀的人
-    let part = r["current"]["singers"].as_array().unwrap().iter().find(|s| s["member_id"] == json!(b.id)).unwrap()["part"].clone();
+    let part = r["current"]["singers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["member_id"] == json!(b.id))
+        .unwrap()["part"]
+        .clone();
     let frames = json!([{"t_ms": 1.0, "midi": 60.0, "confidence": 1.0, "rms_db": -20.0}]);
     b.send(json!({"type": "pitch", "part": "h", "frames": frames})).await;
     b.send(json!({"type": "live", "score": {"part": "h", "total": 50.0, "combo": 1, "last_line": null, "techniques": []}})).await;
     let m = c.until("pitch", |m| m["type"] == "pitch").await;
     assert_eq!((&m["member_id"], &m["part"]), (&json!(b.id), &part));
-    let m = a.until("live, no pitch before it", |m| m["type"] == "live" || m["type"] == "pitch").await;
+    let m =
+        a.until("live, no pitch before it", |m| m["type"] == "live" || m["type"] == "pitch").await;
     assert_eq!((&m["type"], &m["score"]["part"]), (&json!("live"), &part));
     // 旁觀的人送的分數與成績不算
     c.send(json!({"type": "live", "score": {"part": "a", "total": 99.0, "combo": 1, "last_line": null, "techniques": []}})).await;
@@ -132,7 +191,9 @@ async fn singers_cannot_disturb_each_other() {
 async fn results_add_up_and_the_next_song_waits() {
     let p = party(3).await;
     let (mut a, mut b) = (p.join(0, "singer").await, p.join(1, "singer").await);
-    for i in 0..3 { a.send(Ws::enqueue(&format!("song-{i}"))).await; }
+    for i in 0..3 {
+        a.send(Ws::enqueue(&format!("song-{i}"))).await;
+    }
     a.room("queued", |r| r["phase"] == "ready" && r["queue"].as_array().unwrap().len() == 2).await;
     b.send(me(json!({"key": 2}))).await;
     a.send(go()).await;
@@ -145,22 +206,47 @@ async fn results_add_up_and_the_next_song_waits() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(p.s.get(&format!("/rooms/{}", p.code), Some(&p.t[0])).await.1["phase"], "singing");
     b.send(json!({"type": "finished", "result": [result("song-0", "a", 95.0)]})).await;
-    let m = a.until("result", |m| m["type"] == "result" && m["performances"].as_array().unwrap().len() == 2).await;
-    let of = |who: &str| m["performances"].as_array().unwrap().iter().find(|x| x["profile_id"] == json!(who)).unwrap().clone();
+    let m = a
+        .until("result", |m| {
+            m["type"] == "result" && m["performances"].as_array().unwrap().len() == 2
+        })
+        .await;
+    let of = |who: &str| {
+        m["performances"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["profile_id"] == json!(who))
+            .unwrap()
+            .clone()
+    };
     // 每筆成績記自己的 Key，都屬於同一次演唱
-    assert_eq!((&of(&p.p[0])["key"], &of(&p.p[1])["key"], &of(&p.p[0])["take"]), (&json!(0), &json!(2), &of(&p.p[1])["take"]));
+    assert_eq!(
+        (&of(&p.p[0])["key"], &of(&p.p[1])["key"], &of(&p.p[0])["take"]),
+        (&json!(0), &json!(2), &of(&p.p[1])["take"])
+    );
     let r = a.room("result phase", |r| r["phase"] == "result").await;
     let t = r["tonight"].as_array().unwrap();
-    assert_eq!((&t[0]["profile"]["id"], &t[0]["rank"], &t[0]["was"], &t[1]["total"]), (&json!(p.p[1]), &json!(1), &Value::Null, &json!(90.0)));
+    assert_eq!(
+        (&t[0]["profile"]["id"], &t[0]["rank"], &t[0]["was"], &t[1]["total"]),
+        (&json!(p.p[1]), &json!(1), &Value::Null, &json!(90.0))
+    );
     // 自己先回等待室不影響別人；都回去了就換下一首，每個人重新準備
     a.send(json!({"type": "dismiss_result"})).await;
     b.send(json!({"type": "dismiss_result"})).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(p.s.get(&format!("/rooms/{}", p.code), Some(&p.t[0])).await.1["phase"], "result");
     c.send(json!({"type": "dismiss_result"})).await;
-    let r = a.room("next", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == "song-1").await;
+    let r =
+        a.room("next", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == "song-1").await;
     assert_eq!((singers(&r).len(), r["round"].as_u64()), (3, Some(2)));
-    assert!(r["members"].as_array().unwrap().iter().all(|m| m["ready"] == false && m["loaded"].is_null() && m["key"].is_null()));
+    assert!(
+        r["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["ready"] == false && m["loaded"].is_null() && m["key"].is_null())
+    );
     // 主持人不等了：沒準備好的人這首旁觀。一個人都沒準備時不能開始
     a.send(json!({"type": "play"})).await;
     assert_eq!(a.error().await, "conflict");
@@ -171,9 +257,13 @@ async fn results_add_up_and_the_next_song_waits() {
     let r = b.room("forced", |r| r["phase"] == "singing").await;
     assert!(singers(&r) == [a.id.clone()] && who(&r, &b.id)["watching"] == false);
     a.send(json!({"type": "finished", "result": [result("song-1", "a", 70.0)]})).await;
-    let r = a.room("second result", |r| r["phase"] == "result" && r["tonight"][0]["songs"] == 2).await;
+    let r =
+        a.room("second result", |r| r["phase"] == "result" && r["tonight"][0]["songs"] == 2).await;
     let t = r["tonight"].as_array().unwrap();
-    assert_eq!((&t[0]["profile"]["id"], &t[0]["total"], &t[0]["was"], &t[1]["was"]), (&json!(p.p[0]), &json!(160.0), &json!(2), &json!(1)));
+    assert_eq!(
+        (&t[0]["profile"]["id"], &t[0]["total"], &t[0]["was"], &t[1]["was"]),
+        (&json!(p.p[0]), &json!(160.0), &json!(2), &json!(1))
+    );
     // 點歌的人可以換掉還沒開始的歌；沒唱的歌不算一首
     a.send(json!({"type": "skip"})).await;
     let r = a.room("third", |r| r["phase"] == "ready").await;
@@ -188,7 +278,13 @@ async fn results_add_up_and_the_next_song_waits() {
 async fn a_lost_connection_neither_blocks_nor_loses_the_song() {
     let p = party(2).await;
     let mut a = p.join(0, "singer").await;
-    let b = p.s.ws_as(json!({"kind": "singer", "room": p.code, "token": p.t[1]}), Some("client-key-two"), &[]).await;
+    let b =
+        p.s.ws_as(
+            json!({"kind": "singer", "room": p.code, "token": p.t[1]}),
+            Some("client-key-two"),
+            &[],
+        )
+        .await;
     a.send(Ws::enqueue("song-0")).await;
     a.room("ready", |r| r["phase"] == "ready" && singers(r).len() == 2).await;
     a.send(go()).await;
@@ -197,7 +293,13 @@ async fn a_lost_connection_neither_blocks_nor_loses_the_song() {
     drop(b);
     a.room("counting", |r| r["starts_at"].is_number()).await;
     // 接回來就又要等
-    let mut b = p.s.ws_as(json!({"kind": "singer", "room": p.code, "token": p.t[1]}), Some("client-key-two"), &[]).await;
+    let mut b =
+        p.s.ws_as(
+            json!({"kind": "singer", "room": p.code, "token": p.t[1]}),
+            Some("client-key-two"),
+            &[],
+        )
+        .await;
     assert_eq!(b.id, bid);
     a.room("waits", |r| r["starts_at"].is_null() && sings(r, &bid)).await;
     b.send(go()).await;
@@ -205,7 +307,13 @@ async fn a_lost_connection_neither_blocks_nor_loses_the_song() {
     // 唱到一半斷線再回來，還是同一個聲部
     drop(b);
     a.room("gone", |r| who(r, &bid)["connected"] == false).await;
-    let mut b = p.s.ws_as(json!({"kind": "singer", "room": p.code, "token": p.t[1]}), Some("client-key-two"), &[]).await;
+    let mut b =
+        p.s.ws_as(
+            json!({"kind": "singer", "room": p.code, "token": p.t[1]}),
+            Some("client-key-two"),
+            &[],
+        )
+        .await;
     assert!(sings(&b.room, &bid));
     b.send(json!({"type": "finished", "result": [result("song-0", "a", 60.0)]})).await;
     a.send(json!({"type": "finished", "result": [result("song-0", "a", 90.0)]})).await;
@@ -218,12 +326,20 @@ async fn a_lost_connection_neither_blocks_nor_loses_the_song() {
 async fn eight_sing_and_the_rest_watch() {
     let p = party(9).await;
     let mut all = vec![];
-    for i in 0..9 { all.push(p.join(i, "singer").await); }
+    for i in 0..9 {
+        all.push(p.join(i, "singer").await);
+    }
     all[0].send(Ws::enqueue("song-0")).await;
     let last = all[8].id.clone();
-    let r = all[0].room("full", |r| r["phase"] == "ready" && who(r, &last)["watching"] == true).await;
+    let r =
+        all[0].room("full", |r| r["phase"] == "ready" && who(r, &last)["watching"] == true).await;
     assert_eq!(singers(&r).len(), 8);
-    let mut parts: Vec<_> = r["current"]["singers"].as_array().unwrap().iter().map(|s| s["part"].as_str().unwrap().to_string()).collect();
+    let mut parts: Vec<_> = r["current"]["singers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["part"].as_str().unwrap().to_string())
+        .collect();
     parts.sort();
     parts.dedup();
     assert_eq!(parts.len(), 8);
@@ -246,14 +362,22 @@ async fn everyone_decides_about_their_own_recording() {
     a.send(Ws::enqueue("song-0")).await;
     let r = a.room("ready", |r| r["phase"] == "ready").await;
     let item = r["current"]["id"].clone();
-    a.room("only the one who agreed", |r| r["current"]["record"] == true && r["current"]["unrecorded"] == json!([p.p[0]])).await;
+    a.room("only the one who agreed", |r| {
+        r["current"]["record"] == true && r["current"]["unrecorded"] == json!([p.p[0]])
+    })
+    .await;
     // 不能替別人打開
     a.send(json!({"type": "set_record", "item_id": item, "on": true, "profile_id": p.p[1]})).await;
     assert_eq!(a.error().await, "forbidden");
     a.send(json!({"type": "set_record", "item_id": item, "on": true, "profile_id": null})).await;
-    a.room("me too", |r| r["current"]["record"] == true && !r["current"]["unrecorded"].as_array().unwrap().contains(&json!(p.p[0]))).await;
+    a.room("me too", |r| {
+        r["current"]["record"] == true
+            && !r["current"]["unrecorded"].as_array().unwrap().contains(&json!(p.p[0]))
+    })
+    .await;
     a.send(json!({"type": "set_record", "item_id": item, "on": false})).await;
-    a.room("not me", |r| r["current"]["unrecorded"].as_array().unwrap().contains(&json!(p.p[0]))).await;
+    a.room("not me", |r| r["current"]["unrecorded"].as_array().unwrap().contains(&json!(p.p[0])))
+        .await;
     p.s.stop().await;
 }
 
@@ -285,14 +409,29 @@ async fn the_way_of_singing_changes_between_songs_only() {
 async fn a_song_that_is_cut_short_still_shows_the_ranking() {
     let p = party(2).await;
     let (mut a, mut b) = (p.join(0, "singer").await, p.join(1, "singer").await);
-    for i in 0..3 { a.send(Ws::enqueue(&format!("song-{i}"))).await; }
-    let mut now = a.room("queued", |r| r["phase"] == "ready" && r["queue"].as_array().unwrap().len() == 2).await;
+    for i in 0..3 {
+        a.send(Ws::enqueue(&format!("song-{i}"))).await;
+    }
+    let mut now = a
+        .room("queued", |r| r["phase"] == "ready" && r["queue"].as_array().unwrap().len() == 2)
+        .await;
     let queue = now["queue"].clone();
-    for (song, how) in [("song-0", json!({"type": "play_now", "item_id": queue[1]["id"]})), ("song-2", json!({"type": "skip"}))] {
-        if now["current"]["song"]["id"] != song { now = a.room("the next song", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == song).await; }
+    for (song, how) in [
+        ("song-0", json!({"type": "play_now", "item_id": queue[1]["id"]})),
+        ("song-2", json!({"type": "skip"})),
+    ] {
+        if now["current"]["song"]["id"] != song {
+            now = a
+                .room("the next song", |r| {
+                    r["phase"] == "ready" && r["current"]["song"]["id"] == song
+                })
+                .await;
+        }
         a.send(go()).await;
         b.send(go()).await;
-        let r = a.room("singing", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == song).await;
+        let r = a
+            .room("singing", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == song)
+            .await;
         let end = r["current"]["song"]["duration_ms"].as_f64().unwrap();
         a.send(json!({"type": "seek", "position_ms": end / 2.0})).await;
         b.send(how.clone()).await;
@@ -301,11 +440,21 @@ async fn a_song_that_is_cut_short_still_shows_the_ranking() {
         b.room("the end", |r| r["transport"]["position_ms"].as_f64().unwrap() >= end).await;
         a.send(json!({"type": "finished", "result": [result(song, "a", 80.0)]})).await;
         b.send(json!({"type": "finished", "result": [result(song, "a", 60.0)]})).await;
-        b.room("ranking", |r| r["phase"] == "result" && r["tonight"].as_array().unwrap().len() == 2).await;
-        for w in [&mut a, &mut b] { w.send(json!({"type": "dismiss_result"})).await; }
+        b.room("ranking", |r| {
+            r["phase"] == "result" && r["tonight"].as_array().unwrap().len() == 2
+        })
+        .await;
+        for w in [&mut a, &mut b] {
+            w.send(json!({"type": "dismiss_result"})).await;
+        }
     }
     // 選的歌插到前面，但一樣要等大家準備
-    let r = a.room("the last one", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == "song-1").await;
-    assert_eq!((&r["tonight"][0]["total"], &r["history"][0]["skipped"], &r["round"]), (&json!(160.0), &json!(true), &json!(3)));
+    let r = a
+        .room("the last one", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == "song-1")
+        .await;
+    assert_eq!(
+        (&r["tonight"][0]["total"], &r["history"][0]["skipped"], &r["round"]),
+        (&json!(160.0), &json!(true), &json!(3))
+    );
     p.s.stop().await;
 }

@@ -16,19 +16,31 @@ model! {
 }
 model! {
     pub union ImportSource {
-        Url { url: String },
+        Url {
+            url: String,
+        },
         /// 伺服器本機路徑，僅擁有者可用。
-        File { path: String },
+        File {
+            path: String,
+        },
         /// 先以 POST /uploads 上傳。
-        Upload { upload_id: Id },
+        Upload {
+            upload_id: Id,
+        },
         /// 歌曲庫主機裡的歌，`Song.away` 為 true 的才需要。
-        Library { song_id: Id },
+        Library {
+            song_id: Id,
+        },
     }
 }
 model! {
     /// Full：分離、辨識、對時、音高、評分。Simple：不跑任何模型，只放音樂、影片和搜尋到的歌詞。
     #[derive(Default)]
-    pub enum ImportMode { #[default] Full, Simple }
+    pub enum ImportMode {
+        #[default]
+        Full,
+        Simple,
+    }
 }
 model! {
     pub struct ImportRequest {
@@ -67,11 +79,27 @@ model! {
     }
 }
 model! {
-    pub enum Stage { Fetch, Separate, Lyrics, Transcribe, Verify, Align, Melody, Package }
+    pub enum Stage {
+        Fetch,
+        Separate,
+        Lyrics,
+        Transcribe,
+        Verify,
+        Align,
+        Melody,
+        Package,
+    }
 }
 model! {
     #[derive(Default)]
-    pub enum StageState { #[default] Pending, Running, Done, Skipped, Failed }
+    pub enum StageState {
+        #[default]
+        Pending,
+        Running,
+        Done,
+        Skipped,
+        Failed,
+    }
 }
 model! {
     pub struct StageStatus {
@@ -84,7 +112,20 @@ model! {
         pub total: Option<u32>,
     }
 }
-model! { pub enum JobState { Queued, Running, WaitingForGpu, WaitingForHost, DownloadingModel, /** 等使用者決定缺少的模型，見 `needs_models`。 */ WaitingForModels, Done, Failed, Cancelled } }
+model! {
+    pub enum JobState {
+        Queued,
+        Running,
+        WaitingForGpu,
+        WaitingForHost,
+        DownloadingModel,
+        /** 等使用者決定缺少的模型，見 `needs_models`。 */
+        WaitingForModels,
+        Done,
+        Failed,
+        Cancelled,
+    }
+}
 model! {
     pub struct GpuWait {
         pub needed_mb: u32,
@@ -96,7 +137,11 @@ model! {
 }
 impl GpuWait {
     /// 畫面上看不看得出差別：GB 取到小數一位，需要的進位、剩下的捨去，才不會出現需要與剩餘相同卻還在等的情形。
-    pub fn looks_like(&self, o: &Self) -> bool { let shown = |w: &Self| ((w.needed_mb * 10).div_ceil(1024), w.free_mb * 10 / 1024, w.try_smaller); shown(self) == shown(o) }
+    pub fn looks_like(&self, o: &Self) -> bool {
+        let shown =
+            |w: &Self| ((w.needed_mb * 10).div_ceil(1024), w.free_mb * 10 / 1024, w.try_smaller);
+        shown(self) == shown(o)
+    }
 }
 model! {
     pub struct ImportJob {
@@ -164,56 +209,130 @@ model! {
 
 model! {
     /// 本機看到的運算主機狀態。
-    pub struct ComputeStatus { pub online: bool, pub name: String, pub version: String, pub gpu: Option<String>, pub queued: u32, #[serde(default)] pub error: Option<ApiError>,
+    pub struct ComputeStatus {
+        pub online: bool,
+        pub name: String,
+        pub version: String,
+        pub gpu: Option<String>,
+        pub queued: u32,
+        #[serde(default)]
+        pub error: Option<ApiError>,
         /// 是否替其他電腦處理新歌。
-        #[serde(default)] pub process: bool,
+        #[serde(default)]
+        pub process: bool,
         /// 開放整個曲庫時的歌曲數。
-        #[serde(default)] pub songs: Option<u32>,
+        #[serde(default)]
+        pub songs: Option<u32>,
         /// 新歌經過哪些主機，第一個是那台自己，最後一個負責處理。
-        #[serde(default)] pub path: Vec<ComputeHop>,
+        #[serde(default)]
+        pub path: Vec<ComputeHop>,
         /// 那台再把新歌分給哪些主機，包含更後面的。
-        #[serde(default)] pub hosts: Vec<ComputeHop>,
+        #[serde(default)]
+        pub hosts: Vec<ComputeHop>,
         /// 正在處理或排隊的工作，不含等使用者決定的。舊版沒有這一項。
-        #[serde(default)] pub busy: Option<u32>,
+        #[serde(default)]
+        pub busy: Option<u32>,
         /// 同時處理幾首；0 是舊版，不知道。
-        #[serde(default)] pub parallel: u32,
+        #[serde(default)]
+        pub parallel: u32,
         /// 實際使用的等級，不會是 auto。
-        #[serde(default)] pub tier: Option<crate::ModelTier>,
+        #[serde(default)]
+        pub tier: Option<crate::ModelTier>,
     }
 }
 model! {
     /// 已配對的一台處理主機。
-    pub struct ComputeHostState { pub url: String, pub name: String, /** 正在替這台處理的歌曲數 */ pub jobs: u32, pub status: ComputeStatus }
+    pub struct ComputeHostState {
+        pub url: String,
+        pub name: String,
+        /** 正在替這台處理的歌曲數 */
+        pub jobs: u32,
+        pub status: ComputeStatus,
+    }
 }
-model! { pub struct ComputeHop { pub id: Id, pub name: String, #[serde(default)] pub gpu: Option<String> } }
+model! {
+    pub struct ComputeHop {
+        pub id: Id,
+        pub name: String,
+        #[serde(default)]
+        pub gpu: Option<String>,
+    }
+}
 model! {
     /// 這台與歌曲庫主機之間的狀態。
     pub struct ComputeLibrary {
-        pub online: bool, pub name: String,
+        pub online: bool,
+        pub name: String,
         /// 歌曲庫的總數、已在這台的，以及等著送到歌曲庫的。
-        pub total: u32, pub here: u32, pub to_send: u32,
+        pub total: u32,
+        pub here: u32,
+        pub to_send: u32,
         /// 這台原有、還沒送到歌曲庫的歌，需要使用者決定。
         pub older: u32,
         /// 還沒下載的大小。
         pub missing_bytes: f64,
         /// 下載到這台的歌佔用的大小。
-        #[serde(default)] pub used_bytes: f64,
+        #[serde(default)]
+        pub used_bytes: f64,
         /// 正在傳輸的歌。
-        #[serde(default)] pub now: Option<LibraryTransfer>,
-        #[serde(default)] pub error: Option<ApiError>,
+        #[serde(default)]
+        pub now: Option<LibraryTransfer>,
+        #[serde(default)]
+        pub error: Option<ApiError>,
     }
 }
-model! { pub struct LibraryTransfer { pub title: String, pub upload: bool, pub progress: f32 } }
-model! { pub struct ComputePlaylist { pub id: Id, pub name: String, /** 在哪一台主機 */ #[serde(default)] pub host: String, pub count: u32, pub missing: u32, pub missing_bytes: f64 } }
-model! { pub enum SyncState { Running, Waiting, Stopped, Done, Failed } }
+model! {
+    pub struct LibraryTransfer {
+        pub title: String,
+        pub upload: bool,
+        pub progress: f32,
+    }
+}
+model! {
+    pub struct ComputePlaylist {
+        pub id: Id,
+        pub name: String,
+        /** 在哪一台主機 */
+        #[serde(default)]
+        pub host: String,
+        pub count: u32,
+        pub missing: u32,
+        pub missing_bytes: f64,
+    }
+}
+model! {
+    pub enum SyncState {
+        Running,
+        Waiting,
+        Stopped,
+        Done,
+        Failed,
+    }
+}
 model! {
     /// 從運算主機把歌單下載到本機的進度。
     pub struct ComputeSync {
-        pub state: SyncState, pub playlist_ids: Vec<Id>, pub done: u32, pub total: u32,
-        pub bytes_done: f64, pub bytes_total: f64, #[serde(default)] pub eta_ms: Option<f64>, #[serde(default)] pub error: Option<ApiError>,
+        pub state: SyncState,
+        pub playlist_ids: Vec<Id>,
+        pub done: u32,
+        pub total: u32,
+        pub bytes_done: f64,
+        pub bytes_total: f64,
+        #[serde(default)]
+        pub eta_ms: Option<f64>,
+        #[serde(default)]
+        pub error: Option<ApiError>,
     }
 }
-model! { pub struct ComputeClient { pub id: Id, pub name: String, pub created_at: UnixMs, #[serde(default)] pub last_seen_at: Option<UnixMs> } }
+model! {
+    pub struct ComputeClient {
+        pub id: Id,
+        pub name: String,
+        pub created_at: UnixMs,
+        #[serde(default)]
+        pub last_seen_at: Option<UnixMs>,
+    }
+}
 model! {
     /// 運算主機這一側的分享設定。
     pub struct ComputeShare {
@@ -222,8 +341,12 @@ model! {
         pub process: bool,
         /// 其他電腦可以使用整個曲庫，也可以把新歌存進來。
         pub library: bool,
-        pub keep: bool, pub playlists: Vec<Id>, pub urls: Vec<String>,
-        pub code: Option<String>, pub code_expires_at: Option<UnixMs>, pub clients: Vec<ComputeClient>,
+        pub keep: bool,
+        pub playlists: Vec<Id>,
+        pub urls: Vec<String>,
+        pub code: Option<String>,
+        pub code_expires_at: Option<UnixMs>,
+        pub clients: Vec<ComputeClient>,
     }
 }
 
@@ -240,7 +363,11 @@ model! {
 }
 model! {
     /// 還沒安裝的模型、工具（例如 "ffmpeg"）或 Python 環境（"python-env"）。
-    pub struct NeededItem { pub id: Id, pub name: String, pub bytes: f64 }
+    pub struct NeededItem {
+        pub id: Id,
+        pub name: String,
+        pub bytes: f64,
+    }
 }
 model! {
     pub struct ModelRequest {
@@ -257,7 +384,11 @@ model! {
 }
 model! {
     /// 只對這首歌有效；`Download` 只允許下載清單上的項目。
-    pub enum ModelAnswer { Download, UseInstalled, LyricsOnly }
+    pub enum ModelAnswer {
+        Download,
+        UseInstalled,
+        LyricsOnly,
+    }
 }
 model! {
     /// 請使用者核對的原因。介面用一句話說明，不顯示百分比。TV size 或剪短的版本本身不是疑點。
@@ -350,15 +481,25 @@ model! {
 model! {
     /// POST /songs/{id}/fix 與 /fix/undo。不需要重跑任何步驟時（例如只改歌名）`job` 為 null。
     /// 工作完成前，歌照常用原本的歌詞唱；失敗時也維持原本的。
-    pub struct FixResult { pub song: crate::Song, pub job: Option<ImportJob> }
+    pub struct FixResult {
+        pub song: crate::Song,
+        pub job: Option<ImportJob>,
+    }
 }
 model! {
     /// POST /songs/{id}/fix/undo。上次修正之後又有手動修正時，要有 `discard_edits: true`。
     #[derive(Default)]
     #[serde(default)]
-    pub struct UndoRequest { pub discard_edits: bool }
+    pub struct UndoRequest {
+        pub discard_edits: bool,
+    }
 }
-model! { pub struct CandidateRef { pub origin: LyricOrigin, pub external_id: String } }
+model! {
+    pub struct CandidateRef {
+        pub origin: LyricOrigin,
+        pub external_id: String,
+    }
+}
 model! {
     /// POST /imports/{id}/confirm 與 POST /songs/{id}/fix。沒有的欄位代表維持目前的內容；全部沒有代表都正確。
     /// `lyrics` 與 `candidate` 只能擇一。目前沒有歌名或歌手時，這兩個欄位要填。
@@ -382,11 +523,21 @@ model! {
 }
 impl ConfirmRequest {
     /// 沒有要改歌名、歌手、語言或歌詞。
-    pub fn is_empty(&self) -> bool { self.title.is_none() && self.artist.is_none() && self.lang.is_none() && self.lyrics.is_none() && self.candidate.is_none() }
+    pub fn is_empty(&self) -> bool {
+        self.title.is_none()
+            && self.artist.is_none()
+            && self.lang.is_none()
+            && self.lyrics.is_none()
+            && self.candidate.is_none()
+    }
 }
 model! {
     /// POST /imports/confirm 每一首的結果；`job` 與 `error` 恰有一個。
-    pub struct ConfirmResult { pub id: Id, pub job: Option<ImportJob>, pub error: Option<ApiError> }
+    pub struct ConfirmResult {
+        pub id: Id,
+        pub job: Option<ImportJob>,
+        pub error: Option<ApiError>,
+    }
 }
 model! {
     /// POST /imports/{id}/search。有 `query` 就原樣搜尋；沒有就用歌名加歌手，沒填的用目前的。
@@ -398,7 +549,12 @@ model! {
         pub artist: Option<String>,
     }
 }
-model! { pub struct SourceFailure { pub origin: LyricOrigin, pub code: ErrorCode } }
+model! {
+    pub struct SourceFailure {
+        pub origin: LyricOrigin,
+        pub code: ErrorCode,
+    }
+}
 model! {
     #[derive(Default)]
     pub struct LyricSearchResult {
@@ -407,15 +563,33 @@ model! {
         pub failed: Vec<SourceFailure>,
     }
 }
-model! { pub enum GuessSource { Tags, FileName, VideoTitle, Heard } }
 model! {
-    pub struct SongGuess { pub title: String, pub artist: String, pub source: GuessSource, pub confidence: f32, #[serde(default)] pub origin: Option<LyricOrigin> }
+    pub enum GuessSource {
+        Tags,
+        FileName,
+        VideoTitle,
+        Heard,
+    }
+}
+model! {
+    pub struct SongGuess {
+        pub title: String,
+        pub artist: String,
+        pub source: GuessSource,
+        pub confidence: f32,
+        #[serde(default)]
+        pub origin: Option<LyricOrigin>,
+    }
 }
 model! {
     #[derive(Default)]
-    pub struct InfoRequest { pub guesses: Vec<SongGuess> }
+    pub struct InfoRequest {
+        pub guesses: Vec<SongGuess>,
+    }
 }
 impl InfoRequest {
     /// 讀不出歌名或歌手。`ConfirmMode::Unsure` 只在這時問。
-    pub fn unclear(&self) -> bool { self.guesses.first().is_none_or(|g| g.title.trim().is_empty() || g.artist.trim().is_empty()) }
+    pub fn unclear(&self) -> bool {
+        self.guesses.first().is_none_or(|g| g.title.trim().is_empty() || g.artist.trim().is_empty())
+    }
 }

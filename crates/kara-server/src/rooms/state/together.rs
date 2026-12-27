@@ -7,17 +7,31 @@ pub(super) const COUNT_MS: f64 = 4000.0;
 /// 成績畫面至少留這麼久，才來得及看排名和聽合唱。
 const RESULT_MS: f64 = 20_000.0;
 const LOADED: u8 = 100;
-fn performs(k: ClientKind) -> bool { matches!(k, ClientKind::Stage | ClientKind::Singer) }
+fn performs(k: ClientKind) -> bool {
+    matches!(k, ClientKind::Stage | ClientKind::Singer)
+}
 
 impl RoomInner {
-    pub(super) fn together(&self) -> bool { self.room.mode == RoomMode::Together }
+    pub(super) fn together(&self) -> bool {
+        self.room.mode == RoomMode::Together
+    }
     /// 要不要自己接著下一首。一起唱本來就會停在等待室，不必另外開「自動播放」。
-    pub(super) fn flows(&self, ctx: &Ctx) -> bool { ctx.party.autoplay || self.together() }
-    pub(super) fn result_ms(&self, ctx: &Ctx) -> f64 { let ms = ctx.party.show_result_ms as f64; if self.together() { ms.max(RESULT_MS) } else { ms } }
+    pub(super) fn flows(&self, ctx: &Ctx) -> bool {
+        ctx.party.autoplay || self.together()
+    }
+    pub(super) fn result_ms(&self, ctx: &Ctx) -> f64 {
+        let ms = ctx.party.show_result_ms as f64;
+        if self.together() { ms.max(RESULT_MS) } else { ms }
+    }
 
     /// 要唱下一首的人，照加入的順序。同一個人開著電腦和手機時算一個，以開著舞台的那台為準。
     fn people(&self) -> Vec<Id> {
-        let mut v: Vec<&Member> = self.room.members.iter().filter(|m| m.connected && !m.watching && m.kind != ClientKind::Viewer).collect();
+        let mut v: Vec<&Member> = self
+            .room
+            .members
+            .iter()
+            .filter(|m| m.connected && !m.watching && m.kind != ClientKind::Viewer)
+            .collect();
         v.sort_by_key(|m| (!performs(m.kind), !m.ready, m.order));
         let mut seen = HashSet::new();
         v.retain(|m| m.profile.as_ref().is_none_or(|p| seen.insert(p.id.clone())));
@@ -26,21 +40,54 @@ impl RoomInner {
     }
     /// 正在唱、而且還連著的人。
     pub(super) fn singing_now(&self) -> Vec<Id> {
-        self.room.current.iter().flat_map(|c| &c.singers).filter_map(|s| s.member_id.clone()).filter(|i| self.member(i).is_some_and(|m| m.connected && performs(m.kind))).collect()
+        self.room
+            .current
+            .iter()
+            .flat_map(|c| &c.singers)
+            .filter_map(|s| s.member_id.clone())
+            .filter(|i| self.member(i).is_some_and(|m| m.connected && performs(m.kind)))
+            .collect()
     }
     /// 手機遙控改 Key 時，改的是同一個人正在唱的那台。
     fn singing_as(&self, id: &str) -> Id {
-        let who = self.member(id).filter(|m| !performs(m.kind)).and_then(|m| m.profile.as_ref()).map(|p| &p.id);
-        who.and_then(|w| self.room.members.iter().find(|m| m.connected && performs(m.kind) && m.profile.as_ref().is_some_and(|p| &p.id == w))).map_or_else(|| id.into(), |m| m.id.clone())
+        let who = self
+            .member(id)
+            .filter(|m| !performs(m.kind))
+            .and_then(|m| m.profile.as_ref())
+            .map(|p| &p.id);
+        who.and_then(|w| {
+            self.room.members.iter().find(|m| {
+                m.connected && performs(m.kind) && m.profile.as_ref().is_some_and(|p| &p.id == w)
+            })
+        })
+        .map_or_else(|| id.into(), |m| m.id.clone())
     }
-    fn slot_of(&self, id: &str) -> Option<Part> { self.room.current.as_ref()?.singers.iter().find(|s| s.member_id.as_deref() == Some(id)).map(|s| s.part) }
+    fn slot_of(&self, id: &str) -> Option<Part> {
+        self.room
+            .current
+            .as_ref()?
+            .singers
+            .iter()
+            .find(|s| s.member_id.as_deref() == Some(id))
+            .map(|s| s.part)
+    }
     /// 每人一個聲部，顏色才分得開。已經在名單上的人不換。
     fn cast(&self, old: &[SingerSlot], people: &[Id]) -> Vec<SingerSlot> {
-        let mut out: Vec<SingerSlot> = old.iter().filter(|s| s.member_id.as_ref().is_some_and(|m| people.contains(m))).cloned().collect();
+        let mut out: Vec<SingerSlot> = old
+            .iter()
+            .filter(|s| s.member_id.as_ref().is_some_and(|m| people.contains(m)))
+            .cloned()
+            .collect();
         for id in people {
             let profile = self.member(id).and_then(|m| m.profile.clone());
-            if let Some(s) = out.iter_mut().find(|s| s.member_id.as_ref() == Some(id)) { s.profile = profile; continue; }
-            let Some(part) = Part::EACH.into_iter().find(|p| out.iter().all(|s| s.part != *p)) else { break };
+            if let Some(s) = out.iter_mut().find(|s| s.member_id.as_ref() == Some(id)) {
+                s.profile = profile;
+                continue;
+            }
+            let Some(part) = Part::EACH.into_iter().find(|p| out.iter().all(|s| s.part != *p))
+            else {
+                break;
+            };
             out.push(SingerSlot { part, profile, mic_id: None, member_id: Some(id.clone()) });
         }
         out
@@ -48,8 +95,12 @@ impl RoomInner {
 
     /// 換歌：每個人重新準備。
     pub(super) fn new_round(&mut self) {
-        if !self.together() { return; }
-        for m in &mut self.room.members { (m.ready, m.loaded, m.key) = (false, None, None); }
+        if !self.together() {
+            return;
+        }
+        for m in &mut self.room.members {
+            (m.ready, m.loaded, m.key) = (false, None, None);
+        }
         self.room.starts_at = None;
         self.back.clear();
         self.before = self.room.tonight.clone();
@@ -59,159 +110,374 @@ impl RoomInner {
         item.relay = None;
         let key = std::mem::take(&mut item.key);
         let by = item.requested_by.as_ref().map(|p| p.id.clone());
-        if key != 0 { for m in self.room.members.iter_mut().filter(|m| by.is_some() && m.profile.as_ref().map(|p| &p.id) == by.as_ref()) { m.key = Some(key); } }
+        if key != 0 {
+            for m in self
+                .room
+                .members
+                .iter_mut()
+                .filter(|m| by.is_some() && m.profile.as_ref().map(|p| &p.id) == by.as_ref())
+            {
+                m.key = Some(key);
+            }
+        }
         let mut people = self.people();
         people.truncate(MAX_TOGETHER);
         item.singers = self.cast(&[], &people);
         // 唱到一半切掉、但有排名的歌也算一首。
-        self.room.round = self.history.iter().filter(|h| !h.skipped || !h.performances.is_empty()).count() as u32 + 1;
+        self.room.round =
+            self.history.iter().filter(|h| !h.skipped || !h.performances.is_empty()).count() as u32
+                + 1;
     }
     /// 等待室的名單跟著誰在房間裡更新；都準備好就開始倒數，有人反悔就停。每次動作後呼叫。
     pub fn sync_round(&mut self, ctx: &Ctx, fx: &mut Vec<Effect>) {
-        if !self.together() { return; }
+        if !self.together() {
+            return;
+        }
         let mut hit = false;
-        if self.room.phase == RoomPhase::Ready && let Some(mut c) = self.room.current.take() {
+        if self.room.phase == RoomPhase::Ready
+            && let Some(mut c) = self.room.current.take()
+        {
             let mut people = self.people();
-            for id in people.split_off(people.len().min(MAX_TOGETHER)) { if let Some(m) = self.member_mut(&id) { (m.watching, m.ready, hit) = (true, false, true); } }
+            for id in people.split_off(people.len().min(MAX_TOGETHER)) {
+                if let Some(m) = self.member_mut(&id) {
+                    (m.watching, m.ready, hit) = (true, false, true);
+                }
+            }
             let cast = self.cast(&c.singers, &people);
-            if cast != c.singers { c.singers = cast; hit = true; }
+            if cast != c.singers {
+                c.singers = cast;
+                hit = true;
+            }
             self.room.current = Some(c);
-            let all = !people.is_empty() && people.iter().all(|i| self.member(i).is_some_and(|m| m.ready && m.loaded == Some(LOADED)));
+            let all = !people.is_empty()
+                && people
+                    .iter()
+                    .all(|i| self.member(i).is_some_and(|m| m.ready && m.loaded == Some(LOADED)));
             match (all, self.room.starts_at) {
-                (true, at) if at.is_none() || self.timer.is_none() => { let at = ctx.now + COUNT_MS; (self.room.starts_at, self.timer, hit) = (Some(at), Some((Timer::Start, at)), true); }
-                (false, Some(_)) => { (self.room.starts_at, self.timer, hit) = (None, None, true); }
+                (true, at) if at.is_none() || self.timer.is_none() => {
+                    let at = ctx.now + COUNT_MS;
+                    (self.room.starts_at, self.timer, hit) =
+                        (Some(at), Some((Timer::Start, at)), true);
+                }
+                (false, Some(_)) => {
+                    (self.room.starts_at, self.timer, hit) = (None, None, true);
+                }
                 _ => {}
             }
         }
         // 名單變了，要到資料庫查新加入的人同不同意錄音。
-        let now: Option<(Id, Vec<Id>)> = self.room.current.as_ref().map(|c| (c.id.clone(), c.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect()));
-        if now != self.asked { if now.as_ref().is_some_and(|n| !n.1.is_empty()) { fx.push(Effect::Cast); } self.asked = now; }
-        if hit { self.changed(); }
+        let now: Option<(Id, Vec<Id>)> = self.room.current.as_ref().map(|c| {
+            (
+                c.id.clone(),
+                c.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect(),
+            )
+        });
+        if now != self.asked {
+            if now.as_ref().is_some_and(|n| !n.1.is_empty()) {
+                fx.push(Effect::Cast);
+            }
+            self.asked = now;
+        }
+        if hit {
+            self.changed();
+        }
     }
     /// 誰會被錄音：演唱設定裡開著的人，和這首歌自己打開的人。每個人只決定自己的。
     pub fn consent(&mut self, ctx: &Ctx) {
-        if !self.together() { return; }
+        if !self.together() {
+            return;
+        }
         let Some(mut c) = self.room.current.take() else { return };
         let p = self.prefs_of(&c.id);
-        let yes = |x: &Id| !p.refused.contains(x) && !ctx.notes.unknown.contains(x) && (p.accepted.contains(x) || ctx.notes.agreed.contains(x));
-        let ids: Vec<Id> = c.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
+        let yes = |x: &Id| {
+            !p.refused.contains(x)
+                && !ctx.notes.unknown.contains(x)
+                && (p.accepted.contains(x) || ctx.notes.agreed.contains(x))
+        };
+        let ids: Vec<Id> =
+            c.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
         let was = (c.record, std::mem::take(&mut c.unrecorded));
         c.record = ctx.recording && keeps(&c, &ctx.party) && ids.iter().any(&yes);
         c.unrecorded = ids.into_iter().filter(|x| !yes(x)).collect();
         let hit = was != (c.record, c.unrecorded.clone());
         self.room.current = Some(c);
-        if hit { self.changed(); }
+        if hit {
+            self.changed();
+        }
     }
     /// 今晚的總分：以前的加上這一首。
     pub(super) fn tally(&mut self) {
-        if !self.together() { return; }
-        let mut v: Vec<Standing> = self.before.iter().map(|s| Standing { was: Some(s.rank), ..s.clone() }).collect();
+        if !self.together() {
+            return;
+        }
+        let mut v: Vec<Standing> =
+            self.before.iter().map(|s| Standing { was: Some(s.rank), ..s.clone() }).collect();
         for p in &self.results {
             let (Some(id), Some(score)) = (&p.profile_id, &p.score) else { continue };
-            if let Some(s) = v.iter_mut().find(|s| &s.profile.id == id) { s.total += score.total; s.songs += 1; continue; }
-            let Some(profile) = self.room.current.iter().flat_map(|c| &c.singers).filter_map(|s| s.profile.as_ref()).find(|x| &x.id == id) else { continue };
-            v.push(Standing { profile: profile.clone(), total: score.total, songs: 1, rank: 0, was: None });
+            if let Some(s) = v.iter_mut().find(|s| &s.profile.id == id) {
+                s.total += score.total;
+                s.songs += 1;
+                continue;
+            }
+            let Some(profile) = self
+                .room
+                .current
+                .iter()
+                .flat_map(|c| &c.singers)
+                .filter_map(|s| s.profile.as_ref())
+                .find(|x| &x.id == id)
+            else {
+                continue;
+            };
+            v.push(Standing {
+                profile: profile.clone(),
+                total: score.total,
+                songs: 1,
+                rank: 0,
+                was: None,
+            });
         }
         v.sort_by(|a, b| b.total.total_cmp(&a.total));
-        for i in 0..v.len() { v[i].rank = if i > 0 && v[i].total == v[i - 1].total { v[i - 1].rank } else { i as u32 + 1 }; }
+        for i in 0..v.len() {
+            v[i].rank =
+                if i > 0 && v[i].total == v[i - 1].total { v[i - 1].rank } else { i as u32 + 1 };
+        }
         self.room.tonight = v;
     }
 
     /// 準備、旁觀、載入進度與自己的 Key。`other` 是主持人要改的別人。
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn set_round_member(&mut self, id: &str, other: Option<&str>, ready: Option<bool>, watching: Option<bool>, loaded: Option<u8>, key: Option<i8>, ctx: &Ctx) -> Res<()> {
-        if !self.together() || (ready.is_none() && watching.is_none() && loaded.is_none() && key.is_none()) { return Ok(()); }
+    pub(super) fn set_round_member(
+        &mut self,
+        id: &str,
+        other: Option<&str>,
+        ready: Option<bool>,
+        watching: Option<bool>,
+        loaded: Option<u8>,
+        key: Option<i8>,
+        ctx: &Ctx,
+    ) -> Res<()> {
+        if !self.together()
+            || (ready.is_none() && watching.is_none() && loaded.is_none() && key.is_none())
+        {
+            return Ok(());
+        }
         if other.is_some() {
             self.need_admin(id)?;
-            if ready.is_some() || loaded.is_some() || key.is_some() || watching == Some(false) { return err(ErrorCode::Forbidden, "only the member can change this"); }
+            if ready.is_some() || loaded.is_some() || key.is_some() || watching == Some(false) {
+                return err(ErrorCode::Forbidden, "only the member can change this");
+            }
         }
         let id = other.unwrap_or(id).to_string();
         let Some(m) = self.member(&id) else { return err(ErrorCode::NotFound, "member not found") };
         if watching == Some(false) && m.watching {
-            if m.kind == ClientKind::Viewer { return err(ErrorCode::Forbidden, "viewers cannot sing"); }
-            if self.people().len() >= MAX_TOGETHER { return err(ErrorCode::RoomFull, "everyone who fits is already singing"); }
+            if m.kind == ClientKind::Viewer {
+                return err(ErrorCode::Forbidden, "viewers cannot sing");
+            }
+            if self.people().len() >= MAX_TOGETHER {
+                return err(ErrorCode::RoomFull, "everyone who fits is already singing");
+            }
         }
-        if ready == Some(true) && !performs(m.kind) { return err(ErrorCode::Conflict, "open the stage first"); }
+        if ready == Some(true) && !performs(m.kind) {
+            return err(ErrorCode::Conflict, "open the stage first");
+        }
         let Some(m) = self.member_mut(&id) else { return Ok(()) };
-        if let Some(w) = watching { m.watching = w; if w { m.ready = false; } }
-        if let Some(r) = ready { m.ready = r && !m.watching; }
-        if let Some(l) = loaded { m.loaded = Some(l.min(LOADED)); }
-        if let Some(k) = key { m.key = Some(k.clamp(-12, 12)); }
+        if let Some(w) = watching {
+            m.watching = w;
+            if w {
+                m.ready = false;
+            }
+        }
+        if let Some(r) = ready {
+            m.ready = r && !m.watching;
+        }
+        if let Some(l) = loaded {
+            m.loaded = Some(l.min(LOADED));
+        }
+        if let Some(k) = key {
+            m.key = Some(k.clamp(-12, 12));
+        }
         // 唱到一半改成旁觀：離開這首歌。最後一個人也走了就換下一首。
-        if watching == Some(true) && self.room.phase == RoomPhase::Singing && self.slot_of(&id).is_some() {
-            if let Some(c) = &mut self.room.current { c.singers.retain(|s| s.member_id.as_ref() != Some(&id)); }
-            if self.singing_now().is_empty() { self.advance(ctx, false); }
+        if watching == Some(true)
+            && self.room.phase == RoomPhase::Singing
+            && self.slot_of(&id).is_some()
+        {
+            if let Some(c) = &mut self.room.current {
+                c.singers.retain(|s| s.member_id.as_ref() != Some(&id));
+            }
+            if self.singing_now().is_empty() {
+                self.advance(ctx, false);
+            }
         }
         Ok(())
     }
     /// 一起唱時規則不同的指令。回傳還要照一般規則處理的指令。
-    pub(super) fn apply_together(&mut self, id: &str, m: ClientMessage, ctx: &Ctx) -> Res<Option<ClientMessage>> {
+    pub(super) fn apply_together(
+        &mut self,
+        id: &str,
+        m: ClientMessage,
+        ctx: &Ctx,
+    ) -> Res<Option<ClientMessage>> {
         use ClientMessage as M;
         let phase = self.room.phase;
-        let mine = |s: &Self| s.room.current.as_ref().and_then(|c| c.requested_by.as_ref()).is_some_and(|p| s.member(id).and_then(|m| m.profile.as_ref()).is_some_and(|x| x.id == p.id));
+        let mine = |s: &Self| {
+            s.room.current.as_ref().and_then(|c| c.requested_by.as_ref()).is_some_and(|p| {
+                s.member(id).and_then(|m| m.profile.as_ref()).is_some_and(|x| x.id == p.id)
+            })
+        };
         match m {
             // 主持人不等了：準備好的人先唱，其他人這首旁觀。
             M::Play if phase == RoomPhase::Ready => {
                 self.need_admin(id)?;
-                let go: Vec<Id> = self.people().into_iter().filter(|i| self.member(i).is_some_and(|m| m.ready)).collect();
-                if go.is_empty() { return err(ErrorCode::Conflict, "nobody is ready"); }
-                if let Some(c) = &mut self.room.current { c.singers.retain(|s| s.member_id.as_ref().is_some_and(|m| go.contains(m))); }
+                let go: Vec<Id> = self
+                    .people()
+                    .into_iter()
+                    .filter(|i| self.member(i).is_some_and(|m| m.ready))
+                    .collect();
+                if go.is_empty() {
+                    return err(ErrorCode::Conflict, "nobody is ready");
+                }
+                if let Some(c) = &mut self.room.current {
+                    c.singers.retain(|s| s.member_id.as_ref().is_some_and(|m| go.contains(m)));
+                }
                 self.start(ctx.now);
                 self.changed();
             }
-            M::Play | M::Skip if phase == RoomPhase::Result || (phase == RoomPhase::Idle && matches!(m, M::Play)) => {
-                if phase == RoomPhase::Result { self.need_admin(id)?; }
+            M::Play | M::Skip
+                if phase == RoomPhase::Result
+                    || (phase == RoomPhase::Idle && matches!(m, M::Play)) =>
+            {
+                if phase == RoomPhase::Result {
+                    self.need_admin(id)?;
+                }
                 self.advance(ctx, true);
                 self.changed();
             }
             M::PlayNow { item_id } => {
                 self.need_admin(id)?;
                 let i = self.find(&item_id)?;
-                if self.room.queue[i].job_id.is_some() { return err(ErrorCode::SongNotReady, "song is still being prepared"); }
+                if self.room.queue[i].job_id.is_some() {
+                    return err(ErrorCode::SongNotReady, "song is still being prepared");
+                }
                 let item = self.room.queue.remove(i);
                 self.room.queue.insert(0, item);
                 // 唱到一半改播別首時，先看成績再回等待室。
-                if !self.cut_short(ctx) { self.advance(ctx, true); }
+                if !self.cut_short(ctx) {
+                    self.advance(ctx, true);
+                }
                 self.changed();
             }
             // 還沒開始唱的歌，點的人可以自己換掉。
-            M::Skip if phase == RoomPhase::Ready && mine(self) => { self.advance(ctx, false); self.changed(); }
-            M::Pause if phase == RoomPhase::Ready => return err(ErrorCode::Conflict, "the song starts when everyone is ready"),
-            M::Play | M::Pause | M::Restart | M::Skip | M::Seek { .. } | M::SetRate { .. } | M::SetLoop { .. } => { self.need_admin(id)?; return Ok(Some(m)); }
+            M::Skip if phase == RoomPhase::Ready && mine(self) => {
+                self.advance(ctx, false);
+                self.changed();
+            }
+            M::Pause if phase == RoomPhase::Ready => {
+                return err(ErrorCode::Conflict, "the song starts when everyone is ready");
+            }
+            M::Play
+            | M::Pause
+            | M::Restart
+            | M::Skip
+            | M::Seek { .. }
+            | M::SetRate { .. }
+            | M::SetLoop { .. } => {
+                self.need_admin(id)?;
+                return Ok(Some(m));
+            }
             // 只有自己回等待室；大家都回去了就換下一首。
             M::DismissResult => {
-                if phase != RoomPhase::Result { return Ok(None); }
+                if phase != RoomPhase::Result {
+                    return Ok(None);
+                }
                 self.back.insert(id.into());
-                if self.room.members.iter().filter(|m| m.connected && performs(m.kind)).all(|m| self.back.contains(&m.id)) { self.advance(ctx, false); self.changed(); }
+                if self
+                    .room
+                    .members
+                    .iter()
+                    .filter(|m| m.connected && performs(m.kind))
+                    .all(|m| self.back.contains(&m.id))
+                {
+                    self.advance(ctx, false);
+                    self.changed();
+                }
             }
-            M::SetKey { key } => { let at = self.singing_as(id); self.set_round_member(&at, None, None, None, None, Some(key), ctx)?; self.changed(); }
+            M::SetKey { key } => {
+                let at = self.singing_as(id);
+                self.set_round_member(&at, None, None, None, None, Some(key), ctx)?;
+                self.changed();
+            }
             // 音量、補唱與導唱在每個人自己的裝置上，不影響別人。
             M::SetMix { .. } | M::SetFillIn { .. } | M::SetGuideVoice { .. } => {}
             M::SetRecord { item_id, on, profile_id } if self.is_current(&item_id) => {
                 let me = self.member(id).and_then(|m| m.profile.as_ref()).map(|p| p.id.clone());
-                let Some(who) = profile_id.or(me.clone()) else { return err(ErrorCode::Unauthorized, "sign in first") };
-                if Some(&who) != me.as_ref() && (on || self.need_admin(id).is_err()) { return err(ErrorCode::Forbidden, "only the singer can agree to be recorded"); }
-                if on && !ctx.recording { return err(ErrorCode::FeatureDisabled, "recording is disabled in settings"); }
-                if on && self.room.current.as_ref().is_some_and(|c| !keeps(c, &ctx.party)) { return err(ErrorCode::Conflict, "this song is deleted after singing"); }
+                let Some(who) = profile_id.or(me.clone()) else {
+                    return err(ErrorCode::Unauthorized, "sign in first");
+                };
+                if Some(&who) != me.as_ref() && (on || self.need_admin(id).is_err()) {
+                    return err(ErrorCode::Forbidden, "only the singer can agree to be recorded");
+                }
+                if on && !ctx.recording {
+                    return err(ErrorCode::FeatureDisabled, "recording is disabled in settings");
+                }
+                if on && self.room.current.as_ref().is_some_and(|c| !keeps(c, &ctx.party)) {
+                    return err(ErrorCode::Conflict, "this song is deleted after singing");
+                }
                 let p = self.prefs.entry(item_id).or_default();
-                if on { p.refused.remove(&who); p.accepted.insert(who); } else { p.accepted.remove(&who); p.refused.insert(who); }
+                if on {
+                    p.refused.remove(&who);
+                    p.accepted.insert(who);
+                } else {
+                    p.accepted.remove(&who);
+                    p.refused.insert(who);
+                }
                 self.consent(ctx);
             }
-            M::SetRelay { item_id, .. } if self.is_current(&item_id) => return err(ErrorCode::Conflict, "everyone sings the whole song in this room"),
-            M::UpdateItem { item_id, key, rate, scoring, reactions, keep, .. } if self.is_current(&item_id) => {
-                if let Some(k) = key { let at = self.singing_as(id); self.set_round_member(&at, None, None, None, None, Some(k), ctx)?; self.changed(); }
-                if rate.is_none() && scoring.is_none() && reactions.is_none() && keep.is_none() { return Ok(None); }
-                if rate.is_some() || !mine(self) { self.need_admin(id)?; }
-                return Ok(Some(M::UpdateItem { item_id, key: None, rate, scoring, singers: None, reactions, keep }));
+            M::SetRelay { item_id, .. } if self.is_current(&item_id) => {
+                return err(ErrorCode::Conflict, "everyone sings the whole song in this room");
+            }
+            M::UpdateItem { item_id, key, rate, scoring, reactions, keep, .. }
+                if self.is_current(&item_id) =>
+            {
+                if let Some(k) = key {
+                    let at = self.singing_as(id);
+                    self.set_round_member(&at, None, None, None, None, Some(k), ctx)?;
+                    self.changed();
+                }
+                if rate.is_none() && scoring.is_none() && reactions.is_none() && keep.is_none() {
+                    return Ok(None);
+                }
+                if rate.is_some() || !mine(self) {
+                    self.need_admin(id)?;
+                }
+                return Ok(Some(M::UpdateItem {
+                    item_id,
+                    key: None,
+                    rate,
+                    scoring,
+                    singers: None,
+                    reactions,
+                    keep,
+                }));
             }
             // 沒有上場的人不能送分數。音高只有旁觀的人看得到，不必送給正在唱的人。
-            M::Live { mut score } => { let Some(part) = self.slot_of(id) else { return Ok(None) }; score.part = part; return Ok(Some(M::Live { score })); }
+            M::Live { mut score } => {
+                let Some(part) = self.slot_of(id) else { return Ok(None) };
+                score.part = part;
+                return Ok(Some(M::Live { score }));
+            }
             M::Pitch { mut frames, .. } => {
                 let Some(part) = self.slot_of(id) else { return Ok(None) };
                 clean(&mut frames);
-                if frames.is_empty() { return Ok(None); }
+                if frames.is_empty() {
+                    return Ok(None);
+                }
                 let m = encode(&ServerMessage::Pitch { member_id: Some(id.into()), part, frames });
-                for (i, c) in &self.conns { if c.lost_at.is_none() && self.slot_of(i).is_none() { c.out.lossy(m.clone()); } }
+                for (i, c) in &self.conns {
+                    if c.lost_at.is_none() && self.slot_of(i).is_none() {
+                        c.out.lossy(m.clone());
+                    }
+                }
             }
             m => return Ok(Some(m)),
         }
@@ -220,22 +486,39 @@ impl RoomInner {
     /// 換成一起唱，或換回其他玩法。唱到一半不能換，分數會對不起來。
     pub(super) fn switch_together(&mut self, mode: RoomMode, ctx: &Ctx) -> Res<()> {
         let old = self.room.mode;
-        if old == mode || (old != RoomMode::Together && mode != RoomMode::Together) { self.room.mode = mode; return Ok(()); }
-        if self.room.phase == RoomPhase::Singing { return err(ErrorCode::Conflict, "finish the song first"); }
+        if old == mode || (old != RoomMode::Together && mode != RoomMode::Together) {
+            self.room.mode = mode;
+            return Ok(());
+        }
+        if self.room.phase == RoomPhase::Singing {
+            return err(ErrorCode::Conflict, "finish the song first");
+        }
         self.room.mode = mode;
         self.room.starts_at = None;
-        if self.room.phase == RoomPhase::Ready { (self.timer, self.hold) = (None, false); }
-        if mode == RoomMode::Together { self.new_round(); }
+        if self.room.phase == RoomPhase::Ready {
+            (self.timer, self.hold) = (None, false);
+        }
+        if mode == RoomMode::Together {
+            self.new_round();
+        }
         match self.room.phase {
-            RoomPhase::Ready => if let Some(mut c) = self.room.current.take() {
-                if mode != RoomMode::Together {
-                    let by = c.requested_by.clone();
-                    let member_id = by.as_ref().and_then(|p| self.present(&p.id)).map(|m| m.id.clone());
-                    c.singers = vec![SingerSlot { part: Part::A, profile: by, mic_id: None, member_id }];
+            RoomPhase::Ready => {
+                if let Some(mut c) = self.room.current.take() {
+                    if mode != RoomMode::Together {
+                        let by = c.requested_by.clone();
+                        let member_id =
+                            by.as_ref().and_then(|p| self.present(&p.id)).map(|m| m.id.clone());
+                        c.singers = vec![SingerSlot {
+                            part: Part::A,
+                            profile: by,
+                            mic_id: None,
+                            member_id,
+                        }];
+                    }
+                    self.make_current(c);
+                    self.arm_start(ctx.now);
                 }
-                self.make_current(c);
-                self.arm_start(ctx.now);
-            },
+            }
             RoomPhase::Idle if mode == RoomMode::Together => self.advance(ctx, false),
             _ => {}
         }

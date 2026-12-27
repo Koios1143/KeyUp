@@ -30,11 +30,29 @@ _B = {  # frequency bins per band
     "std": [2] * 24 + [4] * 12 + [12] * 8 + [24] * 8 + [48] * 8 + [128, 129],
 }
 ARCH = {
-    "bs-roformer-leap-xe": dict(file="Xe/bs_leap_xe_voc.ckpt", chunk=881559, net=dict(dim=256, depth=16, bands=_B["xe"], hop=512)),
-    "bs-roformer-karaoke-anvuew": dict(file="karaoke_bs_roformer_anvuew.ckpt", chunk=640000, net=dict(dim=256, depth=12, bands=_B["std"], hop=512)),
-    "bs-roformer-duet-sucial": dict(file="model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt", chunk=352800, net=dict(dim=384, depth=8, bands=_B["std"], hop=441, stems=2)),
-    "melband-roformer-duet": dict(file="model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt", chunk=352800, net=dict(dim=384, depth=6, mel_bands=60, mask_expansion=2, hop=441, stems=2)),
-    "mel-roformer-kim": dict(file="MelBandRoformer.ckpt", chunk=352800, net=dict(dim=384, depth=6, mel_bands=60, hop=441)),
+    "bs-roformer-leap-xe": dict(
+        file="Xe/bs_leap_xe_voc.ckpt",
+        chunk=881559,
+        net=dict(dim=256, depth=16, bands=_B["xe"], hop=512),
+    ),
+    "bs-roformer-karaoke-anvuew": dict(
+        file="karaoke_bs_roformer_anvuew.ckpt",
+        chunk=640000,
+        net=dict(dim=256, depth=12, bands=_B["std"], hop=512),
+    ),
+    "bs-roformer-duet-sucial": dict(
+        file="model_chorus_bs_roformer_ep_267_sdr_24.1275.ckpt",
+        chunk=352800,
+        net=dict(dim=384, depth=8, bands=_B["std"], hop=441, stems=2),
+    ),
+    "melband-roformer-duet": dict(
+        file="model_mel_band_roformer_ep_0_sdr_7.9319_fixed.ckpt",
+        chunk=352800,
+        net=dict(dim=384, depth=6, mel_bands=60, mask_expansion=2, hop=441, stems=2),
+    ),
+    "mel-roformer-kim": dict(
+        file="MelBandRoformer.ckpt", chunk=352800, net=dict(dim=384, depth=6, mel_bands=60, hop=441)
+    ),
 }
 
 
@@ -47,7 +65,12 @@ class Separator:
         state = state.get("state_dict", state.get("state", state))
         net = BandRoformer(**a["net"])
         apply_weights(net, {k: v.float() for k, v in state.items()})
-        self.id, self.device, self.chunk, self.stems = model_id, device, a["chunk"], len(net.mask_estimators)
+        self.id, self.device, self.chunk, self.stems = (
+            model_id,
+            device,
+            a["chunk"],
+            len(net.mask_estimators),
+        )
         self.net = net.eval().to(device)
 
     def _run(self, x: np.ndarray, ctx: Ctx, lo: float, hi: float) -> np.ndarray:
@@ -72,7 +95,11 @@ class Separator:
     def __call__(self, x: np.ndarray, ctx: Ctx) -> np.ndarray:
         """x: (2, n) at 44.1 kHz -> the model's target stem, same shape. Several stems share the channels."""
         n = x.shape[1]
-        sizes = [c for c in (self.chunk, 660000, 485000, 352800, 264600, 176400, 110250) if c <= self.chunk]
+        sizes = [
+            c
+            for c in (self.chunk, 660000, 485000, 352800, 264600, 176400, 110250)
+            if c <= self.chunk
+        ]
         while len(sizes) > 1 and sizes[1] >= 1.5 * n:  # no need to fill a long chunk with padding
             sizes.pop(0)
         ladder = Adaptive(sizes, self.id)
@@ -87,7 +114,12 @@ class Separator:
                 pad = (a - pos, pos + c - b)
                 piece = np.pad(piece, ((0, 0), pad), mode="reflect" if b - a > 1 else "edge")
                 try:
-                    y = self._run(piece, ctx, max(pos + half, 0) / (n + half), min(pos + c, n + half) / (n + half))
+                    y = self._run(
+                        piece,
+                        ctx,
+                        max(pos + half, 0) / (n + half),
+                        min(pos + c, n + half) / (n + half),
+                    )
                 except Exception as e:
                     ladder.shrink(e)
                     Runtime.trim()
@@ -118,8 +150,21 @@ class Demucs:
         o = ort.SessionOptions()
         o.log_severity_level = 3
         o.intra_op_num_threads = max(1, (os.cpu_count() or 4) // 2)
-        cuda = ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested", "gpu_mem_limit": self.LIMIT_MB << 20, "cudnn_conv_algo_search": "HEURISTIC"})
-        self.net = ort.InferenceSession(str(require(model_id) / "model.onnx"), o, providers=[cuda, "CPUExecutionProvider"] if device == "cuda" else ["CPUExecutionProvider"])
+        cuda = (
+            "CUDAExecutionProvider",
+            {
+                "arena_extend_strategy": "kSameAsRequested",
+                "gpu_mem_limit": self.LIMIT_MB << 20,
+                "cudnn_conv_algo_search": "HEURISTIC",
+            },
+        )
+        self.net = ort.InferenceSession(
+            str(require(model_id) / "model.onnx"),
+            o,
+            providers=[cuda, "CPUExecutionProvider"]
+            if device == "cuda"
+            else ["CPUExecutionProvider"],
+        )
         self.id, self.device = model_id, device
         if device == "cuda" and self.net.get_providers()[0] != cuda[0]:
             log.warning("ONNX Runtime cannot use the GPU; separation runs on the CPU")
@@ -134,8 +179,12 @@ class Demucs:
             ctx.progress(i / len(starts))
             piece = x[:, a : a + c]
             m = piece.shape[1]
-            if np.abs(piece).max(initial=0) > 1e-5:  # it divides by the level, which silence does not have
-                y = self.net.run(None, {"mix": np.pad(piece, ((0, 0), (0, c - m)))[None].astype(np.float32)})[0][0, self.VOCALS]
+            if (
+                np.abs(piece).max(initial=0) > 1e-5
+            ):  # it divides by the level, which silence does not have
+                y = self.net.run(
+                    None, {"mix": np.pad(piece, ((0, 0), (0, c - m)))[None].astype(np.float32)}
+                )[0][0, self.VOCALS]
                 if not np.isfinite(y).all():
                     raise ModelFailed("separation produced invalid samples")
                 out[:, a : a + m] += y[:, :m] * win[:m]
@@ -157,7 +206,14 @@ def _second_choice(rt: Runtime, used: str, mix: np.ndarray, vocals: np.ndarray) 
     mix clearly holds a voice. Another installed model gets a try then."""
     if float(np.percentile(rms_db(vocals.mean(axis=0), SR, 50, 100), 95)) > -55:
         return None
-    others = [m["id"] for m in manifest()["models"] if "separation" in m["tasks"] and m["id"] != used and m["id"] in SEPARATORS and installed(m["id"])]
+    others = [
+        m["id"]
+        for m in manifest()["models"]
+        if "separation" in m["tasks"]
+        and m["id"] != used
+        and m["id"] in SEPARATORS
+        and installed(m["id"])
+    ]
     voice = voice_probability(rt, resample(mix.mean(axis=0), SR, 16000)) if others else None
     voice = None if voice is None else voice.max(axis=1)
     return others[0] if voice is not None and float((voice > 0.6).mean()) > 0.2 else None
@@ -174,8 +230,12 @@ def _within(vocals: np.ndarray, lead: np.ndarray) -> np.ndarray:
     """The vocals, in each time and frequency at most as loud as `lead`."""
     t = torch()
     win = t.hann_window(2048)
-    v, l = (t.stft(t.from_numpy(x), 2048, 512, window=win, return_complex=True) for x in (vocals, lead))
-    return t.istft(v * (l.abs() / (v.abs() + 1e-8)).clamp(max=1), 2048, 512, window=win, length=vocals.shape[1]).numpy()
+    v, l = (
+        t.stft(t.from_numpy(x), 2048, 512, window=win, return_complex=True) for x in (vocals, lead)
+    )
+    return t.istft(
+        v * (l.abs() / (v.abs() + 1e-8)).clamp(max=1), 2048, 512, window=win, length=vocals.shape[1]
+    ).numpy()
 
 
 def _split(rt: Runtime, model_id: str, vocals: np.ndarray, p: dict, ctx: Ctx) -> np.ndarray | None:
@@ -237,7 +297,9 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         log.info("%s found no vocals; trying %s", vocal_id, other)
         vocal_id = other
         device = rt.device(other, p, ctx)
-        vocals44 = rt.get(other, device, lambda d: _separator(other, d), ctx)(x, ctx.sub(0.6, 0.63) if split else ctx.sub(0.93, 0.95))
+        vocals44 = rt.get(other, device, lambda d: _separator(other, d), ctx)(
+            x, ctx.sub(0.6, 0.63) if split else ctx.sub(0.93, 0.95)
+        )
     vocals = fit_length(resample(vocals44, SR, audio.OUT_SR), n)
     files: dict[str, str | None] = dict.fromkeys(stems)
     whole = False
@@ -254,7 +316,13 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     lead44 = None
     if split:
         hint = HINT.get(vocal_id, 0.0) if vocals44.shape[1] >= 2048 else 0.0
-        lead44 = _split(rt, split_id, vocals44 + hint * (x - vocals44) if hint else vocals44, p, ctx.sub(0.63, 0.96))
+        lead44 = _split(
+            rt,
+            split_id,
+            vocals44 + hint * (x - vocals44) if hint else vocals44,
+            p,
+            ctx.sub(0.63, 0.96),
+        )
         if hint and lead44 is not None:
             lead44 = _within(vocals44, lead44)
     if lead44 is not None:
@@ -265,4 +333,12 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         save("lead", lambda: lead)
         save("backing", lambda: vocals - lead)
     ctx.progress(1.0)
-    return {"files": files, "no_lead": whole, "sample_rate": audio.OUT_SR, "samples": n, "model": vocal_id, "karaoke_model": split_id if lead44 is not None else None, "device": device}
+    return {
+        "files": files,
+        "no_lead": whole,
+        "sample_rate": audio.OUT_SR,
+        "samples": n,
+        "model": vocal_id,
+        "karaoke_model": split_id if lead44 is not None else None,
+        "device": device,
+    }

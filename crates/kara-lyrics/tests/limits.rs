@@ -54,8 +54,23 @@ fn heard(words: &[String]) -> Vec<HeardSegment> {
         .enumerate()
         .map(|(i, w)| {
             let s = i as u32 * 4000;
-            let tokens = w.iter().enumerate().map(|(k, t)| HeardToken { text: t.clone(), start_ms: s + k as u32 * 400, end_ms: s + k as u32 * 400 + 380, confidence: 0.9 }).collect();
-            HeardSegment { start_ms: s, end_ms: s + 3500, text: w.join(" "), tokens, lang: Lang::En }
+            let tokens = w
+                .iter()
+                .enumerate()
+                .map(|(k, t)| HeardToken {
+                    text: t.clone(),
+                    start_ms: s + k as u32 * 400,
+                    end_ms: s + k as u32 * 400 + 380,
+                    confidence: 0.9,
+                })
+                .collect();
+            HeardSegment {
+                start_ms: s,
+                end_ms: s + 3500,
+                text: w.join(" "),
+                tokens,
+                lang: Lang::En,
+            }
         })
         .collect()
 }
@@ -90,7 +105,16 @@ fn many_time_tags_on_one_row() {
     assert!(mb < 10, "{mb} MB for {} bytes", rows.len());
     assert!(r.is_err());
     // A chorus written once for all its times is ordinary.
-    assert_eq!(parse_auto(&format!("{}副歌的一行\n[9:00]另一行", (1..9).map(|m| format!("[0{m}:00.00]")).collect::<String>())).unwrap().lines.len(), 9);
+    assert_eq!(
+        parse_auto(&format!(
+            "{}副歌的一行\n[9:00]另一行",
+            (1..9).map(|m| format!("[0{m}:00.00]")).collect::<String>()
+        ))
+        .unwrap()
+        .lines
+        .len(),
+        9
+    );
 }
 
 #[test]
@@ -121,7 +145,12 @@ fn every_format_refuses_oversized_text() {
         assert!(mb < 2, "{f:?}: {mb} MB");
         // Small enough as a file, far too many lines for a song.
         // LRC and ASS rows at the same time are translations of one line, so each needs its own.
-        let rows: String = (0..5000).map(|i| unit.replacen("[00:01.00]", &format!("[{:02}:{:02}.00]", i / 60, i % 60), 1).replacen("0,0:00:01.00", &format!("0,0:{:02}:{:02}.00", i / 60, i % 60), 1)).collect();
+        let rows: String = (0..5000)
+            .map(|i| {
+                unit.replacen("[00:01.00]", &format!("[{:02}:{:02}.00]", i / 60, i % 60), 1)
+                    .replacen("0,0:00:01.00", &format!("0,0:{:02}:{:02}.00", i / 60, i % 60), 1)
+            })
+            .collect();
         let text = format!("{head}{rows}");
         assert!(parse(&text, f).is_err(), "{f:?}: 5000 lines");
         // One endless line.
@@ -134,16 +163,30 @@ fn every_format_refuses_oversized_text() {
 fn ttml_does_not_copy_large_names_and_translations() {
     let _one = alone();
     let big = "x".repeat(20_000);
-    let texts: String = (0..200).map(|i| format!("<translation xml:lang=\"l{i}\"><text for=\"L1\">{}</text></translation>", "y".repeat(600))).collect();
+    let texts: String = (0..200)
+        .map(|i| {
+            format!(
+                "<translation xml:lang=\"l{i}\"><text for=\"L1\">{}</text></translation>",
+                "y".repeat(600)
+            )
+        })
+        .collect();
     let rows = "<p begin=\"1s\" end=\"2s\" ttm:agent=\"v1\" itunes:key=\"L1\">la</p>".repeat(1500);
-    let text = format!("<tt xmlns=\"http://www.w3.org/ns/ttml\"><head><agent xml:id=\"v1\" type=\"person\"><name>{big}</name></agent>{texts}</head><body><div>{rows}</div></body></tt>");
+    let text = format!(
+        "<tt xmlns=\"http://www.w3.org/ns/ttml\"><head><agent xml:id=\"v1\" type=\"person\"><name>{big}</name></agent>{texts}</head><body><div>{rows}</div></body></tt>"
+    );
     let (r, mb) = cost(|| parse_auto(&text));
     assert!(mb < 30, "{mb} MB for {} bytes", text.len());
     if let Ok(r) = r {
-        assert!(r.lines.iter().all(|l| l.singer.as_ref().is_none_or(|s| s.chars().count() <= 500) && l.translations.values().all(|t| t.chars().count() <= 500)));
+        assert!(r.lines.iter().all(|l| l.singer.as_ref().is_none_or(|s| s.chars().count() <= 500)
+            && l.translations.values().all(|t| t.chars().count() <= 500)));
     }
     // Sections inside sections list each line once.
-    let nested = format!("<tt xmlns=\"http://www.w3.org/ns/ttml\"><body>{}<p begin=\"1s\" end=\"2s\">la</p>{}</body></tt>", "<div>".repeat(20), "</div>".repeat(20));
+    let nested = format!(
+        "<tt xmlns=\"http://www.w3.org/ns/ttml\"><body>{}<p begin=\"1s\" end=\"2s\">la</p>{}</body></tt>",
+        "<div>".repeat(20),
+        "</div>".repeat(20)
+    );
     assert_eq!(parse_auto(&nested).unwrap().lines.len(), 1);
 }
 
@@ -151,7 +194,10 @@ fn ttml_does_not_copy_large_names_and_translations() {
 fn many_different_words_do_not_fill_a_table() {
     let _one = alone();
     let w = words(9000);
-    let raw = RawLyrics { lines: w.chunks(8).map(|c| RawLine::text(c.join(" "))).collect(), ..Default::default() };
+    let raw = RawLyrics {
+        lines: w.chunks(8).map(|c| RawLine::text(c.join(" "))).collect(),
+        ..Default::default()
+    };
     let sung = heard(&w[..400]);
     let t = Instant::now();
     let (v, mb) = cost(|| verify(&raw, &sung, Lang::En));
@@ -163,7 +209,10 @@ fn many_different_words_do_not_fill_a_table() {
 fn oversized_comparisons_are_refused() {
     let _one = alone();
     let w = words(20_000);
-    let raw = RawLyrics { lines: w.chunks(8).map(|c| RawLine::text(c.join(" "))).collect(), ..Default::default() };
+    let raw = RawLyrics {
+        lines: w.chunks(8).map(|c| RawLine::text(c.join(" "))).collect(),
+        ..Default::default()
+    };
     let sung = heard(&w[..10_000]);
     let (v, mb) = cost(|| verify(&raw, &sung, Lang::En));
     assert_eq!((v.reason, v.verdict), (Reason::TooLarge, Verdict::Reject));
@@ -176,7 +225,10 @@ fn oversized_comparisons_are_refused() {
 fn comparisons_can_be_cancelled() {
     let _one = alone();
     let w = words(600);
-    let raw = RawLyrics { lines: w.chunks(8).map(|c| RawLine::text(c.join(" "))).collect(), ..Default::default() };
+    let raw = RawLyrics {
+        lines: w.chunks(8).map(|c| RawLine::text(c.join(" "))).collect(),
+        ..Default::default()
+    };
     let sung = heard(&w);
     let asked = Arc::new(AtomicUsize::new(0));
     let run = |stop_at: usize| {
@@ -206,8 +258,21 @@ fn long_real_songs_fit() {
     let w = words(1200);
     let lines = (0..300)
         .map(|i| {
-            let ws: Vec<RawWord> = (0..22).map(|k| RawWord { text: format!("{} ", w[(i * 7 + k * 13) % 1200]), start_ms: i as u32 * 4000 + k as u32 * 170, end_ms: i as u32 * 4000 + k as u32 * 170 + 160, ..Default::default() }).collect();
-            let mut l = RawLine { text: ws.iter().map(|w| w.text.as_str()).collect(), start_ms: Some(i as u32 * 4000), end_ms: Some(i as u32 * 4000 + 3730), words: ws, ..Default::default() };
+            let ws: Vec<RawWord> = (0..22)
+                .map(|k| RawWord {
+                    text: format!("{} ", w[(i * 7 + k * 13) % 1200]),
+                    start_ms: i as u32 * 4000 + k as u32 * 170,
+                    end_ms: i as u32 * 4000 + k as u32 * 170 + 160,
+                    ..Default::default()
+                })
+                .collect();
+            let mut l = RawLine {
+                text: ws.iter().map(|w| w.text.as_str()).collect(),
+                start_ms: Some(i as u32 * 4000),
+                end_ms: Some(i as u32 * 4000 + 3730),
+                words: ws,
+                ..Default::default()
+            };
             l.translations.insert("zh-Hans".into(), "譯文".repeat(60));
             l
         })

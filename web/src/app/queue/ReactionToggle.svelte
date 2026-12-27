@@ -11,5 +11,20 @@
 </script>
 
 {#if reactionLevel(room.room) !== 'off'}
-  <Toggle label={t('queue.reactions.label')} hint={t('queue.reactions.hint')} checked={item.reactions !== false} disabled={!!queue.can.edit(item)} onchange={(reactions) => room.send({ type: 'update_item', item_id: item.id, key: null, rate: null, scoring: null, singers: null, reactions })} />
+  <Toggle
+    label={t('queue.reactions.label')}
+    hint={t('queue.reactions.hint')}
+    checked={item.reactions !== false}
+    disabled={!!queue.can.edit(item)}
+    onchange={(reactions) =>
+      room.send({
+        type: 'update_item',
+        item_id: item.id,
+        key: null,
+        rate: null,
+        scoring: null,
+        singers: null,
+        reactions,
+      })}
+  />
 {/if}

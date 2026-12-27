@@ -15,14 +15,20 @@ log = logging.getLogger("kara.nvml")
 
 
 class _Memory(ctypes.Structure):
-    _fields_ = [("total", ctypes.c_ulonglong), ("free", ctypes.c_ulonglong), ("used", ctypes.c_ulonglong)]
+    _fields_ = [
+        ("total", ctypes.c_ulonglong),
+        ("free", ctypes.c_ulonglong),
+        ("used", ctypes.c_ulonglong),
+    ]
 
 
 @functools.lru_cache(maxsize=4)
 def _device(uuid: str):
     try:
         if os.name == "nt":
-            lib = ctypes.WinDLL(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll"))
+            lib = ctypes.WinDLL(
+                os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "nvml.dll")
+            )
         else:
             lib = ctypes.CDLL("libnvidia-ml.so.1")
         handle = ctypes.c_void_p()

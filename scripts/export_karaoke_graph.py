@@ -6,6 +6,7 @@ in groups of bands, so that a small computer has the memory for it.
 
     python scripts/export_karaoke_graph.py karaoke_bs_roformer_anvuew.ckpt   (needs torch, onnx, onnxruntime)
 """
+
 import io, struct, sys, zipfile
 from pathlib import Path
 
@@ -41,28 +42,44 @@ class Net(torch.nn.Module):
 
     def attention(self, m, x, n, parts):
         y = norm(m.norm, x)
-        q, k, v = m.to_qkv(y).view(-1, n, 3, m.heads, 64).permute(2, 0, 3, 1, 4).reshape(3, -1, n, 64).unbind(0)
+        q, k, v = (
+            m.to_qkv(y)
+            .view(-1, n, 3, m.heads, 64)
+            .permute(2, 0, 3, 1, 4)
+            .reshape(3, -1, n, 64)
+            .unbind(0)
+        )
         q, k = self.turn(q, n) / 8, self.turn(k, n).transpose(1, 2)
         size = q.shape[0] // parts
-        out = [(q[i : i + size] @ k[i : i + size]).softmax(-1) @ v[i : i + size] for i in range(0, q.shape[0], size)]
+        out = [
+            (q[i : i + size] @ k[i : i + size]).softmax(-1) @ v[i : i + size]
+            for i in range(0, q.shape[0], size)
+        ]
         out = (torch.cat(out) if parts > 1 else out[0]).view(-1, m.heads, n, 64)
         out = out * m.to_gates(y).transpose(1, 2).unsqueeze(-1).sigmoid()
         return m.to_out[0](out.transpose(1, 2).reshape(-1, n, m.heads * 64))
 
     def block(self, tr, x, n, parts=1):
-        (attn, ff), = tr.layers
+        ((attn, ff),) = tr.layers
         x = self.attention(attn, x, n, parts) + x
         return ff.net[4](F.gelu(ff.net[1](norm(ff.net[0], x)))) + x
 
     def forward(self, x):
         split = self.net.band_split
-        x = torch.stack([f[1](norm(f[0], p)) for p, f in zip(x[0].split(split.sizes, dim=-1), split.to_features)])
+        x = torch.stack(
+            [
+                f[1](norm(f[0], p))
+                for p, f in zip(x[0].split(split.sizes, dim=-1), split.to_features)
+            ]
+        )
         bands = len(split.sizes)
         for time_tr, freq_tr in self.net.layers:  # bands × frames × dim, and the other way round
             x = self.block(time_tr, x, FRAMES, PARTS).transpose(0, 1)
             x = self.block(freq_tr, x, bands).transpose(0, 1)
         x = norm(self.net.final_norm, x)
-        return torch.cat([f(p) for p, f in zip(x.unbind(0), self.net.mask_estimators[0].to_freqs)], dim=-1)[None]
+        return torch.cat(
+            [f(p) for p, f in zip(x.unbind(0), self.net.mask_estimators[0].to_freqs)], dim=-1
+        )[None]
 
 
 state = torch.load(ckpt, map_location="cpu", weights_only=True)
@@ -79,7 +96,16 @@ with torch.no_grad():
         y = time_tr(y[0].transpose(0, 1)).transpose(0, 1)
         y = freq_tr(y)[None]
     want = net.mask_estimators[0](net.final_norm(y)).numpy()
-    torch.onnx.export(model, (x,), buf, input_names=["spectrum"], output_names=["mask"], opset_version=20, do_constant_folding=False, dynamo=False)
+    torch.onnx.export(
+        model,
+        (x,),
+        buf,
+        input_names=["spectrum"],
+        output_names=["mask"],
+        opset_version=20,
+        do_constant_folding=False,
+        dynamo=False,
+    )
 m = onnx.load_from_string(buf.getvalue())
 
 # Where the bytes of each tensor are in the checkpoint.
@@ -113,4 +139,10 @@ out.write_bytes(m.SerializeToString())
 s = ort.InferenceSession(str(ckpt.parent / "check.onnx"), providers=["CPUExecutionProvider"])
 got = s.run(None, {"spectrum": x.numpy()})[0]
 (ckpt.parent / "check.onnx").unlink()
-print(out.stat().st_size, "bytes, largest difference", float(np.abs(got - want).max()), "of", float(np.abs(want).max()))
+print(
+    out.stat().st_size,
+    "bytes, largest difference",
+    float(np.abs(got - want).max()),
+    "of",
+    float(np.abs(want).max()),
+)

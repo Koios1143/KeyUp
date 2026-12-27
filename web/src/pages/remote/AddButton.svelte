@@ -10,4 +10,7 @@
   const { disabled = false, onclick }: Props = $props();
   const now = $derived(startsNow(room.room, (innerWidth.current ?? 0) >= 760));
 </script>
-<Button variant="primary" {disabled} {onclick}>{#if now}<MicVocal size={20} />{t('songs.sing')}{:else}<ListPlus size={20} />{t('songs.add')}{/if}</Button>
+
+<Button variant="primary" {disabled} {onclick}>
+  {#if now}<MicVocal size={20} />{t('songs.sing')}{:else}<ListPlus size={20} />{t('songs.add')}{/if}
+</Button>

@@ -87,7 +87,9 @@ impl PositionClock {
         let n = self.count.load(Acquire);
         let mut oldest = None;
         for i in 0..n.min(ANCHORS as u64 - 1) {
-            let Some([t, p, s]) = self.slots[(n - 1 - i) as usize % ANCHORS].read() else { continue };
+            let Some([t, p, s]) = self.slots[(n - 1 - i) as usize % ANCHORS].read() else {
+                continue;
+            };
             let (p, s) = (f64::from_bits(p), f64::from_bits(s));
             if t <= now {
                 // Bounded, so that a dead stream does not look like a playing one.
@@ -172,7 +174,8 @@ impl Default for Shared {
 impl Shared {
     /// See `AudioSettings::feedback_guard`.
     pub fn set_guard(&self, on: Option<bool>) {
-        self.guard.store(on.map_or(GUARD_AUTO, |on| if on { GUARD_ON } else { GUARD_OFF }), Relaxed);
+        self.guard
+            .store(on.map_or(GUARD_AUTO, |on| if on { GUARD_ON } else { GUARD_OFF }), Relaxed);
     }
     /// Delay between a sample being rendered and its echo (or the singer's answer to it) arriving
     /// at the same callback: calibrated if possible, otherwise what the drivers report.

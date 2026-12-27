@@ -22,7 +22,13 @@ model! {
         pub updated_at: UnixMs,
     }
 }
-model! { pub struct PlaylistCover { pub song_id: Id, pub path: Option<String>, pub color: Option<String> } }
+model! {
+    pub struct PlaylistCover {
+        pub song_id: Id,
+        pub path: Option<String>,
+        pub color: Option<String>,
+    }
+}
 model! {
     pub struct PlaylistItem {
         pub id: Id,
@@ -34,7 +40,13 @@ model! {
         pub added_at: UnixMs,
     }
 }
-model! { pub enum OnDuplicate { Skip, Replace, KeepBoth } }
+model! {
+    pub enum OnDuplicate {
+        Skip,
+        Replace,
+        KeepBoth,
+    }
+}
 model! {
     /// 匯出歌曲檔（.kara）的選項。
     pub struct ExportOptions {

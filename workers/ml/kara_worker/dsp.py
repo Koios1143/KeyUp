@@ -8,7 +8,15 @@ from functools import lru_cache
 import numpy as np
 
 
-def mel_filterbank(sr: int, n_fft: int, n_mels: int, fmin: float = 0.0, fmax: float | None = None, htk: bool = False, norm: bool = True) -> np.ndarray:
+def mel_filterbank(
+    sr: int,
+    n_fft: int,
+    n_mels: int,
+    fmin: float = 0.0,
+    fmax: float | None = None,
+    htk: bool = False,
+    norm: bool = True,
+) -> np.ndarray:
     """Triangular mel filters, numerically equal to librosa.filters.mel."""
     fmax = fmax or sr / 2
     if htk:
@@ -19,7 +27,9 @@ def mel_filterbank(sr: int, n_fft: int, n_mels: int, fmin: float = 0.0, fmax: fl
 
         def to_mel(f):
             f = np.asanyarray(f, float)
-            return np.where(f >= knee, knee / sp + np.log(np.maximum(f, 1e-10) / knee) / step, f / sp)
+            return np.where(
+                f >= knee, knee / sp + np.log(np.maximum(f, 1e-10) / knee) / step, f / sp
+            )
 
         def to_hz(m):
             return np.where(m >= knee / sp, knee * np.exp(step * (m - knee / sp)), sp * m)
@@ -57,7 +67,13 @@ def resample(x: np.ndarray, src: int, dst: int) -> np.ndarray:
     half = (len(h) - 1) // 2
     n = -(-x.shape[-1] * up // down)
     pre = -half % down  # align the filter centre with an output sample
-    y = upfirdn(np.concatenate((np.zeros(pre, h.dtype), h)), x.astype(np.float32, copy=False), up, down, axis=-1)
+    y = upfirdn(
+        np.concatenate((np.zeros(pre, h.dtype), h)),
+        x.astype(np.float32, copy=False),
+        up,
+        down,
+        axis=-1,
+    )
     skip = (half + pre) // down
     y = y[..., skip : skip + n]
     if y.shape[-1] < n:

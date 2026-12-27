@@ -1,6 +1,9 @@
-use super::ytdlp::{Site, https, media_info};
 use super::resolve::{ListRef, Sink, hit_from_json};
-use super::{Recall, FetchOptions, FetchProgressFn, FetchedMedia, MediaInfo, MediaSource, Shared, SourceConfig};
+use super::ytdlp::{Site, https, media_info};
+use super::{
+    FetchOptions, FetchProgressFn, FetchedMedia, MediaInfo, MediaSource, Recall, Shared,
+    SourceConfig,
+};
 use crate::cache::MediaCache;
 use crate::error::{MediaError, Result};
 use crate::net::{HostGate, USER_AGENT, get_bytes, host_is, parse_web_url};
@@ -36,7 +39,12 @@ impl BilibiliSource {
         Ok(Self::with(Shared::new(tools, cache, config, HostGate::default())?))
     }
     pub(crate) fn with(shared: Arc<Shared>) -> Self {
-        Self { shared, visited: Arc::default(), front: "https://www.bilibili.com/".into(), api: "https://api.bilibili.com".into() }
+        Self {
+            shared,
+            visited: Arc::default(),
+            front: "https://www.bilibili.com/".into(),
+            api: "https://api.bilibili.com".into(),
+        }
     }
 
     /// Follows a b23.tv short link by hand, so it can only lead to Bilibili.
@@ -48,12 +56,20 @@ impl BilibiliSource {
             }
             url.set_scheme("https").map_err(|()| MediaError::invalid("bad link"))?;
             // `Policy::none` needs its own client.
-            let mut b = reqwest::Client::builder().user_agent(USER_AGENT).redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(20));
+            let mut b = reqwest::Client::builder()
+                .user_agent(USER_AGENT)
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(std::time::Duration::from_secs(20));
             if let Some(p) = &self.shared.config.proxy {
-                b = b.proxy(reqwest::Proxy::all(p).map_err(|e| MediaError::invalid(e.to_string()))?);
+                b = b
+                    .proxy(reqwest::Proxy::all(p).map_err(|e| MediaError::invalid(e.to_string()))?);
             }
             let res = b.build()?.get(url.clone()).send().await?;
-            let to = res.headers().get(reqwest::header::LOCATION).and_then(|l| l.to_str().ok()).ok_or_else(|| MediaError::new(ErrorCode::NotFound, "short link leads nowhere"))?;
+            let to = res
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|l| l.to_str().ok())
+                .ok_or_else(|| MediaError::new(ErrorCode::NotFound, "short link leads nowhere"))?;
             url = url.join(to).map_err(|e| MediaError::invalid(e.to_string()))?;
         }
         if !host_is(&url, "bilibili.com") {
@@ -65,10 +81,17 @@ impl BilibiliSource {
     /// Calls a public API as an anonymous visitor and returns its `data`.
     async fn api(&self, path: &str, query: &[(&str, &str)]) -> Result<Value> {
         let http = &self.shared.http;
-        self.visited.get_or_try_init(|| async { http.get(&self.front).send().await.map(|_| ()) }).await?;
-        let req = http.get(format!("{}{path}", self.api)).query(query).header("Referer", "https://www.bilibili.com/");
+        self.visited
+            .get_or_try_init(|| async { http.get(&self.front).send().await.map(|_| ()) })
+            .await?;
+        let req = http
+            .get(format!("{}{path}", self.api))
+            .query(query)
+            .header("Referer", "https://www.bilibili.com/");
         let body = get_bytes(req, 8 << 20).await?;
-        let mut v: Value = serde_json::from_slice(&body).map_err(|_| MediaError::new(ErrorCode::SourceUnavailable, "Bilibili sent something unexpected"))?;
+        let mut v: Value = serde_json::from_slice(&body).map_err(|_| {
+            MediaError::new(ErrorCode::SourceUnavailable, "Bilibili sent something unexpected")
+        })?;
         check_answer(&v)?;
         Ok(v["data"].take())
     }
@@ -79,13 +102,24 @@ impl BilibiliSource {
 
     async fn ask(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>> {
         let size = limit.to_string();
-        let data = self.api("/x/web-interface/search/type", &[("search_type", "video"), ("page", "1"), ("page_size", &size), ("keyword", query)]).await?;
+        let data = self
+            .api(
+                "/x/web-interface/search/type",
+                &[
+                    ("search_type", "video"),
+                    ("page", "1"),
+                    ("page_size", &size),
+                    ("keyword", query),
+                ],
+            )
+            .await?;
         Ok(search_hits(&data, limit))
     }
 
     pub(crate) async fn link(&self, raw: &str) -> Result<Link> {
         let url = self.expand(raw).await?;
-        link(&url).ok_or_else(|| MediaError::invalid("this Bilibili link is neither a video nor a list"))
+        link(&url)
+            .ok_or_else(|| MediaError::invalid("this Bilibili link is neither a video nor a list"))
     }
 
     /// Hands over the video, its parts, or every entry of the list.
@@ -106,7 +140,9 @@ impl BilibiliSource {
             Link::SeasonOrSeries { id, mid } => {
                 // Both kinds have their own numbering, and the API does not check the owner.
                 match self.season_page(id, mid, 1).await {
-                    Ok(d) if d["meta"]["mid"].as_u64().is_some_and(|m| m.to_string() == *mid) => self.season(id, mid, sink).await,
+                    Ok(d) if d["meta"]["mid"].as_u64().is_some_and(|m| m.to_string() == *mid) => {
+                        self.season(id, mid, sink).await
+                    }
                     Ok(_) => self.series(id, mid, sink).await,
                     Err(e) if e.code == ErrorCode::NotFound => self.series(id, mid, sink).await,
                     Err(e) => Err(e),
@@ -118,28 +154,48 @@ impl BilibiliSource {
     fn video(&self, d: &Value, bv: &str, page: Option<u32>, sink: &Sink<'_>) -> Result<()> {
         let title = d["title"].as_str().unwrap_or_default();
         let pages = d["pages"].as_array().map(Vec::as_slice).unwrap_or_default();
-        let base = hit(d, d["owner"]["name"].as_str().unwrap_or_default()).ok_or_else(|| MediaError::new(ErrorCode::NotFound, "this video cannot be played"))?;
+        let base = hit(d, d["owner"]["name"].as_str().unwrap_or_default())
+            .ok_or_else(|| MediaError::new(ErrorCode::NotFound, "this video cannot be played"))?;
         let whole = format!("https://www.bilibili.com/video/{bv}");
         let part = |n: u32, p: &Value| {
             let t = Target::new(bv, Some(n).filter(|n| *n > 1));
-            SearchHit { external_id: t.id, url: t.url, title: part_title(title, p["part"].as_str().unwrap_or_default(), n), duration_ms: ms(&p["duration"]), ..base.clone() }
+            SearchHit {
+                external_id: t.id,
+                url: t.url,
+                title: part_title(title, p["part"].as_str().unwrap_or_default(), n),
+                duration_ms: ms(&p["duration"]),
+                ..base.clone()
+            }
         };
         if pages.len() > 1 {
             if let Some(n) = page {
-                let p = pages.iter().find(|p| p["page"].as_u64() == Some(n.into())).ok_or_else(|| MediaError::new(ErrorCode::NotFound, "the video has no such part"))?;
-                sink.part_of(Some(ListRef { title: Some(title.to_owned()), url: whole, count: Some(pages.len()) }));
+                let p = pages.iter().find(|p| p["page"].as_u64() == Some(n.into())).ok_or_else(
+                    || MediaError::new(ErrorCode::NotFound, "the video has no such part"),
+                )?;
+                sink.part_of(Some(ListRef {
+                    title: Some(title.to_owned()),
+                    url: whole,
+                    count: Some(pages.len()),
+                }));
                 sink.add(Some(part(n, p)));
                 return Ok(());
             }
             sink.list(Some(title), Some(pages.len()));
             for (i, p) in pages.iter().take(sink.per_list).enumerate() {
-                sink.add(Some(part(p["page"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(i as u32 + 1), p)));
+                sink.add(Some(part(
+                    p["page"].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(i as u32 + 1),
+                    p,
+                )));
             }
             return Ok(());
         }
         let s = &d["ugc_season"];
         if let (Some(id), Some(mid)) = (s["id"].as_u64(), s["mid"].as_u64()) {
-            sink.part_of(Some(ListRef { title: s["title"].as_str().map(str::to_owned), url: format!("https://space.bilibili.com/{mid}/lists/{id}?type=season"), count: s["ep_count"].as_u64().map(|n| n as usize) }));
+            sink.part_of(Some(ListRef {
+                title: s["title"].as_str().map(str::to_owned),
+                url: format!("https://space.bilibili.com/{mid}/lists/{id}?type=season"),
+                count: s["ep_count"].as_u64().map(|n| n as usize),
+            }));
         }
         sink.add(Some(base));
         Ok(())
@@ -151,15 +207,31 @@ impl BilibiliSource {
         sink.list(None, None);
         let mut read = 0;
         for page in 1.. {
-            let d = self.paced("/x/v3/fav/resource/list", &[("media_id", id), ("pn", &page.to_string()), ("ps", &SIZE.to_string()), ("platform", "web")]).await?;
+            let d = self
+                .paced(
+                    "/x/v3/fav/resource/list",
+                    &[
+                        ("media_id", id),
+                        ("pn", &page.to_string()),
+                        ("ps", &SIZE.to_string()),
+                        ("platform", "web"),
+                    ],
+                )
+                .await?;
             if d["info"].is_null() {
-                return Err(MediaError::new(ErrorCode::NotFound, "this favourites folder does not exist or is private"));
+                return Err(MediaError::new(
+                    ErrorCode::NotFound,
+                    "this favourites folder does not exist or is private",
+                ));
             }
             sink.list(d["info"]["title"].as_str(), count(&d["info"]["media_count"]));
             let list = d["medias"].as_array().map(Vec::as_slice).unwrap_or_default();
             for e in list.iter().take(sink.per_list - read) {
                 // Type 2 is a video; others are audio and collections.
-                sink.add(hit(e, e["upper"]["name"].as_str().unwrap_or_default()).filter(|_| e["type"] == 2 && e["attr"] == 0));
+                sink.add(
+                    hit(e, e["upper"]["name"].as_str().unwrap_or_default())
+                        .filter(|_| e["type"] == 2 && e["attr"] == 0),
+                );
             }
             read += list.len();
             if list.is_empty() || d["has_more"] != true {
@@ -174,7 +246,17 @@ impl BilibiliSource {
     }
 
     async fn season_page(&self, id: &str, mid: &str, page: usize) -> Result<Value> {
-        self.paced("/x/polymer/web-space/seasons_archives_list", &[("mid", mid), ("season_id", id), ("sort_reverse", "false"), ("page_num", &page.to_string()), ("page_size", "100")]).await
+        self.paced(
+            "/x/polymer/web-space/seasons_archives_list",
+            &[
+                ("mid", mid),
+                ("season_id", id),
+                ("sort_reverse", "false"),
+                ("page_num", &page.to_string()),
+                ("page_size", "100"),
+            ],
+        )
+        .await
     }
 
     async fn season(&self, id: &str, mid: &str, sink: &Sink<'_>) -> Result<()> {
@@ -187,25 +269,52 @@ impl BilibiliSource {
     }
 
     /// Reads all pages of a season, or of the series called `series`. Both look alike.
-    async fn archives(&self, id: &str, mid: &str, series: Option<&str>, sink: &Sink<'_>) -> Result<()> {
+    async fn archives(
+        &self,
+        id: &str,
+        mid: &str,
+        series: Option<&str>,
+        sink: &Sink<'_>,
+    ) -> Result<()> {
         sink.list(None, None);
         let (mut read, mut uploader) = (0, None);
         for n in 1.. {
             let d = match series {
-                Some(_) => self.paced("/x/series/archives", &[("mid", mid), ("series_id", id), ("only_normal", "true"), ("sort", "desc"), ("pn", &n.to_string()), ("ps", "100")]).await?,
+                Some(_) => {
+                    self.paced(
+                        "/x/series/archives",
+                        &[
+                            ("mid", mid),
+                            ("series_id", id),
+                            ("only_normal", "true"),
+                            ("sort", "desc"),
+                            ("pn", &n.to_string()),
+                            ("ps", "100"),
+                        ],
+                    )
+                    .await?
+                }
                 None => self.season_page(id, mid, n).await?,
             };
-            let name = series.or_else(|| d["meta"]["name"].as_str()).map(|n| n.trim_start_matches("合集·"));
+            let name = series
+                .or_else(|| d["meta"]["name"].as_str())
+                .map(|n| n.trim_start_matches("合集·"));
             let list = d["archives"].as_array().map(Vec::as_slice).unwrap_or_default();
             if n == 1 && list.is_empty() {
-                return Err(MediaError::new(ErrorCode::NotFound, "this collection does not exist or is empty"));
+                return Err(MediaError::new(
+                    ErrorCode::NotFound,
+                    "this collection does not exist or is empty",
+                ));
             }
             let total = count(&d["page"]["total"]);
             sink.list(name, total);
             if uploader.is_none() {
                 // Entries do not name the uploader, but all belong to the same one.
                 let v = match list.iter().find_map(|e| e["bvid"].as_str()) {
-                    Some(b) => self.paced("/x/web-interface/view", &[("bvid", b)]).await.unwrap_or_default(),
+                    Some(b) => self
+                        .paced("/x/web-interface/view", &[("bvid", b)])
+                        .await
+                        .unwrap_or_default(),
                     None => Value::Null,
                 };
                 uploader = Some(v["owner"]["name"].as_str().unwrap_or_default().to_owned());
@@ -223,7 +332,9 @@ impl BilibiliSource {
 
     async fn target(&self, raw: &str) -> Result<Target> {
         let url = self.expand(raw).await?;
-        target(&url).ok_or_else(|| MediaError::invalid("this Bilibili link does not point to a single video"))
+        target(&url).ok_or_else(|| {
+            MediaError::invalid("this Bilibili link does not point to a single video")
+        })
     }
 }
 
@@ -237,7 +348,10 @@ pub(crate) struct Target {
 impl Target {
     fn new(bv: &str, page: Option<u32>) -> Self {
         match page {
-            Some(p) => Self { id: format!("{bv}_p{p}"), url: format!("https://www.bilibili.com/video/{bv}?p={p}") },
+            Some(p) => Self {
+                id: format!("{bv}_p{p}"),
+                url: format!("https://www.bilibili.com/video/{bv}?p={p}"),
+            },
             None => Self { id: bv.to_owned(), url: format!("https://www.bilibili.com/video/{bv}") },
         }
     }
@@ -246,14 +360,26 @@ impl Target {
 /// What a link shows. Ids are digits only.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Link {
-    Video { bv: String, page: Option<u32> },
+    Video {
+        bv: String,
+        page: Option<u32>,
+    },
     Episode(Target),
     Favourites(String),
     /// 合集
-    Season { id: String, mid: String },
+    Season {
+        id: String,
+        mid: String,
+    },
     /// 系列
-    Series { id: String, mid: String },
-    SeasonOrSeries { id: String, mid: String },
+    Series {
+        id: String,
+        mid: String,
+    },
+    SeasonOrSeries {
+        id: String,
+        mid: String,
+    },
 }
 
 pub(crate) fn is_ours(url: &Url) -> bool {
@@ -261,14 +387,19 @@ pub(crate) fn is_ours(url: &Url) -> bool {
 }
 
 pub(crate) fn is_bv(s: &str) -> bool {
-    s.len() == 12 && s.bytes().all(|b| b.is_ascii_alphanumeric()) && s[..3].eq_ignore_ascii_case("bv1")
+    s.len() == 12
+        && s.bytes().all(|b| b.is_ascii_alphanumeric())
+        && s[..3].eq_ignore_ascii_case("bv1")
 }
 
 /// The path without the language in front, as in `/zh-Hant/video/BV…`, where short links can lead.
 fn segments(url: &Url) -> Option<impl Iterator<Item = &str>> {
     let language = |s: &str| {
         let (l, region) = s.split_once('-').unwrap_or((s, "xx"));
-        l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()) && (2..=4).contains(&region.len()) && region.bytes().all(|b| b.is_ascii_alphabetic())
+        l.len() == 2
+            && l.bytes().all(|b| b.is_ascii_lowercase())
+            && (2..=4).contains(&region.len())
+            && region.bytes().all(|b| b.is_ascii_alphabetic())
     };
     let mut path = url.path_segments()?.filter(|s| !s.is_empty()).peekable();
     path.next_if(|s| language(s));
@@ -282,7 +413,10 @@ fn link(url: &Url) -> Option<Link> {
     if let Some(t) = target(url) {
         return Some(Link::Episode(t));
     }
-    let digits = |s: &str| (!s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.to_owned());
+    let digits = |s: &str| {
+        (!s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| s.to_owned())
+    };
     let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
     let path: Vec<&str> = segments(url)?.collect();
     if let Some(id) = path.last().and_then(|p| p.strip_prefix("ml")).and_then(digits) {
@@ -298,7 +432,13 @@ fn link(url: &Url) -> Option<Link> {
         ["favlist"] => {
             let id = digits(&q("fid")?)?;
             // A collection by somebody else that was added to the favourites.
-            Some(if q("ftype").as_deref() == Some("collect") && q("ctype").as_deref() == Some("21") { Link::Season { id, mid } } else { Link::Favourites(id) })
+            Some(
+                if q("ftype").as_deref() == Some("collect") && q("ctype").as_deref() == Some("21") {
+                    Link::Season { id, mid }
+                } else {
+                    Link::Favourites(id)
+                },
+            )
         }
         ["channel", "collectiondetail"] => Some(Link::Season { id: sid?, mid }),
         ["channel", "seriesdetail"] => Some(Link::Series { id: sid?, mid }),
@@ -340,14 +480,23 @@ fn target(url: &Url) -> Option<Target> {
     }
     let mut path = segments(url)?;
     let id = path.next().filter(|p| *p == "bangumi").and_then(|_| path.nth(1))?;
-    let ok = id.strip_prefix("ep").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    ok.then(|| Target { id: id.to_owned(), url: format!("https://www.bilibili.com/bangumi/play/{id}") })
+    let ok = id
+        .strip_prefix("ep")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    ok.then(|| Target {
+        id: id.to_owned(),
+        url: format!("https://www.bilibili.com/bangumi/play/{id}"),
+    })
 }
 
 /// BV id and the part. The app adds `p=1` to every link it shares, so that says nothing.
 fn video(url: &Url) -> Option<(String, Option<u32>)> {
     let mut path = segments(url)?;
-    let page = url.query_pairs().find(|(k, _)| k == "p").and_then(|(_, v)| v.parse::<u32>().ok()).filter(|p| *p > 1);
+    let page = url
+        .query_pairs()
+        .find(|(k, _)| k == "p")
+        .and_then(|(_, v)| v.parse::<u32>().ok())
+        .filter(|p| *p > 1);
     let name = match path.next()? {
         "video" => path.next()?,
         n => n,
@@ -393,7 +542,11 @@ fn hit(e: &Value, uploader: &str) -> Option<SearchHit> {
         title: title.to_owned(),
         uploader: uploader.to_owned(),
         duration_ms: ms(&e["duration"]),
-        thumbnail: e["pic"].as_str().or_else(|| e["cover"].as_str()).filter(|p| !p.is_empty()).map(|p| https(p.to_owned())),
+        thumbnail: e["pic"]
+            .as_str()
+            .or_else(|| e["cover"].as_str())
+            .filter(|p| !p.is_empty())
+            .map(|p| https(p.to_owned())),
         views: e["stat"]["view"].as_f64().or_else(|| e["cnt_info"]["play"].as_f64()),
         song_id: None,
     })
@@ -415,7 +568,9 @@ fn plain(s: &str) -> String {
     while let Some(i) = rest.find('<') {
         out.push_str(&rest[..i]);
         let tag = &rest[i..];
-        if let Some(end) = tag.find('>').filter(|_| tag.starts_with("<em") || tag.starts_with("</em")) {
+        if let Some(end) =
+            tag.find('>').filter(|_| tag.starts_with("<em") || tag.starts_with("</em"))
+        {
             rest = &tag[end + 1..];
         } else {
             out.push('<');
@@ -423,18 +578,39 @@ fn plain(s: &str) -> String {
         }
     }
     out.push_str(rest);
-    [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&nbsp;", " "), ("&amp;", "&")].iter().fold(out, |s, (a, b)| s.replace(a, b))
+    [
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&#39;", "'"),
+        ("&#x27;", "'"),
+        ("&nbsp;", " "),
+        ("&amp;", "&"),
+    ]
+    .iter()
+    .fold(out, |s, (a, b)| s.replace(a, b))
 }
 
 fn check_answer(v: &Value) -> Result<()> {
     let text = v["message"].as_str().unwrap_or_default();
     match v["code"].as_i64() {
-        Some(0) if !v["data"]["v_voucher"].is_null() => Err(MediaError::new(ErrorCode::RateLimited, "Bilibili asked for a verification")),
+        Some(0) if !v["data"]["v_voucher"].is_null() => {
+            Err(MediaError::new(ErrorCode::RateLimited, "Bilibili asked for a verification"))
+        }
         Some(0) => Ok(()),
-        Some(-412 | -352 | -509 | -799) => Err(MediaError::new(ErrorCode::RateLimited, "Bilibili asked us to slow down")),
-        Some(-404 | 62002 | 62004 | 62012 | 11010) => Err(MediaError::new(ErrorCode::NotFound, format!("Bilibili: {text}"))),
-        Some(-101 | -403) => Err(MediaError::new(ErrorCode::SourceNeedsLogin, format!("Bilibili: {text}"))),
-        c => Err(MediaError::new(ErrorCode::SourceUnavailable, format!("Bilibili answered {c:?} {text}"))),
+        Some(-412 | -352 | -509 | -799) => {
+            Err(MediaError::new(ErrorCode::RateLimited, "Bilibili asked us to slow down"))
+        }
+        Some(-404 | 62002 | 62004 | 62012 | 11010) => {
+            Err(MediaError::new(ErrorCode::NotFound, format!("Bilibili: {text}")))
+        }
+        Some(-101 | -403) => {
+            Err(MediaError::new(ErrorCode::SourceNeedsLogin, format!("Bilibili: {text}")))
+        }
+        c => Err(MediaError::new(
+            ErrorCode::SourceUnavailable,
+            format!("Bilibili answered {c:?} {text}"),
+        )),
     }
 }
 
@@ -489,7 +665,12 @@ impl MediaSource for BilibiliSource {
         Ok(MediaInfo { external_id: t.id, url: t.url, ..media_info(&v, Platform::Bilibili) })
     }
 
-    async fn fetch(&self, url: &str, opts: &FetchOptions, progress: &FetchProgressFn<'_>) -> Result<FetchedMedia> {
+    async fn fetch(
+        &self,
+        url: &str,
+        opts: &FetchOptions,
+        progress: &FetchProgressFn<'_>,
+    ) -> Result<FetchedMedia> {
         let t = self.target(url).await?;
         self.shared.fetch_online(SITE, &t.url, Some(t.id), opts, progress).await
     }
@@ -511,15 +692,36 @@ mod tests {
     #[test]
     fn reads_links() {
         let t = |s: &str| target(&Url::parse(s).unwrap());
-        assert_eq!(t("https://www.bilibili.com/video/BV1Fb4111732/?spm_id_from=333").unwrap().id, "BV1Fb4111732");
+        assert_eq!(
+            t("https://www.bilibili.com/video/BV1Fb4111732/?spm_id_from=333").unwrap().id,
+            "BV1Fb4111732"
+        );
         assert_eq!(t("https://m.bilibili.com/video/av43861136").unwrap().id, "BV1Fb4111732");
-        assert_eq!(t("https://www.bilibili.com/video/BV1Fb4111732?p=3").unwrap(), Target { id: "BV1Fb4111732_p3".into(), url: "https://www.bilibili.com/video/BV1Fb4111732?p=3".into() });
+        assert_eq!(
+            t("https://www.bilibili.com/video/BV1Fb4111732?p=3").unwrap(),
+            Target {
+                id: "BV1Fb4111732_p3".into(),
+                url: "https://www.bilibili.com/video/BV1Fb4111732?p=3".into()
+            }
+        );
         assert_eq!(t("https://www.bilibili.com/bangumi/play/ep12345").unwrap().id, "ep12345");
         for lang in ["zh-Hant", "zh-CN", "en"] {
-            assert_eq!(t(&format!("https://www.bilibili.com/{lang}/video/BV1Fb4111732?p=1")).unwrap().url, "https://www.bilibili.com/video/BV1Fb4111732");
-            assert_eq!(t(&format!("https://www.bilibili.com/{lang}/bangumi/play/ep12345")).unwrap().id, "ep12345");
+            assert_eq!(
+                t(&format!("https://www.bilibili.com/{lang}/video/BV1Fb4111732?p=1")).unwrap().url,
+                "https://www.bilibili.com/video/BV1Fb4111732"
+            );
+            assert_eq!(
+                t(&format!("https://www.bilibili.com/{lang}/bangumi/play/ep12345")).unwrap().id,
+                "ep12345"
+            );
         }
-        for bad in ["https://www.bilibili.com/", "https://www.bilibili.com/video/BV1", "https://space.bilibili.com/123", "https://www.bilibili.com/bangumi/play/ep", "https://www.bilibili.com/bangumi/play/ep1;x"] {
+        for bad in [
+            "https://www.bilibili.com/",
+            "https://www.bilibili.com/video/BV1",
+            "https://space.bilibili.com/123",
+            "https://www.bilibili.com/bangumi/play/ep",
+            "https://www.bilibili.com/bangumi/play/ep1;x",
+        ] {
             assert_eq!(t(bad), None, "{bad}");
         }
     }
@@ -553,8 +755,14 @@ mod tests {
         ] {
             assert_eq!(&l(url), want, "{url}");
         }
-        assert_eq!(l("https://www.bilibili.com/video/BV1Fb4111732?p=1&share_source=copy"), Some(Link::Video { bv: "BV1Fb4111732".into(), page: None }));
-        assert_eq!(l("https://www.bilibili.com/video/BV1Fb4111732?p=3"), Some(Link::Video { bv: "BV1Fb4111732".into(), page: Some(3) }));
+        assert_eq!(
+            l("https://www.bilibili.com/video/BV1Fb4111732?p=1&share_source=copy"),
+            Some(Link::Video { bv: "BV1Fb4111732".into(), page: None })
+        );
+        assert_eq!(
+            l("https://www.bilibili.com/video/BV1Fb4111732?p=3"),
+            Some(Link::Video { bv: "BV1Fb4111732".into(), page: Some(3) })
+        );
     }
 
     #[test]
@@ -584,10 +792,17 @@ mod tests {
         /// Invented answers in the shape of the public API.
         fn answer(path: &str) -> Value {
             let url = Url::parse(&format!("http://x{path}")).unwrap();
-            let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned()).unwrap_or_default();
+            let q = |k: &str| {
+                url.query_pairs()
+                    .find(|(n, _)| n == k)
+                    .map(|(_, v)| v.into_owned())
+                    .unwrap_or_default()
+            };
             let n = |k: &str| q(k).parse::<usize>().unwrap_or(0);
             let ok = |d: Value| json!({"code": 0, "message": "OK", "data": d});
-            let slice = |total: usize, page: usize, size: usize| (page - 1) * size..(page * size).min(total);
+            let slice = |total: usize, page: usize, size: usize| {
+                (page - 1) * size..(page * size).min(total)
+            };
             match url.path() {
                 "/" => json!({}),
                 "/x/web-interface/view" => {
@@ -596,20 +811,27 @@ mod tests {
                     if id == bv(900) {
                         d["pages"] = (1..=250).map(|p| json!({"page": p, "part": if p == 2 { "Paper Lanterns".into() } else { format!("P{p}") }, "duration": p})).collect();
                     } else if id == bv(901) {
-                        d["ugc_season"] = json!({"id": 12, "mid": 34, "title": "Covers", "ep_count": 130});
+                        d["ugc_season"] =
+                            json!({"id": 12, "mid": 34, "title": "Covers", "ep_count": 130});
                     } else if id == bv(902) {
                         return json!({"code": 62002, "message": "稿件不可见"});
                     }
                     ok(d)
                 }
                 "/x/polymer/web-space/seasons_archives_list" => match q("season_id").as_str() {
-                    "12" => ok(json!({"archives": slice(130, n("page_num"), 100).map(entry).collect::<Vec<_>>(), "meta": {"name": "合集·Covers", "mid": 34}, "page": {"total": 130}})),
+                    "12" => ok(
+                        json!({"archives": slice(130, n("page_num"), 100).map(entry).collect::<Vec<_>>(), "meta": {"name": "合集·Covers", "mid": 34}, "page": {"total": 130}}),
+                    ),
                     // Somebody else's season with the number of a series of ours.
-                    "13" => ok(json!({"archives": [entry(700)], "meta": {"name": "合集·Other", "mid": 99}, "page": {"total": 1}})),
+                    "13" => ok(
+                        json!({"archives": [entry(700)], "meta": {"name": "合集·Other", "mid": 99}, "page": {"total": 1}}),
+                    ),
                     _ => ok(json!({"archives": [], "page": {"total": 0}})),
                 },
                 "/x/series/series" => ok(json!({"meta": {"name": "Old songs"}})),
-                "/x/series/archives" => ok(json!({"archives": if q("series_id") == "13" { json!([entry(800), entry(801)]) } else { Value::Null }, "page": {"total": 2}})),
+                "/x/series/archives" => ok(
+                    json!({"archives": if q("series_id") == "13" { json!([entry(800), entry(801)]) } else { Value::Null }, "page": {"total": 2}}),
+                ),
                 "/x/v3/fav/resource/list" => match q("media_id").as_str() {
                     "1" => ok(Value::Null),
                     id => {
@@ -617,14 +839,19 @@ mod tests {
                         let medias: Vec<_> = slice(total, n("pn"), n("ps"))
                             .map(|i| json!({"bvid": bv(i), "type": 2, "attr": if i == 3 { 9 } else { 0 }, "title": if i == 3 { "已失效视频".into() } else { format!("Fav {i}") }, "duration": 100, "cover": "http://i0.hdslb.com/f.jpg", "upper": {"name": "Someone"}, "cnt_info": {"play": 5}}))
                             .collect();
-                        ok(json!({"info": {"title": "Tomorrow", "media_count": total}, "medias": medias, "has_more": n("pn") * n("ps") < total}))
+                        ok(
+                            json!({"info": {"title": "Tomorrow", "media_count": total}, "medias": medias, "has_more": n("pn") * n("ps") < total}),
+                        )
                     }
                 },
                 p => panic!("unexpected request {p}"),
             }
         }
 
-        async fn resolve(text: &str, opts: &ResolveOptions) -> (Result<Resolved>, Vec<ResolveEvent>) {
+        async fn resolve(
+            text: &str,
+            opts: &ResolveOptions,
+        ) -> (Result<Resolved>, Vec<ResolveEvent>) {
             let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let base = format!("http://{}", l.local_addr().unwrap());
             tokio::spawn(async move {
@@ -639,7 +866,12 @@ mod tests {
                 }
             });
             let dir = tempfile::tempdir().unwrap();
-            let mut s = Sources::new(Tools::new(dir.path().join("t"), ToolsOptions::default()).unwrap(), MediaCache::open(dir.path().join("c")).unwrap(), SourceConfig::default()).unwrap();
+            let mut s = Sources::new(
+                Tools::new(dir.path().join("t"), ToolsOptions::default()).unwrap(),
+                MediaCache::open(dir.path().join("c")).unwrap(),
+                SourceConfig::default(),
+            )
+            .unwrap();
             (s.bilibili.front, s.bilibili.api) = (format!("{base}/"), base);
             let events = Mutex::new(Vec::new());
             let r = s.resolve(text, opts, &|e| events.lock().unwrap().push(e)).await;
@@ -655,42 +887,84 @@ mod tests {
             let (r, events) = resolve(&text, &ResolveOptions::default()).await;
             let r = r.unwrap();
             let l = &r.links;
-            assert_eq!((l[0].title.as_deref(), l[0].total, l[0].found, l[0].truncated), (Some("Concert"), Some(250), 200, true));
-            assert_eq!((r.hits[0].external_id.as_str(), r.hits[0].title.as_str()), (bv(900).as_str(), "Concert P1"));
-            assert_eq!((r.hits[1].external_id.clone(), r.hits[1].title.as_str(), r.hits[1].duration_ms), (format!("{}_p2", bv(900)), "Paper Lanterns", Some(2000)));
+            assert_eq!(
+                (l[0].title.as_deref(), l[0].total, l[0].found, l[0].truncated),
+                (Some("Concert"), Some(250), 200, true)
+            );
+            assert_eq!(
+                (r.hits[0].external_id.as_str(), r.hits[0].title.as_str()),
+                (bv(900).as_str(), "Concert P1")
+            );
+            assert_eq!(
+                (r.hits[1].external_id.clone(), r.hits[1].title.as_str(), r.hits[1].duration_ms),
+                (format!("{}_p2", bv(900)), "Paper Lanterns", Some(2000))
+            );
             assert!(r.hits[1].url.ends_with("?p=2"));
 
-            assert_eq!((l[1].title.as_deref(), l[1].total, l[1].truncated), (Some("Covers"), Some(130), false));
-            assert_eq!((l[2].title.as_deref(), l[2].found), (Some("Old songs"), 2), "not the other person's season");
+            assert_eq!(
+                (l[1].title.as_deref(), l[1].total, l[1].truncated),
+                (Some("Covers"), Some(130), false)
+            );
+            assert_eq!(
+                (l[2].title.as_deref(), l[2].found),
+                (Some("Old songs"), 2),
+                "not the other person's season"
+            );
             assert_eq!((l[3].title.as_deref(), l[3].unavailable), (Some("Tomorrow"), 1));
             // 45 favourites, of which 44 are also in the collection; whichever came first keeps them.
             assert_eq!(l[1].found + l[3].found, 130);
             assert_eq!(l[1].duplicates + l[3].duplicates, 44);
             assert_eq!(l[4].error.as_ref().unwrap().code, ErrorCode::NotFound);
             assert_eq!((r.hits.len(), r.unavailable, r.truncated), (332, 1, true));
-            assert!(r.hits.iter().any(|h| h.title == "Song 100" && h.uploader == "Mara" && h.thumbnail.as_deref() == Some("https://i0.hdslb.com/a.jpg")));
+            assert!(r.hits.iter().any(|h| h.title == "Song 100"
+                && h.uploader == "Mara"
+                && h.thumbnail.as_deref() == Some("https://i0.hdslb.com/a.jpg")));
             let sent = events.iter().filter(|e| matches!(e, ResolveEvent::Hit { .. })).count();
-            assert_eq!((sent, events.iter().filter(|e| matches!(e, ResolveEvent::LinkDone { .. })).count()), (332, 5));
+            assert_eq!(
+                (
+                    sent,
+                    events.iter().filter(|e| matches!(e, ResolveEvent::LinkDone { .. })).count()
+                ),
+                (332, 5)
+            );
             assert!(matches!(events[0], ResolveEvent::Started { links: 5 }));
         }
 
         #[tokio::test]
         async fn one_video_stays_one_video() {
-            let (r, _) = resolve(&format!("https://www.bilibili.com/video/{}?p=2 {} {}", bv(900), bv(901), bv(902)), &ResolveOptions::default()).await;
+            let (r, _) = resolve(
+                &format!("https://www.bilibili.com/video/{}?p=2 {} {}", bv(900), bv(901), bv(902)),
+                &ResolveOptions::default(),
+            )
+            .await;
             let r = r.unwrap();
-            assert_eq!(r.hits.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Paper Lanterns", "Concert"]);
+            assert_eq!(
+                r.hits.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(),
+                ["Paper Lanterns", "Concert"]
+            );
             assert_eq!(r.links[0].part_of.as_ref().unwrap().count, Some(250));
             let season = r.links[1].part_of.as_ref().unwrap();
-            assert_eq!((season.title.as_deref(), season.url.as_str(), season.count), (Some("Covers"), "https://space.bilibili.com/34/lists/12?type=season", Some(130)));
+            assert_eq!(
+                (season.title.as_deref(), season.url.as_str(), season.count),
+                (Some("Covers"), "https://space.bilibili.com/34/lists/12?type=season", Some(130))
+            );
             assert_eq!(r.links[2].error.as_ref().unwrap().code, ErrorCode::NotFound);
         }
 
         #[tokio::test]
         async fn long_favourites_are_cut() {
-            let (r, _) = resolve("https://www.bilibili.com/list/ml5", &ResolveOptions::default()).await;
+            let (r, _) =
+                resolve("https://www.bilibili.com/list/ml5", &ResolveOptions::default()).await;
             let r = r.unwrap();
-            assert_eq!((r.hits.len(), r.unavailable, r.links[0].total, r.truncated), (199, 1, Some(535), true));
-            let (r, _) = resolve("https://www.bilibili.com/list/ml5", &ResolveOptions { per_list: 50, ..Default::default() }).await;
+            assert_eq!(
+                (r.hits.len(), r.unavailable, r.links[0].total, r.truncated),
+                (199, 1, Some(535), true)
+            );
+            let (r, _) = resolve(
+                "https://www.bilibili.com/list/ml5",
+                &ResolveOptions { per_list: 50, ..Default::default() },
+            )
+            .await;
             assert_eq!(r.unwrap().hits.len(), 49);
         }
     }
@@ -703,9 +977,23 @@ mod tests {
         ]}});
         check_answer(&v).unwrap();
         let h = search_hits(&v["data"], 5);
-        assert_eq!((h.len(), h[0].title.as_str(), h[0].duration_ms, h[0].thumbnail.as_deref()), (1, "【Big】a & b <3", Some(635_000), Some("https://i0.hdslb.com/a.jpg")));
-        assert_eq!(check_answer(&serde_json::json!({"code": -412})).unwrap_err().code, ErrorCode::RateLimited);
-        assert_eq!(check_answer(&serde_json::json!({"code": 0, "data": {"v_voucher": "x"}})).unwrap_err().code, ErrorCode::RateLimited);
-        assert_eq!((clock_ms("1:02:03"), clock_ms("83:5"), clock_ms("x")), (Some(3_723_000), Some(4_985_000), None));
+        assert_eq!(
+            (h.len(), h[0].title.as_str(), h[0].duration_ms, h[0].thumbnail.as_deref()),
+            (1, "【Big】a & b <3", Some(635_000), Some("https://i0.hdslb.com/a.jpg"))
+        );
+        assert_eq!(
+            check_answer(&serde_json::json!({"code": -412})).unwrap_err().code,
+            ErrorCode::RateLimited
+        );
+        assert_eq!(
+            check_answer(&serde_json::json!({"code": 0, "data": {"v_voucher": "x"}}))
+                .unwrap_err()
+                .code,
+            ErrorCode::RateLimited
+        );
+        assert_eq!(
+            (clock_ms("1:02:03"), clock_ms("83:5"), clock_ms("x")),
+            (Some(3_723_000), Some(4_985_000), None)
+        );
     }
 }

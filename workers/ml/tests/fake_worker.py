@@ -28,7 +28,12 @@ def deaf(p, ctx):
 
 
 def fail(p, ctx):
-    raise {"oom": GpuOutOfMemory("x needs 9 MB", needed_mb=9), "missing": ModelMissing("gone", ids=["m"]), "bug": ValueError("boom"), "torch": RuntimeError("CUDA out of memory. Tried to allocate")}[p["kind"]]
+    raise {
+        "oom": GpuOutOfMemory("x needs 9 MB", needed_mb=9),
+        "missing": ModelMissing("gone", ids=["m"]),
+        "bug": ValueError("boom"),
+        "torch": RuntimeError("CUDA out of memory. Tried to allocate"),
+    }[p["kind"]]
 
 
 def native(p, ctx):
@@ -41,9 +46,23 @@ def native(p, ctx):
         k.GetStdHandle.restype = ctypes.c_void_p
         k.GetFileType(ctypes.c_void_p(k.GetStdHandle(-10)))
     os.fstat(0)
-    return {"out": subprocess.run([sys.executable, "-c", "import sys; print(len(sys.stdin.read()))"], capture_output=True, text=True).stdout.strip()}
+    return {
+        "out": subprocess.run(
+            [sys.executable, "-c", "import sys; print(len(sys.stdin.read()))"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+    }
 
 
 sys.modules["kara_worker.methods"] = type(sys)("kara_worker.methods")
-sys.modules["kara_worker.methods"].METHODS = {"echo": echo, "slow": slow, "deaf": deaf, "fail": fail, "native": native, "ensure_models": slow, "nan": lambda p, c: {"v": float("nan")}}
+sys.modules["kara_worker.methods"].METHODS = {
+    "echo": echo,
+    "slow": slow,
+    "deaf": deaf,
+    "fail": fail,
+    "native": native,
+    "ensure_models": slow,
+    "nan": lambda p, c: {"v": float("nan")},
+}
 server.main()

@@ -1,5 +1,7 @@
 use super::ytdlp::{Site, media_info};
-use super::{FetchOptions, FetchProgressFn, FetchedMedia, MediaInfo, MediaSource, Shared, SourceConfig};
+use super::{
+    FetchOptions, FetchProgressFn, FetchedMedia, MediaInfo, MediaSource, Shared, SourceConfig,
+};
 use crate::cache::MediaCache;
 use crate::error::{MediaError, Result};
 use crate::net::{HostGate, ensure_public, parse_web_url, sha256_hex};
@@ -10,7 +12,13 @@ use reqwest::Url;
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
-const SITE: Site = Site { platform: Platform::Other, user_agent: None, variants: &[None], needs_js: false, guarded: true };
+const SITE: Site = Site {
+    platform: Platform::Other,
+    user_agent: None,
+    variants: &[None],
+    needs_js: false,
+    guarded: true,
+};
 
 /// Any other site yt-dlp can read. Addresses on the local network are refused, also when a site redirects to them:
 /// yt-dlp reaches the internet only through [`crate::guard`].
@@ -36,7 +44,11 @@ impl GenericSource {
 
 /// Ids are only unique within a site, so the address itself is the key.
 fn key(url: &Url) -> String {
-    format!("{}-{}", url.host_str().unwrap_or("site").replace(['[', ']', ':'], "_"), &sha256_hex(url.as_str())[..20])
+    format!(
+        "{}-{}",
+        url.host_str().unwrap_or("site").replace(['[', ']', ':'], "_"),
+        &sha256_hex(url.as_str())[..20]
+    )
 }
 
 #[async_trait]
@@ -59,7 +71,12 @@ impl MediaSource for GenericSource {
         Ok(MediaInfo { external_id: key(&url), ..media_info(&v, Platform::Other) })
     }
 
-    async fn fetch(&self, url: &str, opts: &FetchOptions, progress: &FetchProgressFn<'_>) -> Result<FetchedMedia> {
+    async fn fetch(
+        &self,
+        url: &str,
+        opts: &FetchOptions,
+        progress: &FetchProgressFn<'_>,
+    ) -> Result<FetchedMedia> {
         let url = self.check(url).await?;
         self.0.fetch_online(SITE, url.as_str(), Some(key(&url)), opts, progress).await
     }

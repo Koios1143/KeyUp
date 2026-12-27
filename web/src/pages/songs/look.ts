@@ -9,4 +9,5 @@ export function lead(look: SongRow, near: number, narrow: boolean, h: number): n
   return narrow ? 54 + 8 * near : 66 + 16 * near;
 }
 /** 難度的十格刻度，每格填滿多少，0 到 1。 */
-export const ticks = (d: number) => Array.from({ length: 10 }, (_, i) => Math.max(0, Math.min(1, d - i)));
+export const ticks = (d: number) =>
+  Array.from({ length: 10 }, (_, i) => Math.max(0, Math.min(1, d - i)));

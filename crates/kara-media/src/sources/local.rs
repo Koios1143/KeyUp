@@ -1,6 +1,9 @@
 //! Audio and video files on this machine, with their tags, cover art and lyrics.
 
-use super::{AudioFormat, FetchOptions, FetchPhase, FetchProgress, FetchProgressFn, FetchedMedia, MediaInfo, MediaSource, VideoFormat};
+use super::{
+    AudioFormat, FetchOptions, FetchPhase, FetchProgress, FetchProgressFn, FetchedMedia, MediaInfo,
+    MediaSource, VideoFormat,
+};
 use crate::decode::{self, FileProbe};
 use crate::error::{MediaError, Result};
 use crate::net::hex;
@@ -18,8 +21,14 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-const AUDIO: &[&str] = &["mp3", "flac", "m4a", "m4b", "aac", "wav", "ogg", "oga", "opus", "wma", "aif", "aiff", "ape", "wv", "tta", "tak", "dsf", "caf", "mka", "ac3"];
-const VIDEO: &[&str] = &["mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "3gp", "ogv"];
+const AUDIO: &[&str] = &[
+    "mp3", "flac", "m4a", "m4b", "aac", "wav", "ogg", "oga", "opus", "wma", "aif", "aiff", "ape",
+    "wv", "tta", "tak", "dsf", "caf", "mka", "ac3",
+];
+const VIDEO: &[&str] = &[
+    "mp4", "m4v", "mkv", "webm", "mov", "avi", "wmv", "flv", "ts", "m2ts", "mts", "mpg", "mpeg",
+    "vob", "3gp", "ogv",
+];
 const MAX_LYRICS: u64 = 2 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,7 +97,9 @@ pub fn decode_text(bytes: &[u8]) -> String {
 fn sniff(text: &str) -> LyricFormat {
     let timed = text.lines().filter(|l| {
         let l = l.trim_start().as_bytes();
-        l.first() == Some(&b'[') && l.get(1).is_some_and(u8::is_ascii_digit) && l.iter().take(6).any(|c| *c == b':')
+        l.first() == Some(&b'[')
+            && l.get(1).is_some_and(u8::is_ascii_digit)
+            && l.iter().take(6).any(|c| *c == b':')
     });
     if timed.count() >= 2 { LyricFormat::Lrc } else { LyricFormat::Plain }
 }
@@ -107,7 +118,10 @@ fn lyric_format(ext: &str) -> Option<LyricFormat> {
 
 /// `song.lrc` and `song.ja.lrc` next to `song.mp3`.
 fn sidecars(media: &Path) -> Vec<LyricFile> {
-    let (Some(dir), Some(stem)) = (media.parent(), media.file_stem().and_then(|s| s.to_str())) else { return Vec::new() };
+    let (Some(dir), Some(stem)) = (media.parent(), media.file_stem().and_then(|s| s.to_str()))
+    else {
+        return Vec::new();
+    };
     let stem = stem.to_lowercase();
     let mut out = Vec::new();
     for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -116,7 +130,13 @@ fn sidecars(media: &Path) -> Vec<LyricFile> {
         let Some(name) = p.file_stem().and_then(|s| s.to_str()) else { continue };
         let lang = match name.to_lowercase().strip_prefix(&stem) {
             Some("") => None,
-            Some(rest) if rest.starts_with('.') && (3..=11).contains(&rest.len()) && rest[1..].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') => Some(name[name.len() - rest.len() + 1..].to_owned()),
+            Some(rest)
+                if rest.starts_with('.')
+                    && (3..=11).contains(&rest.len())
+                    && rest[1..].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
+            {
+                Some(name[name.len() - rest.len() + 1..].to_owned())
+            }
             _ => continue,
         };
         let small = f.metadata().is_ok_and(|m| m.is_file() && m.len() <= MAX_LYRICS);
@@ -126,7 +146,13 @@ fn sidecars(media: &Path) -> Vec<LyricFile> {
             continue;
         }
         let format = if format == LyricFormat::Plain { sniff(&text) } else { format };
-        out.push(LyricFile { origin: LyricOrigin::User, format, text, name: f.file_name().to_string_lossy().into_owned(), lang });
+        out.push(LyricFile {
+            origin: LyricOrigin::User,
+            format,
+            text,
+            name: f.file_name().to_string_lossy().into_owned(),
+            lang,
+        });
     }
     out.sort_by_key(|l| (l.lang.is_some(), l.format == LyricFormat::Plain, l.name.clone()));
     out
@@ -155,18 +181,33 @@ fn read_tags(p: &Path) -> Tags {
             clean(Some(&all)).or_else(|| get(ItemKey::AlbumArtist))
         });
         t.album = t.album.or_else(|| get(ItemKey::AlbumTitle));
-        t.year = t.year.or_else(|| [ItemKey::RecordingDate, ItemKey::Year, ItemKey::ReleaseDate].into_iter().find_map(get).and_then(|y| year(&y)));
+        t.year = t.year.or_else(|| {
+            [ItemKey::RecordingDate, ItemKey::Year, ItemKey::ReleaseDate]
+                .into_iter()
+                .find_map(get)
+                .and_then(|y| year(&y))
+        });
         for key in [ItemKey::Lyrics, ItemKey::UnsyncLyrics] {
             for text in tag.get_strings(key) {
                 let text = text.replace("\r\n", "\n").replace('\r', "\n");
                 if !text.trim().is_empty() && !t.lyrics.iter().any(|l| l.text == text) {
-                    t.lyrics.push(LyricFile { origin: LyricOrigin::Embedded, format: sniff(&text), text, name: "tag".into(), lang: None });
+                    t.lyrics.push(LyricFile {
+                        origin: LyricOrigin::Embedded,
+                        format: sniff(&text),
+                        text,
+                        name: "tag".into(),
+                        lang: None,
+                    });
                 }
             }
         }
         if t.cover.is_none() {
             let pics = tag.pictures();
-            t.cover = pics.iter().find(|p| p.pic_type() == PictureType::CoverFront).or(pics.first()).map(|p| p.data().to_vec());
+            t.cover = pics
+                .iter()
+                .find(|p| p.pic_type() == PictureType::CoverFront)
+                .or(pics.first())
+                .map(|p| p.data().to_vec());
         }
     }
     if ext(p) == "mp3"
@@ -184,14 +225,39 @@ fn year(s: &str) -> Option<u16> {
 /// ID3 SYLT frame → LRC. `None` when absent or timed in MPEG frames.
 fn synced_id3(p: &Path) -> Option<LyricFile> {
     let mut f = std::io::BufReader::new(std::fs::File::open(p).ok()?);
-    let mpeg = lofty::mpeg::MpegFile::read_from(&mut f, ParseOptions::new().read_properties(false).read_cover_art(false)).ok()?;
+    let mpeg = lofty::mpeg::MpegFile::read_from(
+        &mut f,
+        ParseOptions::new().read_properties(false).read_cover_art(false),
+    )
+    .ok()?;
     let frames = mpeg.id3v2()?.into_iter().filter_map(|fr| match fr {
-        Frame::Binary(b) if fr.id_str() == "SYLT" => SynchronizedTextFrame::parse(&b.data, ParsingMode::BestAttempt, fr.flags()).ok(),
+        Frame::Binary(b) if fr.id_str() == "SYLT" => {
+            SynchronizedTextFrame::parse(&b.data, ParsingMode::BestAttempt, fr.flags()).ok()
+        }
         _ => None,
     });
-    let s = frames.filter(|s| s.timestamp_format == TimestampFormat::MS && matches!(s.content_type, SyncTextContentType::Lyrics | SyncTextContentType::TextTranscription | SyncTextContentType::Other)).max_by_key(|s| s.content.len())?;
+    let s = frames
+        .filter(|s| {
+            s.timestamp_format == TimestampFormat::MS
+                && matches!(
+                    s.content_type,
+                    SyncTextContentType::Lyrics
+                        | SyncTextContentType::TextTranscription
+                        | SyncTextContentType::Other
+                )
+        })
+        .max_by_key(|s| s.content.len())?;
     let text = sylt_to_lrc(&s.content);
-    (!text.is_empty()).then(|| LyricFile { origin: LyricOrigin::Embedded, format: LyricFormat::Lrc, text, name: "SYLT".into(), lang: std::str::from_utf8(&s.language).ok().filter(|l| *l != "XXX" && *l != "und").map(str::to_owned) })
+    (!text.is_empty()).then(|| LyricFile {
+        origin: LyricOrigin::Embedded,
+        format: LyricFormat::Lrc,
+        text,
+        name: "SYLT".into(),
+        lang: std::str::from_utf8(&s.language)
+            .ok()
+            .filter(|l| *l != "XXX" && *l != "und")
+            .map(str::to_owned),
+    })
 }
 
 /// Entries that start with a line break begin a new line; the others continue it word by word.
@@ -238,7 +304,12 @@ fn display_name(p: &Path) -> String {
     let s = p.file_stem().map(|s| s.to_string_lossy().replace('_', " ")).unwrap_or_default();
     let digits = s.bytes().take_while(u8::is_ascii_digit).count();
     let rest = &s[digits..];
-    if (1..=3).contains(&digits) && let Some(r) = [". ", " - ", "- ", ") "].iter().find_map(|sep| rest.strip_prefix(sep)).filter(|r| !r.trim().is_empty()) {
+    if (1..=3).contains(&digits)
+        && let Some(r) = [". ", " - ", "- ", ") "]
+            .iter()
+            .find_map(|sep| rest.strip_prefix(sep))
+            .filter(|r| !r.trim().is_empty())
+    {
         return r.trim().to_owned();
     }
     s.trim().to_owned()
@@ -246,7 +317,11 @@ fn display_name(p: &Path) -> String {
 
 /// `C:\x\song.mp3`, `/x/song.mp3` or `file:///…`
 fn to_path(raw: &str) -> Option<PathBuf> {
-    let p = if raw.starts_with("file://") { reqwest::Url::parse(raw).ok()?.to_file_path().ok()? } else { PathBuf::from(raw) };
+    let p = if raw.starts_with("file://") {
+        reqwest::Url::parse(raw).ok()?.to_file_path().ok()?
+    } else {
+        PathBuf::from(raw)
+    };
     p.is_absolute().then_some(p)
 }
 
@@ -281,7 +356,9 @@ impl LocalSource {
                     } else if kind.is_file() && is_media(&f.path()) {
                         out.push(f.path());
                         if out.len() >= MAX {
-                            return Err(MediaError::invalid(format!("folder holds more than {MAX} files")));
+                            return Err(MediaError::invalid(format!(
+                                "folder holds more than {MAX} files"
+                            )));
                         }
                     }
                 }
@@ -299,17 +376,30 @@ impl LocalSource {
         }
         let ff = self.tools.ffmpeg().await?;
         let probe = decode::probe(&ff, path).await?;
-        let audio = probe.audio.clone().ok_or_else(|| MediaError::unsupported("file has no sound"))?;
+        let audio =
+            probe.audio.clone().ok_or_else(|| MediaError::unsupported("file has no sound"))?;
         let p = path.to_owned();
-        let (tags, sidecars, id) = tokio::task::spawn_blocking(move || (read_tags(&p), sidecars(&p), fingerprint(&p))).await.map_err(|e| MediaError::internal(e.to_string()))?;
+        let (tags, sidecars, id) =
+            tokio::task::spawn_blocking(move || (read_tags(&p), sidecars(&p), fingerprint(&p)))
+                .await
+                .map_err(|e| MediaError::internal(e.to_string()))?;
         let from_probe = |k: &str| clean(probe.tags.get(k).map(String::as_str));
         let name = display_name(path);
         let title = tags.title.or_else(|| from_probe("title"));
-        let artist = tags.artist.or_else(|| from_probe("artist")).or_else(|| from_probe("album_artist"));
+        let artist =
+            tags.artist.or_else(|| from_probe("artist")).or_else(|| from_probe("album_artist"));
         let mut lyrics = sidecars;
         lyrics.extend(tags.lyrics);
-        if let Some(text) = from_probe("lyrics").filter(|t| !lyrics.iter().any(|l| l.text.trim() == t.trim())) {
-            lyrics.push(LyricFile { origin: LyricOrigin::Embedded, format: sniff(&text), text, name: "tag".into(), lang: None });
+        if let Some(text) =
+            from_probe("lyrics").filter(|t| !lyrics.iter().any(|l| l.text.trim() == t.trim()))
+        {
+            lyrics.push(LyricFile {
+                origin: LyricOrigin::Embedded,
+                format: sniff(&text),
+                text,
+                name: "tag".into(),
+                lang: None,
+            });
         }
         // Tags sometimes hold a whole video title, so the tag text is parsed as well.
         let mut guess = parse_title(title.as_deref().unwrap_or(&name), None);
@@ -327,7 +417,17 @@ impl LocalSource {
             album: tags.album.or_else(|| from_probe("album")),
             year: tags.year.or_else(|| from_probe("date").and_then(|d| year(&d))),
             guess,
-            videos: probe.video.iter().map(|v| VideoFormat { width: v.width, height: v.height, fps: v.fps, codec: v.codec.clone(), bytes: None }).collect(),
+            videos: probe
+                .video
+                .iter()
+                .map(|v| VideoFormat {
+                    width: v.width,
+                    height: v.height,
+                    fps: v.fps,
+                    codec: v.codec.clone(),
+                    bytes: None,
+                })
+                .collect(),
             audios: vec![AudioFormat { codec: audio.codec, kbps: 0.0, bytes: None }],
             lyrics,
             ..MediaInfo::empty(Platform::Local)
@@ -345,10 +445,21 @@ impl LocalSource {
             }
             let dir = p.parent()?;
             let stem = p.file_stem()?.to_str()?.to_owned();
-            let files: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|f| f.path()).filter(|f| ["jpg", "jpeg", "png", "webp"].contains(&ext(f).as_str())).collect();
+            let files: Vec<PathBuf> = std::fs::read_dir(dir)
+                .ok()?
+                .flatten()
+                .map(|f| f.path())
+                .filter(|f| ["jpg", "jpeg", "png", "webp"].contains(&ext(f).as_str()))
+                .collect();
             [stem.as_str(), "cover", "folder", "front", "album"]
                 .iter()
-                .find_map(|n| files.iter().find(|f| f.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case(n))))
+                .find_map(|n| {
+                    files.iter().find(|f| {
+                        f.file_stem()
+                            .and_then(|s| s.to_str())
+                            .is_some_and(|s| s.eq_ignore_ascii_case(n))
+                    })
+                })
                 .filter(|f| std::fs::metadata(f).is_ok_and(|m| m.len() < 30 << 20))
                 .and_then(|f| std::fs::read(f).ok())
         })
@@ -378,7 +489,12 @@ impl MediaSource for LocalSource {
     }
 
     /// Returns the original file; nothing is copied. `cover` is always empty, see [`LocalSource::cover`].
-    async fn fetch(&self, url: &str, opts: &FetchOptions, progress: &FetchProgressFn<'_>) -> Result<FetchedMedia> {
+    async fn fetch(
+        &self,
+        url: &str,
+        opts: &FetchOptions,
+        progress: &FetchProgressFn<'_>,
+    ) -> Result<FetchedMedia> {
         let p = to_path(url).ok_or_else(|| MediaError::invalid("path must be absolute"))?;
         let (info, probe, _) = tokio::select! {
             r = self.read(&p) => r?,
@@ -389,8 +505,21 @@ impl MediaSource for LocalSource {
         {
             return Err(MediaError::invalid("file is longer than the limit"));
         }
-        progress(FetchProgress { phase: FetchPhase::Finishing, value: 1.0, done_bytes: 0, total_bytes: None, bytes_per_s: None });
-        Ok(FetchedMedia { info, video: (opts.video && probe.video.is_some()).then(|| p.clone()), audio: p, cover: None, from_cache: false, video_error: None })
+        progress(FetchProgress {
+            phase: FetchPhase::Finishing,
+            value: 1.0,
+            done_bytes: 0,
+            total_bytes: None,
+            bytes_per_s: None,
+        });
+        Ok(FetchedMedia {
+            info,
+            video: (opts.video && probe.video.is_some()).then(|| p.clone()),
+            audio: p,
+            cover: None,
+            from_cache: false,
+            video_error: None,
+        })
     }
 }
 
@@ -411,7 +540,10 @@ mod tests {
         let zh = "[00:01.00]今夜的灯火慢慢熄灭\n[00:05.00]我们在车站等待最后一班列车\n";
         let (gbk, ..) = encoding_rs::GBK.encode(zh);
         assert_eq!(decode_text(&gbk), zh);
-        let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("早安\r\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("早安\r\n".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
         assert_eq!(decode_text(&utf16), "早安\n");
     }
 
@@ -426,19 +558,40 @@ mod tests {
         w("Song 2.lrc", "[00:01.00]other song");
         w("Song.empty.lrc", " ");
         let l = sidecars(&d.path().join("Song.mp3"));
-        assert_eq!(l.iter().map(|l| (l.name.as_str(), l.format, l.lang.as_deref())).collect::<Vec<_>>(), [("Song.txt", LyricFormat::Lrc, None), ("song.lrc", LyricFormat::Lrc, None), ("Song.ja.srt", LyricFormat::Srt, Some("ja"))]);
+        assert_eq!(
+            l.iter().map(|l| (l.name.as_str(), l.format, l.lang.as_deref())).collect::<Vec<_>>(),
+            [
+                ("Song.txt", LyricFormat::Lrc, None),
+                ("song.lrc", LyricFormat::Lrc, None),
+                ("Song.ja.srt", LyricFormat::Srt, Some("ja"))
+            ]
+        );
     }
 
     #[test]
     fn synced_lyrics_become_lrc() {
-        let words = [(1000, "Pa".to_owned()), (1500, "per".to_owned()), (3000, "\nLan".to_owned()), (3500, "terns".to_owned())];
-        assert_eq!(sylt_to_lrc(&words), "[00:01.00]<00:01.00>Pa<00:01.50>per\n[00:03.00]<00:03.00>Lan<00:03.50>terns");
-        assert_eq!(sylt_to_lrc(&[(61_230, "one".into()), (62_000, "two".into())]), "[01:01.23]one\n[01:02.00]two");
+        let words = [
+            (1000, "Pa".to_owned()),
+            (1500, "per".to_owned()),
+            (3000, "\nLan".to_owned()),
+            (3500, "terns".to_owned()),
+        ];
+        assert_eq!(
+            sylt_to_lrc(&words),
+            "[00:01.00]<00:01.00>Pa<00:01.50>per\n[00:03.00]<00:03.00>Lan<00:03.50>terns"
+        );
+        assert_eq!(
+            sylt_to_lrc(&[(61_230, "one".into()), (62_000, "two".into())]),
+            "[01:01.23]one\n[01:02.00]two"
+        );
     }
 
     #[test]
     fn names_and_paths() {
-        assert_eq!(display_name(Path::new("/m/01 - Mara_Quill - Lanterns.mp3")), "Mara Quill - Lanterns");
+        assert_eq!(
+            display_name(Path::new("/m/01 - Mara_Quill - Lanterns.mp3")),
+            "Mara Quill - Lanterns"
+        );
         assert_eq!(display_name(Path::new("/m/1999.mp3")), "1999");
         assert_eq!(display_name(Path::new("/m/07. x.mp3")), "x");
         assert!(to_path("relative.mp3").is_none() && to_path("https://a.com/x.mp3").is_none());

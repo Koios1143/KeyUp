@@ -1,5 +1,5 @@
-use kara_core::{Chart, Lang, Line, LyricOrigin, Note, Part, SectionKind, Token};
 use crate::formats::limits::{MAX_META, MAX_NOTE_CHARS, cut};
+use kara_core::{Chart, Lang, Line, LyricOrigin, Note, Part, SectionKind, Token};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -22,7 +22,11 @@ pub struct SongQuery {
 impl SongQuery {
     pub fn new(title: impl Into<String>, artist: impl Into<String>) -> Self {
         let artist = artist.into();
-        Self { title: title.into(), artist: (!artist.trim().is_empty()).then_some(artist), ..Self::default() }
+        Self {
+            title: title.into(),
+            artist: (!artist.trim().is_empty()).then_some(artist),
+            ..Self::default()
+        }
     }
     pub fn duration(mut self, ms: u32) -> Self {
         self.duration_ms = Some(ms);
@@ -196,7 +200,8 @@ impl RawLyrics {
                 let units = crate::text::unit_count(&self.lines[i].text).max(1) as u32;
                 let natural = s.saturating_add((units * 450).clamp(1500, 12_000));
                 let next = starts[i + 1..].iter().flatten().copied().find(|&n| n > s);
-                self.lines[i].end_ms = Some(next.map_or(natural, |n| n.min(natural.max(s.saturating_add(1)))));
+                self.lines[i].end_ms =
+                    Some(next.map_or(natural, |n| n.min(natural.max(s.saturating_add(1)))));
             }
         }
     }
@@ -214,7 +219,13 @@ impl RawLyrics {
                 words: l
                     .tokens
                     .iter()
-                    .map(|t| RawWord { text: t.text.clone(), start_ms: shift(t.start_ms), end_ms: shift(t.end_ms), ruby: t.ruby.clone(), roman: t.roman.clone() })
+                    .map(|t| RawWord {
+                        text: t.text.clone(),
+                        start_ms: shift(t.start_ms),
+                        end_ms: shift(t.end_ms),
+                        ruby: t.ruby.clone(),
+                        roman: t.roman.clone(),
+                    })
                     .collect(),
                 translations: l.translations.clone(),
                 part: Some(l.part),
@@ -240,7 +251,12 @@ impl RawLyrics {
                 let start = l.start_ms.unwrap_or(0);
                 let end = l.end_ms.unwrap_or(start).max(start);
                 let words = if l.words.is_empty() {
-                    vec![RawWord { text: l.text.clone(), start_ms: start, end_ms: end, ..RawWord::default() }]
+                    vec![RawWord {
+                        text: l.text.clone(),
+                        start_ms: start,
+                        end_ms: end,
+                        ..RawWord::default()
+                    }]
                 } else {
                     l.words.clone()
                 };
@@ -253,7 +269,14 @@ impl RawLyrics {
                     spoken: None,
                     tokens: words
                         .into_iter()
-                        .map(|w| Token { text: w.text, start_ms: w.start_ms, end_ms: w.end_ms, ruby: w.ruby, roman: w.roman, confidence: 1.0 })
+                        .map(|w| Token {
+                            text: w.text,
+                            start_ms: w.start_ms,
+                            end_ms: w.end_ms,
+                            ruby: w.ruby,
+                            roman: w.roman,
+                            confidence: 1.0,
+                        })
                         .collect(),
                     translations: l.translations.clone(),
                     origin: self.origin,
@@ -302,7 +325,12 @@ impl RawLine {
             text: self.text.chars().skip(a).take(b.saturating_sub(a)).collect(),
             words: Vec::new(),
             translations: self.translations.clone(),
-            rubies: self.rubies.iter().filter(|r| r.start >= a && r.start + r.len <= b).map(|r| RubySpan { start: r.start - a, ..r.clone() }).collect(),
+            rubies: self
+                .rubies
+                .iter()
+                .filter(|r| r.start >= a && r.start + r.len <= b)
+                .map(|r| RubySpan { start: r.start - a, ..r.clone() })
+                .collect(),
             ..self.clone()
         };
         if a > 0 || b < total {
@@ -313,7 +341,11 @@ impl RawLine {
             let n = w.text.chars().count();
             let (s, e) = (pos.max(a), (pos + n).min(b));
             if s < e {
-                let at = |c: usize| w.start_ms + ((w.end_ms.saturating_sub(w.start_ms)) as usize * (c - pos) / n.max(1)) as u32;
+                let at = |c: usize| {
+                    w.start_ms
+                        + ((w.end_ms.saturating_sub(w.start_ms)) as usize * (c - pos) / n.max(1))
+                            as u32
+                };
                 out.words.push(RawWord {
                     text: w.text.chars().skip(s - pos).take(e - s).collect(),
                     start_ms: at(s),
@@ -331,9 +363,7 @@ impl RawLine {
             if b < total {
                 out.end_ms = Some(l.end_ms);
             }
-        } else if estimate
-            && let (Some(s), Some(e)) = (self.start_ms, self.end_ms)
-        {
+        } else if estimate && let (Some(s), Some(e)) = (self.start_ms, self.end_ms) {
             let at = |c: usize| s + (e.saturating_sub(s) as usize * c / total.max(1)) as u32;
             out.start_ms = Some(at(a));
             out.end_ms = Some(at(b));
@@ -343,7 +373,13 @@ impl RawLine {
 
     /// Deletes chars `a..b` from text and words.
     pub(crate) fn remove(&mut self, a: usize, b: usize) {
-        let keep = |s: &str, off: usize| s.chars().enumerate().filter(|(i, _)| !(a..b).contains(&(i + off))).map(|x| x.1).collect::<String>();
+        let keep = |s: &str, off: usize| {
+            s.chars()
+                .enumerate()
+                .filter(|(i, _)| !(a..b).contains(&(i + off)))
+                .map(|x| x.1)
+                .collect::<String>()
+        };
         self.text = keep(&self.text, 0);
         let mut pos = 0;
         for w in &mut self.words {

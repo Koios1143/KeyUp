@@ -55,7 +55,8 @@ pub(crate) fn tempo(samples: &[Sample]) -> f32 {
         return 1.0;
     }
     // A cut also produces a slope; a real tempo change leaves small, even residuals.
-    let mut r: Vec<(f32, f32)> = samples.iter().map(|s| (s.delta - k * s.source, s.weight)).collect();
+    let mut r: Vec<(f32, f32)> =
+        samples.iter().map(|s| (s.delta - k * s.source, s.weight)).collect();
     let mid = weighted_median(&mut r);
     let close = samples.iter().filter(|s| (s.delta - k * s.source - mid).abs() < 700.0).count();
     if close * 10 >= samples.len() * 7 { 1.0 + k } else { 1.0 }
@@ -64,7 +65,10 @@ pub(crate) fn tempo(samples: &[Sample]) -> f32 {
 /// Piecewise-constant fit that ignores outliers. A new piece must explain enough to be
 /// worth it, so noise does not cut a song into ribbons.
 pub(crate) fn pieces(samples: &[Sample], tempo: f32) -> Vec<TimingPiece> {
-    let v: Vec<Sample> = samples.iter().map(|s| Sample { delta: s.delta - (tempo - 1.0) * s.source, ..*s }).collect();
+    let v: Vec<Sample> = samples
+        .iter()
+        .map(|s| Sample { delta: s.delta - (tempo - 1.0) * s.source, ..*s })
+        .collect();
     let n = v.len();
     if n == 0 {
         return Vec::new();
@@ -100,7 +104,11 @@ pub(crate) fn pieces(samples: &[Sample], tempo: f32) -> Vec<TimingPiece> {
         let to = if e < n { v[e].line } else { usize::MAX };
         match res.last_mut() {
             Some(p) if (p.offset_ms as f32 - m).abs() < 700.0 => p.to = to,
-            _ => res.push(TimingPiece { from: if s == 0 { 0 } else { v[s].line }, to, offset_ms: m.round() as i32 }),
+            _ => res.push(TimingPiece {
+                from: if s == 0 { 0 } else { v[s].line },
+                to,
+                offset_ms: m.round() as i32,
+            }),
         }
     }
     res
@@ -114,20 +122,34 @@ mod tests {
     }
     #[test]
     fn constant_with_outliers() {
-        let s: Vec<_> = (0..30).map(|i| line(i, i as f32 * 4000.0, if i % 7 == 3 { 9000.0 } else { 1200.0 + (i % 3) as f32 * 80.0 })).collect();
+        let s: Vec<_> = (0..30)
+            .map(|i| {
+                line(
+                    i,
+                    i as f32 * 4000.0,
+                    if i % 7 == 3 { 9000.0 } else { 1200.0 + (i % 3) as f32 * 80.0 },
+                )
+            })
+            .collect();
         let p = pieces(&s, tempo(&s));
         assert_eq!(p.len(), 1, "{p:?}");
         assert!((p[0].offset_ms - 1280).abs() < 120);
     }
     #[test]
     fn cut_gives_two_pieces() {
-        let s: Vec<_> = (0..24).map(|i| line(i, i as f32 * 4000.0, if i < 12 { 0.0 } else { -20_000.0 })).collect();
+        let s: Vec<_> = (0..24)
+            .map(|i| line(i, i as f32 * 4000.0, if i < 12 { 0.0 } else { -20_000.0 }))
+            .collect();
         let p = pieces(&s, tempo(&s));
-        assert_eq!(p.iter().map(|p| (p.from, p.offset_ms)).collect::<Vec<_>>(), [(0, 0), (12, -20_000)]);
+        assert_eq!(
+            p.iter().map(|p| (p.from, p.offset_ms)).collect::<Vec<_>>(),
+            [(0, 0), (12, -20_000)]
+        );
     }
     #[test]
     fn sped_up_copy() {
-        let s: Vec<_> = (0..30).map(|i| line(i, i as f32 * 5000.0, i as f32 * 5000.0 * -0.2 + 300.0)).collect();
+        let s: Vec<_> =
+            (0..30).map(|i| line(i, i as f32 * 5000.0, i as f32 * 5000.0 * -0.2 + 300.0)).collect();
         let t = tempo(&s);
         assert!((t - 0.8).abs() < 0.005, "{t}");
         assert_eq!(pieces(&s, t).len(), 1);

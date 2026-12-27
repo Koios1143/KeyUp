@@ -1,13 +1,34 @@
-
-
 model! {
     /// 穩定的錯誤代碼。介面依代碼顯示翻譯後的文字，不直接顯示 message。
     pub enum ErrorCode {
-        NotFound, InvalidInput, Unauthorized, Forbidden, Conflict, RateLimited, Offline,
-        SourceUnavailable, SourceNeedsLogin, SourceGeoBlocked, SourceToolOutdated, UnsupportedFormat,
-        DiskFull, GpuOutOfMemory, ModelMissing, ModelFailed, WorkerUnavailable, LyricsNotFound,
-        AudioDeviceUnavailable, FeatureDisabled, Cancelled, Internal,
-        QueueDuplicate, QueueLimit, QueueFull, QueueLocked, SongNotReady, RoomFull,
+        NotFound,
+        InvalidInput,
+        Unauthorized,
+        Forbidden,
+        Conflict,
+        RateLimited,
+        Offline,
+        SourceUnavailable,
+        SourceNeedsLogin,
+        SourceGeoBlocked,
+        SourceToolOutdated,
+        UnsupportedFormat,
+        DiskFull,
+        GpuOutOfMemory,
+        ModelMissing,
+        ModelFailed,
+        WorkerUnavailable,
+        LyricsNotFound,
+        AudioDeviceUnavailable,
+        FeatureDisabled,
+        Cancelled,
+        Internal,
+        QueueDuplicate,
+        QueueLimit,
+        QueueFull,
+        QueueLocked,
+        SongNotReady,
+        RoomFull,
         /// 房間數量已達上限。
         RoomLimit,
         /// 被主持人移出房間，暫時不能再加入。
@@ -49,7 +70,11 @@ model! {
 
 model! {
     /// 待唱上限：`max` 首；`SongTooLong` 時是幾分鐘。`personal` 是房主替這個帳號另外設定的，否則是所有人的規則。
-    pub struct LimitHit { pub max: u32, pub personal: bool, pub name: Option<String> }
+    pub struct LimitHit {
+        pub max: u32,
+        pub personal: bool,
+        pub name: Option<String>,
+    }
 }
 
 model! {
@@ -80,16 +105,37 @@ model! {
 
 impl ApiError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        let retryable = matches!(code, ErrorCode::RateLimited | ErrorCode::Offline | ErrorCode::SourceUnavailable | ErrorCode::GpuOutOfMemory | ErrorCode::WorkerUnavailable | ErrorCode::FileHeld);
-        Self { code, message: message.into(), retryable, items: vec![], limit: None, css: vec![], file: None }
+        let retryable = matches!(
+            code,
+            ErrorCode::RateLimited
+                | ErrorCode::Offline
+                | ErrorCode::SourceUnavailable
+                | ErrorCode::GpuOutOfMemory
+                | ErrorCode::WorkerUnavailable
+                | ErrorCode::FileHeld
+        );
+        Self {
+            code,
+            message: message.into(),
+            retryable,
+            items: vec![],
+            limit: None,
+            css: vec![],
+            file: None,
+        }
     }
 }
 impl ApiError {
     pub fn song_too_long(minutes: u32) -> Self {
-        Self { limit: Some(Box::new(LimitHit { max: minutes, personal: false, name: None })), ..Self::new(ErrorCode::SongTooLong, format!("longer than {minutes} minutes")) }
+        Self {
+            limit: Some(Box::new(LimitHit { max: minutes, personal: false, name: None })),
+            ..Self::new(ErrorCode::SongTooLong, format!("longer than {minutes} minutes"))
+        }
     }
 }
 impl std::fmt::Display for ApiError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { write!(f, "{:?}: {}", self.code, self.message) }
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:?}: {}", self.code, self.message)
+    }
 }
 impl std::error::Error for ApiError {}

@@ -28,7 +28,10 @@ fn song() -> Vec<f32> {
 fn melody() -> F0Track {
     let (mut n, mut cents) = (rand(5), vec![]);
     while cents.len() < SECS * 100 {
-        cents.extend(vec![(5700.0 + (n().abs() * 14.0).floor() * 100.0) as u16; 18 + (n().abs() * 50.0) as usize]);
+        cents.extend(vec![
+            (5700.0 + (n().abs() * 14.0).floor() * 100.0) as u16;
+            18 + (n().abs() * 50.0) as usize
+        ]);
         cents.extend(vec![0; if n() > 0.6 { 40 } else { 0 }]);
     }
     F0Track { hop_ms: 10.0, rms_db: vec![-20; cents.len()], cents }
@@ -37,7 +40,11 @@ fn sing(m: &F0Track, late_ms: f64, up: f64) -> Vec<f32> {
     let (mut phase, mut level, mut hz) = (0.0f64, 0.0f32, 220.0);
     (0..SECS * 48_000)
         .map(|i| {
-            let c = usize::try_from(((i as f64 / 48.0 - late_ms) / 10.0).floor() as i64).ok().and_then(|i| m.cents.get(i)).copied().unwrap_or(0);
+            let c = usize::try_from(((i as f64 / 48.0 - late_ms) / 10.0).floor() as i64)
+                .ok()
+                .and_then(|i| m.cents.get(i))
+                .copied()
+                .unwrap_or(0);
             if c > 0 {
                 hz = 440.0 * 2f64.powf((c as f64 / 100.0 + up - 69.0) / 12.0);
             }
@@ -65,7 +72,14 @@ fn speakers_are_exact_and_singing_is_a_hint() {
     let (paths, line) = (SongPaths::from_dir(&d), melody());
     let meta = |key: i8| VoiceMeta { rate: 1.0, keys: vec![KeyMark { at_ms: 0.0, key }], fx: None };
     let find = |voice: &[f32], room: Option<&[f32]>, key: i8| {
-        write(&raw, &voice.iter().enumerate().map(|(i, v)| v + room.map_or(0.0, |r| r.get(i).unwrap_or(&0.0) * 0.02)).collect::<Vec<_>>());
+        write(
+            &raw,
+            &voice
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v + room.map_or(0.0, |r| r.get(i).unwrap_or(&0.0) * 0.02))
+                .collect::<Vec<_>>(),
+        );
         delay(&paths, &raw, Some(&line), &meta(key), &mut |_| true).unwrap()
     };
     let speaker = |ms| TakeDelay { delay_ms: Some(ms), sure: true, by: Some(DelayBy::Speaker) };
@@ -82,7 +96,10 @@ fn speakers_are_exact_and_singing_is_a_hint() {
     assert_eq!(find(&sing(&line, 200.0, 3.0), Some(&heard), 3), speaker(-200.0));
     // Headphones.
     let r = find(&sing(&line, 180.0, -9.0), None, 3);
-    assert!(!r.sure && r.by == Some(DelayBy::Singing) && (r.delay_ms.unwrap() + 180.0).abs() < 15.0, "{r:?}");
+    assert!(
+        !r.sure && r.by == Some(DelayBy::Singing) && (r.delay_ms.unwrap() + 180.0).abs() < 15.0,
+        "{r:?}"
+    );
     assert_eq!(find(&sing(&line, 30.0, 0.0), None, 0), nothing, "just a habit");
     // Something else is playing in the room than what the singer heard.
     assert_eq!(find(&sing(&line, 0.0, 0.0), Some(&late(&music, 400.0)), 0), nothing);

@@ -44,6 +44,7 @@ def tokenize(text: str) -> list[tuple[str, int, int]]:
 
 # -- Chinese -----------------------------------------------------------------
 
+
 def _context(tokens: list[str]) -> tuple[str, list[int]]:
     """The joined line and the token index of each character."""
     text, own = "", []
@@ -57,7 +58,15 @@ def _context(tokens: list[str]) -> tuple[str, list[int]]:
 
 
 def _latin(s: str) -> str:
-    s = unicodedata.normalize("NFKD", s.replace("ß", "ss").replace("ø", "o").replace("æ", "ae").replace("œ", "oe").replace("đ", "d").replace("ł", "l"))
+    s = unicodedata.normalize(
+        "NFKD",
+        s.replace("ß", "ss")
+        .replace("ø", "o")
+        .replace("æ", "ae")
+        .replace("œ", "oe")
+        .replace("đ", "d")
+        .replace("ł", "l"),
+    )
     return re.sub(r"[^a-z']", "", s.lower().replace("’", "'"))
 
 
@@ -67,7 +76,10 @@ def _mandarin(text: str) -> list[str]:
     out: list[str] = []
     for part in re.findall(rf"[{_HAN}]+|[^{_HAN}]", text):  # phrase context disambiguates readings
         if re.match(rf"[{_HAN}]", part):
-            r = [p[0].replace("ü", "u").replace("v", "u") for p in pinyin(part, style=Style.NORMAL, errors=lambda x: [""] * len(x))]
+            r = [
+                p[0].replace("ü", "u").replace("v", "u")
+                for p in pinyin(part, style=Style.NORMAL, errors=lambda x: [""] * len(x))
+            ]
             out += r if len(r) == len(part) else [""] * len(part)
         else:
             out.append("")
@@ -88,7 +100,9 @@ def _cantonese(text: str) -> list[str]:
 def _taibun():
     from taibun import Converter
 
-    return Converter(system="Tailo", dialect="south", format="strip", delimiter=" ", convert_non_cjk=False)
+    return Converter(
+        system="Tailo", dialect="south", format="strip", delimiter=" ", convert_non_cjk=False
+    )
 
 
 def _hokkien(text: str) -> list[str]:
@@ -96,7 +110,11 @@ def _hokkien(text: str) -> list[str]:
     for part in re.findall(rf"[{_HAN}]+|[^{_HAN}]", text):
         if re.match(rf"[{_HAN}]", part):
             r = re.sub(r"[^a-zA-Z ]", " ", conv.get(part)).lower().split()
-            out += r if len(r) == len(part) else [(re.sub(r"[^a-z]", "", conv.get(c).lower())) for c in part]
+            out += (
+                r
+                if len(r) == len(part)
+                else [(re.sub(r"[^a-z]", "", conv.get(c).lower())) for c in part]
+            )
         else:
             out.append("")
     return out
@@ -128,7 +146,22 @@ def _hangul(tokens: list[str]) -> list[str]:
     return out
 
 
-_LIAISON = {1: "g", 2: "kk", 4: "n", 7: "d", 8: "r", 16: "m", 17: "b", 19: "s", 20: "ss", 22: "j", 23: "ch", 24: "k", 25: "t", 26: "p"}
+_LIAISON = {
+    1: "g",
+    2: "kk",
+    4: "n",
+    7: "d",
+    8: "r",
+    16: "m",
+    17: "b",
+    19: "s",
+    20: "ss",
+    22: "j",
+    23: "ch",
+    24: "k",
+    25: "t",
+    26: "p",
+}
 
 
 def jamo(s: str) -> str:
@@ -136,6 +169,7 @@ def jamo(s: str) -> str:
 
 
 # -- Japanese ----------------------------------------------------------------
+
 
 @functools.lru_cache(1)
 def _tagger():
@@ -154,7 +188,15 @@ def kana(tokens: list[str]) -> list[str]:
     out = [""] * len(tokens)
     pos = 0
     with _lock:
-        words = [(w.surface, getattr(w.feature, "kana", None), getattr(w.feature, "pron", None), getattr(w.feature, "pos1", "")) for w in _tagger()(text)]
+        words = [
+            (
+                w.surface,
+                getattr(w.feature, "kana", None),
+                getattr(w.feature, "pron", None),
+                getattr(w.feature, "pos1", ""),
+            )
+            for w in _tagger()(text)
+        ]
     for surface, k, pron, pos1 in words:
         at = text.find(surface, pos)
         if at < 0:
@@ -195,13 +237,58 @@ def _spread(surface: str, read: str) -> list[str]:
 
 
 _KANA_ROMAN = {
-    "あ": "a", "い": "i", "う": "u", "え": "e", "お": "o", "ん": "n", "を": "o", "ゔ": "v", "ー": "", "っ": "",
-    "ぁ": "a", "ぃ": "i", "ぅ": "u", "ぇ": "e", "ぉ": "o", "ゃ": "ya", "ゅ": "yu", "ょ": "yo", "ゎ": "wa", "ゐ": "i", "ゑ": "e",
+    "あ": "a",
+    "い": "i",
+    "う": "u",
+    "え": "e",
+    "お": "o",
+    "ん": "n",
+    "を": "o",
+    "ゔ": "v",
+    "ー": "",
+    "っ": "",
+    "ぁ": "a",
+    "ぃ": "i",
+    "ぅ": "u",
+    "ぇ": "e",
+    "ぉ": "o",
+    "ゃ": "ya",
+    "ゅ": "yu",
+    "ょ": "yo",
+    "ゎ": "wa",
+    "ゐ": "i",
+    "ゑ": "e",
 }
-for _row, _c in {"かきくけこ": "k", "がぎぐげご": "g", "さしすせそ": "s", "ざじずぜぞ": "z", "たちつてと": "t", "だぢづでど": "d", "なにぬねの": "n",
-                 "はひふへほ": "h", "ばびぶべぼ": "b", "ぱぴぷぺぽ": "p", "まみむめも": "m", "らりるれろ": "r"}.items():
+for _row, _c in {
+    "かきくけこ": "k",
+    "がぎぐげご": "g",
+    "さしすせそ": "s",
+    "ざじずぜぞ": "z",
+    "たちつてと": "t",
+    "だぢづでど": "d",
+    "なにぬねの": "n",
+    "はひふへほ": "h",
+    "ばびぶべぼ": "b",
+    "ぱぴぷぺぽ": "p",
+    "まみむめも": "m",
+    "らりるれろ": "r",
+}.items():
     _KANA_ROMAN.update({k: _c + v for k, v in zip(_row, "aiueo")})
-_KANA_ROMAN.update({"や": "ya", "ゆ": "yu", "よ": "yo", "わ": "wa", "し": "shi", "ち": "chi", "つ": "tsu", "ふ": "fu", "じ": "ji", "ぢ": "ji", "づ": "zu"})
+_KANA_ROMAN.update(
+    {
+        "や": "ya",
+        "ゆ": "yu",
+        "よ": "yo",
+        "わ": "wa",
+        "し": "shi",
+        "ち": "chi",
+        "つ": "tsu",
+        "ふ": "fu",
+        "じ": "ji",
+        "ぢ": "ji",
+        "づ": "zu",
+    }
+)
 
 
 def kana_roman(s: str) -> str:
@@ -232,7 +319,9 @@ def _english_number(n: int) -> str:
         return _english_number(n // 100) + _english_number(n % 100)
     for size, name in ((1_000_000, "million"), (1000, "thousand"), (100, "hundred")):
         if n >= size:
-            return _english_number(n // size) + name + (_english_number(n % size) if n % size else "")
+            return (
+                _english_number(n // size) + name + (_english_number(n % size) if n % size else "")
+            )
     return ""
 
 
@@ -249,6 +338,7 @@ def _han_number(n: int, zero: str = "零") -> str:
 
 def _read_numbers(tokens: list[str], lang: str) -> list[str]:
     """Digits as words of the language; readings then come from the same path as other text."""
+
     def say(m: re.Match) -> str:
         n = int(m.group())
         if n > 99_999_999:
@@ -263,12 +353,15 @@ _KO_HAN = dict(zip("零一二三四五六七八九十百千万", "영일이삼�
 
 # -- public ------------------------------------------------------------------
 
+
 def romanise(tokens: list[str], lang: str) -> list[str]:
     """Lower-case a-z spelling of how each token sounds."""
     tokens = [unicodedata.normalize("NFKC", t) for t in tokens]
     spoken = _read_numbers(tokens, lang)
     if lang == "ko":
-        spoken = ["".join(_KO_HAN.get(c, c) for c in s) if s != t else s for s, t in zip(spoken, tokens)]
+        spoken = [
+            "".join(_KO_HAN.get(c, c) for c in s) if s != t else s for s, t in zip(spoken, tokens)
+        ]
     text, own = _context(spoken)
     out = [""] * len(spoken)
     if re.search(f"[{_HAN}]", text) and lang != "ja":
@@ -288,7 +381,13 @@ def romanise(tokens: list[str], lang: str) -> list[str]:
     return out
 
 
-def symbols(tokens: list[str], lang: str, style: str, vocab: dict[str, int], sung: list[str | None] | None = None) -> list[list[str]]:
+def symbols(
+    tokens: list[str],
+    lang: str,
+    style: str,
+    vocab: dict[str, int],
+    sung: list[str | None] | None = None,
+) -> list[list[str]]:
     """style: roman (a-z), upper (A-Z), kana (Japanese wav2vec2), lyrics (w2v-bert-lyrics).
     sung: hiragana of the tokens whose reading is known better than from the dictionary."""
     sung = sung or [None] * len(tokens)
@@ -300,18 +399,32 @@ def symbols(tokens: list[str], lang: str, style: str, vocab: dict[str, int], sun
     elif style == "kana":
         latin = romanise(tokens, "en")
         sym = []
-        for t, k, r in zip(tokens, [k if s is None else s for k, s in zip(kana(_read_numbers(tokens, "ja")), sung)], latin):
+        for t, k, r in zip(
+            tokens,
+            [k if s is None else s for k, s in zip(kana(_read_numbers(tokens, "ja")), sung)],
+            latin,
+        ):
             # Text as written is what this model learned; the reading is the fallback.
             own = [c for c in unicodedata.normalize("NFKC", t) if c in vocab and has_cjk(c)]
-            sym.append([c for c in k if c in vocab] or own or [c.upper() for c in r if c.upper() in vocab])
+            sym.append(
+                [c for c in k if c in vocab] or own or [c.upper() for c in r if c.upper() in vocab]
+            )
     else:
-        spoken = _read_numbers([unicodedata.normalize("NFKC", t).lower() for t in tokens], lang) if lang == "en" else [unicodedata.normalize("NFKC", t).lower() for t in tokens]
+        spoken = (
+            _read_numbers([unicodedata.normalize("NFKC", t).lower() for t in tokens], lang)
+            if lang == "en"
+            else [unicodedata.normalize("NFKC", t).lower() for t in tokens]
+        )
         reading = kana(spoken) if lang == "ja" else romanise(spoken, lang)
         sym = []
         for t, r in zip(spoken, reading):
             chars = [c for c in jamo(t.replace("’", "'")) if c not in "|'" or c in "'"]
             known = [c for c in chars if c in vocab]
-            if len(known) < sum(c.isalnum() for c in chars) and r:  # rare Han characters: use the sound
+            if (
+                len(known) < sum(c.isalnum() for c in chars) and r
+            ):  # rare Han characters: use the sound
                 known = [c for c in r if c in vocab]
             sym.append(known)
-    return [s or ([STAR] if is_voiced(t) and t.strip("っッー") else []) for s, t in zip(sym, tokens)]
+    return [
+        s or ([STAR] if is_voiced(t) and t.strip("っッー") else []) for s, t in zip(sym, tokens)
+    ]

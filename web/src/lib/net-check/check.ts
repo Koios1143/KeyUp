@@ -4,78 +4,215 @@ import { session } from '@/lib/state/session.svelte';
 
 /** 檢查的順序。 */
 export type Step = 'reach' | 'latency' | 'secure' | 'socket' | 'room' | 'speed' | 'voice';
-export type Problem = 'no_internet' | 'unreachable' | 'expired' | 'no_https' | 'ws_blocked' | 'room_gone' | 'wait' | 'slow' | 'far' | 'no_public';
+export type Problem =
+  | 'no_internet'
+  | 'unreachable'
+  | 'expired'
+  | 'no_https'
+  | 'ws_blocked'
+  | 'room_gone'
+  | 'wait'
+  | 'slow'
+  | 'far'
+  | 'no_public';
 /** 一項結果。沒有 `problem` 就是正常；`value` 是毫秒或 Mbps。`stops` 代表沒解決就進不來。 */
 export type Finding = { step: Step; problem?: Problem; stops?: boolean; value?: number };
 
 /** 歌曲是 24-bit FLAC，三軌合計的中位數約 4 Mbps。 */
 export const SONG_MBPS = 4;
-const FAR_MS = 250, SPEED_MS = 1500, QUICK = '.trycloudflare.com';
-export type CheckOptions = { /** 要加入的房號；省略時不檢查房間 */ code?: string; signal?: AbortSignal; /** 每完成一項就呼叫 */ onfinding?: (f: Finding) => void; onstep?: (s: Step) => void };
+const FAR_MS = 250,
+  SPEED_MS = 1500,
+  QUICK = '.trycloudflare.com';
+export type CheckOptions = {
+  /** 要加入的房號；省略時不檢查房間 */ code?: string;
+  signal?: AbortSignal;
+  /** 每完成一項就呼叫 */ onfinding?: (f: Finding) => void;
+  onstep?: (s: Step) => void;
+};
 
-export const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b), m = s.length >> 1; return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0; };
+export const median = (v: number[]) => {
+  const s = [...v].sort((a, b) => a - b),
+    m = s.length >> 1;
+  return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0;
+};
 /** 從收到第一塊資料開始算。前面三分之一的時間連線還在加速，資料夠多時不計。 */
 export function mbps(chunks: { at: number; bytes: number }[]): number {
   if (chunks.length < 2) return 0;
-  const first = chunks[0].at, last = chunks[chunks.length - 1].at, skip = first + (last - first) / 3, used = chunks.findIndex((c) => c.at >= skip), from = chunks.length - used > 4 ? used : 0;
-  const ms = last - chunks[from].at; return ms > 0 ? (chunks.slice(from + 1).reduce((n, c) => n + c.bytes, 0) * 8) / 1000 / ms : 0;
+  const first = chunks[0].at,
+    last = chunks[chunks.length - 1].at,
+    skip = first + (last - first) / 3,
+    used = chunks.findIndex((c) => c.at >= skip),
+    from = chunks.length - used > 4 ? used : 0;
+  const ms = last - chunks[from].at;
+  return ms > 0 ? (chunks.slice(from + 1).reduce((n, c) => n + c.bytes, 0) * 8) / 1000 / ms : 0;
 }
 /** 連不到時最可能的原因。 */
-export const whyDown = (host: string, online: boolean): Problem => (!online ? 'no_internet' : host.endsWith(QUICK) ? 'expired' : 'unreachable');
+export const whyDown = (host: string, online: boolean): Problem =>
+  !online ? 'no_internet' : host.endsWith(QUICK) ? 'expired' : 'unreachable';
 
-const within = (signal: AbortSignal | undefined, ms: number) => (signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms));
+const within = (signal: AbortSignal | undefined, ms: number) =>
+  signal ? AbortSignal.any([signal, AbortSignal.timeout(ms)]) : AbortSignal.timeout(ms);
 async function ping(signal?: AbortSignal): Promise<number> {
-  const n = Math.random().toString(36).slice(2), at = performance.now(), r = await fetch(`${BASE}/ping?n=${n}`, { cache: 'no-store', signal: within(signal, 6000) });
-  const ms = performance.now() - at; if (!r.ok || typeof (await r.json()).proof !== 'string') throw new Error('not this server'); return ms;
+  const n = Math.random().toString(36).slice(2),
+    at = performance.now(),
+    r = await fetch(`${BASE}/ping?n=${n}`, { cache: 'no-store', signal: within(signal, 6000) });
+  const ms = performance.now() - at;
+  if (!r.ok || typeof (await r.json()).proof !== 'string') throw new Error('not this server');
+  return ms;
 }
 async function speed(signal?: AbortSignal): Promise<number | null> {
-  const stop = new AbortController(), got: { at: number; bytes: number }[] = []; let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = new AbortController(),
+    got: { at: number; bytes: number }[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const r = await fetch(`${BASE}/speed`, { cache: 'no-store', signal: AbortSignal.any([stop.signal, within(signal, 8000)]) }); if (!r.ok || !r.body) return null;
-    const read = r.body.getReader(); timer = setTimeout(() => stop.abort(), SPEED_MS);
-    for (;;) { const { done, value } = await read.read(); if (done) break; got.push({ at: performance.now(), bytes: value.length }); }
-  } catch { if (signal?.aborted) throw signal.reason; } finally { clearTimeout(timer); stop.abort(); }
+    const r = await fetch(`${BASE}/speed`, {
+      cache: 'no-store',
+      signal: AbortSignal.any([stop.signal, within(signal, 8000)]),
+    });
+    if (!r.ok || !r.body) return null;
+    const read = r.body.getReader();
+    timer = setTimeout(() => stop.abort(), SPEED_MS);
+    for (;;) {
+      const { done, value } = await read.read();
+      if (done) break;
+      got.push({ at: performance.now(), bytes: value.length });
+    }
+  } catch {
+    if (signal?.aborted) throw signal.reason;
+  } finally {
+    clearTimeout(timer);
+    stop.abort();
+  }
   // 慢到一塊都收不完也是答案。
   return mbps(got);
 }
-const socket = (signal?: AbortSignal) => new Promise<boolean>((done) => {
-  const url = new URL(`${BASE}/ws`, location.href); url.protocol = url.protocol.replace('http', 'ws'); let s: WebSocket | undefined;
-  const end = (ok: boolean) => { clearTimeout(id); s?.close(); done(ok); }, id = setTimeout(() => end(false), 6000); signal?.addEventListener('abort', () => end(false), { once: true });
-  try { s = new WebSocket(url); s.onopen = () => end(true); s.onerror = () => end(false); } catch { end(false); }
-});
+const socket = (signal?: AbortSignal) =>
+  new Promise<boolean>((done) => {
+    const url = new URL(`${BASE}/ws`, location.href);
+    url.protocol = url.protocol.replace('http', 'ws');
+    let s: WebSocket | undefined;
+    const end = (ok: boolean) => {
+        clearTimeout(id);
+        s?.close();
+        done(ok);
+      },
+      id = setTimeout(() => end(false), 6000);
+    signal?.addEventListener('abort', () => end(false), { once: true });
+    try {
+      s = new WebSocket(url);
+      s.onopen = () => end(true);
+      s.onerror = () => end(false);
+    } catch {
+      end(false);
+    }
+  });
 /** 問 STUN 能不能看到自己的對外位址。沒有設定 STUN 時無從得知，回傳 null。 */
 async function publicAddress(signal?: AbortSignal): Promise<boolean | null> {
-  const servers = iceServers(true, null, session.info); if (!servers.length || typeof RTCPeerConnection === 'undefined') return null;
-  let pc: RTCPeerConnection; try { pc = new RTCPeerConnection({ iceServers: servers }); } catch { return null; }
+  const servers = iceServers(true, null, session.info);
+  if (!servers.length || typeof RTCPeerConnection === 'undefined') return null;
+  let pc: RTCPeerConnection;
+  try {
+    pc = new RTCPeerConnection({ iceServers: servers });
+  } catch {
+    return null;
+  }
   try {
     return await new Promise<boolean>((done) => {
-      const id = setTimeout(() => done(false), 5000); signal?.addEventListener('abort', () => { clearTimeout(id); done(false); }, { once: true });
-      pc.onicecandidate = (e) => { if (e.candidate ? /typ (srflx|relay)/.test(e.candidate.candidate) : true) { clearTimeout(id); done(!!e.candidate); } };
-      pc.createDataChannel('check'); pc.createOffer().then((o) => pc.setLocalDescription(o)).catch(() => { clearTimeout(id); done(false); });
+      const id = setTimeout(() => done(false), 5000);
+      signal?.addEventListener(
+        'abort',
+        () => {
+          clearTimeout(id);
+          done(false);
+        },
+        { once: true },
+      );
+      pc.onicecandidate = (e) => {
+        if (e.candidate ? /typ (srflx|relay)/.test(e.candidate.candidate) : true) {
+          clearTimeout(id);
+          done(!!e.candidate);
+        }
+      };
+      pc.createDataChannel('check');
+      pc.createOffer()
+        .then((o) => pc.setLocalDescription(o))
+        .catch(() => {
+          clearTimeout(id);
+          done(false);
+        });
     });
-  } finally { pc.close(); }
+  } finally {
+    pc.close();
+  }
 }
 
 /** 依序檢查，回傳所有結果。連不到主機時只有第一項。 */
 export async function checkConnection(o: CheckOptions = {}): Promise<Finding[]> {
-  const out: Finding[] = [], add = (f: Finding) => { if (o.signal?.aborted) return; out.push(f); o.onfinding?.(f); }, step = (s: Step) => { o.signal?.throwIfAborted(); o.onstep?.(s); };
+  const out: Finding[] = [],
+    add = (f: Finding) => {
+      if (o.signal?.aborted) return;
+      out.push(f);
+      o.onfinding?.(f);
+    },
+    step = (s: Step) => {
+      o.signal?.throwIfAborted();
+      o.onstep?.(s);
+    };
   step('reach');
   const times: number[] = [];
   // 第一次包含建立連線的時間，不算進延遲。
-  try { await ping(o.signal); } catch { o.signal?.throwIfAborted(); add({ step: 'reach', problem: whyDown(location.hostname, navigator.onLine), stops: true }); return out; }
+  try {
+    await ping(o.signal);
+  } catch {
+    o.signal?.throwIfAborted();
+    add({ step: 'reach', problem: whyDown(location.hostname, navigator.onLine), stops: true });
+    return out;
+  }
   add({ step: 'reach' });
   step('latency');
-  for (let i = 0; i < 5; i++) try { times.push(await ping(o.signal)); } catch { o.signal?.throwIfAborted(); }
-  if (times.length) { const v = Math.max(1, Math.round(median(times))); add(v > FAR_MS ? { step: 'latency', problem: 'far', value: v } : { step: 'latency', value: v }); }
-  step('secure'); add(isSecureContext && !!navigator.mediaDevices ? { step: 'secure' } : { step: 'secure', problem: 'no_https' });
-  step('socket'); add((await socket(o.signal)) ? { step: 'socket' } : { step: 'socket', problem: 'ws_blocked', stops: true });
+  for (let i = 0; i < 5; i++)
+    try {
+      times.push(await ping(o.signal));
+    } catch {
+      o.signal?.throwIfAborted();
+    }
+  if (times.length) {
+    const v = Math.max(1, Math.round(median(times)));
+    add(v > FAR_MS ? { step: 'latency', problem: 'far', value: v } : { step: 'latency', value: v });
+  }
+  step('secure');
+  add(
+    isSecureContext && !!navigator.mediaDevices
+      ? { step: 'secure' }
+      : { step: 'secure', problem: 'no_https' },
+  );
+  step('socket');
+  add(
+    (await socket(o.signal))
+      ? { step: 'socket' }
+      : { step: 'socket', problem: 'ws_blocked', stops: true },
+  );
   if (o.code) {
     step('room');
     // 沒登入的人看不到房間內容，但可以問這個房號收不收訪客。
-    try { await (session.me ? api.room(o.code) : api.nextGuest(o.code)); add({ step: 'room' }); }
-    catch (e) { const c = e instanceof ApiFail ? e.code : 'internal'; if (['not_found', 'room_code_required', 'invalid_input', 'room_closed'].includes(c)) add({ step: 'room', problem: 'room_gone', stops: true }); else if (c === 'rate_limited') add({ step: 'room', problem: 'wait', stops: true }); }
+    try {
+      await (session.me ? api.room(o.code) : api.nextGuest(o.code));
+      add({ step: 'room' });
+    } catch (e) {
+      const c = e instanceof ApiFail ? e.code : 'internal';
+      if (['not_found', 'room_code_required', 'invalid_input', 'room_closed'].includes(c))
+        add({ step: 'room', problem: 'room_gone', stops: true });
+      else if (c === 'rate_limited') add({ step: 'room', problem: 'wait', stops: true });
+    }
   }
-  step('speed'); const v = await speed(o.signal); if (v !== null) { const n = v < 10 ? Math.round(v * 10) / 10 : Math.round(v); add(v < SONG_MBPS ? { step: 'speed', problem: 'slow', value: n } : { step: 'speed', value: n }); }
-  step('voice'); const p = await publicAddress(o.signal); if (p !== null) add(p ? { step: 'voice' } : { step: 'voice', problem: 'no_public' });
+  step('speed');
+  const v = await speed(o.signal);
+  if (v !== null) {
+    const n = v < 10 ? Math.round(v * 10) / 10 : Math.round(v);
+    add(v < SONG_MBPS ? { step: 'speed', problem: 'slow', value: n } : { step: 'speed', value: n });
+  }
+  step('voice');
+  const p = await publicAddress(o.signal);
+  if (p !== null) add(p ? { step: 'voice' } : { step: 'voice', problem: 'no_public' });
   return out;
 }

@@ -16,7 +16,13 @@ const HISTORY: usize = 64;
 const DEPTH: [f32; 2] = [-12.0, -24.0];
 const MOST_CUT: f32 = -6.0;
 /// (frames, least rise in dB, largest deviation from a straight line in dB, in cycles)
-const WINDOWS: [(usize, f32, f32, f32); 5] = [(10, 3.0, 0.6, 0.010), (12, 5.0, 0.6, 0.010), (18, 4.0, 0.6, 0.012), (32, 3.0, 0.7, 0.015), (60, 2.0, 0.8, 0.02)];
+const WINDOWS: [(usize, f32, f32, f32); 5] = [
+    (10, 3.0, 0.6, 0.010),
+    (12, 5.0, 0.6, 0.010),
+    (18, 4.0, 0.6, 0.012),
+    (32, 3.0, 0.7, 0.015),
+    (60, 2.0, 0.8, 0.02),
+];
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GuardState {
@@ -35,7 +41,8 @@ pub struct GuardState {
 }
 
 impl GuardState {
-    pub const NONE: Self = Self { active: false, hz: 0.0, notches: 0, gain_db: 0.0, tried: 0, confirmed: 0, cuts: 0 };
+    pub const NONE: Self =
+        Self { active: false, hz: 0.0, notches: 0, gain_db: 0.0, tried: 0, confirmed: 0, cuts: 0 };
 }
 
 #[derive(Clone, Copy)]
@@ -67,7 +74,16 @@ struct Trend {
     hz: f32,
 }
 impl Track {
-    const NONE: Self = Self { len: 0, lost: 0, head: 0, db: [0.0; HISTORY], phase: [0.0; HISTORY], first_hz: 0.0, hz: 0.0, cleared: false };
+    const NONE: Self = Self {
+        len: 0,
+        lost: 0,
+        head: 0,
+        db: [0.0; HISTORY],
+        phase: [0.0; HISTORY],
+        first_hz: 0.0,
+        hz: 0.0,
+        cleared: false,
+    };
     fn start(&mut self, p: Peak) {
         (self.len, self.lost, self.head, self.cleared) = (1, 0, 0, false);
         (self.first_hz, self.hz) = (p.hz, p.hz);
@@ -105,7 +121,12 @@ impl Track {
             ry += (self.db[at(i)] as f64 - my - cy * x).powi(2);
             rp += (self.phase[at(i)] - base - mp - cp * x).powi(2);
         }
-        Some(Trend { rise: (cy * (w - 1) as f64) as f32, rough: (ry / w as f64).sqrt() as f32, slip: (rp / w as f64).sqrt() as f32, hz: self.first_hz + (cp / frame_s) as f32 })
+        Some(Trend {
+            rise: (cy * (w - 1) as f64) as f32,
+            rough: (ry / w as f64).sqrt() as f32,
+            slip: (rp / w as f64).sqrt() as f32,
+            hz: self.first_hz + (cp / frame_s) as f32,
+        })
     }
 }
 
@@ -176,7 +197,9 @@ impl FeedbackGuard {
             hop: n / 8,
             frame_s: (n / 8) as f64 / sr as f64,
             on: false,
-            window: (0..n).map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * (i as f32 + 0.5) / n as f32).cos()).collect(),
+            window: (0..n)
+                .map(|i| 0.5 - 0.5 * (std::f32::consts::TAU * (i as f32 + 0.5) / n as f32).cos())
+                .collect(),
             ring: vec![0.0; n].into(),
             pos: 0,
             since: 0,
@@ -186,7 +209,20 @@ impl FeedbackGuard {
             power: vec![0.0; bins].into(),
             fft,
             tracks: vec![Track::NONE; TRACKS].into(),
-            notches: std::array::from_fn(|_| Notch { stage: Stage::Free, hz: 0.0, depth: 0.0, want: 0.0, level: 0, age: 0, peak: 0.0, rest: 0.0, turned: 0, slope: 0.0, strikes: 0, filter: Biquad::new(Coef::peak(1000.0, 1.0, 0.0, sr)) }),
+            notches: std::array::from_fn(|_| Notch {
+                stage: Stage::Free,
+                hz: 0.0,
+                depth: 0.0,
+                want: 0.0,
+                level: 0,
+                age: 0,
+                peak: 0.0,
+                rest: 0.0,
+                turned: 0,
+                slope: 0.0,
+                strikes: 0,
+                filter: Biquad::new(Coef::peak(1000.0, 1.0, 0.0, sr)),
+            }),
             frame: 0,
             found: None,
             hz: 0.0,
@@ -282,7 +318,10 @@ impl FeedbackGuard {
         let scale = 16.0 / (n as f32 * n as f32) / 1.5;
         let last = self.spec.len() - 1;
         for k in 1..last {
-            self.power[k] = scale * (self.spec[k - 1].norm_sqr() + self.spec[k].norm_sqr() + self.spec[k + 1].norm_sqr());
+            self.power[k] = scale
+                * (self.spec[k - 1].norm_sqr()
+                    + self.spec[k].norm_sqr()
+                    + self.spec[k + 1].norm_sqr());
         }
         (self.power[0], self.power[last]) = (0.0, 0.0);
         self.follow();
@@ -317,7 +356,9 @@ impl FeedbackGuard {
                 i -= 1;
             }
             // Frequency from how far the phase moved since the last frame.
-            let c = (k - 1..=k + 1).max_by(|a, b| self.spec[*a].norm_sqr().total_cmp(&self.spec[*b].norm_sqr())).unwrap_or(k);
+            let c = (k - 1..=k + 1)
+                .max_by(|a, b| self.spec[*a].norm_sqr().total_cmp(&self.spec[*b].norm_sqr()))
+                .unwrap_or(k);
             let turn = self.spec[c] * self.last[c].conj();
             let mut d = turn.im.atan2(turn.re) / std::f32::consts::TAU - (c % 8) as f32 / 8.0;
             d -= d.round();
@@ -353,7 +394,9 @@ impl FeedbackGuard {
             if k < 9 + reach || k + 9 + reach >= self.power.len() {
                 return false;
             }
-            let (at, p) = (k - reach..=k + reach).map(|i| (i, self.power[i])).fold((k, 0.0f32), |a, b| if b.1 > a.1 { b } else { a });
+            let (at, p) = (k - reach..=k + reach)
+                .map(|i| (i, self.power[i]))
+                .fold((k, 0.0f32), |a, b| if b.1 > a.1 { b } else { a });
             db(p) > level - 40.0 && p > 10.0 * self.power[at - 4].min(self.power[at + 4])
         };
         (there(2.0 * hz) && there(3.0 * hz))
@@ -384,15 +427,29 @@ impl FeedbackGuard {
                 continue;
             }
             // Howled here before: less evidence is needed.
-            let known = self.notches.iter().any(|n| n.strikes > 0 && (n.hz - t.hz).abs() < 0.7 * width(n.hz));
+            let known = self
+                .notches
+                .iter()
+                .any(|n| n.strikes > 0 && (n.hz - t.hz).abs() < 0.7 * width(n.hz));
             let level = t.db[t.head];
-            let growing = WINDOWS.iter().skip(!known as usize).find_map(|&(w, rise, rough, slip)| {
-                // Something that rises steeply need not be quite as straight.
-                t.trend(w, self.frame_s).filter(|r| r.rise >= rise && r.rough <= rough * (r.rise / 12.0).max(1.0) && r.slip <= slip).map(|r| (r, w))
-            });
+            let growing =
+                WINDOWS.iter().skip(!known as usize).find_map(|&(w, rise, rough, slip)| {
+                    // Something that rises steeply need not be quite as straight.
+                    t.trend(w, self.frame_s)
+                        .filter(|r| {
+                            r.rise >= rise
+                                && r.rough <= rough * (r.rise / 12.0).max(1.0)
+                                && r.slip <= slip
+                        })
+                        .map(|r| (r, w))
+                });
             // A pure tone that hardly fades: as loud as it can get already, or on the brink. Without a
             // loop no room rings that long.
-            let steady = || t.trend(32, self.frame_s).filter(|r| level > -50.0 && r.rise > -4.0 && r.rough < 0.6 && r.slip < 0.008).map(|r| (r, 32));
+            let steady = || {
+                t.trend(32, self.frame_s)
+                    .filter(|r| level > -50.0 && r.rise > -4.0 && r.rough < 0.6 && r.slip < 0.008)
+                    .map(|r| (r, 32))
+            };
             let Some((r, w)) = growing.or_else(steady) else { continue };
             if !known && self.sung(r.hz, level) {
                 continue;
@@ -408,7 +465,11 @@ impl FeedbackGuard {
     }
     fn catch(&mut self, hz: f32, level: f32, slope: f32) {
         let rest = self.rest(hz);
-        if let Some(n) = self.notches.iter_mut().find(|n| n.stage != Stage::Free && (n.hz - hz).abs() < 0.7 * width(n.hz)) {
+        if let Some(n) = self
+            .notches
+            .iter_mut()
+            .find(|n| n.stage != Stage::Free && (n.hz - hz).abs() < 0.7 * width(n.hz))
+        {
             if n.stage == Stage::Trying {
                 return;
             }
@@ -416,17 +477,35 @@ impl FeedbackGuard {
             if n.want < 0.0 && n.depth <= n.want + 1.0 {
                 n.level = DEPTH.len() - 1;
             }
-            (n.stage, n.age, n.peak, n.rest, n.hz, n.want) = (Stage::Trying, 0, level, rest, hz, DEPTH[n.level]);
+            (n.stage, n.age, n.peak, n.rest, n.hz, n.want) =
+                (Stage::Trying, 0, level, rest, hz, DEPTH[n.level]);
             (n.turned, n.slope) = (0, slope);
             return;
         }
         self.count[0] += 1;
         let free = self.notches.iter().position(|n| n.stage == Stage::Free && n.depth == 0.0);
         // Otherwise the shallowest.
-        let k = free.or_else(|| (0..NOTCHES).filter(|k| self.notches[*k].stage != Stage::Trying).max_by(|a, b| self.notches[*a].depth.total_cmp(&self.notches[*b].depth)));
+        let k = free.or_else(|| {
+            (0..NOTCHES)
+                .filter(|k| self.notches[*k].stage != Stage::Trying)
+                .max_by(|a, b| self.notches[*a].depth.total_cmp(&self.notches[*b].depth))
+        });
         if let Some(k) = k {
             let filter = Biquad::new(Coef::peak(hz, hz / width(hz), 0.0, self.sr));
-            self.notches[k] = Notch { stage: Stage::Trying, hz, depth: 0.0, want: DEPTH[0], level: 0, age: 0, peak: level, rest, turned: 0, slope, strikes: 0, filter };
+            self.notches[k] = Notch {
+                stage: Stage::Trying,
+                hz,
+                depth: 0.0,
+                want: DEPTH[0],
+                level: 0,
+                age: 0,
+                peak: level,
+                rest,
+                turned: 0,
+                slope,
+                strikes: 0,
+                filter,
+            };
         }
         if free.is_none() {
             self.cut();
@@ -442,7 +521,8 @@ impl FeedbackGuard {
     }
 
     fn manage(&mut self) {
-        let (prompt, quick, slow, hold) = (self.frames(0.2), self.frames(0.25), self.frames(0.5), self.frames(5.0));
+        let (prompt, quick, slow, hold) =
+            (self.frames(0.2), self.frames(0.25), self.frames(0.5), self.frames(5.0));
         let several = self.frames(1.5);
         for k in 0..NOTCHES {
             let hz = self.notches[k].hz;
@@ -453,9 +533,16 @@ impl FeedbackGuard {
             let rest = if trying { self.rest(hz) } else { 0.0 };
             let sung = trying && self.sung(hz, self.notches[k].peak);
             let same = |t: &&Track| t.len > 0 && (t.hz - hz).abs() < 0.7 * width(hz);
-            let growth = self.tracks.iter().find(same).and_then(|t| t.trend(12, self.frame_s)).filter(|r| r.rise > 0.5).map(|r| r.rise / (11.0 * self.frame_s) as f32);
+            let growth = self
+                .tracks
+                .iter()
+                .find(same)
+                .and_then(|t| t.trend(12, self.frame_s))
+                .filter(|r| r.rise > 0.5)
+                .map(|r| r.rise / (11.0 * self.frame_s) as f32);
             let mut clear = false;
-            let bin = ((hz / self.sr * self.fft.len() as f32).round() as usize).clamp(1, self.power.len() - 1);
+            let bin = ((hz / self.sr * self.fft.len() as f32).round() as usize)
+                .clamp(1, self.power.len() - 1);
             let now = db(self.power[bin]);
             let n = &mut self.notches[k];
             n.age += 1;
@@ -483,7 +570,10 @@ impl FeedbackGuard {
                                 self.cut();
                             }
                         }
-                    } else if n.age > quick && fell < 1.0 && let Some(grows) = growth {
+                    } else if n.age > quick
+                        && fell < 1.0
+                        && let Some(grows) = growth
+                    {
                         // A notch slows every loop down by far more than this.
                         if sung || grows > n.slope - 30.0 {
                             clear = true;
@@ -501,17 +591,24 @@ impl FeedbackGuard {
                         // It does not depend on the loudspeaker, so it is the singer.
                         let n = &mut self.notches[k];
                         (n.stage, n.want, n.strikes) = (Stage::Free, 0.0, 0);
-                        self.tracks.iter_mut().filter(|t| (t.hz - hz).abs() < width(hz)).for_each(|t| t.cleared = true);
+                        self.tracks
+                            .iter_mut()
+                            .filter(|t| (t.hz - hz).abs() < width(hz))
+                            .for_each(|t| t.cleared = true);
                     }
                 }
                 // 5 s at first, in case it was a note that ended at the wrong moment, then 20, 80 and 160 s.
-                Stage::Holding if n.age > hold << (2 * n.strikes.max(1) - 2).min(5) => (n.stage, n.want, n.age) = (Stage::Leaving, 0.0, 0),
+                Stage::Holding if n.age > hold << (2 * n.strikes.max(1) - 2).min(5) => {
+                    (n.stage, n.want, n.age) = (Stage::Leaving, 0.0, 0)
+                }
                 // Remembered for a while after it has gone.
                 Stage::Leaving if n.depth == 0.0 && n.age > 24 * hold => n.stage = Stage::Free,
                 _ => {}
             }
         }
-        if self.gain_want < 0.0 && self.frame - self.gain_from > self.frames(5.0) << self.count[2].min(4) {
+        if self.gain_want < 0.0
+            && self.frame - self.gain_from > self.frames(5.0) << self.count[2].min(4)
+        {
             self.gain_want = 0.0;
         }
     }

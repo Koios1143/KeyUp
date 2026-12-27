@@ -42,7 +42,11 @@ pub use error::{LyricsError, Result};
 pub use formats::{LyricFormat, export_chart};
 pub use identify::{IDENTIFIED, Identified, SongGuess, is_meaningful_name, query_from_file_name};
 pub use providers::LyricProvider;
-pub use service::{Choice, Gathered, LyricsConfig, LyricsService, ProviderReport, RankedCandidate, SearchReport};
+pub use service::{
+    Choice, Gathered, LyricsConfig, LyricsService, ProviderReport, RankedCandidate, SearchReport,
+};
 pub use text::{ChineseScript, detect_language};
 pub use types::*;
-pub use verify::{Cancel, Reason, Verdict, Verification, VerifyOptions, from_heard, verify, verify_with};
+pub use verify::{
+    Cancel, Reason, Verdict, Verification, VerifyOptions, from_heard, verify, verify_with,
+};

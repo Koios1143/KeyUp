@@ -9,8 +9,8 @@ pub mod youtube;
 pub mod ytdlp;
 
 use crate::cache::MediaCache;
-use crate::guard::Guard;
 use crate::error::{MediaError, Result};
+use crate::guard::Guard;
 use crate::net::HostGate;
 use crate::title::TitleGuess;
 use crate::tools::Tools;
@@ -26,7 +26,9 @@ use tokio_util::sync::CancellationToken;
 pub use bilibili::BilibiliSource;
 pub use generic::GenericSource;
 pub use local::{LocalSource, LyricFile, LyricFormat};
-pub use resolve::{LinkReport, ListRef, ResolveEvent, ResolveFn, ResolveOptions, Resolved, find_links};
+pub use resolve::{
+    LinkReport, ListRef, ResolveEvent, ResolveFn, ResolveOptions, Resolved, find_links,
+};
 pub use youtube::YoutubeSource;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -108,7 +110,9 @@ impl MediaInfo {
 
     /// Best title and artist: stated data first, then the guess.
     pub fn song_names(&self) -> (String, Option<String>) {
-        let title = self.track.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| if self.guess.title.is_empty() { self.title.clone() } else { self.guess.title.clone() });
+        let title = self.track.clone().filter(|t| !t.is_empty()).unwrap_or_else(|| {
+            if self.guess.title.is_empty() { self.title.clone() } else { self.guess.title.clone() }
+        });
         (title, self.artist.clone().filter(|a| !a.is_empty()).or_else(|| self.guess.artist.clone()))
     }
 }
@@ -124,7 +128,12 @@ pub struct FetchOptions {
 
 impl Default for FetchOptions {
     fn default() -> Self {
-        Self { video: true, max_height: 1080, max_duration_ms: None, cancel: CancellationToken::new() }
+        Self {
+            video: true,
+            max_height: 1080,
+            max_duration_ms: None,
+            cancel: CancellationToken::new(),
+        }
     }
 }
 
@@ -170,7 +179,12 @@ pub trait MediaSource: Send + Sync {
     fn matches(&self, url: &str) -> bool;
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchHit>>;
     async fn probe(&self, url: &str) -> Result<MediaInfo>;
-    async fn fetch(&self, url: &str, opts: &FetchOptions, progress: &FetchProgressFn<'_>) -> Result<FetchedMedia>;
+    async fn fetch(
+        &self,
+        url: &str,
+        opts: &FetchOptions,
+        progress: &FetchProgressFn<'_>,
+    ) -> Result<FetchedMedia>;
 }
 
 #[derive(Debug, Clone, Default)]
@@ -185,14 +199,27 @@ pub struct SourceConfig {
 impl From<&ImportSettings> for SourceConfig {
     fn from(s: &ImportSettings) -> Self {
         let set = |v: &Option<String>| v.clone().filter(|v| !v.trim().is_empty());
-        Self { cookies_file: set(&s.cookies_file).map(PathBuf::from), cookies_dir: None, proxy: set(&s.proxy) }
+        Self {
+            cookies_file: set(&s.cookies_file).map(PathBuf::from),
+            cookies_dir: None,
+            proxy: set(&s.proxy),
+        }
     }
 }
 impl SourceConfig {
     /// Read for every call, so a new file counts at once.
     pub(crate) fn cookies(&self, site: Platform) -> Option<PathBuf> {
-        let name = match site { Platform::Youtube => "youtube.txt", Platform::Bilibili => "bilibili.txt", _ => "" };
-        self.cookies_dir.as_ref().filter(|_| !name.is_empty()).map(|d| d.join(name)).filter(|f| f.is_file()).or_else(|| self.cookies_file.clone())
+        let name = match site {
+            Platform::Youtube => "youtube.txt",
+            Platform::Bilibili => "bilibili.txt",
+            _ => "",
+        };
+        self.cookies_dir
+            .as_ref()
+            .filter(|_| !name.is_empty())
+            .map(|d| d.join(name))
+            .filter(|f| f.is_file())
+            .or_else(|| self.cookies_file.clone())
     }
 }
 
@@ -219,9 +246,22 @@ impl Shared {
             .await
     }
 
-    pub fn new(tools: Tools, cache: MediaCache, config: SourceConfig, gate: HostGate) -> Result<Arc<Self>> {
+    pub fn new(
+        tools: Tools,
+        cache: MediaCache,
+        config: SourceConfig,
+        gate: HostGate,
+    ) -> Result<Arc<Self>> {
         let http = crate::net::client(config.proxy.as_deref())?;
-        Ok(Arc::new(Self { tools, cache, config, gate, http, searches: SearchCache::default(), guard: Default::default() }))
+        Ok(Arc::new(Self {
+            tools,
+            cache,
+            config,
+            gate,
+            http,
+            searches: SearchCache::default(),
+            guard: Default::default(),
+        }))
     }
 
     /// Tidies a query and answers repeated ones from memory for ten minutes.
@@ -265,7 +305,8 @@ impl SearchCache {
     fn get(&self, key: &SearchKey, limit: usize) -> Option<Vec<SearchHit>> {
         let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let (at, asked, hits) = map.get(key)?;
-        (at.elapsed() < Self::TTL && *asked >= limit).then(|| hits.iter().take(limit).cloned().collect())
+        (at.elapsed() < Self::TTL && *asked >= limit)
+            .then(|| hits.iter().take(limit).cloned().collect())
     }
 
     fn put(&self, key: SearchKey, limit: usize, hits: Vec<SearchHit>) {
@@ -303,7 +344,8 @@ pub struct Sources {
 impl Sources {
     pub fn new(tools: Tools, cache: MediaCache, config: SourceConfig) -> Result<Self> {
         let shared = Shared::new(tools.clone(), cache, config, HostGate::default())?;
-        let (youtube, bilibili) = (YoutubeSource::with(shared.clone()), BilibiliSource::with(shared.clone()));
+        let (youtube, bilibili) =
+            (YoutubeSource::with(shared.clone()), BilibiliSource::with(shared.clone()));
         Ok(Self {
             online: vec![Arc::new(youtube.clone()), Arc::new(bilibili.clone())],
             youtube,
@@ -326,9 +368,16 @@ impl Sources {
         Ok(&self.generic)
     }
 
-    pub async fn search(&self, query: &str, platform: Option<Platform>, limit: usize) -> SearchOutcome {
-        let picked: Vec<_> = self.online.iter().filter(|s| platform.is_none_or(|p| p == s.platform())).collect();
-        let results = futures_util::future::join_all(picked.iter().map(|s| s.search(query, limit))).await;
+    pub async fn search(
+        &self,
+        query: &str,
+        platform: Option<Platform>,
+        limit: usize,
+    ) -> SearchOutcome {
+        let picked: Vec<_> =
+            self.online.iter().filter(|s| platform.is_none_or(|p| p == s.platform())).collect();
+        let results =
+            futures_util::future::join_all(picked.iter().map(|s| s.search(query, limit))).await;
         let mut out = SearchOutcome::default();
         let mut lists = Vec::new();
         for (s, r) in picked.iter().zip(results) {
@@ -337,7 +386,9 @@ impl Sources {
                 Err(e) => out.errors.push((s.platform(), e)),
             }
         }
-        if let Some(i) = out.errors.iter().position(|e| e.1.code == kara_core::ErrorCode::ToolsMissing) {
+        if let Some(i) =
+            out.errors.iter().position(|e| e.1.code == kara_core::ErrorCode::ToolsMissing)
+        {
             out.errors = vec![out.errors.swap_remove(i)];
             return out;
         }

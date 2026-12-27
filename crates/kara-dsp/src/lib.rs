@@ -14,7 +14,10 @@ mod util;
 pub mod voice;
 
 pub use align::{Leak, Leaked, Sung, sung_lag};
-pub use analysis::{analyze_range, contour, difficulty_parts, estimate_difficulty, suggest_key, transpose_chart, transpose_key_name, transpose_notes, transpose_range};
+pub use analysis::{
+    analyze_range, contour, difficulty_parts, estimate_difficulty, suggest_key, transpose_chart,
+    transpose_key_name, transpose_notes, transpose_range,
+};
 pub use bleed::{BleedCanceller, BleedGuard, BleedState};
 pub use pitch::{HOP_MS, PitchDetector, RawPitch};
 pub use scorer::Scorer;

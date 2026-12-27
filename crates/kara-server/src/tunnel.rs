@@ -2,9 +2,19 @@
 //!
 //! 通道從 127.0.0.1 連進來，和坐在主機前的人看起來一樣，所以另外開一個埠。從那裡進來的一律是外面的人，
 //! 見 [`crate::security::Peer::of`]。只在有線上房間時開著。
-use crate::{error::{ApiResult, AppError}, net, services::LinkEvent, state::{App, AppState}, util::{hex, random_bytes, sha256_hex}};
+use crate::{
+    error::{ApiResult, AppError},
+    net,
+    services::LinkEvent,
+    state::{App, AppState},
+    util::{hex, random_bytes, sha256_hex},
+};
 use kara_core::*;
-use std::{path::PathBuf, sync::{Arc, Mutex, RwLock}, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex, RwLock},
+    time::Duration,
+};
 use tokio::{task::JoinSet, time::Instant};
 use tokio_util::sync::CancellationToken;
 
@@ -12,70 +22,158 @@ use tokio_util::sync::CancellationToken;
 #[derive(Clone, Default)]
 pub struct Through(Arc<RwLock<Option<String>>>);
 impl Through {
-    pub fn is(&self, host: &str) -> bool { self.0.read().unwrap_or_else(|e| e.into_inner()).as_deref().is_some_and(|h| h.eq_ignore_ascii_case(host)) }
-    fn set(&self, host: Option<String>) { *self.0.write().unwrap_or_else(|e| e.into_inner()) = host; }
+    pub fn is(&self, host: &str) -> bool {
+        self.0
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_deref()
+            .is_some_and(|h| h.eq_ignore_ascii_case(host))
+    }
+    fn set(&self, host: Option<String>) {
+        *self.0.write().unwrap_or_else(|e| e.into_inner()) = host;
+    }
 }
 
 /// 各步驟等多久。測試時縮短。
 #[derive(Clone, Copy)]
-pub struct Pace { /** 等對方給網址 */ pub announce: Duration, /** 有網址後過多久才第一次確認 */ pub first: Duration, /** 有網址後等通道接上，接上後再等它連得到 */ pub settle: Duration, pub retry: Duration, /** 正常時多久確認一次 */ pub watch: Duration, pub rooms: Duration, /** 比這更快結束的失敗通常再試就好 */ pub brief: Duration, /** 重新啟動前等多久，每次加倍 */ pub rest: Duration }
+pub struct Pace {
+    /** 等對方給網址 */
+    pub announce: Duration,
+    /** 有網址後過多久才第一次確認 */
+    pub first: Duration,
+    /** 有網址後等通道接上，接上後再等它連得到 */
+    pub settle: Duration,
+    pub retry: Duration,
+    /** 正常時多久確認一次 */
+    pub watch: Duration,
+    pub rooms: Duration,
+    /** 比這更快結束的失敗通常再試就好 */
+    pub brief: Duration,
+    /** 重新啟動前等多久，每次加倍 */
+    pub rest: Duration,
+}
 impl Default for Pace {
-    fn default() -> Self { let s = Duration::from_secs; Self { announce: s(40), first: s(5), settle: s(60), retry: s(3), watch: s(30), rooms: s(2), brief: s(20), rest: s(2) } }
+    fn default() -> Self {
+        let s = Duration::from_secs;
+        Self {
+            announce: s(40),
+            first: s(5),
+            settle: s(60),
+            retry: s(3),
+            watch: s(30),
+            rooms: s(2),
+            brief: s(20),
+            rest: s(2),
+        }
+    }
 }
 /// 連續幾次沒有回應才說有問題；再到幾次就重新建立。
 const MISSES: (u32, u32) = (3, 12);
 
 #[derive(Default)]
-struct State { status: LinkStatus, id: u64, run: Option<CancellationToken> }
-pub struct Tunnel { state: Mutex<State>, secret: [u8; 32] }
-impl Default for Tunnel { fn default() -> Self { Self { state: Mutex::default(), secret: random_bytes() } } }
+struct State {
+    status: LinkStatus,
+    id: u64,
+    run: Option<CancellationToken>,
+}
+pub struct Tunnel {
+    state: Mutex<State>,
+    secret: [u8; 32],
+}
+impl Default for Tunnel {
+    fn default() -> Self {
+        Self { state: Mutex::default(), secret: random_bytes() }
+    }
+}
 
 /// 沒辦法繼續的原因與細節。
 type Trouble = (LinkProblem, Option<String>);
-enum End { /** 房主關掉，或房間都關了 */ Closed, Lost { why: Trouble, ready: bool } }
+enum End {
+    /** 房主關掉，或房間都關了 */
+    Closed,
+    Lost {
+        why: Trouble,
+        ready: bool,
+    },
+}
 
 impl Tunnel {
-    fn state(&self) -> std::sync::MutexGuard<'_, State> { self.state.lock().unwrap_or_else(|e| e.into_inner()) }
-    pub fn status(&self) -> LinkStatus { self.state().status.clone() }
-    pub fn url(&self) -> Option<String> { self.state().status.url.clone() }
-    pub fn active(&self) -> bool { self.state().run.is_some() }
+    fn state(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    pub fn status(&self) -> LinkStatus {
+        self.state().status.clone()
+    }
+    pub fn url(&self) -> Option<String> {
+        self.state().status.url.clone()
+    }
+    pub fn active(&self) -> bool {
+        self.state().run.is_some()
+    }
     /// 只有這台答得出來，用來確認網址連到的是自己。
-    pub fn proof(&self, nonce: &str) -> String { sha256_hex(&[&self.secret[..], nonce.as_bytes()].concat()) }
+    pub fn proof(&self, nonce: &str) -> String {
+        sha256_hex(&[&self.secret[..], nonce.as_bytes()].concat())
+    }
     /// 只有這一次開啟還有效時才改。
     fn set(&self, app: &App, id: u64, f: impl FnOnce(&mut LinkStatus)) {
         let mut g = self.state();
-        if g.id != id || g.run.is_none() { return; }
+        if g.id != id || g.run.is_none() {
+            return;
+        }
         let old = g.status.url.clone();
         f(&mut g.status);
-        if g.status.url != old { app.info.notify_one(); }
+        if g.status.url != old {
+            app.info.notify_one();
+        }
     }
     /// 關閉。沒有開著也可以呼叫。
     pub fn stop(&self, app: &App) {
         let mut g = self.state();
-        if let Some(c) = g.run.take() { c.cancel(); }
+        if let Some(c) = g.run.take() {
+            c.cancel();
+        }
         g.id += 1;
         g.status = LinkStatus::default();
         app.info.notify_one();
     }
     fn finish(&self, app: &App, id: u64, why: Option<Trouble>) {
         let mut g = self.state();
-        if g.id != id { return; }
+        if g.id != id {
+            return;
+        }
         g.run = None;
-        g.status = why.map(|(problem, detail)| LinkStatus { state: LinkState::Failed, problem: Some(problem), detail, ..Default::default() }).unwrap_or_default();
+        g.status = why
+            .map(|(problem, detail)| LinkStatus {
+                state: LinkState::Failed,
+                problem: Some(problem),
+                detail,
+                ..Default::default()
+            })
+            .unwrap_or_default();
         app.info.notify_one();
     }
 }
 
-fn rooms_open(app: &App) -> bool { app.rooms.all().iter().any(|r| !r.is_local) }
+fn rooms_open(app: &App) -> bool {
+    app.rooms.all().iter().any(|r| !r.is_local)
+}
 
 /// 開始建立連結並立即返回，進度從 `status` 看。`download` 是房主看過要下載什麼並同意了。
 pub async fn start(app: &AppState, download: bool) -> ApiResult<LinkStatus> {
-    if app.tunnel.active() { return Ok(app.tunnel.status()); }
-    if !rooms_open(app) { return Err(AppError::conflict("open an online room first")); }
-    if app.db.read(crate::profiles::short_owner_pin).await? { return Err(crate::profiles::too_short()); }
+    if app.tunnel.active() {
+        return Ok(app.tunnel.status());
+    }
+    if !rooms_open(app) {
+        return Err(AppError::conflict("open an online room first"));
+    }
+    if app.db.read(crate::profiles::short_owner_pin).await? {
+        return Err(crate::profiles::too_short());
+    }
     let program = app.services.link.program().await;
     let mut g = app.tunnel.state();
-    if g.run.is_some() { return Ok(g.status.clone()); }
+    if g.run.is_some() {
+        return Ok(g.status.clone());
+    }
     let tool = program.is_none().then(|| app.services.link.tool());
     if tool.is_some() && !download {
         g.status = LinkStatus { state: LinkState::NeedsDownload, tool, ..Default::default() };
@@ -84,23 +182,40 @@ pub async fn start(app: &AppState, download: bool) -> ApiResult<LinkStatus> {
     let cancel = app.shutdown.child_token();
     g.id += 1;
     g.run = Some(cancel.clone());
-    g.status = LinkStatus { state: if tool.is_some() { LinkState::Downloading } else { LinkState::Starting }, tool, ..Default::default() };
+    g.status = LinkStatus {
+        state: if tool.is_some() { LinkState::Downloading } else { LinkState::Starting },
+        tool,
+        ..Default::default()
+    };
     let (a, id, status) = (app.clone(), g.id, g.status.clone());
     app.spawn(async move {
         // 不論怎麼結束，監聽埠都要跟著關。
         let _end = cancel.clone().drop_guard();
         let r = attend(&a, id, &cancel, program).await;
-        if let Err((p, d)) = &r { tracing::warn!("invite link: {p:?} {}", d.as_deref().unwrap_or_default()); }
+        if let Err((p, d)) = &r {
+            tracing::warn!("invite link: {p:?} {}", d.as_deref().unwrap_or_default());
+        }
         a.tunnel.finish(&a, id, r.err());
     });
     Ok(status)
 }
 
-async fn attend(app: &AppState, id: u64, cancel: &CancellationToken, program: Option<PathBuf>) -> Result<(), Trouble> {
+async fn attend(
+    app: &AppState,
+    id: u64,
+    cancel: &CancellationToken,
+    program: Option<PathBuf>,
+) -> Result<(), Trouble> {
     let program = match program {
         Some(p) => p,
         None => {
-            let progress = |x: f32| app.tunnel.set(app, id, |s| if let Some(t) = &mut s.tool { (t.state, t.progress) = (ModelState::Downloading, x); });
+            let progress = |x: f32| {
+                app.tunnel.set(app, id, |s| {
+                    if let Some(t) = &mut s.tool {
+                        (t.state, t.progress) = (ModelState::Downloading, x);
+                    }
+                })
+            };
             tokio::select! {
                 r = app.services.link.download(&progress, cancel) => r.map_err(|e| (if e.code == ErrorCode::UnsupportedFormat { LinkProblem::Unsupported } else { LinkProblem::DownloadFailed }, Some(e.message)))?,
                 () = cancel.cancelled() => return Ok(()),
@@ -108,29 +223,56 @@ async fn attend(app: &AppState, id: u64, cancel: &CancellationToken, program: Op
         }
     };
     let host = Through::default();
-    let port = net::serve_tunnel(app, host.clone(), cancel).map_err(|e| (LinkProblem::Stopped, Some(e)))?;
+    let port = net::serve_tunnel(app, host.clone(), cancel)
+        .map_err(|e| (LinkProblem::Stopped, Some(e)))?;
     let pace = app.services.link.pace();
     let (mut tries, mut known) = (0u32, false);
     loop {
         host.set(None);
-        app.tunnel.set(app, id, |s| *s = LinkStatus { state: LinkState::Starting, changed: known, ..Default::default() });
+        app.tunnel.set(app, id, |s| {
+            *s = LinkStatus { state: LinkState::Starting, changed: known, ..Default::default() }
+        });
         let began = Instant::now();
-        let End::Lost { why, ready } = once(app, id, cancel, &program, port, &host, known).await else { return Ok(()) };
+        let End::Lost { why, ready } = once(app, id, cancel, &program, port, &host, known).await
+        else {
+            return Ok(());
+        };
         tracing::info!("invite link lost: {why:?}");
         known |= ready;
         tries = if ready && began.elapsed() > Duration::from_secs(60) { 1 } else { tries + 1 };
         // 被限制次數時再試只會更久；從來沒成功過又等了很久時早點說明原因。
-        if why.0 == LinkProblem::Busy || tries > if known { 5 } else if began.elapsed() < pace.brief { 3 } else { 0 } { return Err(why); }
+        if why.0 == LinkProblem::Busy
+            || tries
+                > if known {
+                    5
+                } else if began.elapsed() < pace.brief {
+                    3
+                } else {
+                    0
+                }
+        {
+            return Err(why);
+        }
         tokio::select! { () = cancel.cancelled() => return Ok(()), () = tokio::time::sleep(pace.rest * 2u32.pow(tries - 1)) => {} }
     }
 }
 
-async fn once(app: &AppState, id: u64, cancel: &CancellationToken, program: &std::path::Path, port: u16, host: &Through, changed: bool) -> End {
+async fn once(
+    app: &AppState,
+    id: u64,
+    cancel: &CancellationToken,
+    program: &std::path::Path,
+    port: u16,
+    host: &Through,
+    changed: bool,
+) -> End {
     let pace = app.services.link.pace();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let stop = cancel.child_token();
     let _end = stop.clone().drop_guard();
-    let say = move |e| { let _ = tx.send(e); };
+    let say = move |e| {
+        let _ = tx.send(e);
+    };
     let mut run = std::pin::pin!(app.services.link.run(program, port, &stop, &say));
     let mut checks: JoinSet<Result<(), LinkProblem>> = JoinSet::new();
     let mut rooms = tokio::time::interval(pace.rooms);
@@ -139,7 +281,10 @@ async fn once(app: &AppState, id: u64, cancel: &CancellationToken, program: &std
     let mut limit = Instant::now() + pace.announce;
     let mut next = None::<Instant>;
     loop {
-        let lost = |p: LinkProblem| End::Lost { why: (trouble.as_ref().map_or(p, |t| t.0), trouble.as_ref().map(|t| t.1.clone())), ready };
+        let lost = |p: LinkProblem| End::Lost {
+            why: (trouble.as_ref().map_or(p, |t| t.0), trouble.as_ref().map(|t| t.1.clone())),
+            ready,
+        };
         tokio::select! {
             () = cancel.cancelled() => return End::Closed,
             r = &mut run => {
@@ -189,5 +334,9 @@ async fn once(app: &AppState, id: u64, cancel: &CancellationToken, program: &std
 pub async fn ask(app: &AppState, url: &str, quick: bool) -> Result<(), LinkProblem> {
     let nonce = hex(&random_bytes::<16>());
     let said = app.services.link.ask(url, &nonce, quick).await?;
-    if crate::security::same(said.as_bytes(), app.tunnel.proof(&nonce).as_bytes()) { Ok(()) } else { Err(LinkProblem::NotThisServer) }
+    if crate::security::same(said.as_bytes(), app.tunnel.proof(&nonce).as_bytes()) {
+        Ok(())
+    } else {
+        Err(LinkProblem::NotThisServer)
+    }
 }

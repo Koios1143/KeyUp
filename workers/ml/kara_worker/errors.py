@@ -67,8 +67,13 @@ def is_broken_install(e: BaseException) -> bool:
 def is_oom(e: BaseException) -> bool:
     text = str(e).lower()
     if type(e).__module__.startswith("onnxruntime"):
-        return any(k in text for k in ("smaller than requested bytes", "failed to allocate memory", "out of memory"))
-    return type(e).__name__ == "OutOfMemoryError" or (isinstance(e, RuntimeError) and "out of memory" in text)
+        return any(
+            k in text
+            for k in ("smaller than requested bytes", "failed to allocate memory", "out of memory")
+        )
+    return type(e).__name__ == "OutOfMemoryError" or (
+        isinstance(e, RuntimeError) and "out of memory" in text
+    )
 
 
 def describe(e: BaseException) -> dict:
@@ -81,6 +86,8 @@ def describe(e: BaseException) -> dict:
         return {"code": "gpu_out_of_memory", "message": str(e).splitlines()[0]}
     if isinstance(e, MemoryError):
         return {"code": "model_failed", "message": "not enough system memory"}
-    if isinstance(e, OSError) and (e.errno == errno.ENOSPC or getattr(e, "winerror", None) in (39, 112)):
+    if isinstance(e, OSError) and (
+        e.errno == errno.ENOSPC or getattr(e, "winerror", None) in (39, 112)
+    ):
         return {"code": "disk_full", "message": str(e)}
     return {"code": "internal", "message": f"{type(e).__name__}: {e}"}

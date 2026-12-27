@@ -2,18 +2,45 @@
 mod common;
 use common::*;
 use kara_core::*;
-use kara_server::{library, rooms::state::{Ctx, Gap, clock_gap}, services::*, settings, state::Waiting, util::now_ms};
+use kara_server::{
+    library,
+    rooms::state::{Ctx, Gap, clock_gap},
+    services::*,
+    settings,
+    state::Waiting,
+    util::now_ms,
+};
 use reqwest::Method;
 use serde_json::{Value, json};
-use std::{collections::HashSet, sync::{Arc, Mutex}, time::Duration};
+use std::{
+    collections::HashSet,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 const HOUR: f64 = 3_600_000.0;
-fn quiet() -> Value { json!({"party": {"autoplay": false}}) }
-async fn sleep(ms: u64) { tokio::time::sleep(Duration::from_millis(ms)).await; }
-fn queue(r: &Value) -> Vec<&str> { r["queue"].as_array().unwrap().iter().map(|i| i["song"]["id"].as_str().unwrap()).collect() }
-async fn local(s: &Server) -> Value { s.get("/rooms/local", None).await.1 }
+fn quiet() -> Value {
+    json!({"party": {"autoplay": false}})
+}
+async fn sleep(ms: u64) {
+    tokio::time::sleep(Duration::from_millis(ms)).await;
+}
+fn queue(r: &Value) -> Vec<&str> {
+    r["queue"].as_array().unwrap().iter().map(|i| i["song"]["id"].as_str().unwrap()).collect()
+}
+async fn local(s: &Server) -> Value {
+    s.get("/rooms/local", None).await.1
+}
 /// 只改播放狀態時不會送出整個房間，直接讀取。
-async fn becomes(s: &Server, what: &str, f: impl Fn(&Value) -> bool) { for _ in 0..200 { if f(&local(s).await) { return; } sleep(20).await; } panic!("timeout waiting for {what}"); }
+async fn becomes(s: &Server, what: &str, f: impl Fn(&Value) -> bool) {
+    for _ in 0..200 {
+        if f(&local(s).await) {
+            return;
+        }
+        sleep(20).await;
+    }
+    panic!("timeout waiting for {what}");
+}
 async fn singing(s: &Server, w: &mut Ws, song: &str) {
     w.send(Ws::enqueue(song)).await;
     w.send(json!({"type": "play"})).await;
@@ -40,7 +67,11 @@ async fn waking_up_pauses_the_song_where_it_was() {
         let woke = ctx.now + HOUR;
         r.resync(ctx.now, woke, Gap { shift: HOUR, slept: true });
         r.tick(&Ctx { now: woke + 100.0, ..ctx.clone() }, &mut vec![]);
-        assert_eq!((r.room.phase, r.room.transport.playing), (RoomPhase::Singing, false), "paused, not finished");
+        assert_eq!(
+            (r.room.phase, r.room.transport.playing),
+            (RoomPhase::Singing, false),
+            "paused, not finished"
+        );
         assert!((r.room.transport.position_ms - at).abs() < 200.0);
     });
     s.stop().await;
@@ -61,30 +92,78 @@ async fn a_corrected_clock_does_not_move_the_song() {
 }
 
 // ---- 2 載入失敗、6 新歌手的麥克風、7 找不到裝置 ----
-struct Engine { log: Mutex<Vec<String>>, broken: Mutex<HashSet<String>>, no_device: Mutex<bool>, tx: tokio::sync::broadcast::Sender<AudioEvent> }
+struct Engine {
+    log: Mutex<Vec<String>>,
+    broken: Mutex<HashSet<String>>,
+    no_device: Mutex<bool>,
+    tx: tokio::sync::broadcast::Sender<AudioEvent>,
+}
 impl Engine {
-    fn new() -> Arc<Self> { Arc::new(Self { log: Default::default(), broken: Default::default(), no_device: Default::default(), tx: tokio::sync::broadcast::channel(8).0 }) }
-    fn add(&self, s: String) { self.log.lock().unwrap().push(s); }
-    fn take(&self) -> Vec<String> { std::mem::take(&mut self.log.lock().unwrap()) }
-    async fn wait(&self, what: &str) { for _ in 0..200 { if self.log.lock().unwrap().iter().any(|x| x == what) { return; } sleep(20).await; } panic!("no {what} in {:?}", self.log.lock().unwrap()); }
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            log: Default::default(),
+            broken: Default::default(),
+            no_device: Default::default(),
+            tx: tokio::sync::broadcast::channel(8).0,
+        })
+    }
+    fn add(&self, s: String) {
+        self.log.lock().unwrap().push(s);
+    }
+    fn take(&self) -> Vec<String> {
+        std::mem::take(&mut self.log.lock().unwrap())
+    }
+    async fn wait(&self, what: &str) {
+        for _ in 0..200 {
+            if self.log.lock().unwrap().iter().any(|x| x == what) {
+                return;
+            }
+            sleep(20).await;
+        }
+        panic!("no {what} in {:?}", self.log.lock().unwrap());
+    }
 }
 #[async_trait::async_trait]
 impl NativeAudio for Engine {
-    fn available(&self) -> bool { true }
-    async fn devices(&self) -> SvcResult<Vec<AudioDevice>> { Ok(vec![]) }
-    async fn calibrate(&self, _: AudioSettings, _: Option<String>) -> SvcResult<Calibration> { Err(ApiError::new(ErrorCode::Internal, "unused")) }
-    async fn configure(&self, _: &AudioSettings) -> SvcResult<()> { if *self.no_device.lock().unwrap() { Err(ApiError::new(ErrorCode::NotFound, "microphone not found")) } else { Ok(()) } }
+    fn available(&self) -> bool {
+        true
+    }
+    async fn devices(&self) -> SvcResult<Vec<AudioDevice>> {
+        Ok(vec![])
+    }
+    async fn calibrate(&self, _: AudioSettings, _: Option<String>) -> SvcResult<Calibration> {
+        Err(ApiError::new(ErrorCode::Internal, "unused"))
+    }
+    async fn configure(&self, _: &AudioSettings) -> SvcResult<()> {
+        if *self.no_device.lock().unwrap() {
+            Err(ApiError::new(ErrorCode::NotFound, "microphone not found"))
+        } else {
+            Ok(())
+        }
+    }
     async fn load(&self, s: StageLoad) -> SvcResult<()> {
         self.add(format!("load {}", s.song.id));
-        if self.broken.lock().unwrap().contains(&s.song.id) { Err(ApiError::new(ErrorCode::Internal, "damaged")) } else { Ok(()) }
+        if self.broken.lock().unwrap().contains(&s.song.id) {
+            Err(ApiError::new(ErrorCode::Internal, "damaged"))
+        } else {
+            Ok(())
+        }
     }
-    fn set_transport(&self, t: &Transport) { if t.playing { self.add("playing".into()); } }
+    fn set_transport(&self, t: &Transport) {
+        if t.playing {
+            self.add("playing".into());
+        }
+    }
     fn set_mics(&self, _: &[MicConfig]) {}
     fn set_mic_fx(&self, _: &str, _: &VoiceFx) {}
     fn set_mic_gain(&self, _: &str, _: f32) {}
     fn set_singers(&self, _: &[SingerSlot], _: Difficulty) {}
-    fn stop(&self) { self.add("stop".into()); }
-    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<AudioEvent> { self.tx.subscribe() }
+    fn stop(&self) {
+        self.add("stop".into());
+    }
+    fn subscribe(&self) -> tokio::sync::broadcast::Receiver<AudioEvent> {
+        self.tx.subscribe()
+    }
 }
 #[tokio::test]
 async fn a_song_that_fails_to_load_waits_in_silence() {
@@ -103,7 +182,10 @@ async fn a_song_that_fails_to_load_waits_in_silence() {
     // 自動播放的倒數不會開始，也不會跳到下一首
     sleep(5000).await;
     let r = local(&s).await;
-    assert_eq!((&r["current"]["song"]["id"], &r["transport"]["playing"], queue(&r)), (&json!("song-1"), &json!(false), vec!["song-2"]));
+    assert_eq!(
+        (&r["current"]["song"]["id"], &r["transport"]["playing"], queue(&r)),
+        (&json!("song-1"), &json!(false), vec!["song-2"])
+    );
     let log = audio.take();
     let after = &log[log.iter().position(|x| x == "load song-1").unwrap()..];
     assert_eq!(after, ["load song-1", "stop"], "the previous song is unloaded and nothing plays");
@@ -118,7 +200,13 @@ async fn a_song_that_fails_to_load_waits_in_silence() {
 #[tokio::test]
 async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     let audio = Engine::new();
-    let s = start(Opts { native: true, audio: Some(audio.clone()), patch: json!({"party": {"start_countdown_s": 1}}), ..Default::default() }).await;
+    let s = start(Opts {
+        native: true,
+        audio: Some(audio.clone()),
+        patch: json!({"party": {"start_countdown_s": 1}}),
+        ..Default::default()
+    })
+    .await;
     let first = |song: &str, ms: u32| {
         let file = s.dir.join("library").join(song).join("chart.json");
         let mut c: Chart = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
@@ -128,7 +216,10 @@ async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     };
     first("song-0", 2500);
     first("song-1", 9000);
-    let position = || { let r = s.app().rooms.local().lock(); (r.room.phase, r.room.transport.playing, r.position(now_ms())) };
+    let position = || {
+        let r = s.app().rooms.local().lock();
+        (r.room.phase, r.room.transport.playing, r.position(now_ms()))
+    };
     let mut w = s.ws(json!({"kind": "stage"})).await;
     w.send(Ws::enqueue("song-0")).await;
     w.room("singing", |r| r["phase"] == "singing").await;
@@ -143,7 +234,9 @@ async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     becomes(&s, "paused", |r| r["transport"]["playing"] == false).await;
     let at = position().2;
     sleep(1500).await;
-    assert!(at < 0.0 && position().2 == at && !audio.log.lock().unwrap().contains(&"playing".into()));
+    assert!(
+        at < 0.0 && position().2 == at && !audio.log.lock().unwrap().contains(&"playing".into())
+    );
     w.send(json!({"type": "play"})).await;
     audio.wait("playing").await;
     assert!((0.0..200.0).contains(&position().2), "{}", position().2);
@@ -158,23 +251,38 @@ async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     w.send(Ws::enqueue("song-1")).await;
     w.send(json!({"type": "skip"})).await;
     w.send(json!({"type": "skip"})).await;
-    w.room("the next song", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == "song-1").await;
+    w.room("the next song", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == "song-1")
+        .await;
     assert!(position().2 >= 0.0);
     s.stop().await;
 }
 #[tokio::test]
 async fn a_singer_who_joins_during_the_song_gets_a_microphone() {
-    let s = start(Opts { native: true, audio: Some(Engine::new()), patch: quiet(), ..Default::default() }).await;
+    let s = start(Opts {
+        native: true,
+        audio: Some(Engine::new()),
+        patch: quiet(),
+        ..Default::default()
+    })
+    .await;
     let (a, _) = s.account("A", Role::Member).await;
     let (b, _) = s.account("B", Role::Member).await;
-    let (pa, pb) = (s.get("/me", Some(&a)).await.1["profile"].clone(), s.get("/me", Some(&b)).await.1["profile"].clone());
+    let (pa, pb) = (
+        s.get("/me", Some(&a)).await.1["profile"].clone(),
+        s.get("/me", Some(&b)).await.1["profile"].clone(),
+    );
     let mut w = s.ws(json!({"kind": "remote", "token": a})).await;
     singing(&s, &mut w, "song-0").await;
     let item = local(&s).await["current"]["id"].clone();
     let slot = |part: &str, p: &Value| json!({"part": part, "profile": p, "mic_id": null, "member_id": null});
     w.send(json!({"type": "update_item", "item_id": item, "key": null, "singers": [slot("a", &pa), slot("b", &pb)], "rate": null})).await;
     let r = w.room("two singers", |r| r["current"]["singers"].as_array().unwrap().len() == 2).await;
-    let mics: HashSet<&str> = r["current"]["singers"].as_array().unwrap().iter().filter_map(|x| x["mic_id"].as_str()).collect();
+    let mics: HashSet<&str> = r["current"]["singers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|x| x["mic_id"].as_str())
+        .collect();
     assert_eq!(mics, HashSet::from(["mic-1", "mic-2"]));
     s.stop().await;
 }
@@ -185,21 +293,34 @@ async fn a_missing_microphone_does_not_block_other_settings() {
     let (o, _) = s.owner().await;
     let mut w = s.ws(json!({"kind": "stage", "token": o})).await;
     *audio.no_device.lock().unwrap() = true;
-    let r = s.call(Method::PATCH, "/settings", Some(&o), json!({"audio": {"master": 0.5}, "backgrounds": {"seconds": 33}})).await;
+    let r = s
+        .call(
+            Method::PATCH,
+            "/settings",
+            Some(&o),
+            json!({"audio": {"master": 0.5}, "backgrounds": {"seconds": 33}}),
+        )
+        .await;
     assert_eq!((r.0.as_u16(), &r.1["backgrounds"]["seconds"]), (200, &json!(33)));
-    w.until("the rest is applied", |m| m["type"] == "backgrounds_changed" && m["backgrounds"]["settings"]["seconds"] == 33).await;
+    w.until("the rest is applied", |m| {
+        m["type"] == "backgrounds_changed" && m["backgrounds"]["settings"]["seconds"] == 33
+    })
+    .await;
     s.stop().await;
 }
 
 // ---- 3、4 自動點歌的登記 ----
-fn import(url: &str) -> Value { json!({"source": {"type": "url", "url": url}, "title": "歌", "artist": null, "lang": null, "keep_video": null, "lyrics": null, "enqueue_room": "local"}) }
+fn import(url: &str) -> Value {
+    json!({"source": {"type": "url", "url": url}, "title": "歌", "artist": null, "lang": null, "keep_video": null, "lyrics": null, "enqueue_room": "local"})
+}
 #[tokio::test]
 async fn a_failed_import_still_joins_the_queue_after_a_retry() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
     let t = s.account("I", Role::Member).await.0;
     s.template();
     let mut w = s.ws(json!({"kind": "stage"})).await;
-    let (_, job) = s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
+    let (_, job) =
+        s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
     let id = job["id"].as_str().unwrap().to_string();
     w.until("failed", |m| m["type"] == "job" && m["job"]["state"] == "failed").await;
     let q = local(&s).await["queue"].clone();
@@ -207,7 +328,12 @@ async fn a_failed_import_still_joins_the_queue_after_a_retry() {
     let r = s.post(&format!("/imports/{id}/retry"), Some(&t), Value::Null).await;
     assert!(r.0.is_success(), "{r:?}");
     w.room("queued after the retry", ready(1)).await;
-    for _ in 0..100 { if s.app().waiting().is_empty() { break; } sleep(20).await; }
+    for _ in 0..100 {
+        if s.app().waiting().is_empty() {
+            break;
+        }
+        sleep(20).await;
+    }
     assert!(s.app().waiting().is_empty());
     s.stop().await;
 }
@@ -216,12 +342,19 @@ async fn waiting_songs_survive_a_restart_until_they_are_cancelled() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
     let (t, pid) = s.account("I", Role::Member).await;
     let mut w = s.ws(json!({"kind": "stage"})).await;
-    let (_, job) = s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
+    let (_, job) =
+        s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
     let id = job["id"].as_str().unwrap().to_string();
     w.until("failed", |m| m["type"] == "job" && m["job"]["state"] == "failed").await;
     drop(w);
     let s = start(Opts { dir: Some(s.pause().await), ..Default::default() }).await;
-    assert_eq!(s.app().waiting().get(&id).map(|l| l.iter().map(|w| w.who().unwrap().clone()).collect::<Vec<_>>()), Some(vec![pid]));
+    assert_eq!(
+        s.app()
+            .waiting()
+            .get(&id)
+            .map(|l| l.iter().map(|w| w.who().unwrap().clone()).collect::<Vec<_>>()),
+        Some(vec![pid])
+    );
     s.stop().await;
 }
 #[tokio::test]
@@ -231,16 +364,29 @@ async fn everyone_who_shares_a_link_gets_the_song() {
     let (_, b) = s.account("B", Role::Member).await;
     s.template();
     let mut w = s.ws(json!({"kind": "stage"})).await;
-    let (_, job) = s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
+    let (_, job) =
+        s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
     let id = job["id"].as_str().unwrap().to_string();
     w.until("failed", |m| m["type"] == "job" && m["job"]["state"] == "failed").await;
     // 示範的匯入程式不會合併相同的連結，所以直接登記第二個人。
     let (b2, room) = (b.clone(), s.app().rooms.local().id.clone());
     let by = s.app().db.read(move |c| kara_server::profiles::need(c, &b2)).await.unwrap();
-    s.app().waiting().get_mut(&id).unwrap().push(Waiting { item: None, room, by: Some(by), trusted: false, since: now_ms(), wish: Default::default() });
+    s.app().waiting().get_mut(&id).unwrap().push(Waiting {
+        item: None,
+        room,
+        by: Some(by),
+        trusted: false,
+        since: now_ms(),
+        wish: Default::default(),
+    });
     s.post(&format!("/imports/{id}/retry"), Some(&t), Value::Null).await;
     let r = w.room("both requests", |r| r["queue"].as_array().unwrap().len() == 2).await;
-    let who: HashSet<&str> = r["queue"].as_array().unwrap().iter().filter_map(|i| i["requested_by"]["id"].as_str()).collect();
+    let who: HashSet<&str> = r["queue"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|i| i["requested_by"]["id"].as_str())
+        .collect();
     assert_eq!(who, HashSet::from([a.as_str(), b.as_str()]));
     s.stop().await;
 }
@@ -252,17 +398,31 @@ async fn failed_imports_do_not_use_up_the_limit_of_a_guest() {
     let mut w = s.ws(json!({"kind": "stage"})).await;
     let (g, _) = s.guest("G").await;
     for i in 0..8 {
-        let r = s.post("/imports", Some(&g), import(&format!("https://www.youtube.com/watch?v=fail{i}"))).await;
+        let r = s
+            .post("/imports", Some(&g), import(&format!("https://www.youtube.com/watch?v=fail{i}")))
+            .await;
         assert_eq!(r.0, 202, "{i}: {}", r.1);
         let id = r.1["id"].clone();
-        w.until("failed", |m| m["type"] == "job" && m["job"]["id"] == id && m["job"]["state"] == "failed").await;
+        w.until("failed", |m| {
+            m["type"] == "job" && m["job"]["id"] == id && m["job"]["state"] == "failed"
+        })
+        .await;
     }
     s.stop().await;
 }
 
 // ---- 5 讀不到不等於刪除 ----
 async fn songs(s: &Server) -> Vec<(String, u32)> {
-    let mut v = s.app().db.read(|c| Ok(c.prepare("SELECT id,play_count FROM songs ORDER BY id")?.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<Vec<_>, _>>()?)).await.unwrap();
+    let mut v = s
+        .app()
+        .db
+        .read(|c| {
+            Ok(c.prepare("SELECT id,play_count FROM songs ORDER BY id")?
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+                .collect::<Result<Vec<_>, _>>()?)
+        })
+        .await
+        .unwrap();
     v.sort();
     v
 }
@@ -271,8 +431,22 @@ async fn songs_stay_when_the_library_cannot_be_read() {
     let s = start(Opts::default()).await;
     // 首次掃描完成後才有記號檔
     let (lib, away) = (s.dir.join("library"), s.dir.join("unplugged"));
-    for _ in 0..200 { if lib.join(".kara-library").exists() { break; } sleep(20).await; }
-    s.app().db.write(|c| { for i in 0..3 { library::mark_played(c, &format!("song-{i}"))?; } Ok(()) }).await.unwrap();
+    for _ in 0..200 {
+        if lib.join(".kara-library").exists() {
+            break;
+        }
+        sleep(20).await;
+    }
+    s.app()
+        .db
+        .write(|c| {
+            for i in 0..3 {
+                library::mark_played(c, &format!("song-{i}"))?;
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
     let all: Vec<(String, u32)> = (0..3).map(|i| (format!("song-{i}"), 1)).collect();
     let scan = async || library::scan(&s.app().db, &lib, false).await;
 
@@ -305,12 +479,27 @@ async fn songs_stay_when_the_library_cannot_be_read() {
     assert_eq!(songs(&s).await, all[..2]);
     s.stop().await;
 }
-fn copy(from: &std::path::Path, to: &std::path::Path) { std::fs::create_dir_all(to).unwrap(); for f in std::fs::read_dir(from).unwrap().flatten().filter(|f| !f.file_name().to_string_lossy().contains(".tmp-")) { std::fs::copy(f.path(), to.join(f.file_name())).unwrap_or_else(|e| panic!("{}: {e}", f.path().display())); } }
+fn copy(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for f in std::fs::read_dir(from)
+        .unwrap()
+        .flatten()
+        .filter(|f| !f.file_name().to_string_lossy().contains(".tmp-"))
+    {
+        std::fs::copy(f.path(), to.join(f.file_name()))
+            .unwrap_or_else(|e| panic!("{}: {e}", f.path().display()));
+    }
+}
 #[tokio::test]
 async fn an_empty_folder_at_start_keeps_the_library() {
     let s = start(Opts::default()).await;
     let lib = s.dir.join("library");
-    for _ in 0..200 { if lib.join(".kara-library").exists() { break; } sleep(20).await; }
+    for _ in 0..200 {
+        if lib.join(".kara-library").exists() {
+            break;
+        }
+        sleep(20).await;
+    }
     let dir = s.pause().await;
     std::fs::rename(dir.join("library"), dir.join("unplugged")).unwrap();
     std::fs::create_dir(dir.join("library")).unwrap();
@@ -326,7 +515,9 @@ async fn songs_removed_by_a_scan_leave_the_queue() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
     let (o, _) = s.owner().await;
     let mut w = s.ws(json!({"kind": "stage", "token": o})).await;
-    for i in 0..3 { w.send(Ws::enqueue(&format!("song-{i}"))).await; }
+    for i in 0..3 {
+        w.send(Ws::enqueue(&format!("song-{i}"))).await;
+    }
     w.room("queued", |r| r["queue"].as_array().unwrap().len() == 3).await;
     std::fs::remove_dir_all(s.dir.join("library/song-1")).unwrap();
     assert_eq!(s.post("/library/rescan", Some(&o), Value::Null).await.0, 200);
@@ -334,14 +525,23 @@ async fn songs_removed_by_a_scan_leave_the_queue() {
     // 換到另一個曲庫資料夾
     let other = s.dir.join("other");
     copy(&s.dir.join("library/song-2"), &other.join("song-2"));
-    let r = s.call(Method::PATCH, "/settings", Some(&o), json!({"library_path": other.to_string_lossy()})).await;
+    let r = s
+        .call(
+            Method::PATCH,
+            "/settings",
+            Some(&o),
+            json!({"library_path": other.to_string_lossy()}),
+        )
+        .await;
     assert_eq!(r.0, 200, "{}", r.1);
     w.room("only the songs of the new folder", |r| queue(r) == ["song-2"]).await;
     s.stop().await;
 }
 
 // ---- 9 主畫面重新整理 ----
-async fn stage(s: &Server, code: &str) -> Ws { s.ws_as(json!({"kind": "stage"}), Some(code), &[]).await }
+async fn stage(s: &Server, code: &str) -> Ws {
+    s.ws_as(json!({"kind": "stage"}), Some(code), &[]).await
+}
 #[tokio::test]
 async fn a_refreshed_stage_keeps_the_sound_and_its_position() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
@@ -355,7 +555,13 @@ async fn a_refreshed_stage_keeps_the_sound_and_its_position() {
     main.send(json!({"type": "position", "position_ms": left, "playing": true})).await;
     sleep(300).await;
     drop(main);
-    let off = |r: &Value, on: bool| r["members"].as_array().unwrap().iter().any(|m| m["id"] == json!(id) && m["connected"] == json!(on));
+    let off = |r: &Value, on: bool| {
+        r["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["id"] == json!(id) && m["connected"] == json!(on))
+    };
     let r = second.room("offline", |r| off(r, false)).await;
     assert_eq!(r["host"], json!(id), "no takeover during a refresh");
     sleep(2000).await;
@@ -399,20 +605,45 @@ async fn another_stage_takes_over_when_asked_or_when_the_main_one_stays_away() {
     let before = s.app().rooms.local().lock().room.transport.position_at(now_ms());
     second.send(json!({"type": "make_main_stage"})).await;
     let r = main.room("second is the main stage", |r| r["host"] == json!(b)).await;
-    assert!((r["transport"]["position_ms"].as_f64().unwrap() - before).abs() < 1000.0 && r["transport"]["playing"] == true, "{}", r["transport"]);
+    assert!(
+        (r["transport"]["position_ms"].as_f64().unwrap() - before).abs() < 1000.0
+            && r["transport"]["playing"] == true,
+        "{}",
+        r["transport"]
+    );
     main.send(json!({"type": "make_main_stage"})).await;
     becomes(&s, "and back", |r| r["host"] == json!(a)).await;
     // 換一個分頁重開：新開的舞台不用等
     drop(main);
-    phone.room("offline", |r| r["members"].as_array().unwrap().iter().any(|m| m["id"] == json!(a) && m["connected"] == false)).await;
+    phone
+        .room("offline", |r| {
+            r["members"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| m["id"] == json!(a) && m["connected"] == false)
+        })
+        .await;
     let third = s.ws(json!({"kind": "stage"})).await;
     assert_eq!(third.room["host"], json!(third.id));
     // 主畫面沒有回來：過了等待時間才換
     let t = third.id.clone();
     drop(third);
-    second.room("still waiting", |r| r["host"] == json!(t) && r["members"].as_array().unwrap().iter().any(|m| m["id"] == json!(t) && m["connected"] == false)).await;
+    second
+        .room("still waiting", |r| {
+            r["host"] == json!(t)
+                && r["members"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|m| m["id"] == json!(t) && m["connected"] == false)
+        })
+        .await;
     let end = tokio::time::Instant::now() + Duration::from_secs(20);
-    while local(&s).await["host"] != json!(b) { assert!(tokio::time::Instant::now() < end, "nobody took over"); sleep(250).await; }
+    while local(&s).await["host"] != json!(b) {
+        assert!(tokio::time::Instant::now() < end, "nobody took over");
+        sleep(250).await;
+    }
     s.stop().await;
 }
 
@@ -427,14 +658,19 @@ async fn bad_settings_do_not_keep_the_server_from_starting() {
     // 憑證檔不見，另一個值不合理
     let mut v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     v["network"]["https"] = json!("custom");
-    (v["network"]["cert_path"], v["network"]["key_path"]) = (json!("C:/none/cert.pem"), json!("C:/none/key.pem"));
+    (v["network"]["cert_path"], v["network"]["key_path"]) =
+        (json!("C:/none/cert.pem"), json!("C:/none/key.pem"));
     v["import"]["max_video_height"] = json!(7);
     v["import"]["keep_original_audio"] = json!(false);
     std::fs::write(&file, v.to_string()).unwrap();
     let s = start(Opts { dir: Some(dir), ..Default::default() }).await;
     let n = s.app().settings();
     assert_eq!((n.setup_done, n.locale.as_str(), n.import.max_video_height), (true, "ja", 1080));
-    assert_eq!((n.network.https, n.network.cert_path.as_deref()), (HttpsMode::Custom, Some("C:/none/cert.pem")), "the certificate setting is kept");
+    assert_eq!(
+        (n.network.https, n.network.cert_path.as_deref()),
+        (HttpsMode::Custom, Some("C:/none/cert.pem")),
+        "the certificate setting is kept"
+    );
     let dir = s.pause().await;
     // 寫到一半斷電
     let good = std::fs::read(&file).unwrap();
@@ -459,14 +695,18 @@ async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     let s = start(Opts { patch: json!({"party": {"autoplay": false, "fair_queue": false, "singer_defaults": {"guide_level": 0.25}}}), ..Default::default() }).await;
     let (a, _) = s.account("A", Role::Member).await;
     let (b, _) = s.account("B", Role::Member).await;
-    let own = async |who: &str, level: f64| assert_eq!(send(s.req(Method::PATCH, "/me").bearer_auth(who).json(&json!({"singer": {"guide_level": level, "fill_in": false, "save_recordings": false, "public_scores": true}}))).await.0.as_u16(), 200);
+    let own = async |who: &str, level: f64| {
+        assert_eq!(send(s.req(Method::PATCH, "/me").bearer_auth(who).json(&json!({"singer": {"guide_level": level, "fill_in": false, "save_recordings": false, "public_scores": true}}))).await.0.as_u16(), 200)
+    };
     own(&a, 0.25).await;
     own(&b, 0.5).await;
     let (mut a, bt) = (s.ws(json!({"kind": "remote", "token": a})).await, b.clone());
     let mut b = s.ws(json!({"kind": "remote", "token": b})).await;
     let mut host = s.ws(json!({"kind": "stage"})).await;
     let mix = local(&s).await["transport"]["mix"].clone();
-    let is = |r: &Value, v: (f64, bool)| r["transport"]["mix"]["lead"] == v.0 && r["transport"]["fill_in"] == v.1;
+    let is = |r: &Value, v: (f64, bool)| {
+        r["transport"]["mix"]["lead"] == v.0 && r["transport"]["fill_in"] == v.1
+    };
     // 主機上的人幫忙調，算在這首歌的歌手身上
     let tune = async |host: &mut Ws, v: (f64, bool)| {
         let mut m = mix.clone();
@@ -482,7 +722,10 @@ async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
         let r = local(&s).await;
         assert!(is(&r, want), "{song}: {} instead of {want:?}", r["transport"]);
     };
-    let skip = async |host: &mut Ws| { host.send(json!({"type": "skip"})).await; becomes(&s, "idle", |r| r["current"].is_null()).await; };
+    let skip = async |host: &mut Ws| {
+        host.send(json!({"type": "skip"})).await;
+        becomes(&s, "idle", |r| r["current"].is_null()).await;
+    };
 
     sings(&mut a, "song-0", (0.25, false)).await;
     tune(&mut host, (0.75, true)).await;
@@ -492,7 +735,11 @@ async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     skip(&mut host).await;
     // 沒有登入的人用預設值，不拿別人的
     sings(&mut host, "song-2", (0.25, false)).await;
-    assert_eq!(local(&s).await["transport"]["mix"]["instrumental"], 0.5, "the other volumes belong to the stage");
+    assert_eq!(
+        local(&s).await["transport"]["mix"]["instrumental"],
+        0.5,
+        "the other volumes belong to the stage"
+    );
     skip(&mut host).await;
     sings(&mut a, "song-1", (0.75, true)).await;
     skip(&mut host).await;
@@ -502,7 +749,17 @@ async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     sings(&mut b, "song-2", (1.0, false)).await;
     skip(&mut host).await;
 
-    assert_eq!(s.call(Method::PATCH, "/settings", Some(&s.owner().await.0), json!({"party": {"stage_tuning": "stage"}})).await.0, 200);
+    assert_eq!(
+        s.call(
+            Method::PATCH,
+            "/settings",
+            Some(&s.owner().await.0),
+            json!({"party": {"stage_tuning": "stage"}})
+        )
+        .await
+        .0,
+        200
+    );
     sings(&mut a, "song-0", (0.25, false)).await;
     tune(&mut host, (0.6, true)).await;
     skip(&mut host).await;
@@ -516,9 +773,14 @@ async fn friends_behind_one_address_do_not_share_the_search_limit() {
     let s = start(Opts::default()).await;
     let (a, _) = s.account("A", Role::Member).await;
     let (b, _) = s.account("B", Role::Member).await;
-    let search = async |t: &str| send(s.req(Method::GET, "/search?q=x").bearer_auth(t).header(WAN.0, WAN.1)).await.0.as_u16();
+    let search = async |t: &str| {
+        send(s.req(Method::GET, "/search?q=x").bearer_auth(t).header(WAN.0, WAN.1)).await.0.as_u16()
+    };
     let mut n = 0;
-    while search(&a).await == 200 { n += 1; assert!(n < 100, "no limit"); }
+    while search(&a).await == 200 {
+        n += 1;
+        assert!(n < 100, "no limit");
+    }
     assert!(n >= 30, "{n}");
     assert_eq!(search(&b).await, 200);
     s.stop().await;
@@ -530,14 +792,20 @@ async fn going_back_while_results_arrive_does_not_end_the_song() {
     let s = start(Opts::default()).await;
     let (t1, _) = s.account("Host", Role::Member).await;
     let (t2, _) = s.account("Two", Role::Member).await;
-    let code = s.post("/rooms", Some(&t1), json!({"name": "線上", "mode": "chain"})).await.1["code"].as_str().unwrap().to_string();
+    let code =
+        s.post("/rooms", Some(&t1), json!({"name": "線上", "mode": "chain"})).await.1["code"]
+            .as_str()
+            .unwrap()
+            .to_string();
     let hello = |t: &str| json!({"kind": "singer", "room": code, "token": t});
     let mut a = s.ws(hello(&t1)).await;
     let _b = s.ws(hello(&t2)).await;
     a.send(Ws::enqueue("song-0")).await;
     a.room("singing", |r| r["phase"] == "singing").await;
     let room = s.app().rooms.all().into_iter().find(|r| !r.is_local).unwrap();
-    for (what, playing) in [(json!({"type": "seek", "position_ms": 1000.0}), true), (json!({"type": "pause"}), false)] {
+    for (what, playing) in
+        [(json!({"type": "seek", "position_ms": 1000.0}), true), (json!({"type": "pause"}), false)]
+    {
         a.send(json!({"type": "finished", "result": [result("song-0", "a", 90.0)]})).await;
         sleep(200).await;
         a.send(what).await;
@@ -560,9 +828,24 @@ async fn a_failed_save_is_repeated() {
     w.send(Ws::enqueue("song-1")).await;
     w.room("queued", |r| queue(r) == ["song-1"]).await;
     sleep(2600).await;
-    s.app().db.write(|c| Ok(c.execute_batch("DROP TRIGGER full_i; DROP TRIGGER full_u;")?)).await.unwrap();
+    s.app()
+        .db
+        .write(|c| Ok(c.execute_batch("DROP TRIGGER full_i; DROP TRIGGER full_u;")?))
+        .await
+        .unwrap();
     sleep(2600).await;
-    let saved: i64 = s.app().db.read(|c| Ok(c.query_row("SELECT COUNT(*) FROM rooms WHERE is_local=1 AND json LIKE '%song-1%'", [], |r| r.get(0))?)).await.unwrap();
+    let saved: i64 = s
+        .app()
+        .db
+        .read(|c| {
+            Ok(c.query_row(
+                "SELECT COUNT(*) FROM rooms WHERE is_local=1 AND json LIKE '%song-1%'",
+                [],
+                |r| r.get(0),
+            )?)
+        })
+        .await
+        .unwrap();
     assert_eq!(saved, 1);
     s.stop().await;
 }
@@ -588,8 +871,19 @@ async fn a_room_saved_with_a_retired_option_still_loads() {
 async fn songs_are_found_by_zhuyin() {
     let s = start(Opts::default()).await;
     let (o, _) = s.owner().await;
-    let find = async |q: &str| { let r = send(s.req(Method::GET, "/songs").query(&[("q", q)]).bearer_auth(&o)).await; assert_eq!(r.0, 200, "{}", r.1); r.1["items"].as_array().unwrap().iter().map(|x| x["id"].as_str().unwrap().to_string()).collect::<Vec<_>>() };
-    for q in ["ㄇㄅㄔ", "ㄇㄛˋ ㄅㄢ", "末ㄅㄔ", "ㄇㄅㄔ 北站"] { assert_eq!(find(q).await, ["song-0"], "{q}"); }
+    let find = async |q: &str| {
+        let r = send(s.req(Method::GET, "/songs").query(&[("q", q)]).bearer_auth(&o)).await;
+        assert_eq!(r.0, 200, "{}", r.1);
+        r.1["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    for q in ["ㄇㄅㄔ", "ㄇㄛˋ ㄅㄢ", "末ㄅㄔ", "ㄇㄅㄔ 北站"] {
+        assert_eq!(find(q).await, ["song-0"], "{q}");
+    }
     assert_eq!(find("ㄩㄊㄗ").await, ["song-1"]);
     assert_eq!(find("ㄌㄧㄣˊㄧˇㄑㄧㄥˊ").await, ["song-1"], "artist");
     assert!(find("ㄇㄅㄗ").await.is_empty());

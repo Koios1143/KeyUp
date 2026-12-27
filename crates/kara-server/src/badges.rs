@@ -1,16 +1,43 @@
 //! 徽章定義。每一項由歷史紀錄算出 0–1 的進度，到 1 就授予且不會收回。
-use crate::{error::ApiResult, performances::{History, history, local_day, streaks, vocal_range}, util::now_ms};
+use crate::{
+    error::ApiResult,
+    performances::{History, history, local_day, streaks, vocal_range},
+    util::now_ms,
+};
 use kara_core::*;
 use rusqlite::{Connection, params};
 use std::collections::{HashMap, HashSet};
 
-struct Summary { songs: f32, unique: f32, hours: f32, best: f32, streak: f32, day_max: f32, repeat: f32, improve: f32, langs: f32, duets: f32, imports: f32, octaves: f32, h: Vec<History> }
+struct Summary {
+    songs: f32,
+    unique: f32,
+    hours: f32,
+    best: f32,
+    streak: f32,
+    day_max: f32,
+    repeat: f32,
+    improve: f32,
+    langs: f32,
+    duets: f32,
+    imports: f32,
+    octaves: f32,
+    h: Vec<History>,
+}
 impl Summary {
     /// 單首歌的最高值，沒有評分的不計。
-    fn top(&self, f: impl Fn(&History) -> f32) -> f32 { self.h.iter().map(f).fold(0.0, f32::max) }
-    fn part(&self, f: fn(&ScoreBreakdown) -> f32) -> f32 { self.top(|x| x.facts.breakdown.as_ref().map_or(0.0, f)) }
+    fn top(&self, f: impl Fn(&History) -> f32) -> f32 {
+        self.h.iter().map(f).fold(0.0, f32::max)
+    }
+    fn part(&self, f: fn(&ScoreBreakdown) -> f32) -> f32 {
+        self.top(|x| x.facts.breakdown.as_ref().map_or(0.0, f))
+    }
 }
-struct Def { id: &'static str, name: &'static str, description: &'static str, progress: fn(&Summary) -> f32 }
+struct Def {
+    id: &'static str,
+    name: &'static str,
+    description: &'static str,
+    progress: fn(&Summary) -> f32,
+}
 macro_rules! defs { ($($id:literal $name:literal $desc:literal $f:expr;)*) => { &[$(Def { id: $id, name: $name, description: $desc, progress: $f }),*] } }
 
 const DEFS: &[Def] = defs! {
@@ -56,22 +83,35 @@ fn summary(c: &Connection, id: &str) -> ApiResult<Summary> {
     let mut langs = HashSet::new();
     for x in &h {
         *days.entry(local_day(x.at)).or_default() += 1;
-        if !matches!(x.facts.lang, Lang::Unknown | Lang::Other) { langs.insert(x.facts.lang); }
+        if !matches!(x.facts.lang, Lang::Unknown | Lang::Other) {
+            langs.insert(x.facts.lang);
+        }
         let e = songs.entry(&x.song).or_default();
         e.0 += 1;
-        if let Some(t) = x.total { let first = *e.1.get_or_insert(t); e.2 = e.2.max(t - first); }
+        if let Some(t) = x.total {
+            let first = *e.1.get_or_insert(t);
+            e.2 = e.2.max(t - first);
+        }
     }
-    let imports: u32 = c.query_row("SELECT COUNT(*) FROM songs WHERE added_by=?1 AND temporary=0 AND confirmed=1", [id], |r| r.get(0))?;
+    let imports: u32 = c.query_row(
+        "SELECT COUNT(*) FROM songs WHERE added_by=?1 AND temporary=0 AND confirmed=1",
+        [id],
+        |r| r.get(0),
+    )?;
     Ok(Summary {
-        songs: h.len() as f32, unique: songs.len() as f32,
+        songs: h.len() as f32,
+        unique: songs.len() as f32,
         hours: (h.iter().map(|x| x.sung_ms).sum::<f64>() / 3_600_000.0) as f32,
         best: h.iter().filter_map(|x| x.total).fold(0.0, f64::max) as f32,
         streak: streaks(&days.keys().copied().collect(), local_day(now_ms())).1 as f32,
         day_max: days.values().copied().max().unwrap_or(0) as f32,
         repeat: songs.values().map(|x| x.0).max().unwrap_or(0) as f32,
         improve: songs.values().map(|x| x.2).fold(0.0, f64::max) as f32,
-        langs: langs.len() as f32, duets: h.iter().filter(|x| x.facts.partners > 0).count() as f32, imports: imports as f32,
-        octaves: vocal_range(c, id)?.map_or(0.0, |r| (r.high - r.low) / 12.0), h,
+        langs: langs.len() as f32,
+        duets: h.iter().filter(|x| x.facts.partners > 0).count() as f32,
+        imports: imports as f32,
+        octaves: vocal_range(c, id)?.map_or(0.0, |r| (r.high - r.low) / 12.0),
+        h,
     })
 }
 fn earned(c: &Connection, id: &str) -> ApiResult<HashMap<String, f64>> {
@@ -81,11 +121,16 @@ fn earned(c: &Connection, id: &str) -> ApiResult<HashMap<String, f64>> {
 /// 檢查並授予新徽章，回傳這次新得到的。
 pub fn award(c: &Connection, id: &str) -> ApiResult<Vec<Id>> {
     let have = earned(c, id)?;
-    if have.len() == DEFS.len() { return Ok(vec![]); }
+    if have.len() == DEFS.len() {
+        return Ok(vec![]);
+    }
     let s = summary(c, id)?;
     let mut new = vec![];
     for d in DEFS.iter().filter(|d| !have.contains_key(d.id) && (d.progress)(&s) >= 1.0) {
-        c.execute("INSERT OR IGNORE INTO badges(profile_id,badge_id,earned_at) VALUES(?1,?2,?3)", params![id, d.id, now_ms()])?;
+        c.execute(
+            "INSERT OR IGNORE INTO badges(profile_id,badge_id,earned_at) VALUES(?1,?2,?3)",
+            params![id, d.id, now_ms()],
+        )?;
         new.push(d.id.to_string());
     }
     Ok(new)
@@ -93,17 +138,33 @@ pub fn award(c: &Connection, id: &str) -> ApiResult<Vec<Id>> {
 pub fn list(c: &Connection, id: &str) -> ApiResult<Vec<Badge>> {
     let have = earned(c, id)?;
     let s = summary(c, id)?;
-    Ok(DEFS.iter().map(|d| {
-        let at = have.get(d.id).copied();
-        Badge { id: d.id.into(), name: d.name.into(), description: d.description.into(), earned_at: at, progress: if at.is_some() { 1.0 } else { (d.progress)(&s).clamp(0.0, 0.999) } }
-    }).collect())
+    Ok(DEFS
+        .iter()
+        .map(|d| {
+            let at = have.get(d.id).copied();
+            Badge {
+                id: d.id.into(),
+                name: d.name.into(),
+                description: d.description.into(),
+                earned_at: at,
+                progress: if at.is_some() { 1.0 } else { (d.progress)(&s).clamp(0.0, 0.999) },
+            }
+        })
+        .collect())
 }
-pub fn known(badge: &str) -> bool { DEFS.iter().any(|d| d.id == badge) }
-pub fn has(c: &Connection, profile: &str, badge: &str) -> ApiResult<bool> { Ok(earned(c, profile)?.contains_key(badge)) }
+pub fn known(badge: &str) -> bool {
+    DEFS.iter().any(|d| d.id == badge)
+}
+pub fn has(c: &Connection, profile: &str, badge: &str) -> ApiResult<bool> {
+    Ok(earned(c, profile)?.contains_key(badge))
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn ids_are_unique() { assert_eq!(DEFS.iter().map(|d| d.id).collect::<HashSet<_>>().len(), DEFS.len()); assert!(DEFS.len() >= 25); }
+    fn ids_are_unique() {
+        assert_eq!(DEFS.iter().map(|d| d.id).collect::<HashSet<_>>().len(), DEFS.len());
+        assert!(DEFS.len() >= 25);
+    }
 }

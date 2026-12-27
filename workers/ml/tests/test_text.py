@@ -14,15 +14,36 @@ def sound(s, lang, style="roman", vocab=AZ):
 
 
 def test_tokenize():
-    assert [t for t, _, _ in T.tokenize("I don't 知道，ちょっと 사랑해!")] == ["I", "don't", "知", "道", "ちょ", "っ", "と", "사", "랑", "해"]
+    assert [t for t, _, _ in T.tokenize("I don't 知道，ちょっと 사랑해!")] == [
+        "I",
+        "don't",
+        "知",
+        "道",
+        "ちょ",
+        "っ",
+        "と",
+        "사",
+        "랑",
+        "해",
+    ]
     s = "a, b。c"
     assert all(s[i:j] == t for t, i, j in T.tokenize(s))
 
 
-@pytest.mark.parametrize("s,lang,want", [
-    ("银行", "zh", ["yin", "hang"]), ("旅行", "zh", ["lu", "xing"]), ("銀行", "yue", ["ngan", "hong"]), ("春風", "nan", ["tshun", "hong"]),
-    ("東京へ", "ja", ["tou", "kyou", "e"]), ("값이", "ko", ["gap", "i"]), ("별이", "ko", ["byeo", "ri"]), ("25 déjà", "en", ["twentyfive", "deja"]), ("100次", "zh", ["yibai", "ci"]),
-])
+@pytest.mark.parametrize(
+    "s,lang,want",
+    [
+        ("银行", "zh", ["yin", "hang"]),
+        ("旅行", "zh", ["lu", "xing"]),
+        ("銀行", "yue", ["ngan", "hong"]),
+        ("春風", "nan", ["tshun", "hong"]),
+        ("東京へ", "ja", ["tou", "kyou", "e"]),
+        ("값이", "ko", ["gap", "i"]),
+        ("별이", "ko", ["byeo", "ri"]),
+        ("25 déjà", "en", ["twentyfive", "deja"]),
+        ("100次", "zh", ["yibai", "ci"]),
+    ],
+)
 def test_romanise(s, lang, want):
     assert list(sound(s, lang).values()) == want
 

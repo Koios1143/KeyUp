@@ -8,7 +8,8 @@ model! {
         /// 接電視與喇叭，開機直接進入，取代商用機台。
         Console,
         /// 自己在電腦前唱。
-        #[default] Personal,
+        #[default]
+        Personal,
         /// 很多人輪流唱，自動接下一首。
         Party,
         /// 每個人在自己家，用邀請連結一起唱。
@@ -37,8 +38,22 @@ model! {
         pub approve_accounts: bool,
     }
 }
-model! { #[derive(Default)] pub enum AudioEngine { #[default] Auto, Native, Browser } }
-model! { pub enum MonitorMode { Hardware, Software, Off } }
+model! {
+    #[derive(Default)]
+    pub enum AudioEngine {
+        #[default]
+        Auto,
+        Native,
+        Browser,
+    }
+}
+model! {
+    pub enum MonitorMode {
+        Hardware,
+        Software,
+        Off,
+    }
+}
 model! {
     /// 麥克風怎麼接。監聽、消除漏音等設定由介面依此一次帶入，之後仍可個別調整。
     /// 「只播放、不評分」不在這裡，由 `Features` 的 microphone 與 scoring 表示。
@@ -55,11 +70,15 @@ model! {
 }
 impl AudioSettings {
     /// 監聽方式。收現場聲音的麥克風從喇叭播出來只會嘯叫，所以不論怎麼設定都不播放。
-    pub fn monitoring(&self) -> MonitorMode { if self.mic_wiring == Some(MicWiring::Room) { MonitorMode::Off } else { self.monitor } }
+    pub fn monitoring(&self) -> MonitorMode {
+        if self.mic_wiring == Some(MicWiring::Room) { MonitorMode::Off } else { self.monitor }
+    }
 }
 impl MicWiring {
     /// 一支麥克風聽得到所有人，分不出誰在唱。
-    pub fn shared(self) -> bool { matches!(self, Self::Mixed | Self::Room) }
+    pub fn shared(self) -> bool {
+        matches!(self, Self::Mixed | Self::Room)
+    }
 }
 model! {
     pub struct MicConfig {
@@ -104,7 +123,8 @@ model! {
     #[derive(Default)]
     pub enum ModelTier {
         /// 依偵測到的硬體決定。
-        #[default] Auto,
+        #[default]
+        Auto,
         /// 最好的效果，需要約 8 GB 以上可用 VRAM。
         Max,
         Standard,
@@ -114,9 +134,13 @@ model! {
         Off,
     }
 }
-fn on() -> bool { true }
+fn on() -> bool {
+    true
+}
 /// 台語與粵語使用者較少，需要時才開啟。
-fn languages() -> Vec<Lang> { vec![Lang::Zh, Lang::Ja, Lang::Ko, Lang::En] }
+fn languages() -> Vec<Lang> {
+    vec![Lang::Zh, Lang::Ja, Lang::Ko, Lang::En]
+}
 model! {
     pub struct ModelSettings {
         pub tier: ModelTier,
@@ -162,7 +186,13 @@ model! {
 model! {
     /// 歌曲庫裡的歌何時下載到這台。
     #[derive(Default)]
-    pub enum LibraryDownload { /** 自動下載全部的歌。 */ #[default] All, /** 點歌時才下載。 */ OnDemand }
+    pub enum LibraryDownload {
+        /** 自動下載全部的歌。 */
+        #[default]
+        All,
+        /** 點歌時才下載。 */
+        OnDemand,
+    }
 }
 model! {
     /// 存放歌曲的主機。這台匯入的新歌會送過去，那台的歌會出現在這台的曲庫。
@@ -182,19 +212,44 @@ model! {
         pub token: String,
     }
 }
-model! { pub enum HttpsMode { Off, SelfSigned, Custom, Tailscale } }
 model! {
-    /// 格式與瀏覽器的 RTCIceServer 相同。
-    pub struct IceServer { pub urls: Vec<String>, #[serde(default)] pub username: Option<String>, #[serde(default)] pub credential: Option<String> }
+    pub enum HttpsMode {
+        Off,
+        SelfSigned,
+        Custom,
+        Tailscale,
+    }
 }
 model! {
-    pub struct NetworkSettings { pub port: u16, pub lan: bool, pub https: HttpsMode, pub https_port: u16, pub cert_path: Option<String>, pub key_path: Option<String>, pub public_url: Option<String>, /** 線上房間連線用的 STUN／TURN */ #[serde(default)] pub ice_servers: Vec<IceServer> }
+    /// 格式與瀏覽器的 RTCIceServer 相同。
+    pub struct IceServer {
+        pub urls: Vec<String>,
+        #[serde(default)]
+        pub username: Option<String>,
+        #[serde(default)]
+        pub credential: Option<String>,
+    }
+}
+model! {
+    pub struct NetworkSettings {
+        pub port: u16,
+        pub lan: bool,
+        pub https: HttpsMode,
+        pub https_port: u16,
+        pub cert_path: Option<String>,
+        pub key_path: Option<String>,
+        pub public_url: Option<String>,
+        /** 線上房間連線用的 STUN／TURN */
+        #[serde(default)]
+        pub ice_servers: Vec<IceServer>,
+    }
 }
 model! {
     /// 歌曲加入曲庫前，什麼時候請匯入的人核對。處理不會因此停下。
     #[derive(Default)]
     pub enum ConfirmMode {
-        #[default] Always,
+        #[default]
+        Always,
         /// 只在有疑點時。
         Unsure,
         Never,
@@ -217,26 +272,43 @@ model! {
 }
 model! {
     /// 派對規則中誰可以做某件事。房主、主機的畫面、線上房間的主持人一律可以；自己點的或自己唱的歌，本人一律可以調整。
-    pub enum PartyLevel { Owner, Members, Everyone }
+    pub enum PartyLevel {
+        Owner,
+        Members,
+        Everyone,
+    }
 }
 /// 舊版是 `guests_can_*` 布林值：true 是所有人，false 是成員。
 fn level<'d, D: serde::Deserializer<'d>>(d: D) -> Result<PartyLevel, D::Error> {
     #[derive(serde::Deserialize)]
     #[serde(untagged)]
-    enum Any { Old(bool), New(PartyLevel) }
-    Ok(match <Any as serde::Deserialize>::deserialize(d)? { Any::Old(true) => PartyLevel::Everyone, Any::Old(false) => PartyLevel::Members, Any::New(l) => l })
+    enum Any {
+        Old(bool),
+        New(PartyLevel),
+    }
+    Ok(match <Any as serde::Deserialize>::deserialize(d)? {
+        Any::Old(true) => PartyLevel::Everyone,
+        Any::Old(false) => PartyLevel::Members,
+        Any::New(l) => l,
+    })
 }
 model! {
     /// 新使用者與訪客一開始的歌手設定。
     #[serde(default)]
-    pub struct SingerDefaults { /** 導唱音量 0–1.5 */ pub guide_level: f32, /** 補唱 */ pub fill_in: bool }
+    pub struct SingerDefaults {
+        /** 導唱音量 0–1.5 */
+        pub guide_level: f32,
+        /** 補唱 */
+        pub fill_in: bool,
+    }
 }
 model! {
     /// 在舞台上調過的導唱音量與補唱，之後用在誰的歌。
     #[derive(Default)]
     pub enum StageTuning {
         /// 只用在同一個人的歌，其他人用自己的設定。
-        #[default] Person,
+        #[default]
+        Person,
         /// 所有人的歌，也不看個人設定。
         Stage,
     }
@@ -250,7 +322,8 @@ model! {
         /// 只有飄過畫面的表情。
         Float,
         /// 很多人送同一個表情時，再加上特效。
-        #[default] Full,
+        #[default]
+        Full,
     }
 }
 model! {
@@ -305,15 +378,24 @@ model! {
     }
 }
 /// 歌曲是不是比 `minutes` 分鐘長。各網站的長度只精確到秒，解碼後也會多出一點，所以留兩秒。
-pub fn longer_than(ms: u32, minutes: u32) -> bool { ms > minutes.saturating_mul(60_000).saturating_add(2000) }
+pub fn longer_than(ms: u32, minutes: u32) -> bool {
+    ms > minutes.saturating_mul(60_000).saturating_add(2000)
+}
 impl PartySettings {
     /// 這個人點歌與加入新歌的長度上限（分鐘）。
-    pub fn song_limit(&self, who: Option<&Profile>) -> Option<u32> { (!who.is_some_and(|p| p.role == Role::Owner)).then_some(self.max_song_minutes) }
+    pub fn song_limit(&self, who: Option<&Profile>) -> Option<u32> {
+        (!who.is_some_and(|p| p.role == Role::Owner)).then_some(self.max_song_minutes)
+    }
     /// 這個人一次能加入幾首歌。
-    pub fn list_limit(&self, who: Option<&Profile>) -> Option<u32> { self.max_list_songs.filter(|_| !who.is_some_and(|p| p.role == Role::Owner)) }
+    pub fn list_limit(&self, who: Option<&Profile>) -> Option<u32> {
+        self.max_list_songs.filter(|_| !who.is_some_and(|p| p.role == Role::Owner))
+    }
     /// 這個人能不能點這麼長的歌。
     pub fn check_length(&self, who: Option<&Profile>, ms: u32) -> Result<(), ApiError> {
-        match self.song_limit(who) { Some(n) if longer_than(ms, n) => Err(ApiError::song_too_long(n)), _ => Ok(()) }
+        match self.song_limit(who) {
+            Some(n) if longer_than(ms, n) => Err(ApiError::song_too_long(n)),
+            _ => Ok(()),
+        }
     }
 }
 model! {
@@ -321,7 +403,8 @@ model! {
     #[derive(Default)]
     pub enum BackgroundWhen {
         /// 沒有影片也沒有封面。
-        #[default] NoArtwork,
+        #[default]
+        NoArtwork,
         /// 沒有影片，即使有封面。
         NoVideo,
     }
@@ -338,9 +421,16 @@ model! {
     }
 }
 impl Default for BackgroundSettings {
-    fn default() -> Self { Self { enabled: true, when: BackgroundWhen::NoArtwork, seconds: 20, shuffle: true } }
+    fn default() -> Self {
+        Self { enabled: true, when: BackgroundWhen::NoArtwork, seconds: 20, shuffle: true }
+    }
 }
-model! { pub enum BackgroundKind { Image, Video } }
+model! {
+    pub enum BackgroundKind {
+        Image,
+        Video,
+    }
+}
 model! {
     pub struct BackgroundItem {
         pub id: String,
@@ -396,31 +486,111 @@ model! {
 }
 
 impl Default for SingerDefaults {
-    fn default() -> Self { Self { guide_level: 0.15, fill_in: false } }
+    fn default() -> Self {
+        Self { guide_level: 0.15, fill_in: false }
+    }
 }
 impl Default for PartySettings {
-    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), stage_tuning: StageTuning::Person, allow_duplicates: true, max_per_person: None, max_queue: Some(20), max_list_songs: Some(5), max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: ReactionLevel::Full } }
+    fn default() -> Self {
+        use PartyLevel::*;
+        Self {
+            fair_queue: false,
+            can_skip: Members,
+            can_once: Everyone,
+            can_import: Members,
+            can_insert: Members,
+            can_reorder: Members,
+            can_control: Members,
+            can_sing: Everyone,
+            can_clear: Members,
+            can_lock: Members,
+            start_countdown_s: 4,
+            host_name: crate::PRODUCT_NAME.into(),
+            singer_defaults: SingerDefaults::default(),
+            stage_tuning: StageTuning::Person,
+            allow_duplicates: true,
+            max_per_person: None,
+            max_queue: Some(20),
+            max_list_songs: Some(5),
+            max_song_minutes: 30,
+            keep_requests: false,
+            autoplay: true,
+            show_result_ms: 12000,
+            reactions: ReactionLevel::Full,
+        }
+    }
 }
 
 // ---- 介面自訂。跟著使用者帳號走 ----
-model! { pub enum PitchStyle { Line, Curve, Dots, Bars, Off } }
-model! { pub enum LyricLayout { Karaoke, Scroll, OnPitch } }
+model! {
+    pub enum PitchStyle {
+        Line,
+        Curve,
+        Dots,
+        Bars,
+        Off,
+    }
+}
+model! {
+    pub enum LyricLayout {
+        Karaoke,
+        Scroll,
+        OnPitch,
+    }
+}
 /// 沒選過時只有日文顯示讀音。
-fn ruby() -> Vec<Lang> { vec![Lang::Ja] }
+fn ruby() -> Vec<Lang> {
+    vec![Lang::Ja]
+}
 /// 舊版是「關閉、只有日文、所有語言」三選一。
 fn ruby_langs<'d, D: serde::Deserializer<'d>>(d: D) -> Result<Vec<Lang>, D::Error> {
     #[derive(serde::Deserialize)]
     #[serde(untagged)]
-    enum Any { New(Vec<Lang>), Old(String) }
-    Ok(match <Any as serde::Deserialize>::deserialize(d)? { Any::New(l) => l, Any::Old(s) => match &s[..] { "off" => vec![], "always" => vec![Lang::Ja, Lang::Zh, Lang::Yue, Lang::Nan, Lang::Ko], _ => ruby() } })
+    enum Any {
+        New(Vec<Lang>),
+        Old(String),
+    }
+    Ok(match <Any as serde::Deserialize>::deserialize(d)? {
+        Any::New(l) => l,
+        Any::Old(s) => match &s[..] {
+            "off" => vec![],
+            "always" => vec![Lang::Ja, Lang::Zh, Lang::Yue, Lang::Nan, Lang::Ko],
+            _ => ruby(),
+        },
+    })
 }
-model! { #[derive(Default)] pub enum ChineseReading { #[default] Zhuyin, Pinyin } }
-model! { pub enum Density { Compact, Normal, Large } }
-model! { pub enum Backdrop { Video, Cover, Color, Black } }
+model! {
+    #[derive(Default)]
+    pub enum ChineseReading {
+        #[default]
+        Zhuyin,
+        Pinyin,
+    }
+}
+model! {
+    pub enum Density {
+        Compact,
+        Normal,
+        Large,
+    }
+}
+model! {
+    pub enum Backdrop {
+        Video,
+        Cover,
+        Color,
+        Black,
+    }
+}
 model! {
     /// 影片本身帶有字幕時的處理：不處理、壓暗下緣、歌詞上移。
     #[derive(Default)]
-    pub enum VideoSubtitles { #[default] Keep, Dim, Raise }
+    pub enum VideoSubtitles {
+        #[default]
+        Keep,
+        Dim,
+        Raise,
+    }
 }
 model! {
     pub struct ThemePrefs {
@@ -445,25 +615,54 @@ model! {
 model! {
     /// `Tinted`：難度是染色的封面。`Block`：純色塊。`Number`：放大的數字。`Cover`：封面在左、難度在右。
     #[derive(Default)]
-    pub enum SongRow { #[default] Tinted, Block, Number, Cover }
+    pub enum SongRow {
+        #[default]
+        Tinted,
+        Block,
+        Number,
+        Cover,
+    }
 }
 model! {
     /// `Full`：全部。`Calm`：只留切換畫面的淡入淡出。`Off`：沒有動畫。
     #[derive(Default)]
-    pub enum Motion { #[default] Full, Calm, Off }
+    pub enum Motion {
+        #[default]
+        Full,
+        Calm,
+        Off,
+    }
 }
 model! {
     /// 技巧符號的畫法。`Line`：跟歌手同色的線條。`Color`：每種技巧一個顏色。`Badge`：圓形色塊。
     #[derive(Default)]
-    pub enum TechniqueStyle { Line, #[default] Color, Badge }
+    pub enum TechniqueStyle {
+        Line,
+        #[default]
+        Color,
+        Badge,
+    }
 }
 model! {
     /// 技巧次數放在舞台的哪一邊。
     #[derive(Default)]
-    pub enum TechniqueSide { #[default] Left, Right }
+    pub enum TechniqueSide {
+        #[default]
+        Left,
+        Right,
+    }
 }
 model! {
-    pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, /** 在播放位置畫一條直線，音符碰到時開口唱 */ #[serde(default)] pub show_start: bool, pub show_judge: bool, pub seconds_ahead: f32,
+    pub struct PitchPrefs {
+        pub style: PitchStyle,
+        pub height: f32,
+        pub show_tail: bool,
+        pub show_grid: bool,
+        /** 在播放位置畫一條直線，音符碰到時開口唱 */
+        #[serde(default)]
+        pub show_start: bool,
+        pub show_judge: bool,
+        pub seconds_ahead: f32,
         #[serde(default)]
         pub technique_style: TechniqueStyle,
         #[serde(default)]
@@ -477,7 +676,16 @@ model! {
     }
 }
 model! {
-    pub struct LyricPrefs { pub layout: LyricLayout, pub scale: f32, /** 顯示讀音的語言 */ #[serde(default = "ruby", deserialize_with = "ruby_langs")] pub ruby: Vec<Lang>, pub roman: bool, pub translation: Option<String>, pub outline: f32, pub idle_opacity: f32,
+    pub struct LyricPrefs {
+        pub layout: LyricLayout,
+        pub scale: f32,
+        /** 顯示讀音的語言 */
+        #[serde(default = "ruby", deserialize_with = "ruby_langs")]
+        pub ruby: Vec<Lang>,
+        pub roman: bool,
+        pub translation: Option<String>,
+        pub outline: f32,
+        pub idle_opacity: f32,
         /// 中文讀音的寫法：注音或漢語拼音。譜面存的是拼音，由網頁轉換。
         #[serde(default)]
         pub chinese_reading: ChineseReading,
@@ -485,16 +693,43 @@ model! {
 }
 model! {
     /// 舞台元件的位置，單位為畫面比例 0–1。沒列出的元件用預設位置。
-    pub struct StageItem { pub id: String, pub visible: bool, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+    pub struct StageItem {
+        pub id: String,
+        pub visible: bool,
+        pub x: f32,
+        pub y: f32,
+        pub w: f32,
+        pub h: f32,
+    }
 }
 model! {
-    pub struct StagePrefs { pub backdrop: Backdrop, pub dim: f32, pub items: Vec<StageItem>, pub clean_video: bool, #[serde(default)] pub subtitles: VideoSubtitles }
+    pub struct StagePrefs {
+        pub backdrop: Backdrop,
+        pub dim: f32,
+        pub items: Vec<StageItem>,
+        pub clean_video: bool,
+        #[serde(default)]
+        pub subtitles: VideoSubtitles,
+    }
 }
 model! {
-    pub enum UiLanguage { #[serde(rename = "zh-Hant")] ZhHant, #[serde(rename = "zh-Hans")] ZhHans, #[serde(rename = "en")] En, #[serde(rename = "ja")] Ja }
+    pub enum UiLanguage {
+        #[serde(rename = "zh-Hant")]
+        ZhHant,
+        #[serde(rename = "zh-Hans")]
+        ZhHans,
+        #[serde(rename = "en")]
+        En,
+        #[serde(rename = "ja")]
+        Ja,
+    }
 }
 model! {
-    pub struct UiPrefs { pub theme: ThemePrefs, pub pitch: PitchPrefs, pub lyrics: LyricPrefs, pub stage: StagePrefs,
+    pub struct UiPrefs {
+        pub theme: ThemePrefs,
+        pub pitch: PitchPrefs,
+        pub lyrics: LyricPrefs,
+        pub stage: StagePrefs,
         /// 點歌與插播前先確認並選演唱者。預設直接點，點完的面板可以取消。
         #[serde(default)]
         pub confirm_first: bool,
@@ -510,10 +745,50 @@ model! {
 impl Default for UiPrefs {
     fn default() -> Self {
         Self {
-            theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full), song_row: SongRow::Tinted },
-            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6.0, technique_style: TechniqueStyle::Color, technique_side: TechniqueSide::Left, show_techniques: true, show_technique_count: false },
-            lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: ruby(), roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
-            stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
+            theme: ThemePrefs {
+                preset: "mono".into(),
+                colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"]
+                    .map(String::from)
+                    .to_vec(),
+                glass_opacity: 0.54,
+                glass_blur_px: 34.0,
+                radius_px: 14.0,
+                font: "noto-sans".into(),
+                density: Density::Normal,
+                reduce_motion: false,
+                motion: Some(Motion::Full),
+                song_row: SongRow::Tinted,
+            },
+            pitch: PitchPrefs {
+                style: PitchStyle::Line,
+                height: 0.27,
+                show_tail: true,
+                show_grid: false,
+                show_start: false,
+                show_judge: true,
+                seconds_ahead: 6.0,
+                technique_style: TechniqueStyle::Color,
+                technique_side: TechniqueSide::Left,
+                show_techniques: true,
+                show_technique_count: false,
+            },
+            lyrics: LyricPrefs {
+                layout: LyricLayout::Karaoke,
+                scale: 1.0,
+                ruby: ruby(),
+                roman: false,
+                translation: Some("zh-Hant".into()),
+                outline: 0.0,
+                idle_opacity: 0.6,
+                chinese_reading: ChineseReading::Zhuyin,
+            },
+            stage: StagePrefs {
+                backdrop: Backdrop::Video,
+                dim: 0.35,
+                items: vec![],
+                clean_video: true,
+                subtitles: VideoSubtitles::Keep,
+            },
             confirm_first: false,
             language: None,
             skin: None,
@@ -522,19 +797,90 @@ impl Default for UiPrefs {
 }
 impl AppSettings {
     /// 要收音的麥克風；關掉麥克風功能時一支都不開。
-    pub fn active_mics(&self) -> &[MicConfig] { if self.features.microphone { &self.audio.mics } else { &[] } }
+    pub fn active_mics(&self) -> &[MicConfig] {
+        if self.features.microphone { &self.audio.mics } else { &[] }
+    }
     /// 交給匯入程式的設定。關閉影片功能時高度是 0，不下載也不保留影片，已經在排隊的工作也一樣。
-    pub fn import_plan(&self) -> ImportSettings { ImportSettings { max_video_height: if self.features.video { self.import.max_video_height } else { 0 }, ..self.import.clone() } }
+    pub fn import_plan(&self) -> ImportSettings {
+        ImportSettings {
+            max_video_height: if self.features.video { self.import.max_video_height } else { 0 },
+            ..self.import.clone()
+        }
+    }
     /// 每個使用情境的預設值。
     pub fn for_scenario(s: Scenario, library_path: String) -> Self {
         let mut new = Self {
-            setup_done: false, scenario: s, scenes: BTreeMap::new(), start: Default::default(), library_path, locale: "zh-Hant".into(),
-            features: Features { microphone: true, phone_mic: true, scoring: true, video: true, phone_remote: false, online_rooms: false, online_import: true, accounts: true, guests: false, recording: false, public_api: false, approve_accounts: false },
-            audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: true, master: 0.9, feedback_guard: None, mic_wiring: None },
-            models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), start_vram_mb: None, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_hosts: vec![], prefer_hosts: true },
+            setup_done: false,
+            scenario: s,
+            scenes: BTreeMap::new(),
+            start: Default::default(),
+            library_path,
+            locale: "zh-Hant".into(),
+            features: Features {
+                microphone: true,
+                phone_mic: true,
+                scoring: true,
+                video: true,
+                phone_remote: false,
+                online_rooms: false,
+                online_import: true,
+                accounts: true,
+                guests: false,
+                recording: false,
+                public_api: false,
+                approve_accounts: false,
+            },
+            audio: AudioSettings {
+                engine: AudioEngine::Auto,
+                output_device: None,
+                mics: vec![],
+                exclusive: false,
+                buffer_frames: None,
+                monitor: MonitorMode::Hardware,
+                round_trip_ms: None,
+                video_offset_ms: 0.0,
+                screen_delay_ms: 0.0,
+                cancel_bleed: true,
+                master: 0.9,
+                feedback_guard: None,
+                mic_wiring: None,
+            },
+            models: ModelSettings {
+                tier: ModelTier::Auto,
+                languages: languages(),
+                overrides: BTreeMap::new(),
+                start_vram_mb: None,
+                wait_for_vram: true,
+                parallel_jobs: 1,
+                mirror: None,
+                split_backing: true,
+                read_titles: true,
+                compute_hosts: vec![],
+                prefer_hosts: true,
+            },
             library_host: None,
-            network: NetworkSettings { port: 7800, lan: false, https: HttpsMode::Off, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
-            import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always, mode: Default::default() },
+            network: NetworkSettings {
+                port: 7800,
+                lan: false,
+                https: HttpsMode::Off,
+                https_port: 7843,
+                cert_path: None,
+                key_path: None,
+                public_url: None,
+                ice_servers: vec![],
+            },
+            import: ImportSettings {
+                max_video_height: 1080,
+                keep_original_audio: true,
+                lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"]
+                    .map(String::from)
+                    .to_vec(),
+                cookies_file: None,
+                proxy: None,
+                storage_limit_gb: None,
+                confirm: ConfirmMode::Always,
+                mode: Default::default(),
+            },
             party: PartySettings::default(),
             backgrounds: BackgroundSettings::default(),
             skin: SkinChoice::default(),
@@ -546,22 +892,54 @@ impl AppSettings {
     }
 }
 
-model! { pub struct GpuInfo { pub name: String, pub vram_total_mb: u32, pub vram_free_mb: u32, pub cuda: bool } }
 model! {
-    pub struct HardwareInfo { pub os: String, pub cpu: String, /** 實體核心 */ pub cores: u32, /** 執行緒（邏輯處理器） */ #[serde(default)] pub threads: u32, pub ram_mb: u32, pub gpus: Vec<GpuInfo>, pub disk_free_gb: f32, pub recommended_tier: ModelTier }
+    pub struct GpuInfo {
+        pub name: String,
+        pub vram_total_mb: u32,
+        pub vram_free_mb: u32,
+        pub cuda: bool,
+    }
+}
+model! {
+    pub struct HardwareInfo {
+        pub os: String,
+        pub cpu: String,
+        /** 實體核心 */
+        pub cores: u32,
+        /** 執行緒（邏輯處理器） */
+        #[serde(default)]
+        pub threads: u32,
+        pub ram_mb: u32,
+        pub gpus: Vec<GpuInfo>,
+        pub disk_free_gb: f32,
+        pub recommended_tier: ModelTier,
+    }
 }
 model! {
     /// 處理方式的預設組合。
-    pub enum PresetId { Fast, Balanced, Best }
+    pub enum PresetId {
+        Fast,
+        Balanced,
+        Best,
+    }
 }
 model! {
     /// 這台主機不能執行的原因。
     pub union ModelBlock {
         /// 沒有支援 CUDA 的 NVIDIA 顯示卡。
         NoGpu,
-        Vram { need_mb: u32, have_mb: u32 },
-        Ram { need_mb: u32, have_mb: u32 },
-        Threads { need: u32, have: u32 },
+        Vram {
+            need_mb: u32,
+            have_mb: u32,
+        },
+        Ram {
+            need_mb: u32,
+            have_mb: u32,
+        },
+        Threads {
+            need: u32,
+            have: u32,
+        },
         /// 沒有這個作業系統的版本。
         Platform,
     }
@@ -581,7 +959,15 @@ model! {
         pub recommended: bool,
     }
 }
-model! { pub struct ModelChoice { pub id: String, pub name: String, pub bytes: f64, pub vram_mb: u32, pub blocked: Option<ModelBlock> } }
+model! {
+    pub struct ModelChoice {
+        pub id: String,
+        pub name: String,
+        pub bytes: f64,
+        pub vram_mb: u32,
+        pub blocked: Option<ModelBlock>,
+    }
+}
 model! {
     /// 這台主機能選的處理方式，以及目前設定的需求。
     pub struct ModelOptions {
@@ -596,7 +982,14 @@ model! {
         pub blocked: Option<ModelBlock>,
     }
 }
-model! { pub enum ModelState { Missing, Downloading, Ready, Failed } }
+model! {
+    pub enum ModelState {
+        Missing,
+        Downloading,
+        Ready,
+        Failed,
+    }
+}
 model! {
     pub struct ModelInfo {
         pub id: String,
@@ -612,18 +1005,24 @@ model! {
         pub state: ModelState,
         pub progress: f32,
         /// 失敗的原因。下載中出現 `file_held` 表示防毒軟體可能正在檢查剛下載的檔案，會自動繼續。
-        #[serde(default)] pub error: Option<crate::ErrorCode>,
+        #[serde(default)]
+        pub error: Option<crate::ErrorCode>,
     }
 }
 model! {
     /// 估算下載內容用的選擇。沒給的欄位用目前的設定。
     #[derive(Default)]
     pub struct PlanRequest {
-        #[serde(default)] pub tier: Option<ModelTier>,
-        #[serde(default)] pub languages: Option<Vec<Lang>>,
-        #[serde(default)] pub overrides: Option<BTreeMap<String, String>>,
-        #[serde(default)] pub split_backing: Option<bool>,
-        #[serde(default)] pub read_titles: Option<bool>,
+        #[serde(default)]
+        pub tier: Option<ModelTier>,
+        #[serde(default)]
+        pub languages: Option<Vec<Lang>>,
+        #[serde(default)]
+        pub overrides: Option<BTreeMap<String, String>>,
+        #[serde(default)]
+        pub split_backing: Option<bool>,
+        #[serde(default)]
+        pub read_titles: Option<bool>,
     }
 }
 model! {
@@ -655,7 +1054,8 @@ model! {
         pub state: ModelState,
         pub progress: f32,
         /// 失敗的原因。下載中出現 `file_held` 表示防毒軟體可能正在檢查剛下載的檔案，會自動繼續。
-        #[serde(default)] pub error: Option<crate::ErrorCode>,
+        #[serde(default)]
+        pub error: Option<crate::ErrorCode>,
     }
 }
 model! {
@@ -672,7 +1072,17 @@ model! {
         pub defaults: BTreeMap<String, String>,
     }
 }
-model! { pub struct AudioDevice { pub id: String, pub name: String, pub input: bool, pub channels: u16, pub sample_rates: Vec<u32>, pub host: String, pub is_default: bool } }
+model! {
+    pub struct AudioDevice {
+        pub id: String,
+        pub name: String,
+        pub input: bool,
+        pub channels: u16,
+        pub sample_rates: Vec<u32>,
+        pub host: String,
+        pub is_default: bool,
+    }
+}
 model! {
     pub struct ServerInfo {
         pub name: String,
@@ -711,7 +1121,9 @@ mod tests {
     use super::*;
     #[test]
     fn old_settings_without_languages_get_the_default() {
-        let mut v = serde_json::to_value(AppSettings::for_scenario(Scenario::Personal, String::new())).unwrap();
+        let mut v =
+            serde_json::to_value(AppSettings::for_scenario(Scenario::Personal, String::new()))
+                .unwrap();
         v["models"].as_object_mut().unwrap().remove("languages");
         let s: AppSettings = serde_json::from_value(v).unwrap();
         assert_eq!(s.models.languages, [Lang::Zh, Lang::Ja, Lang::Ko, Lang::En]);
@@ -719,17 +1131,35 @@ mod tests {
     #[test]
     fn old_pitch_settings_show_techniques_in_colour() {
         let mut v = serde_json::to_value(UiPrefs::default()).unwrap();
-        for k in ["technique_style", "technique_side", "show_techniques", "show_technique_count"] { v["pitch"].as_object_mut().unwrap().remove(k).unwrap(); }
+        for k in ["technique_style", "technique_side", "show_techniques", "show_technique_count"] {
+            v["pitch"].as_object_mut().unwrap().remove(k).unwrap();
+        }
         let p = serde_json::from_value::<UiPrefs>(v).unwrap().pitch;
-        assert!(p.technique_style == TechniqueStyle::Color && p.technique_side == TechniqueSide::Left && p.show_techniques && !p.show_technique_count);
+        assert!(
+            p.technique_style == TechniqueStyle::Color
+                && p.technique_side == TechniqueSide::Left
+                && p.show_techniques
+                && !p.show_technique_count
+        );
     }
     #[test]
     fn old_party_settings_allow_every_reaction_and_length() {
-        let mut v = serde_json::to_value(PartySettings { reactions: ReactionLevel::Off, max_song_minutes: 5, keep_requests: true, ..Default::default() }).unwrap();
+        let mut v = serde_json::to_value(PartySettings {
+            reactions: ReactionLevel::Off,
+            max_song_minutes: 5,
+            keep_requests: true,
+            ..Default::default()
+        })
+        .unwrap();
         assert_eq!(v["reactions"], "off");
-        for k in ["reactions", "max_song_minutes", "keep_requests", "max_queue", "max_list_songs"] { v.as_object_mut().unwrap().remove(k); }
+        for k in ["reactions", "max_song_minutes", "keep_requests", "max_queue", "max_list_songs"] {
+            v.as_object_mut().unwrap().remove(k);
+        }
         let p: PartySettings = serde_json::from_value(v).unwrap();
-        assert_eq!((p.reactions, p.max_song_minutes, p.keep_requests, p.max_queue, p.max_list_songs), (ReactionLevel::Full, 30, false, Some(20), Some(5)));
+        assert_eq!(
+            (p.reactions, p.max_song_minutes, p.keep_requests, p.max_queue, p.max_list_songs),
+            (ReactionLevel::Full, 30, false, Some(20), Some(5))
+        );
     }
     #[test]
     fn a_length_that_a_site_rounds_down_still_fits() {

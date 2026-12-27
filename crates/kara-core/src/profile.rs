@@ -2,11 +2,20 @@ use crate::{Id, UiPrefs, UnixMs, VocalRange, VoiceFx};
 
 model! {
     /// 擁有者能改伺服器設定；成員有紀錄；訪客不保留紀錄。
-    pub enum Role { Owner, Member, Guest }
+    pub enum Role {
+        Owner,
+        Member,
+        Guest,
+    }
 }
 model! {
     #[derive(Default)]
-    pub enum CardLayout { #[default] Banner, Portrait, Compact }
+    pub enum CardLayout {
+        #[default]
+        Banner,
+        Portrait,
+        Compact,
+    }
 }
 model! {
     /// 名片：唱歌時顯示在舞台，也用在個人頁與成績分享圖。
@@ -59,16 +68,30 @@ model! {
     }
 }
 impl Default for SingerPrefs {
-    fn default() -> Self { Self { guide_level: 0.15, fill_in: false, save_recordings: false, public_scores: true, fx: None } }
+    fn default() -> Self {
+        Self {
+            guide_level: 0.15,
+            fill_in: false,
+            save_recordings: false,
+            public_scores: true,
+            fx: None,
+        }
+    }
 }
 model! {
     /// 上次確認之後，用這個帳號登入失敗的次數。
-    pub struct FailedLogins { pub count: u32, pub last_at: UnixMs }
+    pub struct FailedLogins {
+        pub count: u32,
+        pub last_at: UnixMs,
+    }
 }
 model! {
     /// 本人才看得到的完整資料。
     pub struct Me {
-        pub profile: Profile, pub singer: SingerPrefs, pub ui: UiPrefs, pub favorites: Vec<Id>,
+        pub profile: Profile,
+        pub singer: SingerPrefs,
+        pub ui: UiPrefs,
+        pub favorites: Vec<Id>,
         /// 有人輸入錯誤的 PIN。以 `PATCH /me {failed_logins_seen: true}` 清除。
         #[serde(default)]
         pub failed_logins: Option<FailedLogins>,
@@ -95,7 +118,18 @@ model! {
         pub weekly: Vec<u32>,
     }
 }
-model! { pub struct NamedCount { pub name: String, pub count: u32 } }
 model! {
-    pub struct Badge { pub id: Id, pub name: String, pub description: String, pub earned_at: Option<UnixMs>, pub progress: f32 }
+    pub struct NamedCount {
+        pub name: String,
+        pub count: u32,
+    }
+}
+model! {
+    pub struct Badge {
+        pub id: Id,
+        pub name: String,
+        pub description: String,
+        pub earned_at: Option<UnixMs>,
+        pub progress: f32,
+    }
 }

@@ -1,26 +1,94 @@
-use crate::{Id, UnixMs, ImportMode};
+use crate::{Id, ImportMode, UnixMs};
 use std::collections::BTreeMap;
 
 model! {
     #[derive(Default)]
-    pub enum Lang { #[default] Unknown, Zh, Yue, Nan, Ja, En, Ko, Other }
+    pub enum Lang {
+        #[default]
+        Unknown,
+        Zh,
+        Yue,
+        Nan,
+        Ja,
+        En,
+        Ko,
+        Other,
+    }
 }
-model! { pub enum Platform { Youtube, Bilibili, Local, Other } }
-model! { /** `Male` 與 `Female` 只有男女對唱的歌才有，兩個加起來等於 `Vocals`。 */ pub enum StemKind { Original, Instrumental, Vocals, Lead, Backing, Male, Female } }
-model! { /** 對唱的歌只播其中一個人的導唱。 */ pub enum GuideVoice { Male, Female } }
+model! {
+    pub enum Platform {
+        Youtube,
+        Bilibili,
+        Local,
+        Other,
+    }
+}
+model! {
+    /** `Male` 與 `Female` 只有男女對唱的歌才有，兩個加起來等於 `Vocals`。 */
+    pub enum StemKind {
+        Original,
+        Instrumental,
+        Vocals,
+        Lead,
+        Backing,
+        Male,
+        Female,
+    }
+}
+model! {
+    /** 對唱的歌只播其中一個人的導唱。 */
+    pub enum GuideVoice {
+        Male,
+        Female,
+    }
+}
 model! {
     #[derive(Default)]
-    pub enum LyricOrigin { #[default] None, Lrclib, Amll, Netease, Qq, Kugou, Embedded, User, Model }
+    pub enum LyricOrigin {
+        #[default]
+        None,
+        Lrclib,
+        Amll,
+        Netease,
+        Qq,
+        Kugou,
+        Embedded,
+        User,
+        Model,
+    }
 }
-model! { pub enum SectionKind { Intro, Verse, PreChorus, Chorus, Bridge, Solo, Outro, Other } }
+model! {
+    pub enum SectionKind {
+        Intro,
+        Verse,
+        PreChorus,
+        Chorus,
+        Bridge,
+        Solo,
+        Outro,
+        Other,
+    }
+}
 model! {
     /// 合唱分部。`All` 是齊唱。歌詞檔只用 A–D；接力最多 8 個人，用到 H。
     #[derive(Default, PartialOrd, Ord)]
-    pub enum Part { #[default] A, B, C, D, E, F, G, H, All }
+    pub enum Part {
+        #[default]
+        A,
+        B,
+        C,
+        D,
+        E,
+        F,
+        G,
+        H,
+        All,
+    }
 }
 impl Part {
     /// 一個人一個，依加入的順序。
-    pub const EACH: [Self; 8] = [Self::A, Self::B, Self::C, Self::D, Self::E, Self::F, Self::G, Self::H];
+    pub const EACH: [Self; 8] =
+        [Self::A, Self::B, Self::C, Self::D, Self::E, Self::F, Self::G, Self::H];
 }
 
 model! {
@@ -31,10 +99,21 @@ model! {
         pub uploader: Option<String>,
     }
 }
-model! { pub struct Section { pub kind: SectionKind, pub start_ms: u32, pub end_ms: u32 } }
+model! {
+    pub struct Section {
+        pub kind: SectionKind,
+        pub start_ms: u32,
+        pub end_ms: u32,
+    }
+}
 model! {
     /// MIDI 音高。`p10`/`p90` 是大部分時間所在的範圍，用來建議 Key。
-    pub struct VocalRange { pub low: f32, pub high: f32, pub p10: f32, pub p90: f32 }
+    pub struct VocalRange {
+        pub low: f32,
+        pub high: f32,
+        pub p10: f32,
+        pub p90: f32,
+    }
 }
 model! {
     /// 難度的原因，每項 0–1，越高越難。
@@ -154,7 +233,9 @@ model! {
         pub hide_lyrics: bool,
     }
 }
-fn yes() -> bool { true }
+fn yes() -> bool {
+    true
+}
 
 model! {
     /// 最小上色單位：中日韓為一字，拼音文字為一個音節或單字。
@@ -217,11 +298,18 @@ model! {
 model! {
     /// 選歌畫面跟著節拍用的拍點，以原曲的時間計算，不加 `offset_ms`。
     #[derive(Default)]
-    pub struct Beats { pub beats_ms: Vec<u32>, pub downbeats_ms: Vec<u32> }
+    pub struct Beats {
+        pub beats_ms: Vec<u32>,
+        pub downbeats_ms: Vec<u32>,
+    }
 }
 model! {
     /// 歌曲包內的 f0.json。`cents[i]` = MIDI×100，0 表示沒有人聲。
-    pub struct F0Track { pub hop_ms: f32, pub cents: Vec<u16>, pub rms_db: Vec<i8> }
+    pub struct F0Track {
+        pub hop_ms: f32,
+        pub cents: Vec<u16>,
+        pub rms_db: Vec<i8>,
+    }
 }
 model! {
     /// 歌詞來源與模型聽到的內容不一致的地方。
@@ -238,15 +326,26 @@ model! {
     }
 }
 impl Line {
-    pub fn is_spoken(&self) -> bool { self.spoken == Some(true) }
+    pub fn is_spoken(&self) -> bool {
+        self.spoken == Some(true)
+    }
 }
 impl Chart {
     /// 對唱時一起唱的句子，每個聲部有自己的音。每句只留下音最多的那個聲部，讓一個人唱得完整首。
     pub fn one_voice(&mut self) {
         let mut sung: std::collections::BTreeMap<(u32, Part), u64> = Default::default();
-        for n in &self.notes { if let Some(l) = n.line { *sung.entry((l, n.part)).or_default() += n.end_ms.saturating_sub(n.start_ms) as u64; } }
+        for n in &self.notes {
+            if let Some(l) = n.line {
+                *sung.entry((l, n.part)).or_default() += n.end_ms.saturating_sub(n.start_ms) as u64;
+            }
+        }
         let mut main: std::collections::BTreeMap<u32, (Part, u64)> = Default::default();
-        for ((l, p), ms) in sung { let m = main.entry(l).or_insert((p, ms)); if ms > m.1 { *m = (p, ms); } }
+        for ((l, p), ms) in sung {
+            let m = main.entry(l).or_insert((p, ms));
+            if ms > m.1 {
+                *m = (p, ms);
+            }
+        }
         self.notes.retain(|n| n.line.is_none_or(|l| main.get(&l).is_none_or(|m| m.0 == n.part)));
     }
     /// 每個音有沒有歌詞可唱。沒有歌詞的段落常是切碎當樂器用的人聲，照著唱沒有意義。
@@ -254,16 +353,33 @@ impl Chart {
     pub fn has_words(&self) -> impl Fn(&Note) -> bool + '_ {
         let mut main = self.lines.iter().filter(|l| !l.background).peekable();
         let known = main.peek().is_some() && main.all(|l| l.end_ms > l.start_ms);
-        move |n| !known || n.line.is_some() || self.lines.iter().any(|l| n.start_ms < l.end_ms && l.start_ms < n.end_ms)
+        move |n| {
+            !known
+                || n.line.is_some()
+                || self.lines.iter().any(|l| n.start_ms < l.end_ms && l.start_ms < n.end_ms)
+        }
     }
     /// 要唱準的音：不含背景和聲、用說的句子，也不含沒有歌詞的地方。
     pub fn sung_notes(&self) -> impl Iterator<Item = &Note> {
         let words = self.has_words();
-        self.notes.iter().filter(move |n| words(n) && n.line.and_then(|l| self.lines.get(l as usize)).is_none_or(|l| !l.background && !l.is_spoken()))
+        self.notes.iter().filter(move |n| {
+            words(n)
+                && n.line
+                    .and_then(|l| self.lines.get(l as usize))
+                    .is_none_or(|l| !l.background && !l.is_spoken())
+        })
     }
 }
 impl StemKind {
     pub fn key(self) -> &'static str {
-        match self { Self::Original => "original", Self::Instrumental => "instrumental", Self::Vocals => "vocals", Self::Lead => "lead", Self::Backing => "backing", Self::Male => "male", Self::Female => "female" }
+        match self {
+            Self::Original => "original",
+            Self::Instrumental => "instrumental",
+            Self::Vocals => "vocals",
+            Self::Lead => "lead",
+            Self::Backing => "backing",
+            Self::Male => "male",
+            Self::Female => "female",
+        }
     }
 }

@@ -28,7 +28,11 @@ model! {
     /// 選用哪個 skin。`id` 是 null 時用內建的外觀。
     #[derive(Default)]
     #[serde(default)]
-    pub struct SkinChoice { pub id: Option<Id>, /** 關掉的部分 */ pub off: Vec<SkinPart> }
+    pub struct SkinChoice {
+        pub id: Option<Id>,
+        /** 關掉的部分 */
+        pub off: Vec<SkinPart>,
+    }
 }
 model! {
     /// 歌詞。沒寫的欄位用使用者自己的設定。
@@ -119,7 +123,11 @@ model! {
     }
 }
 model! {
-    pub struct Skins { /** 這台主機的舞台用哪個 */ pub active: SkinChoice, pub items: Vec<Skin> }
+    pub struct Skins {
+        /** 這台主機的舞台用哪個 */
+        pub active: SkinChoice,
+        pub items: Vec<Skin>,
+    }
 }
 model! {
     /// `style.css` 不接受的寫法。
@@ -143,5 +151,11 @@ model! {
     }
 }
 model! {
-    pub struct CssProblem { pub line: u32, pub column: u32, pub rule: CssRule, /** 有問題的那一小段 */ pub text: String }
+    pub struct CssProblem {
+        pub line: u32,
+        pub column: u32,
+        pub rule: CssRule,
+        /** 有問題的那一小段 */
+        pub text: String,
+    }
 }

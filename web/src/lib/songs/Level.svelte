@@ -7,6 +7,25 @@
   const diff = $derived(difficulty(s));
 </script>
 
-{#if diff}<span class="sr">{t('songs.difficulty')} </span><b class="num" title={t('songs.difficulty')} style:color="rgb({levelText(s.difficulty!).join(' ')})">{diff.text}</b>{:else if s.mode === 'simple'}<b class="plain" title={t('import.simple_hint')}>{t('import.simple_tag')}</b>{/if}
+{#if diff}<span class="sr">{t('songs.difficulty')} </span><b
+    class="num"
+    title={t('songs.difficulty')}
+    style:color="rgb({levelText(s.difficulty!).join(' ')})"
+  >
+    {diff.text}
+  </b>{:else if s.mode === 'simple'}<b class="plain" title={t('import.simple_hint')}>
+    {t('import.simple_tag')}
+  </b>{/if}
 
-<style>b { font-weight: 900; line-height: 1; letter-spacing: -.01em; } .plain { font-size: .8em; letter-spacing: 0; white-space: nowrap; }</style>
+<style>
+  b {
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -0.01em;
+  }
+  .plain {
+    font-size: 0.8em;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
+</style>

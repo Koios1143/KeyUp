@@ -55,7 +55,11 @@ impl Reach {
     const NEW: Self = Self { recent: [(-120.0, -120.0); 8], step: 0, seconds: 0.0, ratio: None };
     fn push(&mut self, mic_db: f32, music_db: f32, seconds: f32) {
         let r = &mut self.recent[self.step];
-        *r = if self.seconds == 0.0 { (music_db, music_db) } else { (r.0.max(music_db), r.1.min(music_db)) };
+        *r = if self.seconds == 0.0 {
+            (music_db, music_db)
+        } else {
+            (r.0.max(music_db), r.1.min(music_db))
+        };
         self.seconds += seconds;
         if self.seconds >= 0.05 {
             (self.seconds, self.step) = (0.0, (self.step + 1) % self.recent.len());
@@ -126,9 +130,13 @@ impl BleedCanceller {
     /// `max_delay_ms`: longest playback-to-microphone delay to search for (clamped to 1000 ms).
     pub fn new(sr: f32, max_delay_ms: f32) -> Self {
         let sr = if sr.is_finite() { sr.clamp(8000.0, 384_000.0) } else { 48000.0 };
-        let max_delay_ms = if max_delay_ms.is_finite() { max_delay_ms.clamp(0.0, 1000.0) } else { 300.0 };
+        let max_delay_ms =
+            if max_delay_ms.is_finite() { max_delay_ms.clamp(0.0, 1000.0) } else { 300.0 };
         let target = sr * 0.0107;
-        let block = [128usize, 256, 512, 1024, 2048, 4096].into_iter().min_by(|a, b| (*a as f32 - target).abs().total_cmp(&(*b as f32 - target).abs())).unwrap_or(512);
+        let block = [128usize, 256, 512, 1024, 2048, 4096]
+            .into_iter()
+            .min_by(|a, b| (*a as f32 - target).abs().total_cmp(&(*b as f32 - target).abs()))
+            .unwrap_or(512);
         let parts = (sr * FILTER_S / block as f32).ceil() as usize;
         let fft = RealFft::new(2 * block);
         let bins = fft.bins();
@@ -206,7 +214,11 @@ impl BleedCanceller {
     /// Planar stereo variant of [`BleedCanceller::process`].
     pub fn process_stereo(&mut self, mic: &mut [f32], left: &[f32], right: &[f32]) {
         for (i, m) in mic.iter_mut().enumerate() {
-            *m = self.tick(*m, left.get(i).copied().unwrap_or(0.0), right.get(i).copied().unwrap_or(0.0));
+            *m = self.tick(
+                *m,
+                left.get(i).copied().unwrap_or(0.0),
+                right.get(i).copied().unwrap_or(0.0),
+            );
         }
     }
 
@@ -220,19 +232,28 @@ impl BleedCanceller {
         self.mic.fill(0.0);
         self.out.fill(0.0);
         (self.pos, self.line_pos, self.align) = (0, 0, 0);
-        (self.pow_mic, self.pow_echo, self.pow_res, self.slow_mic, self.slow_res) = (0.0, 0.0, 0.0, 0.0, 0.0);
+        (self.pow_mic, self.pow_echo, self.pow_res, self.slow_mic, self.slow_res) =
+            (0.0, 0.0, 0.0, 0.0, 0.0);
         self.delay.reset();
         (self.pow_music, self.reach) = (0.0, Reach::NEW);
     }
 
     pub fn state(&self) -> BleedState {
-        let (mic_db, echo_db, residual_db) = (power_db(self.pow_mic), power_db(self.pow_echo).min(self.reach.limit_db()), power_db(self.pow_res));
+        let (mic_db, echo_db, residual_db) = (
+            power_db(self.pow_mic),
+            power_db(self.pow_echo).min(self.reach.limit_db()),
+            power_db(self.pow_res),
+        );
         BleedState {
             mic_db,
             echo_db,
             residual_db,
             erle_db: mic_db - residual_db,
-            near_end_db: if residual_db < -90.0 { 0.0 } else { (residual_db - echo_db - self.leak_db).max(0.0) },
+            near_end_db: if residual_db < -90.0 {
+                0.0
+            } else {
+                (residual_db - echo_db - self.leak_db).max(0.0)
+            },
             delay_ms: self.delay.found.map(|d| d as f32 / self.sr * 1000.0),
         }
     }
@@ -321,7 +342,8 @@ impl BleedCanceller {
             for q in 0..parts {
                 let xi = (c * self.ring + (self.head + q) % self.ring) * bins;
                 let hi = (c * parts + q) * bins;
-                let (x, h, p) = (&self.x[xi..xi + bins], &self.h[hi..hi + bins], &self.p[hi..hi + bins]);
+                let (x, h, p) =
+                    (&self.x[xi..xi + bins], &self.h[hi..hi + bins], &self.p[hi..hi + bins]);
                 for k in 0..bins {
                     self.spec[k] += x[k] * h[k];
                     self.x_pow[k] += p[k] * x[k].norm_sqr();
@@ -347,7 +369,8 @@ impl BleedCanceller {
         // Never output more than came in; fade between the two to avoid clicks.
         // An estimate louder than the playback can be in this microphone is the singer's own voice:
         // take out only as much as could be leakage.
-        let spare = 1.0 - 10f32.powf((self.reach.limit_db() - power_db(self.pow_echo)) / 20.0).min(1.0);
+        let spare =
+            1.0 - 10f32.powf((self.reach.limit_db() - power_db(self.pow_echo)) / 20.0).min(1.0);
         let target = if pr > pm * 1.1 { 1.0 } else { spare };
         for i in 0..n {
             let b = self.bypass + (target - self.bypass) * (i + 1) as f32 * k;
@@ -372,7 +395,11 @@ impl BleedCanceller {
         self.fit.2 += 0.03 * (pr - self.fit.2);
         let alike = self.fit.0.abs() > 0.5 * (self.fit.1 * self.fit.2).sqrt();
         self.settled += 1;
-        if self.settled as f32 * n as f32 > self.sr && self.fit.1 > 1e-8 && alike && self.fit.0.abs() > 0.4 * self.fit.1 {
+        if self.settled as f32 * n as f32 > self.sr
+            && self.fit.1 > 1e-8
+            && alike
+            && self.fit.0.abs() > 0.4 * self.fit.1
+        {
             let gain = (1.0 + self.fit.0 / self.fit.1).clamp(0.0, 2.0);
             self.h.iter_mut().for_each(|h| *h = h.scale(gain));
             self.prior();
@@ -393,11 +420,17 @@ impl BleedCanceller {
             for q in 0..parts {
                 let xi = (c * self.ring + (self.head + q) % self.ring) * bins;
                 let hi = (c * parts + q) * bins;
-                let (x, h, p) = (&self.x[xi..xi + bins], &mut self.h[hi..hi + bins], &mut self.p[hi..hi + bins]);
+                let (x, h, p) = (
+                    &self.x[xi..xi + bins],
+                    &mut self.h[hi..hi + bins],
+                    &mut self.p[hi..hi + bins],
+                );
                 for k in 0..bins {
                     let mu = p[k] / (0.5 * self.x_pow[k] + 2.0 * self.psd[k] + 1e-6);
                     h[k] += (x[k].conj() * self.err[k]).scale(mu);
-                    p[k] = (a2 * (1.0 - 0.5 * mu * x[k].norm_sqr()).max(0.0) * p[k] + (1.0 - a2) * h[k].norm_sqr()).clamp(1e-9, 1.0);
+                    p[k] = (a2 * (1.0 - 0.5 * mu * x[k].norm_sqr()).max(0.0) * p[k]
+                        + (1.0 - a2) * h[k].norm_sqr())
+                    .clamp(1e-9, 1.0);
                 }
             }
         }
@@ -429,7 +462,8 @@ impl BleedCanceller {
             for q in 0..parts {
                 let xi = (c * self.ring + (at + q) % self.ring) * bins;
                 let hi = (c * parts + q) * bins;
-                let (x, h, p) = (&self.x[xi..xi + bins], &self.h[hi..hi + bins], &self.p[hi..hi + bins]);
+                let (x, h, p) =
+                    (&self.x[xi..xi + bins], &self.h[hi..hi + bins], &self.p[hi..hi + bins]);
                 for k in 0..bins {
                     self.spec[k] += x[k] * h[k];
                     self.x_pow[k] += p[k] * x[k].norm_sqr();
@@ -446,9 +480,11 @@ impl BleedCanceller {
             for q in 0..parts {
                 let xi = (c * self.ring + (at + q) % self.ring) * bins;
                 let hi = (c * parts + q) * bins;
-                let (x, h, p) = (&self.x[xi..xi + bins], &mut self.h[hi..hi + bins], &self.p[hi..hi + bins]);
+                let (x, h, p) =
+                    (&self.x[xi..xi + bins], &mut self.h[hi..hi + bins], &self.p[hi..hi + bins]);
                 for k in 0..bins {
-                    let mu = p[k] / (0.5 * self.x_pow[k] + REPLAY_CAUTION * self.err[k].norm_sqr() + 1e-6);
+                    let mu = p[k]
+                        / (0.5 * self.x_pow[k] + REPLAY_CAUTION * self.err[k].norm_sqr() + 1e-6);
                     h[k] += (x[k].conj() * self.err[k]).scale(mu);
                 }
             }
@@ -564,7 +600,8 @@ impl DelayFinder {
                 // Hard edges in both windows would look like a common event at lag zero.
                 let edge = n / 16;
                 for i in 0..edge {
-                    let g = 0.5 - 0.5 * (std::f32::consts::PI * (i as f32 + 0.5) / edge as f32).cos();
+                    let g =
+                        0.5 - 0.5 * (std::f32::consts::PI * (i as f32 + 0.5) / edge as f32).cos();
                     self.snap[0][n / 2 + i] *= g;
                     self.snap[0][n - 1 - i] *= g;
                     self.snap[1][i] *= g;
@@ -592,7 +629,11 @@ impl DelayFinder {
                     let (m, r) = (self.spec[0][k], self.spec[1][k]);
                     let v = m * r.conj();
                     let mag = v.norm_sqr().sqrt();
-                    let v = if r.norm_sqr() > peak * 1e-7 && mag > 1e-12 { v.scale(1.0 / mag) } else { C32::ZERO };
+                    let v = if r.norm_sqr() > peak * 1e-7 && mag > 1e-12 {
+                        v.scale(1.0 / mag)
+                    } else {
+                        C32::ZERO
+                    };
                     *c = c.scale(0.7) + v;
                 }
                 self.spec[0].copy_from_slice(&self.cross);
@@ -603,17 +644,28 @@ impl DelayFinder {
                 self.stage = 0;
                 let c = &self.snap[0][..self.max_lag.min(n / 2 - 1) + 1];
                 let rms = (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32).sqrt();
-                let (lag, peak) = c.iter().enumerate().fold((0, 0.0f32), |b, (i, v)| if v.abs() > b.1 { (i, v.abs()) } else { b });
+                let (lag, peak) = c
+                    .iter()
+                    .enumerate()
+                    .fold((0, 0.0f32), |b, (i, v)| if v.abs() > b.1 { (i, v.abs()) } else { b });
                 if peak < 7.0 * rms {
                     self.last = None;
                     return false;
                 }
-                self.agreed = if self.last.is_some_and(|l| l.abs_diff(lag) <= 8) { self.agreed + 1 } else { 0 };
+                self.agreed = if self.last.is_some_and(|l| l.abs_diff(lag) <= 8) {
+                    self.agreed + 1
+                } else {
+                    0
+                };
                 self.last = Some(lag);
                 // Starting over costs seconds, so a new place has to be clearly better than the one
                 // in use, and for longer than the first one had to.
                 let moved = self.found.map(|f| f / self.ratio).filter(|f| f.abs_diff(lag) > 8);
-                let old = moved.map_or(0.0, |f| c[f.saturating_sub(8).min(c.len())..(f + 9).min(c.len())].iter().fold(0.0f32, |a, v| a.max(v.abs())));
+                let old = moved.map_or(0.0, |f| {
+                    c[f.saturating_sub(8).min(c.len())..(f + 9).min(c.len())]
+                        .iter()
+                        .fold(0.0f32, |a, v| a.max(v.abs()))
+                });
                 let steady = self.agreed >= if moved.is_some() { 3 } else { 1 } && peak > 1.5 * old;
                 if steady {
                     self.found = Some(lag * self.ratio);
@@ -668,9 +720,11 @@ impl BleedGuard {
             return true;
         }
         let at = mic.t_ms - state.delay_ms.unwrap_or(0.0) as f64 - self.extra_ms;
-        let matches = self.guide.iter().any(|(t, g)| (t - at).abs() <= 35.0 && {
-            let d = (midi - g).abs() % 12.0;
-            d.min(12.0 - d) < 0.4
+        let matches = self.guide.iter().any(|(t, g)| {
+            (t - at).abs() <= 35.0 && {
+                let d = (midi - g).abs() % 12.0;
+                d.min(12.0 - d) < 0.4
+            }
         });
         matches && state.near_end_db < 10.0
     }
@@ -683,4 +737,3 @@ impl BleedGuard {
         mic
     }
 }
-

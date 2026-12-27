@@ -52,21 +52,51 @@ class SumHead(nn.Module):
 
 
 class BeatThis(nn.Module):
-    def __init__(self, spect_dim: int = 128, transformer_dim: int = 512, ff_mult: int = 4, n_layers: int = 6, head_dim: int = 32, stem_dim: int = 32):
+    def __init__(
+        self,
+        spect_dim: int = 128,
+        transformer_dim: int = 512,
+        ff_mult: int = 4,
+        n_layers: int = 6,
+        head_dim: int = 32,
+        stem_dim: int = 32,
+    ):
         super().__init__()
         rot = Rotary(head_dim)
-        stem = nn.Sequential(OrderedDict(
-            rearrange_tf=_Fn(lambda x: x.transpose(1, 2)), bn1d=nn.BatchNorm1d(spect_dim), add_channel=_Fn(lambda x: x.unsqueeze(1)),
-            conv2d=nn.Conv2d(1, stem_dim, (4, 3), (4, 1), (0, 1), bias=False), bn2d=nn.BatchNorm2d(stem_dim), activation=nn.GELU()))
+        stem = nn.Sequential(
+            OrderedDict(
+                rearrange_tf=_Fn(lambda x: x.transpose(1, 2)),
+                bn1d=nn.BatchNorm1d(spect_dim),
+                add_channel=_Fn(lambda x: x.unsqueeze(1)),
+                conv2d=nn.Conv2d(1, stem_dim, (4, 3), (4, 1), (0, 1), bias=False),
+                bn2d=nn.BatchNorm2d(stem_dim),
+                activation=nn.GELU(),
+            )
+        )
         dim, freqs, blocks = stem_dim, spect_dim // 4, []
         for _ in range(3):
-            blocks.append(nn.Sequential(OrderedDict(
-                partial=PartialFT(dim, head_dim, rot), conv2d=nn.Conv2d(dim, dim * 2, (2, 3), (2, 1), (0, 1), bias=False),
-                norm=nn.BatchNorm2d(dim * 2), activation=nn.GELU())))
+            blocks.append(
+                nn.Sequential(
+                    OrderedDict(
+                        partial=PartialFT(dim, head_dim, rot),
+                        conv2d=nn.Conv2d(dim, dim * 2, (2, 3), (2, 1), (0, 1), bias=False),
+                        norm=nn.BatchNorm2d(dim * 2),
+                        activation=nn.GELU(),
+                    )
+                )
+            )
             dim, freqs = dim * 2, freqs // 2
-        self.frontend = nn.Sequential(OrderedDict(
-            stem=stem, blocks=nn.Sequential(*blocks), concat=_Fn(lambda x: x.permute(0, 3, 1, 2).flatten(2)), linear=nn.Linear(dim * freqs, transformer_dim)))
-        self.transformer_blocks = Transformer(transformer_dim, n_layers, transformer_dim // head_dim, head_dim, rot, True)
+        self.frontend = nn.Sequential(
+            OrderedDict(
+                stem=stem,
+                blocks=nn.Sequential(*blocks),
+                concat=_Fn(lambda x: x.permute(0, 3, 1, 2).flatten(2)),
+                linear=nn.Linear(dim * freqs, transformer_dim),
+            )
+        )
+        self.transformer_blocks = Transformer(
+            transformer_dim, n_layers, transformer_dim // head_dim, head_dim, rot, True
+        )
         self.task_heads = SumHead(transformer_dim)
 
     def forward(self, spect):

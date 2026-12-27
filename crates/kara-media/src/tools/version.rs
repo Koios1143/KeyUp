@@ -26,14 +26,24 @@ pub fn numbers(s: &str) -> Vec<u32> {
 /// yt-dlp versions are release dates: "2026.12.12" or "2026.12.12.123456".
 pub fn ytdlp_day(version: &str) -> Option<i64> {
     match numbers(version)[..] {
-        [y, m, d, ..] if (2020..2200).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d) => Some(days(y.into(), m.into(), d.into())),
+        [y, m, d, ..]
+            if (2020..2200).contains(&y) && (1..=12).contains(&m) && (1..=31).contains(&d) =>
+        {
+            Some(days(y.into(), m.into(), d.into()))
+        }
         _ => None,
     }
 }
 
 /// First line of `ffmpeg -version` → version token.
 pub fn ffmpeg_token(output: &str) -> Option<String> {
-    output.lines().find_map(|l| l.strip_prefix("ffmpeg version ").or_else(|| l.strip_prefix("ffprobe version "))).and_then(|r| r.split_whitespace().next()).map(str::to_owned)
+    output
+        .lines()
+        .find_map(|l| {
+            l.strip_prefix("ffmpeg version ").or_else(|| l.strip_prefix("ffprobe version "))
+        })
+        .and_then(|r| r.split_whitespace().next())
+        .map(str::to_owned)
 }
 
 /// Release 5 or newer. Snapshot builds are judged by date ("2024-06-30-git-…") or commit count ("N-129895-…").
@@ -61,8 +71,20 @@ mod tests {
         assert_eq!(days(2026, 12, 23), 20_810);
         assert_eq!(ytdlp_day("2026.12.12"), Some(days(2026, 12, 12)));
         assert_eq!(ytdlp_day("2.1"), None);
-        assert_eq!(ffmpeg_token("ffmpeg version 2024-06-30-git-b818dff8d8-essentials_build Copyright").as_deref(), Some("2024-06-30-git-b818dff8d8-essentials_build"));
-        for (t, ok) in [("2024-06-30-git-b8", true), ("n9.1-3-gabc", true), ("6.1.1-3ubuntu5", true), ("4.2.7-0ubuntu0.1", false), ("N-129895-g2e35c08f41", true), ("N-60000-gabc", false), ("git", false)] {
+        assert_eq!(
+            ffmpeg_token("ffmpeg version 2024-06-30-git-b818dff8d8-essentials_build Copyright")
+                .as_deref(),
+            Some("2024-06-30-git-b818dff8d8-essentials_build")
+        );
+        for (t, ok) in [
+            ("2024-06-30-git-b8", true),
+            ("n9.1-3-gabc", true),
+            ("6.1.1-3ubuntu5", true),
+            ("4.2.7-0ubuntu0.1", false),
+            ("N-129895-g2e35c08f41", true),
+            ("N-60000-gabc", false),
+            ("git", false),
+        ] {
             assert_eq!(ffmpeg_is_recent(t), ok, "{t}");
         }
     }

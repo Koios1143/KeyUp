@@ -8,15 +8,28 @@ fn party(mode: ConfirmMode) -> Rig {
     r.settings.confirm = mode;
     r.p.configure(r.settings.clone());
     *r.script.about.lock().unwrap() = "Song by Singer".into();
-    *r.engine.read.lock().unwrap() = Some(TitleAnswer { title: Some("Song".into()), artist: Some("Singer".into()), queries: vec!["Song Full".into()] });
+    *r.engine.read.lock().unwrap() = Some(TitleAnswer {
+        title: Some("Song".into()),
+        artist: Some("Singer".into()),
+        queries: vec!["Song Full".into()],
+    });
     r
 }
-fn wanted(r: &Rig) -> String { r.p.submit(ImportRequest { for_room: true, ..request("https://example.com/abc") }, Some("guest".into())).unwrap().id }
+fn wanted(r: &Rig) -> String {
+    r.p.submit(
+        ImportRequest { for_room: true, ..request("https://example.com/abc") },
+        Some("guest".into()),
+    )
+    .unwrap()
+    .id
+}
 async fn question(r: &Rig, id: &str) -> InfoRequest {
     r.until("the name is asked", |p| p.get(id).unwrap().asks_name.is_some()).await;
     r.p.get(id).unwrap().asks_name.unwrap()
 }
-fn song(r: &Rig, id: &str) -> Song { (*r.p.library().get(r.p.get(id).unwrap().song_id.as_deref().unwrap()).unwrap()).clone() }
+fn song(r: &Rig, id: &str) -> Song {
+    (*r.p.library().get(r.p.get(id).unwrap().song_id.as_deref().unwrap()).unwrap()).clone()
+}
 
 #[tokio::test]
 async fn the_name_is_asked_while_the_song_is_downloaded() {
@@ -27,14 +40,21 @@ async fn the_name_is_asked_while_the_song_is_downloaded() {
     let j = r.p.get(&id).unwrap();
     assert!(j.for_room && r.p.library().list().is_empty(), "there is no song yet");
     assert_eq!((q.guesses[0].title.as_str(), q.guesses[0].artist.as_str()), ("Song", "Singer"));
-    assert!(q.guesses.iter().all(|g| g.title != "Song Full"), "a phrase to search for: {:?}", q.guesses);
+    assert!(
+        q.guesses.iter().all(|g| g.title != "Song Full"),
+        "a phrase to search for: {:?}",
+        q.guesses
+    );
     // Right as it is: the title is not read again, the lyrics are searched once, and there is nothing left to ask.
     let j = r.p.answer_info(&id, "Song", "Singer", None, None).unwrap();
     assert!(j.id == id && j.asks_name.is_none());
     r.script.release();
     let j = r.end(&id).await;
     let s = song(&r, &id);
-    assert_eq!((j.state, s.title.as_str(), s.artist.as_str(), s.confirmed, j.review), (JobState::Done, "Song", "Singer", true, None));
+    assert_eq!(
+        (j.state, s.title.as_str(), s.artist.as_str(), s.confirmed, j.review),
+        (JobState::Done, "Song", "Singer", true, None)
+    );
     assert_eq!((r.script.count("title"), r.lyrics.asked.lock().unwrap().len()), (1, 1));
 }
 
@@ -66,7 +86,10 @@ async fn an_answer_after_the_download_counts_too() {
         r.script.release();
         r.end(&id).await;
         let s = song(&r, &id);
-        assert_eq!((s.title.as_str(), s.artist.as_str(), r.lyrics.asked.lock().unwrap().len()), (name, "Singer", searches));
+        assert_eq!(
+            (s.title.as_str(), s.artist.as_str(), r.lyrics.asked.lock().unwrap().len()),
+            (name, "Singer", searches)
+        );
         assert!(s.confirmed && r.p.get(&id).unwrap().review.is_none(), "{name}");
     }
 }
@@ -90,7 +113,10 @@ async fn nobody_has_to_answer() {
     let r = party(ConfirmMode::Always);
     let id = wanted(&r);
     let j = r.end(&id).await;
-    assert!(j.state == JobState::Done && j.asks_name.is_none() && j.review.is_some(), "it can still be checked later");
+    assert!(
+        j.state == JobState::Done && j.asks_name.is_none() && j.review.is_some(),
+        "it can still be checked later"
+    );
     assert!(r.p.answer_info(&id, "Song", "Singer", None, None).is_ok(), "in the earlier way");
     // "Not now" leaves everything as it was read, and is not taken for a yes.
     let r = party(ConfirmMode::Always);
@@ -106,17 +132,49 @@ async fn nobody_has_to_answer() {
 #[tokio::test]
 async fn who_is_asked() {
     // Not when it was switched off, not when the name was typed in, and not about songs that are only imported.
-    for (mode, typed, room) in [(ConfirmMode::Never, false, true), (ConfirmMode::Unsure, false, true), (ConfirmMode::Always, true, true), (ConfirmMode::Always, false, false)] {
+    for (mode, typed, room) in [
+        (ConfirmMode::Never, false, true),
+        (ConfirmMode::Unsure, false, true),
+        (ConfirmMode::Always, true, true),
+        (ConfirmMode::Always, false, false),
+    ] {
         let mut r = party(mode);
-        let id = r.p.submit(ImportRequest { for_room: room, title: typed.then(|| "Song".into()), artist: typed.then(|| "Singer".into()), ..request("https://example.com/abc") }, None).unwrap().id;
+        let id =
+            r.p.submit(
+                ImportRequest {
+                    for_room: room,
+                    title: typed.then(|| "Song".into()),
+                    artist: typed.then(|| "Singer".into()),
+                    ..request("https://example.com/abc")
+                },
+                None,
+            )
+            .unwrap()
+            .id;
         r.end(&id).await;
-        assert!(!r.events().iter().any(|e| matches!(e, crate::PipelineEvent::JobUpdated(j) if j.asks_name.is_some())), "{mode:?} {typed} {room}");
+        assert!(
+            !r.events()
+                .iter()
+                .any(|e| matches!(e, crate::PipelineEvent::JobUpdated(j) if j.asks_name.is_some())),
+            "{mode:?} {typed} {room}"
+        );
     }
     // Without an artist it is unclear. Without a title model the rules have to do.
     let r = party(ConfirmMode::Unsure);
     *r.engine.read.lock().unwrap() = None;
     r.script.on("fetch", Act::Block);
-    let id = r.p.submit(ImportRequest { for_room: true, temporary: true, mode: ImportMode::Simple, ..request("https://example.com/no-artist") }, None).unwrap().id;
+    let id =
+        r.p.submit(
+            ImportRequest {
+                for_room: true,
+                temporary: true,
+                mode: ImportMode::Simple,
+                ..request("https://example.com/no-artist")
+            },
+            None,
+        )
+        .unwrap()
+        .id;
     let q = question(&r, &id).await;
     assert_eq!((q.guesses[0].title.as_str(), q.guesses[0].artist.as_str()), ("Blue Sky", ""));
     // A one-off song takes the answer as well.
@@ -131,11 +189,27 @@ async fn missing_models_do_not_stop_a_song_for_the_room() {
     // Others can do it, or nothing can.
     for others in [true, false] {
         let r = party(ConfirmMode::Never);
-        *r.engine.missing.lock().unwrap() = vec![(Work::Separate, others), (Work::Transcribe(Lang::En), others), (Work::Align(Lang::En), others), (Work::Melody, false)];
+        *r.engine.missing.lock().unwrap() = vec![
+            (Work::Separate, others),
+            (Work::Transcribe(Lang::En), others),
+            (Work::Align(Lang::En), others),
+            (Work::Melody, false),
+        ];
         let id = wanted(&r);
         let j = r.end(&id).await;
         let s = song(&r, &id);
-        assert_eq!((j.state, j.needs_models, j.notes, s.readiness.playable, s.readiness.stems, s.readiness.lyrics), (JobState::Done, None, vec![JobNote::WithoutModels], true, others, true), "{others}");
+        assert_eq!(
+            (
+                j.state,
+                j.needs_models,
+                j.notes,
+                s.readiness.playable,
+                s.readiness.stems,
+                s.readiness.lyrics
+            ),
+            (JobState::Done, None, vec![JobNote::WithoutModels], true, others, true),
+            "{others}"
+        );
     }
     // A program for the download cannot be replaced, and what was agreed to is still downloaded.
     let r = party(ConfirmMode::Never);
@@ -144,16 +218,26 @@ async fn missing_models_do_not_stop_a_song_for_the_room() {
     let id = wanted(&r);
     assert!(song_done(&r, &id).await.readiness.stems);
 }
-async fn song_done(r: &Rig, id: &str) -> Song { r.end(id).await; song(r, id) }
+async fn song_done(r: &Rig, id: &str) -> Song {
+    r.end(id).await;
+    song(r, id)
+}
 #[tokio::test]
 async fn a_song_that_is_too_long_is_not_downloaded() {
     let r = party(ConfirmMode::Never);
     // The fake video is half a minute long; zero minutes leave two seconds.
-    let ask = |max_minutes| r.p.submit(ImportRequest { max_minutes, ..request("https://example.com/abc") }, None).unwrap().id;
+    let ask = |max_minutes| {
+        r.p.submit(ImportRequest { max_minutes, ..request("https://example.com/abc") }, None)
+            .unwrap()
+            .id
+    };
     let id = ask(Some(0));
     let j = r.end(&id).await;
     let e = j.error.unwrap();
-    assert_eq!((j.state, e.code, e.limit.unwrap().max, r.script.count("fetch")), (JobState::Failed, ErrorCode::SongTooLong, 0, 0));
+    assert_eq!(
+        (j.state, e.code, e.limit.unwrap().max, r.script.count("fetch")),
+        (JobState::Failed, ErrorCode::SongTooLong, 0, 0)
+    );
     // The rule has changed, or somebody else tries again.
     r.p.retry_limited(&id, None, Some(10)).unwrap();
     assert_eq!((r.end(&id).await.state, r.script.count("fetch")), (JobState::Done, 1));

@@ -151,7 +151,11 @@ struct Options {
 }
 impl Options {
     fn msg(self) -> Msg {
-        Msg::Options { fill_in: self.fill_in, cancel_bleed: self.cancel_bleed, scoring: self.scoring }
+        Msg::Options {
+            fill_in: self.fill_in,
+            cancel_bleed: self.cancel_bleed,
+            scoring: self.scoring,
+        }
     }
 }
 
@@ -185,7 +189,14 @@ impl Engine {
         // Half a second of slack for the analysis thread.
         let (tap_tx, tap_rx) = RingBuffer::new(384);
         let bus = Bus::default();
-        let core = Box::new(RenderCore::new(shared.clone(), block_rx, inbox_rx, trash_tx, test_rx, tap_tx));
+        let core = Box::new(RenderCore::new(
+            shared.clone(),
+            block_rx,
+            inbox_rx,
+            trash_tx,
+            test_rx,
+            tap_tx,
+        ));
         let analysis = Analysis::new(shared.clone(), tap_rx, bus.clone(), real_judge());
         let levels = analysis.levels.clone();
         let (alive_tx, alive) = bounded::<()>(0);
@@ -195,7 +206,8 @@ impl Engine {
         let streams = Arc::new(Mutex::new(Streams::default()));
         let voices = SharedVoices::default();
         let song = Arc::new(Mutex::new(None));
-        let options = Options { fill_in: false, cancel_bleed: settings.cancel_bleed, scoring: true };
+        let options =
+            Options { fill_in: false, cancel_bleed: settings.cancel_bleed, scoring: true };
         let inner = Arc::new(Inner {
             control: Mutex::new(Control::new(shared.clone())),
             shared: shared.clone(),
@@ -243,8 +255,15 @@ impl Engine {
         };
         let engine = Self {
             threads: vec![
-                spawn("kara-deck", { let alive = alive.clone(); let shared = shared.clone(); move || deck_thread(shared, block_tx, deck_rx, alive) })?,
-                spawn("kara-analysis", { let alive = alive.clone(); move || analysis_thread(analysis, analysis_rx, alive) })?,
+                spawn("kara-deck", {
+                    let alive = alive.clone();
+                    let shared = shared.clone();
+                    move || deck_thread(shared, block_tx, deck_rx, alive)
+                })?,
+                spawn("kara-analysis", {
+                    let alive = alive.clone();
+                    move || analysis_thread(analysis, analysis_rx, alive)
+                })?,
                 spawn("kara-devices", move || supervisor.run(device_rx, alive))?,
             ],
             inner,
@@ -257,7 +276,10 @@ impl Engine {
         Ok(engine)
     }
     fn known(&self, mic_id: &str) -> Result<()> {
-        lock(&self.inner.voices).find(mic_id).map(|_| ()).ok_or_else(|| Error::DeviceNotFound(mic_id.into()))
+        lock(&self.inner.voices)
+            .find(mic_id)
+            .map(|_| ())
+            .ok_or_else(|| Error::DeviceNotFound(mic_id.into()))
     }
     fn ask(&self, make: impl FnOnce(Sender<Result<()>>) -> DeviceCmd) -> Result<()> {
         let (tx, rx) = bounded(1);
@@ -269,7 +291,9 @@ impl Engine {
     pub fn configure(&self, s: &AudioSettings) -> Result<()> {
         let i = &self.inner;
         i.shared.master.set(if s.master.is_finite() { s.master.clamp(0.0, 1.5) } else { 0.9 });
-        i.shared.calibrated_ms.set(s.round_trip_ms.filter(|v| (0.0..1000.0).contains(v)).unwrap_or(f32::NAN));
+        i.shared
+            .calibrated_ms
+            .set(s.round_trip_ms.filter(|v| (0.0..1000.0).contains(v)).unwrap_or(f32::NAN));
         lock(&i.control).set_monitor(s.monitor);
         i.shared.set_guard(s.feedback_guard);
         {
@@ -280,7 +304,9 @@ impl Engine {
         }
         match self.ask(|tx| DeviceCmd::Configure(Box::new(s.clone()), tx)) {
             // Having no playback device is a state, not a failure to configure.
-            Err(Error::DeviceUnavailable(e) | Error::DeviceNotFound(e)) if self.status().output.is_none() => {
+            Err(Error::DeviceUnavailable(e) | Error::DeviceNotFound(e))
+                if self.status().output.is_none() =>
+            {
                 tracing::error!("no playback device: {e}");
                 Ok(())
             }
@@ -294,12 +320,19 @@ impl Engine {
     ///
     /// It is not heard in the speakers until [`set_mic_speaker`](Self::set_mic_speaker). `part` is
     /// what it sings unless `set_singers` says otherwise.
-    pub fn add_external_mic(&self, id: &str, label: &str, part: Option<Part>) -> Result<ExternalMic> {
+    pub fn add_external_mic(
+        &self,
+        id: &str,
+        label: &str,
+        part: Option<Part>,
+    ) -> Result<ExternalMic> {
         let token = self.inner.next_token.fetch_add(1, Relaxed);
         let device = self.inner.device.clone();
         let detach = Box::new(move || drop(device.send(DeviceCmd::Detach(token))));
         let (mic, rx, net) = external_link(id, Some(detach));
-        self.ask(|tx| DeviceCmd::Attach(Box::new((id.into(), label.into(), part, token, rx, net)), tx))?;
+        self.ask(|tx| {
+            DeviceCmd::Attach(Box::new((id.into(), label.into(), part, token, rx, net)), tx)
+        })?;
         Ok(mic)
     }
     /// Lets an external microphone be heard at `level_db`, or only be scored and recorded. A phone near
@@ -308,7 +341,10 @@ impl Engine {
     /// as well.
     pub fn set_mic_speaker(&self, mic_id: &str, level_db: Option<f32>) -> Result<()> {
         self.known(mic_id)?;
-        self.inner.device.send(DeviceCmd::Speaker(mic_id.into(), level_db.map_or(0.0, mic_gain))).map_err(|_| Error::Stopped)
+        self.inner
+            .device
+            .send(DeviceCmd::Speaker(mic_id.into(), level_db.map_or(0.0, mic_gain)))
+            .map_err(|_| Error::Stopped)
     }
     /// Gives the loaded song another chart without interrupting it. The score starts over, and only
     /// what is sung from now on counts.
@@ -330,16 +366,28 @@ impl Engine {
         let s = &self.inner.shared;
         let Streams { output, inputs, missing, external } = lock(&self.inner.streams).clone();
         let software = s.monitor.load(Relaxed) == MONITOR_FULL;
-        let heard = |v: &Voice| software && external.iter().find(|e| e.0 == v.id).is_none_or(|e| e.2);
-        let shifting = lock(&self.inner.voices).list.iter().any(|v| heard(v) && replaces_voice(&v.fx));
+        let heard =
+            |v: &Voice| software && external.iter().find(|e| e.0 == v.id).is_none_or(|e| e.2);
+        let shifting =
+            lock(&self.inner.voices).list.iter().any(|v| heard(v) && replaces_voice(&v.fx));
         let now = now_ns();
         EngineStatus {
             voice_change_audible: software,
-            voice_change_latency_ms: if shifting { kara_dsp::voice::REPLACE_LATENCY_MS } else { 0.0 },
+            voice_change_latency_ms: if shifting {
+                kara_dsp::voice::REPLACE_LATENCY_MS
+            } else {
+                0.0
+            },
             output,
             inputs,
             missing,
-            external: external.into_iter().map(|(id, label, speaker, net)| ExternalStatus { speaker, ..net.status(id, label, now) }).collect(),
+            external: external
+                .into_iter()
+                .map(|(id, label, speaker, net)| ExternalStatus {
+                    speaker,
+                    ..net.status(id, label, now)
+                })
+                .collect(),
             output_latency_ms: s.output_latency_ms.get(),
             mic_latency_ms: s.mic_latency_ms.get(),
             round_trip_ms: s.round_trip_ms(),
@@ -360,13 +408,21 @@ impl Engine {
     /// and is when there is no other microphone; its own delay is taken out of the result.
     pub fn calibrate(&self, mic_id: Option<&str>, level_db: f32) -> Result<Calibration> {
         let i = &self.inner;
-        let Ok(_only_one) = i.calibrating.try_lock() else { return Err(Error::Calibration("already running".into())) };
+        let Ok(_only_one) = i.calibrating.try_lock() else {
+            return Err(Error::Calibration("already running".into()));
+        };
         let (key, external) = {
-            let external: Vec<String> = lock(&i.streams).external.iter().map(|e| e.0.clone()).collect();
+            let external: Vec<String> =
+                lock(&i.streams).external.iter().map(|e| e.0.clone()).collect();
             let v = lock(&i.voices);
             let mic = match mic_id {
                 Some(id) => v.find(id).ok_or_else(|| Error::DeviceNotFound(id.into()))?,
-                None => v.list.iter().find(|m| !external.contains(&m.id)).or(v.list.first()).ok_or_else(|| Error::Calibration("no microphone is open".into()))?,
+                None => v
+                    .list
+                    .iter()
+                    .find(|m| !external.contains(&m.id))
+                    .or(v.list.first())
+                    .ok_or_else(|| Error::Calibration("no microphone is open".into()))?,
             };
             (mic.key, external.contains(&mic.id))
         };
@@ -384,9 +440,13 @@ impl Engine {
             // Let the reverb and the last bars of music die away.
             std::thread::sleep(Duration::from_millis(400));
             self.ask(|tx| DeviceCmd::Test(signal, tx))?;
-            let deadline = Instant::now() + Duration::from_secs_f64(total as f64 / SAMPLE_RATE as f64 + 2.0);
+            let deadline =
+                Instant::now() + Duration::from_secs_f64(total as f64 / SAMPLE_RATE as f64 + 2.0);
             let mut heard = Listening::new(key, total);
-            while !heard.push(&*rx.recv_deadline(deadline).map_err(|_| Error::Calibration("audio stopped".into()))?) {}
+            while !heard.push(
+                &*rx.recv_deadline(deadline)
+                    .map_err(|_| Error::Calibration("audio stopped".into()))?,
+            ) {}
             heard.result(&i.shared, external)
         })();
         i.shared.monitor.store(monitor, Relaxed);
@@ -405,7 +465,8 @@ impl Engine {
         if slot.is_some() {
             return Err(Error::Recording("already recording".into()));
         }
-        let (r, tx) = Recorder::start(Session::new(o, i.voices.clone(), i.shared.round_trip_ms())?)?;
+        let (r, tx) =
+            Recorder::start(Session::new(o, i.voices.clone(), i.shared.round_trip_ms())?)?;
         i.analysis.send(Msg::Listen(tx)).map_err(|_| Error::Stopped)?;
         *slot = Some(r);
         Ok(())
@@ -417,7 +478,9 @@ impl Engine {
     }
     /// Writes the files, which takes about a second for a whole song.
     pub fn stop_recording(&self) -> Result<Recorded> {
-        let r = lock(&self.inner.recorder).take().ok_or_else(|| Error::Recording("not recording".into()))?;
+        let r = lock(&self.inner.recorder)
+            .take()
+            .ok_or_else(|| Error::Recording("not recording".into()))?;
         r.stop()
     }
     /// False also when the writer had to give up, e.g. on a full disk; `stop_recording` says why.
@@ -435,7 +498,10 @@ impl Inner {
         }
     }
     fn report(&self, c: &Control) {
-        self.bus.send(AudioEvent::Position { position_ms: c.position(now_ns()), playing: self.shared.playing.load(Relaxed) });
+        self.bus.send(AudioEvent::Position {
+            position_ms: c.position(now_ns()),
+            playing: self.shared.playing.load(Relaxed),
+        });
     }
 }
 
@@ -524,7 +590,11 @@ impl Drop for Engine {
 
 /// Opens the devices from `settings` just for this measurement. Prefer [`Engine::calibrate`] when an
 /// engine is already running.
-pub fn calibrate(settings: &AudioSettings, mic_id: Option<&str>, level_db: f32) -> Result<Calibration> {
+pub fn calibrate(
+    settings: &AudioSettings,
+    mic_id: Option<&str>,
+    level_db: f32,
+) -> Result<Calibration> {
     let e = Engine::new(settings)?;
     // Streams need a moment before their timing is steady.
     std::thread::sleep(Duration::from_millis(500));
@@ -532,10 +602,18 @@ pub fn calibrate(settings: &AudioSettings, mic_id: Option<&str>, level_db: f32) 
 }
 
 fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> Result<JoinHandle<()>> {
-    std::thread::Builder::new().name(name.into()).spawn(f).map_err(|e| Error::DeviceUnavailable(e.to_string()))
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(f)
+        .map_err(|e| Error::DeviceUnavailable(e.to_string()))
 }
 
-fn deck_thread(shared: Arc<Shared>, blocks: rtrb::Producer<crate::deck::Block>, rx: Receiver<DeckCmd>, alive: Receiver<()>) {
+fn deck_thread(
+    shared: Arc<Shared>,
+    blocks: rtrb::Producer<crate::deck::Block>,
+    rx: Receiver<DeckCmd>,
+    alive: Receiver<()>,
+) {
     #[cfg(windows)]
     crate::win::raise_priority();
     let mut deck = Deck::new(shared, blocks);
@@ -668,7 +746,9 @@ impl Supervisor {
     fn configure(&mut self, s: AudioSettings) -> Result<()> {
         let old = std::mem::replace(&mut self.settings, s);
         let s = &self.settings;
-        let out_changed = self.output.is_none() || (&old.output_device, old.exclusive, old.buffer_frames) != (&s.output_device, s.exclusive, s.buffer_frames);
+        let out_changed = self.output.is_none()
+            || (&old.output_device, old.exclusive, old.buffer_frames)
+                != (&s.output_device, s.exclusive, s.buffer_frames);
         let force = self.epoch == 0 || old.buffer_frames != s.buffer_frames;
         let a = if out_changed { self.open_output() } else { Ok(()) };
         let b = self.apply_mics(&old.mics, force);
@@ -677,15 +757,27 @@ impl Supervisor {
     }
     /// Opens devices if necessary, otherwise only passes on gain and effects.
     fn apply_mics(&mut self, old: &[MicConfig], force: bool) -> Result<()> {
-        let devices = |m: &[MicConfig]| m.iter().filter(|m| m.enabled && m.device_id != EXTERNAL_DEVICE).map(|m| (m.id.clone(), m.device_id.clone(), m.channel)).collect::<Vec<_>>();
+        let devices = |m: &[MicConfig]| {
+            m.iter()
+                .filter(|m| m.enabled && m.device_id != EXTERNAL_DEVICE)
+                .map(|m| (m.id.clone(), m.device_id.clone(), m.channel))
+                .collect::<Vec<_>>()
+        };
         // Only what was changed: an old copy must not undo a live adjustment.
         for e in &mut self.externals {
             let entry = |m: &[MicConfig]| m.iter().find(|m| m.id == e.id).cloned();
-            if let Some(new) = entry(&self.settings.mics).filter(|n| entry(old).as_ref() != Some(n)) {
-                e.level = Level { gain: mic_gain(new.gain_db), enabled: new.enabled, fx: new.fx, speaker: e.level.speaker };
+            if let Some(new) = entry(&self.settings.mics).filter(|n| entry(old).as_ref() != Some(n))
+            {
+                e.level = Level {
+                    gain: mic_gain(new.gain_db),
+                    enabled: new.enabled,
+                    fx: new.fx,
+                    speaker: e.level.speaker,
+                };
             }
         }
-        if force || devices(old) != devices(&self.settings.mics) || !self.missing_inputs.is_empty() {
+        if force || devices(old) != devices(&self.settings.mics) || !self.missing_inputs.is_empty()
+        {
             return self.open_inputs();
         }
         self.update_mics();
@@ -701,14 +793,26 @@ impl Supervisor {
     fn update_mics(&mut self) {
         // (id, gain, speaker, effects)
         let devices = self.devices().into_iter().map(|m| (m.id, mic_gain(m.gain_db), 1.0, m.fx));
-        let all: Vec<_> = devices.chain(self.externals.iter().map(|e| (e.id.clone(), e.level.gain(), e.level.speaker, e.level.fx.clone()))).collect();
+        let all: Vec<_> = devices
+            .chain(
+                self.externals
+                    .iter()
+                    .map(|e| (e.id.clone(), e.level.gain(), e.level.speaker, e.level.fx.clone())),
+            )
+            .collect();
         // Only the latest values matter.
-        self.pending.retain(|p| !matches!(p, ToRender::Fx { .. } | ToRender::Gain { .. } | ToRender::Speaker { .. }));
+        self.pending.retain(|p| {
+            !matches!(p, ToRender::Fx { .. } | ToRender::Gain { .. } | ToRender::Speaker { .. })
+        });
         for (id, gain, speaker, fx) in all {
             let mut v = lock(&self.voices);
             let key = v.key(&id);
             v.list.iter_mut().filter(|v| v.key == key).for_each(|v| v.fx = fx.clone());
-            self.pending.extend([ToRender::Gain { key, gain }, ToRender::Speaker { key, gain: speaker }, ToRender::Fx { key, fx }]);
+            self.pending.extend([
+                ToRender::Gain { key, gain },
+                ToRender::Speaker { key, gain: speaker },
+                ToRender::Fx { key, fx },
+            ]);
         }
         self.hand_over();
     }
@@ -718,15 +822,32 @@ impl Supervisor {
         let devices = self.devices();
         {
             let mut v = lock(&self.voices);
-            let all = devices.iter().map(|m| (&m.id, &m.fx)).chain(self.externals.iter().map(|e| (&e.id, &e.level.fx)));
-            v.list = all.map(|(id, fx)| Voice { key: v.key(id), id: id.clone(), fx: fx.clone() }).collect();
+            let all = devices
+                .iter()
+                .map(|m| (&m.id, &m.fx))
+                .chain(self.externals.iter().map(|e| (&e.id, &e.level.fx)));
+            v.list = all
+                .map(|(id, fx)| Voice { key: v.key(id), id: id.clone(), fx: fx.clone() })
+                .collect();
         }
-        let slot = |id: &str, part, external| Slot { id: id.into(), part, fresh: fresh(id, external), external };
-        let slots = devices.iter().map(|m| slot(&m.id, None, false)).chain(self.externals.iter().map(|e| slot(&e.id, e.part, true))).collect();
+        let slot = |id: &str, part, external| Slot {
+            id: id.into(),
+            part,
+            fresh: fresh(id, external),
+            external,
+        };
+        let slots = devices
+            .iter()
+            .map(|m| slot(&m.id, None, false))
+            .chain(self.externals.iter().map(|e| slot(&e.id, e.part, true)))
+            .collect();
         let _ = self.analysis.send(Msg::Mics { epoch: self.epoch, slots });
         self.epoch
     }
-    fn attach(&mut self, (id, label, part, token, rx, net): (String, String, Option<Part>, u64, NetRx, Arc<Net>)) -> Result<()> {
+    fn attach(
+        &mut self,
+        (id, label, part, token, rx, net): (String, String, Option<Part>, u64, NetRx, Arc<Net>),
+    ) -> Result<()> {
         let config = self.settings.mics.iter().find(|m| m.id == id).cloned();
         if config.as_ref().is_some_and(|m| m.device_id != EXTERNAL_DEVICE) {
             return Err(Error::Invalid(format!("{id} is a microphone of this machine")));
@@ -738,10 +859,22 @@ impl Supervisor {
         }
         let before = self.memory.remove(&id);
         let speaker = before.as_ref().map_or(0.0, |b| b.speaker);
-        let level = config.map(|m| Level { gain: mic_gain(m.gain_db), enabled: m.enabled, fx: m.fx, speaker }).or(before);
-        let level = level.unwrap_or_else(|| Level { gain: 1.0, enabled: true, fx: VoiceFx::default(), speaker });
+        let level = config
+            .map(|m| Level { gain: mic_gain(m.gain_db), enabled: m.enabled, fx: m.fx, speaker })
+            .or(before);
+        let level = level.unwrap_or_else(|| Level {
+            gain: 1.0,
+            enabled: true,
+            fx: VoiceFx::default(),
+            speaker,
+        });
         let key = lock(&self.voices).key(&id);
-        let mut channel = Box::new(MicChannel::new(key, MicSource::External(Box::new(rx)), level.gain(), &level.fx));
+        let mut channel = Box::new(MicChannel::new(
+            key,
+            MicSource::External(Box::new(rx)),
+            level.gain(),
+            &level.fx,
+        ));
         channel.speaker = level.speaker;
         tracing::info!(id, "external microphone attached");
         self.externals.push(External { token, id: id.clone(), label, part, level, net });
@@ -762,7 +895,8 @@ impl Supervisor {
         self.memory.insert(e.id, e.level);
         let epoch = self.announce(|_, _| false);
         // Without a playback device nobody empties the queue.
-        self.pending.retain(|p| !matches!(p, ToRender::Attach { channel, .. } if channel.key == key));
+        self.pending
+            .retain(|p| !matches!(p, ToRender::Attach { channel, .. } if channel.key == key));
         self.pending.retain(|p| !matches!(p, ToRender::Detach { key: k, .. } if *k == key));
         self.pending.push_back(ToRender::Detach { epoch, key });
         self.hand_over();
@@ -773,7 +907,11 @@ impl Supervisor {
             output: self.output.as_ref().map(|o| o.info.clone()),
             inputs: self.inputs.iter().map(|i| i.info.clone()).collect(),
             missing: lost_output.chain(&self.missing_inputs).cloned().collect(),
-            external: self.externals.iter().map(|e| (e.id.clone(), e.label.clone(), e.level.speaker > 0.0, e.net.clone())).collect(),
+            external: self
+                .externals
+                .iter()
+                .map(|e| (e.id.clone(), e.label.clone(), e.level.speaker > 0.0, e.net.clone()))
+                .collect(),
         };
     }
     /// Gets the mixer back from a stream that was just dropped.
@@ -784,7 +922,11 @@ impl Supervisor {
     fn try_output(&mut self, id: &str) -> Result<()> {
         let core = self.take_core().ok_or(Error::Stopped)?;
         let fault = self.fault();
-        let req = OutputRequest { id, exclusive: self.settings.exclusive, buffer_frames: self.settings.buffer_frames };
+        let req = OutputRequest {
+            id,
+            exclusive: self.settings.exclusive,
+            buffer_frames: self.settings.buffer_frames,
+        };
         match self.backend.open_output(&req, core, self.home.0.clone(), &self.shared, fault) {
             Ok(o) => {
                 tracing::info!(device = o.info.name, rate = o.info.sample_rate, period = o.info.period_frames, mode = ?o.info.mode, "playback open");
@@ -827,10 +969,18 @@ impl Supervisor {
         self.placed = self.wanted().count().min(MAX_MICS - self.externals.len());
         let mics = self.devices();
         let keys: Vec<u32> = mics.iter().map(|m| lock(&self.voices).key(&m.id)).collect();
-        let new = |i: usize, rx| MicChannel::new(keys[i], MicSource::Device(rx), mic_gain(mics[i].gain_db), &mics[i].fx);
+        let new = |i: usize, rx| {
+            MicChannel::new(keys[i], MicSource::Device(rx), mic_gain(mics[i].gain_db), &mics[i].fx)
+        };
         let mut result = Ok(());
         // An empty device id means the system default.
-        let resolve = |m: &MicConfig| if m.device_id.is_empty() { self.backend.default_id(true) } else { Some(m.device_id.clone()) };
+        let resolve = |m: &MicConfig| {
+            if m.device_id.is_empty() {
+                self.backend.default_id(true)
+            } else {
+                Some(m.device_id.clone())
+            }
+        };
         let mut groups: Vec<(String, Vec<usize>)> = vec![];
         for (i, m) in mics.iter().enumerate() {
             match resolve(m) {
@@ -851,7 +1001,14 @@ impl Supervisor {
                     channels[i] = Some(new(i, rx));
                 }
                 let fault = self.fault();
-                self.backend.open_input(&id, self.settings.buffer_frames, rate, taps, &self.shared, fault)
+                self.backend.open_input(
+                    &id,
+                    self.settings.buffer_frames,
+                    rate,
+                    taps,
+                    &self.shared,
+                    fault,
+                )
             });
             match opened {
                 Ok(o) => {
@@ -871,7 +1028,11 @@ impl Supervisor {
             }
         }
         // A microphone that failed to open stays in place and is simply silent.
-        let channels: Vec<_> = channels.into_iter().enumerate().map(|(i, c)| c.unwrap_or_else(|| new(i, mic_link(SAMPLE_RATE).1))).collect();
+        let channels: Vec<_> = channels
+            .into_iter()
+            .enumerate()
+            .map(|(i, c)| c.unwrap_or_else(|| new(i, mic_link(SAMPLE_RATE).1)))
+            .collect();
         let epoch = self.announce(|_, external| !external);
         // An older set still waiting is obsolete.
         self.pending.retain(|p| !matches!(p, ToRender::Mics(_)));
@@ -898,7 +1059,9 @@ impl Supervisor {
             self.look_around();
             self.last_look = Instant::now();
         }
-        if self.shared.playing.load(Relaxed) && self.last_position.elapsed() >= Duration::from_millis(250) {
+        if self.shared.playing.load(Relaxed)
+            && self.last_position.elapsed() >= Duration::from_millis(250)
+        {
             self.last_position = Instant::now();
             if let Some(p) = self.shared.clock.at(now_ns()) {
                 self.bus.send(AudioEvent::Position { position_ms: p, playing: true });
@@ -923,7 +1086,11 @@ impl Supervisor {
             self.publish();
             // Same device again: only its format was changed in the system settings.
             if now.as_ref() != Some(&id) {
-                self.bus.send(AudioEvent::DeviceLost { device_id: id, input: false, fallback: now });
+                self.bus.send(AudioEvent::DeviceLost {
+                    device_id: id,
+                    input: false,
+                    fallback: now,
+                });
             }
         } else if let Some(i) = self.inputs.iter().position(|o| o.token == l.token) {
             let id = self.inputs[i].info.device_id.clone();
@@ -934,7 +1101,11 @@ impl Supervisor {
             self.publish();
             self.last_look = Instant::now() - Duration::from_secs(1);
             if !self.backend.exists(&id, true) {
-                self.bus.send(AudioEvent::DeviceLost { device_id: id, input: true, fallback: None });
+                self.bus.send(AudioEvent::DeviceLost {
+                    device_id: id,
+                    input: true,
+                    fallback: None,
+                });
             }
         }
     }

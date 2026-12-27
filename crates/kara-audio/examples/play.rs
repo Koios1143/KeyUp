@@ -33,14 +33,38 @@ fn main() -> anyhow::Result<()> {
         }
     }
     let dir = dir.context("usage: play <folder> [--key N] [--rate X] [--default-mic] …")?;
-    audio.mics = mic.into_iter().map(|device_id| MicConfig { id: "mic".into(), device_id, channel: 0, label: String::new(), gain_db: 0.0, fx: kara_core::VoiceFx::default(), enabled: true, profile_id: None }).collect();
+    audio.mics = mic
+        .into_iter()
+        .map(|device_id| MicConfig {
+            id: "mic".into(),
+            device_id,
+            channel: 0,
+            label: String::new(),
+            gain_db: 0.0,
+            fx: kara_core::VoiceFx::default(),
+            enabled: true,
+            profile_id: None,
+        })
+        .collect();
 
     let engine = Engine::new(&audio)?;
     let events = engine.events();
     // Without notes there is nothing to score, only pitch.
     engine.set_scoring(false);
-    engine.load(SongPaths::from_dir(&dir), &Chart { version: 1, song_id: String::new(), lines: vec![], notes: vec![], offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] })?;
-    t.at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64() * 1000.0;
+    engine.load(
+        SongPaths::from_dir(&dir),
+        &Chart {
+            version: 1,
+            song_id: String::new(),
+            lines: vec![],
+            notes: vec![],
+            offset_ms: 0,
+            beats_ms: vec![],
+            downbeats_ms: vec![],
+        },
+    )?;
+    t.at =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs_f64() * 1000.0;
     engine.set_transport(&t);
 
     let start = Instant::now();

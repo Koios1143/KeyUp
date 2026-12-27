@@ -3,7 +3,7 @@
 use super::units::timeline;
 use crate::{
     annotate::basic_tokens,
-    text::{class, fold, is_opening, unit_count, Class},
+    text::{Class, class, fold, is_opening, unit_count},
     types::{HeardSegment, HeardToken},
 };
 use kara_core::{Lang, Line, LyricOrigin, Part, Token};
@@ -33,7 +33,9 @@ pub fn filter_heard(heard: &[HeardSegment]) -> Vec<HeardSegment> {
         if f.chars().all(|c| !c.is_alphanumeric()) || PHANTOM.is_match(&f) {
             continue;
         }
-        if !s.tokens.is_empty() && s.tokens.iter().map(|t| t.confidence).sum::<f32>() / (s.tokens.len() as f32) < 0.12 {
+        if !s.tokens.is_empty()
+            && s.tokens.iter().map(|t| t.confidence).sum::<f32>() / (s.tokens.len() as f32) < 0.12
+        {
             continue;
         }
         let mut s = s.clone();
@@ -73,7 +75,16 @@ fn cut_loop(s: &mut HeardSegment) {
                 let (text, times) = timeline(s);
                 let keep: Vec<usize> = (0..n).filter(|&x| x < i + p * 2 || x >= k).collect();
                 let tc: Vec<char> = text.chars().collect();
-                s.tokens = keep.iter().filter(|&&x| !tc[x].is_whitespace()).map(|&x| HeardToken { text: tc[x].to_string(), start_ms: times[x].0, end_ms: times[x].1, confidence: times[x].2 }).collect();
+                s.tokens = keep
+                    .iter()
+                    .filter(|&&x| !tc[x].is_whitespace())
+                    .map(|&x| HeardToken {
+                        text: tc[x].to_string(),
+                        start_ms: times[x].0,
+                        end_ms: times[x].1,
+                        confidence: times[x].2,
+                    })
+                    .collect();
                 s.text = keep.iter().map(|&x| tc[x]).collect();
                 return;
             }
@@ -98,7 +109,11 @@ pub fn from_heard(heard: &[HeardSegment], lang: Lang) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     for s in &heard {
         let (text, times) = timeline(s);
-        let chars: Vec<Ch> = text.chars().zip(times).map(|(c, t)| Ch { c, start: t.0, end: t.1, conf: t.2 }).collect();
+        let chars: Vec<Ch> = text
+            .chars()
+            .zip(times)
+            .map(|(c, t)| Ch { c, start: t.0, end: t.1, conf: t.2 })
+            .collect();
         let tokens = basic_tokens(&text);
         // Token gaps, in order.
         let mut pieces = vec![(0usize, tokens.len())];
@@ -117,7 +132,10 @@ pub fn from_heard(heard: &[HeardSegment], lang: Lang) -> Vec<Line> {
     while i < out.len() {
         let text: String = out[i].tokens.iter().map(|t| t.text.as_str()).collect();
         let prev: String = out[i - 1].tokens.iter().map(|t| t.text.as_str()).collect();
-        if unit_count(&text) <= 2 && out[i].start_ms.saturating_sub(out[i - 1].end_ms) < 400 && unit_count(&prev) + unit_count(&text) <= limit(&prev) {
+        if unit_count(&text) <= 2
+            && out[i].start_ms.saturating_sub(out[i - 1].end_ms) < 400
+            && unit_count(&prev) + unit_count(&text) <= limit(&prev)
+        {
             let l = out.remove(i);
             let p = &mut out[i - 1];
             if let Some(t) = p.tokens.last_mut()
@@ -155,11 +173,15 @@ fn too_long(chars: &[Ch], t: &[(usize, usize)]) -> bool {
     let text: String = chars[f.0..l.1].iter().map(|c| c.c).collect();
     let pause = t.windows(2).any(|w| gap(chars, w[0], w[1]) > 700);
     let sentence = t[..t.len() - 1].iter().any(|x| ends_clause(chars, *x) == 2);
-    unit_count(&text) > limit(&text) || chars[l.1 - 1].end.saturating_sub(chars[f.0].start) > 9000 || pause || sentence
+    unit_count(&text) > limit(&text)
+        || chars[l.1 - 1].end.saturating_sub(chars[f.0].start) > 9000
+        || pause
+        || sentence
 }
 
 fn gap(chars: &[Ch], a: (usize, usize), b: (usize, usize)) -> u32 {
-    let end = chars[a.0..a.1].iter().filter(|c| !c.c.is_whitespace()).map(|c| c.end).max().unwrap_or(0);
+    let end =
+        chars[a.0..a.1].iter().filter(|c| !c.c.is_whitespace()).map(|c| c.end).max().unwrap_or(0);
     chars[b.0].start.saturating_sub(end)
 }
 
@@ -171,7 +193,11 @@ fn ends_clause(chars: &[Ch], t: (usize, usize)) -> u8 {
             '。' | '！' | '？' | '!' | '?' | ';' | '；' | '\n' => 2,
             '.' if i > 0 && chars[t.0 + i - 1].c != '.' => 2,
             '，' | ',' | '、' | '…' | '：' | ':' => 1,
-            ' ' | '　' if i > 0 && matches!(class(chars[t.0 + i - 1].c), Class::Han | Class::Kana) => 1,
+            ' ' | '　'
+                if i > 0 && matches!(class(chars[t.0 + i - 1].c), Class::Han | Class::Kana) =>
+            {
+                1
+            }
             _ => 0,
         });
     }
@@ -188,25 +214,92 @@ fn best_cut(chars: &[Ch], tokens: &[(usize, usize)], a: usize, b: usize) -> Opti
             let balance = (l.min(r) / l.max(r)).clamp(0.0, 1.0);
             // Function words start a phrase in English, end one in Japanese.
             let word: String = chars[tokens[k].0..tokens[k].1].iter().map(|c| c.c).collect();
-            let opener = matches!(word.trim().to_lowercase().as_str(), "and" | "but" | "when" | "if" | "that" | "to" | "in" | "on" | "with" | "for" | "so" | "like" | "just" | "i" | "you" | "we" | "'cause" | "because" | "till" | "until");
-            (g.min(3000.0) / 700.0 * 2.0 + clause * 1.6 + balance * 1.2 + if opener { 0.6 } else { 0.0 } - if l < 3.0 || r < 3.0 { 1.5 } else { 0.0 }, k)
+            let opener = matches!(
+                word.trim().to_lowercase().as_str(),
+                "and"
+                    | "but"
+                    | "when"
+                    | "if"
+                    | "that"
+                    | "to"
+                    | "in"
+                    | "on"
+                    | "with"
+                    | "for"
+                    | "so"
+                    | "like"
+                    | "just"
+                    | "i"
+                    | "you"
+                    | "we"
+                    | "'cause"
+                    | "because"
+                    | "till"
+                    | "until"
+            );
+            (
+                g.min(3000.0) / 700.0 * 2.0
+                    + clause * 1.6
+                    + balance * 1.2
+                    + if opener { 0.6 } else { 0.0 }
+                    - if l < 3.0 || r < 3.0 { 1.5 } else { 0.0 },
+                k,
+            )
         })
         .max_by(|x, y| x.0.total_cmp(&y.0))
         .map(|x| x.1)
 }
 
-fn make_line(chars: &[Ch], tokens: &[(usize, usize)], n: usize, seg: Lang, lang: Lang) -> Option<Line> {
+fn make_line(
+    chars: &[Ch],
+    tokens: &[(usize, usize)],
+    n: usize,
+    seg: Lang,
+    lang: Lang,
+) -> Option<Line> {
     let mut out: Vec<Token> = Vec::new();
     for &(a, b) in tokens {
         let cs = &chars[a..b];
         // Speech models punctuate; karaoke lines do not.
-        let text: String = cs.iter().map(|c| c.c).filter(|&c| !matches!(c, '，' | '。' | '、' | '！' | '？' | '；' | '：' | '…' | ',' | '.' | '!' | '?' | ';' | ':' | '"' | '「' | '」') && !is_opening(c)).collect();
+        let text: String = cs
+            .iter()
+            .map(|c| c.c)
+            .filter(|&c| {
+                !matches!(
+                    c,
+                    '，' | '。'
+                        | '、'
+                        | '！'
+                        | '？'
+                        | '；'
+                        | '：'
+                        | '…'
+                        | ','
+                        | '.'
+                        | '!'
+                        | '?'
+                        | ';'
+                        | ':'
+                        | '"'
+                        | '「'
+                        | '」'
+                ) && !is_opening(c)
+            })
+            .collect();
         if text.trim().is_empty() {
             continue;
         }
-        let sung: Vec<&Ch> = cs.iter().filter(|c| !matches!(class(c.c), Class::Space | Class::Punct)).collect();
+        let sung: Vec<&Ch> =
+            cs.iter().filter(|c| !matches!(class(c.c), Class::Space | Class::Punct)).collect();
         let (Some(f), Some(l)) = (sung.first(), sung.last()) else { continue };
-        out.push(Token { text, start_ms: f.start, end_ms: l.end.max(f.start), ruby: None, roman: None, confidence: sung.iter().map(|c| c.conf).sum::<f32>() / sung.len() as f32 });
+        out.push(Token {
+            text,
+            start_ms: f.start,
+            end_ms: l.end.max(f.start),
+            ruby: None,
+            roman: None,
+            confidence: sung.iter().map(|c| c.conf).sum::<f32>() / sung.len() as f32,
+        });
     }
     if let Some(t) = out.last_mut() {
         t.text = t.text.trim_end().to_string();
@@ -247,14 +340,25 @@ mod tests {
     }
     #[test]
     fn phantoms_and_loops() {
-        let h = [seg("請不吝點贊訂閱轉發打賞支持", 0, 200), seg("走過山路", 5000, 300), seg("Thank you for watching!", 9000, 100), seg(&"啦".repeat(60), 12_000, 50)];
+        let h = [
+            seg("請不吝點贊訂閱轉發打賞支持", 0, 200),
+            seg("走過山路", 5000, 300),
+            seg("Thank you for watching!", 9000, 100),
+            seg(&"啦".repeat(60), 12_000, 50),
+        ];
         let f = filter_heard(&h);
         assert_eq!(f.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["走過山路", "啦啦"]);
     }
     #[test]
     fn breaks_lines() {
-        let l = from_heard(&[seg("今天的雨下得很慢，我在車站等你回來。燈一盞一盞地亮了", 1000, 250)], Lang::Zh);
-        assert_eq!(l.iter().map(text).collect::<Vec<_>>(), ["今天的雨下得很慢", "我在車站等你回來", "燈一盞一盞地亮了"]);
+        let l = from_heard(
+            &[seg("今天的雨下得很慢，我在車站等你回來。燈一盞一盞地亮了", 1000, 250)],
+            Lang::Zh,
+        );
+        assert_eq!(
+            l.iter().map(text).collect::<Vec<_>>(),
+            ["今天的雨下得很慢", "我在車站等你回來", "燈一盞一盞地亮了"]
+        );
         assert!(l.windows(2).all(|w| w[0].end_ms <= w[1].start_ms));
         assert_eq!(l[0].origin, LyricOrigin::Model);
     }

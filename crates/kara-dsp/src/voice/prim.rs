@@ -100,8 +100,16 @@ impl Coef {
         // The high shelf is the low shelf mirrored in frequency.
         let m = if high { -1.0 } else { 1.0 };
         Self::new(
-            [g * ((g + 1.0) - (g - 1.0) * c + s), m * 2.0 * g * ((g - 1.0) - (g + 1.0) * c), g * ((g + 1.0) - (g - 1.0) * c - s)],
-            [(g + 1.0) + (g - 1.0) * c + s, m * -2.0 * ((g - 1.0) + (g + 1.0) * c), (g + 1.0) + (g - 1.0) * c - s],
+            [
+                g * ((g + 1.0) - (g - 1.0) * c + s),
+                m * 2.0 * g * ((g - 1.0) - (g + 1.0) * c),
+                g * ((g + 1.0) - (g - 1.0) * c - s),
+            ],
+            [
+                (g + 1.0) + (g - 1.0) * c + s,
+                m * -2.0 * ((g - 1.0) + (g + 1.0) * c),
+                (g + 1.0) + (g - 1.0) * c - s,
+            ],
         )
     }
 }
@@ -190,7 +198,9 @@ pub(crate) mod testing {
     use std::f32::consts::TAU;
     pub const SR: f32 = 48_000.0;
     pub fn sine(n: usize, hz: f32, a: f32) -> Vec<f32> {
-        (0..n).map(|i| a * (std::f64::consts::TAU * hz as f64 * i as f64 / SR as f64).sin() as f32).collect()
+        (0..n)
+            .map(|i| a * (std::f64::consts::TAU * hz as f64 * i as f64 / SR as f64).sin() as f32)
+            .collect()
     }
     pub fn rms(x: &[f32]) -> f32 {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32).sqrt()

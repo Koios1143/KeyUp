@@ -10,12 +10,16 @@ use std::path::PathBuf;
 pub const SR: f32 = 44100.0;
 
 pub fn assets() -> PathBuf {
-    std::env::var_os("KARA_TEST_ASSETS").map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../KaraokeDev-env/assets"), PathBuf::from)
+    std::env::var_os("KARA_TEST_ASSETS").map_or_else(
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../KaraokeDev-env/assets"),
+        PathBuf::from,
+    )
 }
 
 /// 16-bit PCM at 44.1 kHz, split into channels.
 pub fn wav(path: &std::path::Path) -> Vec<Vec<f32>> {
-    let b = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}. See tests/ASSETS.md", path.display()));
+    let b = std::fs::read(path)
+        .unwrap_or_else(|e| panic!("{}: {e}. See tests/ASSETS.md", path.display()));
     let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
     let u32_at = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
     let (mut at, mut channels) = (12, 1);
@@ -26,8 +30,13 @@ pub fn wav(path: &std::path::Path) -> Vec<Vec<f32>> {
             assert_eq!((u32_at(at + 12), u16_at(at + 22)), (SR as usize, 16), "{}", path.display());
         } else if id == b"data" {
             let data = &b[at + 8..(at + 8 + len).min(b.len())];
-            let x: Vec<f32> = data.chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect();
-            return (0..channels).map(|c| x.iter().skip(c).step_by(channels).copied().collect()).collect();
+            let x: Vec<f32> = data
+                .chunks_exact(2)
+                .map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0)
+                .collect();
+            return (0..channels)
+                .map(|c| x.iter().skip(c).step_by(channels).copied().collect())
+                .collect();
         }
         at += 8 + len + (len & 1);
     }
@@ -36,7 +45,10 @@ pub fn wav(path: &std::path::Path) -> Vec<Vec<f32>> {
 
 fn csv(path: PathBuf) -> Vec<Vec<f64>> {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    text.lines().map(|l| l.split(',').filter_map(|v| v.trim().parse().ok()).collect::<Vec<f64>>()).filter(|v| v.len() >= 2).collect()
+    text.lines()
+        .map(|l| l.split(',').filter_map(|v| v.trim().parse().ok()).collect::<Vec<f64>>())
+        .filter(|v| v.len() >= 2)
+        .collect()
 }
 
 #[derive(Clone)]
@@ -70,12 +82,14 @@ pub enum Split {
 
 pub fn clips(split: Split) -> Vec<Clip> {
     let root = assets().join("vocadito");
-    let meta = std::fs::read_to_string(root.join("vocadito_metadata.csv")).expect("see tests/ASSETS.md");
+    let meta =
+        std::fs::read_to_string(root.join("vocadito_metadata.csv")).expect("see tests/ASSETS.md");
     meta.lines()
         .skip(1)
         .filter_map(|l| {
             let v: Vec<&str> = l.split(',').collect();
-            let (id, singer, average) = (v[0].parse::<usize>().ok()?, v[1][1..].parse::<usize>().ok()?, v[2].parse().ok()?);
+            let (id, singer, average) =
+                (v[0].parse::<usize>().ok()?, v[1][1..].parse::<usize>().ok()?, v[2].parse().ok()?);
             ((singer % 2 == 1) == (split == Split::Tune)).then(|| clip(id, singer, average))
         })
         .collect()
@@ -91,7 +105,10 @@ fn clip(id: usize, singer: usize, average: f32) -> Clip {
         audio: wav(&root.join(format!("Audio/vocadito_{id}.wav"))).swap_remove(0),
         hop: f0[1][0] - f0[0][0],
         f0: f0.iter().map(|v| (v[1] > 0.0).then(|| hz_to_midi(v[1] as f32))).collect(),
-        notes: notes.iter().map(|v| (v[0] * 1000.0, (v[0] + v[2]) * 1000.0, hz_to_midi(v[1] as f32))).collect(),
+        notes: notes
+            .iter()
+            .map(|v| (v[0] * 1000.0, (v[0] + v[2]) * 1000.0, hz_to_midi(v[1] as f32)))
+            .collect(),
     }
 }
 
@@ -120,19 +137,31 @@ pub fn high_pass(x: &mut [f32], hz: f32) {
     let w = 2.0 * std::f32::consts::PI * hz / SR;
     let (c, al) = (w.cos(), w.sin() / std::f32::consts::SQRT_2);
     let k = 1.0 / (1.0 + al);
-    biquad(x, [(1.0 + c) / 2.0 * k, -(1.0 + c) * k, (1.0 + c) / 2.0 * k], [-2.0 * c * k, (1.0 - al) * k]);
+    biquad(
+        x,
+        [(1.0 + c) / 2.0 * k, -(1.0 + c) * k, (1.0 + c) / 2.0 * k],
+        [-2.0 * c * k, (1.0 - al) * k],
+    );
 }
 pub fn low_pass(x: &mut [f32], hz: f32) {
     let w = 2.0 * std::f32::consts::PI * hz / SR;
     let (c, al) = (w.cos(), w.sin() / std::f32::consts::SQRT_2);
     let k = 1.0 / (1.0 + al);
-    biquad(x, [(1.0 - c) / 2.0 * k, (1.0 - c) * k, (1.0 - c) / 2.0 * k], [-2.0 * c * k, (1.0 - al) * k]);
+    biquad(
+        x,
+        [(1.0 - c) / 2.0 * k, (1.0 - c) * k, (1.0 - c) / 2.0 * k],
+        [-2.0 * c * k, (1.0 - al) * k],
+    );
 }
 pub fn peak(x: &mut [f32], hz: f32, q: f32, db: f32) {
     let w = 2.0 * std::f32::consts::PI * hz / SR;
     let (c, al, g) = (w.cos(), w.sin() / (2.0 * q), 10f32.powf(db / 40.0));
     let k = 1.0 / (1.0 + al / g);
-    biquad(x, [(1.0 + al * g) * k, -2.0 * c * k, (1.0 - al * g) * k], [-2.0 * c * k, (1.0 - al / g) * k]);
+    biquad(
+        x,
+        [(1.0 + al * g) * k, -2.0 * c * k, (1.0 - al * g) * k],
+        [-2.0 * c * k, (1.0 - al / g) * k],
+    );
 }
 
 /// Level of the sung parts, in dBFS.
@@ -160,14 +189,41 @@ pub fn chart(c: &Clip, up: f32, rate: f64) -> Chart {
     for &(a, b, m) in &c.notes {
         let (a, b) = (a * rate, b * rate);
         if a - last > 350.0 * rate || lines.last().is_some_and(|l| a - l.start_ms as f64 > 6000.0) {
-            lines.push(Line { id: format!("L{}", lines.len()), start_ms: a as u32, end_ms: b as u32, part: Part::A, background: false, spoken: None, tokens: vec![], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 });
+            lines.push(Line {
+                id: format!("L{}", lines.len()),
+                start_ms: a as u32,
+                end_ms: b as u32,
+                part: Part::A,
+                background: false,
+                spoken: None,
+                tokens: vec![],
+                translations: Default::default(),
+                origin: LyricOrigin::User,
+                confidence: 1.0,
+            });
         }
         let i = lines.len() - 1;
         lines[i].end_ms = b as u32;
-        notes.push(Note { start_ms: a as u32, end_ms: b as u32, midi: m + up, part: Part::A, line: Some(i as u32), token: None, confidence: 0.9 });
+        notes.push(Note {
+            start_ms: a as u32,
+            end_ms: b as u32,
+            midi: m + up,
+            part: Part::A,
+            line: Some(i as u32),
+            token: None,
+            confidence: 0.9,
+        });
         last = b;
     }
-    Chart { version: 1, song_id: format!("vocadito-{}", c.id), lines, notes, offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] }
+    Chart {
+        version: 1,
+        song_id: format!("vocadito-{}", c.id),
+        lines,
+        notes,
+        offset_ms: 0,
+        beats_ms: vec![],
+        downbeats_ms: vec![],
+    }
 }
 
 /// The reference track the importer would produce from the clean recording.
@@ -176,9 +232,16 @@ pub fn reference(c: &Clip, rate: f64) -> F0Track {
     let level = |i: usize| {
         let at = (i as f64 * 0.01 / rate * SR as f64) as usize;
         let x = &c.audio[at.saturating_sub(882).min(c.audio.len())..(at + 882).min(c.audio.len())];
-        (10.0 * (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32 + 1e-12).log10()).clamp(-120.0, 0.0) as i8
+        (10.0 * (x.iter().map(|v| v * v).sum::<f32>() / x.len().max(1) as f32 + 1e-12).log10())
+            .clamp(-120.0, 0.0) as i8
     };
-    F0Track { hop_ms: 10.0, cents: (0..n).map(|i| c.truth(i as f64 * 10.0 / rate).map_or(0, |m| (m * 100.0) as u16)).collect(), rms_db: (0..n).map(level).collect() }
+    F0Track {
+        hop_ms: 10.0,
+        cents: (0..n)
+            .map(|i| c.truth(i as f64 * 10.0 / rate).map_or(0, |m| (m * 100.0) as u16))
+            .collect(),
+        rms_db: (0..n).map(level).collect(),
+    }
 }
 
 /// Backing (and guide vocal) as sent to the speakers, and what the microphone picks up of it at
@@ -190,7 +253,13 @@ pub struct Playback {
     pub leak: Vec<f32>,
 }
 /// `guide` is mixed in at the level of the music when given. `drive` > 0 distorts the speaker.
-pub fn playback(backing: &(&str, Vec<f32>, Vec<f32>), guide: Option<&Clip>, seconds: f32, drive: f32, seed: u64) -> Playback {
+pub fn playback(
+    backing: &(&str, Vec<f32>, Vec<f32>),
+    guide: Option<&Clip>,
+    seconds: f32,
+    drive: f32,
+    seed: u64,
+) -> Playback {
     let n = ((seconds + LEAD) * SR) as usize;
     let take = |x: &[f32]| -> Vec<f32> { x.iter().cycle().take(n).copied().collect() };
     let (mut left, mut right) = (take(&backing.1), take(&backing.2));
@@ -202,9 +271,12 @@ pub fn playback(backing: &(&str, Vec<f32>, Vec<f32>), guide: Option<&Clip>, seco
             right[at + i] += g * v;
         }
     }
-    let speaker = |x: &[f32]| -> Vec<f32> { x.iter().map(|v| if drive > 0.0 { (v * drive).tanh() / drive } else { *v }).collect() };
+    let speaker = |x: &[f32]| -> Vec<f32> {
+        x.iter().map(|v| if drive > 0.0 { (v * drive).tanh() / drive } else { *v }).collect()
+    };
     let a = super::common::convolve(&speaker(&left), &super::common::room(SR, 14.0, 0.25, seed));
-    let b = super::common::convolve(&speaker(&right), &super::common::room(SR, 16.5, 0.25, seed + 50));
+    let b =
+        super::common::convolve(&speaker(&right), &super::common::room(SR, 16.5, 0.25, seed + 50));
     Playback { leak: a.iter().zip(&b).map(|(a, b)| a + b).collect(), left, right }
 }
 
@@ -217,7 +289,8 @@ pub enum Cleaning {
 /// Microphone audio (starting `LEAD` seconds early) through the live chain, as kara-audio runs it
 /// apart from its extra "far louder than the leak" shortcut. Times count from the end of the lead.
 pub fn live(mic: &[f32], p: &Playback, guide: Option<&Clip>, how: Cleaning) -> Vec<RawPitch> {
-    let (mut det, mut can, mut guard) = (PitchDetector::listening(SR), BleedCanceller::new(SR, 350.0), BleedGuard::new());
+    let (mut det, mut can, mut guard) =
+        (PitchDetector::listening(SR), BleedCanceller::new(SR, 350.0), BleedGuard::new());
     let mut gdet = PitchDetector::new(SR);
     guard.set_latency_ms(can.latency_ms());
     let mut voice = vec![0.0; mic.len()];
@@ -239,7 +312,8 @@ pub fn live(mic: &[f32], p: &Playback, guide: Option<&Clip>, how: Cleaning) -> V
         raw.clear();
         det.push(&buf, &mut raw);
         for f in &raw {
-            let f = if how == Cleaning::CancelAndGuard { guard.apply(*f, &can.state()) } else { *f };
+            let f =
+                if how == Cleaning::CancelAndGuard { guard.apply(*f, &can.state()) } else { *f };
             out.push(RawPitch { t_ms: f.t_ms - delay, ..f });
         }
     }
@@ -252,7 +326,10 @@ pub fn parallel<T: Sync, R: Send>(jobs: &[T], f: impl Fn(&T) -> R + Sync) -> Vec
     std::thread::scope(|s| {
         for _ in 0..4 {
             s.spawn(|| {
-                while let Some((i, j)) = { let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed); jobs.get(i).map(|j| (i, j)) } {
+                while let Some((i, j)) = {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    jobs.get(i).map(|j| (i, j))
+                } {
                     let r = f(j);
                     done.lock().unwrap().push((i, r));
                 }

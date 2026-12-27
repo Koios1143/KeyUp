@@ -45,7 +45,11 @@ fn has_harmony(fx: &VoiceFx) -> bool {
     fx.harmony != HarmonyKind::Off && fx.harmony_level > 0.0
 }
 fn neutral(fx: &VoiceFx) -> bool {
-    !replaces_voice(fx) && !has_harmony(fx) && [fx.reverb, fx.echo, fx.bass_db, fx.mid_db, fx.treble_db, fx.compressor, fx.deesser].iter().all(|v| *v == 0.0)
+    !replaces_voice(fx)
+        && !has_harmony(fx)
+        && [fx.reverb, fx.echo, fx.bass_db, fx.mid_db, fx.treble_db, fx.compressor, fx.deesser]
+            .iter()
+            .all(|v| *v == 0.0)
 }
 
 struct Harmony {
@@ -93,7 +97,8 @@ pub struct VoiceChain {
 impl VoiceChain {
     /// Any rate from 16 kHz to 192 kHz.
     pub fn new(sample_rate: f32) -> Self {
-        let sr = if sample_rate.is_finite() { sample_rate.clamp(16_000.0, 192_000.0) } else { 48_000.0 };
+        let sr =
+            if sample_rate.is_finite() { sample_rate.clamp(16_000.0, 192_000.0) } else { 48_000.0 };
         let per_chunk = sr / CHUNK as f32;
         Self {
             sr,
@@ -172,7 +177,11 @@ impl VoiceChain {
     }
     /// Delay of the dry voice with the present settings.
     pub fn latency_samples(&self) -> usize {
-        if self.aligned || (!self.wet_only && replaces_voice(&self.fx)) { self.tracker.latency } else { 0 }
+        if self.aligned || (!self.wet_only && replaces_voice(&self.fx)) {
+            self.tracker.latency
+        } else {
+            0
+        }
     }
     pub fn max_latency_samples(&self) -> usize {
         self.tracker.latency
@@ -237,8 +246,18 @@ impl VoiceChain {
         }
         let mut wet = ([0.0f32; CHUNK], [0.0f32; CHUNK]);
         if !self.echo_gain.off() {
-            let synced = if self.fx.echo_sync { self.guide.as_ref().and_then(|g| g.echo_ms(self.rate)) } else { None };
-            self.echo.process(&send[..n], synced.unwrap_or(self.fx.echo_ms), self.fx.echo_feedback, &self.echo_gain, (&mut wet.0[..n], &mut wet.1[..n]));
+            let synced = if self.fx.echo_sync {
+                self.guide.as_ref().and_then(|g| g.echo_ms(self.rate))
+            } else {
+                None
+            };
+            self.echo.process(
+                &send[..n],
+                synced.unwrap_or(self.fx.echo_ms),
+                self.fx.echo_feedback,
+                &self.echo_gain,
+                (&mut wet.0[..n], &mut wet.1[..n]),
+            );
             for i in 0..n {
                 left[i] += wet.0[i];
                 right[i] += wet.1[i];
@@ -256,7 +275,13 @@ impl VoiceChain {
     }
 
     /// Replaces `voice` if tune or voice change is on and adds harmonies to `side`; true if any.
-    fn resynth(&mut self, x: &[f32], v: &[f32], voice: &mut [f32], side: &mut ([f32; CHUNK], [f32; CHUNK])) -> bool {
+    fn resynth(
+        &mut self,
+        x: &[f32],
+        v: &[f32],
+        voice: &mut [f32],
+        side: &mut ([f32; CHUNK], [f32; CHUNK]),
+    ) -> bool {
         let n = x.len();
         let replace = !self.wet_only && replaces_voice(&self.fx);
         let sing = has_harmony(&self.fx);
@@ -299,14 +324,19 @@ impl VoiceChain {
         } else {
             self.tune.target = None;
         }
-        let (shift, formant) = if self.wet_only { (0.0, 0.0) } else { (self.fx.voice_shift, self.fx.voice_formant) };
+        let (shift, formant) =
+            if self.wet_only { (0.0, 0.0) } else { (self.fx.voice_shift, self.fx.voice_formant) };
         let (shift, formant) = (self.semitones.next(shift), self.formant.next(formant));
 
         self.shifted.step(if replace && ready { 1.0 } else { 0.0 }, n);
         let mut buf = [0.0f32; CHUNK];
         let buf = &mut buf[..n];
         if !self.shifted.off() || replace {
-            self.main.process(&self.tracker, Pitch { midi: sung + self.tune.correction + shift, formant, late: 0.0 }, buf);
+            self.main.process(
+                &self.tracker,
+                Pitch { midi: sung + self.tune.correction + shift, formant, late: 0.0 },
+                buf,
+            );
             for (i, (o, s)) in voice.iter_mut().zip(buf.iter()).enumerate() {
                 *o += (s - *o) * self.shifted.at(i, n);
             }
@@ -323,7 +353,8 @@ impl VoiceChain {
             return false;
         }
         // Consonants of several voices never line up; keep only a hint of them.
-        self.breath += (if self.tracker.voiced { 1.0 } else { 0.35 } - self.breath) * (dt / 8.0).min(1.0);
+        self.breath +=
+            (if self.tracker.voiced { 1.0 } else { 0.35 } - self.breath) * (dt / 8.0).min(1.0);
         let ms = self.sr / 1000.0;
         let anchor = self.tune.target.unwrap_or(sung);
         for (k, h) in self.harmonies.iter_mut().enumerate() {
@@ -338,14 +369,30 @@ impl VoiceChain {
                 _ => continue,
             };
             let pitch = match third {
-                None => Pitch { midi: sung + self.tune.correction + shift + [0.09, -0.09][k] + 0.04 * drift, formant: formant + [0.15, -0.15][k], late: [9.0, 17.0][k] * ms + 40.0 + 40.0 * drift },
+                None => Pitch {
+                    midi: sung + self.tune.correction + shift + [0.09, -0.09][k] + 0.04 * drift,
+                    formant: formant + [0.15, -0.15][k],
+                    late: [9.0, 17.0][k] * ms + 40.0 + 40.0 * drift,
+                },
                 Some(upper) => {
                     let want = match &self.guide {
                         Some(g) => g.harmony(anchor, self.key, upper),
                         None => VoiceGuide::default().harmony(anchor, 0.0, upper),
                     };
-                    h.interval = if h.interval.is_nan() || !self.tracker.voiced { want } else { h.interval + (want - h.interval) * (dt / 15.0).min(1.0) };
-                    Pitch { midi: sung + self.harmony_tune.correction + h.interval + shift + 0.03 * drift, formant: formant + if upper { 0.3 } else { -0.3 }, late: 5.0 * ms }
+                    h.interval = if h.interval.is_nan() || !self.tracker.voiced {
+                        want
+                    } else {
+                        h.interval + (want - h.interval) * (dt / 15.0).min(1.0)
+                    };
+                    Pitch {
+                        midi: sung
+                            + self.harmony_tune.correction
+                            + h.interval
+                            + shift
+                            + 0.03 * drift,
+                        formant: formant + if upper { 0.3 } else { -0.3 },
+                        late: 5.0 * ms,
+                    }
                 }
             };
             h.voice.process(&self.tracker, pitch, buf);

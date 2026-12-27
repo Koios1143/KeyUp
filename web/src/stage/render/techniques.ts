@@ -8,16 +8,53 @@ export const GLYPH: Record<Shown, string> = {
   kobushi: 'M-12 6C11 6 9 -10 0 -9C-9 -10 -11 6 12 6',
   fall: 'M-10 -7Q1 -7 8.5 7M1.5 5L8.5 7.2L10 0',
 };
-export const HUE: Record<Shown, string> = { vibrato: '#7fd4ff', scoop: '#ffd24a', kobushi: '#9ff0b0', fall: '#ff9db5' };
+export const HUE: Record<Shown, string> = {
+  vibrato: '#7fd4ff',
+  scoop: '#ffd24a',
+  kobushi: '#9ff0b0',
+  fall: '#ff9db5',
+};
 /** 圓形色塊的半徑，和裡面的符號縮小多少。 */
-export const DISC = 17, INNER = 0.8, INK = '#111113';
+export const DISC = 17,
+  INNER = 0.8,
+  INK = '#111113';
 
 const paths = new Map<Shown, Path2D>();
 /** 在畫布上以 x、y 為中心畫一個符號。`k` 是縮放。 */
-export function drawMark(g: CanvasRenderingContext2D, kind: Shown, style: TechniqueStyle, x: number, y: number, k: number, voice: string) {
-  let p = paths.get(kind); if (!p) paths.set(kind, (p = new Path2D(GLYPH[kind])));
-  g.save(); g.translate(x, y); g.scale(k, k); g.lineCap = g.lineJoin = 'round';
-  if (style === 'badge') { g.beginPath(); g.arc(0, 0, DISC, 0, 7); g.fillStyle = HUE[kind]; g.fill(); g.scale(INNER, INNER); g.strokeStyle = INK; g.lineWidth = 3.6; g.stroke(p); }
-  else { const own = g.globalAlpha; g.globalAlpha = own * 0.55; g.strokeStyle = '#000'; g.lineWidth = 7.4; g.stroke(p); g.globalAlpha = own; g.strokeStyle = style === 'line' ? voice : HUE[kind]; g.lineWidth = 3.4; g.stroke(p); }
+export function drawMark(
+  g: CanvasRenderingContext2D,
+  kind: Shown,
+  style: TechniqueStyle,
+  x: number,
+  y: number,
+  k: number,
+  voice: string,
+) {
+  let p = paths.get(kind);
+  if (!p) paths.set(kind, (p = new Path2D(GLYPH[kind])));
+  g.save();
+  g.translate(x, y);
+  g.scale(k, k);
+  g.lineCap = g.lineJoin = 'round';
+  if (style === 'badge') {
+    g.beginPath();
+    g.arc(0, 0, DISC, 0, 7);
+    g.fillStyle = HUE[kind];
+    g.fill();
+    g.scale(INNER, INNER);
+    g.strokeStyle = INK;
+    g.lineWidth = 3.6;
+    g.stroke(p);
+  } else {
+    const own = g.globalAlpha;
+    g.globalAlpha = own * 0.55;
+    g.strokeStyle = '#000';
+    g.lineWidth = 7.4;
+    g.stroke(p);
+    g.globalAlpha = own;
+    g.strokeStyle = style === 'line' ? voice : HUE[kind];
+    g.lineWidth = 3.4;
+    g.stroke(p);
+  }
   g.restore();
 }

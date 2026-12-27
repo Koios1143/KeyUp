@@ -16,7 +16,14 @@ SR, HOP, N_FFT, N_MELS, N_CLASS = 16000, 160, 1024, 128, 360
 class ConvBlockRes(nn.Module):
     def __init__(self, a: int, b: int):
         super().__init__()
-        self.conv = nn.Sequential(nn.Conv2d(a, b, 3, 1, 1, bias=False), nn.BatchNorm2d(b), nn.ReLU(), nn.Conv2d(b, b, 3, 1, 1, bias=False), nn.BatchNorm2d(b), nn.ReLU())
+        self.conv = nn.Sequential(
+            nn.Conv2d(a, b, 3, 1, 1, bias=False),
+            nn.BatchNorm2d(b),
+            nn.ReLU(),
+            nn.Conv2d(b, b, 3, 1, 1, bias=False),
+            nn.BatchNorm2d(b),
+            nn.ReLU(),
+        )
         self.shortcut = nn.Conv2d(a, b, 1) if a != b else nn.Identity()
 
     def forward(self, x):
@@ -57,7 +64,9 @@ class Encoder(nn.Module):
 class Intermediate(nn.Module):
     def __init__(self, a: int, b: int, inters: int, n: int):
         super().__init__()
-        self.layers = nn.ModuleList([EncBlock(a if i == 0 else b, b, False, n) for i in range(inters)])
+        self.layers = nn.ModuleList(
+            [EncBlock(a if i == 0 else b, b, False, n) for i in range(inters)]
+        )
 
     def forward(self, x):
         for layer in self.layers:
@@ -68,8 +77,14 @@ class Intermediate(nn.Module):
 class DecBlock(nn.Module):
     def __init__(self, a: int, b: int, n: int):
         super().__init__()
-        self.conv1 = nn.Sequential(nn.ConvTranspose2d(a, b, 3, 2, 1, output_padding=1, bias=False), nn.BatchNorm2d(b), nn.ReLU())
-        self.conv2 = nn.ModuleList([ConvBlockRes(b * 2, b), *[ConvBlockRes(b, b) for _ in range(n - 1)]])
+        self.conv1 = nn.Sequential(
+            nn.ConvTranspose2d(a, b, 3, 2, 1, output_padding=1, bias=False),
+            nn.BatchNorm2d(b),
+            nn.ReLU(),
+        )
+        self.conv2 = nn.ModuleList(
+            [ConvBlockRes(b * 2, b), *[ConvBlockRes(b, b) for _ in range(n - 1)]]
+        )
 
     def forward(self, x, skip):
         x = torch.cat((self.conv1(x), skip), dim=1)
@@ -81,7 +96,9 @@ class DecBlock(nn.Module):
 class Decoder(nn.Module):
     def __init__(self, a: int, layers: int, n: int):
         super().__init__()
-        self.layers = nn.ModuleList([DecBlock(a // 2**i, a // 2 ** (i + 1), n) for i in range(layers)])
+        self.layers = nn.ModuleList(
+            [DecBlock(a // 2**i, a // 2 ** (i + 1), n) for i in range(layers)]
+        )
 
     def forward(self, x, skips):
         for i, layer in enumerate(self.layers):
@@ -116,13 +133,27 @@ class Rmvpe(nn.Module):
         super().__init__()
         self.unet = Unet(4, 5, 4, 16)
         self.cnn = nn.Conv2d(16, 3, 3, padding=1)
-        self.fc = nn.Sequential(BiGRU(3 * N_MELS, 256, 1), nn.Linear(512, N_CLASS), nn.Identity(), nn.Sigmoid())
-        self.register_buffer("bank", torch.from_numpy(mel_filterbank(SR, N_FFT, N_MELS, 30, 8000, htk=True)), persistent=False)
+        self.fc = nn.Sequential(
+            BiGRU(3 * N_MELS, 256, 1), nn.Linear(512, N_CLASS), nn.Identity(), nn.Sigmoid()
+        )
+        self.register_buffer(
+            "bank",
+            torch.from_numpy(mel_filterbank(SR, N_FFT, N_MELS, 30, 8000, htk=True)),
+            persistent=False,
+        )
         self.register_buffer("window", torch.hann_window(N_FFT), persistent=False)
 
     def mel(self, audio: torch.Tensor) -> torch.Tensor:
         """(t,) -> (128, frames), one frame per 10 ms, frame i centred on i*10 ms."""
-        mag = torch.stft(audio[None], N_FFT, HOP, window=self.window, center=True, pad_mode="reflect", return_complex=True).abs()[0]
+        mag = torch.stft(
+            audio[None],
+            N_FFT,
+            HOP,
+            window=self.window,
+            center=True,
+            pad_mode="reflect",
+            return_complex=True,
+        ).abs()[0]
         return torch.log(torch.clamp(self.bank @ mag, min=1e-5))
 
     def forward(self, mel: torch.Tensor) -> torch.Tensor:

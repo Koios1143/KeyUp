@@ -39,14 +39,24 @@ fn index(p: Part) -> usize {
 impl FillIn {
     pub fn new(chart: &Chart) -> Self {
         let off = chart.offset_ms as f64;
-        let mut spans: Vec<(f64, f64, usize)> = chart.notes.iter().map(|n| (n.start_ms as f64 + off, n.end_ms as f64 + off, index(n.part))).collect();
+        let mut spans: Vec<(f64, f64, usize)> = chart
+            .notes
+            .iter()
+            .map(|n| (n.start_ms as f64 + off, n.end_ms as f64 + off, index(n.part)))
+            .collect();
         if spans.is_empty() {
             for l in chart.lines.iter().filter(|l| !l.background) {
-                spans.extend(l.tokens.iter().map(|t| (t.start_ms as f64 + off, t.end_ms as f64 + off, index(l.part))));
+                spans.extend(
+                    l.tokens
+                        .iter()
+                        .map(|t| (t.start_ms as f64 + off, t.end_ms as f64 + off, index(l.part))),
+                );
             }
         }
         spans.retain(|s| s.1 > s.0);
-        spans.sort_by(|a, b| (a.2, a.0).partial_cmp(&(b.2, b.0)).unwrap_or(std::cmp::Ordering::Equal));
+        spans.sort_by(|a, b| {
+            (a.2, a.0).partial_cmp(&(b.2, b.0)).unwrap_or(std::cmp::Ordering::Equal)
+        });
         let mut phrases: Vec<(f64, f64, usize)> = vec![];
         for s in spans {
             match phrases.last_mut() {
@@ -59,7 +69,12 @@ impl FillIn {
     }
     /// `voiced(part)` is `None` when no microphone is assigned to the part: then it is always filled
     /// in, which also turns any duet into a playable solo. Returns the level, 0–1.
-    pub fn update(&mut self, pos_ms: f64, dt_ms: f64, voiced: impl Fn(Part) -> Option<bool>) -> f32 {
+    pub fn update(
+        &mut self,
+        pos_ms: f64,
+        dt_ms: f64,
+        voiced: impl Fn(Part) -> Option<bool>,
+    ) -> f32 {
         let now = |p: &&(f64, f64, usize)| p.0 <= pos_ms && pos_ms < p.1;
         for (i, w) in self.watch.iter_mut().enumerate() {
             match voiced(part(i)) {
@@ -103,7 +118,18 @@ mod tests {
             version: 1,
             song_id: String::new(),
             lines: vec![],
-            notes: notes.iter().map(|n| Note { start_ms: n.0, end_ms: n.1, midi: 60.0, part: n.2, line: None, token: None, confidence: 1.0 }).collect(),
+            notes: notes
+                .iter()
+                .map(|n| Note {
+                    start_ms: n.0,
+                    end_ms: n.1,
+                    midi: 60.0,
+                    part: n.2,
+                    line: None,
+                    token: None,
+                    confidence: 1.0,
+                })
+                .collect(),
             offset_ms: 0,
             beats_ms: vec![],
             downbeats_ms: vec![],
@@ -119,7 +145,11 @@ mod tests {
     }
     #[test]
     fn steps_in_and_out() {
-        let mut f = FillIn::new(&chart(&[(1000, 1500, Part::A), (1600, 5000, Part::A), (8000, 9000, Part::A)]));
+        let mut f = FillIn::new(&chart(&[
+            (1000, 1500, Part::A),
+            (1600, 5000, Part::A),
+            (8000, 9000, Part::A),
+        ]));
         assert_eq!(f.phrases.len(), 2);
         assert!(run(&mut f, 0.0, 1000.0, Some(false)) < 0.01, "silence before the line is fine");
         assert!(run(&mut f, 1000.0, 2000.0, Some(true)) < 0.01);
@@ -134,17 +164,20 @@ mod tests {
     fn unassigned_part_is_always_sung() {
         let mut f = FillIn::new(&chart(&[(1000, 2000, Part::A), (3000, 4000, Part::B)]));
         let v = |p| (p == Part::A).then_some(true);
-        let mut at = |a: i32, b: i32| (a..b).step_by(5).fold(0.0, |_, t| f.update(t as f64, 5.0, v));
+        let mut at =
+            |a: i32, b: i32| (a..b).step_by(5).fold(0.0, |_, t| f.update(t as f64, 5.0, v));
         assert!(at(0, 1900) < 0.01);
         assert!(at(1900, 3500) > 0.95);
     }
     #[test]
     fn eight_people_take_turns() {
-        let notes: Vec<_> = (0..8).map(|i| (1000 + i * 2000, 2900 + i * 2000, Part::EACH[i as usize])).collect();
+        let notes: Vec<_> =
+            (0..8).map(|i| (1000 + i * 2000, 2900 + i * 2000, Part::EACH[i as usize])).collect();
         let mut f = FillIn::new(&chart(&notes));
         // Nobody has the microphone for the seventh.
         let v = |p| (p != Part::G).then_some(true);
-        let mut at = |a: i32, b: i32| (a..b).step_by(5).fold(0.0, |_, t| f.update(t as f64, 5.0, v));
+        let mut at =
+            |a: i32, b: i32| (a..b).step_by(5).fold(0.0, |_, t| f.update(t as f64, 5.0, v));
         assert!(at(0, 12_800) < 0.01);
         assert!(at(12_800, 14_000) > 0.95);
         assert!(at(14_000, 16_800) < 0.01);

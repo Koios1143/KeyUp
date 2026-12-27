@@ -3,7 +3,10 @@
 
 use crate::{
     readings::{en, ja, ko, nan, yue, zh},
-    text::{class, convert_chinese, detect_language, is_kana, is_opening, is_small_kana, is_word_joiner, line_language, to_hiragana, ChineseScript, Class},
+    text::{
+        ChineseScript, Class, class, convert_chinese, detect_language, is_kana, is_opening,
+        is_small_kana, is_word_joiner, line_language, to_hiragana,
+    },
 };
 use kara_core::{Lang, Line, Token};
 
@@ -50,9 +53,14 @@ pub fn annotate_with(lines: &mut [Line], opt: &AnnotateOptions) {
 
 /// Changes the readings of Japanese words, given as line, first character, length and hiragana. All other readings
 /// stay as they are, and so do the times.
-pub(crate) fn set_readings(lines: &mut [Line], lang: Lang, readings: &[(usize, usize, usize, String)]) {
+pub(crate) fn set_readings(
+    lines: &mut [Line],
+    lang: Lang,
+    readings: &[(usize, usize, usize, String)],
+) {
     for (i, l) in lines.iter_mut().enumerate() {
-        let own: Vec<_> = readings.iter().filter(|r| r.0 == i).map(|r| (r.1, r.2, r.3.clone())).collect();
+        let own: Vec<_> =
+            readings.iter().filter(|r| r.0 == i).map(|r| (r.1, r.2, r.3.clone())).collect();
         if !own.is_empty() {
             annotate_line(l, lang, None, &own, &AnnotateOptions { lang, ..Default::default() });
         }
@@ -105,7 +113,10 @@ pub(crate) fn basic_tokens(text: &str) -> Vec<(usize, usize)> {
                     let k = class(cs[e]);
                     if matches!(k, Class::Letter | Class::Digit) {
                         e += 1;
-                    } else if is_word_joiner(cs[e]) && e + 1 < cs.len() && class(cs[e + 1]) == Class::Letter {
+                    } else if is_word_joiner(cs[e])
+                        && e + 1 < cs.len()
+                        && class(cs[e + 1]) == Class::Letter
+                    {
                         e += 1;
                         // la-la-la is three beats.
                         if cs[e - 1] != '\'' && cs[e - 1] != '’' {
@@ -123,7 +134,9 @@ pub(crate) fn basic_tokens(text: &str) -> Vec<(usize, usize)> {
             Class::Han | Class::Kana | Class::Hangul => {
                 let small = is_small_kana(c);
                 match out.last_mut() {
-                    Some(l) if small && pending.is_none() && l.1 == i && is_kana(cs[i - 1]) => l.1 = i + 1,
+                    Some(l) if small && pending.is_none() && l.1 == i && is_kana(cs[i - 1]) => {
+                        l.1 = i + 1
+                    }
                     _ => out.push((start, i + 1)),
                 }
                 pending = None;
@@ -157,7 +170,13 @@ struct Piece {
     roman: Option<String>,
 }
 
-fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, sung: &[(usize, usize, String)], opt: &AnnotateOptions) {
+fn annotate_line(
+    l: &mut Line,
+    main: Lang,
+    heard: Option<&str>,
+    sung: &[(usize, usize, String)],
+    opt: &AnnotateOptions,
+) {
     let text = text_of(l);
     let cs: Vec<char> = text.chars().collect();
     if cs.is_empty() {
@@ -178,7 +197,11 @@ fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, sung: &[(usize, 
         let d = t.end_ms.saturating_sub(t.start_ms) as f32 / len;
         for k in 0..n {
             let k = k.saturating_sub(lead) as f32;
-            times.push((t.start_ms as f32 + d * k.min(len), t.start_ms as f32 + d * (k + 1.0).min(len), t.confidence));
+            times.push((
+                t.start_ms as f32 + d * k.min(len),
+                t.start_ms as f32 + d * (k + 1.0).min(len),
+                t.confidence,
+            ));
         }
         if let Some(r) = t.ruby.as_ref().filter(|r| !r.is_empty() && !opt.overwrite) {
             given.push((at, at + body, r.clone()));
@@ -198,7 +221,8 @@ fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, sung: &[(usize, 
             };
             plain(&text, |a, b| {
                 let r = (a..b).find_map(|i| r[i].clone());
-                let edited = given.iter().find(|g| lang != Lang::Zh && g.0 == a).map(|g| g.2.clone());
+                let edited =
+                    given.iter().find(|g| lang != Lang::Zh && g.0 == a).map(|g| g.2.clone());
                 let ruby = match (lang, opt.mandarin) {
                     (Lang::Zh, MandarinRuby::None) => None,
                     (Lang::Zh, MandarinRuby::Bopomofo) => r.as_deref().and_then(zh::bopomofo),
@@ -241,7 +265,13 @@ fn plain(text: &str, f: impl Fn(usize, usize) -> (Option<String>, Option<String>
         .collect()
 }
 
-fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Option<&str>, sung: &[(usize, usize, String)]) -> Vec<Piece> {
+fn japanese(
+    text: &str,
+    cs: &[char],
+    given: &[(usize, usize, String)],
+    heard: Option<&str>,
+    sung: &[(usize, usize, String)],
+) -> Vec<Piece> {
     let mut words = ja::analyze(text);
     if let Some(h) = heard {
         ja::apply_heard(&mut words, h);
@@ -263,7 +293,9 @@ fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Op
         let said: Vec<char> = w.surface.chars().collect();
         for (n, r) in ja::furigana(&w.surface, &w.reading) {
             // 舞ひ is written so and sung まい.
-            let r = r.or_else(|| said.get(at - w.start).filter(|c| n == 1 && **c != cs[at]).map(|c| c.to_string()));
+            let r = r.or_else(|| {
+                said.get(at - w.start).filter(|c| n == 1 && **c != cs[at]).map(|c| c.to_string())
+            });
             spans.push((at, at + n, r));
             at += n;
         }
@@ -281,7 +313,9 @@ fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Op
     let mut tokens: Vec<(usize, usize)> = Vec::new();
     for t in basic_tokens(text) {
         let glued = tokens.last().is_some_and(|l: &(usize, usize)| {
-            let first = (t.0..t.1).find(|&i| !matches!(class(cs[i]), Class::Punct | Class::Space)).unwrap_or(t.0);
+            let first = (t.0..t.1)
+                .find(|&i| !matches!(class(cs[i]), Class::Punct | Class::Space))
+                .unwrap_or(t.0);
             spans.iter().any(|s| s.2.is_some() && s.0 < l.1 && s.0 >= l.0 && s.1 > first)
         });
         match tokens.last_mut() {
@@ -315,14 +349,26 @@ fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Op
         .collect();
     let parts: Vec<&str> = kana.iter().map(|k| k.1.as_str()).collect();
     let roman = ja::romaji(&parts);
-    tokens.iter().zip(&kana).zip(roman).map(|((&(a, b), (ruby, k)), r)| Piece { a, b, ruby: (*ruby && !k.is_empty()).then(|| k.clone()), roman: (!r.is_empty()).then_some(r) }).collect()
+    tokens
+        .iter()
+        .zip(&kana)
+        .zip(roman)
+        .map(|((&(a, b), (ruby, k)), r)| Piece {
+            a,
+            b,
+            ruby: (*ruby && !k.is_empty()).then(|| k.clone()),
+            roman: (!r.is_empty()).then_some(r),
+        })
+        .collect()
 }
 
 fn split_latin(pieces: Vec<Piece>, cs: &[char]) -> Vec<Piece> {
     let mut out = Vec::with_capacity(pieces.len());
     for p in pieces {
         let letters = |i: usize| class(cs[i]) == Class::Letter;
-        let (Some(f), Some(l)) = ((p.a..p.b).find(|&i| letters(i)), (p.a..p.b).rev().find(|&i| letters(i))) else {
+        let (Some(f), Some(l)) =
+            ((p.a..p.b).find(|&i| letters(i)), (p.a..p.b).rev().find(|&i| letters(i)))
+        else {
             out.push(p);
             continue;
         };
@@ -348,10 +394,21 @@ mod tests {
     use crate::types::{RawLine, RawLyrics};
 
     fn line(text: &str) -> Vec<Line> {
-        RawLyrics { lines: vec![RawLine::timed(text, 1000, Some(3000))], ..Default::default() }.to_lines()
+        RawLyrics { lines: vec![RawLine::timed(text, 1000, Some(3000))], ..Default::default() }
+            .to_lines()
     }
     fn show(l: &Line) -> String {
-        l.tokens.iter().map(|t| format!("{}{}", t.text, t.ruby.as_ref().map(|r| format!("[{r}]")).unwrap_or_default())).collect::<Vec<_>>().join("|")
+        l.tokens
+            .iter()
+            .map(|t| {
+                format!(
+                    "{}{}",
+                    t.text,
+                    t.ruby.as_ref().map(|r| format!("[{r}]")).unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("|")
     }
     fn roman(l: &Line) -> String {
         l.tokens.iter().filter_map(|t| t.roman.as_deref()).collect::<Vec<_>>().join(" ")
@@ -360,7 +417,10 @@ mod tests {
     fn japanese_tokens() {
         let mut l = line("今日は未来を歌うキャンディ、oh yes");
         annotate(&mut l, Lang::Ja, None);
-        assert_eq!(show(&l[0]), "今日[きょう]|は|未[み]|来[らい]|を|歌[うた]|う|キャ|ン|ディ、|oh |yes");
+        assert_eq!(
+            show(&l[0]),
+            "今日[きょう]|は|未[み]|来[らい]|を|歌[うた]|う|キャ|ン|ディ、|oh |yes"
+        );
         assert_eq!(roman(&l[0]), "kyou wa mi rai o uta u kya n di");
         let again = l.clone();
         annotate(&mut l, Lang::Ja, None);
@@ -379,7 +439,14 @@ mod tests {
         let mut l = line("「快樂」的音樂, baby");
         annotate(&mut l, Lang::Zh, None);
         assert_eq!(show(&l[0]), "「快[kuài]|樂」[lè]|的[de]|音[yīn]|樂, [yuè]|baby");
-        annotate_with(&mut l, &AnnotateOptions { lang: Lang::Zh, mandarin: MandarinRuby::Bopomofo, ..Default::default() });
+        annotate_with(
+            &mut l,
+            &AnnotateOptions {
+                lang: Lang::Zh,
+                mandarin: MandarinRuby::Bopomofo,
+                ..Default::default()
+            },
+        );
         assert_eq!(l[0].tokens[0].ruby.as_deref(), Some("ㄎㄨㄞˋ"));
         annotate(&mut l, Lang::Yue, None);
         assert_eq!(l[0].tokens[4].roman.as_deref(), Some("ngok6"));
@@ -394,8 +461,14 @@ mod tests {
         let mut l = line("Remember la-la, don't go");
         annotate(&mut l, Lang::En, None);
         assert_eq!(show(&l[0]), "Remember |la-|la, |don't |go");
-        annotate_with(&mut l, &AnnotateOptions { lang: Lang::En, latin_syllables: true, ..Default::default() });
-        assert_eq!(l[0].tokens[..3].iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["Re", "mem", "ber "]);
+        annotate_with(
+            &mut l,
+            &AnnotateOptions { lang: Lang::En, latin_syllables: true, ..Default::default() },
+        );
+        assert_eq!(
+            l[0].tokens[..3].iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+            ["Re", "mem", "ber "]
+        );
     }
     #[test]
     fn odd_input() {

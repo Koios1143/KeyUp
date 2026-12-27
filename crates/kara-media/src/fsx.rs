@@ -9,10 +9,16 @@ use tokio_util::sync::CancellationToken;
 /// A file or folder name that is safe on Windows, macOS and Linux.
 /// Names that had to be changed get a short hash, so different inputs never collide.
 pub fn safe_name(raw: &str) -> String {
-    let clean: String = raw.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' }).collect();
+    let clean: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '_' })
+        .collect();
     let clean = clean.trim_matches('.');
     let stem = clean.split('.').next().unwrap_or_default().to_ascii_uppercase();
-    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL") || (stem.len() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) && stem.as_bytes()[3].is_ascii_digit());
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (stem.len() == 4
+            && (stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.as_bytes()[3].is_ascii_digit());
     // IDs that differ only in letter case are different videos, but one folder on Windows and macOS.
     let ambiguous = clean.chars().any(|c| c.is_ascii_uppercase());
     if clean == raw && !clean.is_empty() && !reserved && !ambiguous && clean.len() <= 64 {
@@ -38,7 +44,9 @@ pub async fn write_atomic(path: &Path, data: &[u8]) -> Result<()> {
 
 /// Virus scanners hold new files open for a moment, so renames may need a few tries.
 pub async fn rename_retry(from: &Path, to: &Path) -> Result<()> {
-    held::retry(&CancellationToken::new(), held::BRIEF, |_| {}, || tokio::fs::rename(from, to)).await.map_err(|e| MediaError::from(e).context("rename"))
+    held::retry(&CancellationToken::new(), held::BRIEF, |_| {}, || tokio::fs::rename(from, to))
+        .await
+        .map_err(|e| MediaError::from(e).context("rename"))
 }
 
 /// Fails early when the target volume cannot hold `needed` bytes plus a small reserve.
@@ -46,7 +54,10 @@ pub fn ensure_space(dir: &Path, needed: u64) -> Result<()> {
     const RESERVE: u64 = 200 * 1024 * 1024;
     let free = fs4::available_space(dir).map_err(MediaError::from)?;
     if free < needed.saturating_add(RESERVE) {
-        return Err(MediaError::new(ErrorCode::DiskFull, format!("need {} MB, {} MB free", (needed + RESERVE) >> 20, free >> 20)));
+        return Err(MediaError::new(
+            ErrorCode::DiskFull,
+            format!("need {} MB, {} MB free", (needed + RESERVE) >> 20, free >> 20),
+        ));
     }
     Ok(())
 }
@@ -90,9 +101,26 @@ mod tests {
     use super::*;
     #[test]
     fn names_are_safe_and_distinct() {
-        for raw in ["../../etc/passwd", "..", "", "CON", "com1.txt", "a/b\\c", "C:\\x", "名前", "a:b", "x\0y"] {
+        for raw in [
+            "../../etc/passwd",
+            "..",
+            "",
+            "CON",
+            "com1.txt",
+            "a/b\\c",
+            "C:\\x",
+            "名前",
+            "a:b",
+            "x\0y",
+        ] {
             let s = safe_name(raw);
-            assert!(!s.is_empty() && !s.contains(['/', '\\', ':', '\0']) && !s.starts_with('.') && !s.ends_with('.'), "{raw} -> {s}");
+            assert!(
+                !s.is_empty()
+                    && !s.contains(['/', '\\', ':', '\0'])
+                    && !s.starts_with('.')
+                    && !s.ends_with('.'),
+                "{raw} -> {s}"
+            );
             assert_ne!(s.to_ascii_uppercase(), "CON");
         }
         assert_eq!(safe_name("abc_-1"), "abc_-1");

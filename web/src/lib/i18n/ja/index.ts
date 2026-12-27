@@ -18,4 +18,25 @@ import stage from './stage';
 import take from './take';
 import together from './together';
 import wiring from './wiring';
-export default { common, editor, error, import: importing, link, order, playlists, profile, queue, remote, room, scene, settings, setup, skin, songs, stage, take, together, wiring };
+export default {
+  common,
+  editor,
+  error,
+  import: importing,
+  link,
+  order,
+  playlists,
+  profile,
+  queue,
+  remote,
+  room,
+  scene,
+  settings,
+  setup,
+  skin,
+  songs,
+  stage,
+  take,
+  together,
+  wiring,
+};

@@ -21,7 +21,12 @@ from ..vad import HOP, Activity, activity
 log = logging.getLogger("kara.align")
 SR = 16000
 LANGS = ("zh", "yue", "nan", "ja", "en", "ko", "other")
-STYLE = {"mms-fa": "roman", "wav2vec2-ja": "kana", "hubert-en": "upper", "w2v-bert-lyrics": "lyrics"}
+STYLE = {
+    "mms-fa": "roman",
+    "wav2vec2-ja": "kana",
+    "hubert-en": "upper",
+    "w2v-bert-lyrics": "lyrics",
+}
 # CTC models answer a little late. Median lateness on two English songs with hand-made word times (BENCHMARK.md).
 SHIFT_MS = {"mms-fa": -15, "wav2vec2-ja": -15, "hubert-en": -25, "w2v-bert-lyrics": -40}
 
@@ -38,19 +43,43 @@ class Aligner:
         self.blank = 0
         self.dtype = t.float16 if device == "cuda" else t.float32
         self.bert = self.style == "lyrics"
-        cls = tf.Wav2Vec2BertForCTC if self.bert else tf.HubertForCTC if model_id == "hubert-en" else tf.Wav2Vec2ForCTC
-        self.net = cls.from_pretrained(str(path), dtype=self.dtype, local_files_only=True, attn_implementation="eager" if self.bert else "sdpa").eval().to(device)
-        self.features = tf.SeamlessM4TFeatureExtractor.from_pretrained(str(path), local_files_only=True) if self.bert else None
+        cls = (
+            tf.Wav2Vec2BertForCTC
+            if self.bert
+            else tf.HubertForCTC
+            if model_id == "hubert-en"
+            else tf.Wav2Vec2ForCTC
+        )
+        self.net = (
+            cls.from_pretrained(
+                str(path),
+                dtype=self.dtype,
+                local_files_only=True,
+                attn_implementation="eager" if self.bert else "sdpa",
+            )
+            .eval()
+            .to(device)
+        )
+        self.features = (
+            tf.SeamlessM4TFeatureExtractor.from_pretrained(str(path), local_files_only=True)
+            if self.bert
+            else None
+        )
         self.sep = self.vocab.get("|")
 
     def _run(self, x: np.ndarray) -> np.ndarray:
         t = torch()
         if self.bert:
             f = self.features(x, sampling_rate=SR, return_tensors="pt")
-            arg = {"input_features": f["input_features"].to(self.device, self.dtype), "attention_mask": f["attention_mask"].to(self.device)}
+            arg = {
+                "input_features": f["input_features"].to(self.device, self.dtype),
+                "attention_mask": f["attention_mask"].to(self.device),
+            }
         else:
             v = (x - x.mean()) / np.sqrt(x.var() + 1e-7)
-            arg = {"input_values": t.from_numpy(v.astype(np.float32))[None].to(self.device, self.dtype)}
+            arg = {
+                "input_values": t.from_numpy(v.astype(np.float32))[None].to(self.device, self.dtype)
+            }
         with t.inference_mode():
             y = self.net(**arg).logits[0].float().log_softmax(-1).cpu().numpy()
         if not np.isfinite(y).all():
@@ -61,7 +90,11 @@ class Aligner:
         """Log-probabilities at 50 frames per second for the whole signal."""
         frames = max(1, len(x) // 320)
         out = np.zeros((frames, 0), np.float32)
-        ladder, pos, ctxt = Adaptive([1000, 700, 400], self.id), 0, 100  # frames; 2 s of context each side
+        ladder, pos, ctxt = (
+            Adaptive([1000, 700, 400], self.id),
+            0,
+            100,
+        )  # frames; 2 s of context each side
         while pos < frames:
             size = ladder.size
             a, b = max(0, pos - ctxt), min(frames, pos + size + ctxt)
@@ -111,7 +144,9 @@ def forget() -> None:
     _kept.clear()
 
 
-def listen(rt: Runtime, lang: str, p: dict, mid: str, ctx: Ctx, x: np.ndarray | None = None) -> Heard:
+def listen(
+    rt: Runtime, lang: str, p: dict, mid: str, ctx: Ctx, x: np.ndarray | None = None
+) -> Heard:
     st = os.stat(p["input"])
     key = (str(p["input"]), st.st_mtime_ns, st.st_size, mid)
     if (h := _kept.pop(key, None)) is None:
@@ -131,10 +166,20 @@ def _models(p: dict, lang: str) -> list[str]:
     if not p.get("second_opinions", True):
         return [first]
     free = p.get("tier") != "commercial"
-    return [first] + [m["id"] for m in manifest()["models"] if m["id"] != first and m["id"] in STYLE and f"align.{lang}" in m["tasks"] and (free or m["commercial_use"]) and installed(m["id"])][:2]
+    return [first] + [
+        m["id"]
+        for m in manifest()["models"]
+        if m["id"] != first
+        and m["id"] in STYLE
+        and f"align.{lang}" in m["tasks"]
+        and (free or m["commercial_use"])
+        and installed(m["id"])
+    ][:2]
 
 
-def load_aligner(rt: Runtime, lang: str, params: dict, ctx: Ctx, model: str | None = None) -> Aligner:
+def load_aligner(
+    rt: Runtime, lang: str, params: dict, ctx: Ctx, model: str | None = None
+) -> Aligner:
     mid = resolve(f"align.{lang}", model, params.get("tier"))
     if mid not in STYLE:
         raise InvalidInput(f"{mid} is not an alignment model")
@@ -162,7 +207,9 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     lang, lines = p.get("lang") or "other", p.get("lines")
     if lang not in LANGS:
         lang = "other"
-    if not isinstance(lines, list) or not all(isinstance(l, dict) and isinstance(l.get("tokens"), list) for l in lines):
+    if not isinstance(lines, list) or not all(
+        isinstance(l, dict) and isinstance(l.get("tokens"), list) for l in lines
+    ):
         raise InvalidInput("lines must be a list of {id, text, tokens}")
     x = audio.load_mono(p["input"], SR)
     if not lines:
@@ -189,12 +236,16 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
                 single.setdefault((v, False), []).append(place(net, logp, act, part, lang, sub))
                 if v in stems:
                     h = listen(rt, lang, p | {"input": own[v]}, mid, sub.sub(0.9, 1.0), stems[v])
-                    single.setdefault((v, True), []).append(place(h, h.logp.astype(np.float32), levels[v], part, lang, sub))
+                    single.setdefault((v, True), []).append(
+                        place(h, h.logp.astype(np.float32), levels[v], part, lang, sub)
+                    )
             for n, (f, s, loud) in enumerate(pair, 2):
                 h = listen(rt, lang, p | {"input": f}, mid, sub.sub(0.9, 1.0), s)
                 heard = h.logp.astype(np.float32)
                 for v, mine in alone.items():
-                    single.setdefault((v, n), []).append(place(h, heard, loud, [lines[i] for i in mine], lang, sub))
+                    single.setdefault((v, n), []).append(
+                        place(h, heard, loud, [lines[i] for i in mine], lang, sub)
+                    )
         except (ModelFailed, GpuOutOfMemory) as e:
             if k == 0:
                 raise
@@ -210,8 +261,14 @@ def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     for v, mine in alone.items() if pair else ():
         for i, *found in zip(mine, single[v, 2], single[v, 3]):
             if lines[i].get("voice") == v and out[i]["tokens"]:
-                near = [f["tokens"] and abs(f["tokens"][0]["start_ms"] - out[i]["tokens"][0]["start_ms"]) < NEAR_MS for f in found]
-                out[i] = out[i] | {"fits": [round(_sure(f), 3) if ok else 0.0 for f, ok in zip(found, near)]}
+                near = [
+                    f["tokens"]
+                    and abs(f["tokens"][0]["start_ms"] - out[i]["tokens"][0]["start_ms"]) < NEAR_MS
+                    for f in found
+                ]
+                out[i] = out[i] | {
+                    "fits": [round(_sure(f), 3) if ok else 0.0 for f, ok in zip(found, near)]
+                }
     return {"lines": out, "models": used}
 
 
@@ -221,7 +278,11 @@ def _alone(lines: list[dict]) -> dict[str, list[int]]:
     if len(names) < 2:
         return {}
     timed = all(l.get("start_ms") is not None for l in lines)
-    order = sorted(range(len(lines)), key=lambda i: lines[i]["start_ms"]) if timed else range(len(lines))
+    order = (
+        sorted(range(len(lines)), key=lambda i: lines[i]["start_ms"])
+        if timed
+        else range(len(lines))
+    )
     return {v: [i for i in order if lines[i].get("voice") in (None, v)] for v in names}
 
 
@@ -234,18 +295,30 @@ def _sure(l: dict) -> float:
     return float(np.mean([t["confidence"] for t in l["tokens"]] or [0.0]))
 
 
-def _take_better(lines: list[dict], out: list[dict], mine: list[int], found: list[dict], voice: str, stem: bool) -> None:
+def _take_better(
+    lines: list[dict], out: list[dict], mine: list[int], found: list[dict], voice: str, stem: bool
+) -> None:
     def span(l):
         return l["tokens"][0]["start_ms"], l["tokens"][-1]["end_ms"]
 
-    others = [span(out[i]) for i, l in enumerate(lines) if l.get("voice") not in (None, voice) and l["tokens"]]
-    others += [(l["start_ms"], l["end_ms"]) for l in lines if l.get("voice") not in (None, voice) and l.get("start_ms") is not None and l.get("end_ms")]
+    others = [
+        span(out[i])
+        for i, l in enumerate(lines)
+        if l.get("voice") not in (None, voice) and l["tokens"]
+    ]
+    others += [
+        (l["start_ms"], l["end_ms"])
+        for l in lines
+        if l.get("voice") not in (None, voice) and l.get("start_ms") is not None and l.get("end_ms")
+    ]
     for i, new in zip(mine, found):
         if lines[i].get("voice") != voice or not new["tokens"]:
             continue
         a, b = span(new)
         # Over the common audio only where the one path had to choose between two lines.
-        if (stem or any(min(b, d) > max(a, c) for c, d in others)) and _sure(new) > _sure(out[i]) + BETTER:
+        if (stem or any(min(b, d) > max(a, c) for c, d in others)) and _sure(new) > _sure(
+            out[i]
+        ) + BETTER:
             out[i] = new
 
 
@@ -278,8 +351,21 @@ def readings(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         got = []
         for i, (c, (before, after, a, b)) in enumerate(zip(p["choices"], spans)):
             sub.progress(0.8 + 0.2 * i / len(spans))
-            got.append(_judge(h, h.logp[a // 20 : max(a // 20 + 1, b // 20)].astype(np.float32), [before + r + after for r in c["readings"]]))
-        out.append({"model": mid, "exact": h.style == "roman", "scores": [g[0] for g in got], "fit": [g[1] for g in got]})
+            got.append(
+                _judge(
+                    h,
+                    h.logp[a // 20 : max(a // 20 + 1, b // 20)].astype(np.float32),
+                    [before + r + after for r in c["readings"]],
+                )
+            )
+        out.append(
+            {
+                "model": mid,
+                "exact": h.style == "roman",
+                "scores": [g[0] for g in got],
+                "fit": [g[1] for g in got],
+            }
+        )
     ctx.progress(1.0)
     return {"models": out}
 
@@ -297,12 +383,24 @@ def _window(lines: list[dict], choice: dict) -> tuple[str, str, int, int]:
     left = max((t["end_ms"] for t in others if t["end_ms"] <= start), default=0)
     right = min((t["start_ms"] for t in others if t["start_ms"] >= end), default=end + PAD_MS)
     before, after = ("".join(t["kana"] for t in ts) for ts in (toks[a:i], toks[j:b]))
-    return before, after, max(0, min(start - 60, max(left, start - PAD_MS))), max(end + 60, min(right, end + PAD_MS))
+    return (
+        before,
+        after,
+        max(0, min(start - 60, max(left, start - PAD_MS))),
+        max(end + 60, min(right, end + PAD_MS)),
+    )
 
 
 def _judge(h: Heard, logp: np.ndarray, kana: list[str]) -> tuple[list[float], list[float]]:
     t = torch()
-    ids = [[h.vocab[c] for c in (re.sub("[^a-z]", "", text.kana_roman(k)) if h.style == "roman" else k) if c in h.vocab] for k in kana]
+    ids = [
+        [
+            h.vocab[c]
+            for c in (re.sub("[^a-z]", "", text.kana_roman(k)) if h.style == "roman" else k)
+            if c in h.vocab
+        ]
+        for k in kana
+    ]
     if logp.size == 0:  # silent track
         return [0.0] * len(kana), [NEVER] * len(kana)
     n = np.array([max(1, len(s)) for s in ids])
@@ -311,7 +409,14 @@ def _judge(h: Heard, logp: np.ndarray, kana: list[str]) -> tuple[list[float], li
         row[: len(s)] = t.tensor(s, dtype=t.long)
     lp = t.from_numpy(logp).log_softmax(-1)
     # Every reading runs over the same frames.
-    loss = t.nn.functional.ctc_loss(lp[:, None].expand(-1, len(ids), -1), labels, t.full((len(ids),), len(lp)), t.tensor([len(s) for s in ids]), blank=h.blank, reduction="none")
+    loss = t.nn.functional.ctc_loss(
+        lp[:, None].expand(-1, len(ids), -1),
+        labels,
+        t.full((len(ids),), len(lp)),
+        t.tensor([len(s) for s in ids]),
+        blank=h.blank,
+        reduction="none",
+    )
     ll = np.maximum(np.nan_to_num(-loss.numpy(), nan=NEVER, neginf=NEVER), NEVER)
     fit = (ll - float(lp.max(-1).values.sum())) / n
     return [round(float(v), 2) for v in ll + LENGTH[h.id] * n], [round(float(v), 2) for v in fit]
@@ -335,9 +440,13 @@ def agree(results: list[list[dict]]) -> list[dict]:
                 toks.append({**t[0], "confidence": round(_belief(t[0]["confidence"], near), 3)})
                 continue
             a, b = (int(np.median([v[k] for v in t])) for k in ("start_ms", "end_ms"))
-            near = sorted(abs(v["start_ms"] - a) for v in t)[1]  # distance to the closest other opinion
+            near = sorted(abs(v["start_ms"] - a) for v in t)[
+                1
+            ]  # distance to the closest other opinion
             conf = float(np.median([v["confidence"] for v in t]))
-            toks.append({"start_ms": a, "end_ms": max(a, b), "confidence": round(_belief(conf, near), 3)})
+            toks.append(
+                {"start_ms": a, "end_ms": max(a, b), "confidence": round(_belief(conf, near), 3)}
+            )
         for t, n in zip(toks, toks[1:]):
             n["start_ms"] = max(t["start_ms"], n["start_ms"])
             n["end_ms"] = max(n["start_ms"], n["end_ms"])
@@ -351,7 +460,15 @@ def _belief(conf: float, spread_ms: float) -> float:
     return 0.5 * conf + 0.5 * float(np.exp(-spread_ms / 250)) if conf > 0 else 0.0
 
 
-def place(net: Aligner | Heard, logp: np.ndarray, act: Activity, lines: list[dict], lang: str, ctx: Ctx, trust: bool = False) -> list[dict]:
+def place(
+    net: Aligner | Heard,
+    logp: np.ndarray,
+    act: Activity,
+    lines: list[dict],
+    lang: str,
+    ctx: Ctx,
+    trust: bool = False,
+) -> list[dict]:
     """Aligns lines against emissions. trust: the line times come from this very recording."""
     t_n = len(logp)
     if logp.shape[1] == 0:  # silent track
@@ -360,7 +477,13 @@ def place(net: Aligner | Heard, logp: np.ndarray, act: Activity, lines: list[dic
     owner: list[tuple[int, int] | None] = []  # (line, token) per label
     first_of_line: set[int] = set()
     for li, line in enumerate(lines):
-        syms = text.symbols([str(t) for t in line["tokens"]], line.get("lang") or lang, net.style, net.vocab, line.get("kana"))
+        syms = text.symbols(
+            [str(t) for t in line["tokens"]],
+            line.get("lang") or lang,
+            net.style,
+            net.vocab,
+            line.get("kana"),
+        )
         start = len(labels)
         for ti, s in enumerate(syms):
             if s and net.sep is not None and net.bert and labels:
@@ -392,7 +515,9 @@ def place(net: Aligner | Heard, logp: np.ndarray, act: Activity, lines: list[dic
         local = ctc.align(e, labels, net.blank, lo, hi, first_of_line, ctx.check)
         # The global path is never worse in likelihood; it wins only when clearly better,
         # which means the line times belong to another recording.
-        if local is not None and (trust or whole is None or _fit(local, owner) >= _fit(whole, owner) - 0.35):
+        if local is not None and (
+            trust or whole is None or _fit(local, owner) >= _fit(whole, owner) - 0.35
+        ):
             best = local
         else:
             log.info("line times do not fit the audio; aligned without them")
@@ -419,7 +544,9 @@ def _bounds(line: dict, end: int) -> tuple[int, int]:
     return a, int(b) if b and b > a else min(end, a + 5000)
 
 
-def _windows(lines: list[dict], owner: list, t_n: int, pad_ms: int = 1500) -> tuple[np.ndarray, np.ndarray] | None:
+def _windows(
+    lines: list[dict], owner: list, t_n: int, pad_ms: int = 1500
+) -> tuple[np.ndarray, np.ndarray] | None:
     """Frame windows from line times. Lines without times may lie anywhere between their neighbours."""
     known = [l.get("start_ms") is not None for l in lines]
     if not any(known):
@@ -431,7 +558,14 @@ def _windows(lines: list[dict], owner: list, t_n: int, pad_ms: int = 1500) -> tu
             continue
         lo[i] = l["start_ms"] - pad_ms
         stop = l.get("end_ms")
-        nxt = next((m["start_ms"] for m in lines[i + 1 :] if m.get("start_ms") is not None and m["start_ms"] > l["start_ms"]), None)
+        nxt = next(
+            (
+                m["start_ms"]
+                for m in lines[i + 1 :]
+                if m.get("start_ms") is not None and m["start_ms"] > l["start_ms"]
+            ),
+            None,
+        )
         if stop is None or stop <= l["start_ms"]:
             stop = nxt if nxt is not None else end
         elif nxt is not None and nxt > stop:  # line ends are often guessed too early
@@ -447,7 +581,9 @@ def _windows(lines: list[dict], owner: list, t_n: int, pad_ms: int = 1500) -> tu
     return a, b
 
 
-def _collect(lines: list[dict], owner: list, s: ctc.Spans, act: Activity, shift: int, soft: float) -> list[dict]:
+def _collect(
+    lines: list[dict], owner: list, s: ctc.Spans, act: Activity, shift: int, soft: float
+) -> list[dict]:
     spans: dict[tuple[int, int], list] = {}
     order: list[tuple[int, int]] = []
     for k, o in enumerate(owner):
@@ -464,7 +600,11 @@ def _collect(lines: list[dict], owner: list, s: ctc.Spans, act: Activity, shift:
         a_ms, b_ms = max(0, a * 20 + shift), max(0, b * 20 + shift)
         nxt = max(0, spans[order[i + 1]][0] * 20 + shift) if i + 1 < len(order) else None
         end = _sustain(act, a_ms, b_ms, nxt, same_line=nxt is not None and order[i + 1][0] == o[0])
-        times[o] = (a_ms, max(end, a_ms + 20), round(float(np.exp(soft * np.mean(np.maximum(sc, -12)))), 3))
+        times[o] = (
+            a_ms,
+            max(end, a_ms + 20),
+            round(float(np.exp(soft * np.mean(np.maximum(sc, -12)))), 3),
+        )
     out = []
     for li, line in enumerate(lines):
         n = len(line["tokens"])
@@ -512,4 +652,10 @@ def _spread(line: dict, bounds: tuple[int, int], conf: float) -> dict:
     a, b = bounds
     n = max(1, len(line["tokens"]))
     cut = [a + (b - a) * i // n for i in range(n + 1)]
-    return {"id": line.get("id"), "tokens": [{"start_ms": cut[i], "end_ms": cut[i + 1], "confidence": conf} for i in range(len(line["tokens"]))]}
+    return {
+        "id": line.get("id"),
+        "tokens": [
+            {"start_ms": cut[i], "end_ms": cut[i + 1], "confidence": conf}
+            for i in range(len(line["tokens"]))
+        ],
+    }

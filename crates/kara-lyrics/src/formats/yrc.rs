@@ -4,7 +4,8 @@ use crate::types::{RawLine, RawLyrics, RawWord};
 use regex::Regex;
 use std::sync::LazyLock;
 
-static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\((\d+),(\d+),-?\d+\)").expect("yrc word"));
+static WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\((\d+),(\d+),-?\d+\)").expect("yrc word"));
 
 pub(super) fn parse(text: &str) -> RawLyrics {
     let mut raw = RawLyrics::default();
@@ -23,10 +24,16 @@ pub(super) fn parse(text: &str) -> RawLyrics {
             let from = c.get(0).map_or(0, |m| m.end());
             let to = tags.get(i + 1).and_then(|n| n.get(0)).map_or(body.len(), |m| m.start());
             let (Ok(s), Ok(d)) = (c[1].parse::<u32>(), c[2].parse::<u32>()) else { continue };
-            words.push(RawWord { text: body[from..to].into(), start_ms: s, end_ms: s.saturating_add(d), ..Default::default() });
+            words.push(RawWord {
+                text: body[from..to].into(),
+                start_ms: s,
+                end_ms: s.saturating_add(d),
+                ..Default::default()
+            });
         }
         settle_spaces(&mut words);
-        let mut l = if words.is_empty() { RawLine::text(body.trim()) } else { RawLine::from_words(words) };
+        let mut l =
+            if words.is_empty() { RawLine::text(body.trim()) } else { RawLine::from_words(words) };
         l.start_ms = Some(start);
         l.end_ms = Some(start.saturating_add(dur));
         l.trim();
@@ -55,7 +62,12 @@ pub(super) fn write(raw: &RawLyrics) -> String {
         let s = l.start_ms.unwrap_or(0);
         out.push_str(&format!("[{s},{}]", l.end_ms.unwrap_or(s).saturating_sub(s)));
         for w in words_of(l) {
-            out.push_str(&format!("({},{},0){}", w.start_ms, w.end_ms.saturating_sub(w.start_ms), w.text));
+            out.push_str(&format!(
+                "({},{},0){}",
+                w.start_ms,
+                w.end_ms.saturating_sub(w.start_ms),
+                w.text
+            ));
         }
         out.push('\n');
     }
@@ -66,7 +78,9 @@ pub(super) fn write(raw: &RawLyrics) -> String {
 mod tests {
     #[test]
     fn credits_and_words() {
-        let r = super::parse("{\"t\":0,\"c\":[{\"tx\":\"作词: \"},{\"tx\":\"甲\"}]}\n[1000,900](1000,300,0)hey(1300,600,0) you (now)\n");
+        let r = super::parse(
+            "{\"t\":0,\"c\":[{\"tx\":\"作词: \"},{\"tx\":\"甲\"}]}\n[1000,900](1000,300,0)hey(1300,600,0) you (now)\n",
+        );
         assert_eq!(r.lines[0].text, "hey you (now)");
         assert_eq!(r.lines[0].words[0].text, "hey ");
         assert_eq!(r.metadata["credit:作词"], ["甲"]);

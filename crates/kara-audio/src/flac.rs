@@ -18,7 +18,14 @@ pub(crate) struct Flac {
 impl Flac {
     /// Overwrites.
     pub fn create(path: &Path, channels: u8) -> Result<Self> {
-        match FlacSampleWriter::create(path, Options::default().overwrite(), SAMPLE_RATE, 16, channels, None) {
+        match FlacSampleWriter::create(
+            path,
+            Options::default().overwrite(),
+            SAMPLE_RATE,
+            16,
+            channels,
+            None,
+        ) {
             Ok(writer) => Ok(Self { path: path.into(), writer, scratch: vec![] }),
             Err(e) => Err(failed(path, e)),
         }
