@@ -17,7 +17,11 @@ async fn package<T: serde::de::DeserializeOwned + Send + 'static>(app: &AppState
 }
 async fn store<T: serde::Serialize + Send + 'static>(app: &AppState, id: &str, name: &'static str, v: T) -> ApiResult<()> {
     let p = library::dir(&app.library(), id)?.join(name);
-    tokio::task::spawn_blocking(move || library::write_json(&p, &v)).await.map_err(AppError::internal)?
+    tokio::task::spawn_blocking(move || {
+        // 資料夾剛被移走時不要再建一個只有這個檔案的。
+        if p.parent().is_none_or(|d| !d.is_dir()) { return Err(AppError::not_found("song")); }
+        library::write_json(&p, &v)
+    }).await.map_err(AppError::internal)?
 }
 /// 修改 song.json、更新索引並通知所有人。`edit` 收到的是檔案目前的內容。
 pub(crate) async fn edit_song(app: &AppState, id: &str, edit: impl FnOnce(&mut Song) + Send + 'static) -> ApiResult<Song> {

@@ -15,6 +15,8 @@ pub struct Net {
     host: Option<String>,
     info: RwLock<Info>,
     active: Mutex<Vec<Active>>,
+    /// 上次用的埠號（HTTP、HTTPS）。設定成 0（任選一個）時，換設定後也留在同一個。
+    kept: Mutex<[u16; 2]>,
     tls: Mutex<Option<RustlsConfig>>,
     mdns: Mutex<Option<(mdns_sd::ServiceDaemon, String)>>,
     apply_lock: tokio::sync::Mutex<()>,
@@ -24,7 +26,7 @@ pub struct Net {
 impl Net {
     pub fn new(cfg: &ServerConfig) -> Self {
         let host = ["COMPUTERNAME", "HOSTNAME"].iter().find_map(|k| std::env::var(k).ok()).or_else(|| std::fs::read_to_string("/etc/hostname").ok()).map(|h| h.trim().to_ascii_lowercase()).filter(|h| !h.is_empty() && h.len() < 64 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
-        Self { port: cfg.port, https_port: cfg.https_port, bind: cfg.bind, mdns_enabled: cfg.mdns, host, info: RwLock::new(Info { addresses: lan::addresses(), ..Default::default() }), active: Mutex::default(), tls: Mutex::default(), mdns: Mutex::default(), apply_lock: Default::default(), router: RwLock::default() }
+        Self { port: cfg.port, https_port: cfg.https_port, bind: cfg.bind, mdns_enabled: cfg.mdns, host, info: RwLock::new(Info { addresses: lan::addresses(), ..Default::default() }), active: Mutex::default(), kept: Mutex::default(), tls: Mutex::default(), mdns: Mutex::default(), apply_lock: Default::default(), router: RwLock::default() }
     }
     pub fn set_router(&self, r: Option<Router>) { *self.router.write().unwrap_or_else(|e| e.into_inner()) = r; }
     fn info(&self) -> std::sync::RwLockReadGuard<'_, Info> { self.info.read().unwrap_or_else(|e| e.into_inner()) }
@@ -88,12 +90,20 @@ async fn bind(ip: IpAddr, port: u16) -> std::io::Result<TcpListener> {
     Err(last.unwrap_or_else(|| std::io::ErrorKind::AddrInUse.into()))
 }
 
-/// 依目前設定開關監聽埠。第一次呼叫失敗會回傳錯誤；之後的失敗只記錄。
+/// 設定改變後重新開啟。埠號剛好被別的程式拿走時一直試，不然要重新啟動程式才連得上。
+pub async fn reapply(app: &AppState) {
+    while !apply(app).await {
+        tokio::select! { _ = app.shutdown.cancelled() => return, _ = tokio::time::sleep(Duration::from_secs(1)) => {} }
+    }
+}
+/// 依目前設定開關監聽埠。回傳 HTTP 有沒有開成。
 pub async fn apply(app: &AppState) -> bool {
     let _guard = app.net.apply_lock.lock().await;
     if app.shutdown.is_cancelled() { return false; }
     let n = app.settings().network.clone();
     let (ips, http, https) = app.net.wanted(&n);
+    let kept = *app.net.kept.lock().unwrap_or_else(|e| e.into_inner());
+    let (http, https) = (if http == 0 { kept[0] } else { http }, https.map(|p| if p == 0 { kept[1] } else { p }));
     let old: Vec<Active> = std::mem::take(&mut *app.net.active.lock().unwrap_or_else(|e| e.into_inner()));
     for a in &old { a.handle.graceful_shutdown(Some(Duration::from_secs(3))); }
     if !old.is_empty() { tokio::time::sleep(Duration::from_millis(50)).await; }
@@ -131,6 +141,7 @@ fn serve(app: &AppState, l: TcpListener, tls: Option<RustlsConfig>) -> Option<So
     let addr = l.local_addr().ok()?;
     let handle = Handle::new();
     let make = app.net.router.read().unwrap_or_else(|e| e.into_inner()).clone()?.layer(Extension(Secure(tls.is_some()))).into_make_service_with_connect_info::<SocketAddr>();
+    app.net.kept.lock().unwrap_or_else(|e| e.into_inner())[usize::from(tls.is_some())] = addr.port();
     app.net.active.lock().unwrap_or_else(|e| e.into_inner()).push(Active { secure: tls.is_some(), addr, handle: handle.clone() });
     let stop = app.shutdown.clone();
     app.spawn(async move {

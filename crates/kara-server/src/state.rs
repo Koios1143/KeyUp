@@ -128,7 +128,7 @@ impl App {
         if old.network != new.network || old.setup_done != new.setup_done {
             let app = self.clone();
             // 等這次回應送出後再換監聽埠。
-            self.spawn(async move { tokio::time::sleep(std::time::Duration::from_millis(300)).await; crate::net::apply(&app).await; app.info.notify_one(); });
+            self.spawn(async move { tokio::time::sleep(std::time::Duration::from_millis(300)).await; crate::net::reapply(&app).await; app.info.notify_one(); });
         }
         self.info.notify_one();
         Ok(())

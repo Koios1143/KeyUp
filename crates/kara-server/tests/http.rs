@@ -3,6 +3,7 @@ use common::*;
 use kara_core::Role;
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
+use std::time::Duration;
 
 #[tokio::test]
 async fn setup_from_host_and_remote() {
@@ -286,5 +287,29 @@ async fn https_with_local_ca() {
     assert!(s.http.get(format!("https://localhost:{port}/api/v1/info")).send().await.is_err(), "untrusted without the CA");
     let v = s.get("/tls", None).await.1;
     assert_eq!((&v["mode"], &v["active"]), (&json!("self_signed"), &json!(true)));
+    s.stop().await;
+}
+
+/// 換網路設定時要關掉再打開。埠號被別的程式拿走也要自己恢復，不必重新啟動。
+#[tokio::test]
+async fn the_server_comes_back_on_the_same_port_after_a_network_change() {
+    let s = start(Opts::default()).await;
+    let owner = s.owner().await.0;
+    assert_eq!(s.call(Method::PATCH, "/me", Some(&owner), json!({"pin": "432100"})).await.0, 200);
+    let lan = !s.get("/settings", Some(&owner)).await.1["network"]["lan"].as_bool().unwrap();
+    assert_eq!(s.call(Method::PATCH, "/settings", Some(&owner), json!({"network": {"lan": lan}})).await.0, 200);
+    let port = s.port;
+    // 伺服器一放開就搶走，過一會兒才還
+    let thief = tokio::task::spawn_blocking(move || {
+        let end = std::time::Instant::now() + Duration::from_secs(2);
+        while std::time::Instant::now() < end { if let Ok(l) = std::net::TcpListener::bind(("0.0.0.0", port)) { return Some(l); } std::thread::sleep(Duration::from_millis(1)); }
+        None
+    }).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    assert!(thief.is_some());
+    drop(thief);
+    let end = std::time::Instant::now() + Duration::from_secs(20);
+    while s.req(Method::GET, "/info").send().await.is_err() { assert!(std::time::Instant::now() < end, "the server did not come back on port {port}"); tokio::time::sleep(Duration::from_millis(100)).await; }
+    assert_eq!(s.app().net.address(false).unwrap().port(), port);
     s.stop().await;
 }
