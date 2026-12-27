@@ -33,11 +33,13 @@ class Router {
   match = $derived.by(() => { for (const r of compiled) { const m = r.re.exec(this.path); if (m) return { route: r, params: Object.fromEntries(r.names.map((n, i) => [n, decodeURIComponent(m[i + 1])])) }; } return null; });
   /** 每筆瀏覽紀錄離開時的捲動位置。頁面內容是載入後才長出來的，瀏覽器自己還原不了。 */
   private spots = new Map<string, number>(); private stop?: () => void;
+  /** 清單離開時的位置。從導覽列回來也接著看，和「上一頁」一樣。 */ private lists = new Map<string, number>([['/', 0], ['/playlists', 0]]);
+  private leave() { this.spots.set(this.at, scrollY); if (this.lists.has(this.path)) this.lists.set(this.path, scrollY); }
   private key() { return (history.state as { k?: string } | null)?.k ?? ''; }
   private at = this.key();
   constructor() {
     history.scrollRestoration = 'manual';
-    addEventListener('popstate', () => { this.spots.set(this.at, scrollY); this.at = this.key(); this.read(); this.restore(this.spots.get(this.at) ?? 0); });
+    addEventListener('popstate', () => { this.leave(); this.at = this.key(); this.read(); this.restore(this.spots.get(this.at) ?? 0); });
     document.addEventListener('click', (e) => {
       const a = (e.target as Element).closest?.('a'); if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.target || a.origin !== location.origin || a.hasAttribute('download') || a.pathname.startsWith('/api')) return;
       e.preventDefault(); this.go(a.pathname + a.search);
@@ -52,11 +54,11 @@ class Router {
     const step = () => { scrollTo(0, y); if (Math.abs(scrollY - y) < 2 && y === 0 || performance.now() > end) off(); else id = requestAnimationFrame(step); }; step();
   }
   go(to: string, replace = false) {
-    if (to === location.pathname + location.search) return; this.stop?.(); this.spots.set(this.at, scrollY);
+    if (to === location.pathname + location.search) return; this.stop?.(); this.leave();
     this.at = replace ? this.at : Math.random().toString(36).slice(2); history[replace ? 'replaceState' : 'pushState']({ k: this.at }, '', to); this.top = true; this.read();
   }
   /** 換好頁面後才捲到最上面，舊頁面淡出時不會先跳一下。 */ private top = false;
-  settle() { if (this.top) { this.top = false; scrollTo(0, 0); } }
+  settle() { if (!this.top) return; this.top = false; const y = this.lists.get(this.path) ?? 0; if (y) this.restore(y); else scrollTo(0, 0); }
   back(fallback = '/') { if (history.length > 1) history.back(); else this.go(fallback, true); }
 }
 export const router = new Router();

@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte';
   import { scrollY } from 'svelte/reactivity/window';
   import { t } from '@/lib/i18n';
+  import { motion } from '@/lib/ui/motion';
   import { room } from '@/lib/state/room.svelte';
   import { session, single } from '@/lib/state/session.svelte';
   import { desktop, updates } from '@/lib/state/updates.svelte';
@@ -66,7 +67,7 @@
   {#if router.path !== '/remote'}<NowBar />{/if}
   {#if exports.items.length || away.playing}<ExportRow />{/if}
   <nav class="tabs" aria-label={t('common.nav')}>
-    {#each tabs as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><l.icon size={24} /><span>{l.label}{@render count(l.n, l.say)}</span></a>{/each}
+    {#each tabs as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined} onclick={() => { if (router.path === l.href) scrollTo({ top: 0, behavior: motion() === 'off' ? 'auto' : 'smooth' }); }}><l.icon size={24} /><span>{l.label}{@render count(l.n, l.say)}</span></a>{/each}
   </nav>
 {/if}
 {#if desktop?.update && desktop.window === 'main'}<UpdateSheet />{/if}

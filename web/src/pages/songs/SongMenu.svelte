@@ -1,6 +1,6 @@
 <!-- 一首歌的選單：電腦按右鍵或選單鍵，在游標旁打開；手機長按，從底部打開。清單上任何一列只要有 data-song 就能用。 -->
 <script lang="ts">
-  import { ArrowUpToLine, BookmarkPlus, ExternalLink, Heart, Info, ListChecks, ListPlus, Package, Pencil, Target, Trash2, Trophy } from '@lucide/svelte';
+  import { ArrowUpToLine, BookmarkPlus, ExternalLink, Heart, Info, ListPlus, Package, Pencil, SquareCheck, Target, Trash2, Trophy } from '@lucide/svelte';
   import { onMount, tick as painted } from 'svelte';
   import { go } from '@/app/router.svelte';
   import { api, type Song } from '@/lib/api';
@@ -37,7 +37,7 @@
       ],
       [
         ...(me ? [{ icon: Heart, label: fav ? t('songs.unfavorite') : t('songs.favorite'), run: () => void session.toggleFavorite(s.id).catch(fail) }, { icon: BookmarkPlus, label: t('playlists.add_to'), run: () => (listing = true) }] : []),
-        { icon: ListChecks, label: t('songs.pick.start'), run: () => { lib.picking = true; lib.picked.set(s.id, s); } },
+        { icon: SquareCheck, label: t('songs.pick.start'), run: () => { lib.picking = true; lib.picked.set(s.id, s); } },
       ],
       [
         { icon: Info, label: t('songs.details'), run: () => go(`/songs/${s.id}`) },
