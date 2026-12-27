@@ -8,7 +8,7 @@
   import Field from '@/lib/ui/Field.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
 
-  let name = $state(session.me ? t('room.create_default', { name: session.me.profile.name }) : ''), mode = $state<RoomMode>('turns'), busy = $state(false);
+  let name = $state(session.me ? t('room.create_default', { name: session.me.profile.name }) : ''), mode = $state<Exclude<RoomMode, 'local'>>('turns'), busy = $state(false);
   async function create() { busy = true; try { const r = await api.createRoom(name.trim(), mode); room.enter(r.code, { kind: 'remote' }); if (import.meta.env.MODE === 'mock') { room.room = r; room.memberId = r.host ?? null; } scrollTo(0, 0); } catch (e) { toast(t(`error.${e instanceof ApiFail ? e.code : 'internal'}`), 'bad'); } busy = false; }
 </script>
 

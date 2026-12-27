@@ -41,6 +41,8 @@ const SUNG: &str = "the song has started, lines can be divided again before the 
 /// 每個人的聲部。
 fn parts(l: &[SingerSlot]) -> Vec<Part> { let mut v: Vec<Part> = l.iter().map(|s| s.part).collect(); v.sort(); v }
 /// 演唱者、接力或歌詞改變後，讓分配與錄音跟著一致。`may_divide` 是還沒開始唱：開始之後句子維持原樣。
+/// 線上房間的每個人都用自己的裝置播放。`Local` 只有主持人那台會播放伴奏，其他人都聽不到，所以改成輪流。
+fn mode_for(mode: RoomMode, is_local: bool) -> RoomMode { if !is_local && mode == RoomMode::Local { RoomMode::Turns } else { mode } }
 fn settle(i: &mut QueueItem, p: &ItemPrefs, mode: RoomMode, may_divide: bool, ctx: &Ctx) {
     if may_divide { divide(i, mode, ctx); }
     agree(i, p, ctx);
@@ -215,6 +217,7 @@ fn need_performer(kind: ClientKind) -> Res<()> {
 
 impl RoomInner {
     pub fn new(id: Id, code: String, name: String, mode: RoomMode, is_local: bool, creator: Option<Id>, mics: Vec<MicConfig>) -> Self {
+        let mode = mode_for(mode, is_local);
         Self {
             room: Room { party: Default::default(), feedback: Default::default(), shared_mic: false, is_local, id, code, name, mode, phase: RoomPhase::Idle, host: None, members: vec![], queue: vec![], current: None, history: vec![], queue_locked: false, can_undo: false, transport: Transport::default(), mics, phone_mics: vec![], revision: 1.0 },
             is_local, creator, conns: HashMap::new(), dirty: true, empty_since: Some(0.0), prefs: HashMap::new(), tuned: None, tuned_by: HashMap::new(), counter: 0, timer: None, hold: false, command_at: 0.0,
@@ -1088,6 +1091,7 @@ impl RoomInner {
             }
             M::SetMode { mode } => {
                 if !self.can_admin(id) { return err(ErrorCode::Forbidden, "only the host can change the mode"); }
+                let mode = mode_for(mode, self.is_local);
                 self.room.mode = mode;
                 self.normalize_order();
                 if mode == RoomMode::Split {

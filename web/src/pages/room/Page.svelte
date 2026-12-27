@@ -3,6 +3,7 @@
   import { t } from '@/lib/i18n';
   import { isOnline, rtc } from '@/lib/rtc';
   import { room } from '@/lib/state/room.svelte';
+  import { hostName } from '@/lib/state/where.svelte';
   import { session, single } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
@@ -32,12 +33,13 @@
     <h1>{r.name}</h1>
     <section class="top"><Invite room={r} /><div><Members room={r} {online} {admin} /></div></section>
     {#if online}
-      <section class="two"><div><Call room={r} /></div><div><Mode room={r} {online} {admin} /></div></section>
+      <section class="two"><div><Call room={r} /></div><div><Mode room={r} {admin} /></div></section>
       <section><Check /></section>
       <section class="two"><div><h2>{t('room.enter')}</h2><EnterCode /></div><div><h2>{t('room.leave')}</h2><p class="dim">{t('room.leave_hint')}</p><Button onclick={leave}>{t('room.leave')}</Button>{#if party.can.close}<div class="end"><p class="dim">{t('room.close_about')}</p><Button variant="danger" onclick={() => (closing = true)}>{t('room.close')}</Button></div>{/if}</div></section>
       <Ask bind:open={closing} title={t('room.close_ask', { name: r.name })} hint={t('room.close_hint')} action={t('room.close')} onyes={() => { listen.forget(); room.close(); }} />
     {:else}
-      {#if !single()}<section class="two"><div><Create /></div><div class="enter"><h2>{t('room.enter')}</h2><EnterCode /></div></section>{/if}
+      {#if !single()}<p class="dim">{t('room.local_sound', { name: hostName() })}</p>
+      <section class="two"><div><Create /></div><div class="enter"><h2>{t('room.enter')}</h2><EnterCode /></div></section>{/if}
       {#if visitor}<section><h2>{t('room.leave')}</h2><p class="dim">{t('room.leave_local_hint')}</p><Button onclick={() => room.leave()}>{t('room.leave')}</Button></section>{/if}
     {/if}
   {:else if room.refused}<Refused />

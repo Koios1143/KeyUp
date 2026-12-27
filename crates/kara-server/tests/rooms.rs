@@ -813,3 +813,18 @@ async fn two_microphones_are_passed_around() {
     stage.room("nothing else changed", |r| r["transport"]["key"] == 2 && is(r, &[(&bid, "mic-2"), (&aid, "mic-1")])).await;
     s.stop().await;
 }
+
+/// 線上房間變成 local 時，只有主持人那台會播放伴奏，其他人都聽不到。
+#[tokio::test]
+async fn an_online_room_is_never_local() {
+    let s = start(Opts::default()).await;
+    let (h, _) = s.account("H", Role::Member).await;
+    let r = s.post("/rooms", Some(&h), json!({"name": "線上", "mode": "local"})).await.1;
+    assert_eq!((&r["mode"], &r["is_local"]), (&json!("turns"), &json!(false)));
+    let mut w = s.ws(json!({"kind": "singer", "room": r["code"], "token": h})).await;
+    w.send(json!({"type": "set_mode", "mode": "chain"})).await;
+    w.room("chain", |r| r["mode"] == "chain").await;
+    w.send(json!({"type": "set_mode", "mode": "local"})).await;
+    w.room("turns", |r| r["mode"] == "turns").await;
+    s.stop().await;
+}
