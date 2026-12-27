@@ -4,6 +4,7 @@
 use crate::{
     readings::{en, ja, ko, nan, yue, zh},
     text::{class, convert_chinese, detect_language, is_kana, is_opening, is_small_kana, is_word_joiner, line_language, to_hiragana, ChineseScript, Class},
+    types::RawLyrics,
 };
 use kara_core::{Lang, Line, Token};
 
@@ -28,6 +29,16 @@ pub struct AnnotateOptions<'a> {
     pub overwrite: bool,
     /// What was heard on each line ([`crate::verify::Verification::heard`]).
     pub heard: Option<&'a [Option<String>]>,
+    /// The source's romanisation of each line ([`roman_of`]). Helps to choose Japanese readings.
+    pub roman: Option<&'a [Option<String>]>,
+}
+
+/// The romanisation `raw` has for each of `lines`, found by their text: verifying cuts and
+/// reorders lines.
+pub fn roman_of(lines: &[Line], raw: &RawLyrics) -> Vec<Option<String>> {
+    let key = |s: &str| s.split_whitespace().collect::<String>();
+    let known: std::collections::HashMap<String, &String> = raw.lines.iter().filter_map(|l| Some((key(&l.text), l.roman.as_ref()?))).collect();
+    lines.iter().map(|l| known.get(&key(&text_of(l))).map(|r| (*r).clone())).collect()
 }
 
 /// Tokens, ruby and romanisation with default options. Safe to call again.
@@ -44,7 +55,8 @@ pub fn annotate_with(lines: &mut [Line], opt: &AnnotateOptions) {
     };
     for (i, l) in lines.iter_mut().enumerate() {
         let heard = opt.heard.and_then(|h| h.get(i)).and_then(|h| h.as_deref());
-        annotate_line(l, main, heard, &[], opt);
+        let roman = opt.roman.and_then(|r| r.get(i)).and_then(|r| r.as_deref());
+        annotate_line(l, main, heard, roman, &[], opt);
     }
 }
 
@@ -54,7 +66,7 @@ pub(crate) fn set_readings(lines: &mut [Line], lang: Lang, readings: &[(usize, u
     for (i, l) in lines.iter_mut().enumerate() {
         let own: Vec<_> = readings.iter().filter(|r| r.0 == i).map(|r| (r.1, r.2, r.3.clone())).collect();
         if !own.is_empty() {
-            annotate_line(l, lang, None, &own, &AnnotateOptions { lang, ..Default::default() });
+            annotate_line(l, lang, None, None, &own, &AnnotateOptions { lang, ..Default::default() });
         }
     }
 }
@@ -157,7 +169,7 @@ struct Piece {
     roman: Option<String>,
 }
 
-fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, sung: &[(usize, usize, String)], opt: &AnnotateOptions) {
+fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, roman: Option<&str>, sung: &[(usize, usize, String)], opt: &AnnotateOptions) {
     let text = text_of(l);
     let cs: Vec<char> = text.chars().collect();
     if cs.is_empty() {
@@ -188,7 +200,7 @@ fn annotate_line(l: &mut Line, main: Lang, heard: Option<&str>, sung: &[(usize, 
     let pieces = match lang {
         Lang::Ja => {
             given.retain(|g| sung.iter().all(|s| s.0 + s.1 <= g.0 || s.0 >= g.1));
-            japanese(&text, &cs, &given, heard, sung)
+            japanese(&text, &cs, &given, heard, roman, sung)
         }
         Lang::Zh | Lang::Yue | Lang::Nan => {
             let r = match lang {
@@ -241,11 +253,9 @@ fn plain(text: &str, f: impl Fn(usize, usize) -> (Option<String>, Option<String>
         .collect()
 }
 
-fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Option<&str>, sung: &[(usize, usize, String)]) -> Vec<Piece> {
+fn japanese(text: &str, cs: &[char], given: &[(usize, usize, String)], heard: Option<&str>, roman: Option<&str>, sung: &[(usize, usize, String)]) -> Vec<Piece> {
     let mut words = ja::analyze(text);
-    if let Some(h) = heard {
-        ja::apply_heard(&mut words, h);
-    }
+    ja::correct(&mut words, heard, roman);
     for (start, len, reading) in sung {
         ja::read_as(&mut words, *start, *len, reading);
     }
@@ -345,7 +355,7 @@ fn split_latin(pieces: Vec<Piece>, cs: &[char]) -> Vec<Piece> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::{RawLine, RawLyrics};
+    use crate::types::RawLine;
 
     fn line(text: &str) -> Vec<Line> {
         RawLyrics { lines: vec![RawLine::timed(text, 1000, Some(3000))], ..Default::default() }.to_lines()
