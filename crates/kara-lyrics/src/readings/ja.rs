@@ -56,8 +56,21 @@ pub struct Word {
 }
 
 /// Morphological analysis with readings. Falls back to one word per run when the
-/// dictionary is missing; check [`available`] to tell.
+/// dictionary is missing; check [`available`] to tell. A space ends a word: `今 上を` is not 今上.
 pub fn analyze(text: &str) -> Vec<Word> {
+    let mut words: Vec<Word> = Vec::new();
+    let mut at = 0;
+    for part in text.split_inclusive(char::is_whitespace) {
+        let body = part.trim_end_matches(char::is_whitespace);
+        if !body.is_empty() {
+            words.extend(analyze_part(body).into_iter().map(|w| Word { start: w.start + at, ..w }));
+        }
+        at += part.chars().count();
+    }
+    words
+}
+
+fn analyze_part(text: &str) -> Vec<Word> {
     let mut words = Vec::new();
     let text = &*modern(text);
     let offsets: Vec<usize> = text.char_indices().map(|(b, _)| b).chain([text.len()]).collect();
@@ -393,7 +406,9 @@ pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
 pub(crate) fn plausible(surface: &str, reading: &str) -> bool {
     let p = furigana(surface, reading);
     let kanji = surface.chars().filter(|c| is_han(*c)).count();
+    // A reading over more than the kanji does not end like the word is written (始まり is not はじまる).
     p.iter().filter(|x| x.1.is_some()).count() == kanji
+        && p.iter().filter(|x| x.1.is_some()).map(|x| x.0).sum::<usize>() == kanji
         && (kanji > 1 || {
             let c = surface.chars().find(|c| is_han(*c));
             c.is_some_and(|c| p.iter().find_map(|x| x.1.as_ref()).is_some_and(|r| variants(c, true, false).contains(r)))
@@ -612,5 +627,25 @@ mod tests {
         assert_eq!(read("このうんめえを信じて"), "うんめい");
         // Words fit on both sides, but no kanji of it sounds like that: the recogniser misheard.
         assert_eq!(read("このされを信じて"), "うんめい");
+    }
+    fn read(line: &str, word: &str, heard: Option<&str>) -> String {
+        let mut w = analyze(line);
+        if let Some(h) = heard {
+            apply_heard(&mut w, h);
+        }
+        w.iter().find(|w| w.surface == word).map(|w| w.reading.clone()).unwrap_or_default()
+    }
+    #[test]
+    fn a_space_ends_a_word() {
+        assert_eq!(read("今 上を向くの", "上", None), "うえ");
+        assert_eq!(read("今 上を向くの", "今", None), "いま");
+        let w = analyze(" 今　上を");
+        assert_eq!(w.iter().map(|w| (w.start, w.surface.as_str())).collect::<Vec<_>>(), [(1, "今"), (3, "上"), (4, "を")]);
+    }
+    #[test]
+    fn a_heard_reading_must_end_like_the_word() {
+        assert_eq!(read("始まりの合図だ", "始まり", Some("始まるのアイズが")), "はじまり");
+        assert_eq!(read("たまに思うの なるべくなら", "思う", Some("たまにさいのなるべくなら")), "おもう");
+        assert_eq!(read("もう行くから", "行く", Some("もうゆくから")), "ゆく");
     }
 }
