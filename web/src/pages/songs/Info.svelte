@@ -50,7 +50,7 @@
     {#if main}<Action later={song.away} disabled={!canQueue(song)} onclick={() => onadd()} />{/if}
     {#if mayInsert()}<Button onclick={() => onadd(true)}>{t('songs.add_next')}</Button>{/if}
     {#if session.me}<IconButton label={fav ? t('songs.unfavorite') : t('songs.favorite')} pressed={fav} onclick={() => session.toggleFavorite(song.id)}><Heart fill={fav ? 'currentColor' : 'none'} /></IconButton>{/if}
-    <IconButton label={lib.preview ? t('songs.preview_on') : t('songs.preview_off')} pressed={lib.preview} onclick={() => lib.togglePreview()}>{#if lib.preview}<Volume2 />{:else}<VolumeX />{/if}</IconButton>{#if main && previewer.heard === song.id}<span class="dim" role="status">{t('songs.previewing')}</span>{/if}
+    <IconButton label={lib.preview ? t('songs.preview_on') : t('songs.preview_off')} pressed={lib.preview} onclick={() => { lib.togglePreview(); if (!lib.preview) previewer.stop(); }}>{#if lib.preview}<Volume2 />{:else}<VolumeX />{/if}</IconButton>
     <IconButton label={t('common.more')} onclick={() => (more = true)}><Ellipsis /></IconButton>
   </div>
 </article>

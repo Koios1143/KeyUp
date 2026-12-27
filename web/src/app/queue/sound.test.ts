@@ -50,6 +50,6 @@ it.each([null, 'guest'])('not a member (%s): signs in and carries on afterwards'
   const y = await setup(); y.listen.resume(); await vi.advanceTimersByTimeAsync(500); expect(y.enqueue).toHaveBeenCalledExactlyOnceWith(song, { key: 2 }); expect(y.go).toHaveBeenCalledWith('/stage'); y.listen.resume(); await vi.advanceTimersByTimeAsync(500); expect(y.enqueue).toHaveBeenCalledOnce();
 });
 it('coming back without signing in does nothing', async () => { const x = await setup({ role: null }); x.listen.gate(want, x.host); x.listen.signIn(); x.listen.resume(); await vi.advanceTimersByTimeAsync(500); expect([x.create.mock.calls.length, x.listen.now]).toEqual([0, null]); });
-it('previews: only people outside may listen while the host plays', async () => {
-  for (const [o, hush] of [[{ outside: true }, false], [{}, true], [{ host: 'localhost', outside: true }, true]] as const) { const { room } = await setup(o), { hushPreview } = await import('@/lib/state/where.svelte'); room.room = mk({ current: { id: 'q' } as never, phase: 'singing', transport: { playing: true } as never }); expect(hushPreview()).toBe(hush); }
+it('previews: other devices may listen while the host plays, unless their microphone is on', async () => {
+  for (const [o, mic, hush] of [[{ outside: true }, 'off', false], [{}, 'off', false], [{}, 'on', true], [{ native: false }, 'off', true], [{ host: 'localhost' }, 'off', true]] as const) { const { room } = await setup(o), { hushPreview } = await import('@/lib/state/where.svelte'), { rtc } = await import('@/lib/rtc'); rtc.mic = mic; room.room = mk({ current: { id: 'q' } as never, phase: 'singing', transport: { playing: true } as never }); expect(hushPreview()).toBe(hush); }
 });
