@@ -298,7 +298,7 @@ impl ModelService for Importer {
         });
         let work = self.tool_work.lock().unwrap_or_else(|e| e.into_inner()).clone();
         for s in tools {
-            let needed = match s.tool { Tool::Ffmpeg => true, Tool::YtDlp | Tool::JsRuntime => all.features.online_import, Tool::Uv => worker.as_ref().is_some_and(|w| w.state != ModelState::Ready) };
+            let needed = match s.tool { Tool::Ffmpeg => true, Tool::YtDlp | Tool::JsRuntime => all.features.online_import, Tool::Uv => worker.as_ref().is_some_and(|w| w.state != ModelState::Ready), /* 建立連結時另外詢問 */ Tool::Cloudflared => false };
             if !needed { continue; }
             let w = work.get(&s.tool);
             let ready = s.usable();
@@ -353,6 +353,7 @@ impl ModelService for Importer {
         self.install_python();
         Ok(())
     }
+    fn tool_box(&self) -> Option<Tools> { Some(self.tools.clone()) }
     async fn tools(&self, check: bool) -> SvcResult<Vec<ToolInfo>> {
         if check {
             futures_util::future::join_all(Tool::ALL.map(async |t| {

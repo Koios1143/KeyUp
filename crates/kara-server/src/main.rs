@@ -22,7 +22,7 @@ struct Args {
     /// 綁定位址，覆寫「區域網路」設定，例如 0.0.0.0
     #[arg(long, env = "KARAOKE_BIND")]
     bind: Option<IpAddr>,
-    /// 首次啟動的情境：console（接電視）、personal（單人）、server（無螢幕）
+    /// 首次啟動的情境：personal（自己唱）、console（客廳）、party（派對）、friends（跟遠方朋友）、server（伺服器）
     #[arg(long, env = "KARAOKE_SCENARIO", value_parser = scenario)]
     scenario: Option<Scenario>,
     /// 無螢幕主機：在主控台印出首次設定碼
@@ -65,7 +65,7 @@ struct Args {
     #[arg(long)]
     reset_owner_pin: bool,
 }
-fn scenario(s: &str) -> Result<Scenario, String> { serde_json::from_value(serde_json::Value::String(s.into())).map_err(|_| "可用值：console、personal、server".into()) }
+fn scenario(s: &str) -> Result<Scenario, String> { serde_json::from_value(serde_json::Value::String(s.into())).map_err(|_| "可用值：personal、console、party、friends、server".into()) }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {

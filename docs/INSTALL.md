@@ -196,7 +196,7 @@ For every option, run `karaoke-server --help`.
 | `KARAOKE_DATA`, `KARAOKE_MODELS` | Data folder and models folder |
 | `KARAOKE_PORT`, `KARAOKE_HTTPS_PORT` | Ports, 7800 and 7843 by default |
 | `KARAOKE_BIND` | Address to listen on, for example `0.0.0.0` |
-| `KARAOKE_SCENARIO` | Scenario for the first launch: `console`, `personal` or `server` |
+| `KARAOKE_SCENARIO` | Scenario for the first launch: `personal` (just me), `console` (living room), `party`, `friends` (friends far away) or `server` |
 | `KARAOKE_HEADLESS` | `true` prints the setup code in the console |
 | `KARAOKE_ALLOW_HOST` | More host names to allow, separated by commas |
 | `KARAOKE_TRUSTED_PROXY` | Reverse proxies on another computer or in a container, separated by commas, for example `192.168.1.5`. Enter only the address of the proxy, never a whole range |
@@ -227,6 +227,23 @@ With an NVIDIA graphics card, first install the driver and the [NVIDIA Container
 docker build -f packaging/docker/Dockerfile -t karaoke-server .
 docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d --build
 ```
+
+## Friends outside your home
+
+Open an online room and choose "Invite friends". There are three ways. The app explains each one step by step with pictures, at `/help/hosting` or through "How it works" next to the button.
+
+| Way | Good for | How |
+|---|---|---|
+| Invite link | Singing together now and then | One press. KeyUp starts a Cloudflare quick tunnel and shows an https address. If `cloudflared` is not installed, KeyUp asks before downloading it. No account and no router settings |
+| Your own address | Singing together often | Point a tunnel or reverse proxy at KeyUp, for example a named Cloudflare Tunnel with the service `http://localhost:7800`. Enter the address under Settings → "Network" → "Public address" and choose "Check". Invitations then use it |
+| Same Wi-Fi | Friends next to you | Turn on "Local network access" and let them scan the QR code |
+
+- The invite link is new each time and ends when the last online room is closed, when you turn it off, or when KeyUp quits. Cloudflare offers these links for testing, without any guarantee, and allows at most 200 requests at once. Use your own address for regular evenings.
+- Everything sent through either address passes through Cloudflare. Its terms may limit serving large amounts of audio.
+- People who come through the link always count as external: they need the room code or an account.
+- The host uploads about 4 Mbps for each friend while a song plays, about 110 MB per 4-minute song. 40 Mbps of upload is enough for about 8 friends.
+- Voices go directly between devices. Some networks block that; songs, lyrics and scores still work. KeyUp does not include a TURN server, but you can enter your own under Settings → "Network".
+- If a friend cannot connect, "Check connection" on the join page says why.
 
 ## HTTPS and phone microphones
 

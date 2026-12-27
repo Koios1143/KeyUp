@@ -8,7 +8,7 @@ export default {
     network: '讓手機與其他裝置連線。', party: '點歌順序、每人上限，以及誰可以切歌與插播。', users: '帳號、權限與 PIN。', library: '歌曲存放位置、用量，以及備份。', api: '讓其他程式控制這套系統。', about: '版本與授權。',
   },
   items: {
-    scenario: { l: '使用情境', h: '一次套用一組預設值。之後每項都能單獨修改。' }, host_name: { l: '主機名稱', h: '其他人加入時，會在手機與房間看到這個名稱。' },
+    scenario: { l: '使用情境', h: '一起換掉的一組設定。每個情境會記得你改過的內容。' }, start: { l: '打開後的畫面', h: '在這台電腦打開 KeyUp 時先看到哪裡。' }, host_name: { l: '主機名稱', h: '其他人加入時，會在手機與房間看到這個名稱。' },
     f_microphone: { l: '麥克風', h: '在這台主機收音。關閉後只播放。' }, f_phone_mic: { l: '手機麥克風', h: '可以把手機當麥克風。關閉後只能使用接在主機的麥克風。' }, f_scoring: { l: '評分', h: '偵測音高並計算分數。' }, f_video: { l: '影片', h: '播放歌曲與輪播背景的影片。關閉後只顯示圖片，可減輕負擔。' }, f_phone_remote: { l: '手機遙控', h: '用手機點歌、切歌與調整音量。' }, f_online_rooms: { l: '單房間模式', h: '只留主機的房間，不能另開線上房間。打開時，現有的線上房間會關閉。' },
     f_online_import: { l: '線上匯入', h: '從 YouTube 與 Bilibili 搜尋與下載。關閉後仍可匯入檔案。' }, f_accounts: { l: '使用者帳號', h: '讓其他人建立帳號，保留成績與收藏。' }, f_approve_accounts: { l: '新帳號需要核准', h: '自己註冊的帳號要由擁有者核准。核准前可以用訪客的權限點歌與演唱。' }, f_guests: { l: '訪客', h: '不建立帳號也能加入，離開後不保留紀錄。' }, f_recording: { l: '錄音', h: '允許保存演唱錄音。' }, f_public_api: { l: '公開 API', h: '允許其他程式透過 API 控制。' },
     engine: { l: '音訊引擎', h: '原生延遲較低，由主機直接收音；瀏覽器在目前裝置收音與播放。' }, output: { l: '輸出裝置', h: '伴奏從這裡播放。' }, exclusive: { l: 'WASAPI 獨佔模式', h: '延遲更低，但其他程式會沒有聲音。' }, buffer: { l: '緩衝大小', h: '越小延遲越低；出現雜音時調大。' }, master: { l: '主音量', h: '伴奏與人聲的總音量。' },
@@ -37,10 +37,7 @@ export default {
     bad: { type: '不支援這個格式，或檔案已損壞。請使用 JPEG、PNG、WebP 圖片，或 MP4、MOV、WebM、MKV 影片。', size: '檔案超過 500 MB。', long: '影片超過 30 分鐘。', tools: '這個格式需要先在主機下載 FFmpeg。可以改用 MP4 或 WebM。', lost: '連線中斷。主機會繼續處理，完成後會出現在清單。', empty: '檔案是空的。', count: '已達 {n} 個上限。請先刪除不需要的檔案。' },
     move: '移動「{name}」，第 {n} 個，共 {total} 個', drag: '拖曳或按方向鍵調整順序', moved: '已移到第 {n} 個', remove: '刪除「{name}」', removed: '已刪除「{name}」', remove_ask: '刪除「{name}」？', remove_hint: '檔案會從主機刪除，無法復原。',
   },
-  scenario: {
-    console: { l: '主機接電視', h: '接電視、喇叭與麥克風，手機點歌。' }, personal: { l: '自己使用', h: '在這台電腦前唱，不開放其他裝置。' }, server: { l: '架設伺服器', h: '主機沒有螢幕，大家用自己的裝置連線演唱。' },
-    host_ph: 'KeyUp', host_long: '主機名稱最多 40 個字。', turns_on: '開啟', turns_off: '關閉', lan: '區域網路', https: 'HTTPS', fair: '大家輪流', bleed: '消除喇叭漏音', applied: '已套用「{name}」', changed: '目前有 {n} 項與預設不同：{list}', reapply: '套用預設值', features: '功能',
-  },
+  scenario: { host_ph: 'KeyUp', host_long: '主機名稱最多 40 個字。', features: '功能' },
   audio: {
     output_title: '輸出', mic_title: '麥克風', latency_title: '延遲', engine_auto: '自動', engine_native: '原生', engine_browser: '瀏覽器', device_default: '系統預設', here: '目前列出的是這個裝置的音訊裝置。', allow: '允許使用麥克風', allow_hint: '瀏覽器需要授權，才能列出麥克風並顯示音量。', denied: '麥克風權限被拒絕。請在瀏覽器網址列旁的權限設定改為允許。', insecure: '這個網址不是 HTTPS，瀏覽器不允許使用麥克風。', none: '找不到麥克風。請接上後再試。', refresh: '重新整理裝置', native_failed: '無法取得主機的音訊裝置。',
     add: '新增麥克風', remove: '移除', removed: '已移除「{name}」', name: '名稱', device: '裝置', channel: '聲道', channel_n: '第 {n} 聲道', gain: '麥克風增益', owner: '使用者', owner_any: '每首指定', enabled: '啟用', level: '輸入音量', level_low: '太小聲', level_ok: '正常', level_high: '太大聲，請調低', level_none: '沒有聲音', no_level: '主機的麥克風音量只能在主機的瀏覽器上顯示。', mic_n: '麥克風 {n}', empty: '還沒有設定麥克風', missing: '（未連接）', frames: '{n}（{ms} ms）',

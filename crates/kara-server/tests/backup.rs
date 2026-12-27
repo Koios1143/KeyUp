@@ -41,6 +41,8 @@ async fn sing(s: &Server, t: &str, song: &str, total: f64) -> String {
 }
 fn undos(s: &Server) -> usize { backup::copies(&s.dir).iter().filter(|x| x.kind == backup::CopyKind::BeforeRestore).count() }
 fn temps(s: &Server) -> usize { std::fs::read_dir(s.dir.join("backups")).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("tmp-")).count() }
+/// 傳完最後一段之後，伺服器才刪除暫存檔；電腦忙的時候會晚一點。
+async fn no_temps(s: &Server) { for _ in 0..100 { if temps(s) == 0 { return; } tokio::time::sleep(std::time::Duration::from_millis(50)).await; } panic!("{} temporary files are left", temps(s)); }
 fn png() -> Vec<u8> { let mut o = std::io::Cursor::new(vec![]); image::RgbImage::from_pixel(64, 64, image::Rgb([200, 10, 10])).write_to(&mut o, image::ImageFormat::Png).unwrap(); o.into_inner() }
 async fn person(s: &Server, t: &str) -> Value { s.get("/me", Some(t)).await.1 }
 fn names(v: &Value) -> Vec<&str> { v.as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect() }
@@ -71,7 +73,7 @@ async fn moves_to_another_computer() {
     assert!(secrets.len() >= 4);
     for x in secrets.iter().map(String::as_str).chain([token.as_str(), "argon2", "TURN-SECRET", "路人", "ice_servers", "compute_host", "prefer_hosts", "cert_path"]) { assert!(!text.contains(x), "{x}"); }
     // 下載用的暫存檔已經清掉
-    assert_eq!(temps(&a), 0);
+    no_temps(&a).await;
 
     // 新電腦：曲庫少了 song-1，song-0 用別的編號匯入過
     let b = start(Opts::default()).await;
@@ -321,7 +323,7 @@ async fn bad_files_change_nothing() {
     }
     assert_eq!(state(&s, &o).await, before);
     assert_eq!(undos(&s), 0);
-    assert_eq!(temps(&s), 0, "temporary files are left");
+    no_temps(&s).await;
     // 過大的值被限制，不認得的欄位略過
     let f = edit(|l| { at(l, "account")["xp"] = json!(1e300); at(l, "account")["later"] = json!(1); at(l, "performance")["xp"] = json!(-5); at(l, "performance")["data"]["score"]["total"] = json!(900.0); });
     restore(&s, &o, f, json!({"mode": "replace"})).await;

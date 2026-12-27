@@ -7,9 +7,15 @@ use serde_json::{Value, json};
 pub fn server_info(app: &App) -> ServerInfo {
     let s = app.settings();
     let (urls, secure_urls) = app.net.urls(&s.network);
-    ServerInfo { outside: false, name: PRODUCT_NAME.into(), host_name: s.party.host_name.clone(), version: env!("CARGO_PKG_VERSION").into(), setup_done: s.setup_done, features: s.features.clone(), urls, secure_urls, native_audio: app.native_active(), ice_servers: s.network.ice_servers.iter().filter(|x| x.credential.is_none()).cloned().collect() }
+    ServerInfo { outside: false, name: PRODUCT_NAME.into(), host_name: s.party.host_name.clone(), version: env!("CARGO_PKG_VERSION").into(), setup_done: s.setup_done, features: s.features.clone(), urls, secure_urls, own_url: s.network.public_url.as_ref().and_then(|u| url::Url::parse(u).ok()).map(|u| u.origin().ascii_serialization()), link: app.tunnel.url(), native_audio: app.native_active(), scenario: None, start: None, ice_servers: s.network.ice_servers.iter().filter(|x| x.credential.is_none()).cloned().collect() }
 }
-pub async fn info(State(app): State<AppState>, auth: Auth) -> Json<ServerInfo> { Json(ServerInfo { outside: auth.peer.outside(), ..server_info(&app) }) }
+pub async fn info(State(app): State<AppState>, auth: Auth) -> Json<ServerInfo> {
+    let mut i = ServerInfo { outside: auth.peer.outside(), ..server_info(&app) };
+    // 猜到邀請連結的人不需要知道家裡的位址。
+    if auth.peer.tunnel && auth.profile.is_none() { (i.urls, i.secure_urls, i.own_url) = (vec![], vec![], None); }
+    if auth.owner().is_ok() { let s = app.settings(); (i.scenario, i.start) = (Some(s.scenario), Some(s.start)); }
+    Json(i)
+}
 
 #[derive(serde::Serialize)]
 pub struct SetupStatus { setup_done: bool, /** 這個裝置可以直接設定，不需要設定碼 */ allowed: bool, /** 只有在主機上才看得到，用來顯示在畫面上 */ code: Option<String>, scenario: Scenario, library_path: Option<String> }
@@ -70,7 +76,7 @@ pub async fn settings(State(app): State<AppState>, auth: Auth) -> ApiResult<Json
 pub async fn patch_settings(State(app): State<AppState>, auth: Auth, Body(mut p): Body<Value>) -> ApiResult<Json<AppSettings>> {
     auth.owner_or_setup(&app)?;
     settings::upgrade(&mut p);
-    if p.get("setup_done").is_some() { return Err(AppError::invalid("setup_done cannot be changed")); }
+    if let Some(k) = ["setup_done", "scenes"].iter().find(|k| p.get(**k).is_some()) { return Err(AppError::invalid(format!("{k} cannot be changed"))); }
     let _guard = app.settings_lock.lock().await;
     app.save_mics();
     let old = app.settings();
@@ -80,10 +86,39 @@ pub async fn patch_settings(State(app): State<AppState>, auth: Auth, Body(mut p)
     // 只檢查有更動的時候，換了硬體的主機仍然可以改其他設定。
     let picks = |s: &AppSettings| (s.models.tier, s.models.overrides.clone(), s.models.split_backing);
     if picks(&new) != picks(&old) { app.services.models.check(&new.models).await?; }
+    let r = change(&app, &auth, &old, new).await?;
+    Ok(Json(r))
+}
+/// 換上新的設定並存檔。會讓別人連得到這台時，擁有者的 PIN 要夠長。
+async fn change(app: &AppState, auth: &Auth, old: &AppSettings, new: AppSettings) -> ApiResult<AppSettings> {
     if new.network.lan && !old.network.lan && auth.profile.as_ref().is_some_and(|o| !o.has_pin) { return Err(AppError::invalid("set an owner PIN before turning on LAN access")); }
     if app.reachable(&new.network) && !app.reachable(&old.network) && app.db.read(profiles::short_owner_pin).await? { return Err(profiles::too_short()); }
     app.apply_settings(new).await?;
-    Ok(Json(settings::public(&app.settings())))
+    Ok(settings::public(&app.settings()))
+}
+pub async fn scenes(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Scenes>> {
+    auth.owner()?;
+    let s = app.settings();
+    Ok(Json(Scenes { current: s.scenario, scenes: Scenario::ALL.map(|id| {
+        let (x, preset) = (s.scene(id, false), s.scene(id, true));
+        Scene { id, used: id == s.scenario || s.scenes.contains_key(&id), native: app.native_for(id, x.engine), settings: x, preset_native: app.native_for(id, preset.engine), preset }
+    }).into() }))
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Switch { scenario: Scenario, /** 切換時順便改的項目 */ #[serde(default)] adjust: Option<Value>, /** 回到預設值，不用上次的 */ #[serde(default)] reset: bool }
+/// 一次換完並只存檔一次，中斷時不會只換一半。
+pub async fn switch_scene(State(app): State<AppState>, auth: Auth, Body(b): Body<Switch>) -> ApiResult<Json<AppSettings>> {
+    auth.owner()?;
+    let _guard = app.settings_lock.lock().await;
+    app.save_mics();
+    let old = app.settings();
+    let mut to = old.scene(b.scenario, b.reset);
+    if let Some(p) = b.adjust { to = settings::patch(&to, &p, &[])?; }
+    let mut new = (*old).clone();
+    new.switch(b.scenario, &to);
+    settings::validate(&mut new)?;
+    Ok(Json(change(&app, &auth, &old, new).await?))
 }
 
 pub async fn models(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<ModelInfo>>> {
@@ -199,7 +234,7 @@ pub async fn tls(State(app): State<AppState>, auth: Auth) -> Json<Value> {
         { "platform": "linux", "steps": steps(&["下載憑證檔", "在瀏覽器設定的「憑證」→「授權單位」匯入，並勾選信任用於識別網站"]) },
     ]) };
     Json(json!({
-        "mode": n.https, "active": app.net.address(true).is_some(), "secure_urls": app.net.urls(&n).1,
+        "mode": n.https, "active": app.net.address(true).is_some(), "secure_urls": if auth.peer.tunnel && auth.profile.is_none() { vec![] } else { app.net.urls(&n).1 },
         "ca_url": self_signed.then_some("/api/v1/tls/ca.crt"), "instructions": instructions,
         "error": app.net.https_error().filter(|_| owner),
         "tailscale_name": if owner { tls::tailscale_name().await } else { None },

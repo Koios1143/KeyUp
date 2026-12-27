@@ -10,6 +10,7 @@
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Field from '@/lib/ui/Field.svelte';
+  import { ConnectionCheck } from '@/lib/net-check';
   import EnterCode from '../room/EnterCode.svelte';
 
   let { params }: { params: Record<string, string> } = $props();
@@ -46,7 +47,7 @@
     {#if error === 'not_found' || error === 'invalid_input' || error === 'room_code_required'}
       <h1>{t('room.join.wrong', { code })}</h1><p class="dim">{t('room.join.wrong_hint')}</p><EnterCode />
     {:else if error}
-      <h1>{t('room.join.failed')}</h1><p class="dim" role="alert">{t(`error.${error}` as 'error.internal')}</p><div><Button variant="primary" onclick={() => load(code)}>{t('common.retry')}</Button></div>
+      <h1>{t('room.join.failed')}</h1><p class="dim" role="alert">{t(`error.${error}` as 'error.internal')}</p><div><Button variant="primary" onclick={() => load(code)}>{t('common.retry')}</Button></div><ConnectionCheck {code} auto />
     {:else if !r && me}<p class="dim" role="status">{t('common.loading')}</p>
     {:else}
       <div><h1>{r ? t('room.join.title', { name: r.name }) : t('room.join.enter')}</h1><p class="dim num">{t('room.code')} {r?.code ?? code}</p></div>
@@ -59,6 +60,7 @@
           <Field bind:value={name} label={t('room.join.name')} hint={t('room.join.name_hint')} placeholder={nextName} maxlength={24} autocomplete="nickname" enterkeyhint="go" /><Button type="submit" variant="primary" wide {busy}>{t('room.join.go')}</Button><Button variant="ghost" href={next}>{t('room.join.sign_in')}</Button>
         {:else}<p>{t('room.join.no_guests')}</p><Button variant="primary" wide href={next}>{t('room.join.sign_in')}</Button>{/if}
       </form>
+      <details><summary>{t('link.check.title')}</summary><ConnectionCheck {code} /></details>
     {/if}
   </div>
 </main>
@@ -66,5 +68,5 @@
 <style>
   main { position: relative; min-height: 100dvh; display: grid; align-items: end; padding: 24px var(--gut) calc(40px + env(safe-area-inset-bottom)); } .bg { position: absolute; inset: 0; background-size: cover; background-position: center; -webkit-mask: linear-gradient(rgb(0 0 0 / .75), transparent 62%); mask: linear-gradient(rgb(0 0 0 / .75), transparent 62%); }
   .col { position: relative; display: grid; gap: 22px; width: 100%; max-width: 420px; margin: 0 auto; } h1 { font-size: calc(32px * var(--scale)); overflow-wrap: anywhere; } .here { display: flex; align-items: center; gap: 14px; } .faces { display: flex; flex: none; } .faces > :global(* + *) { margin-left: -12px; } .here b, .here small { display: block; } small { font-size: var(--t-xs); color: var(--ink-2); }
-  form { display: grid; gap: 12px; } @media (min-width: 760px) { main { align-items: center; } }
+  form { display: grid; gap: 12px; } summary { display: inline-flex; align-items: center; min-height: 44px; color: var(--ink-2); font-weight: 700; cursor: pointer; } summary:hover { color: var(--ink); } details[open] summary { margin-bottom: 6px; } @media (min-width: 760px) { main { align-items: center; } }
 </style>

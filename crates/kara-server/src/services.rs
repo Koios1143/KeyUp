@@ -142,6 +142,8 @@ pub trait ModelService: Send + Sync {
     async fn repair_python(&self) -> SvcResult<()>;
     /// 獨立執行的工具。`check` 時上網查有沒有新版。
     async fn tools(&self, check: bool) -> SvcResult<Vec<ToolInfo>>;
+    /// 工具清單存在同一個檔案，其他地方要用工具時從這裡拿，不能另外開一份。
+    fn tool_box(&self) -> Option<kara_media::Tools> { None }
     /// 立即返回，進度從 `tools` 取得。
     async fn update_tool(&self, id: &str) -> SvcResult<()>;
     /// 換回上一個版本。
@@ -294,8 +296,27 @@ pub trait Lyrics: Send + Sync {
     fn rewrite_line(&self, line: &mut Line, text: &str, lang: Lang);
 }
 
+/// 邀請連結的工具說了什麼。
+#[derive(Debug)]
+pub enum LinkEvent { Url(String), /** 已經接上，網址可以用了 */ Joined, Trouble(LinkProblem, String) }
+/// 替主機建立外面連得到的網址。
+#[async_trait]
+pub trait LinkService: Send + Sync {
+    /// 已經有的程式。不會下載。
+    async fn program(&self) -> Option<PathBuf>;
+    /// 要下載什麼，給房主看。
+    fn tool(&self) -> PlanItem;
+    async fn download(&self, progress: &(dyn Fn(f32) + Send + Sync), cancel: &CancellationToken) -> SvcResult<PathBuf>;
+    /// 把外面的要求轉到 127.0.0.1 的 `port`，直到 `cancel` 或程式自己結束。
+    async fn run(&self, program: &std::path::Path, port: u16, cancel: &CancellationToken, say: &(dyn Fn(LinkEvent) + Send + Sync)) -> SvcResult<()>;
+    /// 連到 `url` 的 `/ping`，回傳它的答案。`quick` 是剛建立的臨時網址。
+    async fn ask(&self, url: &str, nonce: &str, quick: bool) -> Result<String, LinkProblem>;
+    fn pace(&self) -> crate::tunnel::Pace { Default::default() }
+}
+
 #[derive(Clone)]
 pub struct Services {
+    pub link: Arc<dyn LinkService>,
     pub imports: Arc<dyn ImportService>,
     pub search: Arc<dyn MediaSearch>,
     pub models: Arc<dyn ModelService>,

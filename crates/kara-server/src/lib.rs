@@ -28,6 +28,7 @@ pub mod services;
 pub mod settings;
 pub mod state;
 pub mod tls;
+pub mod tunnel;
 pub mod util;
 pub mod ws;
 
@@ -95,6 +96,7 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     let mut services = match (cfg.services.clone(), &cfg.demo) {
         (Some(s), _) => s,
         (None, Some(d)) => services::Services {
+            link: Arc::new(adapters::Cloudflared::new(&cfg.data_dir, Arc::new(services::Unavailable::default()))),
             imports: demo::fakes::DemoImports::new(library, Duration::from_millis(350)), search: Arc::new(demo::fakes::DemoSearch), models: Arc::new(demo::fakes::DemoModels::default()),
             audio: Arc::new(demo::audio::DemoAudio::new(d.native_audio)), archives: adapters::LazyArchives::new(cfg.clone(), settings.clone()), takes: adapters::takes(&cfg, &settings), lyrics: Arc::new(services::BasicLyrics),
         },

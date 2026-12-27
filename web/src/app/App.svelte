@@ -6,6 +6,7 @@
   import { turn } from '@/lib/ui/motion';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
+  import { ConnectionCheck } from '@/lib/net-check';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
   import LyricPicker from './lyrics/LyricPicker.svelte';
@@ -19,6 +20,7 @@
   import { watchExports } from '@/lib/take/exports.svelte';
   import { watchSwitches } from './switches.svelte';
   import { go, router } from './router.svelte';
+  import { firstPage } from './start';
   import Shell from './Shell.svelte';
 
   let Page = $state.raw<Component<{ params: Record<string, string> }> | null>(null);
@@ -32,7 +34,7 @@
   $effect.pre(() => { document.documentElement.lang = words.id; document.querySelector('link[rel="manifest"]')?.setAttribute('href', manifest(words.id)); });
   const boot = () => session.load().then(() => {
     if (session.failed) return;
-    if (session.info && !session.info.setup_done && router.path !== '/setup') go('/setup', true);
+    if (session.info && !session.info.setup_done && router.path !== '/setup') go('/setup', true); else firstPage();
     if (import.meta.env.MODE !== 'mock') room.start();
   });
   boot();
@@ -54,7 +56,7 @@
 </script>
 
 {#if session.failed}
-  <Empty title={t('common.cannot_connect')} hint={t('common.cannot_connect_hint')}><Button onclick={boot}>{t('common.retry')}</Button></Empty>
+  <Empty title={t('common.cannot_connect')} hint={t('common.cannot_connect_hint')}><Button onclick={boot}>{t('common.retry')}</Button></Empty><div class="why"><ConnectionCheck auto /></div>
 {:else if session.ready}
   <Shell bare={chrome === 'bare'}>
     {#if failed}<Empty title={t('common.page_failed')} hint={t('common.page_failed_hint')}><Button variant="primary" onclick={again}>{t('common.retry')}</Button></Empty>{:else if Page}<Page {params} />{:else if !router.match}<Empty title={t('common.not_found')}><Button href="/">{t('common.go_songs')}</Button></Empty>{/if}
@@ -64,3 +66,5 @@
 {#if session.ready && chrome === 'full'}<OrderedPanel />{/if}
 {#if session.ready}<LyricPicker /><WhichSong /><WhereSound />{/if}
 <Toasts />
+
+<style>.why { display: grid; justify-content: center; padding: 0 var(--gut) 40px; }</style>

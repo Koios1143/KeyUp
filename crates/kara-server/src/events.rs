@@ -320,7 +320,7 @@ pub fn performance(song: &Song, part: Part, score: Option<ScoreResult>) -> Perfo
 
 /// 其他頁面用得到的設定改變時，通知每個連線再讀一次。訊息不含內容，私人設定改變時不送；連續的修改合成一則，改了又改回來也不送。
 pub async fn info(app: AppState) {
-    let shown = |app: &App| { let s = app.settings(); (crate::api::system::server_info(app), s.party.clone(), s.backgrounds.clone()) };
+    let shown = |app: &App| { let s = app.settings(); (crate::api::system::server_info(app), s.party.clone(), s.backgrounds.clone(), s.scenario, s.start) };
     let mut last = shown(&app);
     loop {
         tokio::select! { _ = app.info.notified() => {} _ = app.shutdown.cancelled() => return }

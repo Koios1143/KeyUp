@@ -57,7 +57,7 @@ impl ServerPeek {
     pub fn read(data: &Path) -> Self {
         let v: serde_json::Value = std::fs::read(data.join("settings.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let scenario = v["scenario"].as_str().unwrap_or("personal");
-        let d = kara_core::AppSettings::for_scenario(match scenario { "console" => kara_core::Scenario::Console, "server" => kara_core::Scenario::Server, _ => kara_core::Scenario::Personal }, String::new());
+        let d = kara_core::AppSettings::for_scenario(serde_json::from_value(v["scenario"].clone()).unwrap_or_default(), String::new());
         Self {
             setup_done: v["setup_done"].as_bool().unwrap_or(false),
             personal: scenario == "personal",

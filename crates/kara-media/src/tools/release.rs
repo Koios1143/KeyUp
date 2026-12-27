@@ -99,6 +99,25 @@ fn uv_asset(p: Platform) -> String {
     }
 }
 
+/// cloudflared publishes no checksum file, so version and SHA-256 are fixed here and only change with a new KeyUp.
+/// The digests are those GitHub computes for the files of the release (`digest` in its API).
+const CLOUDFLARED: &str = "2026.12.2";
+/// (system, arm64, file, bytes, SHA-256)
+const CLOUDFLARED_FILES: [(Os, bool, &str, u32, &str); 5] = [
+    (Os::Windows, false, "cloudflared-windows-amd64.exe", 56_006_800, "6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264"),
+    (Os::Macos, false, "cloudflared-darwin-amd64.tgz", 22_082_726, "f64432dc7b116f78f70853900cc2bb2fd8bc2d9b38acd704b23dcdce2cacfa97"),
+    (Os::Macos, true, "cloudflared-darwin-arm64.tgz", 20_120_113, "9a01239dc2fbdb1af4b7ea7230db612069ae2e6a2ca4466ee70e18b04b7156e3"),
+    (Os::Linux, false, "cloudflared-linux-amd64", 40_733_367, "758796d8fdea3c095a6899865e50a7a80b99d12d63a6e0e881ac14dcb1da51c2"),
+    (Os::Linux, true, "cloudflared-linux-arm64", 38_129_246, "4dcab96c353485a9b7f3919c2762f2875560553469460c821a696b6f16e2d947"),
+];
+fn cloudflared_file(p: Platform) -> Option<&'static (Os, bool, &'static str, u32, &'static str)> {
+    CLOUDFLARED_FILES.iter().find(|f| f.0 == p.os && f.1 == p.arm64)
+}
+/// Size of the download for this machine.
+pub fn cloudflared_megabytes() -> f64 {
+    Platform::current().ok().and_then(cloudflared_file).map_or(40.0, |f| f64::from(f.3) / 1e6)
+}
+
 /// `<sha256>  <name>` lines, with or without the `*` binary marker.
 pub fn sums(text: &str) -> impl Iterator<Item = (String, &str)> {
     text.lines().filter_map(|l| {
@@ -198,6 +217,14 @@ impl Resolver<'_> {
                 let sha256 = any_sha256(&self.text(&format!("{base}/{name}.{ext}")).await?).ok_or_else(no_sum)?;
                 Ok(Release { version, files: vec![ReleaseFile { url: format!("{base}/{name}"), name, sha256 }] })
             }
+            Tool::Cloudflared => {
+                if version.is_some_and(|v| v != CLOUDFLARED) {
+                    return Err(MediaError::new(ErrorCode::NotFound, format!("only cloudflared {CLOUDFLARED} is offered")));
+                }
+                let (_, _, name, _, sha256) = cloudflared_file(self.platform).ok_or_else(|| MediaError::unsupported("cloudflared has no build for this system"))?;
+                let url = format!("{}/cloudflare/cloudflared/releases/download/{CLOUDFLARED}/{name}", self.origins.github);
+                Ok(Release { version: CLOUDFLARED.into(), files: vec![ReleaseFile { name: (*name).into(), url, sha256: (*sha256).into() }] })
+            }
             Tool::Ffmpeg if self.platform.os == Os::Macos => {
                 let page = self.text(&format!("{}/", self.origins.mac_ffmpeg)).await?;
                 let (found, dir) = pick_mac(&page, self.platform.arm64).ok_or_else(|| MediaError::new(ErrorCode::SourceUnavailable, "no macOS ffmpeg build found"))?;
@@ -267,6 +294,20 @@ mod tests {
                 assert!(uv_asset(p).starts_with("uv-"));
             }
         }
+    }
+
+    #[test]
+    fn cloudflared_is_pinned_for_every_platform() {
+        for (os, arm64) in [(Os::Windows, false), (Os::Macos, false), (Os::Macos, true), (Os::Linux, false), (Os::Linux, true)] {
+            let f = cloudflared_file(Platform { os, arm64, musl: false }).unwrap();
+            assert!(f.4.len() == 64 && f.4.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()) && f.3 > 10_000_000);
+        }
+        // Cloudflare offers no Windows build for ARM.
+        assert!(cloudflared_file(Platform { os: Os::Windows, arm64: true, musl: false }).is_none());
+        let mut all: Vec<_> = CLOUDFLARED_FILES.iter().map(|f| f.4).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(all.len(), 5);
     }
 
     #[test]

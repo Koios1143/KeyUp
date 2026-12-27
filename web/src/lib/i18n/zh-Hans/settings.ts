@@ -11,7 +11,7 @@ export default {
     network: '让手机和其他设备连接。', party: '点歌顺序、每人上限，以及谁可以切歌和插播。', users: '账号、权限和 PIN。', library: '歌曲存放位置、用量，以及备份。', api: '让其他程序控制这套系统。', about: '版本和许可。',
   },
   items: {
-    scenario: { l: '使用场景', h: '一次应用一组默认值。之后每项都能单独修改。' }, host_name: { l: '主机名称', h: '其他人加入时，会在手机和房间中看到这个名称。' },
+    scenario: { l: '使用场景', h: '一起更换的一组设置。每个场景会记得你改过的内容。' }, start: { l: '打开后的画面', h: '在这台电脑打开 KeyUp 时先看到哪里。' }, host_name: { l: '主机名称', h: '其他人加入时，会在手机和房间中看到这个名称。' },
     f_microphone: { l: '麦克风', h: '在这台主机上收音。关闭后只播放。' }, f_phone_mic: { l: '手机麦克风', h: '可以把手机当麦克风。关闭后只能使用接在主机上的麦克风。' }, f_scoring: { l: '评分', h: '检测音高并计算分数。' }, f_video: { l: '视频', h: '播放歌曲和轮播背景的视频。关闭后只显示图片，可减轻负担。' }, f_phone_remote: { l: '手机遥控', h: '用手机点歌、切歌和调整音量。' }, f_online_rooms: { l: '单房间模式', h: '只保留主机的房间，不能另开在线房间。打开时，现有的在线房间会关闭。' },
     f_online_import: { l: '在线导入', h: '从 YouTube 和 Bilibili 搜索和下载。关闭后仍可导入文件。' }, f_accounts: { l: '用户账号', h: '让其他人创建账号，保留成绩和收藏。' }, f_approve_accounts: { l: '新账号需要批准', h: '自行注册的账号需要所有者批准。批准前可以用访客的权限点歌和演唱。' }, f_guests: { l: '访客', h: '不创建账号也能加入，离开后不保留记录。' }, f_recording: { l: '录音', h: '允许保存演唱录音。' }, f_public_api: { l: '公开 API', h: '允许其他程序通过 API 控制。' },
     engine: { l: '音频引擎', h: '原生延迟较低，由主机直接收音；浏览器则在当前设备上收音和播放。' }, output: { l: '输出设备', h: '伴奏从这里播放。' }, exclusive: { l: 'WASAPI 独占模式', h: '延迟更低，但其他程序会没有声音。' }, buffer: { l: '缓冲大小', h: '越小延迟越低；出现杂音时调大。' }, master: { l: '主音量', h: '伴奏和人声的总音量。' },
@@ -40,10 +40,7 @@ export default {
     bad: { type: '不支持这个格式，或文件已损坏。请使用 JPEG、PNG、WebP 图片，或 MP4、MOV、WebM、MKV 视频。', size: '文件超过 500 MB。', long: '视频超过 30 分钟。', tools: '这个格式需要先在主机上下载 FFmpeg。可以改用 MP4 或 WebM。', lost: '连接已断开。主机会继续处理，完成后会出现在列表中。', empty: '文件是空的。', count: '已达到 {n} 个上限。请先删除不需要的文件。' },
     move: '移动“{name}”，第 {n} 个，共 {total} 个', drag: '拖动或按方向键调整顺序', moved: '已移到第 {n} 个', remove: '删除“{name}”', removed: '已删除“{name}”', remove_ask: '删除“{name}”？', remove_hint: '文件会从主机删除，无法恢复。',
   },
-  scenario: {
-    console: { l: '主机接电视', h: '接电视、音箱和麦克风，手机点歌。' }, personal: { l: '个人使用', h: '在这台电脑前唱，不允许其他设备连接。' }, server: { l: '架设服务器', h: '主机没有屏幕，大家用自己的设备连接演唱。' },
-    host_ph: 'KeyUp', host_long: '主机名称最多 40 个字。', turns_on: '开启', turns_off: '关闭', lan: '局域网', https: 'HTTPS', fair: '大家轮流', bleed: '消除音箱漏音', applied: '已应用“{name}”', changed: '当前有 {n} 项与默认不同：{list}', reapply: '应用默认值', features: '功能',
-  },
+  scenario: { host_ph: 'KeyUp', host_long: '主机名称最多 40 个字。', features: '功能' },
   audio: {
     output_title: '输出', mic_title: '麦克风', latency_title: '延迟', engine_auto: '自动', engine_native: '原生', engine_browser: '浏览器', device_default: '系统默认', here: '当前列出的是这台设备的音频设备。', allow: '允许使用麦克风', allow_hint: '浏览器需要授权，才能列出麦克风并显示音量。', denied: '麦克风权限被拒绝。请在浏览器地址栏旁的权限设置中改为允许。', insecure: '这个网址不是 HTTPS，浏览器不允许使用麦克风。', none: '找不到麦克风。请连接后再试。', refresh: '刷新设备', native_failed: '无法获取主机的音频设备。',
     add: '添加麦克风', remove: '移除', removed: '已移除“{name}”', name: '名称', device: '设备', channel: '通道', channel_n: '通道 {n}', gain: '麦克风增益', owner: '用户', owner_any: '每首指定', enabled: '启用', level: '输入音量', level_low: '太小', level_ok: '正常', level_high: '太大，请调低', level_none: '没有声音', no_level: '主机的麦克风音量只能在主机的浏览器上显示。', mic_n: '麦克风 {n}', empty: '还没有设置麦克风', missing: '（未连接）', frames: '{n}（{ms} ms）',

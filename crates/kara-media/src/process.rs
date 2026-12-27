@@ -282,6 +282,48 @@ pub async fn run_with(mut cmd: Command, opts: RunOptions<'_>, mut sink: impl FnM
     Ok(Output { success: status.success(), code: status.code(), stdout: Vec::new(), stderr })
 }
 
+/// Runs a program that stays open until `cancel` and calls `on_line` for each line of its log (stderr). Returns when it
+/// ends; dropping the future or this process ends it too.
+pub async fn run_service(mut cmd: Command, cancel: &CancellationToken, mut on_line: impl FnMut(&str) + Send) -> Result<Output> {
+    cmd.stdout(Stdio::null());
+    #[cfg(target_os = "linux")]
+    // SAFETY: `prctl` is async-signal-safe and touches only the new process.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    let started = held::retry(cancel, held::SCAN, |_| {}, || std::future::ready(cmd.spawn())).await;
+    let mut child = started.map_err(|e| MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program())))?;
+    let mut tree = Tree::attach(&child, None)?;
+    let Some(stderr) = child.stderr.take() else { return Err(MediaError::internal("child pipes missing")) };
+    let work = async {
+        let (mut r, mut line) = (BufReader::new(stderr), Vec::new());
+        // Bounded, so that a program that never ends a line cannot fill the memory.
+        while (&mut r).take(16 * 1024).read_until(b'\n', &mut line).await? > 0 {
+            on_line(String::from_utf8_lossy(&line).trim_end());
+            line.clear();
+        }
+        Ok(child.wait().await?)
+    };
+    let ended = tokio::select! {
+        r = work => r,
+        () = cancel.cancelled() => Err(MediaError::cancelled()),
+    };
+    match ended {
+        Ok(s) => {
+            tree.release();
+            Ok(Output { success: s.success(), code: s.code(), stdout: Vec::new(), stderr: String::new() })
+        }
+        Err(e) => {
+            tree.kill();
+            let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
+            Err(e)
+        }
+    }
+}
+
 struct AbortOnDrop(tokio::task::JoinHandle<String>);
 impl Drop for AbortOnDrop {
     fn drop(&mut self) {

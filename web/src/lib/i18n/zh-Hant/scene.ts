@@ -1,0 +1,16 @@
+export default {
+  title: '使用情境', now: '使用中', open: '使用情境：{name}', pick: '選擇情境',
+  name: { personal: '自己唱', console: '客廳', party: '派對', friends: '跟遠方朋友', server: '伺服器' },
+  about: { personal: '一個人用電腦練歌或評分', console: '接電視或喇叭，用手機點歌', party: '很多人輪流，自動接下一首', friends: '每個人在自己家，一起唱同一首', server: '整天開著，給其他裝置使用' },
+  needs: { personal: '耳機或喇叭、麥克風（選用）', console: '電視、喇叭、麥克風', party: '電視、喇叭、麥克風', friends: '每個人都要有耳機和麥克風', server: '長時間開機的電腦或 NAS' },
+  change: '切換後會改變這 {n} 項，其他設定都不動。', same: '設定和現在完全相同，切換後不會改變任何項目。', using: '現在用的就是這個情境，設定都是預設值。', custom: '現在用的就是這個情境，有 {n} 項和預設值不同。',
+  keep: '用「{name}」時改過的設定會記住，切回去就恢復。', again: '這是上次用「{name}」時的設定。', closes: '開著的線上房間會關閉，邀請連結也會失效。', opens: '切換後會開好一個一起唱同一首的房間，接著就能邀請朋友。',
+  go: '切換到「{name}」', tune: '調整這 {n} 項', reset: '恢復預設值', more: '其他設定', done: '已切換到「{name}」', restored: '已恢復預設值', no_room: '已切換，但房間沒有開成：{e}', owner: '只有擁有者能切換使用情境', change_it: '更換情境',
+  item: { play: '音樂從哪裡播放', start: '打開後的畫面', monitor: '監聽自己的聲音', online_rooms: '外面連進來', lan: '同一個 Wi-Fi 的裝置', https: '手機的加密連線', phone_remote: '用手機點歌與遙控', guests: '沒有帳號的人', approve_accounts: '新註冊的帳號', fair_queue: '點歌順序', max_per_person: '每人最多排幾首', autoplay: '一首唱完之後', show_result_ms: '成績顯示多久', microphone: '這台電腦的麥克風', public_api: '給其他程式用的 API' },
+  play: { here: '這台電腦的喇叭', stage: '打開舞台的裝置', each: '每個人自己的裝置' },
+  start: { songs: '選歌', stage: '舞台', room: '房間' },
+  monitor: { off: '關閉', software: '開啟，請戴耳機', hardware: '由錄音介面播放' },
+  https: { off: '關閉', self_signed: '開啟，手機才能當麥克風', custom: '用自己的憑證', tailscale: '用 Tailscale 的憑證' },
+  on: { online_rooms: '有邀請連結才能進來', lan: '可以連進來', phone_remote: '開啟', guests: '可以點歌', approve_accounts: '你同意後才能用', fair_queue: '大家輪流', autoplay: '自動播下一首', microphone: '使用', public_api: '開啟' },
+  off: { online_rooms: '不允許', lan: '連不進來', phone_remote: '關閉', guests: '不能加入', approve_accounts: '馬上就能用', fair_queue: '先點的先唱', autoplay: '停下來等', microphone: '不使用', public_api: '關閉' },
+};

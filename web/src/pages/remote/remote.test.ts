@@ -55,7 +55,7 @@ describe('microphones', () => {
 });
 describe('room helpers', () => {
   const info = { urls: ['http://127.0.0.1:7800', 'http://192.168.1.20:7800'], secure_urls: ['https://192.168.1.20:7843'] }, at = (u: string) => { const x = new URL(u); return { origin: x.origin, hostname: x.hostname, protocol: x.protocol }; };
-  it('invite address', () => { const l = mk('4827', []), o = mk('583021', []); expect(inviteUrl(l, info, at('http://127.0.0.1:7800'))).toEqual({ url: 'http://192.168.1.20:7800/r/4827', onlyHere: false }); expect(inviteUrl(o, info, at('http://127.0.0.1:7800')).url).toBe('https://192.168.1.20:7843/r/583021'); expect(inviteUrl(o, info, at('https://sing.example.com')).url).toBe('https://sing.example.com/r/583021'); expect(inviteUrl(l, { urls: ['http://127.0.0.1:1'], secure_urls: [] }, at('http://localhost:1')).onlyHere).toBe(true); });
+  it('invite address', () => { const l = mk('4827', []), o = mk('583021', []); expect(inviteUrl(l, info, at('http://127.0.0.1:7800'))).toMatchObject({ url: 'http://192.168.1.20:7800/r/4827', onlyHere: false }); expect(inviteUrl(o, info, at('http://127.0.0.1:7800')).url).toBe('https://192.168.1.20:7843/r/583021'); expect(inviteUrl(o, info, at('https://sing.example.com')).url).toBe('https://sing.example.com/r/583021'); expect(inviteUrl(l, { urls: ['http://127.0.0.1:1'], secure_urls: [] }, at('http://localhost:1')).onlyHere).toBe(true); });
   it('reads codes', () => { expect(readCode(' 58 30-21 ')).toBe('583021'); expect(readCode('https://x/r/4827?mic=1#n=a')).toBe('4827'); });
   it('chain order counts every member the way the server does', () => {
     const r = mk('583021', [mem('a', 'singer', 'member', 0), mem('z', 'remote', 'member', 1), mem('b', 'singer', 'member', 2), mem('c', 'singer', 'member', 3)]);
