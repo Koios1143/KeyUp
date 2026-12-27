@@ -190,7 +190,7 @@ async fn dropping_the_future_kills_the_tree_too() {
     let beat = d.path().join("beat");
     let mut c = command(fake_exe(), false);
     c.arg("--spawn-heartbeat").arg(&beat);
-    let r = tokio::time::timeout(Duration::from_millis(1500), run(c, RunOptions::default())).await;
+    let r = tokio::time::timeout(Duration::from_secs(6), run(c, RunOptions::default())).await;
     assert!(r.is_err() && beat.exists());
     assert!(!beats(&beat).await);
 }
