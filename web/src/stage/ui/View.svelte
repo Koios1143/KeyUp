@@ -181,8 +181,10 @@
     {#if layout.code.visible}<div class={['el', 'note', alignOf(layout.code)]} style={css('code')}><span class="cut num">{t('stage.room', { url, code: room.room.code })}</span></div>{/if}
     {#if layout.progress.visible && song && !dock}<div class="el prog" style={css('progress')}><i style:transform="scaleX({Math.min(1, stage.pos / song.duration_ms)})"></i></div>{/if}
     {#if gap && !stage.practice && !dock}<p class="rest num">{gap.intro ? t('stage.intro') : t('stage.interlude')}<b>{gap.left}</b></p>{/if}
-    {#if !stage.practice && !editing}{const skip = $derived(!!rest && stage.disrupt && !words), aside = $derived(ui.pitch.technique_style === 'badge' && !portrait)}
-      {#if skip || (tally.length && !aside)}<div class="edge" style:top="{Math.max(0.2, layout.lyrics.visible ? layout.lyrics.y : 0.7) * 100}%" style:transform={portrait && lyricLayout !== 'scroll' ? `translateY(${8 - lift}px)` : `translateY(calc(-100% - 12px - ${lift}px))`}>{#if skip && rest}<div class="jump"><Button onclick={skipRest}><FastForward size={20} />{t(`common.skip_rest.${rest.kind}`)}</Button></div>{/if}{#if tally.length && !aside && !lift}<Techniques list={tally} look={ui.pitch.technique_style} />{/if}</div>{/if}
+    {#if !stage.practice && !editing}{const skip = $derived(!!rest && stage.disrupt && !words), left = $derived(ui.pitch.technique_side === 'left'), /* 直排只放右邊：左邊會蓋住唱過的音和捲動的歌詞 */ aside = $derived(ui.pitch.technique_style === 'badge' && !portrait && !left), row = $derived(!!tally.length && !aside && !lift)}
+      {const top = $derived(`${Math.max(0.2, layout.lyrics.visible ? layout.lyrics.y : 0.7) * 100}%`), up = $derived(portrait && lyricLayout !== 'scroll' ? `translateY(${8 - lift}px)` : `translateY(calc(-100% - 12px - ${lift}px))`)}
+      {#if row && left}<div class="edge left" style:top style:transform={up}><Techniques list={tally} look={ui.pitch.technique_style} {left} /></div>{/if}
+      {#if skip || (row && !left)}<div class="edge" style:top style:transform={up}>{#if skip && rest}<div class="jump"><Button onclick={skipRest}><FastForward size={20} />{t(`common.skip_rest.${rest.kind}`)}</Button></div>{/if}{#if row && !left}<Techniques list={tally} look={ui.pitch.technique_style} />{/if}</div>{/if}
       {#if tally.length && aside}<div class="edge" style:top="{(layout.singers.y + layout.singers.h) * 100}%"><Techniques list={tally} look="badge" column /></div>{/if}
     {/if}
     {#if wordless && stage.noChart && wordsOn}<p class="wordless" role="status" style:top="{(layout.lyrics.y + layout.lyrics.h * 0.5) * 100}%" style:transform="translate(-50%, calc(-50% - {lift}px))">{t('stage.no_lyrics')}</p>{/if}
@@ -221,7 +223,7 @@
   /* 間奏倒數放在右下角、進度線上方，不擋影片中央 */
   .rest { position: absolute; right: 3%; bottom: max(14px, 1.3vh); display: flex; align-items: baseline; gap: .5em; font-size: var(--tv); line-height: 1.2; font-weight: 700; color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); animation: rest .4s; } .rest b { color: var(--ink); min-width: 1.3em; text-align: right; } @keyframes rest { from { opacity: 0; } }
   /* 放在控制列的感應範圍上面，滑鼠移過來時不會先叫出控制列 */
-  .edge { position: absolute; right: 3%; display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: flex-end; gap: 8px 2em; pointer-events: none; } .jump { pointer-events: auto; animation: rest .4s; }
+  .edge { position: absolute; right: 3%; display: flex; flex-wrap: wrap-reverse; align-items: center; justify-content: flex-end; gap: 8px 2em; pointer-events: none; } .edge.left { left: 3%; right: auto; justify-content: flex-start; } .jump { pointer-events: auto; animation: rest .4s; }
   .ask { position: absolute; top: max(14px, 2vh); left: 50%; translate: -50%; }
   .wordless { position: absolute; left: 50%; max-width: 90%; font-size: var(--t-xl); font-weight: 700; text-align: center; text-shadow: 0 1px 10px rgb(0 0 0 / .7); }
   /* 電視從三公尺外看：1080p 時文字至少 28px */
