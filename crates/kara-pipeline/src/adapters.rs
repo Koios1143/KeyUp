@@ -314,6 +314,7 @@ impl LyricsPort for Lyrics {
     fn sound(&self, line: &Line) -> Vec<Option<String>> { sung::kana(line) }
     fn choices(&self, lines: &[Line], lang: Lang, kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> { sung::choices(lines, lang, kept) }
     fn given(&self, sheet: &Sheet, lines: &[Line]) -> Vec<(usize, usize, usize)> { raw(sheet).map(|r| sung::given(&r, lines)).unwrap_or_default() }
+    fn mistyped(&self, s: &Sheet, lang: Lang) -> bool { lang == Lang::Ja && romaji::mistyped(&s.text) }
     fn romanised(&self, sheets: &[Sheet], lines: &[Line], lang: Lang) -> Vec<(usize, usize, usize)> { romaji::known(lines, lang, &raws(sheets)) }
     fn read_from(&self, lines: &mut [Line], lang: Lang, sheets: &[Sheet]) -> usize { romaji::read_from(lines, lang, &raws(sheets)) }
     fn choose(&self, lines: &mut [Line], lang: Lang, choices: &[ReadingChoice], by: &[Vec<Judged>]) -> usize {

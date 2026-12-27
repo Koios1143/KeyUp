@@ -1421,7 +1421,7 @@ async fn pick(p: &Arc<Pipeline>, song: &Song, sheets: Vec<Sheet>, usable: Option
         // A slightly lower score is fine for a source with word timing: if it disagrees with the recording, the
         // aligner's times are used anyway. Of the same text, take the one made for a recording of this length.
         let length = |s: &Sheet| 0.02 * (1.0 - s.duration_ms.map_or(1.0, |d| d.abs_diff(dur) as f32 / 10_000.0).min(1.0));
-        let rank = |s: &Sheet, v: &crate::ports::Verified| match v.verdict { Verdict::Accept => 2.0, Verdict::Patch => 1.0, Verdict::Reject => 0.0 } + v.fit + if s.has_word_sync { 0.03 } else { 0.0 } + length(s);
+        let rank = |s: &Sheet, v: &crate::ports::Verified| match v.verdict { Verdict::Accept => 2.0, Verdict::Patch => 1.0, Verdict::Reject => 0.0 } + v.fit + if s.has_word_sync { 0.03 } else { 0.0 } + length(s) - if port.mistyped(s, lang) { 0.15 } else { 0.0 };
         let best = all.into_iter().max_by(|a, b| rank(a.0, &a.1).total_cmp(&rank(b.0, &b.1)));
         let from_model = |scores| -> Result<_> { Ok((port.heard_lines(&h.segments, lang)?, vec![], Evidence { origin: LyricOrigin::Model, match_score: Some(if h.quality == Quality::High { 0.8 } else { 0.4 }), doubtful: true, ..Default::default() }, scores, lang)) };
         match best {

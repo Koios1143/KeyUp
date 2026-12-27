@@ -4,7 +4,7 @@
 use super::PhraseTable;
 use crate::{
     error::{LyricsError, Result},
-    text::{class, Class, is_han, is_kana, is_small_kana, similarity, to_hiragana},
+    text::{class, Class, is_han, is_kana, is_small_kana, to_hiragana},
 };
 use lindera::{dictionary::load_dictionary, mode::Mode, segmenter::Segmenter};
 use std::{borrow::Cow, sync::LazyLock};
@@ -470,10 +470,8 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
         let anchored = |need: usize| edge(a == 0, before, need) && edge(b == n, after, need) && before + after >= need;
         let special = SPECIAL.iter().find(|(s, _)| *s == w.surface || (w.surface.starts_with(s) && s.chars().count() + 1 >= w.surface.chars().count())).map(|x| x.1);
         let known = special.is_some_and(|rs| rs.contains(&span.as_str()));
-        let all_kanji = w.surface.chars().all(is_han);
         if (known && anchored(1))
             || (anchored(2) && plausible(&w.surface, &span))
-            || (anchored(3) && all_kanji && w.len >= 2 && span.chars().count() >= 2 && similarity(&span, &w.reading) < 0.35)
         {
             w.reading = span;
         }
@@ -612,5 +610,7 @@ mod tests {
         assert_eq!(read("このさだめを信じて"), "さだめ");
         assert_eq!(read("ほんにゃらさだめらら"), "うんめい");
         assert_eq!(read("このうんめえを信じて"), "うんめい");
+        // Words fit on both sides, but no kanji of it sounds like that: the recogniser misheard.
+        assert_eq!(read("このされを信じて"), "うんめい");
     }
 }

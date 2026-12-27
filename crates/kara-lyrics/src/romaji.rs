@@ -239,8 +239,13 @@ pub fn read_from(lines: &mut [Line], lang: Lang, sources: &[RawLyrics]) -> usize
     found.len()
 }
 
-/// Words whose reading a source tells: line, first character, length.
-pub fn known(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<(usize, usize, usize)> { told(lines, lang, sources).into_iter().map(|t| (t.0, t.1, t.2)).collect() }
+/// Lines whose readings a source tells, as line, first character, length. That covers its other words as well: where the
+/// romaji leave something open, the dictionary is a better guess than one's ears.
+pub fn known(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<(usize, usize, usize)> {
+    let mut l: Vec<usize> = told(lines, lang, sources).into_iter().map(|t| t.0).collect();
+    l.dedup();
+    l.into_iter().map(|l| (l, 0, usize::MAX / 2)).collect()
+}
 
 type Said = Vec<(usize, usize, Option<String>)>;
 fn told(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<(usize, usize, usize, Option<String>)> {
@@ -282,6 +287,16 @@ fn told(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<(usize, usize,
         }
     }
     out
+}
+
+/// Japanese lyrics that somebody typed with Chinese characters: 时间 for 時間. No dictionary can read them.
+pub fn mistyped(text: &str) -> bool {
+    let (mut han, mut odd) = (0, 0);
+    for c in text.chars().filter(|c| is_han(*c) && *c != '々') {
+        han += 1;
+        odd += usize::from(ja::kanji(c).is_empty());
+    }
+    odd >= 3 && odd * 50 >= han
 }
 
 #[cfg(test)]
@@ -327,6 +342,12 @@ mod tests {
         let mut now = raw.to_lines();
         annotate(&mut now, Lang::Ja, None);
         assert_eq!((read_from(&mut now, Lang::Ja, std::slice::from_ref(&raw)), known(&now, Lang::Ja, &[raw]).len()), (0, 0));
+    }
+
+    #[test]
+    fn chinese_characters_in_japanese() {
+        assert!(mistyped("时间が过ぎて梦を见る 远い门"));
+        assert!(!mistyped("時間が過ぎて夢を見る 遠い門 櫻ノ詩 代々 頬"));
     }
 
     #[test]
