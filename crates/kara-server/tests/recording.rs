@@ -112,6 +112,71 @@ async fn only_people_who_agreed_are_recorded() {
     s.stop().await;
 }
 
+/// 唱到一半切歌：到這裡為止的成績和錄音都留下，看完成績才換下一首。
+#[tokio::test]
+async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
+    let audio = Audio::new();
+    let s = start(Opts { native: true, audio: Some(audio.clone()), patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;
+    let (o, _) = s.owner().await;
+    let (a, pa) = s.account("A", Role::Member).await;
+    s.call(Method::PATCH, "/me", Some(&a), agree(true)).await;
+    let who = s.get(&format!("/profiles/{pa}"), Some(&o)).await.1;
+    let mut stage = s.ws(json!({"kind": "stage", "token": o})).await;
+    let songs = ["song-0", "song-1", "song-2", "song-0"];
+    for id in songs { stage.send(json!({"type": "enqueue", "song_id": id, "key": null, "next": false, "singers": [{"part": "a", "profile": who}]})).await; }
+    let queue = stage.room("queued", |r| r["queue"].as_array().unwrap().len() == 4).await["queue"].clone();
+    let room = s.app().rooms.local().clone();
+    let state = || { let g = room.lock(); (g.room.current.as_ref().map(|c| c.song.id.clone()), g.room.phase) };
+    let sung = async |stage: &mut Ws, n: usize| {
+        audio.loaded(n).await;
+        let end = room.lock().room.current.as_ref().unwrap().song.duration_ms as f64;
+        stage.send(json!({"type": "seek", "position_ms": end - 3000.0})).await;
+        assert!(wait(|| room.lock().room.transport.position_ms >= end - 3000.0).await);
+        end
+    };
+    let ended = |end: f64| { let t = &room.lock().room.transport; t.playing && t.position_ms >= end };
+
+    stage.send(json!({"type": "play"})).await;
+    let end = sung(&mut stage, 1).await;
+    stage.send(json!({"type": "pause"})).await;
+    stage.send(json!({"type": "skip"})).await;
+    assert!(wait(|| ended(end)).await, "goes to the end, also when paused");
+    assert_eq!(state(), (Some("song-0".into()), RoomPhase::Singing), "waits for the score");
+    assert!(audio.end(&s.dir, 1).expect("a recording").is_file());
+    let r = stage.until("result", |m| m["type"] == "result").await;
+    assert!(r["performances"][0]["score"].is_object() && r["performances"][0]["recording"].is_string(), "{r}");
+    assert_eq!(state(), (Some("song-0".into()), RoomPhase::Result));
+    // 在成績畫面切歌才換下一首。沒有唱完，所以不算播放過一次
+    stage.send(json!({"type": "skip"})).await;
+    let r = stage.room("skipped", |r| r["phase"] == "idle").await;
+    assert_eq!((&r["history"][0]["skipped"], r["history"][0]["performances"].as_array().unwrap().len()), (&json!(true), 1));
+    assert_eq!(s.get("/songs/song-0", None).await.1["play_count"], 0);
+
+    // 還沒開始唱就切歌：沒有成績可看
+    stage.send(json!({"type": "play"})).await;
+    audio.loaded(2).await;
+    stage.send(json!({"type": "skip"})).await;
+    assert!(wait(|| state() == (None, RoomPhase::Idle)).await);
+
+    // 立即播放別的歌：先看成績，看完那首就開始
+    stage.send(json!({"type": "play"})).await;
+    let end = sung(&mut stage, 3).await;
+    stage.send(json!({"type": "play_now", "item_id": queue[3]["id"]})).await;
+    assert!(wait(|| ended(end)).await);
+    audio.end(&s.dir, 1);
+    assert!(wait(|| state() == (Some("song-2".into()), RoomPhase::Result)).await);
+    stage.send(json!({"type": "dismiss_result"})).await;
+    assert!(wait(|| state() == (Some("song-0".into()), RoomPhase::Singing)).await);
+
+    // 引擎沒有回應時，再按一次就走
+    let end = sung(&mut stage, 4).await;
+    stage.send(json!({"type": "skip"})).await;
+    assert!(wait(|| ended(end)).await);
+    stage.send(json!({"type": "skip"})).await;
+    assert!(wait(|| state() == (None, RoomPhase::Idle)).await);
+    s.stop().await;
+}
+
 /// 不評分的歌：只有錄音的人留下紀錄。
 #[tokio::test]
 async fn songs_without_a_score_keep_only_recorded_singers() {

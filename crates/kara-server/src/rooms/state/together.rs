@@ -169,7 +169,8 @@ impl RoomInner {
                 if self.room.queue[i].job_id.is_some() { return err(ErrorCode::SongNotReady, "song is still being prepared"); }
                 let item = self.room.queue.remove(i);
                 self.room.queue.insert(0, item);
-                self.advance(ctx, true);
+                // 唱到一半改播別首時，先看成績再回等待室。
+                if !self.cut_short(ctx) { self.advance(ctx, true); }
                 self.changed();
             }
             // 還沒開始唱的歌，點的人可以自己換掉。

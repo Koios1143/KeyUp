@@ -279,3 +279,33 @@ async fn the_way_of_singing_changes_between_songs_only() {
     assert_eq!(a.error().await, "conflict");
     p.s.stop().await;
 }
+
+/// 主持人切歌或改播別首：大家先看到這裡為止的成績，再回等待室。
+#[tokio::test]
+async fn a_song_that_is_cut_short_still_shows_the_ranking() {
+    let p = party(2).await;
+    let (mut a, mut b) = (p.join(0, "singer").await, p.join(1, "singer").await);
+    for i in 0..3 { a.send(Ws::enqueue(&format!("song-{i}"))).await; }
+    let mut now = a.room("queued", |r| r["phase"] == "ready" && r["queue"].as_array().unwrap().len() == 2).await;
+    let queue = now["queue"].clone();
+    for (song, how) in [("song-0", json!({"type": "play_now", "item_id": queue[1]["id"]})), ("song-2", json!({"type": "skip"}))] {
+        if now["current"]["song"]["id"] != song { now = a.room("the next song", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == song).await; }
+        a.send(go()).await;
+        b.send(go()).await;
+        let r = a.room("singing", |r| r["phase"] == "singing" && r["current"]["song"]["id"] == song).await;
+        let end = r["current"]["song"]["duration_ms"].as_f64().unwrap();
+        a.send(json!({"type": "seek", "position_ms": end / 2.0})).await;
+        b.send(how.clone()).await;
+        assert_eq!(b.error().await, "forbidden");
+        a.send(how).await;
+        b.room("the end", |r| r["transport"]["position_ms"].as_f64().unwrap() >= end).await;
+        a.send(json!({"type": "finished", "result": [result(song, "a", 80.0)]})).await;
+        b.send(json!({"type": "finished", "result": [result(song, "a", 60.0)]})).await;
+        b.room("ranking", |r| r["phase"] == "result" && r["tonight"].as_array().unwrap().len() == 2).await;
+        for w in [&mut a, &mut b] { w.send(json!({"type": "dismiss_result"})).await; }
+    }
+    // 選的歌插到前面，但一樣要等大家準備
+    let r = a.room("the last one", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == "song-1").await;
+    assert_eq!((&r["tonight"][0]["total"], &r["history"][0]["skipped"]), (&json!(160.0), &json!(true)));
+    p.s.stop().await;
+}

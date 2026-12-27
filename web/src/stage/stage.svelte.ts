@@ -119,6 +119,7 @@ export class Stage {
     $effect(() => { void id; void songKey; void scoring; const e = this.engine; untrack(() => { if (e) void this.open(room.current); }); });
     const phase = $derived(room.room?.phase ?? 'idle');
     $effect(() => { const p = phase; untrack(() => this.enter(p)); });
+    $effect(() => { void [room.transport?.position_ms, this.problem, phase]; untrack(() => this.giveUp()); });
     $effect(() => { const tr = room.transport, p = phase, e = this.engine, up = this.st.status; void up; void this.watchKey; if (tr && e) { void [tr.playing, tr.position_ms, tr.at, tr.rate, tr.key, tr.mix.lead, tr.mix.instrumental, tr.mix.backing, tr.mix.mic, tr.loop_ms, tr.fill_in, tr.guide_voice]; untrack(() => this.follow(tr, p === 'singing')); } });
     $effect(() => { const up = room.online; untrack(() => { if (!up) this.cut(); }); });
     // 主機關閉或開啟麥克風：不在演唱中才套用。關閉錄音則立即停止，已經錄下的也不上傳
@@ -223,11 +224,13 @@ export class Stage {
       this.done = false; this.results = null; this.live = {}; this.lines.clear(); this.tracks = this.tracks.map((x) => new Track(x.part, x.scorePart, this.prep!)); this.sing(); this.engine?.seek(Math.max(0, room.position())); }
     void this.awake(); if (p === 'singing' && (this.role === 'host' || this.role === 'singer')) this.report();
   }
+  /** 這首歌播不出來：提早結束時沒有成績可以等，直接回報。 */
+  private giveUp() { const tr = room.transport; if (this.problem && this.role === 'host' && this.item && room.room?.phase === 'singing' && tr && tr.position_ms >= this.item.song.duration_ms) room.send({ type: 'finished', result: [] }); }
   private async end() { if (this.done || !this.item) return; if (room.transport?.loop_ms) return; await this.submit(this.item, false); }
   private async submit(item: QueueItem, partial: boolean) {
     this.done = true; const e = this.engine; if (!e || (this.role !== 'host' && this.role !== 'singer')) return;
     if (this.together && !item.singers.some((s) => s.member_id === room.memberId)) return; // 旁觀的人沒有成績要交
-    const got: { singer: Singer; score: ScoreResult | null }[] = this.scored ? await e.finish() : [], list = partial ? got.filter((x) => x.score!.coverage >= 0.5) : got; if (partial && !list.length) return; // 不評分的歌送出空的結果，伺服器直接進下一首
+    const got: { singer: Singer; score: ScoreResult | null }[] = this.scored ? (await e.finish()).filter((x) => x.score.coverage > 0) : [], list = partial ? got.filter((x) => x.score!.coverage >= 0.5) : got; if (partial && !list.length) return; // 不評分的歌送出空的結果，伺服器直接進下一首
     const all = this.joined ? list.flatMap(({ score }) => this.singers.map((singer) => ({ singer, score }))) : list;
     const takes = this.agreed.size ? ((await e.voices?.()) ?? []) : []; if (!this.scored) for (const singer of this.singers) if (takes.some((x) => x.people.includes(singer.profile?.id ?? ''))) all.push({ singer, score: null }); // 沒有分數也要有紀錄，錄音才有地方放
     const result = all.map(({ singer, score }): Performance => ({ id: newId(), song_id: item.song.id, song_title: item.song.title, song_artist: item.song.artist, profile_id: singer.profile?.id ?? null, part: singer.part, key: this.together ? this.sungKey : item.key, rate: item.rate, score, recording: null, room_id: null, partners: [], personal_best: false, sung_at: Date.now() }));
