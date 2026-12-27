@@ -213,7 +213,7 @@
   {#if locked && !(together && phase !== 'singing')}<div class="lock"><h1>{t('stage.unlock')}</h1><p>{t('stage.unlock_hint')}</p><Button variant="primary" onclick={() => void stage.unlock()}>{t('stage.unlock_go')}</Button></div>{/if}
   {#if !room.online && !room.refused}<p class="off" role="status">{t('common.offline')}</p>{/if}
   <MicSheet {stage} bind:open={micOpen} /><Sheet bind:open={castOpen} title={t('remote.singers')}><Cast onswap={stage.swap} /></Sheet><Songs bind:open={songsOpen} />
-  {#if together && room.room}<Sheet bind:open={inviteOpen} title={t('together.invite')}><Invite room={room.room} /></Sheet><RoomSheet bind:open={roomOpen} />{/if}
+  {#if together && room.room}<Sheet bind:open={inviteOpen} title={t('together.invite')}><div class="invite"><Invite room={room.room} /></div></Sheet><RoomSheet bind:open={roomOpen} />{/if}
   <Sheet bind:open={leaving} title={t('stage.leave')} center><p>{t(held ? 'stage.leave_native' : 'stage.leave_ask')}</p>{#snippet footer()}<Button variant="ghost" onclick={() => (leaving = false)}>{t('common.cancel')}</Button>{#if held}<Button onclick={() => quit(false)}>{t('stage.leave_keep')}</Button>{/if}<Button variant="primary" onclick={() => quit()}>{t(held ? 'stage.leave_pause' : 'stage.leave_go')}</Button>{/snippet}</Sheet>
 </main>
 
@@ -235,6 +235,7 @@
   .gap { position: absolute; left: 50%; transform: translate(-50%, -50%); font-size: var(--t-xl); font-weight: 700; color: var(--ink-2); display: flex; align-items: baseline; gap: .6em; text-shadow: 0 1px 10px rgb(0 0 0 / .6); } .load { top: 50%; }
   /* 間奏倒數放在右下角、進度線上方，不擋影片中央 */
   .rest { position: absolute; right: 3%; bottom: calc(max(14px, 1.3vh) + var(--foot, 0px)); display: flex; align-items: baseline; gap: .5em; font-size: var(--tv); line-height: 1.2; font-weight: 700; color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); animation: rest .4s; } .rest b { color: var(--ink); min-width: 1.3em; text-align: right; } @keyframes rest { from { opacity: 0; } }
+  .invite :global(.code) { font-size: 42px; } .invite :global(svg[role='img']) { width: 150px; }
   .board { position: absolute; left: 3.25%; pointer-events: none; } .seat { position: absolute; right: 3%; top: max(18px, 2.6vh); display: flex; align-items: center; gap: 14px; font-weight: 700; } .seat span { display: flex; align-items: center; gap: 8px; text-shadow: 0 1px 8px rgb(0 0 0 / .6); } .portrait .seat { top: calc(8px + env(safe-area-inset-top)); }
   .ask { position: absolute; top: max(14px, 2vh); left: 50%; translate: -50%; }
   .wordless { position: absolute; left: 50%; max-width: 90%; font-size: var(--t-xl); font-weight: 700; text-align: center; text-shadow: 0 1px 10px rgb(0 0 0 / .7); }

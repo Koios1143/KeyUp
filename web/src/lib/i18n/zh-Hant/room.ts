@@ -5,6 +5,7 @@ export default {
   renew: '換新房號', renew_ask: '要換新房號嗎？', renew_hint: '裡面的人不受影響；其他人要用新的房號或 QR 碼。', renewed: '新的房號是 {code}',
   close: '關閉房間', close_ask: '要關閉「{name}」嗎？', close_hint: '所有人都會離開，待唱清單會刪除，無法復原。', close_about: '結束聚會後可以關閉房間，所有人都會離開。', closed_done: '房間已關閉，已回到本機房間。',
   mode: '演唱模式', mode_host_only: '由主持人選擇演唱模式。', modes: { local: '本機', together: '一起唱', turns: '輪流', split: '接力', chain: '合唱' },
+  together_hint: '大家在等待室按準備，都好了就開始。', enter_lobby: '進入等待室',
   modes_more: '其他玩法',
   mode_hint: { together: '每個人在自己的裝置上同時唱同一首歌，比分數。唱的人聽不到彼此，旁觀的人聽得到大家。', turns: '一次一人演唱，其他人聽到的歌聲與伴奏對齊。', split: '點歌時預設接力，每首歌都可以改。每個人唱不同的句子，各自播放伴奏，聽到彼此的聲音會稍晚。', chain: '依順序疊加歌聲。後面的人聽得到前面所有人，前面的人聽不到後面。' }, local_sound: '這個房間的聲音只從{name}播放，加入的人用來點歌與遙控。不在同一處的人要一起唱，請使用線上房間。',
   order: '合唱順序', order_hint: '延遲較低、節奏穩定的人適合排前面。', order_lead: '領唱', order_delay: '晚 {ms} 毫秒', order_pos: '第 {n} 位', move: '調整 {name} 的順序，可用上下方向鍵', order_host_only: '你可以調整自己的順序。', order_wait: '這首歌結束後，可以調整自己的順序。', order_host: '由主持人安排順序。', no_singers: '還沒有人加入通話。',
