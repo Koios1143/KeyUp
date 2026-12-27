@@ -13,7 +13,7 @@ export const THEMES: Record<string, { colors: string[] }> = {
   mint: { colors: ['#8fe8c6', '#ffc3a0', '#a9c8ff', '#ffe08f', '#e2fff3'] },
 };
 export const DEFAULT_PREFS: UiPrefs = {
-  theme: { preset: 'mono', colors: THEMES.mono.colors, glass_opacity: 0.54, glass_blur_px: 34, radius_px: 10, font: 'noto-sans', density: 'normal', reduce_motion: false },
+  theme: { preset: 'mono', colors: THEMES.mono.colors, glass_opacity: 0.54, glass_blur_px: 34, radius_px: 10, font: 'noto-sans', density: 'normal', reduce_motion: false, song_row: 'tinted' },
   pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6 },
   lyrics: { layout: 'karaoke', scale: 1, ruby: ['ja'], chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
   stage: { backdrop: 'video', dim: 0.35, items: [], clean_video: true, subtitles: 'keep' },

@@ -12,6 +12,7 @@
   import Slider from '@/lib/ui/Slider.svelte';
   import Backgrounds from './Backgrounds.svelte';
   import Pick from './Pick.svelte';
+  import RowStyle from './RowStyle.svelte';
   import Row from './Row.svelte';
   import type { Motion } from '@/lib/ui/motion';
   import { label, type ItemId } from './sections';
@@ -55,6 +56,7 @@
 {@render range('glass_blur', ui.theme.glass_blur_px, LIMITS.glass_blur_px, 1, (v) => t('settings.look.px', { n: v }), (v) => (prefs.ui.theme.glass_blur_px = v))}
 {@render range('radius', ui.theme.radius_px, LIMITS.radius_px, 1, (v) => t('settings.look.px', { n: v }), (v) => (prefs.ui.theme.radius_px = v))}
 {@render pick('motion', prefs.motion, (['full', 'calm', 'off'] as const).map((v) => ({ value: v, label: t(`settings.look.motion.${v}`) })), (v) => prefs.setMotion(v as Motion))}
+<Row id="song_row" stack><RowStyle /></Row>
 
 <h3>{t('settings.look.pitch_title')}</h3>
 {@render pick('pitch_style', ui.pitch.style, (['line', 'curve', 'dots', 'bars', 'off'] as const).map((v) => ({ value: v, label: t(`settings.look.style.${v}`) })), (v) => (prefs.ui.pitch.style = v as UiPrefs['pitch']['style']))}

@@ -483,6 +483,7 @@ When a song has neither a video nor a cover, the stage rotates through images an
 - `Song.contour`: 64 characters; the whole song is divided into 64 equal segments. `0`–`z` (base 36) is where the median pitch of the segment lies between the lowest and highest notes of the song, and `.` means no notes. It is null when there is no melody. It is recomputed when the chart changes. For songs imported earlier it is filled in once at startup, together with `difficulty_parts`. The difficulty number does not change, and if it differs from the one calculated from the chart (it was changed by hand), the reasons are not filled in.
 - `Chart.downbeats_ms`: the first beat of each bar, from melody recognition. It is empty for songs imported earlier and for songs whose beats the host estimated itself. If `PUT /songs/{id}/chart` does not carry it and the beats have not changed, the original is kept.
 - `GET /songs/{id}/beats` → `Beats { beats_ms, downbeats_ms }`, with the same permissions as reading the song, in the time of the original recording, without adding `offset_ms`. It can be cached and supports `If-None-Match`. Both are empty when there is no chart.
+- `ThemePrefs.song_row`: how a song looks in the song list on computers and TVs. `tinted` (default), `block`, `number`, `cover`.
 - `ThemePrefs.motion`: `full`, `calm`, `off`. null is old data: it equals `off` when `reduce_motion` is true, otherwise `full`.
 
 ## Confirming imports (2026-12-24, requested by the owner)

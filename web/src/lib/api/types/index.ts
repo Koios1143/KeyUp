@@ -146,6 +146,7 @@ export type { SingerDefaults } from './SingerDefaults';
 export type { SingerPrefs } from './SingerPrefs';
 export type { SingerSlot } from './SingerSlot';
 export type { Song } from './Song';
+export type { SongRow } from './SongRow';
 export type { SongFix } from './SongFix';
 export type { SongGuess } from './SongGuess';
 export type { SongReview } from './SongReview';

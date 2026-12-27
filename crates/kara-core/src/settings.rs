@@ -425,7 +425,15 @@ model! {
         /// 介面的動態效果。null 是舊資料：`reduce_motion` 為 true 時等於 `off`，否則等於 `full`。
         #[serde(default)]
         pub motion: Option<Motion>,
+        /// 電腦與電視選歌清單的歌曲列。
+        #[serde(default)]
+        pub song_row: SongRow,
     }
+}
+model! {
+    /// `Tinted`：難度是染色的封面。`Block`：純色塊。`Number`：放大的數字。`Cover`：封面在左、難度在右。
+    #[derive(Default)]
+    pub enum SongRow { #[default] Tinted, Block, Number, Cover }
 }
 model! {
     /// `Full`：全部。`Calm`：只留切換畫面的淡入淡出。`Off`：沒有動畫。
@@ -466,7 +474,7 @@ model! {
 impl Default for UiPrefs {
     fn default() -> Self {
         Self {
-            theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full) },
+            theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full), song_row: SongRow::Tinted },
             pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6.0 },
             lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: ruby(), roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },

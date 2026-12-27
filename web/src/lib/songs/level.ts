@@ -12,5 +12,7 @@ export function levelRgb(d: number, stops = STOPS): number[] {
 }
 /** 底色與看得清楚的數字顏色。 */
 export function levelColor(d: number) { const c = levelRgb(d), l = luminance(c), dark = contrast(l, 0), light = contrast(l, 1); return { bg: `rgb(${c.join(' ')})`, ink: dark >= light ? '#000' : '#fff', ratio: Math.max(dark, light) }; }
+/** 染在封面上的顏色：壓到白色數字放在哪裡都看得清楚，比它暗的顏色不變。 */
+export function levelTint(d: number): string { const c = levelRgb(d, TEXT); let k = 1; while (contrast(luminance(c.map((v) => v * k)), 1) < 4.6) k -= 0.01; return `rgb(${c.map((v) => Math.floor(v * k)).join(' ')})`; }
 /** 難度的文字；旋律辨識把握低時取整數。 */
 export const difficulty = (s: Song) => (!s.difficulty ? null : (s.difficulty_parts?.estimated ?? (s.readiness.melody && s.quality.melody < 0.8)) ? { text: String(Math.round(s.difficulty)), estimated: true } : { text: s.difficulty.toFixed(1), estimated: false });
