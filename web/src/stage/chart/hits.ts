@@ -1,4 +1,4 @@
-import type { Note, Part, PitchFrame } from '@/lib/api/types';
+import type { Note, Part, PitchFrame, Technique, TechniqueHit } from '@/lib/api/types';
 import { noteNear, visibleNotes, type Prepared } from './prepare';
 
 /** 誤差（半音）→ 0–1 的準確度，只用來決定音符上色，不是正式分數。 */
@@ -16,13 +16,17 @@ export class OctaveFold {
   reset() { this.started = false; this.held = 0; }
 }
 
+/** 演唱時顯示的技巧。長音幾乎每句都有，只在成績裡列出。 */
+export const SHOWN = ['vibrato', 'scoop', 'kobushi', 'fall'] as const satisfies Technique[];
+export type Shown = (typeof SHOWN)[number];
+export type Mark = { kind: Shown; a: number; b: number; /** 知道的時候唱到哪裡 */ at: number };
 export type Hit = { a: number; b: number; c: number };
 export type TrailPoint = { t: number; /** 已折到譜面八度並扣掉移調；NaN 為沒唱 */ m: number };
 /** 歌聲連續這麼久才畫出來；更短的多半是雜音或一時聽錯八度。畫出來時從頭補上，不會少一截。 */
 const SURE = 30;
 /** 一位歌手的即時軌跡與每個音的命中區段。重唱同一段時會覆寫。 */
 export class Track {
-  readonly hits = new Map<Note, Hit[]>(); readonly trail: TrailPoint[] = []; last = NaN; private fold = new OctaveFold(); private ref: number | null = null; /** 正在唱的這一段：起點、上一格，和還沒畫出來的點 */ private run: { from: number; t: number; raw: number; wait: { p: TrailPoint; raw: number }[] } | null = null;
+  readonly hits = new Map<Note, Hit[]>(); readonly trail: TrailPoint[] = []; /** 唱到現在的技巧，依時間排列 */ marks: Mark[] = []; last = NaN; private fold = new OctaveFold(); private ref: number | null = null; /** 正在唱的這一段：起點、上一格，和還沒畫出來的點 */ private run: { from: number; t: number; raw: number; wait: { p: TrailPoint; raw: number }[] } | null = null;
   constructor(readonly part: Part, readonly scorePart: Part, private readonly chart: Prepared) {}
   push(frames: PitchFrame[], key: number) {
     for (const f of frames) {
@@ -47,6 +51,10 @@ export class Track {
     r.t = p.t; r.raw = raw; r.wait.push({ p, raw }); if (p.t - r.from < SURE || this.fold.unsure) return;
     const up = this.ref === null ? 0 : this.fold.octave * 12; for (const w of r.wait) w.p.m = w.raw + up; r.wait.length = 0;
   }
+  /** 記下偵測到的技巧。同一次可能收到兩遍，判斷方式和 kara-dsp 相同。 */
+  mark(hits: TechniqueHit[]) {
+    for (const h of hits) { const kind = SHOWN.find((k) => k === h.kind); if (!kind || this.marks.some((m) => m.kind === kind && Math.abs(m.a - h.start_ms) < 120)) continue; this.marks.push({ kind, a: h.start_ms, b: h.end_ms, at: Math.max(h.end_ms, this.last || 0) }); this.marks.sort((x, y) => x.a - y.a); }
+  }
   /** 位置跳回去：之後的命中要重新唱，之前的保留。 */
-  clearFrom(t: number) { for (const [n, h] of this.hits) if (n.end_ms > t) { const keep = h.filter((x) => x.b <= t); if (keep.length) this.hits.set(n, keep); else this.hits.delete(n); } this.trail.length = 0; this.fold.reset(); this.ref = null; this.run = null; }
+  clearFrom(t: number) { this.marks = this.marks.filter((m) => m.b < t); for (const [n, h] of this.hits) if (n.end_ms > t) { const keep = h.filter((x) => x.b <= t); if (keep.length) this.hits.set(n, keep); else this.hits.delete(n); } this.trail.length = 0; this.fold.reset(); this.ref = null; this.run = null; }
 }

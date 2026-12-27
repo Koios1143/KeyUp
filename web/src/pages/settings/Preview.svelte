@@ -5,6 +5,7 @@
   import { prefs } from '@/lib/state/prefs.svelte';
   import { fontStack } from '@/lib/ui/lyricFont';
   import { LINES, LOOP, NOTES, voice } from './sample';
+  import TechniqueMark from '@/lib/ui/TechniqueMark.svelte';
 
   const p = $derived(prefs.ui.pitch), l = $derived(prefs.ui.lyrics), st = $derived(prefs.ui.stage), still = $derived(prefs.ui.theme.reduce_motion);
   let now = $state(3.1), song = $state.raw<Song | null>(null), sys = $state(false);
@@ -39,6 +40,7 @@
       <path d="M{HEAD} {H * 0.06}V{H * 0.96}" stroke="rgb(255 255 255 / .3)" stroke-width="2" />
       <path d={trail} fill="none" stroke="var(--a)" stroke-width={p.style === 'bars' ? 12 : 8} stroke-linecap="round" stroke-linejoin="round" />
       {#if dot !== null}<circle cx={HEAD} cy={y(dot)} r="13" fill="var(--a)" />{/if}
+      {#if p.show_techniques}{#each notes.slice(0, 2) as n, i (n.id)}{#if n.b < HEAD}<TechniqueMark kind={i ? 'vibrato' : 'scoop'} look={p.technique_style} x={(n.a + n.b) / 2 - 24} y={l.layout === 'on_pitch' ? n.y + 18 : n.y - 66} width="48" height="48" color="var(--a)" />{/if}{/each}{/if}
       {#if l.layout === 'on_pitch'}<g class="words" style:font-family={font} font-size={44 * l.scale}>{#each notes as n (n.id)}<text x={n.a} y={n.y - 26} fill={n.b < HEAD ? 'var(--a)' : '#fff'} opacity={n.b < HEAD ? 1 : n.a < HEAD ? 1 : l.idle_opacity + 0.2} stroke="#000" stroke-width={l.outline * 2} paint-order="stroke">{n.text}</text>{/each}</g>{/if}
     </svg>
     {#if p.show_judge && ((now > 4.9 && now < 6.2) || still || sys)}<b class="judge" style:top="{p.height * 100 + 2}%">{t('settings.look.perfect')}</b>{/if}

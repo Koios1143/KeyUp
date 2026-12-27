@@ -5,7 +5,7 @@ import { rubyLangs } from '@/lib/ui/reading';
 const HEX = /^#[0-9a-f]{6}$/i;
 /** 數值範圍與 kara-server 的檢查一致或更窄。 */
 export const LIMITS = { glass_opacity: [0.2, 0.95], glass_blur_px: [0, 60], radius_px: [0, 28], height: [0.12, 0.45], seconds_ahead: [3, 12], scale: [0.6, 1.8], outline: [0, 6], idle_opacity: [0.25, 1], dim: [0, 0.85] } as const;
-const ENUMS: Record<string, readonly string[]> = { font: LYRIC_FONTS, density: ['compact', 'normal', 'large'], style: ['line', 'curve', 'dots', 'bars', 'off'], layout: ['karaoke', 'scroll', 'on_pitch'], chinese_reading: ['zhuyin', 'pinyin'], backdrop: ['video', 'cover', 'color', 'black'] };
+const ENUMS: Record<string, readonly string[]> = { font: LYRIC_FONTS, density: ['compact', 'normal', 'large'], style: ['line', 'curve', 'dots', 'bars', 'off'], layout: ['karaoke', 'scroll', 'on_pitch'], chinese_reading: ['zhuyin', 'pinyin'], technique_style: ['line', 'color', 'badge'], backdrop: ['video', 'cover', 'color', 'black'] };
 export const isDark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 120; };
 
 export const exportTheme = (ui: UiPrefs, name: string) => JSON.stringify({ format: 'karaoke-theme', version: 1, name, ui: { ...ui, stage: { backdrop: ui.stage.backdrop, dim: ui.stage.dim } } }, null, 2);
