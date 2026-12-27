@@ -80,7 +80,8 @@ async fn only_the_owner_changes_skins() {
         assert_eq!(send_file(&s, Method::POST, "/skins", t, flower(CSS)).await.0, no);
         assert_eq!(send_file(&s, Method::PUT, &format!("{at}/files/ranks/s"), t, png()).await.0, no);
         for (m, p, b) in [(Method::POST, "/skins/new".into(), json!({"name": "x"})), (Method::PATCH, at.clone(), json!({"name": "x"})), (Method::DELETE, at.clone(), Value::Null), (Method::DELETE, format!("{at}/files/ranks/s"), Value::Null), (Method::GET, format!("{at}/css"), Value::Null)] {
-            let mut r = s.req(m, &p).header(LAN.0, LAN.1); if let Some(t) = t { r = r.bearer_auth(t); } if !b.is_null() { r = r.json(&b); }
+            let mut r = s.req(m, &p).header(LAN.0, LAN.1); if let Some(t) = t { r = r.bearer_auth(t); }
+            if !b.is_null() { r = r.json(&b); }
             assert_eq!(send(r).await.0, no, "{p}");
         }
     }

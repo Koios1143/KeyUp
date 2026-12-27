@@ -113,6 +113,7 @@ fn schema(t: &Type) -> Value {
                 "u8" | "u16" | "u32" | "u64" | "usize" => json!({ "type": "integer", "minimum": 0 }),
                 "i8" | "i16" | "i32" | "i64" => json!({ "type": "integer" }),
                 "Vec" => json!({ "type": "array", "items": a.pop().unwrap_or(json!({})) }),
+                "Box" => a.pop().unwrap_or(json!({})),
                 "Option" => json!({ "anyOf": [a.pop().unwrap_or(json!({})), { "type": "null" }] }),
                 "BTreeMap" | "HashMap" => json!({ "type": "object", "additionalProperties": a.pop().unwrap_or(json!({})) }),
                 other => json!({ "$ref": format!("#/components/schemas/{other}") }),

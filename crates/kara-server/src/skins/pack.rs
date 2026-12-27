@@ -260,7 +260,7 @@ mod tests {
         let skin = Skin { id: "x".into(), name: u.name.clone(), author: u.author.clone(), version: "1".into(), theme: u.theme.clone(), files: u.files.clone(), css: true, bytes: 0.0, rev: "r".into(), updated_at: 0.0 };
         let b = open(pack(&skin, &d.0).unwrap()).unwrap();
         // 很短的音效也要讀得回來
-        for ms in [20, 80, 300] { let a = super::super::sound::encode(wav(ms)).unwrap(); assert_eq!(super::super::sound::encode(a.0).unwrap().1 >= ms as f64, true, "{ms}"); }
+        for ms in [20, 80, 300] { let a = super::super::sound::encode(wav(ms)).unwrap(); assert!(super::super::sound::encode(a.0).unwrap().1 >= ms as f64, "{ms}"); }
         assert_eq!((b.name, b.theme, b.files.len(), b.css), (u.name, u.theme, u.files.len(), true));
     }
     #[test]
