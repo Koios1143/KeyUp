@@ -7,8 +7,8 @@ const b = await chromium.launch({ channel: 'chrome', args: ['--mute-audio', '--u
 /** 每張圖以 `at` 的左上角為準，往外留一點邊，截成固定比例。`zoom` 讓小圖裡的字仍看得清楚。 */
 const shots = [
   { id: 'create', url: '/room', at: 'main .two > div', hide: 'main > p', pad: [32, 24], zoom: 1.2 },
-  { id: 'friends', url: '/room?online=turns', at: 'main .top > div', pad: [28, 18], zoom: 1.15 },
-  { id: 'share', url: '/room?online=turns&link', at: 'main .top > div', pad: [28, 18], zoom: 1.15 },
+  { id: 'friends', url: '/room?online=together', at: 'main .top > div', pad: [28, 18], zoom: 1.15 },
+  { id: 'share', url: '/room?online=together&link', at: 'main .top > div', pad: [28, 18], zoom: 1.15 },
   { id: 'own', url: '/settings/network?own', click: '.own button', at: '#s-public_url', pad: [28, 14], zoom: 1.15, width: 820 },
   { id: 'lan', url: '/settings/network', at: '#s-lan', hide: 'h3, #s-room_code', pad: [20, 10], zoom: 1.1, width: 654 },
   { id: 'join', url: '/r/583021?new', at: 'form', pad: [24, 56], zoom: 1.5, width: 480 },

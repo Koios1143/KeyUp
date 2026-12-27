@@ -7,4 +7,5 @@ export default {
   room_limit: '你建立的線上房間已達上限。請先關閉用不到的房間。', removed_from_room: '主持人已請你離開房間，5 分鐘內無法再加入。', room_closed: '主持人已關閉這個房間。',
   file_too_large: '檔案太大。請選擇較小的檔案。', song_too_long: '這首歌超過長度上限。', background_limit: '輪播背景最多 200 個檔案。請先刪除用不到的。',
   room_code_required: '從外部網路加入需要正確的房號。房號顯示在舞台上。', approval_pending: '帳號還在等擁有者核准。核准前可以用訪客的權限點歌與演唱。', pin_too_short: '其他裝置能連線時，擁有者的 PIN 至少要 6 位數字。', too_many_connections: '這個裝置或網路的連線太多。請關閉其他分頁後再試。', tools_missing: '需要先下載搜尋與影片工具。', upload_quota: '你上傳的檔案已達上限。等匯入完成後再試。',
+  skin_invalid: '這個 skin 檔案讀不出來，可能已損壞或缺少內容。', skin_newer: '這個 skin 是用較新版本的 KeyUp 製作的。請先更新 KeyUp。', skin_css: 'style.css 裡有不能使用的寫法。', skin_limit: 'Skin 或檔案的數量已達上限。請先刪除用不到的。', skin_sound: '無法使用這個音效。請用 FLAC、WAV、MP3、M4A 或 Ogg，最長 10 秒。',
 };

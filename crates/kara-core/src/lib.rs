@@ -46,6 +46,7 @@ pub mod relay;
 pub mod scene;
 pub mod score;
 pub mod settings;
+pub mod skin;
 pub mod song;
 
 pub use error::*;
@@ -59,6 +60,7 @@ pub use relay::*;
 pub use scene::*;
 pub use score::*;
 pub use settings::*;
+pub use skin::*;
 pub use song::*;
 
 /// 識別碼一律是字串（UUID v7），前端不需要解讀內容。

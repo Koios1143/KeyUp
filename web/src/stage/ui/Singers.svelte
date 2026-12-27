@@ -15,7 +15,7 @@
   {#each list as s (s.part)}{const score = $derived(stage.live[s.part])}
     <li class={{ off: !on(s.scorePart) }} style:color="var(--{list.length < 2 && !own ? 'a' : s.part})">
       {#if !(place && own && score)}<span class="cut">{joined ? stage.singers.map((x) => stage.name(x)).join(t('stage.ready.and')) : own ? t('together.you') : stage.name(s)}{#if s.source === 'none' && !score && stage.scored && stage.role !== 'mirror' && stage.role !== 'native' && room.room?.phase === 'singing'}<MicOff size="1em" aria-label={t('stage.ready.mic_none')} />{/if}</span>{/if}
-      {#if score}<b class="num">{score.total.toFixed(1)}</b>{/if}
+      {#if score}<b class="num" data-skin="score">{score.total.toFixed(1)}</b>{/if}
       {#if place && own}{const w = $derived(standing(stage.live, stage.singers.map((x) => x.part), own.part))}{#if w}<small class="num">{t(w.rank > 1 ? 'together.rank_gap' : w.gap ? 'together.rank_lead' : 'together.rank_first', { n: w.rank, d: w.gap.toFixed(1) })}</small>{/if}{/if}
     </li>
   {/each}

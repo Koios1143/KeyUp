@@ -10,6 +10,7 @@ import type { NetworkSettings } from "./NetworkSettings";
 import type { PartySettings } from "./PartySettings";
 import type { Scenario } from "./Scenario";
 import type { SceneSettings } from "./SceneSettings";
+import type { SkinChoice } from "./SkinChoice";
 import type { StartPage } from "./StartPage";
 import type { UiPrefs } from "./UiPrefs";
 
@@ -21,7 +22,11 @@ scenes: { [key in Scenario]?: SceneSettings }, start: StartPage, library_path: s
 /**
  * 有值時，歌曲存放在這台主機。
  */
-library_host?: LibraryHost | null, network: NetworkSettings, import: ImportSettings, party: PartySettings, backgrounds: BackgroundSettings, difficulty: Difficulty, 
+library_host?: LibraryHost | null, network: NetworkSettings, import: ImportSettings, party: PartySettings, backgrounds: BackgroundSettings, 
+/**
+ * 這台主機的舞台用哪個 skin。
+ */
+skin: SkinChoice, difficulty: Difficulty, 
 /**
  * 新使用者與訪客的介面預設。
  */

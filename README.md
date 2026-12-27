@@ -131,6 +131,7 @@ On macOS and Linux, use `scripts/build.sh`.
 ## Guides
 
 - [Install and deploy](docs/INSTALL.md): desktop, server, Docker, HTTPS for phone microphones, several computers, amplifiers and kiosks.
+- [Making a skin](docs/SKINS.md): file format, names for CSS, limits.
 - [Contracts](docs/CONTRACTS.md): files, REST and WebSocket API, the audio engine.
 - [Design](DESIGN.md): the rules the interface follows.
 

@@ -17,28 +17,26 @@ export const DEFAULT_PREFS: UiPrefs = {
   pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6 },
   lyrics: { layout: 'karaoke', scale: 1, ruby: ['ja'], chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
   stage: { backdrop: 'video', dim: 0.35, items: [], clean_video: true, subtitles: 'keep' },
-  confirm_first: false, language: null,
+  confirm_first: false, language: null, skin: null,
 };
 const dark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 120; };
 
 /** 介面自訂。改 `prefs.ui` 後呼叫 `prefs.save()`；未登入存在本機。 */
 class Prefs {
   ui = $state<UiPrefs>(structuredClone(DEFAULT_PREFS));
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: ReturnType<typeof setTimeout>; private sheet?: CSSStyleSheet;
+  /** 疊上 skin 之後的外觀，由 `skin.svelte.ts` 使用的地方設定。 */ shown?: () => UiPrefs;
   constructor() { try { const s = localStorage.getItem('kara_ui'); this.ui = local(merge(DEFAULT_PREFS, s ? JSON.parse(s) : {})); } catch { /* 用預設 */ } }
   /** 換成帳號的設定。帳號沒選過語言時，保留這台裝置選的。 */
   replace(ui: UiPrefs) { this.ui = local(merge(DEFAULT_PREFS, { ...ui, language: ui.language ?? this.ui.language })); this.apply(); }
   /** 選介面語言。簡體中文的讀音用拼音，繁體用注音，之後仍可各自更改。 */
   setLanguage(v: UiPrefs['language']) { this.ui.language = v; const l = v ?? guess(navigator.languages); if (l.startsWith('zh')) this.ui.lyrics.chinese_reading = l === 'zh-Hans' ? 'pinyin' : 'zhuyin'; this.save(); }
-  apply() {
+  /** 寫成 CSS 變數。`ui` 是疊上 skin 之後的外觀。放在樣式表而不是 `<html>` 的 style，skin 的 CSS 才能改；對話框與通知另外寫一次，skin 才改不到。 */
+  apply(ui: UiPrefs = this.shown?.() ?? this.ui) {
     void words.use(this.ui.language);
-    const r = document.documentElement, s = r.style, th = this.ui.theme;
-    ['--a', '--b', '--c', '--d', '--all'].forEach((k, i) => s.setProperty(k, th.colors[i] ?? '#fff'));
-    // 接力第 5 到第 8 位的顏色由主題推算。多人時第一位的顏色太白會換一個，和舞台相同
-    const more = singerColors(th.colors, 2); for (const k of ['e', 'f', 'g', 'h'] as const) s.setProperty(`--${k}`, more[k]); s.setProperty('--first', more.a);
-    s.setProperty('--on-accent', dark(th.colors[0] ?? '#ffffff') ? '#fff' : '#0b0b0d');
-    s.setProperty('--glass-alpha', String(th.glass_opacity)); s.setProperty('--glass-blur', `${th.glass_blur_px}px`); s.setProperty('--radius', `${th.radius_px}px`);
-    s.setProperty('--scale', { compact: '.92', normal: '1', large: '1.35' }[th.density]);
+    const r = document.documentElement, own = this.ui.theme; this.sheet ??= document.adoptedStyleSheets[document.adoptedStyleSheets.push(new CSSStyleSheet()) - 1];
+    const size = { compact: '.92', normal: '1', large: '1.35' }[ui.theme.density];
+    this.sheet.replaceSync(`@layer app{:root{${vars(ui.theme)};--scale:${size};--safe-scale:${size} !important}dialog,[popover],[data-safe]{${vars(own)}}}`);
     r.classList.toggle('reduce-motion', this.motion === 'off'); r.classList.toggle('calm-motion', this.motion === 'calm');
   }
   /** 動態效果。舊資料只有 reduce_motion。 */
@@ -48,12 +46,18 @@ class Prefs {
     this.apply(); clearTimeout(this.timer);
     this.timer = setTimeout(() => { const ui = $state.snapshot(this.ui); try { localStorage.setItem('kara_ui', JSON.stringify(ui)); } catch { /* 略 */ } if (getToken()) api.patchMe({ ui }).catch(() => {}); }, 400);
   }
-  /** 還原外觀。點歌確認與語言不屬於外觀，維持原樣。 */
-  reset() { this.ui = { ...structuredClone(DEFAULT_PREFS), confirm_first: this.ui.confirm_first, language: this.ui.language }; this.save(); }
+  /** 還原外觀。點歌確認、語言與選了哪個 skin 不屬於這裡，維持原樣。 */
+  reset() { this.ui = { ...structuredClone(DEFAULT_PREFS), confirm_first: this.ui.confirm_first, language: this.ui.language, skin: this.ui.skin }; this.save(); }
+}
+/** 顏色、玻璃與圓角的 CSS 變數。 */
+function vars(th: UiPrefs['theme']): string {
+  // 接力第 5 到第 8 位的顏色由主題推算。多人時第一位的顏色太白會換一個，和舞台相同
+  const more = singerColors(th.colors, 2), all = [...['a', 'b', 'c', 'd', 'all'].map((k, i) => [k, th.colors[i] ?? '#fff']), ...(['e', 'f', 'g', 'h'] as const).map((k) => [k, more[k]]), ['first', more.a], ['on-accent', dark(th.colors[0] ?? '#ffffff') ? '#fff' : '#0b0b0d'], ['glass-alpha', th.glass_opacity], ['glass-blur', `${th.glass_blur_px}px`], ['radius', `${th.radius_px}px`]];
+  return all.map(([k, v]) => `--${k}:${v}`).join(';');
 }
 /** 從沒選過語言、裝置又是簡體中文時，讀音用拼音。 */
 function local(ui: UiPrefs): UiPrefs { if (!ui.language && ui.lyrics.chinese_reading === 'zhuyin' && guess(globalThis.navigator?.languages ?? []) === 'zh-Hans') ui.lyrics.chinese_reading = 'pinyin'; return ui; }
 function merge(base: UiPrefs, over: Partial<UiPrefs>): UiPrefs {
-  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics, ruby: rubyLangs(over.lyrics?.ruby) ?? [...base.lyrics.ruby] }, stage: { ...base.stage, ...over.stage }, confirm_first: over.confirm_first ?? base.confirm_first, language: over.language ?? base.language };
+  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics, ruby: rubyLangs(over.lyrics?.ruby) ?? [...base.lyrics.ruby] }, stage: { ...base.stage, ...over.stage }, confirm_first: over.confirm_first ?? base.confirm_first, language: over.language ?? base.language, skin: over.skin ?? null };
 }
 export const prefs = new Prefs();

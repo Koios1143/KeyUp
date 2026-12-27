@@ -5,7 +5,7 @@
   let { label, pressed, solid = false, children, ...rest }: Props = $props();
 </script>
 
-<button type="button" class={{ solid }} aria-label={label} title={label} aria-pressed={pressed} {...rest}>{@render children()}</button>
+<button type="button" data-skin="icon-button" class={{ solid }} aria-label={label} title={label} aria-pressed={pressed} {...rest}>{@render children()}</button>
 
 <style>
   button { display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: 50%; flex: none; transition: background .18s, transform .18s var(--ease); }

@@ -2,10 +2,11 @@ import type { Judge, Note, Part, PitchPrefs, Technique } from '@/lib/api/types';
 import type { Hit, Track } from '../chart/hits';
 import { paragraphAt, visibleNotes, type Prepared } from '../chart/prepare';
 import { feel, type Feel } from './feel';
-import { JUDGE } from '@/lib/ui/judge';
+import { PLAIN, type Draw } from '@/lib/skin/overlay';
+import { picture, within } from '@/lib/skin/pictures';
 import { halves } from './colors';
 
-export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean; /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean; /** 旁觀很多人：疊在同一列，只畫每個人的歌聲線，不塗滿音符 */ crowd?: boolean };
+export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean; /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean; /** 旁觀很多人：疊在同一列，只畫每個人的歌聲線，不塗滿音符 */ crowd?: boolean; /** skin 的顏色與判定圖 */ draw?: Draw };
 export type Flash = { part: Part; text: string; weak: boolean; at: number; judge: Judge | null; /** 連續第幾個 PERFECT */ run: number };
 type Row = { y: number; h: number; tracks: Track[]; part: Part | null; low: number; high: number };
 /** 播放位置在畫面寬度的比例。左邊留給剛唱過的部分。 */
@@ -21,13 +22,13 @@ const HALO = [[9, 0.1], [5.4, 0.16], [2.6, 0.36]] as const;
 
 /** 音高譜。預設只有細線和代表歌聲的點。 */
 export class LaneView {
-  private g: CanvasRenderingContext2D; private w = 0; private h = 0; private dpr = 1; private p: Prepared | null = null; private o: LaneOptions | null = null; private rows: Row[] = []; private words = new Map<Note, string>(); private em = Infinity; private flashes: Flash[] = []; private fade: [CanvasGradient, CanvasGradient] | null = null; private blank = true; private lastT = NaN; private still = 0; private ghost: { t: number; m: number }[] = []; private grip = new Map<Part, number>(); private runs = new Map<Part, number>(); private up = 0;
+  private g: CanvasRenderingContext2D; private w = 0; private h = 0; private dpr = 1; private p: Prepared | null = null; private o: LaneOptions | null = null; private rows: Row[] = []; private words = new Map<Note, string>(); private em = Infinity; private flashes: Flash[] = []; private fade: [CanvasGradient, CanvasGradient] | null = null; private blank = true; private lastT = NaN; private still = 0; private ghost: { t: number; m: number }[] = []; private grip = new Map<Part, number>(); private runs = new Map<Part, number>(); private up = 0; private d: Draw = PLAIN;
   constructor(private canvas: HTMLCanvasElement) { this.g = canvas.getContext('2d')!; }
   resize(w: number, h: number, dpr: number) {
     const W = Math.round(w * dpr), H = Math.round(h * dpr); if (W === this.canvas.width && H === this.canvas.height) return; this.canvas.width = W; this.canvas.height = H; this.w = W; this.h = H; this.dpr = dpr; const e = W * 0.12, l = this.g.createLinearGradient(0, 0, e, 0), r = this.g.createLinearGradient(W - e, 0, W, 0); for (const [g, a, b] of [[l, 1, 0], [r, 0, 1]] as const) { g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, `rgba(0,0,0,${b})`); } this.fade = [l, r];
   }
   set(p: Prepared | null, tracks: Track[], o: LaneOptions) {
-    const fresh = p !== this.p; this.p = p; this.o = o; this.still = 0; if (fresh) { this.flashes = []; this.ghost = []; this.runs.clear(); }
+    const fresh = p !== this.p; this.p = p; this.o = o; this.d = o.draw ?? PLAIN; this.still = 0; if (fresh) { this.flashes = []; this.ghost = []; this.runs.clear(); }
     // 兩人同時唱不同的音，或三人以上，才分成多列；否則疊在同一條比較好對照
     const split = !o.single && !o.crowd && (tracks.length > 2 || (tracks.length === 2 && !!p?.overlapping)), n = split ? tracks.length : 1, old = this.rows; this.rows = Array.from({ length: n }, (_, i) => ({ y: i / n, h: 1 / n, tracks: split ? [tracks[i]] : tracks, part: split ? tracks[i].scorePart : null, low: (!fresh && old[i]?.low) || 0, high: (!fresh && old[i]?.high) || 0 }));
     this.words.clear(); if (p && o.words) { const seen = new Set<string>(); for (const n of p.notes) { const k = n.line != null && n.token != null ? p.chart.lines[n.line]?.tokens[n.token] : p.lines.flatMap((l) => l.tokens).find((t) => t.start_ms <= n.start_ms + 20 && t.end_ms > n.start_ms + 20); if (!k) continue; const id = `${k.start_ms}:${k.text}`; if (seen.has(id)) continue; seen.add(id); this.words.set(n, k.text.trim()); }
@@ -51,7 +52,7 @@ export class LaneView {
     const para = paragraphAt(p, t); g.lineCap = g.lineJoin = 'round';
     for (const row of this.rows) {
       if (para) { const k = row.high ? 1 - Math.exp(-dt / 420) : 1; row.low += (para.low - row.low) * k; row.high += (para.high - row.high) * k; }
-      const y0 = row.y * h, H = row.h * h, pad = H * (o.words ? 0.2 : 0.14), Y = (m: number) => y0 + H - pad - ((m - row.low) / (row.high - row.low)) * (H - 2 * pad), th = (o.prefs.style === 'bars' ? Math.min(15, (H / u) * 0.07) : o.words ? 5.6 : 4.6) * u, notes = row.part && row.part !== 'all' ? vis.filter((n) => n.part === row.part || n.part === 'all') : vis;
+      const y0 = row.y * h, H = row.h * h, pad = H * (o.words ? 0.2 : 0.14), Y = (m: number) => y0 + H - pad - ((m - row.low) / (row.high - row.low)) * (H - 2 * pad), th = (o.prefs.style === 'bars' ? Math.min(15, (H / u) * 0.07) : o.words ? 5.6 : 4.6) * u * this.d.noteWidth, notes = row.part && row.part !== 'all' ? vis.filter((n) => n.part === row.part || n.part === 'all') : vis;
       if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); if (o.prefs.show_start && p.notes.length) this.head(x0, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
       if (o.words) this.labels(notes, t, X, Y, th, u, H); if (this.ghost.length && row.tracks[0]) this.line(this.ghost, X, Y, o.colors[row.tracks[0].part], 2.6 * u, 0.5);
       for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); if (!o.crowd || row.tracks.length < 3) this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
@@ -65,17 +66,17 @@ export class LaneView {
   /** 在目前的路徑外圍描黑邊。w 是線本身的寬度。 */
   private halo(w: number, u: number) { const g = this.g; g.strokeStyle = '#000'; for (const [add, a] of HALO) { g.globalAlpha = a; g.lineWidth = w + add * u; g.stroke(); } g.globalAlpha = 1; }
   private notes(ns: Note[], row: Row, X: (t: number) => number, Y: (m: number) => number, th: number, u: number, t: number) {
-    const g = this.g, o = this.o!, st = o.prefs.style, /** 沒有人開麥克風時，不當成沒唱到 */ voices = row.tracks.filter((k) => k.trail.some((x) => !Number.isNaN(x.m))), lost = (n: Note) => (voices.length ? Math.min(...voices.map((k) => { const m = feel(n, k.hits.get(n), t).miss; return m && k.elsewhere(n) ? 0 : m; })) : 0), hue = (n: Note) => (o.solo || row.part ? '#fff' : n.part === 'all' ? o.colors.all : o.colors[n.part]);
+    const g = this.g, o = this.o!, st = o.prefs.style, /** 沒有人開麥克風時，不當成沒唱到 */ voices = row.tracks.filter((k) => k.trail.some((x) => !Number.isNaN(x.m))), lost = (n: Note) => (voices.length ? Math.min(...voices.map((k) => { const m = feel(n, k.hits.get(n), t).miss; return m && k.elsewhere(n) ? 0 : m; })) : 0), base = this.d.note ?? '#fff', hue = (n: Note) => (o.solo || row.part ? base : n.part === 'all' ? o.colors.all : o.colors[n.part]);
     if (st === 'dots') { for (const n of ns) { const w = X(n.end_ms) - X(n.start_ms), k = Math.max(1, Math.round(w / (11 * u))), y = Y(n.midi); for (let i = 0; i < k; i++) { const at = n.start_ms + ((i + 0.5) / k) * (n.end_ms - n.start_ms); let c = 0, co = hue(n); g.fillStyle = '#000'; for (const [add, a] of HALO) { g.globalAlpha = a; g.beginPath(); g.arc(X(at), y, 2.8 * u + (add * u) / 2, 0, 7); g.fill(); } for (const tr of row.tracks) { const q = tr.hits.get(n)?.find((h) => at >= h.a - 12 && at <= h.b + 12); if (q && q.c >= c) { c = q.c; co = o.colors[tr.part]; } } g.globalAlpha = (IDLE + (1 - IDLE) * c) * (c ? 1 : 1 - 0.5 * lost(n)); g.fillStyle = co; g.beginPath(); g.arc(X(at), y, (2.8 + c * 1.7) * u, 0, 7); g.fill(); } } g.globalAlpha = 1; return; }
     if (st === 'curve') { // 相鄰的音連成一條平滑曲線；命中的部分用裁切重畫一次
       const runs: Note[][] = []; for (const n of ns) { const r = runs[runs.length - 1], q = r?.[r.length - 1]; if (q && n.start_ms - q.end_ms < 260 && n.part === q.part) r.push(n); else runs.push([n]); }
       const path = () => { g.beginPath(); for (const r of runs) r.forEach((n, i) => { const a = X(n.start_ms), b = X(n.end_ms), e = Math.min(13 * u, (b - a) * 0.35); if (!i) g.moveTo(a, Y(n.midi)); else g.bezierCurveTo(a - e * 0.1, Y(r[i - 1].midi), a - e * 0.1, Y(n.midi), a + e, Y(n.midi)); g.lineTo(i < r.length - 1 ? b - e : b, Y(n.midi)); }); };
-      path(); this.halo(th * 0.85, u); g.globalAlpha = IDLE; g.strokeStyle = '#fff'; g.lineWidth = th * 0.85; g.stroke();
+      path(); this.halo(th * 0.85, u); g.globalAlpha = IDLE; g.strokeStyle = base; g.lineWidth = th * 0.85; g.stroke();
       for (const tr of [...row.tracks].reverse()) { g.save(); g.beginPath(); let any = false; for (const n of ns) for (const h of tr.hits.get(n) ?? []) if (h.c > 0.35) { g.rect(X(h.a) - 0.5, 0, X(h.b) - X(h.a) + 1, this.h); any = true; } if (any) { g.clip(); g.globalAlpha = 1; g.strokeStyle = o.colors[tr.part]; g.lineWidth = th; path(); g.stroke(); } g.restore(); } g.globalAlpha = 1; return;
     }
     const seg = (a: number, b: number, y: number, w: number) => { const l = X(a) + w / 2, r = Math.max(l + 0.01, X(b) - w / 2); g.moveTo(l, y); g.lineTo(r, y); };
     g.beginPath(); for (const n of ns) seg(n.start_ms, n.end_ms, Y(n.midi), th); this.halo(th, u);
-    g.lineWidth = th; const groups = new Map<string, Note[]>(), missed: [Note, number][] = []; for (const n of ns) { const k = n.start_ms < t ? lost(n) : 0; if (k > 0) { missed.push([n, k]); continue; } const c = hue(n); groups.set(c, [...(groups.get(c) ?? []), n]); } const idle = (c: string) => (st === 'bars' ? IDLE * 0.78 : c === '#fff' ? IDLE : IDLE + 0.1);
+    g.lineWidth = th; const groups = new Map<string, Note[]>(), missed: [Note, number][] = []; for (const n of ns) { const k = n.start_ms < t ? lost(n) : 0; if (k > 0) { missed.push([n, k]); continue; } const c = hue(n); groups.set(c, [...(groups.get(c) ?? []), n]); } const idle = (c: string) => (st === 'bars' ? IDLE * 0.78 : c === base ? IDLE : IDLE + 0.1);
     // 沒唱到的音變暗變細
     for (const [n, k] of missed) { const c = hue(n); g.globalAlpha = idle(c) * (1 - 0.55 * k); g.strokeStyle = c; g.lineWidth = th * (1 - 0.4 * k); g.beginPath(); seg(n.start_ms, n.end_ms, Y(n.midi), g.lineWidth); g.stroke(); } g.lineWidth = th;
     for (const [c, list] of groups) { g.globalAlpha = idle(c); g.strokeStyle = c; g.beginPath(); for (const n of list) seg(n.start_ms, n.end_ms, Y(n.midi), th); g.stroke(); }
@@ -90,14 +91,16 @@ export class LaneView {
       if (f.on > 0) { // 像被咬住：越靠近播放位置越粗，撐得越久越粗也越長
         const h = parts[parts.length - 1], grow = w * (0.55 + 0.6 * f.held) * f.on, a = Math.max(X(h.a), X(h.b) - (46 + 90 * f.held) * u), b = X(h.b), mid = (a + b) / 2; g.fillStyle = color; g.beginPath(); g.moveTo(a, y - w / 2); g.bezierCurveTo(mid, y - w / 2, mid, y - (w + grow) / 2, b, y - (w + grow) / 2); g.arc(b, y, (w + grow) / 2, -Math.PI / 2, Math.PI / 2); g.bezierCurveTo(mid, y + (w + grow) / 2, mid, y + w / 2, a, y + w / 2); g.closePath(); g.fill(); }
       if (f.pop >= 0) { const out = 1 - (1 - f.pop) ** 3, back = (1 - f.pop) ** 2, from = done || !solid ? n.start_ms : parts[0].a, W = w * (1 + (0.8 + 0.7 * f.held) * f.power * back); bar(from, n.end_ms, y, W); if (color !== '#ffffff' && color !== '#fff') { g.globalAlpha = 0.85 * f.power * back; g.strokeStyle = '#fff'; bar(from, n.end_ms, y, W); g.strokeStyle = color; }
-        const e = (2 + (9 + 6 * f.held) * f.power * out) * u, h = w + 2 * e; const whole = f.share >= 0.95 && n.end_ms - n.start_ms >= 400; if (whole) g.strokeStyle = JUDGE.perfect; g.globalAlpha = f.power * (1 - f.pop) ** 1.2; g.lineWidth = Math.max(1, (3 - 2 * out) * u); g.beginPath(); g.roundRect(X(from) - e, y - h / 2, X(n.end_ms) - X(from) + 2 * e, h, h / 2); g.stroke(); if (whole) { g.save(); g.translate(X(n.end_ms), y); sparks(g, w * 0.6, w * 0.6, f.pop, u * 0.7, 6, n.start_ms); g.restore(); } } } g.globalAlpha = 1; });
+        if (!this.d.glow) continue; const e = (2 + (9 + 6 * f.held) * f.power * out) * u, h = w + 2 * e; const whole = f.share >= 0.95 && n.end_ms - n.start_ms >= 400; if (whole) g.strokeStyle = this.d.judge.perfect; g.globalAlpha = f.power * (1 - f.pop) ** 1.2; g.lineWidth = Math.max(1, (3 - 2 * out) * u); g.beginPath(); g.roundRect(X(from) - e, y - h / 2, X(n.end_ms) - X(from) + 2 * e, h, h / 2); g.stroke(); if (whole) { g.save(); g.translate(X(n.end_ms), y); sparks(g, w * 0.6, w * 0.6, f.pop, u * 0.7, 6, n.start_ms); g.restore(); } } } g.globalAlpha = 1; });
   }
   private labels(ns: Note[], t: number, X: (t: number) => number, Y: (m: number) => number, th: number, u: number, H: number) { const g = this.g, o = this.o!, f = Math.max(13 * u, Math.min(40 * u, H * 0.11, (X(1000) - X(0)) * (this.em / 1000))); g.font = `900 ${f}px ${o.stack}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = f * 0.14; for (const n of ns) { const s = this.words.get(n); if (!s) continue; const on = t >= n.start_ms, now = on && t < n.end_ms, x = X(n.start_ms), y = Y(n.midi) - th - f * 0.22; g.globalAlpha = on && !now ? 0.5 : now ? 1 : 0.88; g.strokeText(s, x, y); g.fillStyle = now ? o.solo ? (this.rows[0]?.tracks.length > 1 || this.rows.length > 1 ? o.colors.all : o.colors.a) : o.colors[n.part] : '#fff'; g.fillText(s, x, y); } g.globalAlpha = 1; }
   private line(pts: { t: number; m: number }[], X: (t: number) => number, Y: (m: number) => number, color: string, width: number, alpha: number) { const g = this.g; g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = width; g.beginPath(); let q: { t: number; m: number } | null = null; for (const a of pts) { if (Number.isNaN(a.m)) { q = null; continue; } const x = X(a.t); if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) g.lineTo(x, Y(a.m)); else g.moveTo(x, Y(a.m)); q = a; } g.stroke(); g.globalAlpha = 1; }
+  /** 歌聲的顏色。skin 只改一個人唱的時候；一起唱時要看得出是誰。 */
+  private voiceColor(p: Part) { return (this.o!.solo && this.d.trail) || this.o!.colors[p]; }
   /** 剛唱過的歌聲。 */
   private trail(k: Track, t: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number, thin: boolean) {
-    const g = this.g, o = this.o!, tr = k.trail, color = o.colors[k.part], keep = (y: number) => Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, y));
-    const tail = o.crowd ? 3200 : TAIL_MS; if (o.prefs.show_tail) { const w = (thin ? 2.4 : 3.4) * u; let q = null as { t: number; m: number } | null, from = tr.length; while (from > 0 && tr[from - 1].t > t - tail) from--;
+    const g = this.g, o = this.o!, tr = k.trail, color = this.voiceColor(k.part), keep = (y: number) => Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, y));
+    const tail = o.crowd ? 3200 : TAIL_MS; if (o.prefs.show_tail) { const w = (thin ? 2.4 : 3.4) * u * this.d.trailWidth; let q = null as { t: number; m: number } | null, from = tr.length; while (from > 0 && tr[from - 1].t > t - tail) from--;
       g.beginPath(); for (let i = from; i < tr.length; i++) { const a = tr[i]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) g.lineTo(X(a.t), keep(Y(a.m))); else g.moveTo(X(a.t), keep(Y(a.m))); q = a; } this.halo(w, u * (thin ? 0.5 : 0.8)); q = null; g.strokeStyle = color; g.lineWidth = w; // 歌聲分四段漸淡，避免每一小段各描一次
       for (let b = 0; b < 4; b++) { g.globalAlpha = 0.34 + b * 0.2; g.beginPath(); const hi = t - tail * (1 - (b + 1) / 4); for (; from < tr.length && tr[from].t <= hi + (b === 3 ? 1e9 : 0); from++) { const a = tr[from]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) { g.moveTo(X(q.t), keep(Y(q.m))); g.lineTo(X(a.t), keep(Y(a.m))); } q = a; } g.stroke(); } g.globalAlpha = 1; }
   }
@@ -107,13 +110,13 @@ export class LaneView {
     const all = row.tracks.map((k) => {
       const last = voice(k, t); if (!last) return null; let on = 0; if (!o.still) for (const [n, h] of k.hits) if (n.start_ms <= t && t < n.end_ms + 70) on = Math.max(on, feel(n, h, t).on);
       const was = this.grip.get(k.part) ?? 0, grip = was + (on - was) * (1 - Math.exp(-dt / (on > was ? 45 : 130))); this.grip.set(k.part, grip);
-      return { x: o.prefs.show_tail ? X(last.t) : x0, y: Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, Y(last.m))), r: (multi ? 6.4 : 7) * u * (1 + 0.45 * grip), grip, color: o.colors[k.part] };
+      return { x: o.prefs.show_tail ? X(last.t) : x0, y: Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, Y(last.m))), r: (multi ? 6.4 : 7) * u * (1 + 0.45 * grip), grip, color: this.voiceColor(k.part) };
     });
     const cut = halves(all.map((v) => v && v.y), this.up, 5 * u); if (cut) { this.up = cut.up; all.forEach((v, i) => { v!.y = cut.ys[i]; }); }
     g.fillStyle = '#000'; for (const v of all) if (v) { g.globalAlpha = 0.16; ball(v.x, v.y, v.r + 3.4 * u); g.globalAlpha = 0.3; ball(v.x, v.y, v.r + 1.5 * u); }
     all.forEach((v, i) => {
       if (!v) return; if (cut) { g.save(); g.beginPath(); if (i === cut.up) g.rect(0, 0, this.w, cut.mid); else g.rect(0, cut.mid, this.w, this.h); g.clip(); }
-      g.fillStyle = v.color; if (v.grip > 0.02) for (const [add, a] of [[11, 0.05], [8, 0.07], [5.4, 0.1], [3, 0.14]]) { g.globalAlpha = a * v.grip; ball(v.x, v.y, v.r + add * u); } g.globalAlpha = 1; ball(v.x, v.y, v.r); if (cut) g.restore();
+      g.fillStyle = v.color; if (v.grip > 0.02 && this.d.glow) for (const [add, a] of [[11, 0.05], [8, 0.07], [5.4, 0.1], [3, 0.14]]) { g.globalAlpha = a * v.grip; ball(v.x, v.y, v.r + add * u); } g.globalAlpha = 1; ball(v.x, v.y, v.r); if (cut) g.restore();
     });
     g.globalAlpha = 1;
   }
@@ -122,9 +125,13 @@ export class LaneView {
     const g = this.g, o = this.o!; this.flashes = this.flashes.filter((f) => now - f.at < LIFE); if (!this.flashes.length) return; g.textAlign = 'center'; g.textBaseline = 'middle'; const strong = this.flashes.filter((f) => !f.weak), multi = this.rows.length > 1 || this.rows.some((r) => r.tracks.length > 1);
     for (const f of this.flashes) {
       const ms = now - f.at, i = strong.indexOf(f), j = f.judge, best = j === 'perfect', z = (j ? SIZE[j] : 15) * u, row = this.rows.find((r) => r.tracks.some((t) => t.part === f.part)), top = row && this.rows.length > 1 ? row.y * this.h : 0;
-      const x = x0 + (strong.length > 1 && this.rows.length === 1 && i >= 0 ? (i - (strong.length - 1) / 2) * 170 * u : 0), y = top + (f.weak ? 58 * u : 34 * u) - (o.still ? 0 : (ms / LIFE) ** 2 * 6 * u), alpha = Math.min(1, ms / 60, (LIFE - ms) / 260) * (f.weak ? 0.85 : 1), color = j ? JUDGE[j] : o.colors[f.part];
+      const x = x0 + (strong.length > 1 && this.rows.length === 1 && i >= 0 ? (i - (strong.length - 1) / 2) * 170 * u : 0), y = top + (f.weak ? 58 * u : 34 * u) - (o.still ? 0 : (ms / LIFE) ** 2 * 6 * u), alpha = Math.min(1, ms / 60, (LIFE - ms) / 260) * (f.weak ? 0.85 : 1), color = j ? this.d.judge[j] : o.colors[f.part], pic = j ? picture(this.d.judges[j]) : null;
       g.font = `900 ${z}px ${o.stack}`; const half = g.measureText(f.text).width / 2, zoom = o.still || !j ? 1 : pop(ms, best ? 0.28 : 0.14), count = f.run > 1 ? `×${f.run}` : '';
-      g.save(); g.translate(x, y); if (best && !o.still && ms < 520) sparks(g, half, z * 0.3, ms / 520, u * 0.75, 8, f.at, 0.4);
+      if (pic) { // skin 的圖：同樣的彈出與淡出；連續次數與歌手的線照舊
+        const s = within(pic, z * 9, z * 1.9); g.save(); g.translate(x, y); if (best && !o.still && this.d.glow && ms < 520) sparks(g, s.w / 2, z * 0.4, ms / 520, u * 0.75, 8, f.at, 0.4); g.scale(zoom, zoom); g.globalAlpha = alpha; g.drawImage(pic, -s.w / 2, -s.h / 2, s.w, s.h);
+        if (count) { g.font = `900 ${z * 0.62}px ${o.stack}`; g.textAlign = 'left'; g.shadowColor = 'rgba(0,0,0,.62)'; g.shadowBlur = z * 0.2; g.fillStyle = color; g.fillText(count, s.w / 2 + z * 0.12, z * 0.1); g.shadowColor = 'transparent'; } if (multi) { g.fillStyle = o.colors[f.part]; g.beginPath(); g.roundRect(-s.w * 0.25, s.h / 2 + 2 * u, s.w / 2, 3 * u, 1.5 * u); g.fill(); } g.restore(); g.textAlign = 'center'; continue;
+      }
+      g.save(); g.translate(x, y); if (best && !o.still && this.d.glow && ms < 520) sparks(g, half, z * 0.3, ms / 520, u * 0.75, 8, f.at, 0.4);
       const write = () => { g.fillText(f.text, 0, 0); if (count) { g.textAlign = 'left'; g.font = `900 ${z * 0.62}px ${o.stack}`; g.fillText(count, half + z * 0.22, z * 0.1); g.textAlign = 'center'; g.font = `900 ${z}px ${o.stack}`; } if (multi && j) { g.beginPath(); g.roundRect(-half * 0.5, z * 0.58, half, 3 * u, 1.5 * u); g.fill(); } };
       g.scale(zoom, zoom); g.globalAlpha = alpha; g.shadowColor = 'rgba(0,0,0,.62)'; g.shadowOffsetY = z * 0.03; g.shadowBlur = z * 0.34; g.fillStyle = color; write(); g.shadowBlur = z * 0.1; write(); g.shadowColor = 'transparent';
       const wipe = best && !o.still ? Math.min(1, Math.max(0, (ms - 60) / 260)) : 1; if (wipe < 1) { g.save(); g.beginPath(); g.rect(-half + wipe * 2 * half, -z, 3 * half, 2 * z); g.clip(); g.fillStyle = '#fff'; write(); g.restore(); }

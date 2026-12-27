@@ -273,6 +273,8 @@ model! {
         PlaylistChanged { playlist_id: Id },
         /// 輪播背景的清單或設定改變。內容和 `GET /backgrounds` 相同。
         BackgroundsChanged { backgrounds: Backgrounds },
+        /// skin 的清單、內容或主機用的 skin 改變。用 `GET /skins` 再讀一次。
+        SkinsChanged,
         /// 主機的房間開始或停止播歌。每個房間都會收到，在線上房間的人才知道主機的喇叭正在出聲。
         HostPlaying { playing: bool },
         /// 其他頁面用得到的設定改變了。不含內容；隨機等 0–3 秒再讀一次 `GET /info`，很多手機才不會同時來問。

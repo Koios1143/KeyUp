@@ -62,7 +62,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="queue" bind:this={root}>
+<div class="queue" data-skin="queue" bind:this={root}>
   {#if item}
     <Item q={item} index={at} start={plan.starts[item.id]} onback={back} onremove={() => remove(item)} />
   {:else}
@@ -76,7 +76,7 @@
         {#if !can.save || !can.lock || !can.clear || session.isOwner}<IconButton label={t('queue.more')} onclick={() => (menu = true)}><Ellipsis size={21} /></IconButton>{/if}
       </div>
       {#if ask === 'clear' && list.length}
-        <div class="ask" role="alertdialog" aria-label={t('queue.clear')}><p><b>{t('queue.clear_q', { n: list.length })}</b><small>{t('queue.clear_h')}</small></p><Button variant="danger" onclick={() => { queue.acted = true; room.send({ type: 'clear_queue' }); ask = null; }}>{t('queue.clear')}</Button><Button variant="ghost" onclick={() => (ask = null)}>{t('common.cancel')}</Button></div>
+        <div class="ask" data-safe role="alertdialog" aria-label={t('queue.clear')}><p><b>{t('queue.clear_q', { n: list.length })}</b><small>{t('queue.clear_h')}</small></p><Button variant="danger" onclick={() => { queue.acted = true; room.send({ type: 'clear_queue' }); ask = null; }}>{t('queue.clear')}</Button><Button variant="ghost" onclick={() => (ask = null)}>{t('common.cancel')}</Button></div>
       {:else if ask === 'save'}<SaveForm history={false} onclose={() => (ask = null)} />{/if}
       {#if locked}<p class="note"><Lock size={18} /><span><b>{t('queue.locked')}</b>{can.add ? t('queue.locked_guest') : t(levelOf(room.room, 'can_lock') === 'owner' ? 'queue.locked_owner' : 'queue.locked_member')}</span>{#if !can.lock}<Button variant="ghost" onclick={() => room.send({ type: 'lock_queue', on: false })}>{t('queue.unlock')}</Button>{/if}</p>{/if}
       {#if can.view}<p class="note">{whyText(can.view, room.room)}</p>{/if}
@@ -85,7 +85,7 @@
       {#if list.length}
         <Sortable items={list} label={(q) => t('remote.move', { title: q.song.title })} canMove={() => !can.reorder && list.length > 1} onmove={(q, to) => queue.move(q.id, to)} canRemove={(q) => !can.remove(q)} onremove={remove}>
           {#snippet row(q, i)}{const job = $derived(queue.jobOf(q))}{const unsure = $derived(statusOf(q, job).kind === 'unsure')}
-            <button type="button" class="open" data-item={q.id} aria-label="{t('queue.open_item', { title: q.song.title })}{t('common.sep.comma')}{tags(q).join(t('common.sep.comma'))}" onclick={() => (open = q.id)}>
+            <button type="button" class="open" data-skin="queue-item" data-item={q.id} aria-label="{t('queue.open_item', { title: q.song.title })}{t('common.sep.comma')}{tags(q).join(t('common.sep.comma'))}" onclick={() => (open = q.id)}>
               <SongLine song={queue.songOf(q)} rank={rankOf(q)} size={56} note={tags(q).join(t('common.sep.comma'))} length={false} level={false}><StatusLine {q} {job} /></SongLine>
             </button>
             {#if job?.state === 'failed' && q.job_id}<IconButton label={t('common.retry')} onclick={() => void queue.retry(job)}><RotateCw size={20} /></IconButton>{:else if unsure && !can.view}<span class="pick"><Button onclick={() => picker.open(q.song)}>{t('order.lyrics.title')}</Button></span>{/if}

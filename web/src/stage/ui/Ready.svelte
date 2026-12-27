@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ArrowLeftRight, LogOut, Mic, Play, Settings2, SkipForward, UsersRound } from '@lucide/svelte';
+  import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { api, upkeep, type VocalRange } from '@/lib/api';
   import { t } from '@/lib/i18n';
@@ -7,6 +8,7 @@
   import { micOf } from '@/lib/state/mic-of';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
+  import { sound } from '@/lib/state/sound.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { keyText } from '@/lib/ui/format';
   import { queue } from '@/app/queue/state.svelte';
@@ -26,6 +28,7 @@
   const readyMs = $derived((room.room?.party?.start_countdown_s ?? 4) * 1000), narrow = new MediaQuery('(max-width: 759px)'), low = new MediaQuery('(max-height: 500px)'); let now = $state(performance.now()), range = $state.raw<VocalRange | null>(null);
   $effect(() => { const id = setInterval(() => (now = performance.now()), 200); return () => clearInterval(id); });
   const item = $derived(room.current), song = $derived(item?.song), left = $derived(Math.ceil((readyMs - (now - stage.readyAt)) / 1000)), counting = $derived(!stage.held && left > 0 && now - stage.readyAt < readyMs), solo = $derived(stage.singers.length === 1 ? stage.singers[0].profile?.id : undefined), tr = $derived(room.transport);
+  /** 最後三秒每秒一聲。 */ const beep = $derived(counting && left <= 3 ? left : 0); $effect(() => { if (beep && stage.role !== 'mirror') untrack(() => sound.play('countdown')); });
   $effect(() => { const id = solo; range = null; if (id) api.stats(id).then((s) => { if (solo === id) range = s?.range ?? null; }).catch(() => {}); });
   const tip = $derived(tr?.key === 0 ? suggestKey(song?.range, range) : null), micOff = $derived(stage.micAllowed && stage.role !== 'mirror' && stage.role !== 'native'), denied = $derived(stage.st.mics.some((m) => m.status === 'denied')), note = $derived(stage.st.status === 'ready' ? (stage.noChart ? 'no_lyrics' : stage.simple ? 'simple' : !stage.scored ? 'unscored' : !stage.prep?.notes.length && !stage.prep?.said.length ? 'no_melody' : stage.engine?.kind === 'browser' && !stage.st.scoring ? 'no_score' : stage.joined ? 'shared' : null) : null);
   // 歌曲頁的封面與歌名會移動到這裡。放進畫面就通知，不等圖片下載
@@ -48,7 +51,7 @@
 </script>
 
 {#if item && song}
-  <div class={['ready', { crowd: stage.singers.length > 2 || !!item.relay }]}>
+  <div data-skin="ready" class={['ready', { crowd: stage.singers.length > 2 || !!item.relay }]}>
     <header><span class="cov"><Cover {song} /></span><div><h1>{song.title}</h1><p class="cut">{song.artist}{#if item.relay}<b>{t('queue.cast.relay')}{t('common.sep.comma')}{t(`queue.cast.orders.${item.relay.order}`)}</b>{/if}</p></div></header>
     <ul class={{ many: stage.singers.length > 2, row: stage.singers.length === 3 || stage.singers.length === 4, mob: stage.singers.length > 4, duo: stage.singers.length === 2 }}>
       {#each stage.singers as s (s.part)}{const m = $derived(micFor(s))}

@@ -1,6 +1,8 @@
 *, *::before, *::after { box-sizing: border-box; min-width: 0; }
 html, body, #app { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 500 var(--t)/1.5 var(--font); -webkit-font-smoothing: antialiased; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+/* skin 的 CSS 碰不到對話框裡面，但會從外層繼承的這幾項要先還原 */
+:where(dialog, [popover], [data-safe]) { color: var(--ink); font: 500 var(--t)/1.5 var(--font); letter-spacing: normal; word-spacing: normal; text-indent: 0; text-transform: none; text-shadow: none; -webkit-text-stroke: 0; -webkit-text-fill-color: currentColor; visibility: visible; pointer-events: auto; cursor: auto; writing-mode: horizontal-tb; }
 h1, h2, h3, h4, p, ul, ol, figure, dl, dd { margin: 0; padding: 0; } ul, ol { list-style: none; }
 h1 { font-size: var(--t-xl); font-weight: 900; line-height: 1.2; text-wrap: balance; }
 h2 { font-size: var(--t-lg); font-weight: 700; line-height: 1.3; }

@@ -5,8 +5,8 @@
   let { variant = 'soft', href, pressed, busy = false, wide = false, disabled, children, ...rest }: Props = $props();
 </script>
 
-{#if href}<a class={["b", variant, { wide }]} {href} {...(/^https?:/.test(href) ? { target: "_blank", rel: "noreferrer" } : {})}>{@render children()}</a>
-{:else}<button type="button" class={["b", variant, { wide, busy }]} disabled={disabled || busy} aria-pressed={pressed} aria-busy={busy || undefined} {...rest}>{@render children()}</button>{/if}
+{#if href}<a data-skin="button" data-variant={variant} class={["b", variant, { wide }]} {href} {...(/^https?:/.test(href) ? { target: "_blank", rel: "noreferrer" } : {})}>{@render children()}</a>
+{:else}<button type="button" data-skin="button" data-variant={variant} class={["b", variant, { wide, busy }]} disabled={disabled || busy} aria-pressed={pressed} aria-busy={busy || undefined} {...rest}>{@render children()}</button>{/if}
 
 <style>
   .b { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--ctl); padding: 0 calc(20px * var(--scale)); border-radius: 99px; font-weight: 700; white-space: nowrap; transition: background .18s, color .18s, transform .18s var(--ease); }

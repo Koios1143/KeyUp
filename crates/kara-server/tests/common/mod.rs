@@ -111,8 +111,16 @@ impl Server {
     /// 停止但保留資料，用來測試重新啟動。
     pub async fn pause(mut self) -> PathBuf { self.handle.take().unwrap().shutdown().await; self.dir.clone() }
 }
-pub async fn send(r: RequestBuilder) -> (StatusCode, Value) {
-    let r = r.send().await.unwrap();
+pub async fn send(mut r: RequestBuilder) -> (StatusCode, Value) {
+    // 改了網路設定後監聽埠會重新開啟，中間有一小段時間連不上。
+    let mut left = 40;
+    let r = loop {
+        let again = r.try_clone();
+        match (r.send().await, again) {
+            (Err(e), Some(x)) if e.is_connect() && left > 0 => { left -= 1; r = x; tokio::time::sleep(Duration::from_millis(50)).await; }
+            (x, _) => break x.unwrap(),
+        }
+    };
     let s = r.status();
     let t = r.text().await.unwrap();
     (s, serde_json::from_str(&t).unwrap_or(Value::String(t)))

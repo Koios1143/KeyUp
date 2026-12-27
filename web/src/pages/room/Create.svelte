@@ -21,7 +21,7 @@
   <form onsubmit={(e) => { e.preventDefault(); if (name.trim() && !busy) void create(); }}>
     <Field bind:value={name} label={t('room.create_name')} maxlength={40} />
     {#if more}<Segmented bind:value={mode} label={t('room.mode')} options={(['together', 'turns', 'split', 'chain'] as const).map((m) => ({ value: m, label: t(`room.modes.${m}`) }))} />{/if}
-    <p class="dim">{t(`room.mode_hint.${mode}`)}{#if !more} <button type="button" class="more" onclick={() => (more = true)}>{t('room.modes_more')}</button>{/if}</p>
+    <p class="dim">{t(`room.mode_hint.${mode}`)}{#if !more}{' '}<button type="button" class="more" onclick={() => (more = true)}>{t('room.modes_more')}</button>{/if}</p>
     <Button type="submit" variant="primary" {busy} disabled={!name.trim()}>{t('room.create_go')}</Button>
   </form>
 {/if}

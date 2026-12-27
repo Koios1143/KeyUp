@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { Download, Upload } from '@lucide/svelte';
+  import { ChevronRight, Download, Upload } from '@lucide/svelte';
+  import { go } from '@/app/router.svelte';
   import type { UiPrefs } from '@/lib/api';
   import { LANGUAGES, t, type Key } from '@/lib/i18n';
+  import SkinNote from '@/lib/skin/Note.svelte';
   import { prefs, THEMES } from '@/lib/state/prefs.svelte';
   import { session } from '@/lib/state/session.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
+  import { sound } from '@/lib/state/sound.svelte';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { LYRIC_FONTS } from '@/lib/ui/lyricFont';
@@ -36,12 +40,15 @@
   }
 </script>
 
-{#snippet range(id: ItemId, value: number, lim: readonly [number, number], step: number, format: (v: number) => string, set: (v: number) => void)}
-  <Row {id}><div class="s"><Slider label={label(id)} hideLabel min={lim[0]} max={lim[1]} {step} {value} {format} oninput={(v) => { set(v); prefs.save(); }} /></div></Row>
+{#snippet range(id: ItemId, value: number, lim: readonly [number, number], step: number, format: (v: number) => string, set: (v: number) => void, done: () => void = () => prefs.save())}
+  <Row {id}><div class="s"><Slider label={label(id)} hideLabel min={lim[0]} max={lim[1]} {step} {value} {format} oninput={(v) => { set(v); done(); }} /></div></Row>
 {/snippet}
 {#snippet pick(id: ItemId, value: string, options: { value: string; label: string }[], set: (v: string) => void)}<Row {id} stack><Segmented label={label(id)} {value} {options} onchange={(v) => { set(v); prefs.save(); }} /></Row>{/snippet}
 
 <p class="dim where">{session.me && (!session.isGuest || session.isPending) ? t('settings.look.synced') : t('settings.look.local')}</p>
+<Row id="skin"><Button onclick={() => go('/settings/skins')}><span class="cut">{skin.current?.name ?? 'KeyUp'}</span><ChevronRight size={18} /></Button></Row>
+{#if Object.keys(skin.look.draw.sounds).length}{@render range('skin_volume', sound.volume, [0, 1], 0.05, (v) => (v ? pct(v) : t('skin.volume_off')), (v) => sound.setVolume(v), () => {})}{/if}
+<SkinNote parts={['colors', 'song_row', 'lyric_font', 'lyrics', 'pitch', 'stage_backgrounds']} />
 <Row id="language"><Pick label={label('language')} value={ui.language ?? ''} options={[{ value: '', label: t('settings.look.auto_language') }, ...LANGUAGES.map((x) => ({ value: x.id, label: x.name }))]} onchange={(v) => prefs.setLanguage((v || null) as UiPrefs['language'])} /></Row>
 <h3>{t('settings.look.theme_title')}</h3>
 <Row id="preset" stack>

@@ -103,12 +103,12 @@
 
 {#if !perf}<main class="page">{#if phase !== 'load' && phase !== 'ok'}<Empty title={phase === 'not_found' ? t('profile.result.gone') : phase === 'forbidden' ? t('profile.result.private') : t('profile.load_failed')} hint={phase === 'not_found' || phase === 'forbidden' ? undefined : t(`error.${phase}`)}>{#if phase === 'not_found' || phase === 'forbidden'}<Button href="/">{t('common.go_songs')}</Button>{:else if phase === 'unauthorized'}<Button variant="primary" href="/login">{t('common.sign_in')}</Button>{:else}<Button onclick={() => load(id)}>{t('common.retry')}</Button>{/if}</Empty>{/if}</main>
 {:else}
-  <main style:--me={me}>
+  <main data-skin="result" style:--me={me}>
     <div class="bg" aria-hidden="true" style:background-image={song?.cover ? `url("${fileUrl(song.id, song.cover.path)}")` : ''} style:background-color={song?.color ?? '#1b1b20'}></div>
     <header class="wrap">
       <div class="sum">
         <h1>{#if songGone}{perf.song_title}{:else}<a href="/songs/{perf.song_id}">{perf.song_title}</a>{/if}</h1><p class="artist">{perf.song_artist}</p>
-        {#if score}<div class="score"><Rank rank={score.rank} size={0} /><span>{score.total.toFixed(2)}</span>{#if perf.personal_best}<em>{t('profile.result.best')}</em>{/if}</div>{:else}<div class="noscore"><b>{t('profile.result.no_score')}</b><p class="dim">{t(song?.mode === 'simple' ? 'profile.result.simple_hint' : 'profile.result.no_score_hint')}</p></div>{/if}
+        {#if score}<div class="score" data-skin="score"><Rank rank={score.rank} size={0} /><span>{score.total.toFixed(2)}</span>{#if perf.personal_best}<em>{t('profile.result.best')}</em>{/if}</div>{:else}<div class="noscore"><b>{t('profile.result.no_score')}</b><p class="dim">{t(song?.mode === 'simple' ? 'profile.result.simple_hint' : 'profile.result.no_score_hint')}</p></div>{/if}
         <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}{#if mates.length && !crew.length}<span>{t('profile.result.with', { names: mates.map((x) => x.name).join(t('common.sep.and')) })}</span>{/if}</p>
         {#if crew.length}<div class="crew">{#if team !== null}<p>{t('take.average')} <b class="num">{team.toFixed(2)}</b></p>{/if}
           <ul>{#each crew as x (x.p.id)}<li><a href="/results/{x.p.id}" aria-current={x.p.id === perf.id ? 'page' : undefined}><Avatar profile={x.who} size={28} /><span class="cut">{x.who?.name ?? x.p.part.toUpperCase()}</span>{#if x.p.score}<b class="num">{x.p.score.total.toFixed(1)}</b>{/if}</a></li>{/each}</ul></div>{/if}

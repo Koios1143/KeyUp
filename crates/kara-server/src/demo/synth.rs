@@ -137,13 +137,18 @@ fn tone(buf: &mut [f32], start_ms: f64, end_ms: f64, midi: f32, gain: f32, harmo
 fn encode(path: &Path, left: &[f32], right: &[f32]) -> anyhow::Result<u64> {
     let q = |x: f32| (x.clamp(-0.98, 0.98) * 32767.0) as i32;
     let pcm: Vec<i32> = left.iter().zip(right).flat_map(|(l, r)| [q(*l), q(*r)]).collect();
+    let flac = flac(&pcm, RATE)?;
+    crate::util::write_atomic(path, &flac)?;
+    Ok(flac.len() as u64)
+}
+/// 16 位元立體聲，左右交錯。
+pub(crate) fn flac(pcm: &[i32], rate: u32) -> anyhow::Result<Vec<u8>> {
     let config = flacenc::config::Encoder::default().into_verified().map_err(|(_, e)| anyhow!("flac config: {e}"))?;
-    let src = flacenc::source::MemSource::from_samples(&pcm, 2, 16, RATE as usize);
+    let src = flacenc::source::MemSource::from_samples(pcm, 2, 16, rate as usize);
     let stream = flacenc::encode_with_fixed_block_size(&config, src, config.block_size).map_err(|e| anyhow!("flac encode: {e:?}"))?;
     let mut sink = flacenc::bitsink::ByteSink::new();
     stream.write(&mut sink).map_err(|e| anyhow!("flac write: {e:?}"))?;
-    crate::util::write_atomic(path, sink.as_slice())?;
-    Ok(sink.as_slice().len() as u64)
+    Ok(sink.as_slice().to_vec())
 }
 /// 合成四條音軌。回傳 (代號, 檔名, 位元組數)。
 pub fn render(c: &Composed, dir: &Path) -> anyhow::Result<Vec<(&'static str, String, u64)>> {

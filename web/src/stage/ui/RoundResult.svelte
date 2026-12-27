@@ -9,6 +9,7 @@
   import Emblem from '@/lib/songs/Emblem.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
+  import { sound } from '@/lib/state/sound.svelte';
   import { TakeSession } from '@/lib/take/session.svelte';
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -25,6 +26,8 @@
   const slot = (p: Performance) => item.singers.find((s) => s.profile && s.profile.id === p.profile_id) ?? item.singers.find((s) => s.part === p.part), name = (p: Performance) => slot(p)?.profile?.name ?? t('room.kind.singer');
   let now = $state(performance.now()), bad = $state(false); $effect(() => { const id = setInterval(() => (now = performance.now()), 250); return () => clearInterval(id); });
   const left = $derived(Math.max(0, Math.ceil((round.until - now) / 1000)));
+
+  $effect(() => { if (round.results?.length) untrack(() => sound.play('result')); });
 
   // ---- 一起聽合唱 ----
   let take = $state.raw<TakeSession | null>(null), looking = $state(false), peaks = $state.raw<number[] | null>(null), at = $state(0);

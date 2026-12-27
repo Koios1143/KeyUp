@@ -11,6 +11,7 @@ pub mod openapi;
 pub mod performances;
 pub mod playlists;
 pub mod rooms;
+pub mod skins;
 pub mod songs;
 pub mod system;
 pub mod takes;
@@ -175,6 +176,13 @@ pub fn router() -> Router<AppState> {
         .route("/backgrounds", get(backgrounds::list).post(backgrounds::add).patch(backgrounds::reorder).layer(DefaultBodyLimit::disable()))
         .route("/backgrounds/{id}", delete(backgrounds::remove))
         .route("/backgrounds/{id}/file", get(backgrounds::file))
+        .route("/skins", get(skins::list).post(skins::import).layer(DefaultBodyLimit::disable()))
+        .route("/skins/new", post(skins::create))
+        .route("/skins/{id}", patch(skins::patch).delete(skins::remove).layer(big()))
+        .route("/skins/{id}/css", get(skins::css))
+        .route("/skins/{id}/export", get(skins::export))
+        .route("/skins/{id}/files/{folder}/{name}", put(skins::put_file).delete(skins::delete_file).layer(DefaultBodyLimit::disable()))
+        .route("/skins/{id}/at/{rev}/{*path}", get(skins::file))
         .route("/rooms", get(rooms::list).post(rooms::create))
         .route("/rooms/{code}", get(rooms::get).delete(rooms::delete))
         .route("/rooms/{code}/chain", get(rooms::chain))

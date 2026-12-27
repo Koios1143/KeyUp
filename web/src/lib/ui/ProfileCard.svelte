@@ -21,7 +21,7 @@
   const photo = $derived(!!profile.banner && !badBanner);
 </script>
 
-<article class={['card', kind, `s-${size}`, { enter: animate, photo, long: fit.scale < 0.95 || fit.lines > 1 }]} style:--c={c.base} style:--c-ink={c.ink} style:--deep={c.deep} style:--badge={c.light} style:--badge-ink={c.deep} style:--fit={fit.scale} style:--lines={fit.lines}>
+<article data-skin="profile-card" class={['card', kind, `s-${size}`, { enter: animate, photo, long: fit.scale < 0.95 || fit.lines > 1 }]} style:--c={c.base} style:--c-ink={c.ink} style:--deep={c.deep} style:--badge={c.light} style:--badge-ink={c.deep} style:--fit={fit.scale} style:--lines={fit.lines}>
   {#if photo}<img class="art" src={profile.banner} alt="" onerror={() => (badBanner = true)} />
   {:else}<span class="art" style:background-image="url('{patternUrl(profile.card.pattern, hue, profile.id, RATIO[kind])}')"></span>{/if}
   <span class="shade"></span>
@@ -32,7 +32,7 @@
     <span class="meta"><span class="lv">{#if profile.role === 'guest'}{t('profile.guest')}{:else}<small>{t('profile.lv')}</small>{profile.level}{/if}</span>
       {#if kind !== 'compact' && size !== 'sm' && !(score && kind === 'portrait')}{#each profile.card.badges.slice(0, 3) as id (id)}<BadgeMark {id} label={badgeName(id) ?? undefined} />{/each}{/if}</span>
   </div>
-  {#if score}<div class="score"><Rank rank={score.rank} size={0} /><span>{score.total.toFixed(2)}</span></div>{/if}
+  {#if score}<div class="score" data-skin="score"><Rank rank={score.rank} size={0} /><span>{score.total.toFixed(2)}</span></div>{/if}
 </article>
 
 <style>

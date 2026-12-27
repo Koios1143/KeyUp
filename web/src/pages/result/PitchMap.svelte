@@ -4,7 +4,7 @@
   import { t } from '@/lib/i18n';
   import { glide } from '@/lib/ui/motion';
   import { distance } from '@/lib/ui/card/color';
-  import { JUDGE as HUE } from '@/lib/ui/judge';
+  import { skin } from '@/lib/state/skin.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import { clock } from '@/lib/ui/format';
@@ -19,6 +19,7 @@
   const notes = $derived(pitched.filter((n) => isMine(n, part)).map((n) => ({ ...n, midi: n.midi + key })).sort((a, b) => a.start_ms - b.start_ms)), others = $derived(pitched.filter((n) => !isMine(n, part)).map((n) => ({ ...n, midi: n.midi + key })));
   const folded = $derived(foldTrace(score.trace, score.trace_hop_ms, notes, chart)), span = $derived(pitchSpan(notes)), total = $derived(Math.max(W, duration * zoom)), minZoom = $derived(Math.max(0.005, W / duration));
   // 使用者顏色和「偏離」的顏色太接近時，歌聲改用白色。
+  const HUE = $derived(skin.look.draw.judge);
   const line = $derived(distance(me, HUE.miss) < 18 ? '#ffffff' : me);
   const LYRIC = 40, y = (m: number) => { const [lo, hi] = span; return 14 + (1 - (m - lo) / (hi - lo)) * (H - LYRIC - 28); };
 

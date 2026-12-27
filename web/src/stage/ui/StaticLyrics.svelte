@@ -1,15 +1,15 @@
 <script lang="ts">
   import type { Line } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
-  import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
   /** 沒有時間的歌詞：整份列出，由使用者自己捲動。 */
   let { lines, low = 0, el = $bindable() }: { lines: Line[]; low?: number; el?: HTMLElement } = $props();
   const text = (l: Line) => l.tokens.map((x) => x.text).join('');
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="static" bind:this={el} tabindex="0" role="region" aria-label={t('stage.static_label')} style:--k={prefs.ui.lyrics.scale} style:bottom="calc({low}px + 2vh)">
-  {#each lines as l (l.id)}<p class={{ bg: l.background }}>{text(l) || '\u00a0'}{#if prefs.ui.lyrics.translation && l.translations[prefs.ui.lyrics.translation]}<small>{l.translations[prefs.ui.lyrics.translation]}</small>{/if}</p>{/each}
+<div class="static" bind:this={el} tabindex="0" role="region" aria-label={t('stage.static_label')} style:--k={skin.look.lyrics.scale} style:bottom="calc({low}px + 2vh)">
+  {#each lines as l (l.id)}<p class={{ bg: l.background }}>{text(l) || '\u00a0'}{#if skin.look.lyrics.translation && l.translations[skin.look.lyrics.translation]}<small>{l.translations[skin.look.lyrics.translation]}</small>{/if}</p>{/each}
 </div>
 
 <style>

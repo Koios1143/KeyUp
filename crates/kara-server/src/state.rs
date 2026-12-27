@@ -40,6 +40,7 @@ pub struct App {
     pub mic_held: Mutex<Option<Id>>,
     /// 輪播背景的檔案。
     pub background_files: crate::api::backgrounds::Store,
+    pub skins: crate::skins::Store,
     pub sockets: crate::security::Sockets,
     /// 登出或改 PIN 時送出憑證雜湊，對應的 WebSocket 會立即斷線。
     pub revoked: tokio::sync::broadcast::Sender<String>,
@@ -76,7 +77,7 @@ impl App {
     pub fn new(cfg: ServerConfig, db: Db, settings: AppSettings, rooms: Rooms, voices: crate::rooms::Voices, services: Services, remote: Arc<crate::compute::remote::Remote>) -> Self {
         let setup_code = (!settings.setup_done).then(new_setup_code);
         let queued: Queued = db.read_sync(|c| crate::db::meta_get(c, WAITING)).unwrap_or_default().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-        Self { net: Net::new(&cfg), tunnel: Default::default(), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), rendering: tokio::sync::Semaphore::new(2), backups: Default::default(), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
+        Self { net: Net::new(&cfg), tunnel: Default::default(), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), skins: crate::skins::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), rendering: tokio::sync::Semaphore::new(2), backups: Default::default(), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
     }
     /// 其他裝置有沒有可能連到這台。
     pub fn reachable(&self, n: &NetworkSettings) -> bool {
@@ -123,6 +124,7 @@ impl App {
         }
         if old.party != new.party || (old.audio.feedback_guard, old.audio.mic_wiring) != (new.audio.feedback_guard, new.audio.mic_wiring) { self.sync_rooms(); }
         if old.backgrounds != new.backgrounds { self.backgrounds_changed(); }
+        if old.skin != new.skin { self.skins_changed(); }
         if old.network != new.network || old.setup_done != new.setup_done {
             let app = self.clone();
             // 等這次回應送出後再換監聽埠。

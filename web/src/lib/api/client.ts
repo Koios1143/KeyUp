@@ -1,5 +1,5 @@
 import { words } from '../i18n/state.svelte';
-import type { ApiError, ErrorCode, LimitHit, NeededItem } from './types';
+import type { ApiError, CssProblem, ErrorCode, LimitHit, NeededItem } from './types';
 
 export class ApiFail extends Error {
   code: ErrorCode; retryable: boolean; status: number;
@@ -7,7 +7,11 @@ export class ApiFail extends Error {
   items: NeededItem[];
   /** `song_too_long` 時 `max` 是幾分鐘。 */
   limit: LimitHit | undefined;
-  constructor(e: ApiError, status = 0) { super(e.message); this.code = e.code; this.retryable = e.retryable; this.status = status; this.items = e.items ?? []; this.limit = e.limit; }
+  /** `skin_css` 時每一處不接受的寫法。 */
+  css: CssProblem[];
+  /** 匯入 skin 時，裡面的哪個檔案有問題。 */
+  file: string | undefined;
+  constructor(e: ApiError, status = 0) { super(e.message); this.code = e.code; this.retryable = e.retryable; this.status = status; this.items = e.items ?? []; this.limit = e.limit; this.css = e.css ?? []; this.file = e.file; }
 }
 export type Page<T> = { items: T[]; next_cursor?: string | null; total: number };
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -44,7 +48,10 @@ export async function tagged<T>(method: string, path: string, opts: Opts = {}): 
   else if (opts.type) headers['content-type'] = opts.type;
   if (opts.ifMatch) headers['if-match'] = opts.ifMatch;
   let res: Response;
-  try { res = await fetch(BASE + url, { method, headers, signal: opts.signal, credentials: 'same-origin', body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)) }); }
+  const send = () => fetch(BASE + url, { method, headers, signal: opts.signal, credentials: 'same-origin', body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)) });
+  // 改了網路設定或換了使用情境後，主機會重新開啟連線埠，中間約 0.1 秒連不上。讀取可以安全地再試。
+  const again = async (e: unknown, waits: number[]): Promise<Response> => { if ((e as Error).name === 'AbortError' || !waits.length) throw e; await new Promise((r) => setTimeout(r, waits[0])); opts.signal?.throwIfAborted(); return send().catch((x) => again(x, waits.slice(1))); };
+  try { res = await send().catch((e) => again(e, method === 'GET' ? [150, 400] : [])); }
   catch (e) { if ((e as Error).name === 'AbortError') throw e; throw new ApiFail({ code: 'offline', message: String(e), retryable: true }); }
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as ApiError | null;

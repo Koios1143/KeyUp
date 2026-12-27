@@ -30,7 +30,7 @@
   const facts = $derived([t(`common.lang.${song.lang}`), clock(song.duration_ms), song.bpm ? `${Math.round(song.bpm)} BPM` : '', diff && (main || diff.estimated) ? `${t('songs.difficulty')} ${diff.text}${diff.estimated ? `${t('common.sep.open')}${t('songs.estimated')}${t('common.sep.close')}` : ''}` : '', why(song).map((k) => t(`songs.reason.${k}`)).join(t('common.sep.and'))].filter(Boolean));
 </script>
 
-<article bind:this={box}>
+<article bind:this={box} data-skin="song-info">
   <h1 bind:this={title}>{song.title}</h1>
   <p class={['artist', { none: !song.artist }]}>{song.artist || t('songs.no_artist')}</p>
   <p class="facts num">{#each facts as f (f)}<span>{f}</span>{/each}</p>

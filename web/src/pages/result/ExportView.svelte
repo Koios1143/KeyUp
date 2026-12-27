@@ -3,7 +3,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, type Chart } from '@/lib/api';
   import { t } from '@/lib/i18n';
-  import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
   import { blocked, exportSound, exportStill, exportVideo, tidy, type Blocked } from '@/lib/take/export';
   import { backdrop } from '@/lib/take/backdrop.svelte';
   import { exports } from '@/lib/take/exports.svelte';
@@ -47,7 +47,7 @@
   onMount(() => { el?.showModal(); el?.focus(); player.load(); void tidy(); void backdrop.load(); void prepare(); return () => { gone = true; player.pause(); player.loop(null); }; });
   async function prepare() {
     const [chart] = await Promise.all([given ?? api.chart(song.id).catch(() => null), s.loadTraces()]); const words = { next: t('take.next'), together: t('take.together'), average: t('take.average'), judges: Object.fromEntries(JUDGES.judge.map((x) => [x, t(`stage.judge.${x}`)])), techniques: Object.fromEntries(JUDGES.technique.map((x) => [x, t(`stage.technique.${x}`)])) } as Scene['words'];
-    const x = sceneOf({ take, id, song, chart, traces: s.traces ?? [], end, ui: $state.snapshot(prefs.ui), words, nameless: t('profile.guest') }), y = await loadPics(x); if (!gone) { loaded = y; scene = x; }
+    const x = sceneOf({ take, id, song, chart, traces: s.traces ?? [], end, ui: $state.snapshot(skin.look), words, nameless: t('profile.guest') }), y = await loadPics(x); if (!gone) { loaded = y; scene = x; }
   }
   function keys(e: KeyboardEvent) {
     const on = e.target as HTMLElement; if (e.key === 'Escape') { if (on.closest('dialog') !== el) return; e.preventDefault(); el?.close(); return; } if (e.ctrlKey || e.metaKey || e.altKey || on.closest('dialog') !== el) return;

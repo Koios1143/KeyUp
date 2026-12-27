@@ -4,7 +4,9 @@
   import { api, fileUrl, type Member, type VocalRange } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { suggestKey } from '@/lib/state/keyfit';
+  import { untrack } from 'svelte';
   import { room } from '@/lib/state/room.svelte';
+  import { sound } from '@/lib/state/sound.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { socket } from '@/lib/state/socket';
   import { difficulty, levelText } from '@/lib/songs/level';
@@ -34,6 +36,7 @@
   // 從歌曲頁帶過來的封面與歌名在這裡落下
   $effect(() => { const id = song?.id; if (id) dispatchEvent(new CustomEvent('kara:ready-shown', { detail: { song_id: id } })); });
   const count = $derived(r.starts_at == null ? null : Math.max(1, Math.ceil((r.starts_at - now) / 1000))), tip = $derived(stage.watching ? null : suggestKey(song?.range, range));
+  /** 最後三秒每秒一聲（skin 的音效）。 */ const beep = $derived(count !== null && count <= 3 ? count : 0); $effect(() => { if (beep) untrack(() => sound.play('countdown')); });
   const mic = $derived(stage.st.mics[0]), db = $derived(stage.levels[0]?.db), heard = $derived(mic?.status !== 'on' ? null : db === undefined || db < -50 ? 'mic_quiet' : db > -4 ? 'mic_loud' : 'mic_ok');
   const tell = (x: { ready?: boolean; watching?: boolean }) => room.send({ type: 'set_member', mic: null, order: null, latency_ms: null, ...x });
   async function ready() { if (me?.ready) { tell({ ready: false }); return; } await stage.unlock(); tell({ ready: true }); }

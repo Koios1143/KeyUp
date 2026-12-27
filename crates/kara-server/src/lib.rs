@@ -26,6 +26,7 @@ pub mod search;
 pub mod security;
 pub mod services;
 pub mod settings;
+pub mod skins;
 pub mod state;
 pub mod tls;
 pub mod tunnel;

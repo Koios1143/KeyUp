@@ -23,7 +23,7 @@
 
 {#if tr && cur}
   {#if panel}<div class={['pop glass', panel]} transition:rise|global role="group" aria-label={t(`stage.dock.${panel}`)}><header><h2>{t(`stage.dock.${panel}`)}</h2><IconButton label={t('common.close')} onclick={() => (panel = null)}><X /></IconButton></header><div class="in">{#if panel === 'mix'}<MixPanel loops={!stage.together || stage.disrupt} can={stage.tunable} simple={stage.simple} {onmic} from={loopFrom} ona={onloop} onb={onloop} {onclear} />{:else if panel === 'key'}<KeyPanel can={tune} rated={can} />{:else}<LookPanel {stage} {onarrange} />{/if}</div></div>{/if}
-  <div class="dock glass" transition:rise|global role="group" aria-label={t('stage.dock.label')}>
+  <div class="dock glass" data-skin="dock" transition:rise|global role="group" aria-label={t('stage.dock.label')}>
     {#if isOnline(room.room)}<div class="row call"><CallStrip size={36} /></div>{/if}
     {#if told}<div class="row"><Elsewhere /></div>{/if}
     {#if onsubs}<div class="row practice"><span>{t('stage.subs.ask')}</span><i class="sp"></i><Button onclick={() => onsubs('dim')}>{t('stage.subs.dim')}</Button><Button onclick={() => onsubs('raise')}>{t('stage.subs.raise')}</Button><Button variant="ghost" onclick={() => onsubs('keep')}>{t('stage.subs.no')}</Button></div>{/if}

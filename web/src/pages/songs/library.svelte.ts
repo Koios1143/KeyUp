@@ -2,6 +2,7 @@ import { api, ApiFail, type ErrorCode, type ProfileStats, type Song, type SongQu
 import { SvelteMap } from 'svelte/reactivity';
 import { mine } from '@/lib/songs/best.svelte';
 import { session } from '@/lib/state/session.svelte';
+import { sound } from '@/lib/state/sound.svelte';
 
 export type Filter = 'all' | 'favorites' | 'unsung' | 'review';
 const store = (k: string, v?: string) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* 略 */ } return null; };
@@ -20,7 +21,7 @@ class Library {
   private cursor: string | null = null; private abort?: AbortController; private who = '';
   toggle(s: Song) { if (!this.picked.delete(s.id)) this.picked.set(s.id, s); }
   endPick() { this.picking = false; this.picked.clear(); }
-  go(i: number) { if (i === this.index) return; this.dir = i > this.index ? 1 : -1; this.index = i; if (i > this.items.length - 40) void this.more(); }
+  go(i: number) { if (i === this.index) return; this.dir = i > this.index ? 1 : -1; this.index = i; sound.play('select'); if (i > this.items.length - 40) void this.more(); }
   get song(): Song | undefined { return this.items[this.index] ?? this.web[this.index - this.items.length]; }
   async load() {
     this.abort?.abort(); const a = (this.abort = new AbortController()), keep = this.song?.id; this.loading = true; this.failed = null; store('kara_sort', this.sort);

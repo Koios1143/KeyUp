@@ -2,19 +2,21 @@
   import { untrack } from 'svelte';
   import { fileUrl, type Song } from '@/lib/api';
   import { motion } from '@/lib/ui/motion';
+  import { skin } from '@/lib/state/skin.svelte';
   /** 選中歌曲的封面。換歌時新的淡入，舊的留在下面，畫面不會變黑。畫面會跟著滑鼠稍微移動，不跟拍子動。 */
   let { song, quiet = false, el = $bindable() }: { el?: HTMLElement; song: Song | null; /** 效能不足時不移動 */ quiet?: boolean } = $props();
   type Layer = { id: string; url: string | null; color: string; /** 亮的封面先壓暗，上面的文字才看得清楚 */ dim: number };
   /** 封面平均有多亮（0 到 1）；別的網站的圖讀不到像素，當成偏亮來壓暗。 */
   function bright(i: HTMLImageElement) { try { const c = document.createElement('canvas'); c.width = 16; c.height = 9; const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(i, 0, 0, 16, 9); const d = g.getImageData(0, 0, 16, 9).data; let n = 0; for (let k = 0; k < d.length; k += 4) n += 0.3 * d[k] + 0.59 * d[k + 1] + 0.11 * d[k + 2]; return n / (d.length / 4) / 255; } catch { return 0.8; } }
   let layers = $state.raw<Layer[]>([]), made = 0;
-  const id = $derived(song?.id ?? '');
+  /** skin 有自己的列表背景時，換歌不換背景 */ const own = $derived(skin.look.draw.list);
+  const id = $derived(own ?? song?.id ?? '');
   $effect(() => {
-    if (!id) return; const s = untrack(() => song!); let on = true;
+    if (!id) return; const mine = own, s = untrack(() => song); if (!mine && !s) return; let on = true;
     void (async () => {
-      const url = s.cover ? fileUrl(s.id, s.cover.path) : null; let dim = 0; if (url) { const i = new Image(); i.src = url; await i.decode().then(() => (dim = Math.max(0, Math.min(0.58, (bright(i) - 0.5) * 1.2))), () => {}); } if (!on) return;
+      const url = mine ?? (s?.cover ? fileUrl(s.id, s.cover.path) : null); let dim = 0; if (url) { const i = new Image(); i.src = url; await i.decode().then(() => (dim = Math.max(0, Math.min(0.58, (bright(i) - 0.5) * 1.2))), () => {}); } if (!on) return;
       // 沒有封面時這裡會同步執行，不能讓 effect 依賴 layers，否則會一直重跑
-      layers = [...untrack(() => layers).slice(-1), { id: `${s.id}:${++made}`, url, color: s.color ?? '#141418', dim }];
+      layers = [...untrack(() => layers).slice(-1), { id: `${++made}`, url, color: (!mine && s?.color) || '#141418', dim }];
     })();
     return () => { on = false; };
   });

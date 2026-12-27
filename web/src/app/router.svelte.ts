@@ -20,6 +20,7 @@ const ROUTES: [string, Loader, Chrome][] = [
   ['/u/:id', () => import('@/pages/profile/Page.svelte') as never, 'full'],
   ['/results/:id', () => import('@/pages/result/Page.svelte') as never, 'full'],
   ['/settings', () => import('@/pages/settings/Page.svelte') as never, 'full'],
+  ['/settings/skins', () => import('@/pages/skins/Page.svelte') as never, 'bare'],
   ['/settings/:section', () => import('@/pages/settings/Page.svelte') as never, 'full'],
   ['/help/hosting', () => import('@/pages/help/hosting/Page.svelte') as never, 'full'],
   ['/scene', () => import('@/pages/scene/Page.svelte') as never, 'full'],

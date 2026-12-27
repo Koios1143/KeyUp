@@ -191,4 +191,4 @@ yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，mac
 ./scripts/build.ps1         # 建置全部，成品在 dist/
 ```
 
-架構與約定見 [docs/CONTRACTS.md](docs/CONTRACTS.md)（英文）。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。
+架構與約定見 [docs/CONTRACTS.md](docs/CONTRACTS.md)（英文），製作 skin 見 [docs/SKINS.md](docs/SKINS.md)（英文）。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。
