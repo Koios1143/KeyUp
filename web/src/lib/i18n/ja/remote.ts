@@ -3,7 +3,7 @@ import type { Same } from '../index';
 export default {
   turn: { now: 'あなたの番', in: '{n}秒後にあなたの番', singing: '{name}さんが歌唱中' },
   title: 'リモコン', to_songs: '選曲', start_queue: '演奏開始', idle: '演奏中の曲はありません', idle_hint: '曲を予約すると、ここに歌詞と操作ボタンが表示されます。', idle_queue: '予約リストに{n}曲あります。',
-  ready: '準備中です。まもなく始まります', result: '採点結果を表示中', next_song: '次の曲', no_stage: 'ステージが開いていないため、曲は流れません。テレビかPCでステージを開いてください。', no_lyrics: 'この曲には歌詞がありません', lyrics_failed: '歌詞を読み込めません', lyrics_open: '歌詞をすべて表示', lyrics: '歌詞', follow: '現在の歌詞に戻る', lyrics_seek: 'ここから演奏',
+  ready: '準備中です。まもなく始まります', result: '採点結果を表示中', next_song: '次の曲', no_stage: 'ステージが開いていないため、曲は流れません。テレビかPCでステージを開いてください。', no_lyrics: 'この曲には歌詞がありません', lyrics_failed: '歌詞を読み込めません', lyrics_sign_in: 'ログインすると歌詞が表示されます。ゲストでもかまいません。', lyrics_open: '歌詞をすべて表示', lyrics: '歌詞', follow: '現在の歌詞に戻る', lyrics_seek: 'ここから演奏',
   seek: '再生位置', singing: '歌う人', singers: '歌う人', singers_none: '未指定', singers_hint: '名前を押すと交代し、得点はその人に記録されます。', singers_add: '人を追加', singers_drop: '{name}を外す', swap_mics: 'マイクを入れ替え', sing: { now: '自分が歌う', join: '一緒に歌う', whose: '誰と交代しますか？', yours: 'あなたはマイク{n}', phone: '自分のスマホを使用中' }, part: 'パート{part}', mix: 'ミックス', fill_in: '自動ガイドボーカル', fill_in_hint: '歌が途切れると、ガイドボーカルが続きを歌います',
   move: '「{title}」の順番を変更。上下の方向キーでも操作できます', moved: '{n}番目に移動しました', by: '{name}が予約', swipe_delete: '取消',
   react: 'リアクション', react_show: '絵文字ボタンを表示', react_show_hint: '絵文字をステージに送ります。この端末だけの設定です。', reaction: { clap: '拍手', fire: '最高', heart: 'ハート', laugh: '爆笑', party: 'お祝い', cry: '感動' }, more: 'その他', lockscreen: 'ロック画面に操作ボタンを表示', lockscreen_hint: '表示を保つために無音の音声を流します。曲は流れません。', room: 'ルーム {code}',

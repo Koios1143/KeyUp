@@ -4,7 +4,7 @@
   import Queue from '@/app/Queue.svelte';
   import { queue } from '@/app/queue/state.svelte';
   import { router } from '@/app/router.svelte';
-  import { api, fileUrl, type Chart, type ClientMessage } from '@/lib/api';
+  import { api, ApiFail, fileUrl, type Chart, type ClientMessage } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { rtc } from '@/lib/rtc';
   import { room } from '@/lib/state/room.svelte';
@@ -41,7 +41,7 @@
   import { applyPlan } from '@/lib/take/plan';
 
   const head = new Playhead(), cur = $derived(room.current), tr = $derived(room.transport), song = $derived(cur?.song ?? null), phase = $derived(room.room?.phase ?? 'idle'), can = $derived(party.can), live = $derived(room.online);
-  let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), box = $state<HTMLElement>(), lock = $state(readFlag('kara_lockscreen')), /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
+  let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed' | 'signin'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), box = $state<HTMLElement>(), lock = $state(readFlag('kara_lockscreen')), /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
   /** 接力時每個人連續的句子；分配和歌詞對不上時沒有。 */
   const turns = $derived.by(() => { const c = chart && applyPlan(chart, cur?.relay?.plan); return c && c !== chart ? turnsOf(c) : []; });
   const lines = $derived(readable(chart)), ms = $derived(drag ?? head.ms), stage = $derived(party.stage);
@@ -54,9 +54,10 @@
   // 每次操作都會收到整個房間，歌曲資料也是新的物件；真的換歌才清掉歌詞，不然畫面會閃一下。
   const songId = $derived(song?.id), hasLyrics = $derived(!!song?.readiness.lyrics);
   $effect(() => {
-    const id = songId; chart = null; if (!id || !hasLyrics) { chartState = 'ok'; return; } chartState = 'loading'; let on = true;
-    const get = () => void api.chart(id).then((c) => { if (on) { chart = c; chartState = 'ok'; } }, () => { if (on && !chart) chartState = 'failed'; });
-    get(); const off = socket.on('song_updated', (m) => { if (m.song.id === id) get(); }); return () => { on = false; off(); };
+    const id = songId; chart = null; if (!id || !hasLyrics) { chartState = 'ok'; return; } chartState = 'loading'; let on = true, again: ReturnType<typeof setTimeout> | undefined;
+    // 沒有登入也能留在房間裡，但讀不到歌詞（訪客的登入一天沒用就會過期），再試也一樣。其他原因過一會兒再試。
+    const get = () => { clearTimeout(again); void api.chart(id).then((c) => { if (on) { chart = c; chartState = 'ok'; } }, (e) => { if (!on || chart) return; if (e instanceof ApiFail && e.status === 401) { chartState = 'signin'; return; } chartState = 'failed'; again = setTimeout(get, 5000); }); };
+    get(); const off = socket.on('song_updated', (m) => { if (m.song.id === id) get(); }); return () => { on = false; clearTimeout(again); off(); };
   });
   $effect(() => { if (full && !dlg?.open) dlg?.showModal(); else if (!full) dlg?.close(); });
   $effect(() => { if (!song) full = false; });
@@ -94,9 +95,10 @@
       {#if !live}<p class="note" role="status">{t('common.offline')}</p>{:else if room.room.feedback?.active.length}<p class="note" role="status">{t('remote.guard.active')}</p>{:else if !stage}<p class="note" role="status">{t('remote.no_stage')}</p>{:else if why}<p class="note">{why}</p>{/if}
 
       {#if song && cur && tr}
-        <button type="button" class="ly" aria-label={t('remote.lyrics_open')} disabled={!lines.length} onclick={() => (full = true)}>
+        {#if chartState === 'signin'}<div class="ly"><div class="ask"><p class="dim">{t('remote.lyrics_sign_in')}</p><Button href="/login?next=/remote">{t('common.sign_in')}</Button></div></div>
+        {:else}<button type="button" class="ly" aria-label={t('remote.lyrics_open')} disabled={!lines.length} onclick={() => (full = true)}>
           {#if lines.length}<Lyrics {lines} {ms} lang={song.lang} />{:else if chartState !== 'loading'}<p class="dim">{chartState === 'failed' ? t('remote.lyrics_failed') : t('remote.no_lyrics')}</p>{/if}
-        </button>
+        </button>{/if}
         <div class="ctl">
           {#if turns.length && phase === 'singing'}<Turn item={cur} {turns} ms={head.ms} rate={tr.rate} playing={tr.playing} />{/if}
           <div class="title">
@@ -148,6 +150,7 @@
   .note { margin-top: 8px; color: var(--warn); font-size: var(--t-sm); }
   /* 高度只看剩下的空間，不看歌詞長短，換句時整頁才不會跳動。放得下就靠下，放不下時目前這句在最上面 */
   .ly { flex: 1; display: flex; flex-direction: column; min-height: 150px; padding: 16px 0 20px; text-align: left; overflow: hidden; contain: size; -webkit-mask: linear-gradient(transparent, #000 16px, #000 calc(100% - 24px), transparent); mask: linear-gradient(transparent, #000 16px, #000 calc(100% - 24px), transparent); } .ly:disabled { cursor: default; } .ly > :global(*) { flex: none; margin-top: auto; }
+  .ask { display: grid; justify-items: start; gap: 12px; }
   .title h1 { font-size: 24px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .who { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%; font-size: var(--t-sm); font-weight: 700; } .faces { display: flex; flex: none; } .faces > :global(* + *) { margin-left: -8px; }
   .seek { margin-top: 4px; } .seek p { display: flex; justify-content: space-between; font-size: 14px; margin-top: -4px; }
   .keys { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; margin: 8px 0 14px; } .play { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: transform .18s var(--ease); } .play:active, .side:active { transform: scale(.94); } .play:focus-visible, .side:focus-visible { border-radius: 40px; }

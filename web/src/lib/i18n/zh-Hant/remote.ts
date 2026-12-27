@@ -1,7 +1,7 @@
 export default {
   turn: { now: '輪到你', in: '{n} 秒後換你', singing: '{name} 演唱中' },
   title: '遙控', to_songs: '點歌', start_queue: '開始播放', idle: '目前沒有播放', idle_hint: '點歌後會在這裡顯示歌詞與控制項。', idle_queue: '待唱清單有 {n} 首歌。',
-  ready: '準備中，即將開始', result: '正在顯示成績', next_song: '下一首', no_stage: '舞台尚未開啟，歌曲不會播放。請在電視或電腦開啟舞台。', no_lyrics: '這首歌沒有歌詞', lyrics_failed: '無法載入歌詞', lyrics_open: '顯示完整歌詞', lyrics: '歌詞', follow: '回到目前歌詞', lyrics_seek: '從這句開始',
+  ready: '準備中，即將開始', result: '正在顯示成績', next_song: '下一首', no_stage: '舞台尚未開啟，歌曲不會播放。請在電視或電腦開啟舞台。', no_lyrics: '這首歌沒有歌詞', lyrics_failed: '無法載入歌詞', lyrics_sign_in: '登入後才會顯示歌詞，用訪客登入也可以', lyrics_open: '顯示完整歌詞', lyrics: '歌詞', follow: '回到目前歌詞', lyrics_seek: '從這句開始',
   seek: '播放位置', singing: '演唱', singers: '演唱者', singers_none: '未指定', singers_hint: '點名字就換人，分數記在他名下。', singers_add: '再加一位', singers_drop: '移除「{name}」', swap_mics: '對調麥克風', sing: { now: '換我唱', join: '一起唱', whose: '接替誰', yours: '你用麥克風 {n}', phone: '你用自己的手機' }, part: '{part} 部', mix: '混音', fill_in: '自動補原唱', fill_in_hint: '停止演唱時由原唱接上',
   move: '調整「{title}」的順序，可用上下方向鍵', moved: '已移到第 {n} 首', by: '{name} 點歌', swipe_delete: '刪除',
   react: '反應', react_show: '顯示表情按鈕', react_show_hint: '把表情送到舞台畫面。只影響這支裝置。', reaction: { clap: '拍手', fire: '超燃', heart: '愛心', laugh: '笑翻', party: '慶祝', cry: '感動' }, more: '更多', lockscreen: '在鎖定畫面顯示控制', lockscreen_hint: '以無聲音訊維持控制，不會播放歌曲。', room: '房間 {code}',
