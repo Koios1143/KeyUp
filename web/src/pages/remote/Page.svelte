@@ -18,6 +18,8 @@
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import WrongLyrics from '../song/WrongLyrics.svelte';
+  import RecordDot from '@/lib/ui/RecordDot.svelte';
+  import { recorded } from '@/lib/recorded';
   import Slider from '@/lib/ui/Slider.svelte';
   import Stepper from '@/lib/ui/Stepper.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
@@ -41,7 +43,7 @@
   import { applyPlan } from '@/lib/take/plan';
   import { prepare, skippable } from '@/stage/chart/prepare';
 
-  const head = new Playhead(), cur = $derived(room.current), tr = $derived(room.transport), song = $derived(cur?.song ?? null), phase = $derived(room.room?.phase ?? 'idle'), can = $derived(party.can), live = $derived(room.online);
+  const head = new Playhead(), cur = $derived(room.current), tr = $derived(room.transport), song = $derived(cur?.song ?? null), phase = $derived(room.room?.phase ?? 'idle'), can = $derived(party.can), live = $derived(room.online), taped = $derived(recorded(room.room, cur, { host: session.info?.features.recording !== false, native: !!session.info?.native_audio })), named = $derived(cur?.singers.flatMap((s) => s.profile ?? []) ?? []), part = $derived(named.filter((p) => taped.has(p.id)));
   let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed' | 'signin'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), box = $state<HTMLElement>(), lock = $state(readFlag('kara_lockscreen')), /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
   /** 接力時每個人連續的句子；分配和歌詞對不上時沒有。 */
   const turns = $derived.by(() => { const c = chart && applyPlan(chart, cur?.relay?.plan); return c && c !== chart ? turnsOf(c) : []; });
@@ -106,7 +108,7 @@
           {#if turns.length && phase === 'singing'}<Turn item={cur} {turns} ms={head.ms} rate={tr.rate} playing={tr.playing} />{/if}
           <div class="title">
             <h1>{song.title}</h1><p class="dim cut">{song.artist}</p>
-            <button type="button" class="who" aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 5) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || t('remote.singers_none')}</span></button>
+            <button type="button" class="who" aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 5) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || t('remote.singers_none')}</span>{#if taped.size}<span class="rec"><RecordDot /><span class="cut">{part.length < named.length ? t('queue.record.only', { name: part.map((p) => p.name).join(t('common.sep.and')) }) : t('queue.record.now')}</span></span>{/if}</button>
             <SingNow />
           </div>
           {#if phase === 'result'}<div class="mid"><p role="status">{t('remote.result')}</p><Button variant="primary" onclick={() => cut({ type: 'dismiss_result' })}>{t('remote.next_song')}<SkipForward size={20} /></Button></div>
@@ -156,7 +158,7 @@
   .ask { display: grid; justify-items: start; gap: 12px; }
   /* 疊在歌詞區的右下角，不佔高度，出現時其他按鈕才不會移動 */
   .jump { position: relative; z-index: 1; height: 0; } .jump > :global(*) { position: absolute; right: 0; bottom: 8px; background: #2c2c31; }
-  .title h1 { font-size: 24px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .who { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%; font-size: var(--t-sm); font-weight: 700; } .faces { display: flex; flex: none; } .faces > :global(* + *) { margin-left: -8px; }
+  .title h1 { font-size: 24px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .who { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%; font-size: var(--t-sm); font-weight: 700; } .rec { display: flex; align-items: center; flex: 0 1 auto; min-width: 5.5em; gap: 6px; } .faces { display: flex; flex: none; } .faces > :global(* + *) { margin-left: -8px; }
   .seek { margin-top: 4px; } .seek p { display: flex; justify-content: space-between; font-size: 14px; margin-top: -4px; }
   .keys { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; margin: 8px 0 14px; } .play { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: transform .18s var(--ease); } .play:active, .side:active { transform: scale(.94); } .play:focus-visible, .side:focus-visible { border-radius: 40px; }
   .side { display: grid; justify-items: center; gap: 4px; min-width: 84px; padding: 8px; font-size: 14px; font-weight: 700; transition: transform .18s var(--ease); } [aria-disabled='true'] { opacity: .4; } .who[aria-disabled='true'] { opacity: 1; cursor: default; }
