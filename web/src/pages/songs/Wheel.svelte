@@ -4,7 +4,7 @@
   import { innerWidth } from 'svelte/reactivity/window';
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
-  import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { motion } from '@/lib/ui/motion';
   import { canKeep } from '../import/allowed';
@@ -20,7 +20,7 @@
   let h = $state(800), w = $state(900), rem = $state(1), pos = $state(lib.index), foc = $state(lib.index); const today = Date.now();
   const low = $derived(h < 420), open = $derived(!low && w / rem >= 640 && !lib.picking && !hitOf(lib.song)); $effect(() => { roomy = open; });
   const H = $derived((low ? 60 : 80) * rem), ROW = $derived(H + 7 * rem), BIG = $derived((low ? 84 : open ? 212 : 132) * rem), HEAD = $derived((low ? 34 : 46) * rem);
-  const look = $derived(prefs.ui.theme.song_row), pad = $derived(lead(look, 1, false, BIG / rem) + 6);
+  const look = $derived(skin.look.theme.song_row), pad = $derived(lead(look, 1, false, BIG / rem) + 6);
   /** 右下角的圓形按鈕從這裡開始，靠右的難度與評級要讓開。畫面較窄時清單在按鈕上方就結束。 */
   const button = $derived(lib.picking || (innerWidth.current ?? 0) <= 1400 ? Infinity : h - 160 * rem);
   const half = $derived(Math.ceil(h / 2 / ROW) + 2);
@@ -75,7 +75,7 @@
   function pick(i: number) { if (moved || leaving) return; if (lib.picking) { if (hitOf(lib.rows[i])) return; lib.toggle(lib.rows[i]); lib.go(i); } else if (i === lib.index) onconfirm(lib.rows[i]); else lib.go(i); }
 </script>
 
-<div class={['w', { leaving }]} {onwheel} bind:clientWidth={w}>
+<div data-skin="song-list" class={['w', { leaving }]} {onwheel} bind:clientWidth={w}>
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <ul bind:clientHeight={h} role="listbox" aria-label={t('common.songs')} aria-multiselectable={lib.picking} tabindex="0" aria-activedescendant={lib.song ? `opt-${lib.song.id}` : undefined} onpointerdown={down} onpointermove={moveP} onpointerup={up} onpointercancel={up} oncontextmenu={(e) => { if (swept) e.preventDefault(); }}>
     {#each lib.rows.slice(from, to) as s, k (s.id)}{const i = $derived(from + k)}

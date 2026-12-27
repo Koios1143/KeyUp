@@ -10,4 +10,5 @@ export default {
   room_limit: '你创建的在线房间已达到上限。请先关闭用不到的房间。', removed_from_room: '房主已将你移出房间，5 分钟内无法再加入。', room_closed: '房主已关闭这个房间。',
   file_too_large: '文件太大。请选择较小的文件。', song_too_long: '这首歌超过长度上限。', background_limit: '轮播背景最多 200 个文件。请先删除用不到的。',
   room_code_required: '从外部网络加入需要正确的房号。房号显示在舞台上。', approval_pending: '账号正在等待所有者批准。批准前可以用访客的权限点歌和演唱。', pin_too_short: '允许其他设备连接时，所有者的 PIN 至少要 6 位数字。', too_many_connections: '这个设备或网络的连接数过多。请关闭其他标签页后再试。', tools_missing: '需要先下载搜索和视频工具。', upload_quota: '你上传的文件已达到上限。等导入完成后再试。',
+  skin_invalid: '这个 skin 文件读不出来，可能已损坏或缺少内容。', skin_newer: '这个 skin 是用较新版本的 KeyUp 制作的。请先更新 KeyUp。', skin_css: 'style.css 里有不能使用的写法。', skin_limit: 'Skin 或文件的数量已达上限。请先删除用不到的。', skin_sound: '无法使用这个音效。请用 FLAC、WAV、MP3、M4A 或 Ogg，最长 10 秒。',
 } satisfies Same<typeof zh>;

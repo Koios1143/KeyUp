@@ -7,6 +7,8 @@ import { fontStack } from '@/lib/ui/lyricFont';
 import { patternUrl, SLANT } from '@/lib/ui/card/pattern';
 import { readings } from '@/lib/ui/reading';
 import { badgeName } from '@/lib/ui/card/badges';
+import type { Draw } from '@/lib/skin/overlay';
+import { picture, preload, within } from '@/lib/skin/pictures';
 import { block, cover, drawCard, FAMILY, image, rankColor, rankText, type Measure } from '@/pages/result/share';
 import { Track } from '@/stage/chart/hits';
 import { prepare, type Prepared } from '@/stage/chart/prepare';
@@ -26,11 +28,11 @@ type G = CanvasRenderingContext2D;
 export type Frame = { w: number; h: number; draw(g: G, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void };
 export type Words = { next: string; together: string; average: string; judges: Record<Judge, string>; techniques: Record<Technique, string> };
 export type Singer = { id: string; /** 顏色 */ part: Part; /** 唱哪些句子 */ sings: Part; name: string; profile: Profile | null; perf: Performance };
-export type Scene = { song: Song | null; title: string; artist: string; prep: Prepared; mode: Mode; singers: Singer[]; rate: number; /** 音樂多長，歌曲毫秒 */ end: number; ui: UiPrefs; words: Words };
+export type Scene = { song: Song | null; title: string; artist: string; prep: Prepared; mode: Mode; singers: Singer[]; rate: number; /** 音樂多長，歌曲毫秒 */ end: number; ui: UiPrefs & { draw?: Draw }; words: Words };
 export type Pics = { cover: HTMLImageElement | null; /** 自己選的背景 */ own?: ImageBitmap | null; cards: { art: HTMLImageElement | null; avatar: HTMLImageElement | null }[] };
 
 /** 整理一次演唱：誰唱哪些句子、用什麼顏色。`traces` 是含有音高軌跡的成績，沒有時不畫歌聲。 */
-export function sceneOf(o: { take: Take; id: string; song: Song | null; chart: Chart | null; traces?: Performance[]; end: number; ui: UiPrefs; words: Words; nameless: string }): Scene {
+export function sceneOf(o: { take: Take; id: string; song: Song | null; chart: Chart | null; traces?: Performance[]; end: number; ui: UiPrefs & { draw?: Draw }; words: Words; nameless: string }): Scene {
   const { take, chart } = o, me = take.performances.find((p) => p.id === o.id) ?? take.performances[0], plan = take.performances.find((p) => p.relay)?.relay, empty: Chart = { version: 1, song_id: me?.song_id ?? '', lines: [], notes: [], offset_ms: 0, beats_ms: [], downbeats_ms: [] }, prep = prepare(applyPlan(chart ?? empty, plan));
   // 接力要照上場的順序排；其他照聲部
   const relay = !!plan && take.performances.length > 1, order = [...take.performances].sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : 0)), used = new Set<Part>(), parts = prep.parts.filter((p) => p !== 'all').length, colors = singerColors(o.ui.theme.colors, order.length);
@@ -41,7 +43,7 @@ export function sceneOf(o: { take: Take; id: string; song: Song | null; chart: C
 export function plainRoman(p: Prepared, lang: Lang, prefs: Pick<LyricPrefs, 'ruby' | 'chinese_reading'>): Prepared { const f = <T extends Line>(l: T): T => { const up = readings(l, lang, prefs); return up.some(Boolean) ? { ...l, tokens: l.tokens.map((x, i) => (up[i] ? { ...x, roman: null } : x)) } : l; }; return { ...p, lines: p.lines.map((l) => ({ ...f(l), under: l.under.map(f) })) }; }
 export async function loadPics(s: Scene): Promise<Pics> {
   const names = s.singers.map((x) => x.name).join(''), all = [s.title, s.artist, names, s.singers.map((x) => badgeName(x.profile?.title) ?? '').join(''), s.words.next, s.words.together, s.words.average, 'SABCD+Lv0123456789.×PERFECTGREATGOOD'].join('');
-  const [art, cards] = await Promise.all([image(s.song?.cover ? fileUrl(s.song.id, s.song.cover.path) : null), Promise.all(s.singers.map(async ({ profile: p }) => ({ art: await image(p ? (p.banner ?? patternUrl(p.card.pattern, p.card.color, p.id)) : null), avatar: await image(p?.avatar) }))), loadFonts(s.prep.chart.lines, s.song?.lang ?? 'unknown'), ...[500, 700, 900].map((w) => document.fonts.load(font(w, 40), all).catch(() => []))]);
+  const [art, cards] = await Promise.all([image(s.song?.cover ? fileUrl(s.song.id, s.song.cover.path) : null), Promise.all(s.singers.map(async ({ profile: p }) => ({ art: await image(p ? (p.banner ?? patternUrl(p.card.pattern, p.card.color, p.id)) : null), avatar: await image(p?.avatar) }))), loadFonts(s.prep.chart.lines, s.song?.lang ?? 'unknown', s.ui.theme.font), preload([...Object.values(s.ui.draw?.judges ?? {}), ...Object.values(s.ui.draw?.ranks ?? {})]), ...[500, 700, 900].map((w) => document.fonts.load(font(w, 40), all).catch(() => []))]);
   return { cover: art, cards };
 }
 const font = (weight: number, size: number) => `${weight} ${size}px ${FAMILY}`;
@@ -92,7 +94,7 @@ export class Painter {
   set(look: Look, w: number, h: number, ratio: number | null) {
     const { s } = this, ui = s.ui, pic = this.pics.cover, own = ratio ?? (pic ? pic.naturalWidth / pic.naturalHeight : 16 / 9), fresh = w !== this.W || h !== this.H, video = ratio !== null, lang = s.song?.lang ?? 'unknown', wish = placeOf(look), /* 沒有畫面可以放在左邊 */ place = (this.place = wish === 'side' && !video && !pic ? 'middle' : wish), mine = (this.mine = (look.back === 'own' && this.pics.own) || null), auto = place === 'bottom' && !mine && look.back !== 'blur'; this.look = look; this.W = w; this.H = h; this.strip = video && auto && ui.stage.subtitles === 'dim'; if (fresh) { this.canvas.width = w; this.canvas.height = h; this.faces.clear(); }
     const L = (this.L = layoutOf(w, h, { lane: this.laned, laneHeight: ui.pitch.height, raise: video && auto && ui.stage.subtitles === 'raise', full: !auto || (video && (h > w ? own < 0.85 : h === w && own > 0.75 && own < 1.34)), place, large: look.size === 'large' })); this.shades.clear(); this.stillKey = ''; this.bandFade = null; this.last = NaN;
-    const prefs = { ...ui.lyrics, layout: 'karaoke' as const, scale: look.size ? SCALE[look.size] : ui.lyrics.scale, roman: look.roman ?? ui.lyrics.roman }; this.lyrics.resize(L.lyrics.w, L.lyrics.h, 1); this.lyrics.set(prefs.roman && !look.both ? plainRoman(s.prep, lang, prefs) : s.prep, { prefs, colors: this.colors, solo: this.solo, portrait: h >= w || !!L.side, lang, font: ui.theme.font });
+    const prefs = { ...ui.lyrics, layout: 'karaoke' as const, scale: look.size ? SCALE[look.size] : ui.lyrics.scale, roman: look.roman ?? ui.lyrics.roman }; this.lyrics.resize(L.lyrics.w, L.lyrics.h, 1); this.lyrics.set(prefs.roman && !look.both ? plainRoman(s.prep, lang, prefs) : s.prep, { prefs, colors: this.colors, solo: this.solo, portrait: h >= w || !!L.side, lang, font: ui.theme.font, draw: ui.draw });
     // 名片放在歌詞上面，不擋到最高的一段；放不下時歌詞縮小
     const fit = () => arrange(L, h, { place, wide: w > h, lane: this.laned, tall: (this.tall = this.lyrics.tall), people: !look.card ? null : s.mode === 'group' ? s.singers.length : 0, ratio: own }), room = fit(); if (!L.side && this.tall > room + 1) { const less = Math.max(0.12 * h, room); L.lyrics.y += L.lyrics.h - less; L.lyrics.h = less; this.lyrics.resize(L.lyrics.w, less, 1); fit(); } this.lane.resize(L.lane.w, L.lane.h, 1); this.tracks = []; this.fed = NaN;
   }
@@ -152,7 +154,7 @@ export class Painter {
 
   // ── 音高線 ──────────────────────────────
   private pitch(t: number, dt: number, alpha: number) {
-    const { s, L, g } = this, portrait = this.H >= this.W; if (!this.tracks.length) { this.tracks = s.singers.map((x) => new Track(x.part, x.sings, s.prep)); this.fed = NaN; this.lane.set(s.prep, this.tracks, { prefs: { ...s.ui.pitch, style: s.ui.pitch.style === 'off' ? 'line' : s.ui.pitch.style }, colors: this.laneColors, solo: this.solo, stack: fontStack(s.song?.lang ?? 'unknown', s.ui.theme.font), words: s.ui.lyrics.layout === 'on_pitch', scale: L.u * (portrait ? 1.35 : 1.3), judges: s.words.judges, techniques: s.words.techniques, single: s.mode === 'relay' }); }
+    const { s, L, g } = this, portrait = this.H >= this.W; if (!this.tracks.length) { this.tracks = s.singers.map((x) => new Track(x.part, x.sings, s.prep)); this.fed = NaN; this.lane.set(s.prep, this.tracks, { prefs: { ...s.ui.pitch, style: s.ui.pitch.style === 'off' ? 'line' : s.ui.pitch.style }, colors: this.laneColors, solo: this.solo, stack: fontStack(s.song?.lang ?? 'unknown', s.ui.theme.font), words: s.ui.lyrics.layout === 'on_pitch', scale: L.u * (portrait ? 1.35 : 1.3), judges: s.words.judges, techniques: s.words.techniques, single: s.mode === 'relay', draw: s.ui.draw }); }
     // 從頭或從 9 秒前補上歌聲，譜面左邊看得到的部分才完整
     if (!(t >= this.fed) || !Number.isFinite(dt)) { this.fed = Math.max(0, t - 9000); for (const k of this.tracks) k.clearFrom(this.fed); } this.tracks.forEach((k, i) => this.feed(k, s.singers[i].perf, this.own[i], this.fed, t)); this.fed = t;
     const now = t / s.rate, flashes: Flash[] = []; s.singers.forEach((x, i) => { const m = this.marks[i].findLast((q) => q.at <= t); if (m && m.judge !== 'miss' && t - m.at < 1200 * s.rate) flashes.push({ part: x.part, text: s.words.judges[m.judge], weak: false, at: m.at / s.rate, judge: m.judge, run: m.run }); }); this.lane.show(flashes);
@@ -223,10 +225,10 @@ export class Painter {
     for (const l of head.lines) { this.text(l, left, y + head.size * 0.94, head.size, { alpha: a0 }); y += head.lead; } this.text(who.s, left, y + 44 * u, who.size, { weight: 700, alpha: a0 * 0.8 }); y += 62 * u;
     if (average !== null) { this.text(s.words.average, left, y + 62 * u, 28 * u, { weight: 700, alpha: at(1) * 0.8 }); this.text(average.toFixed(2), left, y + 138 * u, 76 * u, { alpha: at(1) }); }
     g.save(); g.translate(area.x, listY); g.scale(zoom, zoom); g.translate(-area.x, -listY); s.singers.forEach((_, i) => {
-      const e = at(i + 1), x = area.x + (i % cols) * (cell + gap) + (1 - e) * 40 * u, cy = listY + Math.floor(i / cols) * (rh + gap), sc = scored[i]; if (e <= 0) return; g.save(); g.globalAlpha = Math.min(1, e * 1.2); g.drawImage(this.face([i], cw), Math.round(x), Math.round(cy)); g.restore(); if (!sc) return; const total = sc.total.toFixed(2), rank = rankText(sc.rank), alpha = Math.min(1, e * 1.2), color = rankColor(sc.rank);
-      if (big) { const size = 150 * u, y1 = cy + ch + 160 * u; this.text(rank, x, y1, size * 0.86, { color, alpha }); this.text(total, x + this.measure(rank, size * 0.86) + 30 * u, y1, size, { alpha }); }
-      else if (stacked) { const y1 = cy + ch + 48 * u; this.text(rank, x + 4 * u, y1, 38 * u, { color, alpha }); this.text(total, x + cw, y1, 42 * u, { alpha, align: 'right' }); }
-      else { const right = area.x + cell + (1 - e) * 40 * u, mid = cy + ch / 2, size = Math.min(74 * u, (cell - cw - 24 * u) / 2.6); this.text(total, right, mid + size * 0.62, size, { alpha, align: 'right' }); this.text(rank, right, mid - size * 0.42, size * 0.56, { color, alpha, align: 'right' }); }
+      const e = at(i + 1), x = area.x + (i % cols) * (cell + gap) + (1 - e) * 40 * u, cy = listY + Math.floor(i / cols) * (rh + gap), sc = scored[i]; if (e <= 0) return; g.save(); g.globalAlpha = Math.min(1, e * 1.2); g.drawImage(this.face([i], cw), Math.round(x), Math.round(cy)); g.restore(); if (!sc) return; const total = sc.total.toFixed(2), rank = rankText(sc.rank), alpha = Math.min(1, e * 1.2), color = rankColor(sc.rank), pic = picture(s.ui.draw?.ranks[sc.rank]), /** 評級；skin 有圖時畫圖。回傳寬度 */ mark = (x: number, y: number, size: number, right = false) => { if (!pic) { this.text(rank, x, y, size, { color, alpha, align: right ? 'right' : 'left' }); return this.measure(rank, size); } const b = within(pic, size * 3, size * 1.24); g.save(); g.globalAlpha = alpha; g.drawImage(pic, right ? x - b.w : x, y - size * 0.36 - b.h / 2, b.w, b.h); g.restore(); return b.w; };
+      if (big) { const size = 150 * u, y1 = cy + ch + 160 * u; const rw = mark(x, y1, size * 0.86); this.text(total, x + rw + 30 * u, y1, size, { alpha }); }
+      else if (stacked) { const y1 = cy + ch + 48 * u; mark(x + 4 * u, y1, 38 * u); this.text(total, x + cw, y1, 42 * u, { alpha, align: 'right' }); }
+      else { const right = area.x + cell + (1 - e) * 40 * u, mid = cy + ch / 2, size = Math.min(74 * u, (cell - cw - 24 * u) / 2.6); this.text(total, right, mid + size * 0.62, size, { alpha, align: 'right' }); mark(right, mid - size * 0.42, size * 0.56, true); }
     }); g.restore();
   }
   dispose() { this.lyrics.dispose(); for (const c of [this.lyricBox, this.laneBox, this.bandBox, this.still, ...this.tiny, ...this.faces.values()]) if (c) c.width = c.height = 0; this.faces.clear(); }

@@ -69,6 +69,7 @@ export function install() {
     if (method === 'POST' && /^\/songs\/[^/]+\/report$/.test(p)) { const x = songs.find((s) => s.id === id); if (x) x.quality = { ...x.quality, needs_review: true }; return undefined; }
     const tk = await takes(method, p, body); if (tk !== undefined) return tk;
     const ed = await editor(method, p, body, io); if (ed !== UNHANDLED) return ed;
+    if (p === '/skins') return { active: { id: null, off: [] }, items: [] };
     const bg = await mockBackgrounds(method, p, body); if (bg !== UNHANDLED) return bg;
     const onStage = method === 'GET' ? await stage.api(p) : undefined; if (onStage !== undefined) return onStage;
     const sys = await system(method, p, q, body); if (sys !== UNHANDLED) return sys;

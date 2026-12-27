@@ -1,8 +1,12 @@
 <script lang="ts">
-  import { tick, type Component } from 'svelte';
+  import { tick, untrack, type Component } from 'svelte';
   import { t } from '@/lib/i18n';
   import { manifest, words } from '@/lib/i18n/state.svelte';
   import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
+  import { bare } from '@/lib/skin/overlay';
+  import { sound } from '@/lib/state/sound.svelte';
+  import { toast } from '@/lib/state/toast.svelte';
   import { turn } from '@/lib/ui/motion';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
@@ -28,7 +32,14 @@
 
   /** 目前畫面上的路徑與頁面 */ let at = '', shownPage: unknown = null;
 
-  prefs.apply();
+  // 設定、登入與加入房間的頁面用自己的外觀，壞掉的 skin 才關得掉
+  const plain = $derived(bare(router.path)); prefs.shown = () => (plain ? prefs.ui : skin.look);
+  $effect.pre(() => { const ui = plain ? prefs.ui : skin.look; void JSON.stringify([ui.theme]); untrack(() => prefs.apply(ui)); });
+  $effect(() => { skin.style(router.path); }); $effect(() => skin.loadFont()); skin.watch(); sound.watch();
+  $effect(() => { void session.me?.profile.id; if (session.ready && !session.failed) untrack(() => void skin.load()); });
+  $effect.pre(() => { document.documentElement.dataset.page = router.path.split('/')[1] || 'songs'; });
+  /** 在任何頁面都能關掉 skin，就算它把整頁都遮住。 */
+  function escape(e: KeyboardEvent) { if (e.key !== 'F9' || !e.ctrlKey || e.altKey || e.shiftKey || e.repeat || (!skin.off && !skin.current)) return; e.preventDefault(); skin.toggle(); toast(t(skin.off ? 'skin.off_tab' : 'skin.on_tab'), 'info', skin.off ? { label: t('skin.open'), run: () => go('/settings/skins') } : undefined); }
   $effect.pre(() => { document.documentElement.lang = words.id; document.querySelector('link[rel="manifest"]')?.setAttribute('href', manifest(words.id)); });
   const boot = () => session.load().then(() => {
     if (session.failed) return;
@@ -52,6 +63,8 @@
   /** 瀏覽器會記住失敗的模組，同一頁再試一次可能仍然失敗，第二次改為重新載入整頁。 */
   const again = () => { if (tries++) location.reload(); };
 </script>
+
+<svelte:window onkeydowncapture={escape} />
 
 {#if session.failed}
   <Empty title={t('common.cannot_connect')} hint={t('common.cannot_connect_hint')}><Button onclick={boot}>{t('common.retry')}</Button></Empty>

@@ -51,7 +51,7 @@
 {#if bare}
   {@render children()}
 {:else}
-  <header class={{ over: (scrollY.current ?? 0) > 8 }}>
+  <header data-skin="nav" class={{ over: (scrollY.current ?? 0) > 8 }}>
     <nav aria-label={t('common.nav')}>
       <span class="logo"><Logo size={22} /></span>
       {#each links as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><span>{l.label}{@render count(l.n)}{#if l.dot}<i class="dot" aria-hidden="true"></i><span class="sr">{t('settings.update.found', { v: updates.waiting ?? '' })}</span>{/if}</span></a>{/each}
@@ -66,7 +66,7 @@
   {@render children()}
   {#if router.path !== '/remote'}<NowBar />{/if}
   {#if exports.items.length || away.playing}<ExportRow />{/if}
-  <nav class="tabs" aria-label={t('common.nav')}>
+  <nav class="tabs" data-skin="tabs" aria-label={t('common.nav')}>
     {#each tabs as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined} onclick={() => { if (router.path === l.href) scrollTo({ top: 0, behavior: motion() === 'off' ? 'auto' : 'smooth' }); }}><l.icon size={24} /><span>{l.label}{@render count(l.n, l.say)}</span></a>{/each}
   </nav>
 {/if}

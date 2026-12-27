@@ -16,7 +16,7 @@
   const typed = () => { clearTimeout(timer); timer = setTimeout(() => lib.load(), 160); };
 </script>
 
-<div class="f">
+<div class="f" data-skin="search">
   <label class="s"><Search size={22} /><input bind:this={input} bind:value={lib.q} type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder={t(online.on ? 'songs.web.ph' : 'songs.search_ph')} aria-label={t('songs.search')} oninput={typed} />
     {#if online.waiting}<LoaderCircle class="spin" size={22} aria-hidden="true" />{/if}
     {#if lib.q}<IconButton label={t('songs.clear')} onclick={() => { lib.q = ''; lib.load(); input?.focus(); }}><X size={20} /></IconButton>{/if}</label>

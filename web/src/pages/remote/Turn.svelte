@@ -3,13 +3,13 @@
   import type { QueueItem } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
   import { myNext, nowAndNext, type Turn } from '@/lib/relay';
-  import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { singerColors } from '@/stage/render/colors';
   import TurnCue from './TurnCue.svelte';
 
   let { item, turns, ms, rate, playing }: { item: QueueItem; turns: Turn[]; ms: number; rate: number; playing: boolean } = $props();
-  const me = $derived(item.singers.find((s) => s.profile && s.profile.id === session.me?.profile.id)?.part ?? null), x = $derived(nowAndNext(turns, ms)), colors = $derived(singerColors(prefs.ui.theme.colors, item.singers.length));
+  const me = $derived(item.singers.find((s) => s.profile && s.profile.id === session.me?.profile.id)?.part ?? null), x = $derived(nowAndNext(turns, ms)), colors = $derived(singerColors(skin.look.theme.colors, item.singers.length));
   const name = (p: string) => (p === 'all' ? t('queue.cast.together') : (item.singers.find((s) => s.part === p)?.profile?.name ?? ''));
   const mine = $derived(!!x && !!me && (x.now.part === me || x.now.part === 'all') && ms < x.now.end), at = $derived(me ? myNext(turns, ms, me) : null), left = $derived(at === null ? 0 : Math.ceil((at - ms) / 1000 / rate));
 </script>

@@ -8,6 +8,8 @@
   import { canQueue } from '@/lib/playlists';
   import { Governor } from '@/stage/render/quality';
   import { room } from '@/lib/state/room.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
+  import { sound } from '@/lib/state/sound.svelte';
   import { socket } from '@/lib/state/socket';
   import { session } from '@/lib/state/session.svelte';
   import { hushPreview } from '@/lib/state/where.svelte';
@@ -88,9 +90,9 @@
   /** 導覽列與播放列跟著選歌頁一起退場。 */
   const chrome = (away: boolean) => document.documentElement.classList.toggle('no-chrome', away);
   function add(s: Song, next = false) {
-    const hit = hitOf(s); if (hit) { if (leaving) return; wheel?.flash(s.id); sheet = null; void web.play(hit); return; }
+    const hit = hitOf(s); if (hit) { if (leaving) return; sound.play('confirm'); wheel?.flash(s.id); sheet = null; void web.play(hit); return; }
     if (!canQueue(s) || leaving) return; flush();
-    const opts = { next: next && mayInsert(), key }; askAdd.want(s, opts, (who) => { wheel?.flash(s.id); addSong(s, { ...opts, ...who }, () => enter(s)); sheet = null; });
+    sound.play('confirm'); const opts = { next: next && mayInsert(), key }; askAdd.want(s, opts, (who) => { wheel?.flash(s.id); addSong(s, { ...opts, ...who }, () => enter(s)); sheet = null; });
   }
   /** 進入舞台：資訊、篩選與其他歌曲各自退場，選中的歌留到最後，再帶著封面與歌名過去。音樂變悶但不中斷。 */
   function enter(s: Song) {
@@ -137,6 +139,7 @@
 
 {#if phone}
   <main class="phone">
+    {#if skin.look.draw.list}<div class="skinned" style:background-image={`linear-gradient(rgb(6 6 7 / .62), rgb(6 6 7 / .62)), url("${skin.look.draw.list}")`}></div>{/if}
     <header class="head"><h1>{t('order.title')}</h1><Button variant="ghost" href="/playlists"><ListVideo size={20} />{t('playlists.title')}</Button>{#if canKeep()}<Button variant="ghost" href="/import"><Download size={20} />{t('common.import')}{#if reviews.mine.length}<span class="num" aria-label={t('import.review.count', { n: reviews.mine.length })}>{reviews.mine.length}</span>{/if}</Button>{/if}</header>
     <div class="stick"><Filters bind:input /></div>
     {#if lib.rows.length}
@@ -181,6 +184,7 @@
 {#if !leaving}<SongMenu {phone} onadd={add} />{/if}
 
 <style>
+  .skinned { position: fixed; inset: 0; z-index: -1; background-size: cover; background-position: center; }
   .wide { position: fixed; inset: 0 0 0; overflow: clip; }
   .bg { position: absolute; background-size: cover; background-position: center; } .main { position: fixed; z-index: 21; right: calc(var(--gut) - 14px); bottom: calc(12px + var(--job-h, 0px)); } .first { display: grid; justify-items: center; gap: 20px; }
   .shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(6 6 7 / .66), rgb(6 6 7 / .14) 44%, rgb(6 6 7 / .56) 72%), linear-gradient(0deg, rgb(6 6 7 / .9), rgb(6 6 7 / .5) 30%, transparent 58%); }

@@ -3,7 +3,8 @@ import { prefs } from '@/lib/state/prefs.svelte';
 import { askAdd } from './ask.svelte';
 
 vi.mock('@/pages/import/allowed', () => ({ tooLong: (ms?: number) => (ms && ms > 300_000 ? 'long' : null) }));
-vi.stubGlobal('document', { documentElement: { style: { setProperty() {} }, classList: { toggle() {} } } });
+vi.stubGlobal('CSSStyleSheet', class { replaceSync() {} });
+vi.stubGlobal('document', { adoptedStyleSheets: [], documentElement: { style: { setProperty() {} }, classList: { toggle() {} } } });
 const song = { id: 's1', title: '歌' };
 beforeEach(() => { prefs.ui.confirm_first = true; }); afterEach(() => askAdd.no());
 test('a tap only asks; the song is added on yes', () => {

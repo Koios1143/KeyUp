@@ -1,5 +1,5 @@
 import { words } from '../i18n/state.svelte';
-import type { ApiError, ErrorCode, LimitHit, NeededItem } from './types';
+import type { ApiError, CssProblem, ErrorCode, LimitHit, NeededItem } from './types';
 
 export class ApiFail extends Error {
   code: ErrorCode; retryable: boolean; status: number;
@@ -7,7 +7,11 @@ export class ApiFail extends Error {
   items: NeededItem[];
   /** `song_too_long` 時 `max` 是幾分鐘。 */
   limit: LimitHit | undefined;
-  constructor(e: ApiError, status = 0) { super(e.message); this.code = e.code; this.retryable = e.retryable; this.status = status; this.items = e.items ?? []; this.limit = e.limit; }
+  /** `skin_css` 時每一處不接受的寫法。 */
+  css: CssProblem[];
+  /** 匯入 skin 時，裡面的哪個檔案有問題。 */
+  file: string | undefined;
+  constructor(e: ApiError, status = 0) { super(e.message); this.code = e.code; this.retryable = e.retryable; this.status = status; this.items = e.items ?? []; this.limit = e.limit; this.css = e.css ?? []; this.file = e.file; }
 }
 export type Page<T> = { items: T[]; next_cursor?: string | null; total: number };
 type Query = Record<string, string | number | boolean | null | undefined>;

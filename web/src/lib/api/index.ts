@@ -1,5 +1,5 @@
 import { BASE, del, get, patch, post, put, request, tagged, type Page } from './client';
-import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelOptions, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
+import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelOptions, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Skin, Skins, SkinTheme, Song, Stage } from './types';
 import type { Take } from './types/Take';
 import type { TakeDelay } from './types/TakeDelay';
 import type { TakeMix } from './types/TakeMix';
@@ -139,6 +139,18 @@ export const api = {
   /** order：全部檔案的 id。清單已被別人改過時收到 `conflict`。 */
   orderBackgrounds: (order: string[]) => patch<Backgrounds>('/backgrounds', { order }),
   deleteBackground: (id: string) => del(`/backgrounds/${id}`),
+
+  /** 主機用的 skin 與全部的 skin。改變時 WebSocket 會送 `skins_changed`，再讀一次。 */
+  skins: () => get<Skins>('/skins'),
+  newSkin: (b: { name: string; author?: string; theme?: SkinTheme }) => post<Skin>('/skins/new', b),
+  /** 改名稱、作者、版本、整份 theme 或 `style.css`。CSS 有不接受的寫法時收到 `skin_css`，每一處在 `ApiFail.css`。 */
+  editSkin: (id: string, b: { name?: string; author?: string; version?: string; theme?: SkinTheme; css?: string }) => patch<Skin>(`/skins/${id}`, b),
+  deleteSkin: (id: string) => del(`/skins/${id}`),
+  skinCss: (id: string) => get<{ css: string }>(`/skins/${id}/css`),
+  /** `place` 是資料夾與檔名，例如 `ranks/s`；格式看內容，原本的檔案會被取代。 */
+  putSkinFile: (id: string, place: string, f: Blob) => { const b = new FormData(); b.append('file', f); return request<Skin>('PUT', `/skins/${id}/files/${place}`, { raw: b }); },
+  deleteSkinFile: (id: string, place: string) => del<Skin>(`/skins/${id}/files/${place}`),
+  skinUrl: (id: string) => `${BASE}/skins/${id}/export`,
 
   room: (code: string) => get<Room>(`/rooms/${code}`),
   /** 換掉本機房間的房號。裡面的人不受影響，會從 room_state 收到新的。 */

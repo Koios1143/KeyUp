@@ -1,10 +1,11 @@
 import type { Lang, Line, LyricPrefs, Part } from '@/lib/api/types';
+import { PLAIN, type Draw } from '@/lib/skin/overlay';
 import { countdown, karaokeSlots } from '../chart/lyrics';
 import { lineAt, type PLine, type Prepared } from '../chart/prepare';
 import { fontStack, lineLang, LineArt, type Style } from './text';
 
 type Block = { line: PLine; art: LineArt; under: LineArt[]; w: number; h: number };
-export type LyricsOptions = { prefs: LyricPrefs; colors: Record<Part, string>; /** 只有一位歌手時所有句子同色 */ solo: boolean; lang: Lang; /** `UiPrefs.theme.font` */ font?: string; /** 直向畫面：字以高度為準、置中並允許多換一行 */ portrait: boolean };
+export type LyricsOptions = { prefs: LyricPrefs; colors: Record<Part, string>; /** 只有一位歌手時所有句子同色 */ solo: boolean; lang: Lang; /** `UiPrefs.theme.font` */ font?: string; /** skin 的歌詞顏色 */ draw?: Draw; /** 直向畫面：字以高度為準、置中並允許多換一行 */ portrait: boolean };
 
 /** 歌詞畫布。兩行（karaoke、on_pitch）或捲動（scroll）。 */
 export class LyricsView {
@@ -16,8 +17,8 @@ export class LyricsView {
   private build() {
     this.dirty = false; this.last = '-'; this.clear(); const { p, o, w, h } = this; if (!p || !o || !w || !h) return; const wide = !o.portrait, scroll = o.prefs.layout === 'scroll', shrink = o.prefs.layout === 'on_pitch' ? (wide ? 0.62 : 0.78) : scroll ? 0.82 : 1;
     // 橫向以寬度為準；直向字太小會看不清楚，改以高度為準並允許換行
-    let size = Math.max(22 * this.dpr, Math.min(w * (wide ? 0.0535 : 0.094), h * (wide ? 0.24 : 0.2))) * o.prefs.scale * shrink; const inset = scroll ? 0.96 : 1;
-    const make = (l: Line, k: number, align: Style['align']): LineArt => new LineArt(l, { size: size * k, max: w * inset - size * 0.2, stack: fontStack(lineLang(l, o.lang), o.font), lang: o.lang, ruby: o.prefs.ruby, chinese: o.prefs.chinese_reading, roman: o.prefs.roman, translation: o.prefs.translation ?? null, idle: o.prefs.idle_opacity, outline: o.prefs.outline, color: o.colors[o.solo ? 'a' : l.part], minRows: wide ? 2 : 3, align });
+    let size = Math.max(22 * this.dpr, Math.min(w * (wide ? 0.0535 : 0.094), h * (wide ? 0.24 : 0.2))) * o.prefs.scale * shrink; const inset = scroll ? 0.96 : 1, d = o.draw ?? PLAIN;
+    const make = (l: Line, k: number, align: Style['align']): LineArt => new LineArt(l, { size: size * k, max: w * inset - size * 0.2, stack: fontStack(lineLang(l, o.lang), o.font), lang: o.lang, ruby: o.prefs.ruby, chinese: o.prefs.chinese_reading, roman: o.prefs.roman, translation: o.prefs.translation ?? null, idle: o.prefs.idle_opacity, outline: o.prefs.outline, color: (o.solo && d.sung) || o.colors[o.solo ? 'a' : l.part], unsung: d.unsung, edge: d.outline, shadow: d.shadow, minRows: wide ? 2 : 3, align });
     for (let tries = 0; ; tries++) {
       this.blocks = p.lines.map((line) => { const align = scroll ? 'left' : !wide ? 'center' : line.slot % 2 ? 'right' : 'left', art = make(line, line.background ? 0.62 : 1, align), under = line.under.map((u) => make(u, 0.5, align)); return { line, art, under, w: Math.max(art.width, ...under.map((u) => u.width)), h: art.height + under.reduce((a, u) => a + u.height, 0) }; });
       this.slotH = p.paragraphs.map((q) => { const m: number[] = []; for (let i = q.first; i <= q.last; i++) { const b = this.blocks[i]; m[b.line.slot] = Math.max(m[b.line.slot] ?? 0, b.h); } return Array.from(m, (x) => x ?? 0); });

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { t } from '@/lib/i18n';
-  import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
   import { draw, GUT, hit, layout, palette, type Hit, type Palette, type Scene } from './draw';
   import * as L from './lyrics';
   import type { Doc } from './model';
@@ -15,7 +15,7 @@
   const scene = $derived<Scene | null>(pal && { view: ed.view, lay, doc: ed.doc, line: ed.line, toks: ed.toks, notes: ed.notes, range: ed.range, peaks: ed.shownPeaks, f0: ed.f0, div, sections: ed.song?.sections ?? [], conflicts, pal, labels: { section: (s) => t(`editor.section.${s.kind}`), lane: (l) => (l.background ? t('editor.lane_bg', { part: t(`editor.part.${l.part}`) }) : t(`editor.part.${l.part}`)) } });
   const X = (ms: number) => GUT + xOf(ed.view, ms);
 
-  $effect(() => { void prefs.ui.theme.colors; if (host) pal = palette(host); });
+  $effect(() => { void skin.look.theme.colors; if (host) pal = palette(host); });
   $effect(() => { if (w > GUT) ed.width = w - GUT; });
   let fitted = false; $effect(() => { if (fitted || !h || w <= GUT) return; fitted = true; untrack(() => { autoRows(); ed.setView({ ...ed.view, scale: (w - GUT) / 12000 }); }); });
   /** 讓大部分音符剛好放進畫面。 */

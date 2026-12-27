@@ -3,7 +3,7 @@
   import { UsersRound } from '@lucide/svelte';
   import { api, type Chart, type SingerSlot } from '@/lib/api';
   import { t } from '@/lib/i18n';
-  import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
   import { singerColors } from '@/stage/render/colors';
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -13,7 +13,7 @@
   let { open = $bindable(false), id, title, singers, plan, onchange }: { open?: boolean; id: string; title: string; singers: SingerSlot[]; plan: string; onchange: (plan: string) => void } = $props();
   let chart = $state.raw<Chart | null>(null), failed = $state(false), sel = $state.raw(new Set<number>()), last = -1;
   $effect(() => { if (!open) return; sel = new Set(); last = -1; const want = id; if (chart?.song_id === want) return; chart = null; failed = false; api.chart(want).then((c) => { if (id === want) chart = c; }, () => { if (id === want) failed = true; }); });
-  const colors = $derived(singerColors(prefs.ui.theme.colors, singers.length)), parts = $derived(singers.map((s) => s.part));
+  const colors = $derived(singerColors(skin.look.theme.colors, singers.length)), parts = $derived(singers.map((s) => s.part));
   /** 伺服器還沒回傳分配，或和歌詞對不上時，先顯示每句輪流，和伺服器補上的相同。 */
   const now = $derived(chart ? (plan.length === chart.lines.length ? plan : alternate(chart.lines, parts)) : ''), rows = $derived((chart?.lines ?? []).flatMap((l, i) => (l.background ? [] : [{ i, text: l.tokens.map((x) => x.text).join('').trim() }])));
   const whoOf = (c: string) => singers.find((s) => s.part === c);

@@ -4,7 +4,9 @@
   import { mayHear } from '@/lib/take/hear';
   import { api, type LineScore, type Performance } from '@/lib/api';
   import { t } from '@/lib/i18n';
+  import { untrack } from 'svelte';
   import { room } from '@/lib/state/room.svelte';
+  import { sound } from '@/lib/state/sound.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import { badgeText } from '@/lib/ui/card/badges';
@@ -21,6 +23,8 @@
   const p = $derived<Performance | undefined>(list[Math.min(picked, list.length - 1)]), s = $derived(p?.score), still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion');
   const k = $derived(still ? 1 : 1 - (1 - Math.min(1, Math.max(0, now - start) / COUNT_MS)) ** 4), left = $derived(Math.ceil((stage.resultMs - (now - stage.resultAt)) / 1000)), counting = $derived(stage.autoplay && !stay && !!room.next && left > 0);
   $effect(() => { void p?.id; start = now = performance.now(); let raf = requestAnimationFrame(function f(n) { now = n; if (n - start < COUNT_MS + 50) raf = requestAnimationFrame(f); }); const id = setInterval(() => (now = performance.now()), 250); return () => { cancelAnimationFrame(raf); clearInterval(id); }; });
+  // 成績出來時一聲；刷新紀錄時，等分數跑完、評級出現再一聲。切換歌手的分頁不重播
+  const told = $derived(all.map((x) => x.id).join()); $effect(() => { if (!told || stage.role === 'mirror') return; untrack(() => sound.play('result')); if (!all.some((x) => x.personal_best)) return; const id = setTimeout(() => sound.play('rank_up'), still ? 300 : 1150); return () => clearTimeout(id); });
   const profile = (x: Performance) => stage.singers.find((v) => v.profile?.id === x.profile_id || v.part === x.part)?.profile ?? null, usable = $derived((s?.coverage ?? 1) >= MIN_COVERAGE), badges = $derived(stage.badges.filter((x) => x.profile === p?.profile_id).map((x) => ({ id: x.badge.id, ...badgeText(x.badge) })));
   // 與之前的成績比較；查不到就不顯示
   $effect(() => { const x = p; before = null; place = null; known = false; if (!x?.score) return; const total = x.score.total; void api.leaderboard(x.song_id).then((b) => { if (p?.id !== x.id) return; const others = b.filter((y) => y.id !== x.id && !(y.profile_id && y.profile_id === x.profile_id)); place = 1 + others.filter((y) => (y.score?.total ?? 0) > total).length; }).catch(() => {}); if (x.profile_id) void api.performances(x.profile_id).then((l) => { if (p?.id !== x.id) return; const old = l.filter((y) => y.song_id === x.song_id && y.id !== x.id && y.sung_at < x.sung_at && y.score); before = old.length ? Math.max(...old.map((y) => y.score!.total)) : null; known = true; }).catch(() => {}); });
@@ -39,15 +43,15 @@
 
 <!-- 直向畫面的底部列放不下，改放在內容最後；匯出影片在聽錄音的頁面也有 -->
 {#snippet wrong()}{#if room.current && !room.current.song.temporary}<WrongLyrics song={room.current.song} mark />{/if}{/snippet}
-<div class="res">
+<div class="res" data-skin="result">
   {#if s && p}
     <section class="main">
       <header><p class="cut">{p.song_title}</p>{#if joined}<p class="cut">{stage.singers.map((x) => stage.name(x)).join(t('stage.ready.and'))}</p>{/if}{#if list.length > 1}<div class="tabs" role="tablist">{#each list as x, i (x.id)}<button role="tab" aria-selected={x === p} onclick={() => (picked = i)}><span class="cut">{profile(x)?.name ?? t('stage.singer_n', { n: i + 1 })}</span><b class="num">{x.score!.total.toFixed(1)}</b></button>{/each}</div>{/if}{#if team !== null}<p class="team">{t('take.average')} <b class="num">{team.toFixed(2)}</b></p>{/if}</header>
-      <div class="big"><span class={['rank', { on: k > 0.92 }]}><Rank rank={s.rank} size={0} /></span><strong class="num" aria-label={s.total.toFixed(2)}>{(s.total * k).toFixed(2)}</strong></div>
+      <div class="big"><span class={['rank', { on: k > 0.92 }]}><Rank rank={s.rank} size={0} /></span><strong class="num" data-skin="score" aria-label={s.total.toFixed(2)}>{(s.total * k).toFixed(2)}</strong></div>
       <p class="cmp">{#if !usable}{t('stage.result.coverage', { n: Math.round(s.coverage * 100) })}{:else}{[p.personal_best ? t('stage.result.best_new') : before !== null && before > s.total ? t('stage.result.best_diff', { n: (before - s.total).toFixed(2) }) : known && before === null ? t('stage.result.first') : '', place ? t('stage.result.board', { n: place }) : ''].filter(Boolean).join(t('common.sep.comma'))}{/if}</p>
       {#if joined}<p class="dim">{t('stage.ready.shared')}</p>{/if}
       {#if badges.length}<ul class={{ lots: badges.length > 3 }} aria-label={t('stage.result.badges')}>{#if badges.length > 3}<li class="new">{t('stage.result.badges')}</li>{/if}{#each badges as b (b.id)}<li class="bdg"><span class="mark"><BadgeMark id={b.id} /></span><span><b>{badges.length > 3 ? b.name : t('stage.result.badge', { name: b.name })}</b>{#if badges.length <= 3}<small>{b.desc}</small>{/if}</span></li>{/each}</ul>{/if}
-      <dl>{#each KEYS as key (key)}<div><dt>{t(`stage.result.breakdown.${key}`)}</dt><dd class="num">{Math.round(s.breakdown[key] * k)}</dd><i style:--v={(s.breakdown[key] / 100) * k}></i></div>{/each}</dl>
+      <dl data-skin="breakdown">{#each KEYS as key (key)}<div><dt>{t(`stage.result.breakdown.${key}`)}</dt><dd class="num">{Math.round(s.breakdown[key] * k)}</dd><i style:--v={(s.breakdown[key] / 100) * k}></i></div>{/each}</dl>
       <p class="dim num">{[s.max_combo ? t('stage.result.combo', { n: s.max_combo }) : '', s.bonus > 0 ? t('stage.result.bonus', { n: s.bonus.toFixed(2) }) : ''].filter(Boolean).join(t('common.sep.comma'))}</p>
       {#if profile(p) && all.length < 2}<div class="card"><ProfileCard profile={profile(p)!} layout="compact" size="stage" animate={false} /></div>{/if}
     </section>

@@ -14,7 +14,7 @@
   {#each list as s (s.part)}{const score = $derived(stage.live[s.part])}
     <li class={{ off: !on(s.scorePart) }} style:color="var(--{list.length < 2 ? 'a' : s.part})">
       <span class="cut">{joined ? stage.singers.map((x) => stage.name(x)).join(t('stage.ready.and')) : stage.name(s)}{#if s.source === 'none' && !score && stage.scored && stage.role !== 'mirror' && stage.role !== 'native' && room.room?.phase === 'singing'}<MicOff size="1em" aria-label={t('stage.ready.mic_none')} />{/if}</span>
-      {#if score}<b class="num">{score.total.toFixed(1)}</b>{/if}
+      {#if score}<b class="num" data-skin="score">{score.total.toFixed(1)}</b>{/if}
     </li>
   {/each}
 </ul>

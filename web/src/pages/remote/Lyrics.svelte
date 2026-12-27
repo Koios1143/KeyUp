@@ -3,14 +3,14 @@
   import { flip } from 'svelte/animate';
   import { cubicOut } from 'svelte/easing';
   import { t } from '@/lib/i18n';
-  import { prefs } from '@/lib/state/prefs.svelte';
+  import { skin } from '@/lib/state/skin.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { readings } from '@/lib/ui/reading';
   import { currentLine, untimed } from './lines';
 
   /** `full` 為完整歌詞，可捲動並點選句子跳段；否則只顯示目前與接下來幾句，放不下的由外層裁掉。沒有時間的歌詞只能捲動，不標示目前句。 */
   let { lines, ms, lang = 'unknown', full = false, onseek }: { lines: Line[]; ms: number; /** 歌曲的語言，決定讀音顯示方式 */ lang?: Lang; full?: boolean; onseek?: (ms: number) => void } = $props();
-  const plain = $derived(untimed(lines)), at = $derived(plain ? -1 : currentLine(lines, ms)), near = $derived(lines.slice(Math.max(0, at), Math.max(0, at) + 6)), calm = matchMedia('(prefers-reduced-motion: reduce)').matches || prefs.ui.theme.reduce_motion;
+  const plain = $derived(untimed(lines)), at = $derived(plain ? -1 : currentLine(lines, ms)), near = $derived(lines.slice(Math.max(0, at), Math.max(0, at) + 6)), calm = matchMedia('(prefers-reduced-motion: reduce)').matches || skin.look.theme.reduce_motion;
   let box = $state<HTMLElement>(), follow = $state(true), first = true;
   // 對話框要先開啟才量得到高度，所以延到下一個畫面。
   $effect(() => { const i = Math.max(0, at); if (!full || !follow || plain) return; const id = requestAnimationFrame(() => { const el = box?.querySelector<HTMLElement>(`[data-i="${i}"]`); if (!el || !box?.clientHeight) return; box.scrollTo({ top: el.offsetTop - box.clientHeight * 0.36, behavior: first || calm ? 'auto' : 'smooth' }); first = false; }); return () => cancelAnimationFrame(id); });
@@ -19,7 +19,7 @@
   const part = (l: Line, k: { start_ms: number; end_ms: number }) => (ms >= k.end_ms ? 1 : ms <= k.start_ms || ms < l.start_ms ? 0 : (ms - k.start_ms) / Math.max(1, k.end_ms - k.start_ms));
 </script>
 
-{#snippet text(l: Line, on: boolean)}{const read = $derived(readings(l, lang, prefs.ui.lyrics))}{#each l.tokens as k, i (i)}{const p = $derived(on ? part(l, k) : 0)}<span class={{ sung: on && p >= 1, now: on && p > 0 && p < 1 }} style:--p={p > 0 && p < 1 ? `${p * 100}%` : undefined}>{#if read[i]}<ruby>{k.text}<rt>{read[i]}</rt></ruby>{:else}{k.text}{/if}</span>{/each}{/snippet}
+{#snippet text(l: Line, on: boolean)}{const read = $derived(readings(l, lang, skin.look.lyrics))}{#each l.tokens as k, i (i)}{const p = $derived(on ? part(l, k) : 0)}<span class={{ sung: on && p >= 1, now: on && p > 0 && p < 1 }} style:--p={p > 0 && p < 1 ? `${p * 100}%` : undefined}>{#if read[i]}<ruby>{k.text}<rt>{read[i]}</rt></ruby>{:else}{k.text}{/if}</span>{/each}{/snippet}
 
 {#if full}
   <div class={["full", { plain }]} role="region" aria-label={t('remote.lyrics')} bind:this={box} onwheel={() => (follow = false)} ontouchmove={() => (follow = false)}>

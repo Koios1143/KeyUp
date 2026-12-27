@@ -2,6 +2,7 @@
   import { LayoutDashboard } from '@lucide/svelte';
   import type { Backdrop, LyricLayout, PitchStyle, VideoSubtitles } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
+  import SkinNote from '@/lib/skin/Note.svelte';
   import { prefs, THEMES } from '@/lib/state/prefs.svelte';
   import { room } from '@/lib/state/room.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -18,6 +19,7 @@
   const names = t as (k: string) => string;
 </script>
 
+<SkinNote parts={['colors', 'lyrics', 'pitch', 'stage_backgrounds']} />
 <div class="g"><b>{t('stage.look.layout')}</b><Segmented label={t('stage.look.layout')} value={ui.lyrics.layout} options={LAYOUTS.map((value) => ({ value, label: t(`stage.look.layouts.${value}`) }))} onchange={(v) => { ui.lyrics.layout = v; save(); }} /></div>
 {#if stage.prep?.lines.length}<div class="off"><b>{t('stage.look.offset')}<small>{t('stage.look.offset_hint')}</small></b><Stepper label={t('stage.look.offset')} value={stage.offset} min={-10000} max={10000} step={100} format={sec} onchange={(v) => stage.nudge(v - stage.offset)} /></div>{/if}
 {#if stage.scored}<div class="g"><b>{t('stage.look.pitch')}</b><div class="opts">{#each STYLES as [id, d] (id)}<button type="button" aria-pressed={ui.pitch.style === id} onclick={() => { ui.pitch.style = id; save(); }}><svg viewBox="0 0 120 32" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width={id === 'bars' ? 9 : id === 'dots' ? 5 : 3.5} aria-hidden="true"><path {d} /></svg>{t(`stage.look.styles.${id}`)}</button>{/each}</div></div>{/if}

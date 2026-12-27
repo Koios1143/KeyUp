@@ -23,7 +23,7 @@
 <svelte:window {onkeydown} />
 
 {#if any}
-  <aside class="bar glass" aria-label={t('common.now_playing')}>
+  <aside class="bar glass" data-skin="now-bar" aria-label={t('common.now_playing')}>
     <i style:transform="scaleX({cur ? p : 0})"></i>
     <a class="song" href={cur ? '/remote' : '/stage'}>
       {#if cur}<Cover song={cur.song} size={48} />{/if}
