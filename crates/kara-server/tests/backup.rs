@@ -384,9 +384,11 @@ async fn a_copy_every_day_when_something_changed() {
     let day = async |n: f64| { let a = s.app().clone(); tokio::task::spawn_blocking(move || backup::daily(&a, t + n * DAY).unwrap()).await.unwrap() };
     let count = || backup::copies(&s.dir).iter().filter(|x| x.kind == backup::CopyKind::Daily).count();
     // 啟動後會自己先做一份，電腦忙的時候晚一點；等它做完再開始算
-    for _ in 0..200 { if count() > 0 { break; } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
+    let noted = || s.app().db.read_sync(|c| kara_server::db::meta_get(c, "backup_daily")).unwrap().is_some();
+    for _ in 0..200 { if noted() { break; } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
     let had = count();
-    assert_eq!(had, 1);
+    assert!(noted() && had == 1);
+    sing(&s, &m, "song-0", 40.0).await;
     assert!(day(0.0).await);
     assert_eq!(count(), had + 1);
     // 同一天不再做；隔天沒有變動也不做
