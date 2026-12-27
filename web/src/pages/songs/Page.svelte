@@ -54,7 +54,7 @@
   let set: string | undefined; $effect(() => { const id = song?.id; if (id === set) return; set = id; key = 0; });
   /** 還沒停穩就要用到選中的歌時，馬上換過去。 */
   function flush() { const s = target; if (s && shown?.id !== s.id) { shown = s; set = s.id; key = 0; } }
-  /** 主機正在播放或即將開始時，同一個地方的人保持安靜。 */
+  /** 主機正在播放或即將開始時，會干擾演唱的裝置保持安靜。 */
   const busy = $derived(hushPreview());
   $effect(() => { if (leaving) return; if (song && !hitOf(song) && ((lib.preview && !busy) || previewer.asked === song.id)) previewer.play(song); else if (!busy && lib.preview && lib.q && previewer.heard) previewer.muffle(true, 250); else { previewer.release(260); previewer.stop(); } });
   $effect(() => { if (!leaving) previewer.tune(key); });
