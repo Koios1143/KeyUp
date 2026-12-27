@@ -142,7 +142,9 @@ impl DemoImports {
             (s.id, s.title, s.artist, s.added_by, s.added_at) = (sid, title, artist, by, now_ms());
             (s.play_count, s.last_played_at, s.video) = (0, None, None);
             (s.readiness.lyrics, s.readiness.timing, s.readiness.melody, s.readiness.video) = (full, full, full, false);
-            (s.mode, s.temporary, s.confirmed) = (req.mode, req.temporary, confirmed);
+            // 處理到一半時，可能已經有人決定把這首歌留下來。
+            let kept = library::read_json::<Song>(&dst.join("song.json")).ok().flatten().is_some_and(|x| !x.temporary);
+            (s.mode, s.temporary, s.confirmed) = (req.mode, req.temporary && !kept, confirmed);
             if simple { (s.readiness.stems, s.readiness.melody, s.difficulty, s.difficulty_parts, s.contour, s.range) = (false, false, None, None, None, None); }
             (s.quality.conflicts, s.quality.needs_review) = (0, false);
             library::write_json(&dst.join("song.json"), &s).map_err(|e| e.0.message)

@@ -194,7 +194,7 @@ async fn guests_correct_the_lyrics_of_their_own_requests() {
 /// 點歌的人隨時可以決定唱完要不要留在曲庫；不能匯入到曲庫的人不能留。
 #[tokio::test]
 async fn a_request_can_be_kept_after_singing() {
-    let s = start(Opts { patch: json!({"party": {"autoplay": false}}), ..Default::default() }).await;
+    let s = start(Opts { patch: json!({"party": {"autoplay": false}}), step: 60, ..Default::default() }).await;
     s.template();
     let ((t, _), (g, _)) = (s.account("A", Role::Member).await, s.guest("G").await);
     let mut w = s.ws(json!({"kind": "stage", "token": t})).await;
@@ -222,10 +222,10 @@ async fn a_request_can_be_kept_after_singing() {
     if r["phase"] == "ready" { w.send(json!({"type": "play"})).await; w.room("singing", |r| r["phase"] == "singing").await; }
     w.send(json!({"type": "finished", "result": [result(&song, "a", 90.0)]})).await;
     w.room("results", |r| r["phase"] != "singing").await;
-    // 成績出來之後，才在背景改成保留。
-    let mut kept = false;
-    for _ in 0..100 { kept = s.get(&format!("/songs/{song}"), Some(&t)).await.1["temporary"] == false; if kept { break } tokio::time::sleep(Duration::from_millis(20)).await; }
-    assert!(kept);
+    assert_eq!(s.get(&format!("/songs/{song}"), Some(&t)).await.1["temporary"], false);
+    // 歌還在處理時就唱完了，處理完也要留著。
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(s.get(&format!("/songs/{song}"), Some(&t)).await.1["temporary"], false);
     s.stop().await;
 }
 
