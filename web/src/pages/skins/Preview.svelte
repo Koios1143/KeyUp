@@ -42,7 +42,7 @@
   const judges = $derived({ perfect: t('stage.judge.perfect'), great: t('stage.judge.great'), good: t('stage.judge.good'), miss: t('stage.judge.miss') });
   $effect(() => {
     void fonts; if (!W) return; const dpr = Math.min(2, devicePixelRatio), u = Math.max(0.5, W / 1500) * (portrait ? 1.3 : 1);
-    lane?.resize(W, H * laneAt.h, dpr); lane?.set(prep, [track], { prefs: { ...ui.pitch, seconds_ahead: portrait ? Math.min(5, ui.pitch.seconds_ahead) : ui.pitch.seconds_ahead }, colors, solo: true, stack: fontStack('ja', ui.theme.font), words: ui.lyrics.layout === 'on_pitch', scale: u, judges, techniques: {} as never, still, draw: ui.draw });
+    lane?.resize(W, H * laneAt.h, dpr); lane?.set(prep, [track], { prefs: { ...ui.pitch, seconds_ahead: portrait ? Math.min(5, ui.pitch.seconds_ahead) : ui.pitch.seconds_ahead }, colors, solo: true, stack: fontStack('ja', ui.theme.font), words: ui.lyrics.layout === 'on_pitch', scale: u, judges, still, draw: ui.draw });
     lyrics?.resize(W * 0.92, H * (0.95 - words_), dpr); lyrics?.set(prep, { prefs: ui.lyrics, colors, solo: true, lang: 'ja', font: ui.theme.font, portrait, draw: ui.draw });
     // 內容變了就從目前的位置重畫；不動的模式只畫這一次
     if (still) { feed(0, STILL); paint(STILL, 1e6); }

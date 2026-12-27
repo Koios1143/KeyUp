@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Chart, Line, Note, Part } from '@/lib/api/types';
+import type { Chart, Line, Note, Part, Technique, TechniqueHit } from '@/lib/api/types';
 import { canBreak, countdown, fillX, karaokeSlots, wrap } from './lyrics';
 import { OctaveFold, Track } from './hits';
 import { above, interlude, lineTimed, prepare, skippable, visibleNotes } from './prepare';
@@ -133,4 +133,11 @@ describe('skipping the parts nobody sings', () => {
   it('is not offered for a few seconds', () => { expect(at(14000)).toBeNull(); expect(at(68000)).toBeNull(); });
   it('counts backing vocals between two lines', () => { const q = prepare(chart([line('1', 0, 2000), line('2', 12000, 14000, 'a', true), line('3', 30000, 31000)])); expect(skippable(q, 4000, 1, 40000)?.to).toBe(8000); });
   it('does nothing without timed lyrics', () => { expect(skippable(prepare(chart([])), 0, 1, 70000)).toBeNull(); expect(skippable(prepare(chart([line('1', 0, 0), line('2', 0, 0)])), 0, 1, 70000)).toBeNull(); });
+});
+
+describe('techniques found while singing', () => {
+  const hit = (kind: Technique, start_ms: number, end_ms: number): TechniqueHit => ({ kind, start_ms, end_ms }), track = () => new Track('a', 'a', prepare(chart([], [note(0, 5000)]))), kinds = (k: Track) => k.marks.map((m) => m.kind);
+  it('counts each one once, in order, and leaves out long notes', () => { const k = track(); k.mark([hit('fall', 3000, 3200), hit('hold', 0, 2000)]); k.mark([hit('vibrato', 1000, 1800)]); k.mark([hit('fall', 3060, 3200)]); expect(kinds(k)).toEqual(['vibrato', 'fall']); });
+  it('forgets the ones that will be sung again', () => { const k = track(); k.mark([hit('scoop', 100, 300), hit('vibrato', 1000, 1800), hit('fall', 3000, 3200)]); k.clearFrom(1500); expect(kinds(k)).toEqual(['scoop']); k.mark([hit('vibrato', 1000, 1800)]); expect(kinds(k)).toEqual(['scoop', 'vibrato']); });
+  it('keeps them when a part nobody sings is skipped', () => { const k = track(); k.mark([hit('scoop', 100, 300)]); k.clearFrom(60000); expect(kinds(k)).toEqual(['scoop']); });
 });

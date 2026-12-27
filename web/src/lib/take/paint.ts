@@ -1,5 +1,5 @@
 /** 把演唱影片的一格畫到畫布上。只看歌曲時間，不看時鐘，所以預覽和匯出一模一樣，同一格每次都相同。 */
-import type { Judge, Lang, Line, LyricPrefs, Part, Performance, PitchFrame, Profile, Song, Technique, UiPrefs } from '@/lib/api/types';
+import type { Judge, Lang, Line, LyricPrefs, Part, Performance, PitchFrame, Profile, Song, UiPrefs } from '@/lib/api/types';
 import type { Take } from '@/lib/api/types/Take';
 import { fileUrl } from '@/lib/api/client';
 import { tones } from '@/lib/ui/card/color';
@@ -26,7 +26,7 @@ import { placeOf, SCALE, type Look, type Place } from './settings';
 type G = CanvasRenderingContext2D;
 /** 影片的一格，或正在播放的 `<video>`。 */
 export type Frame = { w: number; h: number; draw(g: G, sx: number, sy: number, sw: number, sh: number, dx: number, dy: number, dw: number, dh: number): void };
-export type Words = { next: string; together: string; average: string; judges: Record<Judge, string>; techniques: Record<Technique, string> };
+export type Words = { next: string; together: string; average: string; judges: Record<Judge, string> };
 export type Singer = { id: string; /** 顏色 */ part: Part; /** 唱哪些句子 */ sings: Part; name: string; profile: Profile | null; perf: Performance };
 export type Scene = { song: Song | null; title: string; artist: string; prep: Prepared; mode: Mode; singers: Singer[]; rate: number; /** 音樂多長，歌曲毫秒 */ end: number; ui: UiPrefs & { draw?: Draw }; words: Words };
 export type Pics = { cover: HTMLImageElement | null; /** 自己選的背景 */ own?: ImageBitmap | null; cards: { art: HTMLImageElement | null; avatar: HTMLImageElement | null }[] };
@@ -154,15 +154,15 @@ export class Painter {
 
   // ── 音高線 ──────────────────────────────
   private pitch(t: number, dt: number, alpha: number) {
-    const { s, L, g } = this, portrait = this.H >= this.W; if (!this.tracks.length) { this.tracks = s.singers.map((x) => new Track(x.part, x.sings, s.prep)); this.fed = NaN; this.lane.set(s.prep, this.tracks, { prefs: { ...s.ui.pitch, style: s.ui.pitch.style === 'off' ? 'line' : s.ui.pitch.style }, colors: this.laneColors, solo: this.solo, stack: fontStack(s.song?.lang ?? 'unknown', s.ui.theme.font), words: s.ui.lyrics.layout === 'on_pitch', scale: L.u * (portrait ? 1.35 : 1.3), judges: s.words.judges, techniques: s.words.techniques, single: s.mode === 'relay', draw: s.ui.draw }); }
+    const { s, L, g } = this, portrait = this.H >= this.W; if (!this.tracks.length) { this.tracks = s.singers.map((x) => new Track(x.part, x.sings, s.prep)); this.fed = NaN; this.lane.set(s.prep, this.tracks, { prefs: { ...s.ui.pitch, style: s.ui.pitch.style === 'off' ? 'line' : s.ui.pitch.style }, colors: this.laneColors, solo: this.solo, stack: fontStack(s.song?.lang ?? 'unknown', s.ui.theme.font), words: s.ui.lyrics.layout === 'on_pitch', scale: L.u * (portrait ? 1.35 : 1.3), judges: s.words.judges, single: s.mode === 'relay', draw: s.ui.draw }); }
     // 從頭或從 9 秒前補上歌聲，譜面左邊看得到的部分才完整
     if (!(t >= this.fed) || !Number.isFinite(dt)) { this.fed = Math.max(0, t - 9000); for (const k of this.tracks) k.clearFrom(this.fed); } this.tracks.forEach((k, i) => this.feed(k, s.singers[i].perf, this.own[i], this.fed, t)); this.fed = t;
-    const now = t / s.rate, flashes: Flash[] = []; s.singers.forEach((x, i) => { const m = this.marks[i].findLast((q) => q.at <= t); if (m && m.judge !== 'miss' && t - m.at < 1200 * s.rate) flashes.push({ part: x.part, text: s.words.judges[m.judge], weak: false, at: m.at / s.rate, judge: m.judge, run: m.run }); }); this.lane.show(flashes);
+    const now = t / s.rate, flashes: Flash[] = []; s.singers.forEach((x, i) => { const m = this.marks[i].findLast((q) => q.at <= t); if (m && m.judge !== 'miss' && t - m.at < 1200 * s.rate) flashes.push({ part: x.part, text: s.words.judges[m.judge], at: m.at / s.rate, judge: m.judge, run: m.run }); }); this.lane.show(flashes);
     this.lane.draw(t, Number.isFinite(dt) ? dt : 1e6, now); g.globalAlpha = alpha; g.drawImage(this.laneBox, Math.round(L.lane.x), Math.round(L.lane.y)); g.globalAlpha = 1;
   }
   private feed(k: Track, p: Performance, own: [number, number][], from: number, to: number) {
     const sc = p.score; if (!sc?.trace.length) return; const hop = sc.trace_hop_ms || 20, keys = p.voice?.keys ?? [], keyAt = (ms: number) => keys.findLast((x) => x.at_ms <= ms)?.key ?? p.key; let batch: PitchFrame[] = [], key = keyAt(from);
-    for (let i = Math.floor(from / hop) + 1; i * hop <= to && i < sc.trace.length; i++) { const ms = i * hop, v = sc.trace[i], on = v > 0 && (!own.length || own.some(([a, b]) => ms >= a && ms <= b)), now = keyAt(ms); if (now !== key) { k.push(batch, key); batch = []; key = now; } batch.push({ t_ms: ms, midi: on ? v / 100 : null, confidence: 1, rms_db: -20 }); } k.push(batch, key);
+    for (let i = Math.floor(from / hop) + 1; i * hop <= to && i < sc.trace.length; i++) { const ms = i * hop, v = sc.trace[i], on = v > 0 && (!own.length || own.some(([a, b]) => ms >= a && ms <= b)), now = keyAt(ms); if (now !== key) { k.push(batch, key); batch = []; key = now; } batch.push({ t_ms: ms, midi: on ? v / 100 : null, confidence: 1, rms_db: -20 }); } k.push(batch, key); k.mark(sc.techniques.filter((x) => x.end_ms > from && x.end_ms <= to));
   }
 
   // ── 文字 ──────────────────────────────

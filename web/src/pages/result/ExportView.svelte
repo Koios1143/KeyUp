@@ -46,7 +46,7 @@
 
   onMount(() => { el?.showModal(); el?.focus(); player.load(); void tidy(); void backdrop.load(); void prepare(); return () => { gone = true; player.pause(); player.loop(null); }; });
   async function prepare() {
-    const [chart] = await Promise.all([given ?? api.chart(song.id).catch(() => null), s.loadTraces()]); const words = { next: t('take.next'), together: t('take.together'), average: t('take.average'), judges: Object.fromEntries(JUDGES.judge.map((x) => [x, t(`stage.judge.${x}`)])), techniques: Object.fromEntries(JUDGES.technique.map((x) => [x, t(`stage.technique.${x}`)])) } as Scene['words'];
+    const [chart] = await Promise.all([given ?? api.chart(song.id).catch(() => null), s.loadTraces()]); const words = { next: t('take.next'), together: t('take.together'), average: t('take.average'), judges: Object.fromEntries(JUDGES.judge.map((x) => [x, t(`stage.judge.${x}`)])) } as Scene['words'];
     const x = sceneOf({ take, id, song, chart, traces: s.traces ?? [], end, ui: $state.snapshot(skin.look), words, nameless: t('profile.guest') }), y = await loadPics(x); if (!gone) { loaded = y; scene = x; }
   }
   function keys(e: KeyboardEvent) {
