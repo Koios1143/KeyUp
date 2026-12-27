@@ -47,8 +47,10 @@ export class LineArt {
       if (trans) { g.font = `500 ${this.tf}px ${s.stack}`; if (mode === 'stroke') g.lineWidth = this.tf * 0.05 * s.outline; for (const t of this.trans) put(t.text, b + t.x + dx, b + t.y); }
     };
     const g = idle.getContext('2d')!, h = sung.getContext('2d')!; g.lineJoin = h.lineJoin = 'round'; g.strokeStyle = h.strokeStyle = 'rgba(0,0,0,.85)';
-    // 陰影單獨畫一次，才不會因為未唱的字是半透明而變淡
-    g.save(); g.shadowColor = 'rgba(0,0,0,.62)'; g.shadowBlur = s.size * 0.17; g.shadowOffsetX = W * 2; g.shadowOffsetY = s.size * 0.025; g.fillStyle = '#000'; all(g, -W * 2, 'fill', true); g.shadowBlur = s.size * 0.04; all(g, -W * 2, 'fill', true); g.restore();
+    // 陰影單獨畫一次，才不會因為未唱的字是半透明而變淡。WebKit 用顯示卡算模糊時偶爾會混進殘留的畫面，字後面出現黑色方塊，所以這一步不用顯示卡；反正是模糊的，縮小來算才夠快
+    const z = Math.min(1, 40 / s.size), shade = document.createElement('canvas'); shade.width = Math.ceil(W * z); shade.height = Math.ceil(H * z); const d = shade.getContext('2d', { willReadFrequently: true })!;
+    d.scale(z, z); d.shadowColor = 'rgba(0,0,0,.62)'; d.shadowOffsetX = W * 2 * z; d.shadowOffsetY = s.size * 0.025 * z; d.fillStyle = '#000'; for (const blur of [0.17, 0.04]) { d.shadowBlur = s.size * blur * z; all(d, -W * 2, 'fill', true); }
+    g.drawImage(shade, 0, 0, shade.width / z, shade.height / z); shade.width = shade.height = 0;
     if (s.outline > 0) { all(g, 0, 'stroke', true); all(h, 0, 'stroke', false); }
     g.globalCompositeOperation = 'source-over'; g.fillStyle = `rgba(255,255,255,${s.idle})`; const t = this.trans; this.trans = []; all(g, 0, 'fill', true); this.trans = t; if (t.length) { g.fillStyle = 'rgba(255,255,255,.86)'; g.font = `500 ${this.tf}px ${s.stack}`; for (const q of t) g.fillText(q.text, b + q.x, b + q.y); }
     h.fillStyle = s.color; all(h, 0, 'fill', false); this.idle = idle; this.sung = sung;
