@@ -6,7 +6,7 @@ export default {
   sort: { label: '並べ替え', recent: '最近歌った順', added: '追加順', title: '曲名', artist: '歌手名', played: '歌った回数', difficulty: '難易度' },
   all_langs: '言語', lang: '言語', filter_label: '絞り込み', random: 'ランダム選曲',
   filter: { all: 'すべて', favorites: 'お気に入り', unsung: '未歌唱', review: '要確認' },
-  difficulty: '難易度', bpm: 'BPM', duration: '長さ', range: '音域', your_range: 'あなたの音域', key_fit: 'おすすめ：{key}', key_ok: '原曲キーが合っています', key_used: 'おすすめのキー', key_unknown: '何曲か歌うと、おすすめのキーが出ます',
+  difficulty: '難易度', bpm: 'BPM', duration: '長さ', range: '音域', your_range: 'あなたの音域', key_fit: 'おすすめ：{key}', key_ok: '原曲キーが合っています', key_used: 'おすすめのキー', key_last: '前回：{key}', key_unknown: '何曲か歌うと、おすすめのキーが出ます',
   best: '自己ベスト', plays: '歌唱{n}回', never: '未歌唱', leaderboard: 'ランキング', no_scores: '成績がありません', not_ready: '処理中', simple: 'かんたんモード。音楽・動画・歌詞のみで、採点はありません', no_melody: '音程データなし、採点なし', needs_review: '歌詞の確認が必要',
   empty: 'ライブラリに曲がありません', empty_hint: 'YouTubeやBilibiliのリンクを貼り付けるか、PCの音楽ファイルを選択します。', first: '最初の曲を追加', no_match: '「{q}」に一致する曲がありません', load_failed: 'ライブラリを読み込めません',
   keys: { move: '選曲', add: '予約', next: '割り込み', search: '検索' }, preview_on: '試聴オン', preview_off: '試聴オフ', recent_added: '最近追加した曲', fits_you: 'あなたの音域に合う曲', singer: '歌う人',

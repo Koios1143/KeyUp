@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Relay as Division, SingerSlot } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
+  import { mine as own } from '@/lib/songs/best.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -17,8 +18,9 @@
   /** 剛出現時不接受確認：連點兩下或按住 Enter 不會直接點下去。 */
   const SETTLE = 300;
   let open = $state(false), always = $state(false), shown = $state.raw(askAdd.now), since = 0, foot = $state<HTMLElement>(), singers = $state.raw<SingerSlot[]>([]), relay = $state.raw<Division | null>(null), last = $state.raw(lastCast());
+  const lastKey = $derived(shown ? own.key.get(shown.song.id) : undefined);
   const mine = $derived(session.me?.profile), people = $derived(peopleOf(room.room, [], guests.allowed ? guests.list : [])), viewer = $derived(room.room?.members.find((m) => m.id === room.memberId)?.kind === 'viewer');
-  $effect(() => { const a = askAdd.now; if (a) { shown = a; always = false; open = true; since = performance.now(); last = lastCast(); relay = null; const p = session.me?.profile; singers = p ? [{ part: 'a', profile: $state.snapshot(p) as typeof p, mic_id: null, member_id: room.memberId ?? null }] : []; } else open = false; });
+  $effect(() => { const a = askAdd.now; if (a) { own.want(); shown = a; always = false; open = true; since = performance.now(); last = lastCast(); relay = null; const p = session.me?.profile; singers = p ? [{ part: 'a', profile: $state.snapshot(p) as typeof p, mic_id: null, member_id: room.memberId ?? null }] : []; } else open = false; });
   $effect(() => { if (!open && askAdd.now) askAdd.no(); });
   $effect(() => { if (open) foot?.querySelector<HTMLElement>('.go button')?.focus(); });
   /** 房間裡只有自己，也不能加訪客時不用問。 */
@@ -37,7 +39,7 @@
 <div onkeydowncapture={(e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); }}>
   <Sheet bind:open title={t(shown?.next ? 'queue.ask.next' : 'queue.ask.add')} center>
     {#if shown}
-      <div class="song">{#if 'cover' in shown.song}<Cover song={shown.song as never} size={72} />{/if}<span><b>{shown.song.title}</b>{#if shown.song.artist}<small>{shown.song.artist}</small>{/if}{#if shown.key}<small>{t('queue.key_tag', { k: keyText(shown.key) })}</small>{/if}</span></div>
+      <div class="song">{#if 'cover' in shown.song}<Cover song={shown.song as never} size={72} />{/if}<span><b>{shown.song.title}</b>{#if shown.song.artist}<small>{shown.song.artist}</small>{/if}{#if shown.key || lastKey !== undefined}<small>{[shown.key ? t('queue.key_tag', { k: keyText(shown.key) }) : '', lastKey === undefined ? '' : t('songs.key_last', { key: keyText(lastKey) })].filter(Boolean).join(t('common.sep.comma'))}</small>{/if}</span></div>
       {#if mine && !viewer && room.room}
         <section hidden={!asks}>
           <h3>{t('queue.cast.title')}</h3>
