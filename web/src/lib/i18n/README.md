@@ -1,14 +1,14 @@
-# 介面文案
+# Interface text
 
-`zh-Hant` 是原稿，型別也以它為準。改文案時四種語言一起改：缺少或多出的鍵會讓 `pnpm check` 失敗，參數或行數不同會讓測試失敗。
+`zh-Hant` is the source text, and the types follow it too. When changing text, change all four languages together: a missing or extra key makes `pnpm check` fail, and a different set of parameters or number of lines makes the tests fail.
 
-- `{name}` 是參數。`{n|song|songs}` 依 `n` 是不是 1 選前者或後者，給英文用；中文與日文不需要。
-- 用程式組合文字時，標點用 `common.sep`（、，：。（）），不要寫死在元件裡。英文的 `comma`、`colon` 等已含空格。
-- 日期、數字與相對時間用 `lang()`，不要寫死 `zh-Hant`。
-- 不要在模組載入時就呼叫 `t()` 存成常數，換語言後不會更新。改成函式。
-- 不翻譯的內容：歌名、歌手、歌詞、模型名稱、伺服器主控台與記錄檔。
+- `{name}` is a parameter. `{n|song|songs}` picks the former or the latter depending on whether `n` is 1, for use in English; Chinese and Japanese do not need it.
+- When combining text in code, take the punctuation from `common.sep` (`and`, `comma`, `colon`, `stop`, `open`, `close`) instead of hardcoding it in a component. The English `comma`, `colon` and so on already include the spaces.
+- Use `lang()` for dates, numbers and relative times; do not hardcode `zh-Hant`.
+- Do not call `t()` when a module loads and store the result as a constant, because it would not update when the language changes. Use a function instead.
+- Not translated: song titles, artists, lyrics, model names, the server console and log files.
 
-## 用詞
+## Terms
 
 | 繁中     | 简中     | English               | 日本語             |
 | -------- | -------- | --------------------- | ------------------ |

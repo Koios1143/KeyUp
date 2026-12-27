@@ -1,12 +1,12 @@
 # phone-mic
 
-手機當麥克風，主機使用原生音訊時走這裡：未壓縮的聲音直接送到主機，再進 `kara-audio` 的 `ExternalMic`。瀏覽器播放的舞台與線上房間走 `lib/rtc`（WebRTC）。
+A phone as a mic goes through here when the host uses native audio: uncompressed audio is sent straight to the host and into `ExternalMic` in `kara-audio`. Stages that play in the browser and online rooms use `lib/rtc` (WebRTC).
 
-- `openPhoneMic({ stream, client, onstate })` 開始傳送，回傳的 `close()` 結束。不會停止傳入的音軌；`track.enabled = false` 會送出靜音。
-- 聲音從音訊執行緒直接到背景執行緒（`tap.worklet.ts` → `mic.worker.ts`），介面忙碌時不會中斷。
-- 斷線會自動重連，分數延續。被拒絕時 `phase` 是 `closed`，原因在 `error`。
-- `latencyMs` 從手機收音算到主機混音器。瀏覽器不一定回報真正的收音延遲，未回報時以 10 ms 計，所以實際可能更長。
-- 塞住超過 150 ms 就丟掉聲音，由主機補上，不讓延遲累積。
-- 手機端不做回授抑制。打開「從喇叭播放」時由主機的防嘯叫處理；手機離喇叭太近、音量太大時仍可能嘯叫。
+- `openPhoneMic({ stream, client, onstate })` starts sending; the returned `close()` ends it. It does not stop the tracks passed in; `track.enabled = false` sends silence.
+- Audio goes from the audio thread directly to a background thread (`tap.worklet.ts` → `mic.worker.ts`), so a busy UI does not interrupt it.
+- A dropped connection reconnects automatically and the score carries on. When rejected, `phase` is `closed` and the reason is in `error`.
+- `latencyMs` is measured from capture on the phone to the host mixer. Browsers do not always report the real capture latency; an unreported one counts as 10 ms, so the actual value may be longer.
+- When more than 150 ms of audio is backed up it is dropped and the host fills the gap, so latency does not accumulate.
+- The phone does no feedback suppression. With "Play through speakers" on, the host's howling prevention handles it; it can still howl if the phone is too close to the speakers or the volume is too high.
 
-封包格式與規則見 `docs/CONTRACTS.md`。測試：`npx vitest run src/lib/phone-mic`。
+For the packet format and rules see `docs/CONTRACTS.md`. Tests: `npx vitest run src/lib/phone-mic`.

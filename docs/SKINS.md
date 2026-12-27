@@ -1,6 +1,6 @@
 # Making a skin
 
-A skin changes how KeyUp looks and sounds: rank marks, judgement pictures, backgrounds, the lyric font, sounds, colours, and any page through CSS. Whatever a skin leaves out stays built in, so a skin can be a single picture.
+A skin changes how KeyUp looks and sounds: rank marks, judgement pictures, backgrounds, the lyric font, sounds, colors, and any page through CSS. Whatever a skin leaves out stays built in, so a skin can be a single picture.
 
 Skins live in **Settings > Appearance > Skin**. The owner adds them. The owner can use one for the stage of the host, which everybody sees, and each person can choose another one for their own account. Every part can be switched off, and nobody's own settings are ever changed.
 
@@ -30,7 +30,7 @@ license.txt  readme.txt  credits.txt
 
 - Free names use `a-z`, `0-9`, `-` and `_`, 60 characters at most. No folders inside the folders.
 - Limits: 100 MB and 200 files per skin, 30 MB per picture or font, 10 MB per sound, 512 KB of CSS, 50 skins on one host.
-- KeyUp recognises files by their content and stores pictures and sounds again in its own format. In CSS, keep writing the name you used; the ending does not matter.
+- KeyUp recognizes files by their content and stores pictures and sounds again in its own format. In CSS, keep writing the name you used; the ending does not matter.
 - Share only pictures, fonts and sounds that you are allowed to share. `license.txt` and `credits.txt` stay in the file.
 
 ## skin.json
@@ -57,9 +57,9 @@ Only `format` and `name` are required. Leave out what the skin does not want to 
 }
 ```
 
-- `colors`: singers A, B, C, D and everybody together. A is also the accent colour.
+- `colors`: singers A, B, C, D and everybody together. A is also the accent color.
 - `song_row`: `tinted`, `block`, `number`, `cover`. `lyrics.layout`: `karaoke`, `scroll`, `on_pitch`. `pitch.style`: `line`, `curve`, `dots`, `bars`, `off`.
-- `sung` and `trail` apply while one person sings. With several singers, everybody keeps their own colour.
+- `sung` and `trail` apply while one person sings. With several singers, everybody keeps their own color.
 - `note_width` and `trail_width` are factors from 0.4 to 2.5.
 
 Lyrics, the pitch lines and the judgements are drawn on a canvas, which CSS cannot reach. Use `theme`, `judges/` and `fonts/lyrics` for them. Exported videos follow these too.
@@ -115,7 +115,7 @@ The CSS is checked when it is saved, and the editor shows the line of each probl
 
 ### Where it applies
 
-Never on settings, sign-in, setup and joining a room, nor in dialogs, menus and notifications. They always use each person's own colours, so a skin can always be switched off.
+Never on settings, sign-in, setup and joining a room, nor in dialogs, menus and notifications. They always use each person's own colors, so a skin can always be switched off.
 
 If a skin makes a page unusable: press **Ctrl + F9** to switch it off in this tab and again to switch it on, or add `?skin=off` to the address, or open `/settings/skins`.
 

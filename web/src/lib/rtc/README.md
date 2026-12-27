@@ -1,56 +1,58 @@
-# rtc：線上合唱、通話、手機麥克風
+# rtc: online singing together, calls, phone mic
 
-瀏覽器之間直接傳聲音（WebRTC mesh，最多 6 人）。伺服器只轉送 `signal`，不經手聲音。
+Browsers send audio directly to each other (WebRTC mesh, up to 6 people). The server only relays `signal` and never handles audio.
 
-## 介面
+## Interface
 
-`import { rtc, stageKind, isOnline } from '@/lib/rtc'`，全站一個 `rtc`，換頁不中斷。
+`import { rtc, stageKind, isOnline } from '@/lib/rtc'`. There is one `rtc` for the whole site, and it survives page changes.
 
-| 用途               | 呼叫                                                                                                                               |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
-| 舞台開啟           | `const close = rtc.openStage(engine)`；`engine` 符合 `EngineHook`（`setPlaybackDelay`、`position`、`audio`、`micStream` 皆可省略） |
-| 加入、離開通話     | `rtc.joinCall()` 再 `rtc.micOn()`；`rtc.leaveCall()`                                                                               |
-| 手機當麥克風       | `rtc.startPhoneMic()`、`stopPhoneMic()`；舞台從 `rtc.phoneMics` 取得 `stream` 與 `latencyMs()`                                     |
-| 音高、即時分數     | `rtc.sendPitch`、`sendLive`；接收用 `onPitch`、`onLive`。發送者是成員 id；主機內建音訊送出的為 `null`                              |
-| 分部模式目前輪到誰 | `rtc.setActivePart(part)`                                                                                                          |
-| 畫面               | `<CallStrip />`：成員、延遲、靜音鍵，可直接放在舞台上；`names` 顯示名稱並省略靜音鍵                                                |
-| 反應圖示           | `REACTIONS`、`isReaction`（`reactions.ts`）                                                                                        |
+| Use                      | Call                                                                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Opening the stage        | `const close = rtc.openStage(engine)`; `engine` satisfies `EngineHook` (`setPlaybackDelay`, `position`, `audio`, `micStream` are all optional) |
+| Join or leave the call   | `rtc.joinCall()` then `rtc.micOn()`; `rtc.leaveCall()`                                                                                         |
+| Phone as a mic           | `rtc.startPhoneMic()`, `stopPhoneMic()`; the stage gets `stream` and `latencyMs()` from `rtc.phoneMics`                                        |
+| Pitch and live score     | `rtc.sendPitch`, `sendLive`; receive with `onPitch`, `onLive`. The sender is a member id, or `null` when sent by the host's built-in audio     |
+| Whose turn in relay mode | `rtc.setActivePart(part)`                                                                                                                      |
+| UI                       | `<CallStrip />`: members, latency, mute button, can go straight on the stage; `names` shows names and latency and omits the mute button        |
+| Reaction emoji           | `REACTIONS`, `reactionOf` (`reactions.ts`)                                                                                                     |
 
-舞台連線的身分用 `stageKind()`：線上房間為 `singer`，本機房間為 `stage`。
+The identity of a stage connection comes from `stageKind()`: `singer` in an online room, `stage` in a local room.
 
-## 對齊方式（`delays.ts`，純函式）
+## Alignment (`delays.ts`, pure functions)
 
-歌手跟著自己聽到的伴奏唱；聽眾的伴奏延後到最慢的歌聲抵達，較早到的歌聲補上差額。
+Singers sing to the backing track they hear; a listener's backing track is delayed until the slowest voice has arrived, and voices that arrive earlier are padded by the difference.
 
-- 一起唱（預設）：唱的人之間不連線，也都不延後；只有旁觀的人聽得到，伴奏延後到最慢的歌聲。每位歌手最多送給 6 位旁觀者（`MAX_LISTENERS`），只在播放時送。每個人的 Key 不同時，歌聲先移到旁觀者聽到的 Key（`stage/watch.ts`、`rtc.setShifts`，多 20 毫秒）；`rtc.hear` 選擇要聽誰。
-- 輪流：歌手不延後，其他人延後。
-- 分部：歌手都不延後，聽到彼此會稍晚（畫面顯示幾毫秒）。
-- 合唱：第 n 位聽得到前面所有人，伴奏依序延後；前面的人聽不到後面。
+The names below are the mode names in the English UI, with the `RoomMode` value in parentheses.
 
-延遲 = RTT/2 + 抖動緩衝 + 收音 + 輸出 + `PIPELINE_MS`。`PIPELINE_MS` 依 loopback 測試校正。延後的時間變大立即套用，變小要穩定 8 秒。
+- Same song (`together`, the default): the singers are not connected to each other and none of them is delayed; only watchers can hear, with the backing track delayed to the slowest voice. Each singer sends to at most 6 watchers (`MAX_LISTENERS`), and only during playback. When each person has a different key, the voices are first shifted to the key the watcher hears (`stage/watch.ts`, `rtc.setShifts`, 20 ms more); `rtc.hear` chooses whom to listen to.
+- Turns (`turns`): the singer is not delayed, everyone else is.
+- Relay (`split`): no singer is delayed, so they hear each other slightly late (the screen shows how many milliseconds).
+- Together (`chain`): person n hears everyone before them, and the backing track is delayed progressively; those in front cannot hear those behind.
 
-## 連線
+Latency = RTT/2 + jitter buffer + capture + output + `PIPELINE_MS`. `PIPELINE_MS` is calibrated from the loopback test. A longer delay is applied immediately; a shorter one must be stable for 8 seconds.
 
-- 本機房間不使用任何外部伺服器。線上房間依序使用：加入房間時伺服器給的清單（含 TURN 帳號密碼）、`/info` 的清單、這台裝置在房間頁填的設定；都沒有時只用 `stun:stun.cloudflare.com:3478`（`ice.ts`）。擁有者在「設定 › 網路與手機」統一設定。
-- 主持人靜音走 `set_member { member_id, mic: false }`，由伺服器執行：收到後關掉自己的麥克風，重新整理也維持靜音，本人可以自行取消。請人開麥克風只是提示。
-- 被請離（4403）或房間關閉（4410）時停止傳送聲音，不自動重連（`rtc.end()`）。
-- 主機用內建音訊時，本機房間的手機麥克風走 `Link.direct`（`lib/phone-mic`），直接送到主機，不建立瀏覽器之間的連線。
-- 手機麥克風在本機房間只送給 `stage`，在線上房間只送給同一帳號的畫面。沒有舞台時不能開啟；使用中舞台關閉時，連線中斷再過 5 秒仍沒有舞台就關閉麥克風並提示（實測從關閉舞台起約 12–14 秒，這段時間沒有人收得到）。舞台只接收手機的聲音，不會把自己的麥克風送給手機（`topology.ts` 的 `mayHear`）。
-- 線上房間由舞台用手機收音評分，並把同一段聲音轉送給其他人（`Rtc.relay`）；手機斷線後改回舞台自己的麥克風。
-- `SingerSlot.member_id` 是點歌的裝置，不一定能演唱。線上房間一律用 `performerFor()` 找同一帳號開著的舞台，不要直接比對 `member_id`。
-- 主機的「麥克風」開關只影響本機房間；線上房間的人用自己的裝置收音（`session.microphone`）。
-- 已被移出房間的人會立刻中斷連線，即使點對點還連著。
-- 靜音狀態跟著分頁保留。麥克風沒開時會告訴伺服器，合唱才不會等一個沒有聲音的人。
-- 斷線會先重啟 ICE，再重建連線。
+## Connections
 
-## 測試
+- A local room uses no external servers. An online room uses, in order: the list the server gives on joining the room (including TURN credentials), the list in `/info`, then what this device has set on the room page; with none of these, only `stun:stun.cloudflare.com:3478` (`ice.ts`). The owner sets this for everyone in Settings > Network.
+- The room host mutes someone with `set_member { member_id, mic: false }`, enforced by the server: on receiving it the client turns off its own mic and stays muted across reloads, and the person can unmute. Asking someone to turn on their mic is only a prompt.
+- On being removed (4403) or when the room closes (4410), audio stops being sent and there is no automatic reconnect (`rtc.end()`).
+- When the host uses built-in audio, a phone mic in a local room goes through `Link.direct` (`lib/phone-mic`), straight to the host, without a browser-to-browser connection.
+- A phone mic sends only to the `stage` in a local room, and only to screens of the same account in an online room. It cannot be turned on without a stage. If the stage closes while it is in use, and there is still no stage 5 seconds after the connection drops, the mic is turned off with a notice (measured at about 12-14 seconds from closing the stage; nobody can hear it during that time). The stage only receives the phone's audio and does not send its own mic to the phone (`mayHear` in `topology.ts`).
+- In an online room the stage captures and scores through the phone, and relays the same audio to the others (`Rtc.relay`); after the phone disconnects it goes back to the stage's own mic.
+- `SingerSlot.member_id` is the device that made the request, which may not be able to sing. In online rooms always use `performerFor()` to find an open stage of the same account; do not compare `member_id` directly.
+- The host's "Microphones" switch affects only local rooms; people in online rooms capture with their own devices (`session.microphone`).
+- Someone removed from the room is disconnected immediately, even if the peer-to-peer link is still up.
+- The muted state is kept with the tab. When the mic is off the server is told, so chain mode does not wait for someone who has no sound.
+- After a disconnect, ICE is restarted first, then the connection is rebuilt.
+
+## Tests
 
 - `pnpm vitest run src/lib/rtc`
-- `node src/lib/rtc/testing/run.mjs [chain,turns,split,phone,private,recover,six]`（在 `web/` 執行，用系統的 Edge 或 Chrome 與假麥克風；埠號用 `RTC_TEST_PORT` 指定）
+- `node src/lib/rtc/testing/run.mjs [chain,turns,split,phone,private,recover,six]` (run in `web/`; uses the system Edge or Chrome and a fake mic; set the port with `RTC_TEST_PORT`)
 
-## 已知限制
+## Known limits
 
-- 上傳量：每位歌手對每位旁觀者約 165 kbps（2026-12-27 量測，8 人同時唱、1 人旁觀，旁觀者下載約 1.3 Mbps）。
-- 只在同一台電腦的多個分頁量測過。真實網路、藍牙耳機、iOS Safari、TURN 尚未驗證。
-- 手機直接送到主機時，顯示的延遲只含瀏覽器回報的收音延遲（至少算 10 ms），真手機的實際值可能更高。
-- 主持人靜音由伺服器記錄、由對方的瀏覽器關閉麥克風；瀏覽器之間直接傳聲音，伺服器攔不到。不理會的人請用「離開房間」。
+- Upload: about 165 kbps per singer per watcher (measured 2026-12-27 with 8 people singing at once and 1 watching; the watcher downloads about 1.3 Mbps).
+- Measured only between tabs on one computer. Real networks, Bluetooth headsets, iOS Safari and TURN have not been verified.
+- When a phone sends directly to the host, the latency shown includes only the capture latency reported by the browser (counted as at least 10 ms); the real value on an actual phone may be higher.
+- A mute by the room host is recorded by the server and applied by the other person's browser turning off the mic; audio goes directly between browsers, so the server cannot block it. For someone who ignores it, use "Leave room".

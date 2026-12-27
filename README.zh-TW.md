@@ -10,6 +10,7 @@
 <p align="center"><b>可以自己架設的卡拉OK系統。貼上 YouTube、Bilibili 網址或放入自己的音檔，就會自動去除人聲、尋找並核對歌詞、逐字對時、產生音高譜，唱的時候即時顯示音高並評分。</b></p>
 
 <p align="center">
+  <a href="https://github.com/owenliu0924/KeyUp/releases/latest"><img src="https://img.shields.io/github/v/release/owenliu0924/KeyUp?style=flat-square&label=Release&color=ff9ec0" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/Core-Rust-CE422B.svg?style=flat-square&logo=rust&logoColor=white" alt="Rust">
   <img src="https://img.shields.io/badge/Web-Svelte_5-FF3E00.svg?style=flat-square&logo=svelte&logoColor=white" alt="Svelte 5">
   <img src="https://img.shields.io/badge/Desktop-Tauri_2-24C8DB.svg?style=flat-square&logo=tauri&logoColor=white" alt="Tauri 2">
@@ -62,17 +63,24 @@
 
 macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md](docs/INSTALL.zh-TW.md)。
 
-## 三種使用情境
+## 五種使用情境
 
-第一次啟動時選擇。它只決定一組預設值，之後每一項都能在設定中單獨更改。
+第一次啟動時選擇，之後隨時可以在設定 →「使用情境」切換。每個情境會記得你改過的設定。
 
 | 情境 | 適合 | 預設 |
 |---|---|---|
-| 主機接電視 | 客廳、包廂 | 手機可以點歌；輪流點歌；開喇叭唱時消除漏音、自動抑制嘯叫 |
-| 自己使用 | 在電腦前練唱 | 只有這台電腦能連線 |
-| 架設伺服器 | NAS、沒有螢幕的主機 | 其他裝置用瀏覽器連線；開放線上房間與 API |
+| 自己唱 | 在電腦前練唱 | 只有這台電腦能連線 |
+| 客廳 | 接電視或喇叭 | 手機可以點歌；開喇叭唱時消除漏音、自動抑制嘯叫 |
+| 派對 | 很多人輪流唱 | 和客廳相同，另外會自動接下一首 |
+| 跟遠方朋友 | 每個人在自己家 | 用邀請連結加入線上房間，同時唱同一首 |
+| 伺服器 | NAS、沒有螢幕的主機 | 其他裝置用瀏覽器連線；開放線上房間與 API |
 
 接了第二個螢幕時，舞台會開在另一個螢幕，原本的視窗留著點歌。按 `Ctrl+,` 開啟桌面程式選項，可以更改使用的螢幕、全螢幕、登入時啟動、系統匣圖示，以及啟動後直接開啟舞台。後面三項預設關閉。
+
+## 線上房間與 skin
+
+- **線上房間**：朋友用瀏覽器開啟邀請連結，就能和你同時唱同一首。有等候室、即時排名和一起看的成績，也可以只旁觀。架設方式見[安裝說明](docs/INSTALL.zh-TW.md)。
+- **skin**：可以換顏色、背景、評價圖片、字型、音效與 CSS。做法見 [docs/SKINS.md](docs/SKINS.md)（英文）。
 
 ## 接力、對唱、錄音與匯出影片
 
@@ -113,6 +121,8 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md]
 桌面程式每天檢查一次新版本。有新版時會通知，到設定 →「關於」按「更新」才會下載並安裝，完成後自動重新開啟。正在匯入或演唱時不能更新。歌曲和設定都會保留。
 
 免安裝版和 `.deb` 套件只會通知，請下載新版後自己取代。0.1.2 以前的版本沒有這個功能，要手動安裝一次新版。
+
+各版本的變更見 [CHANGELOG.md](CHANGELOG.md)（英文）。
 
 更新前建議先關閉程式，備份資料夾裡的 `karaoke.db`、`settings.json`、`library`，以及 `avatars`、`recordings`、`backgrounds`。
 
@@ -191,4 +201,6 @@ yt-dlp（官方執行檔為 GPL-3.0）、FFmpeg（Windows、Linux 為 LGPL，mac
 ./scripts/build.ps1         # 建置全部，成品在 dist/
 ```
 
-架構與約定見 [docs/CONTRACTS.md](docs/CONTRACTS.md)（英文），製作 skin 見 [docs/SKINS.md](docs/SKINS.md)（英文）。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。
+架構與約定見 [docs/CONTRACTS.md](docs/CONTRACTS.md)（英文），製作 skin 見 [docs/SKINS.md](docs/SKINS.md)（英文）。桌面程式見 [apps/desktop/README.md](apps/desktop/README.md)。想要參與開發，請先看 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。
+
+問題回報可以用中文寫。

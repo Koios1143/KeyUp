@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: KeyUp version
+      description: Settings > About
+      placeholder: 0.3.1
+    validations: { required: true }
+  - type: dropdown
+    id: system
+    attributes:
+      label: System of the host
+      options: [Windows, macOS, Linux, Docker]
+    validations: { required: true }
+  - type: input
+    id: device
+    attributes:
+      label: Device and browser
+      description: Only if the problem is on a phone or another computer
+      placeholder: iPhone 17, Safari
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From the `logs` folder of the data folder. Remove anything private, such as song titles or addresses.
+      render: text

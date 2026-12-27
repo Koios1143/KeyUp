@@ -9,18 +9,10 @@ __pycache__/
 /models/
 *.log
 .cache/
+.ruff_cache/
+.pytest_cache/
 
-# 只在這台電腦上有意義的設定與工作說明
-.claude/
-.impeccable/
-/PRODUCT.md
-/design/prototype/
-/docs/PLAN.md
-/docs/WORKSPACE.md
-/docs/AGENT_RULES.md
-/docs/FRONTEND_RULES.md
-
-# 使用者資料、音檔與憑證，以免誤加
+# User data, media and credentials
 *.kara
 *.flac
 *.mp3
@@ -34,6 +26,8 @@ __pycache__/
 .env
 .env.*
 cookies*.txt
+
+# makepkg
 /packaging/arch/keyup/
 /packaging/arch/src/
 /packaging/arch/pkg/
