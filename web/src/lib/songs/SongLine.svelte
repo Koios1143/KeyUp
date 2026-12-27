@@ -11,12 +11,12 @@
   import { mine } from './best.svelte';
   import Emblem from './Emblem.svelte';
   import Level from './Level.svelte';
-  let { song: s, size = 48, rank = mine.rank(s.id), note = s.artist || t('songs.no_artist'), length = true, level = true, wrap = false, over, children }: { song: Song; /** 封面 px */ size?: number; /** 預設是自己的最佳評級；null 不顯示 */ rank?: R | null; /** 第二行的文字，預設是歌手 */ note?: string; /** 歌曲長度，放不下時整個省略 */ length?: boolean; /** 難度；網路上的歌沒有 */ level?: boolean; /** 歌名最多兩行；影片標題通常很長 */ wrap?: boolean; /** 蓋在封面上 */ over?: Snippet; /** 第三行，例如處理進度 */ children?: Snippet } = $props();
+  let { song: s, size = 48, rank = mine.rank(s.id), note = s.artist || t('songs.no_artist'), length = true, level = true, wrap = false, over, children }: { song: Song; /** 封面 px */ size?: number; /** 預設是自己的最佳評級；null 不顯示 */ rank?: R | null; /** 第二行的文字，預設是歌手；null 不顯示這一行 */ note?: string | null; /** 歌曲長度，放不下時整個省略 */ length?: boolean; /** 難度；網路上的歌沒有 */ level?: boolean; /** 歌名最多兩行；影片標題通常很長 */ wrap?: boolean; /** 蓋在封面上 */ over?: Snippet; /** 第三行，例如處理進度 */ children?: Snippet } = $props();
 </script>
 
 <span class={['line', { big: size > 60, wrap }]}>
   <span class="cv"><Cover song={s} {size} />{@render over?.()}</span>
-  <span class="txt"><b class="cut">{s.title}</b><small class="num"><span class="cut">{#if rank}<i class="r"><span class="sr">{t('songs.best')} </span><Rank {rank} size={15} /></i>{/if}{#if s.away}<i class="aw" title={t('songs.away')}><CloudDownload size={16} aria-label={t('songs.away')} /></i>{/if}{note}</span>{#if length}<span class="len">{clock(s.duration_ms)}</span>{/if}</small>{@render children?.()}</span>
+  <span class="txt"><b class="cut">{s.title}</b>{#if note !== null}<small class="num"><span class="cut">{#if rank}<i class="r"><span class="sr">{t('songs.best')} </span><Rank {rank} size={15} /></i>{/if}{#if s.away}<i class="aw" title={t('songs.away')}><CloudDownload size={16} aria-label={t('songs.away')} /></i>{/if}{note}</span>{#if length}<span class="len">{clock(s.duration_ms)}</span>{/if}</small>{/if}{@render children?.()}</span>
   {#if rank}<span class="em" aria-hidden="true"><Emblem {rank} size={30} /></span>{/if}
   {#if length}<span class="num far">{clock(s.duration_ms)}</span>{/if}
   {#if level}<span class="lv"><Level song={s} /></span>{/if}

@@ -1,7 +1,7 @@
 import type zh from '../zh-Hant/queue';
 import type { Same } from '../index';
 export default {
-  which: { title: 'Which song is this?', hint: 'You can skip this. The song joins the queue by itself when it’s ready to sing.', own: 'None of these, enter it myself', no_artist: 'Artist not found', artist_h: 'Leave empty if you’re not sure', done: 'Song name set to “{title}”' },
+  which: { title: 'Which song is this?', hint: 'You can skip this. The song still gets ready, and you can change its name later.', own: 'None of these, enter it myself', no_artist: 'Artist not found', artist_h: 'Leave empty if you’re not sure', done: 'Song name set to “{title}”' },
   ask: { add: 'Add this song to the queue?', next: 'Play this song next?', always: 'Don’t ask again' },
   cast: { title: 'Who is singing', max: 'Up to {n} people.', same: 'Same as last time: {names}', mode: 'How to sing', together: 'Together', relay: 'Relay', together_hint: 'Everyone sings the whole song.', duet_hint: 'Sung in the parts the song already has.', relay_hint: 'Each person sings different lines and gets their own score.', order: 'How to divide the lines', orders: { line: 'Every line', section: 'Every section', random: 'Random', custom: 'Choose' }, assign: 'Assign lines', assign_hint: 'Select lines, then choose who sings them.', give: '{n} selected. Choose who sings them.', no_lyrics: 'This song has no lyrics, so it cannot be sung as a relay.', locked: 'Lines cannot be reassigned after singing starts. Another person can still take over a part.', will_record: 'Relays are recorded. You can turn this off before singing.' },
   reactions: { label: 'Show reactions', hint: 'Emoji sent from phones appear on the stage during this song.' },

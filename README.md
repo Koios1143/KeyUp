@@ -61,8 +61,8 @@ The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.m
 
 | Area | What it does |
 | --- | --- |
-| Import | YouTube, Bilibili and local files, one by one or as a playlist. The song page also searches YouTube and Bilibili, so you can request a song you do not have yet. You check the title, artist and lyrics before a song joins the library |
-| Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Furigana, romaji, pinyin, jyutping and Tâi-lô. Japanese readings are chosen by listening to the singer |
+| Import | YouTube, Bilibili and local files, one by one or as a playlist. The song page also searches YouTube and Bilibili, so you can request a song you do not have yet: it takes its place in the queue at once, and later songs go first if it is not ready in time |
+| Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Wrong lyrics can be swapped from the queue or the stage. Furigana, romaji, pinyin, jyutping and Tâi-lô. Japanese readings are chosen by listening to the singer |
 | Stage | Background video, word-by-word lyrics, a live pitch guide, and PERFECT / GREAT / GOOD / MISS for each line |
 | Scoring | Pitch, stability, expression, rhythm, long notes and technique, with a reason for every line. Three difficulty levels |
 | Relay | Two to eight people take turns in one song, by line, by section, at random or as you decide. Everybody is scored on their own lines, and there is a team score |
@@ -86,7 +86,7 @@ link or file ─→ separate vocals ─→ split lead and backing ─→ find ly
       sing ←── pitch guide, sections, difficulty ←── time every word ←── keep, fix or transcribe
 ```
 
-A song can be sung as soon as the vocals are separated; timing and the pitch guide are added when they are ready. **Simple mode** skips the models entirely: just music, video and lyrics, with no scoring.
+A song can be sung as soon as the vocals are separated; timing and the pitch guide are added when they are ready. **Simple mode**, a setting of the host, skips the models entirely: just music, video and lyrics, with no scoring.
 
 Four presets set the models: **Fast**, **Balanced** and **Best** for an NVIDIA GPU, and lighter ones for the processor alone. Every preset separates lead from backing vocals, so the pitch guide follows the lead.
 

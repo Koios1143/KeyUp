@@ -23,6 +23,7 @@
   function source(p: string, on: boolean) { remember(i.lyric_providers); store.save({ import: { lyric_providers: SOURCES.filter((x) => (x === p ? on : i.lyric_providers.includes(x))) } }); }
 </script>
 
+<Switch id="simple_mode" checked={i.mode === 'simple'} onchange={(v) => store.save({ import: { mode: v ? 'simple' : 'full' } })} />
 <Row id="confirm"><Segmented label={label('confirm')} value={i.confirm} options={(['always', 'unsure', 'never'] as const).map((v) => ({ value: v, label: t(`settings.import.confirm_${v}`) }))} onchange={(v) => store.save({ import: { confirm: v } })} /></Row>
 
 <h3>{t('settings.import.quality')}</h3>

@@ -47,7 +47,7 @@
 
 <div class="cols">
   <div>
-    <div id="p-confirm_add"><Toggle label={t('profile.singer.confirm_add')} hint={t('profile.singer.confirm_add_hint')} checked={prefs.ui.confirm_add} onchange={(v) => { prefs.ui.confirm_add = v; prefs.save(); }} /></div>
+    <div id="p-confirm_first"><Toggle label={t('profile.singer.confirm_first')} hint={t('profile.singer.confirm_first_hint')} checked={prefs.ui.confirm_first} onchange={(v) => { prefs.ui.confirm_first = v; prefs.save(); }} /></div>
     <div id="p-stage_back"><Toggle label={t('profile.singer.stage_back')} hint={t('profile.singer.stage_back_hint')} checked={stageBack.on} onchange={(v) => stageBack.set(v)} /></div>
     <div class="g" id="p-stage_leave"><span class="cap">{t('profile.singer.stage_leave')}</span><Segmented label={t('profile.singer.stage_leave')} value={stageBack.leave} options={(['ask', 'pause', 'keep'] as const).map((v) => ({ value: v, label: t(`profile.singer.stage_leaves.${v}`) }))} onchange={(v) => stageBack.setLeave(v)} /><small>{t('profile.singer.stage_leave_hint')}</small></div>
     <div id="p-fill_in"><Toggle label={t('profile.singer.fill_in')} hint={t('profile.singer.fill_in_hint')} checked={me.singer.fill_in} onchange={(v) => change({ fill_in: v })} /></div>

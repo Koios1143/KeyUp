@@ -19,7 +19,7 @@
   const all = $derived((stage.results ?? []).filter((p) => p.score)), joined = $derived(stage.joined && all.length > 1), list = $derived(joined ? all.slice(0, 1) : all), KEYS = ['pitch', 'stability', 'expression', 'rhythm', 'long_tone', 'technique'] as const, COUNT_MS = 1500;
   let picked = $state(0), start = $state(0), now = $state(0), stay = $state(false), before = $state.raw<number | null>(null), place = $state<number | null>(null), known = $state(false);
   const p = $derived<Performance | undefined>(list[Math.min(picked, list.length - 1)]), s = $derived(p?.score), still = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('reduce-motion');
-  const k = $derived(still ? 1 : 1 - (1 - Math.min(1, Math.max(0, now - start) / COUNT_MS)) ** 4), left = $derived(Math.ceil((stage.resultMs - (now - stage.resultAt)) / 1000)), counting = $derived(stage.autoplay && !stay && room.queue.length > 0 && left > 0);
+  const k = $derived(still ? 1 : 1 - (1 - Math.min(1, Math.max(0, now - start) / COUNT_MS)) ** 4), left = $derived(Math.ceil((stage.resultMs - (now - stage.resultAt)) / 1000)), counting = $derived(stage.autoplay && !stay && !!room.next && left > 0);
   $effect(() => { void p?.id; start = now = performance.now(); let raf = requestAnimationFrame(function f(n) { now = n; if (n - start < COUNT_MS + 50) raf = requestAnimationFrame(f); }); const id = setInterval(() => (now = performance.now()), 250); return () => { cancelAnimationFrame(raf); clearInterval(id); }; });
   const profile = (x: Performance) => stage.singers.find((v) => v.profile?.id === x.profile_id || v.part === x.part)?.profile ?? null, usable = $derived((s?.coverage ?? 1) >= MIN_COVERAGE), badges = $derived(stage.badges.filter((x) => x.profile === p?.profile_id).map((x) => ({ id: x.badge.id, ...badgeText(x.badge) })));
   // 與之前的成績比較；查不到就不顯示
@@ -31,7 +31,7 @@
   const text = (l: LineScore) => stage.prep?.chart.lines.find((y) => y.id === l.line_id)?.tokens.map((y) => y.text).join('') ?? '', sorted = $derived([...(s?.lines ?? [])].filter((l) => text(l)).sort((a, b) => b.score - a.score)), best = $derived(sorted.filter((l) => l.score >= 70).slice(0, 2)), worst = $derived(sorted.filter((l) => l.score < 90 && !best.includes(l)).slice(-3).reverse());
   const tip = (l: LineScore) => (l.tip === 'accurate' && stage.prep?.lines.find((x) => x.id === l.line_id)?.spoken ? t('profile.result.tip_said') : t(`profile.result.tip.${l.tip}`)), index = (l: LineScore) => stage.prep?.lines.findIndex((x) => x.id === l.line_id) ?? -1;
   // 不評分的歌沒有成績可看，短暫顯示下一首就繼續
-  $effect(() => { if (stage.scored || !stage.disrupt || !stage.autoplay || !room.queue.length || stage.role === 'mirror' || !room.online) return; const id = setTimeout(() => room.send({ type: 'dismiss_result' }), 3000); return () => clearTimeout(id); });
+  $effect(() => { if (stage.scored || !stage.disrupt || !stage.autoplay || !room.next || stage.role === 'mirror' || !room.online) return; const id = setTimeout(() => room.send({ type: 'dismiss_result' }), 3000); return () => clearTimeout(id); });
   const again = () => { void stage.unlock(); room.send({ type: 'restart' }); }, hold = () => { stay = true; room.send({ type: 'pause' }); };
   /** 先停住倒數，離開後才不會跳到下一首。 */
   const film = (id: string, what: 'listen' | 'export') => { if (counting && stage.adjust) hold(); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); go(`/results/${id}?${what}`); };
@@ -55,15 +55,15 @@
       {#each [['best', best], ['improve', worst]] as const as [name, ls] (name)}{#if ls.length}<h2>{t(`stage.result.${name}`)}</h2><ol>{#each ls as l (l.line_id)}<li><b class="num" style:color={l.score >= 75 ? 'var(--good)' : l.score >= 55 ? 'var(--warn)' : 'var(--bad)'}>{Math.round(l.score)}</b><span><span class="ly">{text(l)}</span><small>{tip(l)}</small></span>{#if name === 'improve' && index(l) >= 0}<Button disabled={!stage.disrupt} onclick={() => { void stage.unlock(); stage.practise(index(l), true); }}>{t('stage.result.practise')}</Button>{/if}</li>{/each}</ol>{/if}{/each}
       <div class="tall">{@render wrong()}</div>
     </section>
-  {:else if !stage.scored}<section class="main">{#if room.queue[0]}<p class="dim">{t('stage.result.next')}</p><h1>{room.queue[0].song.title}</h1><p class="cut">{room.queue[0].song.artist}</p>{:else}<h1>{t('stage.result.end')}</h1>{/if}</section>
+  {:else if !stage.scored}<section class="main">{#if room.next}<p class="dim">{t('stage.result.next')}</p><h1>{room.next.song.title}</h1><p class="cut">{room.next.song.artist}</p>{:else}<h1>{t('stage.result.end')}</h1>{/if}</section>
   {:else}<section class="main"><h1>{stage.results ? t('stage.result.none') : t('stage.result.saving')}</h1></section>{/if}
   <footer>
-    <div class="nx">{#if room.queue[0]}<small class="dim">{t('stage.result.next')}{#if counting}　<span class="num">{t('stage.result.next_in', { n: left })}</span>{/if}</small><b class="cut">{room.queue[0].song.title}</b>{:else}<span class="dim">{t('stage.result.end')}</span>{/if}</div>
+    <div class="nx">{#if room.next}<small class="dim">{t('stage.result.next')}{#if counting}　<span class="num">{t('stage.result.next_in', { n: left })}</span>{/if}</small><b class="cut">{room.next.song.title}</b>{:else}<span class="dim">{t('stage.result.end')}</span>{/if}</div>
     {#if counting && stage.adjust}<Button variant="ghost" onclick={hold}>{t('stage.result.stay')}</Button>{/if}
     <span class="wide">{@render wrong()}</span>
     {#if stage.role !== 'mirror' && room.current && mayKeep(room.current.song)}<Button onclick={() => keepSong(room.current!.song)}><LibraryBig size={20} />{t('songs.web.keep_now')}</Button>{/if}
     {#if taped && stage.role !== 'mirror'}<Button onclick={() => film(taped.id, 'listen')}><Headphones size={20} />{t('take.listen')}</Button><span class="wide"><Button onclick={() => film(taped.id, 'export')}><Clapperboard size={20} />{t('take.open')}</Button></span>{/if}
-    <Button disabled={!stage.disrupt} onclick={again}><RotateCcw size={20} />{t('stage.result.again')}</Button><span data-primary>{#if room.queue.length}<Button variant="primary" disabled={!stage.disrupt} onclick={() => { void stage.unlock(); room.send({ type: 'dismiss_result' }); }}><SkipForward size={20} />{t('stage.result.next')}</Button>{:else}<Button variant="primary" href="/">{t('stage.idle.choose')}</Button>{/if}</span><IconButton label={t('stage.leave')} onclick={onleave}><LogOut /></IconButton>
+    <Button disabled={!stage.disrupt} onclick={again}><RotateCcw size={20} />{t('stage.result.again')}</Button><span data-primary>{#if room.next}<Button variant="primary" disabled={!stage.disrupt} onclick={() => { void stage.unlock(); room.send({ type: 'dismiss_result' }); }}><SkipForward size={20} />{t('stage.result.next')}</Button>{:else}<Button variant="primary" href="/">{t('stage.idle.choose')}</Button>{/if}</span><IconButton label={t('stage.leave')} onclick={onleave}><LogOut /></IconButton>
   </footer>
 </div>
 

@@ -9,10 +9,10 @@ const READY_MS = 4000, RESULT_MS = 12000;
 /** 這首歌實際會播多久，已計入速度。 */
 export function playMs(q: Pick<QueueItem, 'song' | 'rate'>) { return q.song.duration_ms / (q.rate || 1); }
 export type Plan = { starts: Record<string, number>; end: number; total: number };
-/** 每首預計開始的時間。`left` 是目前這首剩下的毫秒數，沒有在播就是 0。 */
+/** 每首預計開始的時間。`left` 是目前這首剩下的毫秒數，沒有在播就是 0。還在準備的歌會被跳過，不知道何時開始，只算進總長度。 */
 export function schedule(queue: QueueItem[], now: number, left: number, resultMs = RESULT_MS, readyMs = READY_MS): Plan {
   let t = now + left, busy = left > 0, total = 0; const starts: Record<string, number> = {};
-  for (const q of queue) { t += (busy ? resultMs : 0) + readyMs; starts[q.id] = t; const ms = playMs(q); t += ms; total += ms; busy = true; }
+  for (const q of [...queue.filter((x) => !x.job_id), ...queue.filter((x) => x.job_id)]) { t += (busy ? resultMs : 0) + readyMs; if (!q.job_id) starts[q.id] = t; const ms = playMs(q); t += ms; total += ms; busy = true; }
   return { starts, end: t, total };
 }
 /** 目前這首剩下多久。成績畫面視為已結束。 */

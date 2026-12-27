@@ -15,7 +15,7 @@ You need Windows 10 or 11, an internet connection and at least 30 GB of free spa
 6. **Import the first song.** Choose "Import songs" and paste a YouTube or Bilibili link, or choose an audio file on the computer. The first song waits for the models and the Python environment, which can take a long time on a slow connection.
 7. **Add songs from a phone.** Connect the phone to the same Wi-Fi and scan the QR code on the screen.
 
-If you do not want to wait for downloads, import in "Simple mode". It keeps the vocals, has no scoring and needs no models.
+If you do not want to wait for downloads, or the computer cannot run the models, turn on "Simple mode" under Settings → Import. New songs then keep the vocals, have no scoring and need no models.
 
 If something does not work, see [Troubleshooting](#troubleshooting).
 
@@ -337,7 +337,7 @@ The computer starts straight into the stage, without a desktop. To show another 
 Open KeyUp in the browser. To use it like an app:
 
 - **iPhone:** Safari → Share → Add to Home Screen.
-- **Android:** Chrome → menu → Add to Home screen. With an https address it is installed as an app and appears in the share menu, so you can share a link from YouTube to import it.
+- **Android:** Chrome → menu → Add to Home screen. With an https address it is installed as an app and appears in the share menu, so you can share a link from YouTube to request it.
 
 There are no installers for Android or iOS. The reasons and the plan are in [apps/desktop/README.md](../apps/desktop/README.md#手機-app) (Traditional Chinese).
 

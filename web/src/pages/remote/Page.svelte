@@ -43,7 +43,7 @@
   let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), box = $state<HTMLElement>(), lock = $state(readFlag('kara_lockscreen')), /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
   /** 接力時每個人連續的句子；分配和歌詞對不上時沒有。 */
   const turns = $derived.by(() => { const c = chart && applyPlan(chart, cur?.relay?.plan); return c && c !== chart ? turnsOf(c) : []; });
-  const lines = $derived(readable(chart)), ms = $derived(drag ?? head.ms), stage = $derived(party.stage);
+  const lines = $derived(song?.hide_lyrics ? [] : readable(chart)), ms = $derived(drag ?? head.ms), stage = $derived(party.stage);
   const phoneOn = $derived(rtc.use.phoneMic && rtc.mic === 'on' && !rtc.muted && (!rtc.direct || (rtc.direct.phase === 'live' && !rtc.direct.muted)));
   const reason = (k: 'adjust' | 'disrupt') => t(`remote.reason.${k}`, { who: t(`settings.party.level.${levelOf(room.room, k === 'adjust' ? 'can_control' : 'can_skip')}`) });
   const why = $derived(!live ? t('remote.reason.offline') : !can.control ? t('remote.reason.viewer') : null), whyTune = $derived(why ?? (can.adjust || !cur ? null : reason('adjust'))), whyPlay = $derived(why ?? (can.play ? null : reason(phase === 'result' ? 'disrupt' : 'adjust'))), whyCut = $derived(why ?? (can.disrupt ? null : reason('disrupt'))), whySing = $derived(why ?? (!cur || can.edit(cur) ? null : reason('adjust')));
@@ -88,7 +88,7 @@
 
       {#if song && cur && tr}
         <button type="button" class="ly" aria-label={t('remote.lyrics_open')} disabled={!lines.length} onclick={() => (full = true)}>
-          {#if lines.length}<Lyrics {lines} {ms} lang={song.lang} />{:else if chartState !== 'loading'}<p class="dim">{chartState === 'failed' ? t('remote.lyrics_failed') : t('remote.no_lyrics')}</p>{/if}
+          {#if lines.length}<Lyrics {lines} {ms} lang={song.lang} />{:else if chartState !== 'loading'}<p class="dim">{chartState === 'failed' ? t('remote.lyrics_failed') : song.hide_lyrics ? t('order.lyrics.hidden') : t('remote.no_lyrics')}</p>{/if}
         </button>
         <div class="ctl">
           {#if turns.length && phase === 'singing'}<Turn item={cur} {turns} ms={head.ms} rate={tr.rate} playing={tr.playing} />{/if}
@@ -114,10 +114,10 @@
           {#if whyTune && !why}<p class="why dim">{whyTune}</p>{:else if whyCut && !why}<p class="why dim">{whyCut}</p>{/if}
         </div>
       {:else}
-        <div class="none"><h1>{t('remote.idle')}</h1><p class="dim">{room.queue.length ? t('remote.idle_queue', { n: room.queue.length }) : t('remote.idle_hint')}</p><div class="go">{#if room.queue.length}<Button variant="primary" disabled={!!why} onclick={() => act({ type: 'play' })}><Play size={20} fill="currentColor" />{t('remote.start_queue')}</Button>{/if}<Button variant={room.queue.length ? 'soft' : 'primary'} href="/">{t('remote.to_songs')}</Button></div></div>
+        <div class="none"><h1>{t('remote.idle')}</h1><p class="dim">{room.queue.length ? t('remote.idle_queue', { n: room.queue.length }) : t('remote.idle_hint')}</p><div class="go">{#if room.next}<Button variant="primary" disabled={!!why} onclick={() => act({ type: 'play' })}><Play size={20} fill="currentColor" />{t('remote.start_queue')}</Button>{/if}<Button variant={room.next ? 'soft' : 'primary'} href="/">{t('remote.to_songs')}</Button></div></div>
       {/if}
     </section>
-    {#if song || room.queue.length || queue.jobs.some((j) => j.temporary)}<div class="more"><section class="qbox" bind:this={box}><header><h2>{t('common.queue')}</h2><Button href="/" variant="ghost">{t('remote.to_songs')}</Button></header><Queue /></section>{#if song}<section><Mix disabled={!!whyTune} /></section>{/if}<Mics /></div>{/if}
+    {#if song || room.queue.length}<div class="more"><section class="qbox" bind:this={box}><header><h2>{t('common.queue')}</h2><Button href="/" variant="ghost">{t('remote.to_songs')}</Button></header><Queue /></section>{#if song}<section><Mix disabled={!!whyTune} /></section>{/if}<Mics /></div>{/if}
   </main>
 
   <dialog bind:this={dlg} class="full" aria-label={t('remote.lyrics')} onclose={() => (full = false)}>

@@ -20,4 +20,8 @@ first_line_ms?: number | null,
 /**
  * 最前面最多 6 行，以換行分隔。
  */
-preview: string, has_line_sync: boolean, has_word_sync: boolean, has_translation: boolean, };
+preview: string, has_line_sync: boolean, has_word_sync: boolean, has_translation: boolean, 
+/**
+ * 同 `LyricCandidate.match_score`；聽寫的、自己貼上的，以及還沒聽過時為 null。
+ */
+match_score?: number | null, };

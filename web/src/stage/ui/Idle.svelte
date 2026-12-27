@@ -1,5 +1,7 @@
 <script lang="ts">
   import { LogOut, Play, RotateCcw } from '@lucide/svelte';
+  import { queue } from '@/app/queue/state.svelte';
+  import StatusLine from '@/app/queue/StatusLine.svelte';
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
@@ -12,7 +14,7 @@
   import PhoneLink from './PhoneLink.svelte';
   let { stage, onleave }: { stage: Stage; onleave: () => void } = $props();
   let vh = $state(900);
-  const q = $derived(room.queue), first = $derived(q[0]), phones = $derived(session.info?.features.phone_remote !== false), reachable = $derived(phones && !!room.room && !inviteUrl(room.room, session.info, location).onlyHere), last = $derived(stage.lastSung);
+  const q = $derived(room.queue), first = $derived(room.next ?? q[0]), rest = $derived(q.filter((x) => x !== first)), phones = $derived(session.info?.features.phone_remote !== false), reachable = $derived(phones && !!room.room && !inviteUrl(room.room, session.info, location).onlyHere), last = $derived(stage.lastSung);
 </script>
 
 <svelte:window bind:innerHeight={vh} />
@@ -20,8 +22,9 @@
   <section>
     {#if first}
       <p class="dim">{t('stage.idle.next')}</p><h1>{first.song.title}</h1><p class="art cut">{[first.song.artist, first.requested_by ? t('stage.by', { name: first.requested_by.name }) : ''].filter(Boolean).join(t('common.sep.comma'))}</p>
-      <div class="act"><span data-primary><Button variant="primary" onclick={() => { void stage.unlock(); room.send({ type: 'play' }); }}><Play size={20} fill="currentColor" />{t('stage.idle.start')}</Button></span><Button href="/">{t('stage.idle.choose')}</Button></div>
-      {#if q.length > 1}<ol>{#each q.slice(1, 4) as x (x.id)}<li><Cover song={x.song} size={44} /><span class="cut">{x.song.title}</span><small class="cut dim">{x.requested_by?.name ?? x.song.artist}</small></li>{/each}</ol>{#if q.length > 4}<p class="dim num">{t('stage.idle.queue', { n: q.length })}</p>{/if}{/if}
+      {#if !room.next}<StatusLine q={first} job={queue.jobOf(first)} />{/if}
+      <div class="act"><span data-primary><Button variant="primary" disabled={!room.next} onclick={() => { void stage.unlock(); room.send({ type: 'play' }); }}><Play size={20} fill="currentColor" />{t('stage.idle.start')}</Button></span><Button href="/">{t('stage.idle.choose')}</Button></div>
+      {#if q.length > 1}<ol>{#each rest.slice(0, 3) as x (x.id)}<li><Cover song={queue.songOf(x)} size={44} /><span class="cut">{x.song.title}</span><small class="cut dim">{x.requested_by?.name ?? x.song.artist}</small></li>{/each}</ol>{#if q.length > 4}<p class="dim num">{t('stage.idle.queue', { n: q.length })}</p>{/if}{/if}
     {:else}
       <h1>{t('stage.idle.empty')}</h1><p class="dim">{last ? t('stage.idle.sung', { title: last.song.title }) : t(reachable ? 'stage.idle.empty_hint' : 'stage.idle.empty_here')}</p><div class="act"><span data-primary><Button variant="primary" href="/">{t('stage.idle.choose')}</Button></span>{#if last}<Button onclick={() => stage.again(last)}><RotateCcw size={20} />{t('stage.idle.again')}</Button>{/if}</div>
     {/if}

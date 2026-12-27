@@ -1,7 +1,7 @@
 import type zh from '../zh-Hant/queue';
 import type { Same } from '../index';
 export default {
-  which: { title: 'どの曲ですか？', hint: '答えなくてもそのまま処理し、歌えるようになると自動で予約します。', own: 'どれでもない（自分で入力）', no_artist: '歌手名は不明', artist_h: 'わからない場合は空欄でかまいません', done: '曲名を「{title}」にしました' },
+  which: { title: 'どの曲ですか？', hint: '答えなくても準備は続き、曲名はあとで変更できます。', own: 'どれでもない（自分で入力）', no_artist: '歌手名は不明', artist_h: 'わからない場合は空欄でかまいません', done: '曲名を「{title}」にしました' },
   ask: { add: 'この曲を予約しますか？', next: 'この曲を割り込み予約しますか？', always: '次回から確認せずに予約する' },
   cast: { title: '歌う人', max: '{n}人まで。', same: '前回と同じ：{names}', mode: '歌い方', together: '一緒に歌う', relay: 'リレー', together_hint: '全員で1曲を通して歌います。', duet_hint: '曲のパート分けのとおりに歌います。', relay_hint: '1人ずつ違うフレーズを歌い、それぞれ採点します。', order: '分け方', orders: { line: '1フレーズごと', section: '1ブロックごと', random: 'ランダム', custom: '自分で選ぶ' }, assign: 'フレーズを割り当てる', assign_hint: 'フレーズを選んでから、歌う人を選びます。', give: '{n}フレーズを選択中。歌う人を選んでください。', no_lyrics: 'この曲には歌詞がないため、リレーでは歌えません。', locked: '歌い始めたあとは割り当てを変更できません。同じパートを別の人に代わることはできます。', will_record: 'リレーは録音されます。歌う前にオフにできます。' },
   reactions: { label: 'みんなのリアクションを表示', hint: '歌っている間、スマホから送られた絵文字をステージに表示します。' },

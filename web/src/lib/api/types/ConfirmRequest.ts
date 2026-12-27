@@ -16,6 +16,14 @@ artist?: string | null, lang?: Lang | null,
  */
 lyrics?: string | null, candidate?: CandidateRef | null, 
 /**
+ * 只用在 `/fix`：舞台要不要隱藏歌詞。換另一份歌詞時會自動恢復顯示。
+ */
+hide_lyrics?: boolean | null, 
+/**
+ * 只用在 `/fix`：歌正在唱也立刻換上，不等唱完。接力中的歌除外。
+ */
+now: boolean, 
+/**
  * 只用在 `/fix`：同意失去手動修正過的歌詞。
  */
 discard_edits: boolean, };

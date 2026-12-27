@@ -40,7 +40,7 @@ export default {
   singer: {
     stage_back: '自动回到舞台', stage_back_hint: '有人点歌时（在这台电脑或用手机），或 30 秒没有操作且待唱清单有歌时，这台电脑会回到舞台。只影响这台设备。',
     stage_leave: '离开舞台时', stage_leave_hint: '正在播放的歌要怎么处理。只影响这台设备。', stage_leaves: { ask: '每次询问', pause: '暂停', keep: '继续播放' },
-    confirm_add: '点歌前先确认', confirm_add_hint: '避免误点。关闭后，点击就会直接点歌或插播。',
+    confirm_first: '点歌前先确认', confirm_first_hint: '直接点歌时，点完会显示排在第几首，也可以取消。开启后，每次先确认并选演唱者。',
     fx: '应用我的麦克风效果', fx_hint: '登录后轮到你唱时自动应用。关闭时使用麦克风原来的设置。', fx_mine: '我的效果', fx_edit: '调整', fx_title: '我的麦克风效果', fx_custom: '自定', fx_where: '更改会自动保存。音准修正和变声需要在主机输出人声时才有效。',
     guide: '原唱引导音量', guide_hint: '演唱时原唱的音量。设为 0 就听不到原唱。', fill_in: '自动补原唱', fill_in_hint: '停止演唱时由原唱接上。', record: '保存录音', record_hint: '每次演唱的歌声保存在主机上，只有你、合唱者和主机所有者能听。共用麦克风时，所有人都打开此项才会录音。', record_off: '所有者已关闭录音功能。', record_off_mine: '这台主机的录音功能已关闭。', record_open: '去设置打开', public: '公开成绩', public_hint: '同一台主机的人可以看到你的成绩、音域和徽章，成绩会计入排行。',
     sign_out_failed: '退出登录失败，你仍处于登录状态。请确认能连接主机后再试一次。',

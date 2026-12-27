@@ -5,7 +5,7 @@
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
   import { motion } from '@/lib/ui/motion';
-  import { canImport } from '../import/allowed';
+  import { canKeep } from '../import/allowed';
   import Decide from './Decide.svelte';
   import { heads, nameOf } from './groups';
   import KeyPick from './KeyPick.svelte';
@@ -77,12 +77,12 @@
   </ul>
   {#each titles.slice(from, to) as x, k (from + k)}{#if x}{const p = $derived(place(from + k))}<p class="head" aria-hidden="true" style:height="{HEAD}px" style:transform="translate3d({p.x}px, {p.y - p.h / 2 - HEAD}px, 0)"><span>{nameOf(x)}</span></p>{/if}{/each}
   {#if open && song && settled}<div class="open" style:transform="translate3d({here.x}px, {here.y - here.h / 2}px, 0)" style:--h="{BIG}px"><Decide {song} size={50 * rem} /><div class="set"><KeyPick {song} bind:key /></div></div>{/if}
-  {#if to === lib.rows.length && !lib.q && lib.filter === 'all' && !lib.lang && !lib.picking && canImport()}{const p = $derived(place(lib.rows.length))}
+  {#if to === lib.rows.length && !lib.q && lib.filter === 'all' && !lib.lang && !lib.picking && canKeep()}{const p = $derived(place(lib.rows.length))}
     <a class="more" href="/import" draggable="false" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><Plus size={24 * rem} /></span>{t('songs.more_songs')}</a>{/if}
   <!-- 搜尋時，清單最後說明上網找得怎麼樣 -->
   {#if to === lib.rows.length && (online.waiting || online.failed)}{const p = $derived(place(lib.rows.length))}
-    {#if online.failed}<a class="more" href="/import?q={encodeURIComponent(lib.q.trim())}" draggable="false" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><Globe size={24 * rem} /></span>{t('songs.web.failed', { p: online.failed })}</a>
-    {:else}<p class="more" role="status" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><LoaderCircle class="spin" size={24 * rem} /></span>{t('songs.web.searching')}</p>{/if}{/if}
+    {#if online.failed}<button type="button" class="more" onclick={() => online.again()} style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><Globe size={24 * rem} /></span>{t('order.search_failed', { p: online.failed })}</button>
+    {:else}<p class="more" role="status" style:height="{H}px" style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"><span><LoaderCircle class="spin" size={24 * rem} /></span>{t(online.link ? 'order.list.reading_link' : 'songs.web.searching')}</p>{/if}{/if}
 </div>
 
 <style>

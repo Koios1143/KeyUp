@@ -15,7 +15,7 @@
 6. **匯入第一首歌**：按「匯入歌曲」，貼上 YouTube 或 Bilibili 網址，或選擇電腦裡的音檔。第一次要等模型與 Python 環境下載完成，依網速可能很久。
 7. **手機點歌**：手機連到同一個 Wi-Fi，掃描畫面上的 QR 碼。
 
-不想等下載時，匯入可以選「簡易模式」：不去人聲、不評分，也不需要模型。
+不想等下載，或電腦跑不動模型時，在設定 →「匯入」開啟「簡易模式」：新加入的歌不去人聲、不評分，也不需要模型。
 
 遇到問題請看 [README 的常見問題](../README.zh-TW.md#常見問題)。
 
@@ -336,7 +336,7 @@ sudo reboot
 用瀏覽器開啟就能使用。要像 App 一樣使用：
 
 - **iPhone**：Safari → 分享 → 加入主畫面。
-- **Android**：Chrome → 選單 → 加到主畫面。使用 https 網址時會安裝成 App，並出現在「分享」清單，可以從 YouTube 直接分享網址來匯入。
+- **Android**：Chrome → 選單 → 加到主畫面。使用 https 網址時會安裝成 App，並出現在「分享」清單，可以從 YouTube 直接分享網址來點歌。
 
 目前沒有 Android 或 iOS 安裝檔。原因與之後的做法見 [apps/desktop/README.md](../apps/desktop/README.md#手機-app)。
 

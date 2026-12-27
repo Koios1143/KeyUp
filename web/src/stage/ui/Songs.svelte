@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { Check, Plus, Search } from '@lucide/svelte';
+  import { Search } from '@lucide/svelte';
   import { api, type Song } from '@/lib/api';
   import QueueList from '@/app/Queue.svelte';
   import { queue } from '@/app/queue/state.svelte';
+  import { spotIn } from '@/app/queue/spots';
+  import AddPill from '@/pages/songs/AddPill.svelte';
   import { askAdd } from '@/app/queue/ask.svelte';
   import { whyText } from '@/app/queue/queue';
   import { t } from '@/lib/i18n';
@@ -10,13 +12,12 @@
   import { room } from '@/lib/state/room.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Cover from '@/lib/ui/Cover.svelte';
-  import IconButton from '@/lib/ui/IconButton.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
   /** 演唱中選下一首歌與調整待唱清單。不離開舞台，正在播放的歌不受影響。 */
   let { open = $bindable(false) }: { open?: boolean } = $props();
   let tab = $state<'pick' | 'queue'>('pick'), q = $state(''), items = $state.raw<Song[]>([]), next = $state<string | null>(null), busy = $state(false), failed = $state(false), run = 0;
-  const waiting = $derived(new Set([...(room.current ? [room.current] : []), ...room.queue].map((x) => x.song.id))), why = $derived(queue.can.add);
+  const why = $derived(queue.can.add);
   async function load(more = false) {
     const id = ++run; busy = true; failed = false;
     try { const r = await api.songs({ q: q.trim() || undefined, sort: 'recent', limit: 40, cursor: more ? next : null }); if (id !== run) return; items = more ? [...items, ...r.items.filter((x) => !items.some((y) => y.id === x.id))] : r.items; next = r.next_cursor ?? null; }
@@ -34,8 +35,8 @@
     <label class="find"><Search size={20} aria-hidden="true" /><input type="search" bind:value={q} placeholder={t('songs.search_hint')} aria-label={t('songs.search')} autocomplete="off" /></label>
     {#if why}<p class="dim">{whyText(why, room.room)}</p>{/if}
     <ul aria-busy={busy}>
-      {#each items as s (s.id)}{const on = $derived(waiting.has(s.id))}
-        <li><Cover song={s} size={52} /><span class="txt"><b class="cut">{s.title}</b><small class="cut">{s.artist}</small></span>{#if on}<Check size={20} aria-label={t('common.queue')} />{/if}<IconButton label="{t('songs.add')}{t('common.sep.colon')}{s.title}" disabled={!canQueue(s) || !!why} onclick={() => askAdd.want(s, {}, (who) => room.enqueue(s, who))}><Plus /></IconButton></li>
+      {#each items as s (s.id)}
+        <li><Cover song={s} size={52} /><span class="txt"><b class="cut">{s.title}</b><small class="cut">{s.artist}</small></span><AddPill title={s.title} spot={spotIn(room.room, (x) => x.song.id === s.id)} disabled={!canQueue(s) || !!why} onadd={() => askAdd.want(s, {}, (who) => room.enqueue(s, who))} onspot={() => (tab = 'queue')} /></li>
       {/each}
     </ul>
     {#if failed}<div class="none"><p>{t('songs.load_failed')}</p><Button onclick={() => void load()}>{t('common.retry')}</Button></div>

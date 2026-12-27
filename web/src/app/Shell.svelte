@@ -9,7 +9,7 @@
   import Avatar from '@/lib/ui/Avatar.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Logo from '@/lib/ui/Logo.svelte';
-  import { canImport } from '@/pages/import/allowed';
+  import { canKeep } from '@/pages/import/allowed';
   import { reviews } from '@/pages/import/reviews.svelte';
   import { exports } from '@/lib/take/exports.svelte';
   import ExportRow from './ExportRow.svelte';
@@ -28,9 +28,9 @@
   type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number; /** 朗讀 n 時的說法，預設是待確認的匯入 */ say?: string; /** 有新版本 */ dot?: boolean };
   /** 單房間模式只剩邀請人加入，不叫房間。 */ const roomName = $derived(t(single() ? 'room.nav_single' : 'common.room'));
   const links = $derived<Link[]>([
-    { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || router.path.startsWith('/songs') },
+    { href: '/', label: t('order.title'), icon: Music2, on: router.path === '/' || router.path.startsWith('/songs') },
     { href: '/playlists', label: t('playlists.title'), icon: ListVideo, on: router.path.startsWith('/playlists') },
-    ...(canImport() ? [{ href: '/import', label: t('common.import'), icon: Download, on: router.path.startsWith('/import'), n: ask }] : []),
+    ...(canKeep() ? [{ href: '/import', label: t('common.import'), icon: Download, on: router.path.startsWith('/import'), n: ask }] : []),
     // 有歌在播放或排隊時才需要遙控。
     ...(room.current || room.queue.length || router.path === '/remote' ? [{ href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' }] : []),
     { href: '/room', label: roomName, icon: Users, on: router.path.startsWith('/room') },
@@ -38,7 +38,7 @@
   ]);
   /** 手機只放唱歌時常用的，歌單從歌曲頁進入。 */
   const tabs = $derived<Link[]>([
-    { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || ['/songs', '/import', '/playlists'].some((p) => router.path.startsWith(p)), n: ask },
+    { href: '/', label: t('order.title'), icon: Music2, on: router.path === '/' || ['/songs', '/import', '/playlists'].some((p) => router.path.startsWith(p)), n: ask },
     { href: '/queue', label: t('common.queue'), icon: ListMusic, on: router.path === '/queue', n: room.queue.length, say: t('queue.open_n', { n: room.queue.length }) },
     { href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' },
     { href: '/room', label: roomName, icon: Users, on: router.path.startsWith('/room') },
