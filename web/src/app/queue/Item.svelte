@@ -2,6 +2,7 @@
   import { ArrowLeft, ArrowUpToLine, BookmarkPlus, FileMusic, Play, Trash2 } from '@lucide/svelte';
   import type { ClientMessage, QueueItem, SingerSlot } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
+  import { isTogether } from '@/lib/rtc/delays';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import AddToPlaylist from '@/lib/ui/AddToPlaylist.svelte';
@@ -51,10 +52,10 @@
 
 <fieldset disabled={!!edit}>
   <section>
-    <h3>{t('queue.singers')}</h3><p class="dim">{t('queue.cast.max', { n: maxSingers(!!q.relay) })}</p>
+    {#if !isTogether(room.room)}<h3>{t('queue.singers')}</h3><p class="dim">{t('queue.cast.max', { n: maxSingers(!!q.relay) })}</p>
     <Who singers={q.singers} max={maxSingers(!!q.relay)} disabled={!!edit} keep={!!q.relay} onchange={cast} />
     <Relay song={q.song} singers={q.singers} relay={q.relay ?? null} disabled={!!edit} onchange={(relay) => { rememberCast(q.singers, relay); room.send({ type: 'set_relay', item_id: q.id, relay }); }} />
-    <SharedMic singers={q.singers} relay={!!q.relay} disabled={!!edit} onchange={(singers) => set({ singers })} />
+    <SharedMic singers={q.singers} relay={!!q.relay} disabled={!!edit} onchange={(singers) => set({ singers })} />{/if}
     <Record item={q} />
     <ReactionToggle item={q} />
   </section>

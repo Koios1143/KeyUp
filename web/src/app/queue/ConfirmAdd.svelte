@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Relay as Division, SingerSlot } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
+  import { isTogether } from '@/lib/rtc/delays';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
@@ -21,8 +22,8 @@
   $effect(() => { const a = askAdd.now; if (a) { shown = a; always = false; open = true; since = performance.now(); last = lastCast(); relay = null; const p = session.me?.profile; singers = p ? [{ part: 'a', profile: $state.snapshot(p) as typeof p, mic_id: null, member_id: room.memberId ?? null }] : []; } else open = false; });
   $effect(() => { if (!open && askAdd.now) askAdd.no(); });
   $effect(() => { if (open) foot?.querySelector<HTMLElement>('.go button')?.focus(); });
-  /** 房間裡只有自己，也不能加訪客時不用問。 */
-  const asks = $derived(!!mine && !viewer && !!room.room && (people.length > 1 || guests.allowed)), recorded = $derived(session.info?.features.recording !== false);
+  /** 房間裡只有自己，也不能加訪客時不用問；線上一起唱時大家都唱，也不用問。 */
+  const asks = $derived(!isTogether(room.room) && !!mine && !viewer && !!room.room && (people.length > 1 || guests.allowed)), recorded = $derived(session.info?.features.recording !== false);
   /** 上次一起唱、現在也在場的人。 */
   const same = $derived.by(() => { const l = last.people.flatMap((id) => people.filter((x) => x.p.id === id)); return l.length > 1 && l.length === last.people.length ? l : null; });
   function change(next: SingerSlot[]) { const more = next.length > singers.length; singers = next; if (next.length < 2) relay = null; else if (more && next.length === 2 && (last.order || room.room?.mode === 'split')) relay = { order: last.order ?? 'line', plan: '' }; else if (relay && relay.order !== 'custom') relay = { ...relay, plan: '' }; }

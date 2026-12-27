@@ -104,7 +104,7 @@
           {#if turns.length && phase === 'singing'}<Turn item={cur} {turns} ms={head.ms} rate={tr.rate} playing={tr.playing} />{/if}
           <div class="title">
             <h1>{song.title}</h1><p class="dim cut">{song.artist}</p>
-            <button type="button" class="who" aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 5) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || t('remote.singers_none')}</span></button>
+            <button type="button" class="who" disabled={together} aria-disabled={!!whySing} onclick={() => { if (whySing) toast(whySing, 'bad'); else singers = true; }}><span class="faces">{#each cur.singers.slice(0, 5) as s (s.part + (s.profile?.id ?? ''))}<Avatar profile={s.profile} size={28} />{/each}</span><span class="cut">{t('remote.singing')} {cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || t('remote.singers_none')}</span></button>
             <SingNow />
           </div>
           {#if phase === 'result'}<div class="mid"><p role="status">{t('remote.result')}</p><Button variant="primary" onclick={() => cut({ type: 'dismiss_result' })}>{t('remote.next_song')}<SkipForward size={20} /></Button></div>
