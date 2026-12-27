@@ -195,6 +195,16 @@ fn readings(words: &[Word], roman: &str) -> Told {
         i -= 1;
         j -= k;
     }
+    // Two words read as one across a space, 今 上 as きんじょう: a machine did not see the space.
+    let mut joined = vec![false; n + 1];
+    for k in 1..n {
+        let (Item::Word(x), Item::Word(y)) = (&items[k - 1], &items[k]) else { continue };
+        let (x, y, a, b) = (&words[*x], &words[*y], got[k - 1], got[k]);
+        if y.start > x.start + x.len && a.2.max(b.2) > 0 {
+            let r: String = read[a.0..b.1].iter().flatten().collect();
+            if ja::dictionary(&format!("{}{}", x.surface, y.surface)).iter().any(|k| alike(k, &r)) { (joined[k - 1], joined[k]) = (true, true) }
+        }
+    }
     // Another line, or another version of it.
     let off = items.iter().zip(&got).filter(|(i, g)| matches!(i, Item::Kana(_)) && g.2 >= WRONG).count() + stray.iter().filter(|s| **s).count();
     if off * 4 > n { return Told::default() }
@@ -213,7 +223,7 @@ fn readings(words: &[Word], roman: &str) -> Told {
         // Neighbours that both have unknown readings: only the whole is certain.
         let mut end = i + 1;
         while g.2 == UNKNOWN && end < n && got[end].2 == UNKNOWN && let (Item::Word(x), Item::Word(y)) = (&items[end], &items[end - 1]) && words[*x].start == words[*y].start + words[*y].len { end += 1 }
-        let sure = g.2 < MISSING && got[i..end].iter().all(|g| g.2 < MISSING) && firm(i.checked_sub(1)) && firm((end < n).then_some(end)) && !stray[i..=end].iter().any(|s| *s);
+        let sure = !joined[i] && g.2 < MISSING && got[i..end].iter().all(|g| g.2 < MISSING) && firm(i.checked_sub(1)) && firm((end < n).then_some(end)) && !stray[i..=end].iter().any(|s| *s);
         if sure {
             let last = match items[end - 1] { Item::Word(x) => &words[x], _ => &words[w] };
             let text = || read[g.0..got[end - 1].1].iter().flatten().collect::<String>();
@@ -355,6 +365,12 @@ mod tests {
         let alone = read("星を見上げて", "");
         assert_eq!(read("星を見上げて", "ka ta ka na ba ka ri no u ta de su"), alone);
         assert_eq!(read("星を見上げて", "hoshi o miagete"), alone);
+    }
+
+    #[test]
+    fn romaji_that_overlook_a_space_change_nothing() {
+        assert_eq!(read("今 上を向くの", "ki n jo u wo mu ku no"), ["今 =いま", "上=うえ", "向=む"]);
+        assert_eq!(read("今 上を向くの", "i ma u e wo mu ku no"), ["今 =いま", "上=うえ", "向=む"]);
     }
 
     #[test]
