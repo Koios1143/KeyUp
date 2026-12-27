@@ -40,7 +40,7 @@ export function stageIn(_: Element, { from = 0.94, delay = 120 }: { from?: numbe
 export function rise(_: Element) { const m = motion(); return m === 'off' ? { duration: 0 } : { duration: 200, css: (k: number) => `opacity:${k};${k < 1 ? 'pointer-events:none;' : ''}${m === 'full' ? `transform:translateY(${(1 - k) ** 2 * 16}px)` : ''}` }; }
 export function stageOut(_: Element, { to = 0.9 }: { to?: number } = {}) { const m = motion(); return m === 'off' ? { duration: 0 } : { duration: 300, css: (k: number) => { const e = 1 - k ** 5; return `opacity:${k};pointer-events:none;${m === 'full' ? `scale:${1 - (1 - to) * e}` : ''}`; } }; }
 
-const TABS = ['/', '/playlists', '/import', '/remote', '/room', '/settings', '/me'], tab = (p: string) => TABS.findLastIndex((t) => (t === '/' ? p === '/' || p.startsWith('/songs') : p.startsWith(t)));
+const TABS = ['/', '/playlists', '/queue', '/import', '/remote', '/room', '/settings', '/me'], tab = (p: string) => TABS.findLastIndex((t) => (t === '/' ? p === '/' || p.startsWith('/songs') : p.startsWith(t)));
 /** 換頁方向：往導覽列右邊或往裡面走是 1，往左或往外是 -1，進出舞台是 0。 */
 export function heading(from: string, to: string): -1 | 0 | 1 { if (from === '/stage' || to === '/stage') return 0; const a = tab(from), b = tab(to); return a !== b ? (b > a ? 1 : -1) : to.split('/').filter(Boolean).length < from.split('/').filter(Boolean).length ? -1 : 1; }
 /** 換頁：舊頁面淡出、新頁面從前進的方向滑進來。導覽列不動。瀏覽器不支援或關閉動態時直接換。 */

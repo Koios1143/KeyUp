@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, Download, LoaderCircle, Plus } from '@lucide/svelte';
+  import { ChevronDown, Download, ListVideo, LoaderCircle, Plus } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import { askAdd } from '@/app/queue/ask.svelte';
   import { go, router } from '@/app/router.svelte';
@@ -125,7 +125,7 @@
 
 {#if phone}
   <main class="phone">
-    <header class="head"><h1>{t('common.songs')}</h1>{#if canImport()}<Button variant="ghost" href="/import"><Download size={20} />{t('common.import')}{#if reviews.mine.length}<span class="num" aria-label={t('import.review.count', { n: reviews.mine.length })}>{reviews.mine.length}</span>{/if}</Button>{/if}</header>
+    <header class="head"><h1>{t('common.songs')}</h1><Button variant="ghost" href="/playlists"><ListVideo size={20} />{t('playlists.title')}</Button>{#if canImport()}<Button variant="ghost" href="/import"><Download size={20} />{t('common.import')}{#if reviews.mine.length}<span class="num" aria-label={t('import.review.count', { n: reviews.mine.length })}>{reviews.mine.length}</span>{/if}</Button>{/if}</header>
     <div class="stick"><Filters bind:input /></div>
     {#if lib.rows.length}
       <ul>
@@ -188,7 +188,7 @@
     .info { bottom: calc(var(--bar-h) + 12px); max-height: calc(100dvh - var(--nav-h) - var(--bar-h) - 72px); } .top { left: var(--gut); width: auto; } .keys { display: none; }
     .list { --foot: var(--bar-h); } .list { -webkit-mask: linear-gradient(transparent calc(var(--nav-h) + 52px), #000 calc(var(--nav-h) + 72px), #000 calc(100% - var(--foot) - 24px), transparent calc(100% - var(--foot))); mask: linear-gradient(transparent calc(var(--nav-h) + 52px), #000 calc(var(--nav-h) + 72px), #000 calc(100% - var(--foot) - 24px), transparent calc(100% - var(--foot))); }
   }
-  .phone { padding: calc(18px + env(safe-area-inset-top)) var(--gut) calc(170px + env(safe-area-inset-bottom)); } .head { display: flex; align-items: center; justify-content: space-between; margin: -4px -12px 6px 0; } .stick { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; margin: 0 calc(var(--gut) * -1); padding-inline: var(--gut); }
+  .phone { padding: calc(18px + env(safe-area-inset-top)) var(--gut) calc(170px + env(safe-area-inset-bottom)); } .head { display: flex; align-items: center; justify-content: space-between; margin: -4px -12px 6px 0; } .head h1 { flex: 1; } .head > :global(.b) { padding: 0 12px; } .stick { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; margin: 0 calc(var(--gut) * -1); padding-inline: var(--gut); }
   li { position: relative; display: flex; align-items: center; content-visibility: auto; contain-intrinsic-size: auto 84px; } .grp { padding: 18px 0 8px; font-weight: 700; contain-intrinsic-size: auto 50px; } .stick + ul .grp:first-child { padding-top: 8px; }
   .web { margin-top: 26px; font-size: var(--t-lg); } .web + p { margin: 2px 0 8px; font-size: var(--t-sm); } .find { display: flex; align-items: center; gap: 10px; padding: 18px 0; color: var(--ink-2); }
   .plus { flex: none; margin-right: -12px; }

@@ -11,6 +11,7 @@ const ROUTES: [string, Loader, Chrome][] = [
   ['/songs/:id/ranking', () => import('@/pages/leaderboard/Page.svelte') as never, 'full'],
   ['/playlists', () => import('@/pages/playlists/Page.svelte') as never, 'full'],
   ['/playlists/:id', () => import('@/pages/playlists/Detail.svelte') as never, 'full'],
+  ['/queue', () => import('@/pages/queue/Page.svelte') as never, 'full'],
   ['/import', () => import('@/pages/import/Page.svelte') as never, 'full'],
   ['/room', () => import('@/pages/room/Page.svelte') as never, 'full'],
   ['/r/:code', () => import('@/pages/join/Page.svelte') as never, 'bare'],

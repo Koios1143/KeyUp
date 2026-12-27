@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Download, ListVideo, MicVocal, Music2, Settings, SlidersHorizontal, User, Users } from '@lucide/svelte';
+  import { Download, ListMusic, ListVideo, MicVocal, Music2, Settings, SlidersHorizontal, User, Users } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
   import { scrollY } from 'svelte/reactivity/window';
   import { t } from '@/lib/i18n';
@@ -25,7 +25,7 @@
   const ask = $derived(reviews.mine.length); $effect(() => reviews.watch({ path: () => router.path, go })); $effect(() => updates.watch(() => router.path));
   $effect(() => quiet.watch()); $effect(() => away.watch(() => router.path));
   $effect(() => stageBack.watch({ path: () => router.path, go }));
-  type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number; /** 有新版本 */ dot?: boolean };
+  type Link = { href: string; label: string; icon: typeof Music2; on: boolean; n?: number; /** 朗讀 n 時的說法，預設是待確認的匯入 */ say?: string; /** 有新版本 */ dot?: boolean };
   /** 單房間模式只剩邀請人加入，不叫房間。 */ const roomName = $derived(t(single() ? 'room.nav_single' : 'common.room'));
   const links = $derived<Link[]>([
     { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || router.path.startsWith('/songs') },
@@ -36,16 +36,17 @@
     { href: '/room', label: roomName, icon: Users, on: router.path.startsWith('/room') },
     ...(session.isOwner || !session.me ? [{ href: '/settings', label: t('common.settings'), icon: Settings, on: router.path.startsWith('/settings'), dot: !!updates.waiting }] : []),
   ]);
+  /** 手機只放唱歌時常用的，歌單從歌曲頁進入。 */
   const tabs = $derived<Link[]>([
-    { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || ['/songs', '/import'].some((p) => router.path.startsWith(p)), n: ask },
-    { href: '/playlists', label: t('playlists.title'), icon: ListVideo, on: router.path.startsWith('/playlists') },
+    { href: '/', label: t('common.songs'), icon: Music2, on: router.path === '/' || ['/songs', '/import', '/playlists'].some((p) => router.path.startsWith(p)), n: ask },
+    { href: '/queue', label: t('common.queue'), icon: ListMusic, on: router.path === '/queue', n: room.queue.length, say: t('queue.open_n', { n: room.queue.length }) },
     { href: '/remote', label: t('common.remote'), icon: SlidersHorizontal, on: router.path === '/remote' },
     { href: '/room', label: roomName, icon: Users, on: router.path.startsWith('/room') },
     { href: session.me ? '/me' : '/login', label: t('common.me'), icon: User, on: ['/me', '/login', '/settings'].some((p) => router.path.startsWith(p)) },
   ]);
 </script>
 
-{#snippet count(n?: number)}{#if n}<i class="num" aria-hidden="true">{n > 99 ? '99+' : n}</i><span class="sr">{t('import.review.count', { n })}</span>{/if}{/snippet}
+{#snippet count(n?: number, say?: string)}{#if n}<i class="num" aria-hidden="true">{n > 99 ? '99+' : n}</i><span class="sr">{say ?? t('import.review.count', { n })}</span>{/if}{/snippet}
 {#if bare}
   {@render children()}
 {:else}
@@ -65,7 +66,7 @@
   {#if router.path !== '/remote'}<NowBar />{/if}
   {#if exports.items.length || away.playing}<ExportRow />{/if}
   <nav class="tabs" aria-label={t('common.nav')}>
-    {#each tabs as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><l.icon size={24} /><span>{l.label}{@render count(l.n)}</span></a>{/each}
+    {#each tabs as l (l.href)}<a href={l.href} aria-current={l.on ? 'page' : undefined}><l.icon size={24} /><span>{l.label}{@render count(l.n, l.say)}</span></a>{/each}
   </nav>
 {/if}
 {#if desktop?.update && desktop.window === 'main'}<UpdateSheet />{/if}
