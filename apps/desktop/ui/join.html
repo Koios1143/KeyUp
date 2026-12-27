@@ -11,6 +11,7 @@
       #url { color: var(--ink); font-weight: 700; font-size: 18px; }
       .code { font-variant-numeric: tabular-nums; }
       #note { border-top: 1px solid var(--line); padding-top: 20px; display: grid; gap: 14px; margin-top: auto; }
+      #open { margin: 0; white-space: pre-wrap; font-size: 13px; color: var(--ink); }
       h1 { font-size: 20px; }
       header { display: flex; align-items: center; gap: 12px; }
       #off { margin: auto 0; display: grid; gap: 20px; }
@@ -22,7 +23,7 @@
         <header><svg class="mark" viewBox="16 11 67.01 74" height="22" role="img" aria-label="KeyUp"><path fill="currentColor" d="M16 34.6A3.6 3.6 0 0 1 19.6 31L30.8 31A3.6 3.6 0 0 1 34.4 34.6L34.4 81.4A3.6 3.6 0 0 1 30.8 85L19.6 85A3.6 3.6 0 0 1 16 81.4ZM53.58 73.38A3.6 3.6 0 0 1 54.06 68.88L62.16 60.78A3.6 3.6 0 0 1 67.73 61.37L80.78 81.56A2.23 2.23 0 0 1 78.91 85L63.06 85A3.6 3.6 0 0 1 60.03 83.36ZM40 50.49A3.6 3.6 0 0 1 41.05 47.95L74.19 14.81A2.23 2.23 0 0 1 78 16.39L78 35.53A3.6 3.6 0 0 1 76.95 38.08L43.81 71.21A2.23 2.23 0 0 1 40 69.63Z" /></svg><h1>掃描 QR 碼加入</h1></header>
         <img id="qr" alt="加入網址的 QR 碼" />
         <div class="where"><span id="url" class="text"></span><p class="code">房號 <span id="code"></span></p></div>
-        <div id="note"><p id="hint"></p><div class="actions"><button id="firewall" hidden>開啟防火牆設定</button></div></div>
+        <div id="note"><p id="hint"></p><pre id="open" class="text" hidden></pre><div class="actions"><button id="firewall" hidden>開啟防火牆設定</button></div></div>
       </section>
       <section id="off" hidden>
         <div><h1 id="off-title">目前只有這台電腦可以連線</h1><p id="off-body">在設定的「網路與手機」開啟「區域網路連線」後，同一個 Wi-Fi 的手機就能加入。</p></div>

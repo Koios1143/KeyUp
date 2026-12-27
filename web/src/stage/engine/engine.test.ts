@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calibrate, chirp } from './calibrate';
-import { followClock, HeardClock, isSeek, Timeline, videoSync, wirePosition } from './clock';
+import { canNudge, followClock, HeardClock, isSeek, Timeline, videoSync, wirePosition } from './clock';
 import { CHUNK, wavInfo, Writer } from './decode';
 import { NsdfDetector } from './detector';
 import { guardOn, matchDevice } from './mics';
@@ -28,6 +28,12 @@ describe('heard clock', () => {
 
 describe('video and room sync', () => {
   it('nudges small errors and seeks large ones', () => { expect(videoSync(1000, 1010, 1)).toEqual({ seek: null, rate: 1 }); expect(videoSync(1000, 1100, 1).rate).toBeGreaterThan(1); expect(videoSync(1100, 1000, 1).rate).toBeLessThan(1); expect(videoSync(1000, 1300, 1).seek).toBe(1300); expect(videoSync(1000, 1005, 0.75).rate).toBe(0.75); });
+  it('never changes the speed where that blanks the picture', () => {
+    expect(videoSync(1000, 1070, 1, false)).toEqual({ seek: null, rate: 1 }); expect(videoSync(1000, 1100, 0.8, false)).toEqual({ seek: 1100, rate: 0.8 });
+    expect(canNudge('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15')).toBe(false);
+    expect(canNudge('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36')).toBe(true);
+    expect(canNudge('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15')).toBe(true);
+  });
   it('converges', () => { let v = 0, a = 200; for (let i = 0; i < 400; i++) { const r = videoSync(v, a, 0.8); expect(r.seek).toBeNull(); v += 50 * r.rate; a += 50 * 0.8; } expect(Math.abs(a - v)).toBeLessThan(20); });
   it('follows a room clock without audible jumps', () => { expect(followClock(5, false)).toEqual({ jump: false, slew: 1 }); expect(followClock(300, false).jump).toBe(true); expect(followClock(30, false).slew).toBeGreaterThan(1); expect(followClock(-30, false).slew).toBeLessThan(1); expect(Math.abs(followClock(100, true).slew - 1)).toBeLessThan(0.0061); });
 });

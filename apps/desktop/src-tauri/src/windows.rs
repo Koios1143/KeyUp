@@ -220,7 +220,7 @@ pub fn open_stage(app: &AppHandle) {
         if !p.stage_fullscreen && let Some(g) = p.stage_window.filter(|g| d.holds(g.x + g.w as i32 / 2, g.y + g.h as i32 / 2)) { place(app, &w, g); }
         tracing::info!("stage on {} ({}x{})", d.id, d.width, d.height);
     }
-    if p.stage_fullscreen { let _ = w.set_fullscreen(true); }
+    if p.stage_fullscreen { fill(&w, target); }
     w.on_window_event({
         let app = app.clone();
         move |e| match e {
@@ -244,6 +244,10 @@ pub fn close_stage(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(MAIN) { let _ = w.set_fullscreen(false); }
     if stage_active(app) { go(app, "/"); }
 }
+/// Wayland 不讓程式決定視窗的位置，只有全螢幕能指定螢幕。
+fn fill(w: &WebviewWindow, on: Option<&Display>) {
+    let _ = match on { Some(d) if cfg!(target_os = "linux") => w.set_fullscreen_on_monitor(PhysicalPosition::new(d.x as f64, d.y as f64)), _ => w.set_fullscreen(true) };
+}
 fn after_stage(app: &AppHandle) { sync_flags(app); tray::refresh(app); shell::sync_awake(app); }
 
 pub fn route_changed(app: &AppHandle, label: &str, path: String) {
@@ -257,11 +261,12 @@ pub fn move_stage(app: &AppHandle) {
     let p = get(app).prefs();
     let all = displays(app);
     let main_at = app.get_webview_window(MAIN).as_ref().and_then(centre);
-    if let Some(d) = pick(&all, p.stage_display.as_ref(), main_at) {
+    let target = pick(&all, p.stage_display.as_ref(), main_at);
+    if let Some(d) = target {
         let _ = w.set_fullscreen(false);
         let _ = w.set_position(PhysicalPosition::new(d.x + 60, d.y + 60));
     }
-    let _ = w.set_fullscreen(p.stage_fullscreen);
+    if p.stage_fullscreen { fill(&w, target); } else { let _ = w.set_fullscreen(false); }
 }
 pub fn find_display(app: &AppHandle, id: &str) -> Option<DisplayId> { displays(app).iter().find(|d| d.id == id).map(Display::key) }
 

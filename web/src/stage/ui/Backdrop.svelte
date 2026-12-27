@@ -5,7 +5,7 @@
   import { prefs } from '@/lib/state/prefs.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { backgrounds } from '../backgrounds.svelte';
-  import { videoSync } from '../engine/clock';
+  import { canNudge, videoSync } from '../engine/clock';
   import { playable, Rotation, wants } from '../render/rotation';
   import type { Stage } from '../stage.svelte';
   import Blur from './Blur.svelte';
@@ -26,9 +26,12 @@
   // 每 120 毫秒比對一次；不需要每個畫面都改速度
   $effect(() => {
     const v = video; if (!v || quiet) { v?.pause(); return; }
+    const nudge = canNudge(navigator.userAgent); let sought = 0;
     const id = setInterval(() => {
       const e = stage.engine; if (!e || v.readyState < 2) return; const want = e.position() + stage.videoOffset + stage.screenDelay * stage.rate; if (!e.playing) { if (!v.paused) v.pause(); if (Math.abs(v.currentTime * 1000 - want) > 250 && !v.seeking && want < v.duration * 1000) v.currentTime = Math.max(0, want / 1000); return; }
-      if (want < 0 || want >= v.duration * 1000 - 60) { if (!v.paused) v.pause(); return; } if (v.paused) void v.play().catch(() => {}); if (v.seeking) return; const rate = stage.rate, s = videoSync(v.currentTime * 1000, want, rate); if (s.seek !== null) v.currentTime = (s.seek + 40 * rate) / 1000; if (Math.abs(v.playbackRate - s.rate) > 0.001) v.playbackRate = s.rate;
+      if (want < 0 || want >= v.duration * 1000 - 60) { if (!v.paused) v.pause(); return; } if (v.paused) void v.play().catch(() => {}); if (v.seeking) return; const rate = stage.rate, s = videoSync(v.currentTime * 1000, want, rate, nudge);
+      // 不能微調時，跳完先等畫面穩定，才不會連續跳
+      if (s.seek !== null && (nudge || Math.abs(s.seek - v.currentTime * 1000) > 250 || performance.now() - sought > 3000)) { sought = performance.now(); v.currentTime = (s.seek + 40 * rate) / 1000; } if (Math.abs(v.playbackRate - s.rate) > 0.001) v.playbackRate = s.rate;
     }, 120); return () => clearInterval(id);
   });
 </script>

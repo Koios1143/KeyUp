@@ -155,6 +155,12 @@ The desktop app asks GitHub when it starts and once a day whether there is a new
 
 These builds come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
 
+On Linux:
+
+- WebKitGTK needs GStreamer plugins to play song videos: `gst-libav` and `gst-plugins-bad` on Arch, `gstreamer1.0-libav` and `gstreamer1.0-plugins-bad` on Debian and Ubuntu. KeyUp tells you if it finds no H.264 decoder.
+- On Wayland, programs cannot place their windows. The stage opens on the display you chose only in full screen.
+- KeyUp does not change the firewall. If phones cannot connect and ufw or firewalld is on, the window with the QR code shows the commands to run.
+
 ## Server
 
 A single program that includes the web interface.

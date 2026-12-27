@@ -13,7 +13,13 @@ use std::sync::atomic::Ordering::*;
 
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
-/// All playback and capture devices of every driver type. A device that does both is listed twice.
+/// ALSA lists a dozen names for each card, most of them converters or parts of a surround set. The system mixer and
+/// the cards themselves are enough. The other names still open when they are in the settings.
+fn worth_listing(id: &str) -> bool {
+    id.strip_prefix("alsa:").is_none_or(|pcm| pcm == "default" || pcm.starts_with("hw:"))
+}
+
+/// The playback and capture devices of every driver type. A device that does both is listed twice.
 pub fn list_devices() -> Vec<AudioDevice> {
     let mut out = vec![];
     for host_id in cpal::available_hosts() {
@@ -23,13 +29,22 @@ pub fn list_devices() -> Vec<AudioDevice> {
         let Ok(devices) = host.devices() else { continue };
         for d in devices {
             let (Ok(id), Ok(desc)) = (d.id(), d.description()) else { continue };
+            if !worth_listing(&id.to_string()) {
+                continue;
+            }
             for input in [false, true] {
                 // WASAPI can also capture what a playback device plays; that is not a microphone.
                 if if input { !desc.supports_input() } else { !desc.supports_output() } {
                     continue;
                 }
                 let ranges: Vec<_> = if input { d.supported_input_configs().map(|c| c.collect()).unwrap_or_default() } else { d.supported_output_configs().map(|c| c.collect()).unwrap_or_default() };
-                let channels = ranges.iter().map(|r: &cpal::SupportedStreamConfigRange| r.channels()).max().unwrap_or(0);
+                let mut channels = ranges.iter().map(|r: &cpal::SupportedStreamConfigRange| r.channels()).max().unwrap_or(0);
+                // The ALSA mixer claims 64 channels, but streams are opened with the default configuration.
+                if cfg!(target_os = "linux")
+                    && let Ok(c) = if input { d.default_input_config() } else { d.default_output_config() }
+                {
+                    channels = channels.min(c.channels());
+                }
                 if channels == 0 {
                     continue;
                 }
@@ -371,7 +386,17 @@ fn open_input(id: &str, buffer_frames: Option<u32>, rate: u32, taps: Taps, share
 
 #[cfg(test)]
 mod tests {
-    use super::named_headphones;
+    use super::{named_headphones, worth_listing};
+
+    #[test]
+    fn alsa_converters_are_not_listed() {
+        for id in ["alsa:default", "alsa:hw:CARD=1,DEV=0", "wasapi:{0.0.0.00000000}.{abc}", "coreaudio:BuiltInSpeakerDevice"] {
+            assert!(worth_listing(id), "{id}");
+        }
+        for id in ["alsa:null", "alsa:jack", "alsa:pulse", "alsa:plughw:CARD=1,DEV=0", "alsa:sysdefault:CARD=PCH", "alsa:hdmi:CARD=NVidia,DEV=0"] {
+            assert!(!worth_listing(id), "{id}");
+        }
+    }
 
     #[test]
     fn headphones_are_recognised_by_name() {
