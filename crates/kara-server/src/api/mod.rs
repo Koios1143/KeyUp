@@ -48,6 +48,7 @@ pub fn router() -> Router<AppState> {
         .route("/setup", get(system::setup_status).post(system::setup))
         .route("/hardware", get(system::hardware))
         .route("/settings", get(system::settings).patch(system::patch_settings))
+        .route("/settings/scenes", get(system::scenes).post(system::switch_scene))
         .route("/models", get(system::models))
         .route("/models/{id}", delete(system::remove_model))
         .route("/models/{id}/download", post(system::download_model).delete(system::cancel_model))

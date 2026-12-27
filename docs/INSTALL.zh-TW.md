@@ -195,7 +195,7 @@ sudo ./install.sh
 | `KARAOKE_DATA`、`KARAOKE_MODELS` | 資料夾、模型資料夾 |
 | `KARAOKE_PORT`、`KARAOKE_HTTPS_PORT` | 埠號，預設 7800、7843 |
 | `KARAOKE_BIND` | 監聽位址，例如 `0.0.0.0` |
-| `KARAOKE_SCENARIO` | 首次啟動的情境：`console`、`personal`、`server` |
+| `KARAOKE_SCENARIO` | 首次啟動的情境：`personal`（自己唱）、`console`（客廳）、`party`（派對）、`friends`（跟遠方朋友）、`server`（伺服器） |
 | `KARAOKE_HEADLESS` | `true` 時在主控台顯示設定碼 |
 | `KARAOKE_ALLOW_HOST` | 額外允許的網域，以逗號分隔 |
 | `KARAOKE_TRUSTED_PROXY` | 在另一台電腦或容器裡的反向代理，以逗號分隔，例如 `192.168.1.5`。只填代理本身的位址，不要填整個網段 |

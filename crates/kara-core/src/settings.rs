@@ -2,13 +2,17 @@ use crate::{ApiError, Difficulty, Lang, Profile, Role, VoiceFx};
 use std::collections::BTreeMap;
 
 model! {
-    /// 首次啟動選擇。只決定一組預設值，之後每項都能單獨改。
-    #[derive(Default)]
+    /// 使用情境。決定哪些設定見 `scene.rs`，之後每項都能單獨改。
+    #[derive(Default, PartialOrd, Ord)]
     pub enum Scenario {
         /// 接電視與喇叭，開機直接進入，取代商用機台。
         Console,
         /// 自己在電腦前唱。
         #[default] Personal,
+        /// 很多人輪流唱，自動接下一首。
+        Party,
+        /// 每個人在自己家，用邀請連結一起唱。
+        Friends,
         /// 無螢幕主機或 NAS，只提供服務。
         Server,
     }
@@ -364,6 +368,11 @@ model! {
     pub struct AppSettings {
         pub setup_done: bool,
         pub scenario: Scenario,
+        /// 其他情境上次離開時的設定。
+        #[serde(default)]
+        pub scenes: BTreeMap<Scenario, crate::SceneSettings>,
+        #[serde(default)]
+        pub start: crate::StartPage,
         pub library_path: String,
         pub locale: String,
         pub features: Features,
@@ -490,21 +499,21 @@ impl AppSettings {
     pub fn import_plan(&self) -> ImportSettings { ImportSettings { max_video_height: if self.features.video { self.import.max_video_height } else { 0 }, ..self.import.clone() } }
     /// 每個使用情境的預設值。
     pub fn for_scenario(s: Scenario, library_path: String) -> Self {
-        let console = s == Scenario::Console;
-        let server = s == Scenario::Server;
-        Self {
-            setup_done: false, scenario: s, library_path, locale: "zh-Hant".into(),
-            features: Features { microphone: !server, phone_mic: true, scoring: true, video: true, phone_remote: s != Scenario::Personal, online_rooms: server, online_import: true, accounts: true, guests: s != Scenario::Personal, recording: false, public_api: server, approve_accounts: s != Scenario::Personal },
-            audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: !server, master: 0.9, feedback_guard: None, mic_wiring: None },
+        let mut new = Self {
+            setup_done: false, scenario: s, scenes: BTreeMap::new(), start: Default::default(), library_path, locale: "zh-Hant".into(),
+            features: Features { microphone: true, phone_mic: true, scoring: true, video: true, phone_remote: false, online_rooms: false, online_import: true, accounts: true, guests: false, recording: false, public_api: false, approve_accounts: false },
+            audio: AudioSettings { engine: AudioEngine::Auto, output_device: None, mics: vec![], exclusive: false, buffer_frames: None, monitor: MonitorMode::Hardware, round_trip_ms: None, video_offset_ms: 0.0, screen_delay_ms: 0.0, cancel_bleed: true, master: 0.9, feedback_guard: None, mic_wiring: None },
             models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), start_vram_mb: None, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_hosts: vec![], prefer_hosts: true },
             library_host: None,
-            network: NetworkSettings { port: 7800, lan: s != Scenario::Personal, https: if s == Scenario::Personal { HttpsMode::Off } else { HttpsMode::SelfSigned }, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
+            network: NetworkSettings { port: 7800, lan: false, https: HttpsMode::Off, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
             import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always, mode: Default::default() },
-            party: PartySettings { fair_queue: console, ..Default::default() },
+            party: PartySettings::default(),
             backgrounds: BackgroundSettings::default(),
             difficulty: Difficulty::Normal,
             ui: UiPrefs::default(),
-        }
+        };
+        s.preset(&crate::SceneSettings::default()).put(&mut new);
+        new
     }
 }
 
@@ -657,6 +666,11 @@ model! {
         #[serde(default)]
         pub link: Option<String>,
         pub native_audio: bool,
+        /// 目前的使用情境與打開後先到哪一頁，只告訴擁有者。
+        #[serde(default)]
+        pub scenario: Option<Scenario>,
+        #[serde(default)]
+        pub start: Option<crate::StartPage>,
         /// 不需要帳號密碼的 STUN／TURN；完整清單在 WebSocket 的 Welcome。
         #[serde(default)]
         pub ice_servers: Vec<IceServer>,

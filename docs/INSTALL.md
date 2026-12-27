@@ -196,7 +196,7 @@ For every option, run `karaoke-server --help`.
 | `KARAOKE_DATA`, `KARAOKE_MODELS` | Data folder and models folder |
 | `KARAOKE_PORT`, `KARAOKE_HTTPS_PORT` | Ports, 7800 and 7843 by default |
 | `KARAOKE_BIND` | Address to listen on, for example `0.0.0.0` |
-| `KARAOKE_SCENARIO` | Scenario for the first launch: `console`, `personal` or `server` |
+| `KARAOKE_SCENARIO` | Scenario for the first launch: `personal` (just me), `console` (living room), `party`, `friends` (friends far away) or `server` |
 | `KARAOKE_HEADLESS` | `true` prints the setup code in the console |
 | `KARAOKE_ALLOW_HOST` | More host names to allow, separated by commas |
 | `KARAOKE_TRUSTED_PROXY` | Reverse proxies on another computer or in a container, separated by commas, for example `192.168.1.5`. Enter only the address of the proxy, never a whole range |

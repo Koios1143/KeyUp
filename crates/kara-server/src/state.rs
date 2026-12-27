@@ -167,7 +167,11 @@ impl App {
     /// 這台主機的 Rust 音訊引擎是否負責播放與收音。
     pub fn native_active(&self) -> bool {
         let s = self.settings();
-        let want = match s.audio.engine { AudioEngine::Native => true, AudioEngine::Browser => false, AudioEngine::Auto => s.scenario == Scenario::Console || self.cfg.embedded };
+        self.native_for(s.scenario, s.audio.engine)
+    }
+    /// 換成這樣設定時是不是由主機播放。
+    pub fn native_for(&self, scenario: Scenario, engine: AudioEngine) -> bool {
+        let want = match engine { AudioEngine::Native => true, AudioEngine::Browser => false, AudioEngine::Auto => scenario.speakers() || self.cfg.embedded };
         want && self.services.audio.available()
     }
     pub fn setup_code(&self) -> Option<String> { self.setup_code.lock().unwrap_or_else(|e| e.into_inner()).clone() }

@@ -25,6 +25,8 @@ pub const OPS: &[Op] = ops! {
     get "/hardware" owner "硬體與建議的模型等級" [] "" => "HardwareInfo";
     get "/settings" owner "全部設定" [] "" => "AppSettings";
     patch "/settings" owner "JSON merge patch，立即生效" [] "AppSettings" => "AppSettings";
+    get "/settings/scenes" owner "五種使用情境切換後各是什麼樣子" [] "" => "Scenes";
+    post "/settings/scenes" owner "切換使用情境：scenario、adjust（順便改的 SceneSettings 欄位）、reset（用預設值）。離開的情境會記住目前的設定" [] "{scenario,adjust?,reset?}" => "AppSettings";
     get "/models" member "模型清單與下載進度" [] "" => "ModelInfo[]";
     post "/models/{id}/download" owner "在背景下載模型" [] "" => "ModelInfo";
     delete "/models/{id}" owner "刪除模型檔" [] "" => "204";
@@ -215,7 +217,7 @@ fn schema(t: &str) -> Value {
                 "stages" => json!({ "type": "array", "items": schema("Stage") }), "owner" => schema("{name,pin?}"), "profile" => json!({ "type": "object" }),
                 "items" => json!({ "type": "array", "items": schema("ImportRequest") }), "order" => json!({ "type": "array", "items": { "type": "string" } }), "indexes" => json!({ "type": "array", "items": { "type": "integer" } }), "on_duplicate" => schema("OnDuplicate"), "skipped" => json!({ "type": "array", "items": { "type": "object", "properties": { "song_id": { "type": "string" }, "error": schema("ApiError") } } }),
                 "key" => json!({ "type": ["integer", "null"] }), "added_at" | "bytes" | "offset" | "chunk" | "expires_at" => json!({ "type": "number" }),
-                "signed_in" | "use_heard" | "reset_pin" | "approve" | "failed_logins_seen" | "setup_done" | "allowed" | "shared" | "collaborative" | "done" | "dismiss" | "local" => json!({ "type": "boolean" }), "round_trip_ms" | "confidence" => json!({ "type": "number" }), "channel" => json!({ "type": "integer" }),
+                "adjust" => json!({ "type": "object" }), "signed_in" | "reset" | "use_heard" | "reset_pin" | "approve" | "failed_logins_seen" | "setup_done" | "allowed" | "shared" | "collaborative" | "done" | "dismiss" | "local" => json!({ "type": "boolean" }), "round_trip_ms" | "confidence" => json!({ "type": "number" }), "channel" => json!({ "type": "integer" }),
                 _ => json!({ "type": "string" }),
             });
         }

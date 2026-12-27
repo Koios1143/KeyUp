@@ -9,9 +9,15 @@ import type { ModelSettings } from "./ModelSettings";
 import type { NetworkSettings } from "./NetworkSettings";
 import type { PartySettings } from "./PartySettings";
 import type { Scenario } from "./Scenario";
+import type { SceneSettings } from "./SceneSettings";
+import type { StartPage } from "./StartPage";
 import type { UiPrefs } from "./UiPrefs";
 
-export type AppSettings = { setup_done: boolean, scenario: Scenario, library_path: string, locale: string, features: Features, audio: AudioSettings, models: ModelSettings, 
+export type AppSettings = { setup_done: boolean, scenario: Scenario, 
+/**
+ * 其他情境上次離開時的設定。
+ */
+scenes: { [key in Scenario]?: SceneSettings }, start: StartPage, library_path: string, locale: string, features: Features, audio: AudioSettings, models: ModelSettings, 
 /**
  * 有值時，歌曲存放在這台主機。
  */
