@@ -34,7 +34,7 @@ export function fillX(cells: Cell[], t: number): number {
   return x;
 }
 
-/** 開唱前的倒數點：剩 3、2、1 個。0 表示不顯示。`gap` 為這句之前的空白長度。 */
+/** 開唱前的倒數點：剩 3、2、1 個。0 表示不顯示。`gap` 為這句之前的空白長度，第一句不限。 */
 export function countdown(startMs: number, t: number, gap: number, rate = 1): { dots: number; alpha: number } {
   const left = (startMs - t) / rate; if (gap < 4000 || left <= 0 || left > 3000) return { dots: 0, alpha: 0 };
   return { dots: Math.ceil(left / 1000), alpha: ease((3000 - left) / 200) };

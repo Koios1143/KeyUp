@@ -52,7 +52,7 @@ export class LaneView {
     for (const row of this.rows) {
       if (para) { const k = row.high ? 1 - Math.exp(-dt / 420) : 1; row.low += (para.low - row.low) * k; row.high += (para.high - row.high) * k; }
       const y0 = row.y * h, H = row.h * h, pad = H * (o.words ? 0.2 : 0.14), Y = (m: number) => y0 + H - pad - ((m - row.low) / (row.high - row.low)) * (H - 2 * pad), th = (o.prefs.style === 'bars' ? Math.min(15, (H / u) * 0.07) : o.words ? 5.6 : 4.6) * u, notes = row.part && row.part !== 'all' ? vis.filter((n) => n.part === row.part || n.part === 'all') : vis;
-      if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
+      if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); if (p.notes.length) this.head(x0, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
       if (o.words) this.labels(notes, t, X, Y, th, u, H); if (this.ghost.length && row.tracks[0]) this.line(this.ghost, X, Y, o.colors[row.tracks[0].part], 2.6 * u, 0.5);
       for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
     }
@@ -60,6 +60,8 @@ export class LaneView {
     if (this.fade) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = this.fade[0]; g.fillRect(0, 0, w * 0.12, h); g.fillStyle = this.fade[1]; g.fillRect(w * 0.88, 0, w * 0.12, h); g.globalCompositeOperation = 'source-over'; } if (o.prefs.show_judge) this.judge(x0, u, now);
   }
   private grid(p: Prepared, t: number, X: (t: number) => number, Y: (m: number) => number, r: Row, y0: number, H: number, u: number) { const g = this.g; g.globalAlpha = 0.13; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1, u * 0.75); g.beginPath(); for (let m = Math.ceil(r.low); m <= r.high; m++) if (m % 12 === 0 || m % 12 === 4 || m % 12 === 7) { const y = Math.round(Y(m)) + 0.5; g.moveTo(0, y); g.lineTo(this.w, y); } for (const b of p.chart.beats_ms) { const x = X(b); if (x > 0 && x < this.w) { g.moveTo(Math.round(x) + 0.5, y0 + H * 0.06); g.lineTo(Math.round(x) + 0.5, y0 + H * 0.94); } else if (b > t && x > this.w) break; } g.stroke(); g.globalAlpha = 1; }
+  /** 播放位置的直線：音符碰到這裡就開始唱。 */
+  private head(x0: number, y0: number, H: number, u: number) { const g = this.g, w = 2 * u; g.beginPath(); g.moveTo(x0, y0 + H * 0.06); g.lineTo(x0, y0 + H * 0.94); this.halo(w, u * 0.6); g.globalAlpha = 0.6; g.strokeStyle = '#fff'; g.lineWidth = w; g.stroke(); g.globalAlpha = 1; }
   /** 在目前的路徑外圍描黑邊。w 是線本身的寬度。 */
   private halo(w: number, u: number) { const g = this.g; g.strokeStyle = '#000'; for (const [add, a] of HALO) { g.globalAlpha = a; g.lineWidth = w + add * u; g.stroke(); } g.globalAlpha = 1; }
   private notes(ns: Note[], row: Row, X: (t: number) => number, Y: (m: number) => number, th: number, u: number, t: number) {

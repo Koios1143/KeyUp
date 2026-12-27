@@ -21,6 +21,8 @@ pub const MAX_MEMBERS: usize = 200;
 const MAX_GUESTS: usize = 160;
 /// 指令下達後，舞台回報的舊位置在這段時間內不採用。
 const SETTLE_MS: f64 = 1500.0;
+/// 開始播放到第一句至少隔這麼久。前奏太短的歌先等一下再出聲，讓人來得及準備。
+const LEAD_MS: f64 = 4000.0;
 /// 線上模式等其他人交成績的時間。
 const GRACE_MS: f64 = 6000.0;
 const REMOVE_MEMBER_MS: f64 = 120_000.0;
@@ -163,6 +165,8 @@ pub struct RoomInner {
     /// 使用者在準備階段按了暫停，等他按播放。
     hold: bool,
     command_at: f64,
+    /// 目前這首歌第一句的時間；引擎載入譜面後才知道。
+    sings_at: Option<(Id, f64)>,
     finished: HashSet<Id>,
     pub results: Vec<Performance>,
     last: Option<QueueItem>,
@@ -214,7 +218,7 @@ impl RoomInner {
         Self {
             room: Room { party: Default::default(), feedback: Default::default(), shared_mic: false, is_local, id, code, name, mode, phase: RoomPhase::Idle, host: None, members: vec![], queue: vec![], current: None, history: vec![], queue_locked: false, can_undo: false, transport: Transport::default(), mics, phone_mics: vec![], revision: 1.0 },
             is_local, creator, conns: HashMap::new(), dirty: true, empty_since: Some(0.0), prefs: HashMap::new(), tuned: None, tuned_by: HashMap::new(), counter: 0, timer: None, hold: false, command_at: 0.0,
-            finished: HashSet::new(), results: vec![], last: None, takes: HashMap::new(), last_broadcast: 0.0, borrowed: HashMap::new(), mics_dirty: false, history: vec![], undo: vec![], sung: false, blocked: vec![], origins: HashMap::new(), stuck: HashSet::new(), old_codes: vec![], phones: HashMap::new(), main_left: 0, main_back: None, pinned: HashSet::new(), fair: None,
+            finished: HashSet::new(), results: vec![], last: None, takes: HashMap::new(), last_broadcast: 0.0, sings_at: None, borrowed: HashMap::new(), mics_dirty: false, history: vec![], undo: vec![], sung: false, blocked: vec![], origins: HashMap::new(), stuck: HashSet::new(), old_codes: vec![], phones: HashMap::new(), main_left: 0, main_back: None, pinned: HashSet::new(), fair: None,
         }
     }
 
@@ -463,8 +467,18 @@ impl RoomInner {
     }
     fn anchor(&mut self, position: f64, now: f64) {
         let max = self.room.current.as_ref().map_or(0.0, |c| c.song.duration_ms as f64) + 30_000.0;
-        self.room.transport.position_ms = position.clamp(0.0, max);
+        self.room.transport.position_ms = position.clamp(-LEAD_MS * self.room.transport.rate as f64, max);
         self.room.transport.at = now;
+    }
+    /// 引擎載入了譜面。沒有歌詞也沒有音的歌不用等。
+    pub fn set_sings_at(&mut self, item: &str, chart: Option<&Chart>) {
+        let first = chart.and_then(|c| c.lines.iter().map(|l| l.start_ms).min().or_else(|| c.notes.iter().map(|n| n.start_ms).min()).map(|t| t as f64 + c.offset_ms as f64));
+        self.sings_at = first.map(|t| (item.into(), t));
+    }
+    /// 從頭開始時要先等多久，以歌曲的毫秒計。這段時間位置是負的，歌詞和音高照樣前進，到 0 才出聲。
+    fn lead(&self) -> f64 {
+        let first = self.sings_at.as_ref().filter(|(i, _)| self.is_current(i)).map(|x| x.1);
+        first.map_or(0.0, |t| (LEAD_MS * self.room.transport.rate as f64 - t.max(0.0)).max(0.0))
     }
     /// 聲音由誰播放：本機模式是 host 舞台；線上模式各播各的，以伺服器時鐘為準。
     fn authority(&self) -> Option<&str> {
@@ -606,6 +620,7 @@ impl RoomInner {
             self.takes.retain(|k, _| keep.contains(&k));
             self.takes.insert(c.id.clone(), format!("{}-{}", c.id, crate::util::hex(&crate::util::random_bytes::<4>())));
         }
+        if self.room.transport.position_ms <= 0.0 { self.room.transport.position_ms = -self.lead(); }
         self.room.transport.playing = true;
         self.room.transport.at = now;
         self.command_at = now;
@@ -1310,6 +1325,8 @@ impl RoomInner {
     /// 舞台回報真實位置。`playing=false` 代表還在載入或緩衝：只修正位置，不改變使用者的播放意圖。
     pub fn report_position(&mut self, from: Option<&str>, position_ms: f64, playing: bool, now: f64) {
         if self.room.phase != RoomPhase::Singing || !position_ms.is_finite() { return; }
+        // 還沒出聲，引擎停在開頭等。
+        if self.position(now) < 0.0 { return; }
         let drift = position_ms - self.position(now);
         let back = self.main_back.is_some_and(|t| self.command_at <= t);
         if now - self.command_at < SETTLE_MS && drift.abs() > 400.0 && !(back && playing) { return; }
