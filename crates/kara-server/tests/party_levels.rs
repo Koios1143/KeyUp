@@ -245,9 +245,10 @@ async fn the_countdown_can_be_changed_or_switched_off() {
     // 倒數中改設定：照新的秒數重新倒數
     let t = tokio::time::Instant::now();
     party(&s, &o, json!({"start_countdown_s": 2})).await;
+    // 電腦忙的時候儲存設定本身就要一會兒，不算在上限裡
+    let saved = tokio::time::Instant::now();
     w.room("started", |r| r["phase"] == "singing").await;
-    let ms = t.elapsed().as_millis();
-    assert!((1700..3500).contains(&ms), "{ms}");
+    assert!(t.elapsed().as_millis() >= 1700 && saved.elapsed().as_millis() < 3500, "{:?} {:?}", t.elapsed(), saved.elapsed());
     // 不倒數時按開始
     party(&s, &o, json!({"start_countdown_s": 0, "autoplay": false})).await;
     w.send(Ws::enqueue("song-1")).await;

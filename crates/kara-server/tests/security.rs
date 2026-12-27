@@ -150,7 +150,7 @@ async fn uploads_cannot_fill_the_disk() {
 // ---- 7 PIN ----
 #[tokio::test]
 async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
-    let mut s = start(Opts::default()).await;
+    let s = start(Opts::default()).await;
     let (o, id) = s.owner().await;
     // 其他裝置能連線後，擁有者的 PIN 至少 6 個字
     assert_eq!(s.call(Method::PATCH, "/me", Some(&o), json!({"pin": "1234"})).await.0, 200);
@@ -160,11 +160,8 @@ async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
     assert_eq!(s.call(Method::PATCH, "/me", Some(&o), json!({"pin": "135790"})).await.0, 200);
     assert_eq!(s.call(Method::PATCH, "/settings", Some(&o), public).await.0, 200);
     assert_eq!(s.call(Method::PATCH, "/me", Some(&o), json!({"pin": "1234"})).await.1["code"], "pin_too_short");
-    // 網路設定改變後會重新監聽；測試用隨機埠號，所以會換一個
-    let old = s.port;
-    for _ in 0..100 { if let Some(a) = s.handle.as_ref().unwrap().addr().filter(|a| a.port() != old) { s.port = a.port(); break; } tokio::time::sleep(Duration::from_millis(50)).await; }
-    assert_ne!(s.port, old, "the server did not come back");
-    s.base = format!("http://localhost:{}/api/v1", s.port);
+    // 網路設定改變後會重新監聽，留在同一個埠號；`send` 會等到又連得上
+    tokio::time::sleep(Duration::from_millis(500)).await;
     let login = |at: &'static str, pin: &'static str, cookie: Option<String>| {
         let mut r = s.req(Method::POST, "/auth/login").header("x-forwarded-for", at).json(&json!({"profile_id": id, "pin": pin}));
         if let Some(c) = cookie { r = r.header("cookie", c); }

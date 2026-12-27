@@ -306,6 +306,6 @@ async fn a_song_that_is_cut_short_still_shows_the_ranking() {
     }
     // 選的歌插到前面，但一樣要等大家準備
     let r = a.room("the last one", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == "song-1").await;
-    assert_eq!((&r["tonight"][0]["total"], &r["history"][0]["skipped"]), (&json!(160.0), &json!(true)));
+    assert_eq!((&r["tonight"][0]["total"], &r["history"][0]["skipped"], &r["round"]), (&json!(160.0), &json!(true), &json!(3)));
     p.s.stop().await;
 }

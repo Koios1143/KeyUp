@@ -63,7 +63,8 @@ impl RoomInner {
         let mut people = self.people();
         people.truncate(MAX_TOGETHER);
         item.singers = self.cast(&[], &people);
-        self.room.round = self.history.iter().filter(|h| !h.skipped).count() as u32 + 1;
+        // 唱到一半切掉、但有排名的歌也算一首。
+        self.room.round = self.history.iter().filter(|h| !h.skipped || !h.performances.is_empty()).count() as u32 + 1;
     }
     /// 等待室的名單跟著誰在房間裡更新；都準備好就開始倒數，有人反悔就停。每次動作後呼叫。
     pub fn sync_round(&mut self, ctx: &Ctx, fx: &mut Vec<Effect>) {
