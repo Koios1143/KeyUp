@@ -36,7 +36,16 @@ const FUNCTIONS: &[&str] = &[
     "format", "tech", "local",
 ];
 
-struct Check<'a> { problems: Vec<CssProblem>, exists: &'a dyn Fn(&str) -> bool }
+struct Check<'a> {
+    problems: Vec<CssProblem>,
+    exists: &'a dyn Fn(&str) -> bool,
+    /// 送出時要換掉的地方（起點、終點、新的內容），和這一段裡還不知道是不是選擇器的
+    roots: Vec<(usize, usize, &'static str)>,
+    seen: Vec<(usize, usize, &'static str)>,
+    before: Before,
+}
+/// 前一個 token，用來認出 `:root` 與 `html`。
+enum Before { Start, Colon, Other }
 type Res<'i> = Result<(), ParseError<()>>;
 
 impl Check<'_> {
@@ -81,7 +90,10 @@ impl Check<'_> {
                     p.parse_nested_block(|p| self.walk(p))?;
                 }
             },
-            Token::ParenthesisBlock | Token::SquareBracketBlock | Token::CurlyBracketBlock => p.parse_nested_block(|p| self.walk(p))?,
+            Token::CurlyBracketBlock => p.parse_nested_block(|p| self.block(p))?,
+            // 屬性選擇器裡沒有元素名稱
+            Token::SquareBracketBlock => { let n = self.seen.len(); p.parse_nested_block(|p| self.walk(p))?; self.seen.truncate(n); }
+            Token::ParenthesisBlock => p.parse_nested_block(|p| self.walk(p))?,
             Token::AtKeyword(n) => if !GROUPS.contains(&n.to_ascii_lowercase().as_str()) { self.add(at, if n == END { CssRule::Unbalanced } else { CssRule::AtRule }, &if n == END { String::new() } else { format!("@{n}") }); },
             Token::Ident(n) if RESERVED.iter().any(|r| n.starts_with(r)) => self.add(at, CssRule::Reserved, &n),
             Token::BadUrl(u) => self.add(at, CssRule::Url, &u),
@@ -91,12 +103,41 @@ impl Check<'_> {
         Ok(())
     }
     fn walk<'i>(&mut self, p: &mut Parser<'i>) -> Res<'i> {
+        self.before = Before::Start;
         loop {
-            let at = p.current_source_location();
-            let Ok(t) = p.next_including_whitespace_and_comments().cloned() else { return Ok(()) };
+            let (at, from) = (p.current_source_location(), p.position());
+            let Ok(t) = p.next_including_whitespace_and_comments().cloned() else { self.before = Before::Other; return Ok(()) };
+            self.root(&t, from, p.position());
             self.token(t, p, at)?;
         }
     }
+    /// `@scope` 裡的選擇器都從 `:scope` 往下找，所以 `:root` 與 `html` 選不到東西。記下位置，送出時換成 `:scope`。
+    fn root(&mut self, t: &Token, from: SourcePosition, to: SourcePosition) {
+        self.before = match t {
+            Token::Ident(n) => { let found = match self.before { Before::Colon => n.eq_ignore_ascii_case("root").then_some("scope"), Before::Start => n.eq_ignore_ascii_case("html").then_some(":scope"), Before::Other => None }; if let Some(new) = found { self.seen.push((from.byte_index(), to.byte_index(), new)); } Before::Other }
+            Token::Colon => Before::Colon,
+            Token::WhiteSpace(_) | Token::Comma | Token::Delim('>' | '+' | '~') => Before::Start,
+            Token::Comment(_) => return,
+            _ => Before::Other,
+        };
+    }
+    /// 大括號裡。後面接著大括號的一段是選擇器，其他是宣告；`animation-name:root` 不能換。
+    fn block<'i>(&mut self, p: &mut Parser<'i>) -> Res<'i> {
+        let (start, mut first) = (self.seen.len(), true);
+        let mut rule = true;
+        self.before = Before::Start;
+        loop {
+            let (at, from) = (p.current_source_location(), p.position());
+            let Ok(t) = p.next_including_whitespace_and_comments().cloned() else { self.seen.truncate(start); self.before = Before::Other; return Ok(()) };
+            if first && !matches!(t, Token::WhiteSpace(_) | Token::Comment(_)) { first = false; rule = is_rule(&t); }
+            self.root(&t, from, p.position());
+            let end = match t { Token::Semicolon => Some(false), Token::CurlyBracketBlock => Some(rule), _ => None };
+            if let Some(selector) = end { self.settle(start, selector); }
+            self.token(t, p, at)?;
+            if end.is_some() { first = true; self.before = Before::Start; }
+        }
+    }
+    fn settle(&mut self, start: usize, selector: bool) { let l = self.seen.split_off(start); if selector { self.roots.extend(l); } }
     /// 字型的名稱要以 `skin-` 開頭，才不會蓋掉對話框用的系統字型。
     fn font_face<'i>(&mut self, p: &mut Parser<'i>) -> Res<'i> {
         let (mut last, mut names) = (None, false);
@@ -118,10 +159,12 @@ impl Check<'_> {
     }
 }
 fn skip(p: &mut Parser<'_>) { while p.next().is_ok() {} }
+/// `@media (…)` 的條件與 `--x: { … }` 都不是選擇器。
+fn is_rule(first: &Token) -> bool { match first { Token::AtKeyword(_) => false, Token::Ident(n) => !n.starts_with("--"), _ => true } }
 
 /// 通過時回傳送給畫面的版本。`exists` 是 skin 裡有沒有這個檔案。
 pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<CssProblem>> {
-    let mut c = Check { problems: vec![], exists };
+    let mut c = Check { problems: vec![], exists, roots: vec![], seen: vec![], before: Before::Start };
     if css.len() > MAX_CSS { return Err(vec![CssProblem { line: 1, column: 1, rule: CssRule::TooLarge, text: String::new() }]); }
     let css = css.trim_start_matches('\u{feff}');
     // 很多工具會在第一行加上編碼。這裡一律是 UTF-8，所以換成空白，行號不變。
@@ -145,11 +188,14 @@ pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<Css
             _ => {}
         }
         // 前半段是選擇器或條件，接著一定是大括號。
+        let (rule, start) = (is_rule(&t), c.seen.len());
+        c.before = Before::Start;
+        c.root(&t, from, p.position());
         let mut next = Some((t, at));
         let closed = loop {
-            let (t, at) = match next.take() { Some(x) => x, None => { let at = p.current_source_location(); match p.next_including_whitespace_and_comments().cloned() { Ok(t) => (t, at), Err(_) => break false } } };
+            let (t, at) = match next.take() { Some(x) => x, None => { let (at, from) = (p.current_source_location(), p.position()); match p.next_including_whitespace_and_comments().cloned() { Ok(t) => { c.root(&t, from, p.position()); (t, at) } Err(_) => break false } } };
             let r = match t {
-                Token::CurlyBracketBlock => { if p.parse_nested_block(|p| if face { c.font_face(p) } else { c.walk(p) }).is_err() { c.add(at, CssRule::Unbalanced, ""); } break true; }
+                Token::CurlyBracketBlock => { c.settle(start, rule); if p.parse_nested_block(|p| if face { c.font_face(p) } else { c.block(p) }).is_err() { c.add(at, CssRule::Unbalanced, ""); } break true; }
                 // 沒有大括號的 @ 規則（例如 @import）；一開始已經記下來了。
                 Token::Semicolon => break false,
                 Token::AtKeyword(n) if n == END => { c.add(at, CssRule::Unbalanced, ""); break false; }
@@ -160,7 +206,11 @@ pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<Css
         };
         if !closed && c.problems.is_empty() { c.add(at, CssRule::Unbalanced, slice(&p, from)); }
         let to = if lift { &mut top } else { &mut scoped };
-        to.push_str(p.slice_from(from));
+        // 巢狀的規則先記下來，所以要排回原本的順序
+        let mut done = from.byte_index();
+        c.roots.sort_unstable();
+        for (a, b, new) in c.roots.drain(..) { to.push_str(&text[done..a]); to.push_str(new); done = b; }
+        to.push_str(&text[done..p.position().byte_index()]);
         to.push('\n');
     }
     if !ended && c.problems.is_empty() { let at = p.current_source_location(); c.add(at, CssRule::Unbalanced, ""); }
@@ -224,6 +274,17 @@ mod tests {
         }
         assert_eq!(rules("@import 'x';"), [CssRule::AtRule]);
         assert_eq!(rules("@media all{@layer app{a{b:c}}}"), [CssRule::AtRule]);
+    }
+
+    #[test]
+    fn root_selectors_work_inside_the_scope() {
+        let body = |s: &str| { let o = run(s).unwrap(); let (_, b) = o.split_once("{\n").unwrap(); b.strip_suffix("\n}\n").unwrap_or(b).to_string() };
+        for (a, b) in [
+            (":root{--a:1}", ":scope{--a:1}"), ("html{--a:1}", ":scope{--a:1}"), (":ROOT[data-page='songs'] a,HTML > body{b:c}", ":scope[data-page='songs'] a,:scope > body{b:c}"), (r":r\6f ot{b:c}", ":scope{b:c}"),
+            (":is(:root,html) a{b:c}", ":is(:scope,:scope) a{b:c}"), ("@media (hover){:root{b:c}html{d:e}}", "@media (hover){:scope{b:c}:scope{d:e}}"), ("a{b:c;:root &{d:e}f:g}", "a{b:c;:scope &{d:e}f:g}"), (":root{:root &{a:b}}", ":scope{:scope &{a:b}}"),
+        ] { assert_eq!(body(a), b, "{a}"); }
+        for s in ["a{animation-name:root}", "a{b:root;c:html}", "a{--x:root{b:c}}", ".html #html [html] [a=html] :html{b:c}", "a::root{b:c}", "@container x style(--b:root){a{b:c}}", "/* :root */a{b:':root'}"] { let b = body(s); if s != "a::root{b:c}" { assert!(!b.contains("scope"), "{s}: {b}"); } }
+        assert!(run("@keyframes root{from{a:root}}").unwrap().contains("@keyframes root{from{a:root}}"));
     }
 
     #[test]
