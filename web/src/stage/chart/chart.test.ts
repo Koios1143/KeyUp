@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Chart, Line, Note, Part } from '@/lib/api/types';
 import { canBreak, countdown, fillX, karaokeSlots, wrap } from './lyrics';
 import { OctaveFold, Track } from './hits';
-import { above, interlude, lineTimed, prepare, visibleNotes } from './prepare';
+import { above, interlude, lineTimed, prepare, skippable, visibleNotes } from './prepare';
 
 const line = (id: string, a: number, b: number, part: Part = 'a', background = false): Line => ({ id, start_ms: a, end_ms: b, part, background, tokens: [{ text: id, start_ms: a, end_ms: b, confidence: 1 }], translations: {}, origin: 'user', confidence: 1 });
 const note = (a: number, b: number, midi = 60, part: Part = 'a'): Note => ({ start_ms: a, end_ms: b, midi, part, confidence: 1 });
@@ -122,4 +122,15 @@ describe('lyrics without word timing', () => {
   });
   it('keeps word timing where it exists', () => { const l = line('1', 0, 1000, '好'); expect(lineTimed(l)).toBe(false); expect(lineTimed({ ...l, tokens: [{ ...l.tokens[0], end_ms: 400 }, { ...l.tokens[0], start_ms: 400 }] })).toBe(false); });
   it('returns plain lyrics as text, without timed lines', () => { const p = prepare(chart([line('1', 0, 0, '第一句'), line('2', 0, 0, '第二句')])); expect(p.lines).toEqual([]); expect(p.text).toHaveLength(2); expect(interlude(p, 1000)).toBeNull(); });
+});
+
+describe('skipping the parts nobody sings', () => {
+  const p = prepare(chart([line('1', 20000, 22000), line('2', 23000, 25000), line('3', 45000, 48000)])), at = (t: number, rate = 1) => skippable(p, t, rate, 70000);
+  it('leaves four seconds before the next line', () => { expect(at(0)).toEqual({ kind: 'intro', to: 16000 }); expect(at(30000)).toEqual({ kind: 'interlude', to: 41000 }); });
+  it('keeps four real seconds at any speed', () => { expect(at(0, 0.5)?.to).toBe(18000); expect(at(0, 1.5)?.to).toBe(14000); });
+  it('goes to the end after the last line', () => expect(at(50000)).toEqual({ kind: 'outro', to: 70000 }));
+  it('waits for the end of a line, and never appears while someone sings', () => { expect(at(21000)).toBeNull(); expect(at(22500)).toBeNull(); expect(at(25500)).toBeNull(); expect(at(48500)).toBeNull(); expect(at(26100)?.kind).toBe('interlude'); });
+  it('is not offered for a few seconds', () => { expect(at(14000)).toBeNull(); expect(at(68000)).toBeNull(); });
+  it('counts backing vocals between two lines', () => { const q = prepare(chart([line('1', 0, 2000), line('2', 12000, 14000, 'a', true), line('3', 30000, 31000)])); expect(skippable(q, 4000, 1, 40000)?.to).toBe(8000); });
+  it('does nothing without timed lyrics', () => { expect(skippable(prepare(chart([])), 0, 1, 70000)).toBeNull(); expect(skippable(prepare(chart([line('1', 0, 0), line('2', 0, 0)])), 0, 1, 70000)).toBeNull(); });
 });

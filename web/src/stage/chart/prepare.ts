@@ -110,3 +110,17 @@ export function interlude(p: Prepared, t: number): Interlude | null {
   let end = 0; for (let i = 0; i < p.paragraphs.length; i++) { const q = p.paragraphs[i]; if (t < q.start) return t >= end && q.start - end >= GAP_MS ? { start: end, end: q.start, intro: i === 0 } : null; if (t < q.end) return null; end = q.end; }
   return null;
 }
+
+/** 跳過後，離下一句還有多少時間準備（實際時間，不是歌曲時間）。 */
+const READY_MS = 4000;
+/** 唱完後等一下才能跳，尾音才評得到分。 */
+const TAIL_MS = 1000;
+/** 省不到這麼久就不用跳。 */
+const WORTH_MS = 3000;
+export type Rest = { kind: 'intro' | 'interlude' | 'outro'; /** 跳到哪裡 */ to: number };
+/** 現在沒有人要唱，而且值得跳過的一段。沒有時間的歌詞分不出來，一律不跳。 */
+export function skippable(p: Prepared, t: number, rate: number, duration: number): Rest | null {
+  if (!p.paragraphs.length) return null; const i = p.paragraphs.findIndex((q) => t < q.end + TAIL_MS * rate), q = p.paragraphs[i];
+  const rest: Rest = q ? { kind: i ? 'interlude' : 'intro', to: q.start - READY_MS * rate } : { kind: 'outro', to: duration };
+  return rest.to - t >= WORTH_MS * rate ? rest : null;
+}

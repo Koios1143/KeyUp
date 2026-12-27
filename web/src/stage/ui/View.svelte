@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Eye, Mic } from '@lucide/svelte';
+  import { Eye, FastForward, Mic } from '@lucide/svelte';
   import { singerColors } from '../render/colors';
   import { onMount, untrack } from 'svelte';
   import type { Judge, Part, Technique } from '@/lib/api/types';
@@ -19,7 +19,7 @@
   import { keyText } from '@/lib/ui/format';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { inviteUrl } from '@/pages/room/invite';
-  import { interlude, lineAt } from '../chart/prepare';
+  import { interlude, skippable, type Rest, lineAt } from '../chart/prepare';
   import { stageIn, stageOut } from '@/lib/ui/motion';
   import { stageBack } from '@/app/stage-back.svelte';
   import { previewer } from '@/pages/songs/preview.svelte';
@@ -58,7 +58,7 @@
   import StaticLyrics from './StaticLyrics.svelte';
 
   const mock = import.meta.env.MODE === 'mock', query = new URLSearchParams(location.search), stage = new Stage({ mics: !mock || query.has('mic') }), HIDE_MS = 3000, INFO_MS = 9000;
-  let root = $state<HTMLElement>(), laneEl = $state<HTMLCanvasElement>(), lyricEl = $state<HTMLCanvasElement>(), W = $state(innerWidth), H = $state(innerHeight), shown = $state(false), castOpen = $state(false), panel = $state<Panel>(null), micOpen = $state(false), songsOpen = $state(false), inviteOpen = $state(false), roomOpen = $state(false), leaving = $state(false), wordless = $state(false), editing = $state(false), full = $state(false), loopFrom = $state<number | null>(null), now = $state<Part | null>(null), gap = $state<{ intro: boolean; left: number } | null>(null), dockH = $state(0), fonts = $state(0), edited = $state.raw<Layout | null>(null), fresh = $state(true), lineText = $state('');
+  let root = $state<HTMLElement>(), laneEl = $state<HTMLCanvasElement>(), lyricEl = $state<HTMLCanvasElement>(), W = $state(innerWidth), H = $state(innerHeight), shown = $state(false), castOpen = $state(false), panel = $state<Panel>(null), micOpen = $state(false), songsOpen = $state(false), inviteOpen = $state(false), roomOpen = $state(false), leaving = $state(false), wordless = $state(false), editing = $state(false), full = $state(false), loopFrom = $state<number | null>(null), now = $state<Part | null>(null), gap = $state<{ intro: boolean; left: number } | null>(null), rest = $state.raw<Rest | null>(null), dockH = $state(0), fonts = $state(0), edited = $state.raw<Layout | null>(null), fresh = $state(true), lineText = $state('');
   let staticEl = $state<HTMLElement>(); let hideAt = 0, last = 0, tone = 0; const perf = new Perf(), governor = new Governor(); let level = $state(0), video = $state(false); let lane = $state.raw<LaneView | null>(null), lyrics = $state.raw<LyricsView | null>(null);
   /** 一起唱時左邊有即時排名。直向的畫面放不下，唱的人改成在分數下面寫名次。 */
   const boarded = $derived(stage.together && stage.scored && stage.singers.length > 1 && (!(H > W) || stage.watching));
@@ -137,7 +137,7 @@
     return () => { gone = true; off?.(); cancelAnimationFrame(raf); removeEventListener('resize', size); document.removeEventListener('fullscreenchange', fs); stage.dispose(); delete (window as unknown as Record<string, unknown>).__stage; };
   });
   /** 每秒五次就夠的狀態：輪到誰、間奏剩多久、報讀歌詞。 */
-  function side(pos: number) { const p = stage.prep; if (!p) { now = null; gap = null; return; } const i = lineAt(p, pos), l = i < 0 ? null : p.lines[i], part = l && l.start_ms - pos < 2500 ? l.part : null; if (part !== now) { now = part; rtc.setActivePart(part); } const g = interlude(p, pos), left = g ? Math.ceil((g.end - pos) / 1000 / stage.rate) : 0; if (g && left > 3 && g.end - g.start > 8000) { if (gap?.left !== left) gap = { intro: g.intro, left }; } else if (gap) gap = null; const s = l && pos >= l.start_ms ? l.tokens.map((x) => x.text).join('') : ''; if (s && s !== lineText) lineText = s; }
+  function side(pos: number) { const p = stage.prep; if (!p) { now = null; gap = null; rest = null; return; } const r = song && !room.transport?.loop_ms ? skippable(p, pos, stage.rate, song.duration_ms) : null; if (r?.kind !== rest?.kind || r?.to !== rest?.to) rest = r; const i = lineAt(p, pos), l = i < 0 ? null : p.lines[i], part = l && l.start_ms - pos < 2500 ? l.part : null; if (part !== now) { now = part; rtc.setActivePart(part); } const g = interlude(p, pos), left = g ? Math.ceil((g.end - pos) / 1000 / stage.rate) : 0; if (g && left > 3 && g.end - g.start > 8000) { if (gap?.left !== left) gap = { intro: g.intro, left }; } else if (gap) gap = null; const s = l && pos >= l.start_ms ? l.tokens.map((x) => x.text).join('') : ''; if (s && s !== lineText) lineText = s; }
 
   // ---- 操作 ----
   /** 聲音由主機播放時，離開這個畫面不會讓歌停下來，由使用者決定。別的舞台還開著，或不能控制這首歌時，直接離開。 */
@@ -153,6 +153,7 @@
   }
   function fullscreen() { const el = document.documentElement; if (document.fullscreenElement) void document.exitFullscreen(); else void el.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); }
   function loop() { const tr = room.transport; if (!tr) return; if (tr.loop_ms) { clearLoop(); return; } if (loopFrom === null) { loopFrom = stage.pos; return; } const [a, b] = [loopFrom, stage.pos].sort((x, y) => x - y); if (b - a < 1000) return; room.send({ type: 'set_loop', loop_ms: [a, b] }); loopFrom = null; }
+  function skipRest() { if (rest) stage.seek(rest.to); }
   function clearLoop() { loopFrom = null; if (stage.practice) stage.stopPractice(); else room.send({ type: 'set_loop', loop_ms: null }); }
   // 從歌曲資料頁或成績頁的「練習」進來：?song=<id>&practice=<句子 id，或 1 表示第一句>。
   let drill = query.get('practice'); $effect(() => { const p = stage.prep; if (!drill || !p?.lines.length || stage.simple || (phase !== 'ready' && phase !== 'singing') || room.current?.song.id !== query.get('song')) return; const i = p.lines.findIndex((l) => l.id === drill); drill = null; untrack(() => stage.practise(Math.max(0, i))); });
@@ -172,7 +173,7 @@
     if (e.key === 'Enter' && !onControl) { const b = main(); if (singing) { toggle(); wake(); } else b?.click(); e.preventDefault(); return; }
     if (e.key === ' ' && !(onControl && el.matches('input[type=checkbox], input[type=radio]'))) { e.preventDefault(); if (singing) { toggle(); wake(); } else main()?.click(); return; }
     if (e.key === 'f' || e.key === 'F') { fullscreen(); return; } if (!singing || !room.transport) return; const tr = room.transport, k = e.key.toLowerCase(); let did = true;
-    if (('-_=+'.includes(k) && !stage.tunable) || ('rna'.includes(k) && !stage.disrupt)) wake(); else if (k === '-' || k === '_') room.send({ type: 'set_key', key: Math.max(-12, tr.key - 1) }); else if (k === '=' || k === '+') room.send({ type: 'set_key', key: Math.min(12, tr.key + 1) }); else if (k === '[' || k === 'pageup') section(-1); else if (k === ']' || k === 'pagedown') section(1); else if (k === 'r') room.send({ type: 'restart' }); else if (k === 'n') room.send({ type: 'skip' }); else if (k === 'a') loop(); else if (k === 'm') panel = panel === 'mix' ? null : 'mix'; else if (k === 'k') panel = panel === 'key' ? null : 'key'; else if (k === 'v') toggleLead(); else if (k === ',' || k === '.') stage.nudge(k === ',' ? -100 : 100);
+    if (('-_=+'.includes(k) && !stage.tunable) || ('rnas'.includes(k) && !stage.disrupt)) wake(); else if (k === '-' || k === '_') room.send({ type: 'set_key', key: Math.max(-12, tr.key - 1) }); else if (k === '=' || k === '+') room.send({ type: 'set_key', key: Math.min(12, tr.key + 1) }); else if (k === '[' || k === 'pageup') section(-1); else if (k === ']' || k === 'pagedown') section(1); else if (k === 'r') room.send({ type: 'restart' }); else if (k === 'n') room.send({ type: 'skip' }); else if (k === 's') skipRest(); else if (k === 'a') loop(); else if (k === 'm') panel = panel === 'mix' ? null : 'mix'; else if (k === 'k') panel = panel === 'key' ? null : 'key'; else if (k === 'v') toggleLead(); else if (k === ',' || k === '.') stage.nudge(k === ',' ? -100 : 100);
     else if (k === 'l') { if (skin.controls('lyrics', 'layout')) toast(t('skin.locked')); else { prefs.ui.lyrics.layout = cycle(['karaoke', 'scroll', 'on_pitch'], ui.lyrics.layout); prefs.save(); } } else if (k === 'p') { if (skin.controls('pitch', 'style')) toast(t('skin.locked')); else { prefs.ui.pitch.style = cycle(['line', 'curve', 'dots', 'bars', 'off'], ui.pitch.style); prefs.save(); } } else did = false; if (did) { e.preventDefault(); wake(); }
   }
   const toggle = () => { const on = room.transport?.playing; if (on ? stage.adjust : stage.play) room.send({ type: on ? 'pause' : 'play' }); }, locked = $derived(stage.st.locked && !!stage.engine && phase !== 'idle' && stage.engine.kind === 'browser');
@@ -205,6 +206,7 @@
     {#if layout.code.visible}<div data-skin="room-code" class={['el', 'note', alignOf(layout.code)]} style={css('code')}><span class="cut num">{t('stage.room', { url, code: room.room.code })}</span></div>{/if}
     {#if layout.progress.visible && song && !dock}<div class="el prog" data-skin="progress" style={css('progress')}><i style:transform="scaleX({Math.min(1, stage.pos / song.duration_ms)})"></i></div>{/if}
     {#if gap && !stage.practice && !dock}<p class="rest num">{gap.intro ? t('stage.intro') : t('stage.interlude')}<b>{gap.left}</b></p>{/if}
+    {#if rest && stage.disrupt && !stage.practice && !editing && !words}<div class="jump" style:top="{Math.max(0.2, layout.lyrics.visible ? layout.lyrics.y : 0.7) * 100}%" style:transform="translateY(calc(-100% - 12px))"><Button onclick={skipRest}><FastForward size={20} />{t(`common.skip_rest.${rest.kind}`)}</Button></div>{/if}
     {#if wordless && stage.noChart && wordsOn}<p class="wordless" role="status" style:top="{(layout.lyrics.y + layout.lyrics.h * 0.5) * 100}%" style:transform="translate(-50%, calc(-50% - {lift}px))">{t('stage.no_lyrics')}</p>{/if}
     {#if stage.practice}{const pr = $derived(stage.practice)}<p class="prac" role="status" style:top="{(portrait ? 0.158 : 0.115) * 100}%"><b>{pr.listen ? t('stage.practice.listen') : t('stage.practice.sing')}</b>{#if pr.take?.score}<span class="num">{t('stage.practice.score', { n: Math.round(pr.take.score.score) })}{t('common.sep.comma')}{t(`profile.result.tip.${pr.take.score.tip}`)}</span>{/if}</p>{/if}
     {#if stage.mute && !editing}<div class="ask" data-safe><Button variant="primary" onclick={() => { if (stage.micDenied) micOpen = true; else void stage.unlock(); }}><Mic size={20} />{t(stage.micDenied ? 'stage.ready.mic_denied' : 'stage.ready.mic_on')}</Button></div>{/if}
@@ -244,6 +246,8 @@
   .rest { position: absolute; right: 3%; bottom: calc(max(14px, 1.3vh) + var(--foot, 0px)); display: flex; align-items: baseline; gap: .5em; font-size: var(--tv); line-height: 1.2; font-weight: 700; color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); animation: rest .4s; } .rest b { color: var(--ink); min-width: 1.3em; text-align: right; } @keyframes rest { from { opacity: 0; } }
   .invite :global(.code) { font-size: 42px; } .invite :global(svg[role='img']) { width: 150px; }
   .board { position: absolute; left: 3.25%; pointer-events: none; } .seat { position: absolute; right: 3%; top: max(18px, 2.6vh); display: flex; align-items: center; gap: 14px; font-weight: 700; } .seat span { display: flex; align-items: center; gap: 8px; text-shadow: 0 1px 8px rgb(0 0 0 / .6); } .portrait .seat { top: calc(8px + env(safe-area-inset-top)); }
+  /* 放在控制列的感應範圍上面，滑鼠移過來時不會先叫出控制列 */
+  .jump { position: absolute; right: 3%; animation: rest .4s; }
   .ask { position: absolute; top: max(14px, 2vh); left: 50%; translate: -50%; }
   .wordless { position: absolute; left: 50%; max-width: 90%; font-size: var(--t-xl); font-weight: 700; text-align: center; text-shadow: 0 1px 10px rgb(0 0 0 / .7); }
   /* 電視從三公尺外看：1080p 時文字至少 28px */
