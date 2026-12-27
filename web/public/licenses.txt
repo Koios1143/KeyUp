@@ -1,12 +1,11 @@
-第三方軟體授權
-Third-party software licences
+Third-party software licenses
 
-本程式碼採用 MIT 或 Apache-2.0。以下是成品裡包含的第三方套件與授權全文。
-yt-dlp、FFmpeg、Deno、uv、cloudflared、Python 套件與模型不包含在成品裡，使用時才從原作者的網站下載。它們的授權列在最後面。
-MPL-2.0 套件的原始碼可從列出的網址取得，本程式沒有修改。
+KeyUp itself is available under MIT or Apache-2.0. These are the third-party packages in its builds, with their license texts.
+yt-dlp, FFmpeg, Deno, uv, cloudflared, the Python packages and the models are not part of the builds. They are downloaded from their publishers when needed, and their licenses are listed at the end.
+The source of the MPL-2.0 packages is available at the listed addresses. KeyUp does not modify it.
 
 ================================================================================
-套件清單 / Packages
+Packages
 ================================================================================
 
 @fontsource-variable/noto-sans-jp 5.3.2
@@ -1121,14 +1120,13 @@ zune-jpeg 0.5.19
     MIT    https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 
 ================================================================================
-動態表情圖案 / Animated emoji (web/src/lib/rtc/emoji)
+Animated emoji (web/src/lib/rtc/emoji)
 ================================================================================
 
 Animated Noto Emoji, Copyright Google LLC, CC BY 4.0
 https://googlefonts.github.io/noto-emoji-animation/
 https://creativecommons.org/licenses/by/4.0/legalcode
 
-縮小成 224 像素並降低影格率，另各取一格當靜止圖。
 Resized to 224 pixels with fewer frames; one frame of each is used as a still image.
 
 ================================================================================
@@ -1196,7 +1194,7 @@ crates/kara-dsp/NOTICE.md
   Its author allows commercial use, and adds that some of the training data does not, and that it is unsettled whether
   this reaches the weights.
 
-MIT licence text for SwiftF0:
+MIT license text for SwiftF0:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
 > associated documentation files (the "Software"), to deal in the Software without restriction,
@@ -1224,7 +1222,7 @@ crates/kara-lyrics/NOTICE.md
 - **Lyricify-Lyrics-Helper** (https://github.com/WXRIW/Lyricify-Lyrics-Helper) – Apache-2.0,
   Copyright WXRIW. Reference for the KRC key and endpoint parameters.
 
-MIT licence text for Unilyric:
+MIT license text for Unilyric:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
 > associated documentation files (the "Software"), to deal in the Software without restriction,
@@ -1242,14 +1240,14 @@ Apache-2.0 text: https://www.apache.org/licenses/LICENSE-2.0
 
 ## Embedded data (`data/*.bin`, built by `tools/build_data.py`)
 
-| File | Source | Licence |
+| File | Source | License |
 | --- | --- | --- |
 | `zh.bin` | mozillazg/pinyin-data and phrase-pinyin-data | MIT, Copyright (c) mozillazg |
 | `yue.bin` | rime-cantonese (CanCLID) – **attribution required** | CC BY 4.0; converted to a compact table |
 | `nan.bin` | iTaigi word list via ChhoeTaigi | CC0 1.0 |
 | `ja.bin`, readings of single characters | Unicode Unihan database | Unicode License v3 |
 
-The Japanese analyser is lindera (MIT) with the IPADIC dictionary (NAIST IPADIC licence, notice
+The Japanese analyser is lindera (MIT) with the IPADIC dictionary (NAIST IPADIC license, notice
 required in distributions). Chinese script conversion is ferrous-opencc (Apache-2.0) with OpenCC data.
 
 ## Online sources
@@ -1267,7 +1265,7 @@ workers/ml/NOTICE.md
 The worker is embedded in the program. These files contain code derived from other projects, reduced
 to inference and changed as described at the top of each file:
 
-| File | Derived from | Licence |
+| File | Derived from | License |
 | --- | --- | --- |
 | `kara_worker/nets/roformer.py` | https://github.com/lucidrains/BS-RoFormer | MIT, Copyright (c) 2023 Phil Wang |
 | `kara_worker/nets/roformer.py` | https://github.com/ZFTurbo/Music-Source-Separation-Training | MIT, Copyright (c) 2024 Roman Solovyev (ZFTurbo) |
@@ -1275,7 +1273,7 @@ to inference and changed as described at the top of each file:
 | `kara_worker/nets/firered.py` | https://github.com/FireRedTeam/FireRedASR2S | Apache-2.0, Copyright 2026 Xiaohongshu |
 | `kara_worker/nets/rmvpe.py` | https://github.com/Dream-High/RMVPE | Apache-2.0 |
 
-MIT licence text:
+MIT license text:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
 > associated documentation files (the "Software"), to deal in the Software without restriction,
@@ -1292,7 +1290,7 @@ MIT licence text:
 Apache-2.0 text: https://www.apache.org/licenses/LICENSE-2.0
 
 ================================================================================
-套件裡沒有附授權全文 / No licence text in the package
+No license text in the package
 ================================================================================
 
 alloc-stdlib 0.3.0: BSD-3-Clause, Copyright (c) Daniel Reiter Horn
@@ -1318,8 +1316,7 @@ webview2-com 0.39.1: MIT
 webview2-com-macros 0.8.1: MIT
 webview2-com-sys 0.39.1: MIT
 
-授權全文與下方其他採用相同授權的套件相同。
-The licence texts are the same as those of the other packages under the same licence below.
+Their license texts are the same as those of the other packages under the same license below.
 
 ================================================================================
 adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-trait 0.1.92, atomic-waker 1.1.2, camino 1.2.6, cargo_metadata 0.23.1, cargo-platform 0.3.3, ctor 1.0.15, daachorse 5.1.0, displaydoc 0.2.7, dtoa 1.0.11, dyn-clone 1.0.20, erased-serde 0.4.12, fastrand 2.5.0, flume 0.12.0, fs-err 3.3.3, itoa 1.0.19, lazy_static 1.5.1, minimal-lexical 0.2.1, once_cell 1.21.4, paste 1.0.15, pin-project-lite 0.2.19, proc-macro2 1.0.107, quote 1.0.47, rtrb 0.4.1, rustc-hash 2.1.5, rustversion 1.0.23, semver 1.0.28, seq-macro 0.3.6, serde 1.0.230, serde_core 1.0.230, serde_derive 1.0.230, serde_derive_internals 0.29.1, serde_json 1.0.157, serde_path_to_error 0.1.20, serde_repr 0.1.21, serde-untagged 0.1.9, servo_arc 0.5.0, siphasher 1.0.5, syn 2.0.119, syn 3.0.10, thiserror 2.0.24, thiserror-impl 2.0.24, tinyvec 1.13.3, typed-path 0.13.0, typeid 1.0.3, unicode-ident 1.0.27, unsafe-libyaml 0.2.11, utf8-zero 0.8.1, winnow 1.0.5, zmij 1.0.23
@@ -11386,29 +11383,25 @@ zopfli 0.8.4
    limitations under the License.
 
 ================================================================================
-Microsoft Visual C++ 執行階段（只在 Windows 版）/ Microsoft Visual C++ Runtime (Windows only)
+Microsoft Visual C++ Runtime (Windows only)
 ================================================================================
 
-msvcp140*.dll、vcruntime140*.dll，放在程式旁邊，供 ONNX Runtime、llama.cpp 與 PyTorch 使用。
-檔案未經修改，來自建置所用的 Visual Studio 的 VC\Redist 資料夾，依 Microsoft Visual Studio 授權條款的可轉散發程式碼規定隨附。著作權屬於 Microsoft Corporation。
-
 msvcp140*.dll and vcruntime140*.dll are placed next to the program for ONNX Runtime, llama.cpp and PyTorch.
-Unmodified files from the VC\Redist folder of the Visual Studio used for the build, distributed as Distributable Code under the Microsoft Visual Studio licence terms. Copyright (c) Microsoft Corporation. All rights reserved.
+Unmodified files from the VC\Redist folder of the Visual Studio used for the build, distributed as Distributable Code under the Microsoft Visual Studio license terms. Copyright (c) Microsoft Corporation. All rights reserved.
 
     https://learn.microsoft.com/visualstudio/releases/2026/redistribution
     https://visualstudio.microsoft.com/license-terms/
 
 ================================================================================
-工具（不包含在成品裡）/ Tools (not included)
+Tools (not included)
 ================================================================================
 
-獨立的程式，使用時從官方來源下載。
 Separate programs, downloaded from their publishers when needed.
 
 yt-dlp
-    執行檔 GPL-3.0-or-later（原始碼 Unlicense）    https://github.com/yt-dlp/yt-dlp
+    GPL-3.0-or-later as an executable (source: Unlicense)    https://github.com/yt-dlp/yt-dlp
 FFmpeg
-    Windows、Linux：LGPL-2.1-or-later；macOS：GPL-2.0-or-later    https://ffmpeg.org
+    LGPL-2.1-or-later on Windows and Linux, GPL-2.0-or-later on macOS    https://ffmpeg.org
 Deno
     MIT    https://github.com/denoland/deno
 cloudflared
@@ -11417,111 +11410,110 @@ uv
     Apache-2.0 OR MIT    https://github.com/astral-sh/uv
 
 ================================================================================
-模型（不包含在成品裡）/ Models (not included)
+Models (not included)
 ================================================================================
 
-由使用者選擇後，從原作者的網站下載。預設組合供個人使用；全部可商用的組合是 models.json 的 defaults.commercial。
 Downloaded from the original publishers on request. The default set is for personal use; defaults.commercial in models.json is the set for commercial use.
 
 ONNX Runtime 1.31.1
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://github.com/microsoft/onnxruntime
-HT-Demucs FT 人聲 ONNX
-    MIT    可商用 / commercial use allowed    預設 / default
+HT-Demucs FT vocals ONNX
+    MIT    commercial use allowed    default
     https://github.com/facebookresearch/demucs
 Mel-Band RoFormer (Kim) ONNX
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://huggingface.co/chibifire/mel-band-roformer-onnx
 BS-RoFormer Karaoke (lead / backing)
-    GPL-3.0    可商用 / commercial use allowed    預設 / default
+    GPL-3.0    commercial use allowed    default
     https://huggingface.co/anvuew/karaoke_bs_roformer
 SwiftF0
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://github.com/lars76/swift-f0
 Omnilingual ASR CTC 1B v2 int8 ONNX
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://github.com/facebookresearch/omnilingual-asr
 Qwen3.5 2B (Q4_K_M)
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/unsloth/Qwen3.5-2B-GGUF
 llama.cpp b13678
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://github.com/ggml-org/llama.cpp
 BS-RoFormer Leap Xe (vocals)
-    作者未標示授權 / no licence stated    不在可商用組合內 / not in the commercial set    預設 / default
+    no license stated    not in the commercial set    default
     https://huggingface.co/pcunwa/BS-Roformer-Leap
-HT-Demucs FT 人聲
-    MIT    可商用 / commercial use allowed
+HT-Demucs FT vocals
+    MIT    commercial use allowed
     https://github.com/facebookresearch/demucs
 Mel-Band RoFormer (Kim)
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://huggingface.co/KimberleyJSN/melbandroformer
 BS-RoFormer Karaoke (lead / backing)
-    GPL-3.0    可商用 / commercial use allowed    預設 / default
+    GPL-3.0    commercial use allowed    default
     https://huggingface.co/anvuew/karaoke_bs_roformer
 BS-RoFormer Duet (male / female)
-    CC-BY-NC-SA-4.0    不在可商用組合內 / not in the commercial set    預設 / default
+    CC-BY-NC-SA-4.0    not in the commercial set    default
     https://huggingface.co/Sucial/Chorus_Male_Female_BS_Roformer
 MelBand RoFormer Duet
-    作者未標示授權 / no licence stated    不在可商用組合內 / not in the commercial set    預設 / default
+    no license stated    not in the commercial set    default
     https://huggingface.co/DryPaintMan/MelBandRoformer-Duet
 FireRedASR2-AED
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://github.com/FireRedTeam/FireRedASR2S
 Qwen3-ASR 1.7B
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf
 Qwen3-ASR 0.6B
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf
 Cohere Transcribe 2
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/CohereLabs/cohere-transcribe-2.0
 Cohere Transcribe 2 Nano
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano
 Whisper large-v3
-    Apache-2.0    可商用 / commercial use allowed
+    Apache-2.0    commercial use allowed
     https://huggingface.co/openai/whisper-large-v3
 MMS forced aligner (300M)
-    CC-BY-NC-4.0    不在可商用組合內 / not in the commercial set    預設 / default
+    CC-BY-NC-4.0    not in the commercial set    default
     https://huggingface.co/MahmoudAshraf/mms-300m-1130-forced-aligner
 wav2vec2 XLSR-53 Japanese
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/jonatasgrosman/wav2vec2-large-xlsr-53-japanese
 HuBERT large (LS-960)
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/facebook/hubert-large-ls960-ft
 w2v-BERT 2.0 music lyrics CTC
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://huggingface.co/mrfakename/w2v-bert-2.0-music-lyrics-ctc
 RMVPE
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://huggingface.co/lj1995/VoiceConversionWebUI
 GAME 1.0.3 large
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://github.com/openvpi/GAME
 GAME 1.0.3 medium
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://github.com/openvpi/GAME
 GAME 1.0.3 small
-    MIT    可商用 / commercial use allowed
+    MIT    commercial use allowed
     https://github.com/openvpi/GAME
 Beat This! (final0)
-    MIT    可商用 / commercial use allowed    預設 / default
+    MIT    commercial use allowed    default
     https://github.com/CPJKU/beat_this
 FireRedVAD (speech / singing / music)
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/FireRedTeam/FireRedVAD
 FireRedLID
-    Apache-2.0    可商用 / commercial use allowed    預設 / default
+    Apache-2.0    commercial use allowed    default
     https://huggingface.co/FireRedTeam/FireRedLID
 
 ================================================================================
-Python 套件（不包含在成品裡）/ Python packages (not included)
+Python packages (not included)
 ================================================================================
 
-第一次使用模型時由 uv 從 PyPI 與 PyTorch 官方網站下載，授權全文在各套件裡。不同系統只會安裝其中一部分。
+Downloaded by uv from PyPI and the PyTorch site when models are first used. The license texts are inside the packages. Each system installs only some of them.
 
 annotated-doc 0.0.7
     MIT    https://github.com/fastapi/annotated-doc
@@ -11540,7 +11532,7 @@ cuda-bindings 13.5.1
 cuda-pathfinder 1.10.2
     Apache-2.0    https://github.com/NVIDIA/cuda-python
 cuda-toolkit 13.0.3.0
-    未標示    https://developer.nvidia.com/cuda-toolkit
+    not stated    https://developer.nvidia.com/cuda-toolkit
 filelock 4.7.0
     MIT    https://github.com/tox-dev/filelock
 flatbuffers 26.12.11
@@ -11592,9 +11584,9 @@ nvidia-cuda-cupti 13.0.85
 nvidia-cuda-nvrtc 13.0.88
     LicenseRef-NVIDIA-Proprietary    https://developer.nvidia.com/cuda-zone
 nvidia-cuda-runtime 13.0.96
-    未標示    https://developer.nvidia.com/cuda-zone
+    not stated    https://developer.nvidia.com/cuda-zone
 nvidia-cudnn-cu13 9.24.0.43
-    未標示    https://developer.nvidia.com/cuda-zone
+    not stated    https://developer.nvidia.com/cuda-zone
 nvidia-cufft 12.0.0.61
     LicenseRef-NVIDIA-Proprietary    https://developer.nvidia.com/cuda-zone
 nvidia-cufile 1.15.1.6
@@ -11608,11 +11600,11 @@ nvidia-cusparse 12.6.3.3
 nvidia-cusparselt-cu13 0.8.1
     NVIDIA Proprietary Software    https://developer.nvidia.com/cusparselt
 nvidia-nccl-cu13 2.30.7
-    未標示    https://developer.nvidia.com/cuda-zone
+    not stated    https://developer.nvidia.com/cuda-zone
 nvidia-nvjitlink 13.5.79
     LicenseRef-NVIDIA-Proprietary    https://pypi.org/project/nvidia-nvjitlink/
 nvidia-nvshmem-cu13 3.4.5
-    未標示    https://developer.nvidia.com/cuda-zone
+    not stated    https://developer.nvidia.com/cuda-zone
 nvidia-nvtx 13.0.85
     Apache 2.0    https://developer.nvidia.com/cuda-zone
 onnxruntime 1.32.0
@@ -11652,7 +11644,7 @@ setuptools 84.2.1
 shellingham 1.5.4
     ISC License    https://github.com/sarugaku/shellingham
 soundfile 0.14.0
-    BSD-3-Clause，內含 LGPL 的 libsndfile    https://github.com/bastibe/python-soundfile
+    BSD-3-Clause, contains libsndfile (LGPL)    https://github.com/bastibe/python-soundfile
 sympy 1.14.0
     BSD    https://sympy.org
 taibun 1.1.8

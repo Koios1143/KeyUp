@@ -2,8 +2,8 @@
   "id": "/",
   "name": "KeyUp Karaoke",
   "short_name": "KeyUp",
-  "description": "點歌、遙控與演唱",
-  "lang": "zh-Hant",
+  "description": "Request songs, control playback and sing",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -18,7 +18,7 @@
   ],
   "share_target": { "action": "/", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } },
   "shortcuts": [
-    { "name": "遙控", "url": "/remote" },
-    { "name": "匯入", "url": "/import" }
+    { "name": "Remote", "url": "/remote" },
+    { "name": "Import", "url": "/import" }
   ]
 }
