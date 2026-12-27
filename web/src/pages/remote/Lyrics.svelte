@@ -8,9 +8,9 @@
   import { readings } from '@/lib/ui/reading';
   import { currentLine, untimed } from './lines';
 
-  /** `full` 為完整歌詞，可捲動並點選句子跳段；否則只顯示目前與接下來幾句。沒有時間的歌詞只能捲動，不標示目前句。 */
+  /** `full` 為完整歌詞，可捲動並點選句子跳段；否則只顯示目前與接下來幾句，放不下的由外層裁掉。沒有時間的歌詞只能捲動，不標示目前句。 */
   let { lines, ms, lang = 'unknown', full = false, onseek }: { lines: Line[]; ms: number; /** 歌曲的語言，決定讀音顯示方式 */ lang?: Lang; full?: boolean; onseek?: (ms: number) => void } = $props();
-  const plain = $derived(untimed(lines)), at = $derived(plain ? -1 : currentLine(lines, ms)), near = $derived(lines.slice(Math.max(0, at), Math.max(0, at) + 4)), calm = matchMedia('(prefers-reduced-motion: reduce)').matches || prefs.ui.theme.reduce_motion;
+  const plain = $derived(untimed(lines)), at = $derived(plain ? -1 : currentLine(lines, ms)), near = $derived(lines.slice(Math.max(0, at), Math.max(0, at) + 6)), calm = matchMedia('(prefers-reduced-motion: reduce)').matches || prefs.ui.theme.reduce_motion;
   let box = $state<HTMLElement>(), follow = $state(true), first = true;
   // 對話框要先開啟才量得到高度，所以延到下一個畫面。
   $effect(() => { const i = Math.max(0, at); if (!full || !follow || plain) return; const id = requestAnimationFrame(() => { const el = box?.querySelector<HTMLElement>(`[data-i="${i}"]`); if (!el || !box?.clientHeight) return; box.scrollTo({ top: el.offsetTop - box.clientHeight * 0.36, behavior: first || calm ? 'auto' : 'smooth' }); first = false; }); return () => cancelAnimationFrame(id); });
@@ -33,7 +33,7 @@
 
 <style>
   .l { display: block; width: 100%; text-align: left; font-weight: 900; line-height: 1.32; color: rgb(255 255 255 / .5); overflow-wrap: anywhere; transition: color .25s; }
-  .near { display: grid; gap: 10px; align-content: end; } .near .l { font-size: 20px; } .near .l.on { font-size: 28px; color: rgb(255 255 255 / .62); }
+  .near { display: grid; gap: 10px; align-content: start; } .near .l { font-size: 20px; } .near .l.on { font-size: 28px; color: rgb(255 255 255 / .62); }
   .full { position: absolute; inset: 0; overflow-y: auto; padding: 30vh 0 50vh; -webkit-mask: linear-gradient(transparent, #000 12%, #000 88%, transparent); mask: linear-gradient(transparent, #000 12%, #000 88%, transparent); } .plain { padding: 8vh 0 20vh; } .full.plain .l { color: rgb(255 255 255 / .86); } .full .l { font-size: 26px; padding: 9px 0; } .full .l.on { color: rgb(255 255 255 / .62); } @media (hover: hover) { .full button:hover { color: rgb(255 255 255 / .8); } }
   .sung { color: #fff; } .now { background: linear-gradient(90deg, #fff var(--p), rgb(255 255 255 / .62) var(--p)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   rt { font-size: .42em; font-weight: 700; } .now rt { color: rgb(255 255 255 / .8); } .back { position: absolute; left: 0; right: 0; bottom: 20px; display: grid; justify-items: center; }
