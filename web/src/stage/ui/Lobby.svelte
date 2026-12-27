@@ -41,6 +41,8 @@
   function watch(on: boolean) { void stage.allowSound(); tell({ watching: on }); }
   const setKey = (k: number) => room.send({ type: 'set_key', key: Math.max(-12, Math.min(12, k)) });
   const recordable = $derived(open && !stage.watching && !!me?.profile && session.info?.features.recording !== false && (!song?.temporary || r.party.keep_requests)), recorded = $derived(!!item?.record && !item.unrecorded.includes(me?.profile?.id ?? ''));
+  /** 主持人可能是拿著手機遙控的那個人，皇冠標在他唱歌的那台 */
+  const boss = $derived(r.members.find((m) => m.id === r.host)?.profile?.id);
   const keyOf = (k: number) => (k ? t('together.key', { key: keyText(k) }) : keyText(0));
   const name = (m: Member | null | undefined) => m?.profile?.name ?? t('room.kind.singer'), score = (m: Member | null | undefined) => r.tonight.find((x) => x.profile.id === m?.profile?.id);
 </script>
@@ -73,7 +75,7 @@
       {#each singers as p, i (p.member?.id ?? i)}{const m = $derived(p.member)}{const s = $derived(open ? stateOf(p) : null)}{const total = $derived(score(m))}
         <Plank name="lobby-member" color={colors[p.part]} load={typeof s === 'number' ? s : null}>
           {#snippet mark()}{#if m?.profile?.avatar}<img src={m.profile.avatar} alt="" />{:else}{face(name(m))}{/if}{/snippet}
-          <span class="name"><b><span class="cut">{name(m)}</span>{#if m?.id === r.host}<Crown size={18} aria-label={t('together.host')} />{/if}{#if m?.id === room.memberId}<em>{t('together.you')}</em>{/if}</b><small class="soft num">{#if total}<span class="own">{t('together.tonight', { n: total.total.toFixed(1) })}</span>{/if}<span class={{ slim: !!total }}>{keyOf(m?.key ?? 0)}</span></small></span>
+          <span class="name"><b><span class="cut">{name(m)}</span>{#if m && (m.id === r.host || (m.profile && m.profile.id === boss))}<Crown size={18} aria-label={t('together.host')} />{/if}{#if m?.id === room.memberId}<em>{t('together.you')}</em>{/if}</b><small class="soft num">{#if total}<span class="own">{t('together.tonight', { n: total.total.toFixed(1) })}</span>{/if}<span class={{ slim: open || !!total }}>{keyOf(m?.key ?? 0)}</span></small></span>
           {#if open}<span class="k soft num">{keyOf(m?.key ?? 0)}</span>
           <span class={['st num', { ok: s === 'ready' }]}>{#if s === 'ready'}<Check size={20} aria-hidden="true" />{/if}{typeof s === 'number' ? t('together.loading', { n: s }) : t(`together.${s!}`)}</span>{/if}
         </Plank>
@@ -126,7 +128,7 @@
   @media (max-width: 899px), (orientation: portrait) {
     .bg { height: calc(330 * var(--u)) !important; object-position: 50% 20% !important; } .dim { height: calc(332 * var(--u)); background: linear-gradient(0deg, #08080a 2%, rgb(8 8 10 / .35) 55%, rgb(8 8 10 / .55)); } .lobby { display: block; overflow: auto; background: #08080a; padding: calc(150 * var(--u)) var(--gap) 190px; } .top { position: absolute; left: 8px !important; right: 8px !important; top: max(8px, env(safe-area-inset-top)) !important; gap: 4px !important; } .top h1 { font-size: 17px !important; } .wide, .code, .own, .k, .phones { display: none; } .slim { display: inline; }
     h2, h2.long { font-size: 36px; } h2.long { font-size: 28px; } .artist { font-size: 17px; } .key { margin-top: 14px; } .who { margin-top: 18px; --row: 64px; --mark: 58px; --mark-size: 22px; } .who > header { padding: 0; } .who ul { overflow: visible; gap: 8px; } .who ul > :global(li) { margin-left: 0 !important; } .name b { font-size: 17px; } .st { min-width: 0; font-size: 14px; } .aud { margin: 8px 0 0; padding: 0; } .queue { max-width: none; margin-top: 22px; } .queue li { height: 60px; } .cov { width: 72px; height: 44px; border-radius: 8px; }
-    .bar { position: fixed !important; height: auto !important; padding: 10px 20px calc(126px + env(safe-area-inset-bottom)) !important; background: linear-gradient(0deg, #08080a 70%, rgb(8 8 10 / .88)) !important; gap: 12px !important; font-size: 14px; } .say { font-size: 14px; } .mic > :global([role='meter']) { width: 72px; }
+    .bar { position: fixed !important; height: auto !important; padding: 10px 20px calc(126px + env(safe-area-inset-bottom)) !important; background: linear-gradient(0deg, #08080a 70%, rgb(8 8 10 / .96)) !important; gap: 12px !important; font-size: 14px; } .say { font-size: 14px; } .mic > :global([role='meter']) { width: 72px; }
     .big { position: fixed !important; left: 20px; right: 20px !important; bottom: calc(66px + env(safe-area-inset-bottom)) !important; } .big button { width: 100% !important; height: 56px !important; border-radius: 99px !important; display: flex !important; align-items: center; justify-content: center; gap: 10px !important; font-size: 18px !important; } .big b { font-size: 28px !important; } .big :global(svg) { width: 24px !important; height: 24px !important; } .swap { display: block; position: fixed; left: 20px; right: 20px; bottom: calc(12px + env(safe-area-inset-bottom)); }
   }
 </style>

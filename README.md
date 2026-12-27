@@ -71,7 +71,7 @@ The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.m
 | Recording and video | Choose for each song whether to record it, and anybody can opt out. Listen to the voices together or separately, and export a landscape or portrait MP4 with lyrics, singer cards and an optional pitch line. Made in the browser, nothing is uploaded |
 | Sound | Key and speed changes, guide vocals, microphone effects, echo cancelling and howling suppression |
 | Phones | Scan a QR code to queue songs, control the stage, send animated reactions or use the phone as a microphone. No app, no account needed |
-| Rooms | One host with a TV, singing alone, or online rooms with people elsewhere |
+| Rooms | One host with a TV, singing alone, or online rooms where friends elsewhere sing the same song and compare scores |
 | Several computers | One machine can sing, another store the library, and others with a GPU make new songs, up to eight at the same time |
 | Editor | Correct lyrics, timing and notes by hand. Export and import songs as `.kara` |
 

@@ -598,3 +598,24 @@ Also not in the file: sign-ins, API tokens, compute host pairings, `ice_servers`
 - `delay_ms` is null when neither says anything reliable, or when both contradict each other.
 
 **Video** is drawn and encoded in the browser with the stage's own lyric renderer (WebCodecs, H.264, BT.709 in limited range on every device), the sound comes from `/mix`. The file never leaves the device that exports it. A clip is drawn from the same schedule as the whole song, so pictures, sound and running score match that part of it; nothing is scored again. A sound-only export is the file from `/mix`. Exports run one after another in the tab that started them, also while other pages are open, and wait while a song plays on a stage in the same browser.
+
+## Singing the same song together online (0.3, requested by the owner)
+`RoomMode::Together` is the default of new online rooms. Everybody sings the whole song at the same time on their own device, singers do not hear each other, and the scores are compared. `turns`, `split` and `chain` stay available as other ways to sing. The mode can only be changed between songs.
+
+**Waiting room** (`phase` = `ready`):
+- The singers are everybody who is connected, not a `viewer` and not `watching`, at most `MAX_TOGETHER` (8) people. Somebody with several devices counts once, on the device with the stage. Others watch. The server writes the list into `current.singers` and gives everybody a part, which is only a colour here.
+- `set_member` carries `ready`, `watching`, `loaded` (0-100) and `key`; fields that are left out do not change. Everybody sets their own. The host can only make somebody watch.
+- When everybody is ready and has loaded the song, the server sets `Room.starts_at` 4 seconds ahead (server clock). It is cleared when somebody takes it back, joins or loses the song. `play` of the host starts with those who are ready.
+- `Room.round` counts the songs of the evening.
+
+**While singing:**
+- `Member.key` is the key of one person: `set_key` changes only the sender, or the stage of the same person when it comes from a phone. `Transport.key` stays 0. The mix, the guide voice and filling in are kept on the device and ignored by the server.
+- Only the host (or the owner) can pause, seek, repeat, skip and change the speed. The person who requested the song can skip it in the waiting room.
+- `pitch` goes only to those who watch, `live` to everybody. The server replaces the part with the one it gave the sender.
+- `watching: true` during the song leaves it. Reloading the page or a lost connection does not: the place is kept and the song goes on.
+
+**Results:** `Room.tonight` (`Standing[]`) adds up the scores of the evening; `was` is the rank before this song. They are shown for at least 20 seconds. `dismiss_result` counts for the sender only; the next waiting room opens when everybody is back or the time is over.
+
+**Voices:** a singer sends their voice to those who watch (at most 6 listeners, about 165 kbit/s each), only while the song plays. Nobody is heard in the waiting room. Somebody who watches chooses whom to hear; the music plays in the key most of them use and the other voices are moved to it.
+
+**Listening to it afterwards:** when the singers used different keys, `/voice?with={performance id}` returns the voice moved to the key of that performance, and `/mix` does the same, so a take always sounds in one key.
