@@ -253,8 +253,8 @@ export class Stage {
   async rest(ms: number) { const e = this.engine; if (e?.playing) await e.hush?.(ms); if ((this.role === 'host' || this.role === 'native') && this.adjust && room.transport?.playing && room.room?.phase === 'singing') room.send({ type: 'pause' }); }
   private tell(playing: boolean, position_ms: number) { this.told = { playing, position_ms, at: socket.now(), rate: this.rate }; room.send({ type: 'position', position_ms, playing }); }
   private flush() { for (const [part, frames] of this.outbox) if (frames.length) rtc.sendPitch(part, frames.splice(0, 100)); }
-  /** 每個畫面呼叫一次，回傳喇叭此刻的位置。 */
-  tick(): number { const p = (this.engine?.position() ?? 0) + (this.engine?.playing ? this.screenDelay * this.rate : 0); if (Math.abs(p - this.pos) > 160) this.pos = p; return p; }
+  /** 每個畫面呼叫一次，回傳喇叭此刻的位置。開唱前的空檔是負的。 */
+  tick(): number { const p = (this.engine?.position() ?? 0) + (this.engine?.playing ? this.screenDelay * this.rate : 0); const shown = Math.max(0, p); if (Math.abs(shown - this.pos) > 160) this.pos = shown; return p; }
   /** 待機畫面的「再唱一次」：一小時內最後播完或切掉的歌。 */
   get lastSung(): QueueItem | null { const h = room.room?.history?.[0]; return h && socket.now() - h.finished_at < 3_600_000 ? h.item : null; }
   /** 用同樣的歌手與 Key 重新開始。 */

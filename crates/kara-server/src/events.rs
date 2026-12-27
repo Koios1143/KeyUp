@@ -136,6 +136,8 @@ pub async fn native_audio(app: AppState) {
     let (mut sent, mut mics): (Option<Transport>, Vec<MicConfig>) = (None, vec![]);
     let (mut slots, mut plan): (Vec<SingerSlot>, Option<String>) = (vec![], None);
     let mut take = Recording::default();
+    // 開唱前的空檔結束、該出聲的時刻。
+    let mut begin: Option<tokio::time::Instant> = None;
     // 引擎正在用的譜面，以及那時的歌曲資料。歌可以先唱、音高晚一點才算好，好了要換上去。
     let (mut charted, mut song): (Option<Chart>, Option<Song>) = (None, None);
     if app.native_active() {
@@ -146,9 +148,11 @@ pub async fn native_audio(app: AppState) {
     loop {
         tokio::select! {
             _ = app.shutdown.cancelled() => { app.services.audio.close(); return }
+            _ = tokio::time::sleep_until(begin.unwrap_or_else(tokio::time::Instant::now)), if begin.is_some() => { begin = None; room.poke.notify_one(); }
             _ = room.poke.notified() => {
+                begin = None;
                 if !app.native_active() { if loaded.take().is_some() { app.services.audio.stop(); } sent = None; continue; }
-                let (current, transport, now_mics, phase) = { let g = room.lock(); (g.room.current.clone(), g.room.transport.clone(), g.room.mics.clone(), g.room.phase) };
+                let (current, mut transport, now_mics, phase) = { let g = room.lock(); (g.room.current.clone(), g.room.transport.clone(), g.room.mics.clone(), g.room.phase) };
                 if now_mics != mics { update_mics(&*app.services.audio, &mics, &now_mics); mics = now_mics; }
                 let Some(item) = current.filter(|_| phase != RoomPhase::Result) else {
                     if loaded.take().is_some() { app.services.audio.stop(); }
@@ -166,7 +170,7 @@ pub async fn native_audio(app: AppState) {
                     (slots, plan) = (item.singers.clone(), divided);
                     song = Some(item.song.clone());
                     let r = match stage_load(&app, &item).await {
-                        Ok(l) => { charted = l.chart.clone(); app.services.audio.load(l).await }
+                        Ok(l) => { charted = l.chart.clone(); room.lock().set_sings_at(&item.id, charted.as_ref()); app.services.audio.load(l).await }
                         Err(e) => Err(e),
                     };
                     if let Err(e) = r {
@@ -185,7 +189,7 @@ pub async fn native_audio(app: AppState) {
                     // 已經有音高的歌唱到一半不換，分數才不會重來。
                     if phase == RoomPhase::Ready || charted.as_ref().is_none_or(|c| c.notes.is_empty()) {
                         match stage_load(&app, &item).await {
-                            Ok(l) if l.chart.is_some() && l.chart != charted => { charted = l.chart.clone(); app.services.audio.set_chart(l); }
+                            Ok(l) if l.chart.is_some() && l.chart != charted => { charted = l.chart.clone(); room.lock().set_sings_at(&item.id, charted.as_ref()); app.services.audio.set_chart(l); }
                             Ok(_) => {}
                             Err(e) => tracing::warn!("chart of {}: {e}", item.song.id),
                         }
@@ -193,6 +197,12 @@ pub async fn native_audio(app: AppState) {
                 }
                 if item.singers != slots { app.services.audio.set_singers(&item.singers, app.settings().difficulty); slots = item.singers.clone(); }
                 take.update(&app, &item);
+                // 開唱前的空檔：引擎停在開頭，時間到再播放。
+                let ahead = -transport.position_at(now_ms());
+                if ahead > 0.0 {
+                    if transport.playing { begin = Some(tokio::time::Instant::now() + std::time::Duration::from_secs_f64(ahead / transport.rate as f64 / 1000.0)); }
+                    (transport.playing, transport.position_ms) = (false, 0.0);
+                }
                 if sent.as_ref() != Some(&transport) { app.services.audio.set_transport(&transport); sent = Some(transport); }
             }
             e = rx.recv() => {
