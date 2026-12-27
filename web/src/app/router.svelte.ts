@@ -58,7 +58,7 @@ class Router {
     this.at = replace ? this.at : Math.random().toString(36).slice(2); history[replace ? 'replaceState' : 'pushState']({ k: this.at }, '', to); this.top = true; this.read();
   }
   /** 換好頁面後才捲到最上面，舊頁面淡出時不會先跳一下。 */ private top = false;
-  settle() { if (!this.top) return; this.top = false; const y = this.lists.get(this.path) ?? 0; if (y) this.restore(y); else scrollTo(0, 0); }
+  settle() { if (!this.top) return; this.top = false; /* 帶著搜尋字詞進來的是另一份清單，從頭看 */ const y = location.search ? 0 : this.lists.get(this.path) ?? 0; if (y) this.restore(y); else scrollTo(0, 0); }
   back(fallback = '/') { if (history.length > 1) history.back(); else this.go(fallback, true); }
 }
 export const router = new Router();
