@@ -7,9 +7,9 @@ import type { UiLanguage } from "./UiLanguage";
 
 export type UiPrefs = { theme: ThemePrefs, pitch: PitchPrefs, lyrics: LyricPrefs, stage: StagePrefs, 
 /**
- * 點歌與插播前先確認，避免誤點。
+ * 點歌與插播前先確認並選演唱者。預設直接點，點完的面板可以取消。
  */
-confirm_add: boolean, 
+confirm_first: boolean, 
 /**
  * 介面語言。沒有選過時依裝置的語言。
  */

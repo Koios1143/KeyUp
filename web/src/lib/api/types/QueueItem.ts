@@ -4,7 +4,12 @@ import type { Relay } from "./Relay";
 import type { SingerSlot } from "./SingerSlot";
 import type { Song } from "./Song";
 
-export type QueueItem = { id: string, song: Song, requested_by?: Profile | null, singers: Array<SingerSlot>, key: number, rate: number, 
+export type QueueItem = { id: string, song: Song, 
+/**
+ * 還在準備，值是匯入工作的編號；可以唱時為 null。輪到時先唱後面已經準備好的歌。
+ * 歌還沒下載完時，`song` 只有歌名、歌手與長度，`song.id` 是工作編號。
+ */
+job_id?: string | null, requested_by?: Profile | null, singers: Array<SingerSlot>, key: number, rate: number, 
 /**
  * 這次要不要顯示音高與評分。
  */
@@ -24,4 +29,8 @@ unrecorded: Array<string>,
 /**
  * 這次演唱時顯示大家送來的反應。
  */
-reactions: boolean, };
+reactions: boolean, 
+/**
+ * 只點一次的歌，唱完後留在曲庫。
+ */
+keep: boolean, };

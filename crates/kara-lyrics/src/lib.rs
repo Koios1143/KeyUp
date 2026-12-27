@@ -30,13 +30,14 @@ pub mod parts;
 pub mod providers;
 pub mod rank;
 pub mod readings;
+pub mod romaji;
 pub mod service;
 pub mod sung;
 pub mod text;
 pub mod types;
 pub mod verify;
 
-pub use annotate::{AnnotateOptions, MandarinRuby, annotate, annotate_with, convert_script, roman_of};
+pub use annotate::{AnnotateOptions, MandarinRuby, annotate, annotate_with, convert_script};
 pub use error::{LyricsError, Result};
 pub use formats::{LyricFormat, export_chart};
 pub use identify::{IDENTIFIED, Identified, SongGuess, is_meaningful_name, query_from_file_name};

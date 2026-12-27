@@ -37,7 +37,7 @@
         {:else if p.style === 'dots'}{#each notes as n (n.id)}<path d="M{n.a + 8} {n.y}H{n.b - 6}" stroke-width="12" stroke-dasharray="0 26" />{/each}
         {:else}{#each notes as n (n.id)}<rect x={n.a + 2} y={n.y - 14} width={Math.max(4, n.b - n.a - 5)} height="28" rx="9" stroke-width="2.5" fill="rgb(255 255 255 / .22)" />{/each}{/if}
       </g>
-      <path d="M{HEAD} {H * 0.06}V{H * 0.96}" stroke="rgb(255 255 255 / .3)" stroke-width="2" />
+      {#if p.show_start}<path d="M{HEAD} {H * 0.06}V{H * 0.96}" stroke="rgb(255 255 255 / .6)" stroke-width="3" />{/if}
       <path d={trail} fill="none" stroke="var(--a)" stroke-width={p.style === 'bars' ? 12 : 8} stroke-linecap="round" stroke-linejoin="round" />
       {#if dot !== null}<circle cx={HEAD} cy={y(dot)} r="13" fill="var(--a)" />{/if}
       {#if p.show_techniques}{#each notes.slice(0, 2) as n, i (n.id)}{#if n.b < HEAD}<TechniqueMark kind={i ? 'vibrato' : 'scoop'} look={p.technique_style} x={(n.a + n.b) / 2 - 24} y={l.layout === 'on_pitch' ? n.y + 18 : n.y - 66} width="48" height="48" color="var(--a)" />{/if}{/each}{/if}

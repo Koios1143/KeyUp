@@ -339,6 +339,8 @@ async fn reasons_for_a_question() {
     assert_eq!(doubts(with(DURATION + 8000, "Song", "Singer"), simple()).await, [Doubt::LengthDiffers]);
     assert_eq!(doubts(with(DURATION * 2, "Song", "Singer"), simple()).await, [], "cut short");
     assert_eq!(doubts(with(DURATION, "Song (Live)", "Singer"), simple()).await, [Doubt::OtherVersion]);
+    // Another song of the same singer, as long as this one: nobody listens, so it is not shown.
+    assert!(doubts(with(DURATION, "Other", "Singer"), simple()).await.contains(&Doubt::NoLyrics));
     assert!(doubts(|r| r.lyrics.sheets.lock().unwrap().clear(), simple()).await.contains(&Doubt::NoLyrics));
     // What was heard fits, so neither length nor version matters.
     assert_eq!(doubts(with(DURATION - 15_000, "Song (Live)", "Singer"), request("https://example.com/abc")).await, []);

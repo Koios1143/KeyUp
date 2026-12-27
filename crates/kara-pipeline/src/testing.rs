@@ -13,7 +13,7 @@ pub const LYRICS: &str = "2000|hello my world\n8000|sing with me now\n14000|hell
 
 pub fn song(id: &str) -> Song {
     Song {
-            mode: Default::default(), temporary: false, duet: None, duet_model: None, confirmed: true, away: false,
+            mode: Default::default(), temporary: false, duet: None, duet_model: None, confirmed: true, away: false, hide_lyrics: false,
         id: id.into(), title: "Title".into(), title_reading: None, artist: "Artist".into(), artist_reading: None, album: None, year: None, lang: Lang::En, duration_ms: DURATION, bpm: None, musical_key: None, tags: vec![],
         source: SourceRef { platform: Platform::Youtube, url: None, external_id: Some(format!("ext-{id}")), uploader: None }, stems: BTreeMap::new(), video: None, cover: None, color: None, preview_ms: 0, sections: vec![],
         range: None, difficulty: None, difficulty_parts: None, contour: None, parts: 1, readiness: Readiness::default(), quality: ChartQuality::default(), added_at: 1.0, added_by: None, play_count: 0, last_played_at: None,
@@ -153,7 +153,7 @@ impl LyricsPort for FakeLyrics {
         Ok(self.known.lock().unwrap().iter().map(|(t, a, s)| Named { guess: SongGuess { title: (*t).into(), artist: (*a).into(), source: GuessSource::Heard, confidence: 0.5, origin: Some(LyricOrigin::Netease) }, sheet: s.clone(), only_singer: true }).collect())
     }
     fn same_artist(&self, a: &str, b: &str) -> bool { if self.recorded.lock().unwrap().is_empty() { !a.is_empty() && a == b } else { crate::adapters::same_artist(a, b) } }
-    fn title_fit(&self, a: &str, b: &str) -> f32 { if !self.recorded.lock().unwrap().is_empty() { return crate::adapters::title_fit(a, b) } f32::from(u8::from(crate::names::same(a, b))) }
+    fn title_fit(&self, a: &str, b: &str) -> f32 { if !self.recorded.lock().unwrap().is_empty() { return crate::adapters::title_fit(a, b) } let name = |s: &str| s.split(" (").next().unwrap_or_default().to_string(); f32::from(u8::from(crate::names::same(&name(a), &name(b)))) }
     fn parse(&self, text: &str, origin: LyricOrigin) -> Result<Sheet> { Ok(sheet(origin, "", text)) }
     fn verify(&self, s: &Sheet, heard: &[HeardSegment], lang: Lang, _: u32, _: &CancellationToken) -> Result<Verified> {
         let h: Vec<String> = heard.iter().flat_map(|h| bag(&h.text)).collect();
@@ -290,7 +290,7 @@ impl Rig {
         let hi = Quality::High;
         let caps = Capabilities { separate: hi, split_backing: false, transcribe: hi, align: hi, melody: hi, detect_language: hi, languages: vec![Lang::En, Lang::Ja], notes: vec![] };
         let engine = Arc::new(FakeEngine { script: script.clone(), caps: Mutex::new(caps), heard: Mutex::new(LYRICS.into()), read: Default::default(), langs: Default::default(), lid: Mutex::new((Lang::En, 0.9)), missing: Default::default(), permits: Default::default(), instead: Default::default(), expected: Default::default() });
-        let settings = ImportSettings { max_video_height: 720, keep_original_audio: true, lyric_providers: vec!["lrclib".into()], cookies_file: None, proxy: None, storage_limit_gb: None, confirm: kara_core::ConfirmMode::Never };
+        let settings = ImportSettings { max_video_height: 720, keep_original_audio: true, lyric_providers: vec!["lrclib".into()], cookies_file: None, mode: Default::default(), proxy: None, storage_limit_gb: None, confirm: kara_core::ConfirmMode::Never };
         let p = open(dir.path(), &script, &lyrics, &engine, &settings);
         let rx = p.subscribe();
         Self { dir, script, lyrics, engine, settings, p, rx }
@@ -329,4 +329,4 @@ pub fn open_with(dir: &Path, media: Arc<dyn MediaPort>, lyrics: &Arc<FakeLyrics>
 fn open(dir: &Path, script: &Arc<Script>, lyrics: &Arc<FakeLyrics>, engine: &Arc<FakeEngine>, settings: &ImportSettings) -> Arc<Pipeline> {
     open_with(dir, Arc::new(FakeMedia { script: script.clone() }), lyrics, engine, settings)
 }
-pub fn request(url: &str) -> ImportRequest { ImportRequest { source: ImportSource::Url { url: url.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: Some("ROOM".into()), playlist_id: None, mode: Default::default(), temporary: false, for_room: false, max_minutes: None } }
+pub fn request(url: &str) -> ImportRequest { ImportRequest { source: ImportSource::Url { url: url.into() }, title: None, artist: None, lang: None, keep_video: None, lyrics: None, enqueue_room: Some("ROOM".into()), playlist_id: None, mode: Default::default(), temporary: false, for_room: false, max_minutes: None, duration_ms: None, shown_title: None, keep: None } }

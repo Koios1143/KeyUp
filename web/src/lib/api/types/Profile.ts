@@ -12,6 +12,6 @@ title?: string | null, card: ProfileCard, has_pin: boolean,
  */
 pending: boolean, 
 /**
- * 這個帳號的待唱上限，取代 `party.max_per_person`：沒有值用一般規則，0 是不限。只有房主看得到。
+ * 這個帳號的待唱上限，取代 `party.max_per_person`：沒有值用一般規則，0 是不限。只有房主與本人看得到。
  */
 queue_limit?: number, level: number, created_at: number, last_seen_at?: number | null, };

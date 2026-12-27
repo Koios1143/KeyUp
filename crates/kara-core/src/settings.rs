@@ -206,6 +206,9 @@ model! {
         pub storage_limit_gb: Option<f32>,
         #[serde(default)]
         pub confirm: ConfirmMode,
+        /// 新歌的處理方式。`Simple` 給跑不動模型的主機：不分離、不核對歌詞，也沒有音高與評分。
+        #[serde(default)]
+        pub mode: crate::ImportMode,
     }
 }
 model! {
@@ -283,6 +286,10 @@ model! {
         /// 同一首歌可以重複排在待唱清單。
         pub allow_duplicates: bool,
         pub max_per_person: Option<u32>,
+        /// 待唱清單最多幾首，1–200；null 是不限。擁有者不受限制。
+        pub max_queue: Option<u32>,
+        /// 一次貼上或加入整份歌單時最多幾首，1–50；null 是不限。擁有者不受限制。
+        pub max_list_songs: Option<u32>,
         /// 點歌與加入新歌的長度上限，5–30 分鐘。擁有者不受限制。
         pub max_song_minutes: u32,
         /// 點一次的歌唱完後留在曲庫，成績也留紀錄。
@@ -298,6 +305,8 @@ pub fn longer_than(ms: u32, minutes: u32) -> bool { ms > minutes.saturating_mul(
 impl PartySettings {
     /// 這個人點歌與加入新歌的長度上限（分鐘）。
     pub fn song_limit(&self, who: Option<&Profile>) -> Option<u32> { (!who.is_some_and(|p| p.role == Role::Owner)).then_some(self.max_song_minutes) }
+    /// 這個人一次能加入幾首歌。
+    pub fn list_limit(&self, who: Option<&Profile>) -> Option<u32> { self.max_list_songs.filter(|_| !who.is_some_and(|p| p.role == Role::Owner)) }
     /// 這個人能不能點這麼長的歌。
     pub fn check_length(&self, who: Option<&Profile>, ms: u32) -> Result<(), ApiError> {
         match self.song_limit(who) { Some(n) if longer_than(ms, n) => Err(ApiError::song_too_long(n)), _ => Ok(()) }
@@ -378,7 +387,7 @@ impl Default for SingerDefaults {
     fn default() -> Self { Self { guide_level: 0.15, fill_in: false } }
 }
 impl Default for PartySettings {
-    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), stage_tuning: StageTuning::Person, allow_duplicates: true, max_per_person: None, max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: ReactionLevel::Full } }
+    fn default() -> Self { use PartyLevel::*; Self { fair_queue: false, can_skip: Members, can_once: Everyone, can_import: Members, can_insert: Members, can_reorder: Members, can_control: Members, can_sing: Everyone, can_clear: Members, can_lock: Members, start_countdown_s: 4, host_name: crate::PRODUCT_NAME.into(), singer_defaults: SingerDefaults::default(), stage_tuning: StageTuning::Person, allow_duplicates: true, max_per_person: None, max_queue: Some(20), max_list_songs: Some(5), max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: ReactionLevel::Full } }
 }
 
 // ---- 介面自訂。跟著使用者帳號走 ----
@@ -429,7 +438,7 @@ model! {
     pub enum TechniqueStyle { Line, #[default] Color, Badge }
 }
 model! {
-    pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, pub show_judge: bool, pub seconds_ahead: f32,
+    pub struct PitchPrefs { pub style: PitchStyle, pub height: f32, pub show_tail: bool, pub show_grid: bool, /** 在播放位置畫一條直線，音符碰到時開口唱 */ #[serde(default)] pub show_start: bool, pub show_judge: bool, pub seconds_ahead: f32,
         #[serde(default)]
         pub technique_style: TechniqueStyle,
         /// 偵測到技巧時，在那個音的上面畫符號。
@@ -459,9 +468,9 @@ model! {
 }
 model! {
     pub struct UiPrefs { pub theme: ThemePrefs, pub pitch: PitchPrefs, pub lyrics: LyricPrefs, pub stage: StagePrefs,
-        /// 點歌與插播前先確認，避免誤點。
-        #[serde(default = "on")]
-        pub confirm_add: bool,
+        /// 點歌與插播前先確認並選演唱者。預設直接點，點完的面板可以取消。
+        #[serde(default)]
+        pub confirm_first: bool,
         /// 介面語言。沒有選過時依裝置的語言。
         #[serde(default)]
         pub language: Option<UiLanguage>,
@@ -472,10 +481,10 @@ impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             theme: ThemePrefs { preset: "mono".into(), colors: ["#ffffff", "#9ccaff", "#ffc9d6", "#ffd99c", "#ffffff"].map(String::from).to_vec(), glass_opacity: 0.54, glass_blur_px: 34.0, radius_px: 14.0, font: "noto-sans".into(), density: Density::Normal, reduce_motion: false, motion: Some(Motion::Full) },
-            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6.0, technique_style: TechniqueStyle::Color, show_techniques: true, show_technique_count: true },
+            pitch: PitchPrefs { style: PitchStyle::Line, height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6.0, technique_style: TechniqueStyle::Color, show_techniques: true, show_technique_count: true },
             lyrics: LyricPrefs { layout: LyricLayout::Karaoke, scale: 1.0, ruby: ruby(), roman: false, translation: Some("zh-Hant".into()), outline: 0.0, idle_opacity: 0.6, chinese_reading: ChineseReading::Zhuyin },
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
-            confirm_add: true,
+            confirm_first: false,
             language: None,
         }
     }
@@ -496,7 +505,7 @@ impl AppSettings {
             models: ModelSettings { tier: ModelTier::Auto, languages: languages(), overrides: BTreeMap::new(), start_vram_mb: None, wait_for_vram: true, parallel_jobs: 1, mirror: None, split_backing: true, read_titles: true, compute_hosts: vec![], prefer_hosts: true },
             library_host: None,
             network: NetworkSettings { port: 7800, lan: s != Scenario::Personal, https: if s == Scenario::Personal { HttpsMode::Off } else { HttpsMode::SelfSigned }, https_port: 7843, cert_path: None, key_path: None, public_url: None, ice_servers: vec![] },
-            import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always },
+            import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always, mode: Default::default() },
             party: PartySettings { fair_queue: console, ..Default::default() },
             backgrounds: BackgroundSettings::default(),
             difficulty: Difficulty::Normal,
@@ -675,9 +684,9 @@ mod tests {
     fn old_party_settings_allow_every_reaction_and_length() {
         let mut v = serde_json::to_value(PartySettings { reactions: ReactionLevel::Off, max_song_minutes: 5, keep_requests: true, ..Default::default() }).unwrap();
         assert_eq!(v["reactions"], "off");
-        for k in ["reactions", "max_song_minutes", "keep_requests"] { v.as_object_mut().unwrap().remove(k); }
+        for k in ["reactions", "max_song_minutes", "keep_requests", "max_queue", "max_list_songs"] { v.as_object_mut().unwrap().remove(k); }
         let p: PartySettings = serde_json::from_value(v).unwrap();
-        assert_eq!((p.reactions, p.max_song_minutes, p.keep_requests), (ReactionLevel::Full, 30, false));
+        assert_eq!((p.reactions, p.max_song_minutes, p.keep_requests, p.max_queue, p.max_list_songs), (ReactionLevel::Full, 30, false, Some(20), Some(5)));
     }
     #[test]
     fn a_length_that_a_site_rounds_down_still_fits() {

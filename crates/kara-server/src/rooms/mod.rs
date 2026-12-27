@@ -199,14 +199,15 @@ impl App {
                 // 他還在匯入、準備自動點的歌也取消。
                 self.waiting().retain(|_, l| { l.retain(|w| w.room != room.id || w.by.is_none() || w.who() != who.as_ref()); !l.is_empty() });
                 self.save_waiting().await;
+                if who.is_some() { self.with_room(room, |r, _, _| r.drop_preparing(|i| i.requested_by.as_ref().map(|p| &p.id) == who.as_ref())); }
                 Ok(())
             }
-            ClientMessage::Enqueue { song_id, key, next, singers, relay, record, reactions } => self.enqueue(room, Some(member), None, false, &song_id, Wish { key, next, singers, relay, record, reactions }).await,
+            ClientMessage::Enqueue { song_id, key, next, singers, relay, record, reactions } => self.enqueue(room, Some(member), None, false, &song_id, Wish { key, next, singers, relay, record, reactions, keep: false }).await,
             ClientMessage::Finished { result } => self.finished(room, Some(member), result, vec![]).await,
-            ClientMessage::UpdateItem { item_id, key, rate, scoring, singers, reactions } => {
+            ClientMessage::UpdateItem { item_id, key, rate, scoring, singers, reactions, keep } => {
                 let singers = match singers { Some(s) => Some(self.resolve_singers(room, s).await?), None => None };
                 let notes = if singers.is_some() { self.notes(room, Some(&item_id), singers.iter().flatten()).await } else { Notes::default() };
-                Ok(self.with_notes(room, notes, |r, ctx, _| r.apply(member, ClientMessage::UpdateItem { item_id, key, rate, scoring, singers, reactions }, ctx))?)
+                Ok(self.with_notes(room, notes, |r, ctx, _| r.apply(member, ClientMessage::UpdateItem { item_id, key, rate, scoring, singers, reactions, keep }, ctx))?)
             }
             ClientMessage::SetRelay { item_id, relay } => {
                 let notes = self.notes(room, Some(&item_id), &[]).await;
@@ -317,42 +318,77 @@ impl App {
         if song.away {
             // 太長的不必下載。
             self.settings().party.check_length(profile.as_ref().or(me.as_ref().and_then(|m| m.profile.as_ref())), song.duration_ms)?;
-            return self.fetch_first(room, me, profile, trusted, &song.id, w).await;
+            return self.fetch_first(room, me, profile, trusted, song, w).await;
         }
-        let Wish { key, next, singers, relay, record, reactions } = w;
         if !song.readiness.playable { return Err(AppError::new(ErrorCode::SongNotReady, "song is not ready to play")); }
         let by = profile.or(me.as_ref().and_then(|m| m.profile.clone()));
-        let singers = if singers.is_empty() { vec![SingerSlot { part: Part::A, profile: by.clone(), mic_id: None, member_id: me.as_ref().map(|m| m.id.clone()) }] } else { self.resolve_singers(room, singers).await? };
+        let next = w.next;
+        let (item, prefs, notes) = self.make_item(room, me.as_ref(), by, song, w).await?;
+        let by = member.map(str::to_string).or_else(|| item.requested_by.as_ref().and_then(|p| room.lock().present(&p.id).map(|m| m.id.clone())));
+        Ok(self.with_notes(room, notes, |r, ctx, _| r.enqueue(by.as_deref(), trusted, item, prefs, next, ctx))?)
+    }
+    async fn make_item(self: &Arc<Self>, room: &Arc<RoomCell>, me: Option<&Member>, by: Option<Profile>, song: Song, w: Wish) -> ApiResult<(QueueItem, ItemPrefs, Notes)> {
+        let Wish { key, next: _, singers, relay, record, reactions, keep } = w;
+        let singers = if singers.is_empty() { vec![SingerSlot { part: Part::A, profile: by.clone(), mic_id: None, member_id: me.map(|m| m.id.clone()) }] } else { self.resolve_singers(room, singers).await? };
         // 個人偏好與音域只在獨唱時套用。
         let taste = self.taste(match &singers[..] { [SingerSlot { profile, .. }] => profile.as_ref(), _ => None }).await?;
         let (mut item, mut prefs) = taste.item(song, by, singers, key);
         item.relay = relay;
         item.reactions = reactions.unwrap_or(true);
+        item.keep = keep && item.song.temporary;
         if let Some(on) = record { (item.record, prefs.record_set) = (on && self.settings().features.recording, true); }
         // 線上房間可能預設接力，所以兩個人以上都要準備。
         let outlines = if item.singers.len() > 1 { self.outlines(vec![item.song.clone()]).await } else { Default::default() };
         let notes = Notes { outlines, ..self.people(item.singers.iter().filter_map(|s| Some(s.profile.as_ref()?.id.clone()))).await };
-        let by = member.map(str::to_string).or_else(|| item.requested_by.as_ref().and_then(|p| room.lock().present(&p.id).map(|m| m.id.clone())));
-        Ok(self.with_notes(room, notes, |r, ctx, _| r.enqueue(by.as_deref(), trusted, item, prefs, next, ctx))?)
+        Ok((item, prefs, notes))
     }
-    /// 歌還在歌曲庫主機：先下載，完成後再點。規則和直接點歌相同，先檢查一次才不會白下載。
-    /// 完成後會回到 `enqueue`，所以這裡的型別要寫明。
-    fn fetch_first<'a>(self: &'a Arc<Self>, room: &'a Arc<RoomCell>, me: Option<Member>, profile: Option<Profile>, trusted: bool, song: &'a str, wish: Wish) -> futures_util::future::BoxFuture<'a, ApiResult<()>> { Box::pin(async move {
-        let by = profile.or(me.as_ref().and_then(|m| m.profile.clone()));
+    /// 歌還要準備：先在待唱清單佔一個位置，並登記在 `waiting`。規則和直接點歌相同。
+    /// 同一個人已經在等同一個工作時不會佔兩個。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn reserve(self: &Arc<Self>, room: &Arc<RoomCell>, me: Option<&Member>, by: Option<Profile>, trusted: bool, job: &ImportJob, song: Song, wish: Wish) -> ApiResult<()> {
         let who = by.as_ref().map(|p| p.id.clone());
         let mine = |w: &crate::state::Waiting| w.room == room.id && w.who() == who.as_ref();
-        let waiting = self.waiting().values().flatten().filter(|w| mine(w)).count();
-        room.lock().may_queue(me.as_ref().map(|m| m.id.as_str()), trusted, by.as_ref(), waiting, &self.ctx())?;
-        let job = self.services.imports.submit(crate::compute::library::request(song), who.clone()).await?;
+        // 沒有登入的人分不出是不是同一位，各算一次。
+        let had: Vec<Id> = self.waiting().get(&job.id).into_iter().flatten().filter(|w| who.is_some() && mine(w)).filter_map(|w| w.item.clone()).collect();
+        let placed = { let g = room.lock(); had.iter().any(|i| g.queued(i)) };
+        if placed { return Ok(()); }
+        let next = wish.next;
+        let (mut item, prefs, notes) = self.make_item(room, me, by.clone(), song, wish.clone()).await?;
+        item.job_id = Some(job.id.clone());
+        let id = item.id.clone();
         {
             let mut g = self.waiting();
             let l = g.entry(job.id.clone()).or_default();
-            // 沒有登入的人分不出是不是同一位，各算一次。
-            if who.is_none() || !l.iter().any(mine) { l.push(crate::state::Waiting { room: room.id.clone(), by, trusted, since: now_ms(), wish }); }
+            if who.is_some() { l.retain(|w| !mine(w)); }
+            l.push(crate::state::Waiting { room: room.id.clone(), by: by.clone(), trusted, since: now_ms(), item: Some(id.clone()), wish });
         }
+        let member = me.map(|m| m.id.clone()).or_else(|| who.as_ref().and_then(|p| room.lock().present(p).map(|m| m.id.clone())));
+        // 送出的同時可能剛好被請出房間。
+        let r = if who.as_ref().is_some_and(|w| room.lock().is_blocked(w, now_ms())) { Err(AppError::forbidden("removed from the room")) }
+            else { self.with_notes(room, notes, |r, ctx, _| r.enqueue(member.as_deref(), trusted, item, prefs, next, ctx)).map_err(Into::into) };
+        if r.is_err() { self.waiting().retain(|_, l| { l.retain(|w| w.item.as_ref() != Some(&id)); !l.is_empty() }); }
         self.save_waiting().await;
+        r?;
+        // 工作可能在登記前就已完成（例如曲庫已有同一首）。
         crate::events::try_enqueue(self, &job.id).await;
         Ok(())
+    }
+    /// 佔著位置的歌可以唱了。位置已經不在就算了。
+    pub async fn fill(self: &Arc<Self>, room: &Arc<RoomCell>, item: &str, song: Song) -> ApiResult<()> {
+        let singers: Vec<SingerSlot> = { let g = room.lock(); g.room.queue.iter().find(|i| i.id == item).map(|i| i.singers.clone()).unwrap_or_default() };
+        let outlines = if singers.len() > 1 { self.outlines(vec![song.clone()]).await } else { Default::default() };
+        let notes = Notes { outlines, ..self.people(singers.iter().filter_map(|s| Some(s.profile.as_ref()?.id.clone()))).await };
+        self.with_notes(room, notes, |r, ctx, _| r.fill(item, song, ctx))?;
+        Ok(())
+    }
+    /// 歌還在歌曲庫主機：先下載，完成後再點。規則和直接點歌相同，先檢查一次才不會白下載。
+    /// 完成後會回到 `enqueue`，所以這裡的型別要寫明。
+    fn fetch_first<'a>(self: &'a Arc<Self>, room: &'a Arc<RoomCell>, me: Option<Member>, profile: Option<Profile>, trusted: bool, song: Song, wish: Wish) -> futures_util::future::BoxFuture<'a, ApiResult<()>> { Box::pin(async move {
+        let by = profile.or(me.as_ref().and_then(|m| m.profile.clone()));
+        let who = by.as_ref().map(|p| p.id.clone());
+        room.lock().may_queue(me.as_ref().map(|m| m.id.as_str()), trusted, by.as_ref(), 0, &self.ctx())?;
+        let job = self.services.imports.submit(crate::compute::library::request(&song.id), who).await?;
+        self.reserve(room, me.as_ref(), by, trusted, &job, song, wish).await
     }) }
     async fn taste(&self, p: Option<&Profile>) -> ApiResult<Taste> {
         let s = self.settings();
@@ -372,15 +408,17 @@ impl App {
         let (count, mut list, mut long) = (list.items.len(), list, None);
         list.items.retain(|i| match i.song.as_ref().map(|s| party.check_length(me.profile.as_ref(), s.duration_ms)) { Some(Err(e)) => { long = Some(e); false } _ => true });
         if count > 0 && list.items.is_empty() && let Some(e) = long { return Err(e.into()); }
+        if shuffle { for i in (1..list.items.len()).rev() { list.items.swap(i, random_below(i as u32 + 1) as usize); } }
+        // 一次最多加入幾首由擁有者設定；還在處理的歌不算。
+        if let Some(n) = party.list_limit(me.profile.as_ref()) { list.items.retain(|i| i.song.as_ref().is_some_and(|s| s.away || s.readiness.playable)); list.items.truncate(n as usize); }
         // 還在歌曲庫主機的歌先下載，各自完成後加入。
-        let away: Vec<(Id, Option<i8>)> = list.items.iter().filter_map(|i| Some((i.song.as_ref().filter(|s| s.away)?.id.clone(), i.key.map(|k| k.clamp(-12, 12) as i8)))).collect();
+        let away: Vec<(Song, Option<i8>)> = list.items.iter().filter_map(|i| Some((i.song.as_ref().filter(|s| s.away)?.clone(), i.key.map(|k| k.clamp(-12, 12) as i8)))).collect();
         let fetching = !away.is_empty();
-        for (id, key) in away { self.fetch_first(room, Some(me.clone()), None, false, &id, Wish { key, ..Default::default() }).await?; }
+        for (id, key) in away { self.fetch_first(room, Some(me.clone()), None, false, id, Wish { key, ..Default::default() }).await?; }
         // 還在處理的歌略過，處理完可以再加一次。
-        let mut songs: Vec<(Song, Option<i8>)> = list.items.into_iter().filter_map(|i| Some((i.song.filter(|s| s.readiness.playable)?, i.key.map(|k| k.clamp(-12, 12) as i8)))).collect();
+        let songs: Vec<(Song, Option<i8>)> = list.items.into_iter().filter_map(|i| Some((i.song.filter(|s| s.readiness.playable)?, i.key.map(|k| k.clamp(-12, 12) as i8)))).collect();
         if songs.is_empty() && fetching { return Ok(()); }
         if songs.is_empty() { return Err(AppError::new(ErrorCode::SongNotReady, "no song in this playlist is ready to play")); }
-        if shuffle { for i in (1..songs.len()).rev() { songs.swap(i, random_below(i as u32 + 1) as usize); } }
         let taste = self.taste(me.profile.as_ref()).await?;
         let slot = SingerSlot { part: Part::A, profile: me.profile.clone(), mic_id: None, member_id: Some(me.id.clone()) };
         let items = songs.into_iter().map(|(s, key)| taste.item(s, me.profile.clone(), vec![slot.clone()], key)).collect();
@@ -428,9 +466,9 @@ impl App {
         let unknown = self.unknown(recordings.iter().flat_map(|t| t.people.iter().cloned())).await;
         let (recordings, gone): (Vec<_>, Vec<_>) = recordings.into_iter().partition(|t| t.people.is_disjoint(&unknown));
         self.drop_takes(gone).await;
-        // 擁有者選擇留下唱過的歌：先留進曲庫，成績才有歌曲可以掛。留不成就照一次性點歌處理。
+        // 這首要留，或擁有者選擇留下所有唱過的歌：先留進曲庫，成績才有歌曲可以掛。留不成就照一次性點歌處理。
         let mut once = item.song.temporary;
-        if once && self.settings().party.keep_requests { match crate::api::songs::keep(self, &item.song.id).await { Ok(()) => once = false, Err(e) => tracing::warn!("keep {}: {e}", item.song.id) } }
+        if once && (item.keep || self.settings().party.keep_requests) { match crate::api::songs::keep(self, &item.song.id).await { Ok(()) => once = false, Err(e) => tracing::warn!("keep {}: {e}", item.song.id) } }
         if once {
             // 一次性點歌只顯示成績，不留紀錄。
             self.drop_takes(recordings).await;
@@ -579,7 +617,7 @@ struct Taste { prefs: ItemPrefs, /** 主機開啟評分 */ scoring: bool }
 impl Taste {
     fn item(&self, song: Song, by: Option<Profile>, singers: Vec<SingerSlot>, key: Option<i8>) -> (QueueItem, ItemPrefs) {
         let scoring = self.scoring && song.mode == ImportMode::Full;
-        (QueueItem { id: new_id(), song, requested_by: by, singers, key: key.unwrap_or(0).clamp(-12, 12), rate: 1.0, scoring, added_at: now_ms(), relay: None, record: false, unrecorded: vec![], reactions: true }, self.prefs.clone())
+        (QueueItem { id: new_id(), job_id: None, song, requested_by: by, singers, key: key.unwrap_or(0).clamp(-12, 12), rate: 1.0, scoring, added_at: now_ms(), relay: None, record: false, unrecorded: vec![], reactions: true, keep: false }, self.prefs.clone())
     }
 }
 

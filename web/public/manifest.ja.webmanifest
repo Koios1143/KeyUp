@@ -16,7 +16,7 @@
     { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }
   ],
-  "share_target": { "action": "/import", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } },
+  "share_target": { "action": "/", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } },
   "shortcuts": [
     { "name": "リモコン", "url": "/remote" },
     { "name": "追加", "url": "/import" }

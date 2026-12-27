@@ -14,7 +14,7 @@
   import { soundElsewhere } from '@/lib/state/where.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
 
-  function here() { const c = room.current ?? room.queue[0], s = c?.song; void listen.here(s ? { song: { id: s.id, title: s.title, away: s.away }, key: room.current ? (room.transport?.key ?? c.key) : c.key } : {}); }
+  function here() { const c = room.current ?? room.next, s = c?.song; void listen.here(s ? { song: { id: s.id, title: s.title, away: s.away }, key: room.current ? (room.transport?.key ?? c.key) : c.key } : {}); }
   function hide() { hidden = true; try { sessionStorage.setItem(HIDE, '1'); } catch { /* 私密瀏覽 */ } }
 </script>
 

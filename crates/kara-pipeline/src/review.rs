@@ -124,12 +124,12 @@ fn build(p: &Pipeline, song: &Song, st: &State, asked: Option<InfoRequest>, list
             Some(ReviewLyrics {
                 origin: s.origin, external_id: s.external_id.clone(), title: c.map_or_else(|| read.title.clone(), |c| c.title.clone()), artist: c.map_or_else(|| read.artist.clone(), |c| c.artist.clone()),
                 duration_ms: s.duration_ms.or(c.and_then(|c| c.duration_ms)), lines: s.text.lines().filter(|l| !l.trim().is_empty()).count() as u32, first_line_ms: start, preview: preview(&s.text),
-                has_line_sync: s.has_line_sync, has_word_sync: s.has_word_sync, has_translation: made.iter().any(|l| !l.translations.is_empty()),
+                has_line_sync: s.has_line_sync, has_word_sync: s.has_word_sync, has_translation: made.iter().any(|l| !l.translations.is_empty()), match_score: c.and_then(|c| c.match_score),
             })
         }
         None => chart.as_ref().filter(|_| listened && ev.origin == LyricOrigin::Model).map(|c| ReviewLyrics {
             origin: LyricOrigin::Model, external_id: String::new(), title: read.title.clone(), artist: read.artist.clone(), duration_ms: None, lines: c.lines.len() as u32, first_line_ms: first(&c.lines),
-            preview: preview(&c.lines.iter().map(|l| l.tokens.iter().map(|t| t.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")), has_line_sync: true, has_word_sync: true, has_translation: false,
+            preview: preview(&c.lines.iter().map(|l| l.tokens.iter().map(|t| t.text.as_str()).collect::<String>()).collect::<Vec<_>>().join("\n")), has_line_sync: true, has_word_sync: true, has_translation: false, match_score: None,
         }),
     };
 
@@ -411,14 +411,16 @@ impl Pipeline {
     /// The user has checked the song. Fields that are missing are right as they were shown. `id` is a job or a song.
     /// Changes only repeat the stages that depend on them, in the running job or in a new one, which is returned.
     /// Saying it twice does no harm.
-    pub fn confirm(self: &Arc<Self>, id: &str, c: ConfirmRequest) -> Result<ImportJob> {
+    pub fn confirm(self: &Arc<Self>, id: &str, c: ConfirmRequest) -> Result<ImportJob> { self.answer(id, c, false) }
+    /// `any`: also for one-off songs, about which nobody is asked.
+    fn answer(self: &Arc<Self>, id: &str, c: ConfirmRequest, any: bool) -> Result<ImportJob> {
         let (sid, by) = self.song_of(id)?;
         let lib = &self.library;
         let for_other = self.all().iter().any(|j| { let r = lock(&j.rec); r.passive && r.job.song_id.as_deref() == Some(&sid) });
 
         let one = lock(&self.naming);
         let song = lib.require(&sid)?;
-        if song.temporary && !for_other { return Err(PipelineError::new(ErrorCode::Conflict, "one-off songs need no confirmation")) }
+        if song.temporary && !for_other && !any { return Err(PipelineError::new(ErrorCode::Conflict, "one-off songs need no confirmation")) }
         let st = State::read(lib, &sid)?;
         let open = st.open.as_ref();
         let Answer { title, artist, lang, info, redo, watch } = self.weigh(&song, &st, open, c, |t, a| open.is_some_and(|r| still_fits(self, r, t, a)))?;

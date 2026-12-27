@@ -37,7 +37,7 @@ model! {
         /// 等房主核准。這段期間 `role` 是訪客。
         #[serde(default)]
         pub pending: bool,
-        /// 這個帳號的待唱上限，取代 `party.max_per_person`：沒有值用一般規則，0 是不限。只有房主看得到。
+        /// 這個帳號的待唱上限，取代 `party.max_per_person`：沒有值用一般規則，0 是不限。只有房主與本人看得到。
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         pub queue_limit: Option<u32>,

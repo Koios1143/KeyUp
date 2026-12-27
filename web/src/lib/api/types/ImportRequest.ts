@@ -27,4 +27,16 @@ for_room: boolean,
 /**
  * 超過這個長度（分鐘）就不下載。伺服器依派對規則與送出的人填寫，用戶端送的不採用。
  */
-max_minutes?: number | null, };
+max_minutes?: number | null, 
+/**
+ * 搜尋結果寫的長度，下載前先顯示在待唱清單。
+ */
+duration_ms?: number | null, 
+/**
+ * 搜尋結果寫的歌名。只在下載前顯示，不影響辨識歌名；確定的歌名用 `title`。
+ */
+shown_title?: string | null, 
+/**
+ * 替房間點的一次性歌曲，唱完後留在曲庫。不能匯入到曲庫的人送的不採用。
+ */
+keep?: boolean | null, };

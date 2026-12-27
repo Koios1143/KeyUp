@@ -1,5 +1,5 @@
 export default {
-  which: { title: '這是哪首歌？', hint: '不回答也會照常處理，可以唱時自動加入待唱清單。', own: '都不是，自己輸入', no_artist: '沒有讀到歌手', artist_h: '不確定可以留空', done: '歌名已設為「{title}」' },
+  which: { title: '這是哪首歌？', hint: '不回答也會照常準備，之後可以再改。', own: '都不是，自己輸入', no_artist: '沒有讀到歌手', artist_h: '不確定可以留空', done: '歌名已設為「{title}」' },
   ask: { add: '點這首歌？', next: '插播這首歌？', always: '以後直接點歌，不再詢問' },
   cast: { title: '誰要唱', max: '最多 {n} 人。', same: '和上次相同：{names}', mode: '怎麼唱', together: '一起唱', relay: '接力', together_hint: '每個人都唱整首。', duet_hint: '依歌曲原本的分部演唱。', relay_hint: '每個人唱不同的句子，各自計分。', order: '分句方式', orders: { line: '每句換人', section: '每段換人', random: '隨機', custom: '自己選' }, assign: '分配句子', assign_hint: '點選句子，再點要唱的人。', give: '已選 {n} 句，點要唱的人。', no_lyrics: '這首歌沒有歌詞，不能接力。', locked: '開始演唱後不能重新分配句子，可以換人唱同一部分。', will_record: '接力會錄音，開唱前可以關閉。' },
   reactions: { label: '顯示大家的反應', hint: '演唱時，舞台會出現別人用手機送出的表情。' },

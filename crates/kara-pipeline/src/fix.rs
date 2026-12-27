@@ -30,7 +30,7 @@ fn same_words(a: Option<&Chart>, b: Option<&Chart>) -> bool {
 fn take_words(s: &mut Song, from: &Song) {
     let f = from.clone();
     (s.readiness.lyrics, s.readiness.timing, s.lang, s.parts, s.quality, s.range) = (f.readiness.lyrics, f.readiness.timing, f.lang, f.parts, f.quality, f.range);
-    s.duet_model = f.duet_model;
+    (s.duet_model, s.hide_lyrics) = (f.duet_model, f.hide_lyrics);
     (s.difficulty, s.difficulty_parts, s.contour, s.sections, s.preview_ms) = (f.difficulty, f.difficulty_parts, f.contour, f.sections, f.preview_ms);
 }
 fn conflict(m: &str) -> PipelineError { PipelineError::new(ErrorCode::Conflict, m) }
@@ -78,7 +78,7 @@ impl Library {
         for f in WORK_PARTS { copy_part(&from.join(WORK).join(f), &to.join(WORK).join(f))? }
         for f in [CONFLICTS, CANDIDATES] { copy_part(&from.join(f), &to.join(f))? }
         let words = self.require(&d)?;
-        let song = self.update(id, |s| { take_words(s, &words); s.quality.needs_review = false })?;
+        let song = self.update(id, |s| { take_words(s, &words); s.quality.needs_review = false; s.hide_lyrics = false })?;
         self.delete(&d)?;
         Ok(song)
     }
@@ -99,10 +99,11 @@ impl Pipeline {
             let text: Vec<String> = c.lines.iter().map(|l| l.tokens.iter().map(|t| t.text.as_str()).collect()).collect();
             let origin = if ev.origin == LyricOrigin::None { song.quality.origin } else { ev.origin };
             let first = c.lines.iter().filter(|l| l.end_ms > l.start_ms && !l.background).map(|l| l.start_ms).min();
-            let (title, artist, duration_ms) = review.lyrics.take().filter(|l| l.origin == origin).map_or((song.title.clone(), song.artist.clone(), None), |l| (l.title, l.artist, l.duration_ms));
+            let heard = ev.match_score.filter(|_| ev.verdict.is_some() && !matches!(origin, LyricOrigin::Model | LyricOrigin::User));
+            let (title, artist, duration_ms, match_score) = review.lyrics.take().filter(|l| l.origin == origin).map_or((song.title.clone(), song.artist.clone(), None, heard), |l| (l.title, l.artist, l.duration_ms, l.match_score.or(heard)));
             review.lyrics = Some(ReviewLyrics {
                 origin, external_id: ev.external_id.unwrap_or_default(), title, artist, duration_ms, lines: c.lines.len() as u32, first_line_ms: first, preview: preview(&text.join("\n")),
-                has_line_sync: song.readiness.timing, has_word_sync: song.readiness.timing && c.lines.iter().any(|l| l.tokens.len() > 1 && l.tokens.windows(2).any(|w| w[1].start_ms > w[0].start_ms)), has_translation: c.lines.iter().any(|l| !l.translations.is_empty()),
+                has_line_sync: song.readiness.timing, has_word_sync: song.readiness.timing && c.lines.iter().any(|l| l.tokens.len() > 1 && l.tokens.windows(2).any(|w| w[1].start_ms > w[0].start_ms)), has_translation: c.lines.iter().any(|l| !l.translations.is_empty()), match_score,
             });
             if origin != LyricOrigin::Model { review.doubts.retain(|d| *d != Doubt::NoLyrics) }
         }
@@ -134,14 +135,17 @@ impl Pipeline {
     fn fix_now(self: &Arc<Self>, id: &str, c: ConfirmRequest, by: Option<String>) -> Result<FixResult> {
         let lib = &self.library;
         let song = lib.require(id)?;
-        if song.temporary { return Err(conflict("one-off songs are not in the library")) }
-        if !song.confirmed { return Err(conflict("this song still waits for its confirmation")) }
+        if let Some(hide) = c.hide_lyrics.filter(|h| *h != song.hide_lyrics) { publish(self, lib.update(id, |s| { s.hide_lyrics = hide; if hide { s.quality.needs_review = false } })?) }
+        // Not showing any is an answer of its own. The question about a new song stays.
+        if c.hide_lyrics == Some(true) || c.hide_lyrics.is_some() && c.is_empty() { return Ok(FixResult { song: (*lib.require(id)?).clone(), job: None }) }
+        if !song.confirmed { return Ok(FixResult { job: Some(self.answer(id, c, true)?), song: (*lib.require(id)?).clone() }) }
+        let at_once = c.now;
         let discard = c.discard_edits;
         let edits = || if discard || !lib.edited(id)? { Ok(()) } else { Err(conflict("the lyrics were corrected by hand; the corrections would be lost")) };
         if self.active_songs().iter().any(|s| s == id) {
             // Still being made, so there is nothing yet that has to stay.
             if c.lyrics.is_some() || c.candidate.is_some() || c.lang.is_some_and(|l| l != song.lang) { edits()? }
-            let job = self.confirm(id, c)?;
+            let job = self.answer(id, c, true)?;
             return Ok(FixResult { song: (*lib.require(id)?).clone(), job: Some(job) });
         }
 
@@ -184,7 +188,7 @@ impl Pipeline {
         if let Some(l) = lang { lib.update(&draft.id, |s| s.lang = l)?; }
         drop(one);
         let mut r = JobRecord::new(JobKind::Reprocess, new.mode, &redo, now());
-        (r.draft, r.job.song_id, r.job.title, r.job.artist, r.job.requested_by, r.song_ms) = (true, Some(id.into()), new.title.clone(), new.artist.clone(), by, Some(new.duration_ms));
+        (r.draft, r.at_once, r.job.temporary, r.job.song_id, r.job.title, r.job.artist, r.job.requested_by, r.song_ms) = (true, at_once, new.temporary, Some(id.into()), new.title.clone(), new.artist.clone(), by, Some(new.duration_ms));
         r.answered = lib.work::<Option<crate::jobs::Answered>>(id, MODELS)?.flatten();
         Ok(FixResult { song: (*new).clone(), job: Some(self.enqueue(r)?) })
     }
@@ -197,7 +201,7 @@ impl Pipeline {
             let e = if lock(&j.rec).stage(Stage::Transcribe).state == StageState::Skipped && !self.can_listen() { ErrorCode::FeatureDisabled } else { ErrorCode::LyricsNotFound };
             return Err(PipelineError::new(e, "there are no other lyrics for this song, so it keeps the ones it has"));
         }
-        while self.sung_now(&id) {
+        while self.sung_now(&id) && !lock(&j.rec).at_once {
             if !lock(&j.rec).job.notes.contains(&JobNote::AfterSong) { self.change(j, true, |r| r.job.notes.push(JobNote::AfterSong)) }
             tokio::select! { _ = j.cancel.cancelled() => return Err(PipelineError::cancelled()), _ = tokio::time::sleep(LOOK) => {} }
         }

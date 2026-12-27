@@ -134,6 +134,10 @@ pub fn clean(raw: &mut RawLyrics) {
         if DECOR.is_match(&text) {
             continue;
         }
+        // NetEase's rows of names, which arrive as plain text when a song has nothing else.
+        if text.starts_with("{\"") && crate::formats::yrc::json_credit(raw, &text) {
+            continue;
+        }
         let simp = convert_chinese(&text, ChineseScript::Simplified);
         if INSTRUMENTAL.is_match(&simp) && total <= 12 {
             raw.instrumental = true;
@@ -250,6 +254,12 @@ mod tests {
         let mut r = RawLyrics { title: Some("測試歌".into()), artist: Some("某歌手".into()), lines: text.lines().map(RawLine::text).collect(), ..Default::default() };
         clean(&mut r);
         r
+    }
+    #[test]
+    fn rows_of_names_are_no_lyrics() {
+        let mut r = RawLyrics { lines: vec![RawLine::text(r#"{"t":-1,"c":[{"tx":"作曲: "},{"tx":"某人"}]}"#), RawLine::text(r#"{"t":0,"c":[{"tx":"编曲: "},{"tx":"某人"}]}"#)], ..Default::default() };
+        clean(&mut r);
+        assert!(r.lines.is_empty() && r.metadata["credit:作曲"] == ["某人"], "{r:?}");
     }
     #[test]
     fn strips_credits_and_sections() {

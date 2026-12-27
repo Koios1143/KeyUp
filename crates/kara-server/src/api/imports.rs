@@ -1,5 +1,5 @@
 use super::{Body, Q, uploads};
-use crate::{error::{ApiResult, AppError}, library, security::{Auth, is_private}, services::{RetryAs, SongInfo}, state::{App, AppState, Waiting}, util::{clean_text, new_id, now_ms}};
+use crate::{error::{ApiResult, AppError}, library, security::{Auth, is_private}, services::{RetryAs, SongInfo}, state::{App, AppState}, util::{clean_text, new_id, now_ms}};
 use axum::{Json, body::Bytes, extract::{Multipart, Path, State}, http::{HeaderMap, StatusCode, header}, response::{IntoResponse, Response}};
 use futures_util::StreamExt;
 use kara_core::*;
@@ -20,6 +20,8 @@ pub fn can_keep<'a>(app: &App, auth: &'a Auth) -> ApiResult<&'a Profile> {
     let me = auth.login()?;
     if may_keep(app, me) { Ok(me) } else { Err(AppError::forbidden("you can only add songs for one time")) }
 }
+/// 還沒下載時，從網址看是哪個網站。
+fn site(url: &str) -> Platform { if url.contains("bilibili.com") || url.contains("b23.tv") { Platform::Bilibili } else { Platform::Youtube } }
 /// 只限制訪客：成員一次加入整個資料夾是正常用法。
 pub fn limit(app: &App, me: &Profile, what: &str, per_10_min: u32) -> ApiResult<()> { if me.role == Role::Guest { app.limiter.check(&format!("{what}:{}", me.id), per_10_min, 600.0) } else { Ok(()) } }
 pub fn is_media(p: &FsPath) -> bool { p.extension().and_then(|e| e.to_str()).is_some_and(|e| MEDIA.contains(&e.to_ascii_lowercase().as_str())) }
@@ -82,6 +84,7 @@ pub async fn batch(State(app): State<AppState>, auth: Auth, Body(b): Body<Batch>
     let me = can_import(&app, &auth)?;
     limit(&app, me, "batch", 10)?;
     if b.items.is_empty() || b.items.len() > MAX_BATCH { return Err(AppError::invalid(format!("choose 1-{MAX_BATCH} songs"))); }
+    if let Some(n) = app.settings().party.list_limit(Some(me)) && b.items.iter().filter(|r| r.enqueue_room.is_some()).count() > n as usize { return Err(AppError::invalid(format!("add up to {n} songs to the queue at once"))); }
     if let Some(l) = &b.playlist_id { super::playlists::check_edit(&app, &auth, l).await?; }
     let mut out = vec![];
     for mut r in b.items {
@@ -127,18 +130,17 @@ pub fn tidy(r: &mut ImportRequest) -> ApiResult<()> {
     Ok(())
 }
 /// 匯入後自動點歌，和自己點歌遵守同一套規則：人要在房間裡，也受清單鎖定與每人上限限制。
-async fn waiting(app: &AppState, auth: &Auth, me: &Profile, id: &str) -> ApiResult<Waiting> {
-    // 失敗的匯入還留著登記，但不占名額。
-    let failed: std::collections::HashSet<Id> = app.services.imports.jobs().await.into_iter().filter(|j| j.state == JobState::Failed).map(|j| j.id).collect();
+fn room_for(app: &AppState, auth: &Auth, me: &Profile, id: &str) -> ApiResult<std::sync::Arc<crate::rooms::RoomCell>> {
     let cell = if id == "local" { Some(app.rooms.local().clone()) } else { app.rooms.by_id(id) };
     let absent = || AppError::forbidden("join the room first");
-    let pending = app.waiting().iter().filter(|(j, _)| !failed.contains(*j)).flat_map(|x| x.1).filter(|w| w.who() == Some(&me.id) && Some(&w.room) == cell.as_ref().map(|c| &c.id)).count();
     let cell = cell.ok_or_else(absent)?;
-    let (g, ctx) = (cell.lock(), app.ctx());
-    let member = g.present(&me.id).map(|m| m.id.as_str());
-    if member.is_none() && !auth.peer.local { return Err(absent()); }
-    g.may_queue(member, auth.peer.local, Some(me), pending, &ctx)?;
-    Ok(Waiting { room: cell.id.clone(), by: Some(me.clone()), trusted: auth.peer.local, since: now_ms(), wish: Default::default() })
+    {
+        let (g, ctx) = (cell.lock(), app.ctx());
+        let member = g.present(&me.id).map(|m| m.id.as_str());
+        if member.is_none() && !auth.peer.local { return Err(absent()); }
+        g.may_queue(member, auth.peer.local, Some(me), 0, &ctx)?;
+    }
+    Ok(cell)
 }
 /// 檢查請求、送出工作，並登記完成後要加入的房間與歌單。
 async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<ImportJob> {
@@ -171,13 +173,20 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
     }
     // 其他來源要讀到影片或檔案的資訊才知道，由匯入程式在下載前檢查。
     r.max_minutes = party.song_limit(Some(me));
-    let room = match r.enqueue_room.take() { Some(id) => Some(waiting(app, auth, me, &id).await?), None => None };
+    let room = match r.enqueue_room.take() { Some(id) => Some(room_for(app, auth, me, &id)?), None => None };
     r.for_room = room.is_some();
     let list = r.playlist_id.take();
     if let Some(l) = &list { super::playlists::check_edit(app, auth, l).await?; }
     // 放進歌單就是要留著。
     if list.is_some() { r.temporary = false; }
     if !r.temporary { can_keep(app, auth)?; }
+    // 主機設成不跑模型時，所有的新歌都一樣。
+    if app.settings().import.mode == ImportMode::Simple { r.mode = ImportMode::Simple; }
+    // 這三項只用在待唱清單，不必交給處理的電腦。
+    let (ms, shown) = (r.duration_ms.take().filter(|_| room.is_some()).unwrap_or(0), r.shown_title.take().map(|t| clean_text(&t, 300)).filter(|t| !t.is_empty() && r.title.is_none()));
+    let keep = r.keep.take().unwrap_or(false) && r.temporary && may_keep(app, me);
+    if room.is_some() { party.check_length(Some(me), ms)?; }
+    let url = match &r.source { ImportSource::Url { url } => Some(url.clone()), _ => None };
     let job = app.services.imports.submit(r, Some(me.id.clone())).await?;
     if let Some(u) = upload {
         app.job_uploads.lock().unwrap_or_else(|e| e.into_inner()).insert(job.id.clone(), u);
@@ -193,18 +202,15 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
         app.playlist_changed(&l);
     }
     if let Some(room) = room {
-        let (r, by) = (app.rooms.by_id(&room.room), me.id.clone());
-        {
-            let mut g = app.waiting();
-            let l = g.entry(job.id.clone()).or_default();
-            l.retain(|w| w.room != room.room || w.who() != Some(&by));
-            l.push(room);
+        let member = room.lock().present(&me.id).cloned();
+        let mut song = Song { duration_ms: ms, ..crate::events::unknown_song(&job) };
+        if let Some(t) = shown.filter(|_| job.song_id.is_none()) { song.title = t; }
+        if let Some(u) = &url { (song.source.platform, song.source.url) = (site(u), url.clone()); }
+        if let Err(e) = app.reserve(&room, member.as_ref(), Some(me.clone()), auth.peer.local, &job, song, crate::state::Wish { keep, ..Default::default() }).await {
+            // 只為了這次點歌的工作不必做。
+            if job.temporary && !app.waiting().contains_key(&job.id) { let _ = app.services.imports.cancel(&job.id).await; }
+            return Err(e);
         }
-        // 送出的同時可能剛好被請出房間。
-        if r.is_none_or(|r| r.lock().is_blocked(&by, now_ms())) { app.waiting().entry(job.id.clone()).and_modify(|l| l.retain(|w| w.who() != Some(&by))); }
-        app.save_waiting().await;
-        // 工作可能在登記前就已完成（例如曲庫已有同一首）。
-        crate::events::try_enqueue(app, &job.id).await;
     }
     Ok(job)
 }
@@ -237,6 +243,7 @@ pub async fn cancel(State(app): State<AppState>, auth: Auth, Path(id): Path<Stri
     } else { app.services.imports.cancel(&id).await?; }
     app.waiting().remove(&id);
     app.save_waiting().await;
+    crate::events::drop_places(&app, &id);
     Ok(StatusCode::NO_CONTENT)
 }
 /// 內容可省略。

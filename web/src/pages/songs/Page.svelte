@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, Download, LoaderCircle, Plus } from '@lucide/svelte';
+  import { ChevronDown, Download, ListVideo, LoaderCircle } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import { askAdd } from '@/app/queue/ask.svelte';
   import { go, router } from '@/app/router.svelte';
@@ -17,7 +17,14 @@
   import Getting from '@/lib/ui/Getting.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import { carry, motion } from '@/lib/ui/motion';
+  import { spotIn } from '@/app/queue/spots';
+  import { listOf, urls } from '../import/parse';
+  import { imports as im } from '../import/store.svelte';
+  import Tools from '../import/Tools.svelte';
   import Action from './Action.svelte';
+  import AddPill from './AddPill.svelte';
+  import { pick } from './pick.svelte';
+  import PickSheet from './PickSheet.svelte';
   import Backdrop from './Backdrop.svelte';
   import { beatsOf, mayInsert } from './extra';
   import Filters from './Filters.svelte';
@@ -29,7 +36,7 @@
   import PhoneRow from './PhoneRow.svelte';
   import Side from './Side.svelte';
   import SongMenu from './SongMenu.svelte';
-  import { canImport } from '../import/allowed';
+  import { canImport, canKeep } from '../import/allowed';
   import { reviews } from '../import/reviews.svelte';
   import { addSong } from '../remote/add';
   import { stageOn } from '../remote/start';
@@ -43,11 +50,13 @@
   const SETTLE = 150; let shown = $state.raw<Song | null>(null), pressed = false, leaving = $state(false), peek = $state(false), wheel = $state<Wheel>();
   const target = $derived(phone ? sheet : (lib.song ?? null)), song = $derived(phone ? sheet : target && shown?.id === target.id ? target : (target && shown));
   $effect(() => { const s = target; if (phone || !s || !untrack(() => shown)) { shown = s; return; } if (s.id === untrack(() => shown?.id)) { shown = s; return; } const id = setTimeout(() => (shown = s), pressed ? SETTLE * 2 : SETTLE); return () => clearTimeout(id); });
-  const isLink = $derived(/^https?:\/\//.test(lib.q.trim()));
-  const online = $derived(`/import?q=${encodeURIComponent(lib.q.trim())}`);
+  /** 貼上的影片屬於播放清單時，可以改成從清單裡選。 */
+  const whole = $derived(web.link ? listOf(lib.q.trim()) : null);
+  const spotOf = (s: Song) => spotIn(room.room, (q) => q.song.id === s.id);
 
   onMount(() => {
-    const q = router.query.get('q'); if (q) lib.q = q; lib.load();
+    // q 來自其他頁；url、text、title 來自手機的「分享」。
+    const p = router.query, q = [p.get('q'), p.get('url'), p.get('text')].filter(Boolean).join(' ') || p.get('title'); if (q) lib.q = urls(q).join(' ') || q; lib.load();
     const unfollow = follow(), m = matchMedia('(max-width: 759px)'), f = () => (phone = m.matches); f(); m.addEventListener('change', f); const off = socket.on('song_updated', (x) => { lib.changed(x.song); if (sheet?.id === x.song.id) sheet = x.song; }), gone = socket.on('song_removed', (x) => { lib.removed(x.song_id); if (sheet?.id === x.song_id) sheet = null; }); return () => { unfollow(); off(); gone(); m.removeEventListener('change', f); previewer.stop(); chrome(false); };
   });
   // 換歌時回到原 Key，並在停留後試聽副歌。建議的 Key 只在使用者按下時套用。
@@ -116,36 +125,40 @@
 {#snippet empty()}
   {#if lib.failed}<Empty title={t('songs.load_failed')} hint={t(`error.${lib.failed}`)}>{#if lib.failed === 'unauthorized'}<Button variant="primary" href="/login">{t('common.sign_in')}</Button>{:else}<Button onclick={() => lib.load()}>{t('common.retry')}</Button>{/if}</Empty>
   {:else if lib.q && !canImport()}<Empty title={t('songs.no_match', { q: lib.q.trim() })}><Button onclick={() => { lib.q = ''; lib.load(); }}>{t('songs.clear')}</Button></Empty>
-  {:else if web.waiting}<Empty title={t('songs.web.searching')} hint={t('songs.no_match', { q: lib.q.trim() })}><LoaderCircle class="spin" size={32} aria-hidden="true" /></Empty>
+  {:else if web.waiting}<Empty title={t(web.link ? 'order.list.reading_link' : 'songs.web.searching')} hint={web.link ? undefined : t('songs.no_match', { q: lib.q.trim() })}><LoaderCircle class="spin" size={32} aria-hidden="true" /></Empty>
+  {:else if im.need.length && web.shown}<div class="tools"><Tools /></div>
+  {:else if web.linkWhy}<Empty title={t('order.link_failed', { why: web.linkWhy })}><Button onclick={() => web.again()}>{t('common.retry')}</Button></Empty>
   {:else if web.shown && !web.failed}<Empty title={t('songs.web.none', { q: lib.q.trim() })} hint={t('import.none_hint')} />
-  {:else if lib.q}<Empty title={isLink ? t('songs.import_link') : t('songs.no_match', { q: lib.q.trim() })} hint={web.failed ? t('songs.web.failed_h', { p: web.failed }) : undefined}><Button variant="primary" href={online}>{isLink ? t('songs.import_now') : t('songs.search_online')}</Button></Empty>
+  {:else if lib.q}<Empty title={t('songs.no_match', { q: lib.q.trim() })} hint={web.failed ? t('songs.web.failed_h', { p: web.failed }) : undefined}>{#if web.failed}<Button variant="primary" onclick={() => web.again()}>{t('order.search_again')}</Button>{:else}<Button onclick={() => { lib.q = ''; lib.load(); }}>{t('songs.clear')}</Button>{/if}</Empty>
   {:else if lib.filter === 'all' && !lib.lang && !canImport()}<Empty title={t('songs.empty')}>{#if !session.me}<Button variant="primary" href="/login">{t('common.sign_in')}</Button>{/if}</Empty>
-  {:else if lib.filter === 'all' && !lib.lang}<Empty title={t('songs.empty')} hint={t('songs.empty_hint')}><div class="first"><Button variant="primary" href="/import">{t('songs.first')}</Button><Getting /></div></Empty>
+  {:else if lib.filter === 'all' && !lib.lang}<Empty title={t('songs.empty')} hint={t('songs.empty_hint')}><div class="first">{#if canKeep()}<Button variant="primary" href="/import">{t('songs.first')}</Button>{/if}<Getting /></div></Empty>
   {:else}<Empty title={t('common.songs_count', { n: 0 })}><Button onclick={() => { lib.filter = 'all'; lib.lang = ''; lib.load(); }}>{t('songs.filter.all')}</Button></Empty>{/if}
 {/snippet}
 
 {#if phone}
   <main class="phone">
-    <header class="head"><h1>{t('common.songs')}</h1>{#if canImport()}<Button variant="ghost" href="/import"><Download size={20} />{t('common.import')}{#if reviews.mine.length}<span class="num" aria-label={t('import.review.count', { n: reviews.mine.length })}>{reviews.mine.length}</span>{/if}</Button>{/if}</header>
+    <header class="head"><h1>{t('order.title')}</h1><Button variant="ghost" href="/playlists"><ListVideo size={20} />{t('playlists.title')}</Button>{#if canKeep()}<Button variant="ghost" href="/import"><Download size={20} />{t('common.import')}{#if reviews.mine.length}<span class="num" aria-label={t('import.review.count', { n: reviews.mine.length })}>{reviews.mine.length}</span>{/if}</Button>{/if}</header>
     <div class="stick"><Filters bind:input /></div>
     {#if lib.rows.length}
+      {#if lib.web.length && lib.items.length}<h2 class="part">{t('order.library')}</h2>{/if}
       <ul>
         {#each lib.items as s, i (s.id)}
           {#if titles[i]}<li class="grp">{nameOf(titles[i]!)}</li>{/if}
           <li data-song={s.id}><PhoneRow song={s} onclick={() => { if (lib.picking) lib.toggle(s); else sheet = s; }} />
-            {#if !lib.picking}<span class="plus"><IconButton label="{t('songs.add')}{t('common.sep.colon')}{s.title}" disabled={!canQueue(s)} onclick={() => askAdd.want(s, {}, (who) => room.enqueue(s, who))}><Plus /></IconButton></span>{/if}</li>
+            {#if !lib.picking}<AddPill title={s.title} spot={spotOf(s)} disabled={!canQueue(s)} onadd={() => askAdd.want(s, {}, (who) => room.enqueue(s, who))} />{/if}</li>
         {/each}
       </ul>
       <span bind:this={end}></span>
       {#if lib.web.length}
-        <h2 class="web">{t('songs.web.title')}</h2><p class="dim">{t(room.room?.party?.keep_requests ? 'songs.web.note_keep' : 'songs.web.note')}</p>
-        <ul>{#each lib.web as s (s.id)}{const h = $derived(hitOf(s)!)}<li data-song={s.id}><PhoneRow song={s} onclick={() => (sheet = s)} /><span class="plus"><IconButton label="{t('songs.add')}{t('common.sep.colon')}{s.title}" disabled={!!web.job(h) || !!web.why(h)} onclick={() => web.play(h)}><Plus /></IconButton></span></li>{/each}</ul>
+        <h2 class="part">{t('order.web')}<small>{t('order.web_note')}</small></h2>
+        <ul>{#each lib.web as s (s.id)}{const h = $derived(hitOf(s)!)}<li data-song={s.id}><PhoneRow song={s} onclick={() => (sheet = s)} /><AddPill title={s.title} spot={web.spot(h)} busy={web.busy(h)} disabled={!!web.why(h)} onadd={() => web.play(h)} /></li>{/each}</ul>
+        {#if whole}<div class="whole"><span class="dim">{t('order.list.from_list')}</span><Button onclick={() => { const u = whole!; lib.q = ''; lib.load(); void pick.open([u]); }}>{t('order.list.open_list')}</Button></div>{/if}
       {/if}
-      {#if web.waiting}<p class="find" role="status"><LoaderCircle class="spin" size={20} aria-hidden="true" />{t('songs.web.searching')}</p>{:else if lib.q && canImport() && (web.failed || !web.shown)}{#if web.failed}<p class="find">{t('songs.web.failed_h', { p: web.failed })}</p>{/if}<Button href={online} wide>{t('songs.search_online')}</Button>{/if}
+      {#if web.waiting}<p class="find" role="status"><LoaderCircle class="spin" size={20} aria-hidden="true" />{t(web.link ? 'order.list.reading_link' : 'songs.web.searching')}</p>{:else if im.need.length && web.shown}<div class="tools"><Tools /></div>{:else if web.failed}<p class="find">{t('songs.web.failed_h', { p: web.failed })}</p><Button onclick={() => web.again()} wide>{t('order.search_again')}</Button>{/if}
     {:else if !lib.loading}{@render empty()}{/if}
   </main>
   <dialog bind:this={dlg} class="full" aria-label={sheet?.title} onclose={() => (sheet = null)}>
-    {#if sheet}<div class={['bg', { dark: !hitOf(sheet) && sheet.readiness.lyrics }]} style:background-image={sheet.cover ? `url("${fileUrl(sheet.id, sheet.cover.path)}")` : ''} style:background-color={sheet.color}></div>
+    {#if sheet}<div class={['bg', { dark: !hitOf(sheet) && sheet.readiness.lyrics && !sheet.hide_lyrics }]} style:background-image={sheet.cover ? `url("${fileUrl(sheet.id, sheet.cover.path)}")` : ''} style:background-color={sheet.color}></div>
       <div class="col"><header><IconButton label={t('common.close')} onclick={() => (sheet = null)}><ChevronDown size={28} /></IconButton></header>{#if hitOf(sheet)}<WebInfo hit={hitOf(sheet)!} bind:title onadd={() => sheet && add(sheet)} />{:else}{#if sheet.readiness.playable && !sheet.away}<Listen song={sheet} {key} fill />{/if}<Info song={sheet} bind:key bind:title onadd={(n) => sheet && add(sheet, n)} />{/if}</div>{/if}
   </dialog>
 {:else}
@@ -161,9 +174,10 @@
     <div class="side"><Side /></div>
     {#if lib.rows.length}<p class="keys num"><span><kbd>↑</kbd><kbd>↓</kbd>{t('songs.keys.move')}</span><span><kbd>←</kbd><kbd>→</kbd>{t('common.key')}</span>{#if lib.picking}<span><kbd>Space</kbd>{t('songs.pick.toggle')}</span>{:else}<span><kbd>Enter</kbd>{t('songs.keys.add')}</span>{/if}{#if mayInsert() && !lib.picking}<span><kbd>Shift</kbd><kbd>Enter</kbd>{t('songs.keys.next')}</span>{/if}<span>{lib.index + 1} / {lib.total + lib.web.length}</span></p>{/if}
   </main>
-  {#if target && !lib.picking}<div class={['main', { leaving, peek }]}>{#if hitOf(target)}{const h = $derived(hitOf(target)!)}<Action disc later label={t('songs.add')} disabled={!!web.job(h) || !!web.why(h)} onclick={() => add(target)} />{:else}<Action disc later={target.away} disabled={!canQueue(target)} onclick={() => add(target)} />{/if}</div>{/if}
+  {#if target && !lib.picking}<div class={['main', { leaving, peek }]}>{#if hitOf(target)}{const h = $derived(hitOf(target)!)}{const sp = $derived(web.spot(h))}<Action disc later label={sp ? (sp.at ? t('order.nth', { n: sp.at }) : t('order.playing')) : t('songs.add')} disabled={sp?.at === 0 || web.busy(h) || !!web.why(h)} onclick={() => add(target)} />{:else}<Action disc later={target.away} disabled={!canQueue(target)} onclick={() => add(target)} />{/if}</div>{/if}
 {/if}
 
+<PickSheet />
 {#if !leaving}<SongMenu {phone} onadd={add} />{/if}
 
 <style>
@@ -189,10 +203,9 @@
     .info { bottom: calc(var(--bar-h) + 12px); max-height: calc(100dvh - var(--nav-h) - var(--bar-h) - 72px); } .top { left: var(--gut); width: auto; } .keys { display: none; }
     .list { --foot: var(--bar-h); } .list { -webkit-mask: linear-gradient(transparent calc(var(--nav-h) + 52px), #000 calc(var(--nav-h) + 72px), #000 calc(100% - var(--foot) - 24px), transparent calc(100% - var(--foot))); mask: linear-gradient(transparent calc(var(--nav-h) + 52px), #000 calc(var(--nav-h) + 72px), #000 calc(100% - var(--foot) - 24px), transparent calc(100% - var(--foot))); }
   }
-  .phone { padding: calc(18px + env(safe-area-inset-top)) var(--gut) calc(170px + env(safe-area-inset-bottom)); } .head { display: flex; align-items: center; justify-content: space-between; margin: -4px -12px 6px 0; } .stick { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; margin: 0 calc(var(--gut) * -1); padding-inline: var(--gut); }
-  li { position: relative; display: flex; align-items: center; content-visibility: auto; contain-intrinsic-size: auto 84px; } .grp { padding: 18px 0 8px; font-weight: 700; contain-intrinsic-size: auto 50px; } .stick + ul .grp:first-child { padding-top: 8px; }
-  .web { margin-top: 26px; font-size: var(--t-lg); } .web + p { margin: 2px 0 8px; font-size: var(--t-sm); } .find { display: flex; align-items: center; gap: 10px; padding: 18px 0; color: var(--ink-2); }
-  .plus { flex: none; margin-right: -12px; }
+  .phone { padding: calc(18px + env(safe-area-inset-top)) var(--gut) calc(170px + env(safe-area-inset-bottom)); } .head { display: flex; align-items: center; justify-content: space-between; margin: -4px -12px 6px 0; } .head h1 { flex: 1; } .head > :global(.b) { padding: 0 12px; } .stick { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 6px 0 8px; margin: 0 calc(var(--gut) * -1); padding-inline: var(--gut); }
+  li { position: relative; display: flex; align-items: center; content-visibility: auto; contain-intrinsic-size: auto 72px; gap: 12px; } .grp { padding: 18px 0 8px; font-weight: 700; contain-intrinsic-size: auto 50px; } .stick + ul .grp:first-child { padding-top: 8px; }
+  .part { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin: 18px 0 4px; font-size: var(--t); } .part small { font-size: var(--t-sm); font-weight: 400; color: var(--ink-2); } .part:not(:first-child) { margin-top: 26px; } .whole { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; } .tools { padding: 18px 0; } .find { display: flex; align-items: center; gap: 10px; padding: 18px 0; color: var(--ink-2); }
   .full { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: inherit; overflow: hidden; } .full[open] { animation: up .32s var(--ease); } @keyframes up { from { transform: translateY(100%); } } .full .bg { inset: 0 0 42%; -webkit-mask: linear-gradient(#000 40%, transparent); mask: linear-gradient(#000 40%, transparent); }
   .full .dark { filter: brightness(.45); }
   /* 歌詞佔了高度，矮的畫面要捲動；點歌一直看得到 */

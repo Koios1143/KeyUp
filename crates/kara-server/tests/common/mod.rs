@@ -147,6 +147,8 @@ impl Ws {
 pub const LAN: (&str, &str) = ("x-forwarded-for", "192.168.1.50");
 pub const WAN: (&str, &str) = ("x-forwarded-for", "203.0.113.9");
 
+/// 待唱清單有 `n` 首，而且都可以唱了；還在準備的歌也會先出現在清單裡。
+pub fn ready(n: usize) -> impl Fn(&Value) -> bool { move |r| { let q = r["queue"].as_array().unwrap(); q.len() == n && q.iter().all(|i| i["job_id"].is_null()) } }
 pub fn score(total: f64) -> Value {
     let b = json!({"pitch": 96.0, "stability": 80.0, "expression": 80.0, "rhythm": 80.0, "long_tone": 80.0, "technique": 80.0});
     json!({"total": total, "rank": "d", "bonus": 0.0, "breakdown": b, "lines": [], "techniques": [], "max_combo": 0, "coverage": 1.0, "difficulty": "normal", "trace_hop_ms": 20.0, "trace": vec![6000; 1200]})

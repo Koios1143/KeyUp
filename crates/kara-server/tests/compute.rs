@@ -317,7 +317,7 @@ async fn songs_for_the_room_do_not_wait_for_the_other_computer() {
     let j = p.away.post("/imports", Some(&p.a), ask("alone")).await.1;
     let v = poll("made here", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
     assert_eq!((&v["id"], &v["host"]), (&j["id"], &Value::Null));
-    let n = async || p.away.app().rooms.local().lock().full().queue.len();
+    let n = async || p.away.app().rooms.local().lock().full().queue.iter().filter(|q| q.job_id.is_none()).count();
     until("both are queued", async || n().await == 2).await;
     p.home.stop().await;
     p.away.stop().await;
@@ -423,7 +423,7 @@ async fn songs_live_on_the_other_computer() {
     link.limit.store(500_000, SeqCst);
     let mut stage = away.ws(json!({"kind": "stage", "token": a})).await;
     stage.send(json!({"type": "enqueue", "song_id": one, "key": 3, "next": false, "singers": []})).await;
-    let r = stage.room("queued", |r| r["current"]["song"]["id"] == json!(one) || r["queue"].as_array().unwrap().iter().any(|q| q["song"]["id"] == json!(one))).await;
+    let r = stage.room("queued", |r| r["current"]["song"]["id"] == json!(one) || r["queue"].as_array().unwrap().iter().any(|q| q["song"]["id"] == json!(one) && q["job_id"].is_null())).await;
     let item = r["queue"].as_array().unwrap().iter().find(|q| q["song"]["id"] == json!(one)).cloned().unwrap_or(r["current"].clone());
     assert_eq!(item["key"], 3, "{item}");
     assert!(link.saw("range: bytes=") >= 1);
@@ -784,7 +784,8 @@ async fn downloaded_songs_are_cleaned_up_by_when_they_were_sung() {
     away.app().services.archives.export(only, None).await.unwrap();
     // 點歌會再下載回來，而且不會馬上又被移除
     stage.send(json!({"type": "enqueue", "song_id": old, "next": false, "singers": []})).await;
-    stage.room("downloaded again", |r| r.to_string().contains(old.as_str())).await;
+    let back = |i: &Value| i["song"]["id"] == json!(old) && i["job_id"].is_null();
+    stage.room("downloaded again", |r| back(&r["current"]) || r["queue"].as_array().unwrap().iter().any(back)).await;
     settle().await;
     assert!(here(old).await);
     // 歌曲庫已經刪掉的歌是唯一的一份

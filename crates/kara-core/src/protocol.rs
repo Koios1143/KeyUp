@@ -48,6 +48,10 @@ model! {
     pub struct QueueItem {
         pub id: Id,
         pub song: Song,
+        /// 還在準備，值是匯入工作的編號；可以唱時為 null。輪到時先唱後面已經準備好的歌。
+        /// 歌還沒下載完時，`song` 只有歌名、歌手與長度，`song.id` 是工作編號。
+        #[serde(default)]
+        pub job_id: Option<Id>,
         pub requested_by: Option<Profile>,
         pub singers: Vec<SingerSlot>,
         pub key: i8,
@@ -68,6 +72,9 @@ model! {
         /// 這次演唱時顯示大家送來的反應。
         #[serde(default = "yes")]
         pub reactions: bool,
+        /// 只點一次的歌，唱完後留在曲庫。
+        #[serde(default)]
+        pub keep: bool,
     }
 }
 model! {
@@ -176,7 +183,7 @@ model! {
         LockQueue { on: bool },
         /// 把待唱清單或已唱清單存成歌單。
         SaveQueue { name: String, history: bool },
-        UpdateItem { item_id: Id, key: Option<i8>, rate: Option<f32>, scoring: Option<bool>, singers: Option<Vec<SingerSlot>>, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] reactions: Option<bool> },
+        UpdateItem { item_id: Id, key: Option<i8>, rate: Option<f32>, scoring: Option<bool>, singers: Option<Vec<SingerSlot>>, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] reactions: Option<bool>, #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] keep: Option<bool> },
         /// 改成接力、重新分配，或以 null 改回一起唱。
         SetRelay { item_id: Id, relay: Option<Relay> },
         /// 這首歌要不要錄音。`profile_id` 是只改一個人，這時 `on` 為 false 表示他不要錄；不能替別人改回要錄。

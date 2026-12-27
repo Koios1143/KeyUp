@@ -177,8 +177,14 @@ pub trait LyricsPort: Send + Sync {
     fn sound(&self, line: &Line) -> Vec<Option<String>> { vec![None; line.tokens.len()] }
     /// Words that can be read in several ways. `kept` stay as they are: line, first character, length.
     fn choices(&self, _: &[Line], _: Lang, _kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> { vec![] }
+    /// Japanese written with Chinese characters.
+    fn mistyped(&self, _: &Sheet, _: Lang) -> bool { false }
     /// Readings that the source itself gives.
     fn given(&self, _: &Sheet, _: &[Line]) -> Vec<(usize, usize, usize)> { vec![] }
+    /// The same for the romanisation of whole lines, by any of the sources.
+    fn romanised(&self, _: &[Sheet], _: &[Line], _: Lang) -> Vec<(usize, usize, usize)> { vec![] }
+    /// Takes the readings from the romanisation. Returns how many words changed.
+    fn read_from(&self, _: &mut [Line], _: Lang, _: &[Sheet]) -> usize { 0 }
     /// Takes the readings that the models are sure of, one list of opinions per choice. Tokens may be joined or split.
     /// Returns how many changed.
     fn choose(&self, _: &mut [Line], _: Lang, _: &[ReadingChoice], _: &[Vec<Judged>]) -> usize { 0 }

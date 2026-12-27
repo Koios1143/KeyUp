@@ -66,6 +66,9 @@ const BOTH: f32 = 10.0;
 /// With a single model.
 const ALONE: f32 = 14.0;
 const ALONE_INEXACT: f32 = 28.0;
+/// A word that the dictionary knows is hardly ever sung in a way it does not list: of eleven such answers in thirty
+/// songs, eight were wrong. They take this many times as much.
+const UNLISTED: f32 = 3.0;
 /// Below this nothing fits, for example because two people sing or the words are not these.
 const FLOOR: f32 = -1.5;
 /// For readings that no dictionary has, and for a single model.
@@ -91,6 +94,8 @@ pub fn decide(c: &ReadingChoice, by: &[Judged]) -> Option<usize> {
                 _ if c.broken => (0.0, EACH, FLOOR),
                 _ => (EACH, BOTH, FLOOR),
             };
+            let more = if r.doubt > 0.0 && !c.broken { UNLISTED } else { 1.0 };
+            let (each, both) = (each * more, both * more);
             let floor = if r.doubt >= BUILT { FLOOR_STRICT } else { floor };
             let fits = by.iter().all(|j| gain(j) >= each && (!j.exact || j.fit[i] >= floor));
             (fits && total >= both).then_some((i, total))

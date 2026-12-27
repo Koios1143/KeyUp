@@ -173,7 +173,7 @@ impl WorkerEnv {
     /// A virus scanner may hold uv itself or any of the files it unpacks. What uv has downloaded stays in its cache, so running it again is cheap.
     async fn uv_patient(&self, uv: &Path, src: &Path, args: &[String], ctx: &TaskCtx, on_line: impl Fn(usize)) -> Result<()> {
         let waiting = |w| self.held.store(w, std::sync::atomic::Ordering::Relaxed);
-        let run = || async { match self.uv_run(uv, src, args, ctx, &on_line).await { Err(MlError::Held(m)) => { tracing::warn!("{m}"); Err(std::io::Error::from_raw_os_error(32)) } r => Ok(r) } };
+        let run = || async { match self.uv_run(uv, src, args, ctx, &on_line).await { Err(MlError::Held(m)) => { tracing::warn!("{m}"); Err(std::io::ErrorKind::ExecutableFileBusy.into()) } r => Ok(r) } };
         held::retry(&ctx.cancel, held::SCAN, waiting, run).await?
     }
 

@@ -8,14 +8,15 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { router } from '../router.svelte';
   import { askAdd } from './ask.svelte';
+  import { ordered } from './ordered.svelte';
   import { which } from './which.svelte';
 
   /** 剛出現時不接受點選：手指正要點別的地方時不會選錯。 */
   const SETTLE = 450, TYPING = 2500;
   let open = $state(false), shown = $state.raw(which.now), typing = $state(false), title = $state(''), artist = $state(''), busy = $state(false), since = 0, typed = -Infinity;
   const list = $derived((shown?.asks_name?.guesses ?? []).filter((g, i, l) => g.title.trim() && l.findIndex((x) => x.title === g.title && x.artist === g.artist) === i)), form = $derived(typing || !list.length);
-  /** 舞台上不出現；別的對話框開著或正在打字時先等。 */
-  const free = () => router.path !== '/stage' && !askAdd.now && !document.querySelector('dialog[open]') && performance.now() - typed > TYPING;
+  /** 舞台上不出現；點歌後的面板、別的對話框開著或正在打字時先等。 */
+  const free = () => router.path !== '/stage' && !askAdd.now && !ordered.item && !ordered.waiting && !document.querySelector('dialog[open]') && performance.now() - typed > TYPING;
   const show = () => { const j = which.now; if (!j || !free()) return false; shown = j; typing = false; title = j.asks_name?.guesses[0]?.title ?? ''; artist = j.asks_name?.guesses[0]?.artist ?? ''; open = true; since = performance.now(); return true; };
   $effect(() => which.watch());
   $effect(() => {

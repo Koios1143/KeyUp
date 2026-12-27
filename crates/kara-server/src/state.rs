@@ -57,12 +57,13 @@ pub type AppState = Arc<App>;
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Waiting {
     pub room: Id, /** 在舞台上點歌的人可能沒有登入 */ pub by: Option<Profile>, pub trusted: bool, pub since: f64,
+    /** 在待唱清單裡佔的位置。舊版存下來的沒有，完成時照一般規則加入 */ #[serde(default)] pub item: Option<Id>,
     /** 點歌曲庫裡還沒下載的歌時才有 */ #[serde(flatten)] pub wish: Wish,
 }
 /// 點歌時的選擇。
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub struct Wish { pub key: Option<i8>, pub next: bool, pub singers: Vec<SingerSlot>, pub relay: Option<Relay>, pub record: Option<bool>, pub reactions: Option<bool> }
+pub struct Wish { pub key: Option<i8>, pub next: bool, pub singers: Vec<SingerSlot>, pub relay: Option<Relay>, pub record: Option<bool>, pub reactions: Option<bool>, pub keep: bool }
 impl Waiting { pub fn who(&self) -> Option<&Id> { self.by.as_ref().map(|p| &p.id) } }
 /// 以匯入工作編號查詢。好幾個人貼同一個連結時共用一個工作，每個人各有一筆。
 pub type Queued = HashMap<Id, Vec<Waiting>>;
@@ -89,7 +90,7 @@ impl App {
     /// 重新讀取曲庫資料夾，並讓各房間拿掉已經不在的歌。`moved` 是使用者換了資料夾。回傳歌曲數。
     pub async fn scan_library(self: &Arc<Self>, moved: bool) -> ApiResult<usize> {
         let found = crate::library::scan(&self.db, &self.library(), moved).await?;
-        let queued: std::collections::HashSet<Id> = self.rooms.all().iter().flat_map(|r| { let g = r.lock(); g.room.queue.iter().chain(&g.room.current).map(|i| i.song.id.clone()).collect::<Vec<_>>() }).collect();
+        let queued: std::collections::HashSet<Id> = self.rooms.all().iter().flat_map(|r| { let g = r.lock(); g.room.queue.iter().chain(&g.room.current).filter(|i| i.job_id.is_none()).map(|i| i.song.id.clone()).collect::<Vec<_>>() }).collect();
         // 上次關閉後才消失的歌，還留在存檔的清單裡。
         let mut gone = self.db.read(move |c| { let mut gone = std::collections::HashSet::new(); for i in queued { if crate::library::get(c, &i)?.is_none() { gone.insert(i); } } Ok(gone) }).await?;
         gone.extend(found.removed);

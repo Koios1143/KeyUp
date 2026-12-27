@@ -50,6 +50,7 @@ pub(crate) fn phrases(q: &SongQuery) -> Vec<String> {
     if key.names.first().is_some_and(|n| n.doubtful()) {
         titles.extend(key.names.get(1).map(|n| n.display().to_string()));
     }
+    titles.extend(crate::rank::translated(&q.title).map(|t| t.0));
     let mut v: Vec<String> = q.artist.iter().flat_map(|a| titles.iter().map(move |t| format!("{t} {a}"))).collect();
     let max = 2 + titles.len();
     v.extend(titles);

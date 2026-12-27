@@ -8,7 +8,7 @@ const KEY = 'kara_stage_back', LEAVE = 'kara_stage_leave', IDLE_MS = 30_000, WAR
 /** 點歌之後這麼久還回不去（開著對話框、在別的頁面），就當作不用了。 */
 const LATE_MS = 60_000;
 /** 只有這些頁面會自動離開。編輯與設定可能有還沒存的內容。 */
-const LEAVES = /^\/($|remote$|room$|me$|import$|playlists(\/|$)|songs\/[^/]+(\/ranking)?$)/;
+const LEAVES = /^\/($|remote$|room$|me$|queue$|import$|playlists(\/|$)|songs\/[^/]+(\/ranking)?$)/;
 /** 匯入頁打到一半的網址或歌詞不能丟掉。 */
 const typing = (path: string) => path === '/import' && [...(document.querySelectorAll?.<HTMLInputElement>('input:is([type=text], [type=url], [type=search], :not([type])), textarea') ?? [])].some((x) => x.value.trim());
 const load = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };

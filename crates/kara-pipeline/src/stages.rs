@@ -3,7 +3,7 @@
 
 use crate::naming::SAME_LENGTH_MS;
 use crate::{
-    Library, PipelineError, PipelineEvent, Result, analysis, duet::{self, Duo, Levels, PAIR, PAIR_FILES, SINGERS, Singers, Split, Sung, VOICE_NOTES, VOICES}, lang::{LangBy, Signals, SongLanguage, chinese_hint, script}, jobs::{Asked, JobKind, LyricsChoice, Said}, pipeline::{Clock, Job, Pipeline, Wait, api_error, fresh_song_id, lock, now},
+    Library, PipelineError, PipelineEvent, Result, analysis, duet::{self, Duo, Levels, PAIR, PAIR_FILES, SINGERS, Singers, Split, Sung, VOICE_NOTES, VOICES}, lang::{LangBy, Signals, SongLanguage, chinese_hint, heard_as, script}, jobs::{Asked, JobKind, LyricsChoice, Said}, pipeline::{Clock, Job, Pipeline, Wait, api_error, fresh_song_id, lock, now},
     names, naming::{self, Reading}, ports::{Fetched, FetchPlan, Judged, LyricQuery, MediaInput, MediaMeta, Named, Sheet, Verdict}, post, sections,
 };
 use futures_util::{StreamExt, stream};
@@ -398,6 +398,8 @@ fn kept_readings(p: &Pipeline, id: &str, lines: &[Line], lang: Lang) -> Result<V
     let ev: Evidence = p.library.work(id, EVIDENCE)?.unwrap_or_default();
     let sheets = p.library.work::<Vec<Sheet>>(id, SHEETS)?.unwrap_or_default();
     let mut out: Vec<_> = sheets.iter().find(|s| s.origin == ev.origin && ev.external_id.as_deref().unwrap_or("") == s.external_id).map(|s| p.lyrics.given(s, lines)).unwrap_or_default();
+    // Whoever wrote the romaji knew the song.
+    out.extend(p.lyrics.romanised(&sheets, lines, lang));
     for (i, l) in lines.iter().enumerate() {
         out.extend(by_hand.iter().flatten().filter(|b| b.line == l.id && b.text == text_of(l)).map(|b| (i, b.start, b.len)));
         if unknown && p.lyrics.unusual(l, lang).is_some() { out.push((i, 0, usize::MAX / 2)) }
@@ -519,7 +521,7 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
         let video = got.video.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
         let cover = got.cover.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
         lib.insert(Song {
-            mode, temporary, confirmed: temporary || !ask, away: false,
+            mode, temporary, confirmed: temporary || !ask, away: false, hide_lyrics: false,
             id: id.clone(), title, title_reading: None, artist, artist_reading: None, album, year, lang: req.lang.unwrap_or_default(), duration_ms: got.duration_ms, bpm: None, musical_key: None, tags: vec![],
             source: SourceRef { platform, url, external_id, uploader }, stems, readiness: Readiness { playable: true, video: video.is_some(), ..Default::default() }, video, cover, color: got.color,
             preview_ms: got.duration_ms / 4, sections: vec![], range: None, difficulty: None, difficulty_parts: None, contour: None, parts: 1, duet: None, duet_model: None, quality: Default::default(), added_at: now(), added_by: requested_by, play_count: 0, last_played_at: None,
@@ -1077,9 +1079,16 @@ async fn show(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, sheets: &[Sheet], ch
     // Lyrics that came with the file or the request belong to this recording.
     let own = |s: &Sheet| chosen || matches!(s.origin, LyricOrigin::User | LyricOrigin::Embedded);
     let off = |s: &Sheet| if own(s) { Some(0) } else { s.duration_ms.map(|d| d.abs_diff(song.duration_ms)) };
-    let timed = sheets.iter().filter(text).filter(synced).filter(|s| off(s).is_some_and(|d| d <= SAME_LENGTH_MS)).min_by_key(|s| (!own(s), off(s).unwrap_or(0) > SAME_LENGTH_MS / 2, !s.has_word_sync));
+    // Another song that happens to be as long is worse than no lyrics: nobody listens here, so the name has to agree.
+    let found = p.library.candidates(&song.id)?;
+    let info = SourceInfo::read(&p.library, &song.id)?;
+    let names: Vec<&str> = std::iter::once(song.title.as_str()).chain(info.aliases.iter().map(|a| a.0.as_str())).collect();
+    let named = |s: &&Sheet| own(s) || found.iter().find(|c| c.origin == s.origin && c.external_id == s.external_id).is_none_or(|c| names.iter().any(|n| p.lyrics.title_fit(n, &c.title) >= 0.75));
+    // Kana in the title and lyrics without any: a translation, or something else altogether.
+    let written = |s: &&Sheet| own(s) || script(&song.title).is_none_or(|l| s.lang == l || matches!(s.lang, Lang::Unknown | Lang::Other));
+    let timed = sheets.iter().filter(text).filter(synced).filter(named).filter(written).filter(|s| off(s).is_some_and(|d| d <= SAME_LENGTH_MS)).min_by_key(|s| (!own(s), off(s).unwrap_or(0) > SAME_LENGTH_MS / 2, !s.has_word_sync));
     // Nothing found: earlier lyrics stay.
-    let Some(s) = timed.or_else(|| sheets.iter().filter(|s| own(s) || s.same_artist).find(text)) else { return Ok(()) };
+    let Some(s) = timed.or_else(|| sheets.iter().filter(|s| own(s) || s.same_artist).filter(named).filter(written).find(text)) else { return Ok(()) };
     let is_timed = timed.is_some();
     let (lang, port, sheet) = (pick_lang(song.lang, s), p.lyrics.clone(), s.clone());
     let lines = blocking(move || {
@@ -1124,12 +1133,15 @@ fn keep_edits(old: &Chart, mut new: Chart, now: Chart) -> Chart {
 }
 
 /// Replaces the lyrics. Notes are linked again by the stages that follow.
-async fn set_lines(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, lines: Vec<Line>, lang: Lang, ev: &Evidence, conflicts: Vec<kara_core::LyricConflict>) -> Result<()> {
+async fn set_lines(p: &Arc<Pipeline>, j: &Arc<Job>, song: &Song, mut lines: Vec<Line>, lang: Lang, ev: &Evidence, conflicts: Vec<kara_core::LyricConflict>) -> Result<()> {
     let (id, dur, ev) = (song.id.clone(), song.duration_ms, ev.clone());
     let (p2, j) = (p.clone(), j.clone());
     let song = blocking(move || {
         let lib = &p2.library;
         let keep: Evidence = lib.work(&id, EVIDENCE)?.unwrap_or_default();
+        let sheets: Vec<Sheet> = lib.work(&id, SHEETS)?.unwrap_or_default();
+        let read = p2.lyrics.read_from(&mut lines, lang, &sheets);
+        if read > 0 { tracing::info!(song = %id, words = read, "took readings from the romaji of the lyrics") }
         let notes = lib.work::<Vec<Note>>(&id, NOTES)?;
         let chart = revise(&p2, &j, &id, |old| {
             // The offset belongs to the user: stored times stay as measured and the offset is only added on playback.
@@ -1211,7 +1223,23 @@ async fn transcribe(p: Arc<Pipeline>, j: Arc<Job>, id: String, mut ctx: TaskCtx)
         p.change(&j, true, |r| r.lang = Some(k));
         return Ok(Outcome::Ask(a));
     }
-    let t = p.engine.transcribe(TranscribeRequest { input, lang }, &ctx).await?;
+    let mut t = p.engine.transcribe(TranscribeRequest { input: input.clone(), lang }, &ctx).await?;
+    // Lyrics or a title of something else may have named the wrong language. The words tell.
+    if signals.user.is_none() && known.as_ref().is_some_and(|k| k.by != LangBy::User) {
+        let words = |t: &kara_ml::Transcript| t.segments.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+        if let Some(l) = heard_as(&words(&t), lang) {
+            tracing::info!(song = %id, told = ?lang, heard = ?l, "the words are in another language");
+            if p.engine.needs(Work::Transcribe(l)).await.missing.is_empty() {
+                match p.engine.transcribe(TranscribeRequest { input, lang: l }, &ctx).await {
+                    Ok(again) => t = again,
+                    Err(e) if matches!(e, kara_ml::MlError::Cancelled) => return Err(e.into()),
+                    Err(e) => tracing::warn!(error = %e, "the song was not listened to again"),
+                }
+            }
+            let k = known.take();
+            known = Some(SongLanguage { lang: l, by: LangBy::Recognizer, certain: signals.title == Some(l) || k.as_ref().is_some_and(|k| k.model == Some(l)), lyrics: k.as_ref().and_then(|k| k.lyrics), title: signals.title, model: k.and_then(|k| k.model) });
+        }
+    }
     // Told a language, the recogniser has no say in it.
     let known = known.unwrap_or(SongLanguage { lang: t.lang, by: LangBy::Recognizer, certain: false, lyrics: None, title: None, model: None });
     let lang = known.lang;
@@ -1393,7 +1421,7 @@ async fn pick(p: &Arc<Pipeline>, song: &Song, sheets: Vec<Sheet>, usable: Option
         // A slightly lower score is fine for a source with word timing: if it disagrees with the recording, the
         // aligner's times are used anyway. Of the same text, take the one made for a recording of this length.
         let length = |s: &Sheet| 0.02 * (1.0 - s.duration_ms.map_or(1.0, |d| d.abs_diff(dur) as f32 / 10_000.0).min(1.0));
-        let rank = |s: &Sheet, v: &crate::ports::Verified| match v.verdict { Verdict::Accept => 2.0, Verdict::Patch => 1.0, Verdict::Reject => 0.0 } + v.fit + if s.has_word_sync { 0.03 } else { 0.0 } + length(s);
+        let rank = |s: &Sheet, v: &crate::ports::Verified| match v.verdict { Verdict::Accept => 2.0, Verdict::Patch => 1.0, Verdict::Reject => 0.0 } + v.fit + if s.has_word_sync { 0.03 } else { 0.0 } + length(s) - if port.mistyped(s, lang) { 0.15 } else { 0.0 };
         let best = all.into_iter().max_by(|a, b| rank(a.0, &a.1).total_cmp(&rank(b.0, &b.1)));
         let from_model = |scores| -> Result<_> { Ok((port.heard_lines(&h.segments, lang)?, vec![], Evidence { origin: LyricOrigin::Model, match_score: Some(if h.quality == Quality::High { 0.8 } else { 0.4 }), doubtful: true, ..Default::default() }, scores, lang)) };
         match best {

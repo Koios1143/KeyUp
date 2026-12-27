@@ -5,7 +5,7 @@
   import Field from '@/lib/ui/Field.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Pick from '../settings/Pick.svelte';
-  import { canKeep, tooLong } from './allowed';
+  import { tooLong } from './allowed';
   import Check from './Check.svelte';
   import { listKind, span } from './parse';
   import { imports as im, type Batch } from './store.svelte';
@@ -21,21 +21,19 @@
   {#if b.error}<p class="err" role="alert">{b.error}</p>{#if !b.hits.length}<div class="act"><Button variant="primary" onclick={() => im.resolve(b.urls)}>{t('import.retry')}</Button>{#if singles}<Button onclick={() => im.batchToDrafts()}>{t('import.batch.anyway', { n: singles })}</Button>{/if}</div>{/if}{/if}
   {#if b.hits.length}
     {#if b.missing}<p class="warn">{t('import.batch.missing', { n: b.missing })}</p>{/if}
-    <Check {rows} picked={im.picked} onpick={(s) => (im.picked = s)} disabled={busy} label={t('import.batch.title')}>{#snippet summary()}{t('import.batch.count', { n: chosen.length, all: b.hits.length })}{#if total}{t('common.sep.comma')}{span(total)}{/if}{#if inLib}{t('common.sep.comma')}{t('import.batch.in_library', { n: inLib })}{/if}{/snippet}
-      {#snippet extra(r)}<button class="smp" type="button" aria-pressed={im.simples.has(r.key)} aria-label="{t('import.simple')}{t('common.sep.colon')}{r.title}" title={t('import.simple_hint')} disabled={busy || r.disabled || !im.picked.has(r.key) || !!r.tag} onclick={() => im.toggleSimple(r.key)}>{t('import.simple_tag')}</button>{/snippet}</Check>
+    <Check {rows} picked={im.picked} onpick={(s) => (im.picked = s)} disabled={busy} label={t('import.batch.title')}>{#snippet summary()}{t('import.batch.count', { n: chosen.length, all: b.hits.length })}{#if total}{t('common.sep.comma')}{span(total)}{/if}{#if inLib}{t('common.sep.comma')}{t('import.batch.in_library', { n: inLib })}{/if}{/snippet}</Check>
     <form onsubmit={(e) => { e.preventDefault(); im.startBatch(); }}>
-      {#if canKeep()}<div class="to"><b id="{id}-t">{t('import.batch.to')}</b><Pick label={t('import.batch.to')} value={im.target} disabled={busy} options={[{ value: '', label: t('import.batch.no_list') }, ...im.lists.map((l) => ({ value: l.id, label: l.name })), { value: 'new', label: t('import.batch.new_list') }]} onchange={(v) => (im.target = v)} /></div>{/if}
+      <div class="to"><b id="{id}-t">{t('import.batch.to')}</b><Pick label={t('import.batch.to')} value={im.target} disabled={busy} options={[{ value: '', label: t('import.batch.no_list') }, ...im.lists.map((l) => ({ value: l.id, label: l.name })), { value: 'new', label: t('import.batch.new_list') }]} onchange={(v) => (im.target = v)} /></div>
       {#if im.target === 'new'}<div class="name"><Field label={t('import.batch.list_name')} maxlength={80} required disabled={busy} autocomplete="off" bind:value={im.listName} /></div>{/if}
       <Button variant="primary" type="submit" {busy} disabled={!chosen.length || (im.target === 'new' && !im.listName.trim())}>{t('import.batch.start', { n: chosen.length })}</Button>
     </form>
-    <p class="dim">{im.target ? t('import.batch.list_hint') : canKeep() ? t('import.batch.bg_hint') : t('import.once_only')}</p>
+    <p class="dim">{im.target ? t('import.batch.list_hint') : t('import.batch.bg_hint')}</p>
   {/if}
 </section>
 
 <style>
   section { display: grid; gap: 12px; } header { display: flex; align-items: center; justify-content: space-between; min-height: var(--ctl); }
   form { display: flex; flex-wrap: wrap; align-items: end; gap: 16px 20px; } form > :global(button) { margin-left: auto; } .to { display: grid; gap: 6px; justify-items: start; min-width: 0; } .to b { font-weight: 700; } .name { flex: 1 1 220px; max-width: 360px; } .act { display: flex; flex-wrap: wrap; gap: 10px; }
-  .smp { min-height: 44px; min-width: 60px; margin-right: 6px; padding: 0 12px; border: 1px solid var(--line); border-radius: 99px; background: none; color: var(--ink-2); font-size: var(--t-sm); font-weight: 700; cursor: pointer; } .smp[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--on-accent); } .smp:disabled { opacity: .3; cursor: default; }
   p { font-size: var(--t-sm); } .err { color: var(--bad); } .warn { color: var(--warn); }
   .wait { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-weight: 700; } .wait::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: beat 1s ease-in-out infinite alternate; } .wait span { color: var(--ink-2); font-weight: 400; } @keyframes beat { to { opacity: .25; } }
   @media (max-width: 759px) { form > :global(button) { width: 100%; margin: 0; } .name { flex-basis: 100%; max-width: none; } }

@@ -26,11 +26,11 @@
 </p>
 
 > [!WARNING]
-> **Early stage.** KeyUp has only been sung with on one Windows PC. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
+> **Early stage.** KeyUp has only been sung with on one Windows PC and one Arch Linux laptop. Settings and the song format can still change without notice. See [Status](#status) for what has not been tested.
 
 ## Install
 
-Download the file for your system from [Releases](https://github.com/owenliu0924/KeyUp/releases/latest). Only the Windows files have been tried on a real computer.
+Download the file for your system from [Releases](https://github.com/owenliu0924/KeyUp/releases/latest). Of these, only the Windows files have been tried on a real computer.
 
 | File | How to use it |
 | --- | --- |
@@ -38,7 +38,7 @@ Download the file for your system from [Releases](https://github.com/owenliu0924
 | `karaoke-<version>-windows-x64-portable.zip` | Unzip the whole folder and run `karaoke.exe`. Everything stays in `data` beside it |
 | `karaoke-<version>-macos-arm64.dmg` | macOS 12 or later on Apple silicon. Untested |
 | `karaoke-<version>-linux-x64.deb`, `.AppImage` | Ubuntu 22.04 or later, and other distributions. Untested |
-| [`packaging/arch`](docs/INSTALL.md#macos-and-linux-desktop-apps) | Arch Linux: build and install with `makepkg -si`. Starts and shows the stage; nobody has sung with it yet |
+| [`packaging/arch`](docs/INSTALL.md#macos-and-linux-desktop-apps) | Arch Linux: build and install with `makepkg -si` |
 | `karaoke-server-<version>-…` | Server only, opened from a browser |
 
 The first start asks how you will use it, creates the owner account, and lists every download with its size before fetching anything. The builds are not code-signed, so Windows SmartScreen shows a warning.
@@ -62,8 +62,8 @@ The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.m
 
 | Area | What it does |
 | --- | --- |
-| Import | YouTube, Bilibili and local files, one by one or as a playlist. The song page also searches YouTube and Bilibili, so you can request a song you do not have yet. You check the title, artist and lyrics before a song joins the library |
-| Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Furigana, romaji, pinyin, jyutping and Tâi-lô. Japanese readings are chosen by listening to the singer |
+| Import | YouTube, Bilibili and local files, one by one or as a playlist. The song page also searches YouTube and Bilibili, so you can request a song you do not have yet: it takes its place in the queue at once, and later songs go first if it is not ready in time |
+| Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Wrong lyrics can be swapped from the queue or the stage. Furigana, romaji, pinyin, jyutping and Tâi-lô. Japanese readings are chosen by listening to the singer |
 | Stage | Background video, word-by-word lyrics, a live pitch guide, and PERFECT / GREAT / GOOD / MISS for each line |
 | Scoring | Pitch, stability, expression, rhythm, long notes and technique, with a reason for every line. Three difficulty levels |
 | Relay | Two to eight people take turns in one song, by line, by section, at random or as you decide. Everybody is scored on their own lines, and there is a team score |
@@ -87,7 +87,7 @@ link or file ─→ separate vocals ─→ split lead and backing ─→ find ly
       sing ←── pitch guide, sections, difficulty ←── time every word ←── keep, fix or transcribe
 ```
 
-A song can be sung as soon as the vocals are separated; timing and the pitch guide are added when they are ready. **Simple mode** skips the models entirely: just music, video and lyrics, with no scoring.
+A song can be sung as soon as the vocals are separated; timing and the pitch guide are added when they are ready. **Simple mode**, a setting of the host, skips the models entirely: just music, video and lyrics, with no scoring.
 
 Four presets set the models: **Fast**, **Balanced** and **Best** for an NVIDIA GPU, and lighter ones for the processor alone. Every preset separates lead from backing vocals, so the pitch guide follows the lead.
 
@@ -140,7 +140,7 @@ Pitch detection, scoring, echo cancelling and howling suppression were measured 
 
 - Amplifiers, mixers and speakers in a real room
 - Phones as microphones, and iPhones in general
-- Singing with the Linux desktop app, anything on macOS, and the Docker image
+- The macOS desktop app, Linux distributions other than Arch, and the Docker image
 - A complete install on a clean computer
 
 ## Models and licences

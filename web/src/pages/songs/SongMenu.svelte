@@ -1,6 +1,6 @@
 <!-- 一首歌的選單：電腦按右鍵或選單鍵，在游標旁打開；手機長按，從底部打開。清單上任何一列只要有 data-song 就能用。 -->
 <script lang="ts">
-  import { ArrowUpToLine, BookmarkPlus, Download, ExternalLink, Heart, Info, ListPlus, Package, Pencil, SquareCheck, Target, Trash2, Trophy } from '@lucide/svelte';
+  import { ArrowUpToLine, BookmarkPlus, ExternalLink, Heart, Info, ListPlus, Package, Pencil, SquareCheck, Target, Trash2, Trophy } from '@lucide/svelte';
   import { onMount, tick as painted } from 'svelte';
   import { go } from '@/app/router.svelte';
   import { api, type Song } from '@/lib/api';
@@ -18,7 +18,6 @@
   import { tick } from '../remote/haptic';
   import { mayInsert } from './extra';
   import { lib } from './library.svelte';
-  import { canKeep } from '../import/allowed';
   import { hitOf, online, siteName } from './online.svelte';
 
   let { phone, onadd }: { phone: boolean; onadd: (s: Song, next: boolean) => void } = $props();
@@ -28,7 +27,7 @@
   type Item = { icon: typeof Info; label: string; keys?: string; off?: boolean; bad?: boolean; run: () => void };
   const groups = $derived.by((): Item[][] => {
     const s = song; if (!s) return [];
-    const h = hitOf(s), stuck = h && (!!online.job(h) || !!online.why(h)); if (h) return [[{ icon: ListPlus, label: t('songs.add'), keys: 'Enter', off: !!stuck, run: () => onadd(s, false) }, ...(canKeep() && !h.song_id ? [{ icon: Download, label: t('songs.web.keep'), off: !!stuck, run: () => void online.keep(h) }] : [])], [{ icon: ExternalLink, label: t('songs.web.open', { p: siteName(h.platform) }), run: () => window.open(h.url, '_blank', 'noreferrer') }]];
+    const h = hitOf(s), stuck = h && (!!online.spot(h) || online.busy(h) || !!online.why(h)); if (h) return [[{ icon: ListPlus, label: t('songs.add'), keys: 'Enter', off: !!stuck, run: () => onadd(s, false) }], [{ icon: ExternalLink, label: t('songs.web.open', { p: siteName(h.platform) }), run: () => window.open(h.url, '_blank', 'noreferrer') }]];
     const me = session.me?.profile, member = !!me && !session.isGuest && !s.away, simple = s.mode === 'simple', fav = session.isFavorite(s.id), off = !canQueue(s);
     return [
       [

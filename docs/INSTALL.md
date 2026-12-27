@@ -15,7 +15,7 @@ You need Windows 10 or 11, an internet connection and at least 30 GB of free spa
 6. **Import the first song.** Choose "Import songs" and paste a YouTube or Bilibili link, or choose an audio file on the computer. The first song waits for the models and the Python environment, which can take a long time on a slow connection.
 7. **Add songs from a phone.** Connect the phone to the same Wi-Fi and scan the QR code on the screen.
 
-If you do not want to wait for downloads, import in "Simple mode". It keeps the vocals, has no scoring and needs no models.
+If you do not want to wait for downloads, or the computer cannot run the models, turn on "Simple mode" under Settings → Import. New songs then keep the vocals, have no scoring and need no models.
 
 If something does not work, see [Troubleshooting](#troubleshooting).
 
@@ -154,20 +154,20 @@ The desktop app asks GitHub when it starts and once a day whether there is a new
 | Arch Linux | Built from source | See below |
 | Other Linux | `.AppImage` | Run it after `chmod +x`. Needs WebKitGTK 4.1 |
 
-**Arch Linux:** build a package from this repository and install it. pacman then manages the files. To update, run `git pull` and the same commands again.
+**Arch Linux:** build a package from this repository and install it. pacman then manages the files, and also installs the GStreamer plugins that play song videos. To update, run `git pull` and the same commands again.
 
 ```sh
 cd packaging/arch
 makepkg -si
 ```
 
-The package brings the GStreamer plugins that WebKitGTK needs to play song videos. With another installation method, install `gst-libav` and `gst-plugins-bad` (Debian, Ubuntu: `gstreamer1.0-libav` and `gstreamer1.0-plugins-bad`) yourself. KeyUp tells you if it finds no H.264 decoder.
+The Arch package has been built, installed and sung with on one computer (Hyprland, NVIDIA graphics card). The other builds come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
 
-On Wayland, programs cannot place their windows. The stage opens on the display you chose only in full screen.
+On Linux:
 
-KeyUp does not change the firewall. If phones cannot connect and ufw is on, run `sudo ufw allow 7800/tcp` and `sudo ufw allow 7843/tcp`. The window with the QR code shows the commands for ufw and firewalld.
-
-The app was built and started on Arch Linux with Hyprland, and the stage opened on a second display. Nobody has sung with it on Linux yet. The `.dmg`, `.deb` and `.AppImage` files come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
+- WebKitGTK needs GStreamer plugins to play song videos: `gst-libav` and `gst-plugins-bad` on Arch, `gstreamer1.0-libav` and `gstreamer1.0-plugins-bad` on Debian and Ubuntu. KeyUp tells you if it finds no H.264 decoder.
+- On Wayland, programs cannot place their windows. The stage opens on the display you chose only in full screen.
+- KeyUp does not change the firewall. If phones cannot connect and ufw or firewalld is on, the window with the QR code shows the commands to run.
 
 ## Server
 
@@ -236,7 +236,6 @@ You can set this up before singing. Open the stage, choose "Use a phone as a mic
 
 | Method | Good for | How |
 |---|---|---|
-| Fixed certificate | Nothing to install on phones | Choose "Fixed certificate" under Settings → "Network" → "HTTPS mode". It is created once and stays the same after restarts and network changes, until it expires after about two years. Accept the browser warning the first time on each phone, or install the certificate. To create a new one, close the program and delete `tls/fixed.json` |
 | Built-in self-signed certificate | Use at home only | On by default for "Connected to a TV" and "As a server". For "Just me", turn it on under Settings → "Network" → "HTTPS mode". The address is `https://<IP>:7843`. Each phone installs the certificate once, with steps on the screen |
 | Tailscale | No certificate to install, or connecting home from outside | Add both the host and the phones to Tailscale and choose Tailscale in the settings. Tailscale provides the certificate |
 | Caddy | You have a domain | See below |
@@ -352,7 +351,7 @@ The computer starts straight into the stage, without a desktop. To show another 
 Open KeyUp in the browser. To use it like an app:
 
 - **iPhone:** Safari → Share → Add to Home Screen.
-- **Android:** Chrome → menu → Add to Home screen. With an https address it is installed as an app and appears in the share menu, so you can share a link from YouTube to import it.
+- **Android:** Chrome → menu → Add to Home screen. With an https address it is installed as an app and appears in the share menu, so you can share a link from YouTube to request it.
 
 There are no installers for Android or iOS. The reasons and the plan are in [apps/desktop/README.md](../apps/desktop/README.md#手機-app) (Traditional Chinese).
 
