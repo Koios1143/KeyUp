@@ -4,18 +4,19 @@
   import Button from '@/lib/ui/Button.svelte';
   import { keyText } from '@/lib/ui/format';
   import Slider from '@/lib/ui/Slider.svelte';
-  let { can }: { can: boolean } = $props();
+  /** `rated`：能不能改速度。一起唱時速度大家共用，只有主持人能改。 */
+  let { can, rated = can }: { can: boolean; rated?: boolean } = $props();
   const tr = $derived(room.transport), RATES = [0.75, 0.9, 1, 1.1, 1.25]; let wait: ReturnType<typeof setTimeout> | undefined;
   const key = (key: number) => room.send({ type: 'set_key', key }), rate = (rate: number) => room.send({ type: 'set_rate', rate }), later = (f: () => void) => { clearTimeout(wait); wait = setTimeout(f, 120); };
 </script>
 
 {#if tr}
-  {#if !can}<p class="dim">{t('stage.dock.not_yours')}</p>{/if}
+  {#if !can && !rated}<p class="dim">{t('stage.dock.not_yours')}</p>{/if}
   <Slider label={t('common.key')} min={-12} max={12} step={1} value={tr.key} disabled={!can} format={keyText} oninput={(v) => later(() => key(v))} />
   <div class="row"><Button disabled={!can || tr.key === 0} onclick={() => key(0)}>{t('stage.dock.original')}</Button></div>
   {#each [['male', [-4, -5]], ['female', [4, 5]]] as const as [name, keys] (name)}<div class="pick" role="group" aria-label={t(`stage.dock.${name}`)}><b>{t(`stage.dock.${name}`)}</b>{#each keys as k (k)}<button type="button" class="num" disabled={!can} aria-pressed={tr.key === k} onclick={() => key(k)}>{keyText(k)}</button>{/each}</div>{/each}
-  <div class="rate"><Slider label={t('common.rate')} min={50} max={150} step={5} value={Math.round(tr.rate * 100)} disabled={!can} format={(v) => `${v}%`} oninput={(v) => later(() => rate(v / 100))} /></div>
-  <div class="pick" role="group" aria-label={t('common.rate')}>{#each RATES as r (r)}<button type="button" class="num" disabled={!can} aria-pressed={Math.abs(tr.rate - r) < 0.001} onclick={() => rate(r)}>{Math.round(r * 100)}%</button>{/each}</div>
+  <div class="rate"><Slider label={t('common.rate')} min={50} max={150} step={5} value={Math.round(tr.rate * 100)} disabled={!rated} format={(v) => `${v}%`} oninput={(v) => later(() => rate(v / 100))} /></div>
+  <div class="pick" role="group" aria-label={t('common.rate')}>{#each RATES as r (r)}<button type="button" class="num" disabled={!rated} aria-pressed={Math.abs(tr.rate - r) < 0.001} onclick={() => rate(r)}>{Math.round(r * 100)}%</button>{/each}</div>
 {/if}
 
 <style>

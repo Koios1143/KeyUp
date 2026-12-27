@@ -133,6 +133,7 @@ export type { ReviewLyrics } from './ReviewLyrics';
 export type { Role } from './Role';
 export type { Room } from './Room';
 export type { RoomMode } from './RoomMode';
+export type { Standing } from './Standing';
 export type { RoomPhase } from './RoomPhase';
 export type { Scenario } from './Scenario';
 export type { ScoreBreakdown } from './ScoreBreakdown';

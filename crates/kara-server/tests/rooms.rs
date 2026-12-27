@@ -820,11 +820,11 @@ async fn an_online_room_is_never_local() {
     let s = start(Opts::default()).await;
     let (h, _) = s.account("H", Role::Member).await;
     let r = s.post("/rooms", Some(&h), json!({"name": "線上", "mode": "local"})).await.1;
-    assert_eq!((&r["mode"], &r["is_local"]), (&json!("turns"), &json!(false)));
+    assert_eq!((&r["mode"], &r["is_local"]), (&json!("together"), &json!(false)));
     let mut w = s.ws(json!({"kind": "singer", "room": r["code"], "token": h})).await;
     w.send(json!({"type": "set_mode", "mode": "chain"})).await;
     w.room("chain", |r| r["mode"] == "chain").await;
     w.send(json!({"type": "set_mode", "mode": "local"})).await;
-    w.room("turns", |r| r["mode"] == "turns").await;
+    w.room("together", |r| r["mode"] == "together").await;
     s.stop().await;
 }

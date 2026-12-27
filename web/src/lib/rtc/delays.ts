@@ -11,6 +11,8 @@ import type { Member, Room, RoomMode, SingerSlot } from '../api/types';
 export const DEFAULT_LATENCY_MS = 120;
 export const MAX_DELAY_MS = 1500;
 export const MAX_PERFORMERS = 6;
+/** 一起唱時，每位演唱者最多把聲音送給幾位旁觀的人。 */
+export const MAX_LISTENERS = 6;
 
 export type Voice = { id: string; /** 是否播放 */ audible: boolean; /** 播放前要再等多久 */ pad: number; /** 播放時比伴奏晚多少，0 為對齊 */ late: number };
 export type Plan = { delay: number; voices: Voice[] };
@@ -20,6 +22,16 @@ export const isPerformer = (m: Member) => m.connected && (m.kind === 'singer' ||
 const byOrder = (a: Member, b: Member) => a.order - b.order || (a.id < b.id ? -1 : 1);
 /** 能加入通話的人，依順序，最多六位。 */
 export const performers = (room: Room) => room.members.filter(isPerformer).sort(byOrder).slice(0, MAX_PERFORMERS);
+
+/** 每個人同時唱同一首歌：唱的人聽不到彼此，只有旁觀的人聽得到。 */
+export const isTogether = (room: Room | null | undefined) => room?.mode === 'together';
+/** 一起唱時，這首歌由誰唱、誰在聽。唱的人之間不連線；聽的人只收，不送。 */
+export function sides(room: Room): { singers: string[]; listeners: string[] } {
+  const all = room.members.filter(isPerformer).sort(byOrder), slots = new Set(room.current?.singers.map((s) => s.member_id) ?? []);
+  return { singers: all.filter((m) => slots.has(m.id)).map((m) => m.id), listeners: room.current ? all.filter((m) => !slots.has(m.id)).slice(0, MAX_LISTENERS).map((m) => m.id) : [] };
+}
+/** 一起唱、而且真的在播放：麥克風的聲音只在這時候送出去，等待室與成績畫面不會有人聽到你。 */
+export const onAir = (room: Room) => room.phase === 'singing';
 
 /**
  * 線上房間裡這個名額由哪個畫面演唱。`member_id` 是點歌時的裝置，可能是手機遙控或已經關掉的分頁，
@@ -36,6 +48,7 @@ export const singingMode = (room: Room): RoomMode => (room.mode !== 'local' && r
 export function singersOf(room: Room): string[] {
   const all = performers(room), slots = room.current?.singers ?? [];
   if (!room.current || room.mode === 'local') return [];
+  if (isTogether(room)) return sides(room).singers;
   if (singingMode(room) === 'chain') return all.filter((m) => m.mic).map((m) => m.id);
   const singing = new Set(slots.map((s) => performerFor(s, room)?.id));
   return all.filter((m) => singing.has(m.id)).map((m) => m.id);
@@ -43,6 +56,8 @@ export function singersOf(room: Room): string[] {
 
 /** 我該延遲多少，以及每位通話對象要怎麼播放。`playing=false` 時自由交談。 */
 export function planFor(mode: RoomMode, me: string, singers: string[], heard: Heard[], playing: boolean): Plan {
+  // 一起唱：唱的人只聽自己的伴奏；旁觀的人等最慢的那一位，每個人的歌聲都對齊。沒在唱時誰也聽不到。
+  if (mode === 'together' && (!playing || singers.includes(me))) return { delay: 0, voices: heard.map((h) => ({ id: h.id, audible: false, pad: 0, late: 0 })) };
   if (!playing || mode === 'local') return { delay: 0, voices: heard.map((h) => ({ id: h.id, audible: true, pad: 0, late: 0 })) };
   const mine = singers.indexOf(me), arrive = (h: Heard) => h.delay + (h.latency ?? DEFAULT_LATENCY_MS);
   // 一人一句：歌手都照原時間唱，彼此的歌聲會晚到；只聽的人仍可完全對齊。

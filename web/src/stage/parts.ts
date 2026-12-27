@@ -5,8 +5,11 @@ import type { Singer } from './engine/types';
 
 export type Cast = Singer & { micId?: string | null };
 
+/** 一起唱：名單由伺服器決定，每個人都唱整首歌。 */
+const everyone = (item: QueueItem): Cast[] => item.singers.slice(0, ORDER.length).map((s) => ({ part: s.part, scorePart: 'all', profile: s.profile ?? null, source: 'none', memberId: s.member_id ?? null, micId: null }));
 /** 依歌曲、房間模式與指定的演唱者決定每個人的顏色（part）與要唱的句子（scorePart）。`relay`：接力，每個人唱分配給他的句子。 */
 export function assignParts(item: QueueItem, room: Room, relay = false): Cast[] {
+  if (room.mode === 'together') return everyone(item);
   let slots = item.singers.slice(0, ORDER.length).map((s) => ({ part: s.part, profile: s.profile ?? null, memberId: s.member_id ?? null, micId: s.mic_id ?? null }));
   if (!relay && room.mode !== 'local' && (room.mode === 'chain' || !slots.length) && room.mode !== 'turns') slots = performers(room).filter((m) => m.mic).slice(0, 4).map((m, i) => ({ part: slots.find((s) => s.memberId === m.id)?.part ?? ORDER[i], profile: m.profile ?? null, memberId: m.id, micId: null }));
   if (!slots.length) slots = [{ part: 'a', profile: item.requested_by ?? null, memberId: null, micId: null }];

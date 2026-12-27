@@ -4,6 +4,22 @@ import type { Profile } from "./Profile";
 
 export type Member = { id: string, kind: ClientKind, profile?: Profile | null, mic: boolean, latency_ms?: number | null, connected: boolean, 
 /**
- * Chain 模式的順序，0 為領唱 
+ * Chain 模式的順序，0 為領唱。
  */
-order: number, };
+order: number, 
+/**
+ * 按了準備。換歌、斷線時取消。
+ */
+ready: boolean, 
+/**
+ * 不唱，只看和聽。換歌後不變。
+ */
+watching: boolean, 
+/**
+ * 目前這首歌在他的裝置上載入了百分之幾。null 是還沒開始。
+ */
+loaded?: number | null, 
+/**
+ * 他自己聽到的伴奏升降幾個半音。null 是跟房間一樣。換歌時還原。
+ */
+key?: number | null, };

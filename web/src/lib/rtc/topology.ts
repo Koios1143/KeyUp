@@ -1,5 +1,5 @@
 import type { Member, Room } from '../api/types';
-import { isPerformer, performers } from './delays';
+import { isPerformer, isTogether, onAir, performers, sides } from './delays';
 
 export const isOnline = (room: Room | null | undefined) => !!room && !room.is_local;
 const same = (a: Member, b: Member) => !!a.profile && a.profile.id === b.profile?.id;
@@ -18,16 +18,23 @@ export type Use = { /** 加入線上通話 */ call: boolean; /** 把這支手機
 export function wantedPeers(room: Room | null, me: string | null, use: Use): string[] {
   if (!room || !me) return [];
   const out = new Set<string>(), inCall = performers(room).map((m) => m.id);
-  if (use.call && room.mode !== 'local' && inCall.includes(me)) for (const id of inCall) if (id !== me) out.add(id);
+  if (isTogether(room)) { const { singers, listeners } = sides(room); if (use.call) for (const id of singers.includes(me) ? listeners : listeners.includes(me) ? singers : []) out.add(id); }
+  else if (use.call && room.mode !== 'local' && inCall.includes(me)) for (const id of inCall) if (id !== me) out.add(id);
   if (use.phoneMic) { const to = micTarget(room, me); if (to) out.add(to); }
   return [...out];
 }
 /** 我的麥克風可以送給誰。只送給我主動要連的人：舞台接受手機進來時只收不送，否則連上來的人會聽到現場。 */
-export const mayHear = (room: Room | null, me: string | null, id: string, use: Use) => wantedPeers(room, me, use).includes(id);
+export function mayHear(room: Room | null, me: string | null, id: string, use: Use): boolean {
+  if (!wantedPeers(room, me, use).includes(id)) return false;
+  // 手機接到自己的舞台不受影響；一起唱時只有正在唱的人送出聲音。
+  return !isTogether(room) || (use.phoneMic && micTarget(room!, me!) === id) || (onAir(room!) && sides(room!).singers.includes(me!));
+}
 /** 對方要求連線時，是否接受。只接受同房間、已連線、而且本來就該接到我的人。 */
 export function accepts(room: Room | null, me: string | null, from: string, use: Use): boolean {
   const m = room?.members.find((x) => x.id === from); if (!room || !me || !m?.connected) return false;
   return wantedPeers(room, me, use).includes(from) || (use.stage && !isPerformer(m) && micTarget(room, from) === me);
 }
 /** 通話人數已滿，輪不到我。 */
-export const isFull = (room: Room, me: string) => room.members.filter(isPerformer).length > performers(room).length && !performers(room).some((m) => m.id === me);
+export const isFull = (room: Room, me: string) => isTogether(room) ? !!room.current && room.members.some((m) => m.id === me && isPerformer(m)) && !inside(room, me) : room.members.filter(isPerformer).length > performers(room).length && !performers(room).some((m) => m.id === me);
+/** 我在不在通話裡。 */
+export function inside(room: Room, me: string): boolean { if (!isTogether(room)) return performers(room).some((m) => m.id === me); const { singers, listeners } = sides(room); return singers.includes(me) || listeners.includes(me); }

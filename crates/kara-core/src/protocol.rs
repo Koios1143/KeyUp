@@ -6,7 +6,7 @@ use crate::{ApiError, Backgrounds, Badge, GuideVoice, IceServer, Id, ImportJob, 
 model! { pub enum ClientKind { /** 播放影片與聲音的主畫面 */ Stage, /** 手機遙控 */ Remote, /** 線上參加者，自己播放並演唱 */ Singer, /** 只看 */ Viewer } }
 model! {
     #[derive(Default)]
-    pub enum RoomMode { #[default] Local, /** 一人一首 */ Turns, /** 一人一句 */ Split, /** 領唱在前、其餘依序延遲的合唱 */ Chain }
+    pub enum RoomMode { #[default] Local, /** 線上房間的預設：每個人同時唱同一首、各自評分。演唱的人聽不到彼此，只有旁觀的人聽得到 */ Together, /** 一人一首 */ Turns, /** 一人一句 */ Split, /** 領唱在前、其餘依序延遲的合唱 */ Chain }
 }
 model! {
     pub struct Mix { pub instrumental: f32, pub lead: f32, pub backing: f32, pub mic: f32 }
@@ -78,8 +78,27 @@ model! {
     }
 }
 model! {
-    pub struct Member { pub id: Id, pub kind: ClientKind, pub profile: Option<Profile>, pub mic: bool, pub latency_ms: Option<f32>, pub connected: bool, /** Chain 模式的順序，0 為領唱 */ pub order: u8 }
+    pub struct Member {
+        pub id: Id, pub kind: ClientKind, pub profile: Option<Profile>, pub mic: bool, pub latency_ms: Option<f32>, pub connected: bool,
+        /// Chain 模式的順序，0 為領唱。
+        pub order: u8,
+        // 以下只用在 `RoomMode::Together`。
+        /// 按了準備。換歌、斷線時取消。
+        #[serde(default)] pub ready: bool,
+        /// 不唱，只看和聽。換歌後不變。
+        #[serde(default)] pub watching: bool,
+        /// 目前這首歌在他的裝置上載入了百分之幾。null 是還沒開始。
+        #[serde(default)] pub loaded: Option<u8>,
+        /// 他自己聽到的伴奏升降幾個半音。null 是跟房間一樣。換歌時還原。
+        #[serde(default)] pub key: Option<i8>,
+    }
 }
+model! {
+    /// 今晚的總分：在這個房間唱過的每一首加起來。
+    pub struct Standing { pub profile: Profile, pub total: f32, pub songs: u32, /** 名次，從 1 開始，同分同名次 */ pub rank: u32, /** 上一首結束時的名次。null 是第一次上榜 */ pub was: Option<u32> }
+}
+/// `Together` 一次最多幾個人唱，其他人旁觀。
+pub const MAX_TOGETHER: usize = 8;
 /// 可以送出的反應。
 pub const REACTIONS: [&str; 9] = ["clap", "fire", "heart", "laugh", "party", "cry", "like", "rock", "star"];
 model! { pub enum RoomPhase { Idle, Ready, Singing, Result } }
@@ -147,6 +166,15 @@ model! {
         /// 所有人共用一支麥克風，分不出誰在唱：合唱只有一個共同的分數。見 `MicWiring::shared`。
         #[serde(default)]
         pub shared_mic: bool,
+        /// `Together`：都準備好了，這個時間開唱。有人取消時回到 null。
+        #[serde(default)]
+        pub starts_at: Option<UnixMs>,
+        /// `Together`：現在是今晚的第幾首。
+        #[serde(default)]
+        pub round: u32,
+        /// `Together`：今晚的總分，高的在前。
+        #[serde(default)]
+        pub tonight: Vec<Standing>,
         /// 每次變更加 1，用來偵測漏訊息。
         pub revision: f64,
     }
@@ -193,7 +221,7 @@ model! {
         /// 本機房間的另一個舞台接手當主畫面，由它播放聲音。
         MakeMainStage,
         /// `member_id` 省略時是自己。主持人可以排別人的順序、關掉別人的麥克風，但不能替別人開啟。
-        SetMember { #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] member_id: Option<Id>, mic: Option<bool>, order: Option<u8>, latency_ms: Option<f32> },
+        SetMember { #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] member_id: Option<Id>, mic: Option<bool>, order: Option<u8>, latency_ms: Option<f32>, /** `Together`：準備好了。只有本人能改 */ #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] ready: Option<bool>, /** `Together`：旁觀。主持人可以把別人改成旁觀，但不能替別人加入 */ #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] watching: Option<bool>, /** 歌載入了百分之幾 */ #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] loaded: Option<u8>, /** 自己聽到的伴奏要升降幾個半音 */ #[serde(default)] #[cfg_attr(feature = "ts", ts(optional = nullable))] key: Option<i8> },
         /// 主持人把人移出房間，五分鐘內不能再加入。
         RemoveMember { member_id: Id },
         /// 主持人關閉線上房間。

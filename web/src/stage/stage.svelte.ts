@@ -5,6 +5,7 @@ import { untrack } from 'svelte';
 import { api, ApiFail, upkeep, type Badge, type Chart, type F0Track, type LiveScore, type MonitorMode, type Part, type Performance, type PitchFrame, type Profile, type QueueItem, type Room, type ScoreResult, type SingerSlot, type Transport, type VoiceFx } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { rtc, stageKind } from '@/lib/rtc';
+import { heardKey, shiftTo } from './watch';
 import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
 import { socket } from '@/lib/state/socket';
@@ -89,6 +90,15 @@ export class Stage {
   get joined() { return this.shared && !this.relay && this.singers.length > 1; }
   /** 交給引擎評分的人。 */
   private get voices() { return this.joined ? this.singers.slice(0, 1) : this.singers; }
+  /** 每個人同時唱同一首歌的線上房間。 */
+  readonly together = $derived(room.room?.mode === 'together');
+  /** 這首歌我不唱，只看和聽。 */
+  readonly watching = $derived(this.together && !!room.current && !room.current.singers.some((s) => s.member_id === room.memberId));
+  /** 旁觀時伴奏的 Key：照聽得到的人唱的 Key，大家不同時用最多人的。 */
+  readonly watchKey = $derived(this.watching ? heardKey(room.room!, rtc.hearing) : null);
+  /** 這位歌手聽到的伴奏是什麼 Key。 */
+  private keyOf(part: Part) { const id = this.singers.find((s) => s.part === part)?.memberId; return this.together && id && id !== room.memberId ? (room.room?.members.find((m) => m.id === id)?.key ?? 0) : (room.transport?.key ?? 0); }
+  /** 一起唱時自己最後用的 Key。換歌後房間就不記得了。 */ private sungKey = 0;
   readonly turns = $derived(this.relay && this.prep ? turnsOf(this.prep.chart) : []);
   /** 接力時輪到誰、下一位是誰、還有幾秒。 */
   readonly turn = $derived.by(() => { const x = nowAndNext(this.turns, this.pos), of = (p: Part) => (p === 'all' ? this.singers : this.singers.filter((s) => s.scorePart === p)); return x && { now: of(x.now.part), part: x.now.part, next: x.next && of(x.next.part), nextPart: x.next?.part ?? null, left: Math.max(0, x.left / 1000 / this.rate) }; });
@@ -109,7 +119,7 @@ export class Stage {
     $effect(() => { void id; void songKey; void scoring; const e = this.engine; untrack(() => { if (e) void this.open(room.current); }); });
     const phase = $derived(room.room?.phase ?? 'idle');
     $effect(() => { const p = phase; untrack(() => this.enter(p)); });
-    $effect(() => { const tr = room.transport, p = phase, e = this.engine, up = this.st.status; void up; if (tr && e) { void [tr.playing, tr.position_ms, tr.at, tr.rate, tr.key, tr.mix.lead, tr.mix.instrumental, tr.mix.backing, tr.mix.mic, tr.loop_ms, tr.fill_in, tr.guide_voice]; untrack(() => this.follow(tr, p === 'singing')); } });
+    $effect(() => { const tr = room.transport, p = phase, e = this.engine, up = this.st.status; void up; void this.watchKey; if (tr && e) { void [tr.playing, tr.position_ms, tr.at, tr.rate, tr.key, tr.mix.lead, tr.mix.instrumental, tr.mix.backing, tr.mix.mic, tr.loop_ms, tr.fill_in, tr.guide_voice]; untrack(() => this.follow(tr, p === 'singing')); } });
     $effect(() => { const up = room.online; untrack(() => { if (!up) this.cut(); }); });
     // 主機關閉或開啟麥克風：不在演唱中才套用。關閉錄音則立即停止，已經錄下的也不上傳
     const mics = $derived(session.microphone), keeps = $derived(session.info?.features.recording !== false);
@@ -122,6 +132,12 @@ export class Stage {
     $effect(() => { const list = rtc.phoneMics; untrack(() => this.syncPhones(list)); });
     const micKey = $derived(JSON.stringify(room.room?.mics?.map((m) => [m.id, m.gain_db, m.fx]) ?? []));
     $effect(() => { void micKey; if (this.role === 'host' && this.engine) untrack(() => this.pullMics()); });
+    // 一起唱：旁觀時不開麥克風，別人的歌聲移到我聽到的 Key；等待室要告訴大家這裡載入了多少
+    const watch = $derived(this.watching); let was = watch;
+    $effect(() => { const w = watch; untrack(() => { if (w === was) return; was = w; if (!w) rtc.hear(null); if (this.engine instanceof BrowserEngine) void this.initMics(this.engine); }); });
+    const shifts = $derived(JSON.stringify(this.watchKey === null ? {} : shiftTo(room.room!, this.watchKey)));
+    $effect(() => { const s = shifts; untrack(() => rtc.setShifts(JSON.parse(s))); });
+    $effect(() => { void this.st.loaded; void this.st.status; void room.self?.loaded; void phase; untrack(() => this.tellLoaded()); });
     // 防嘯叫：房間的設定交給引擎，每次偵測到時通知一次
     const guard = $derived(room.room?.feedback?.setting ?? null), howl = $derived(!!room.room?.feedback?.active.length || this.st.mics.some((m) => m.feedback));
     $effect(() => { const e = this.engine; if (e instanceof BrowserEngine) e.setGuard(guard); });
@@ -135,8 +151,8 @@ export class Stage {
     let e: StageEngine; try { e = kind === 'browser' ? new BrowserEngine() : new NativeEngine({ room: () => room.room, now: () => socket.now(), on: (type, fn) => socket.on(type, fn as never) }); } catch (err) { console.error('[stage]', err); this.problem = 'audio'; return; }
     this.engine = e; this.st = e.state; this.item = null;
     e.on('state', (s) => { const was = this.st.status; this.st = s; if (s.status === 'failed' && was !== 'failed' && this.item) this.fail(); }); e.on('level', (l) => { this.levels[l.mic] = { db: l.db, midi: l.midi }; });
-    e.on('pitch', ({ part, frames, local }) => { const own = this.tracks.find((x) => x.part === part), turns = this.turns; own?.push(turns.length ? frames.map((f) => (f.midi === null || onTurn(turns, own.scorePart, f.t_ms) ? f : { ...f, midi: null })) : frames, room.transport?.key ?? 0); if (local && this.scored) this.outbox.set(part, [...(this.outbox.get(part) ?? []), ...frames]); });
-    e.on('live', ({ score, local }) => { if (!this.scored) return; this.live[score.part] = score; const l = score.last_line; if (l && this.lines.get(score.part) !== l.line_id) { this.lines.set(score.part, l.line_id); this.onflash?.(score.part, score, true); this.takeLine(score); } else if (score.techniques.length) this.onflash?.(score.part, score, false); if (local) { rtc.sendLive(score); if (this.role === 'host') room.send({ type: 'live', score }); } });
+    e.on('pitch', ({ part, frames, local }) => { const own = this.tracks.find((x) => x.part === part), turns = this.turns; own?.push(turns.length ? frames.map((f) => (f.midi === null || onTurn(turns, own.scorePart, f.t_ms) ? f : { ...f, midi: null })) : frames, this.keyOf(part)); if (local && this.scored) this.outbox.set(part, [...(this.outbox.get(part) ?? []), ...frames]); });
+    e.on('live', ({ score, local }) => { if (!this.scored) return; this.live[score.part] = score; const l = score.last_line; if (l && this.lines.get(score.part) !== l.line_id) { this.lines.set(score.part, l.line_id); if (local || !this.together) this.onflash?.(score.part, score, true); this.takeLine(score); } else if (score.techniques.length && (local || !this.together)) this.onflash?.(score.part, score, false); if (local) { rtc.sendLive(score); if (this.role === 'host') room.send({ type: 'live', score }); } });
     e.on('jump', (j) => { if (j.reason === 'loop' || j.reason === 'seek') { for (const x of this.tracks) x.clearFrom(j.to); this.lines.clear(); if (j.reason === 'loop') this.round(); } this.report(); });
     e.on('ended', () => void this.end());
     if (e instanceof BrowserEngine) { void this.initMics(e); void this.settings(); } this.applyRole();
@@ -153,7 +169,7 @@ export class Stage {
     const run = ++this.run; if (this.item && !this.done) await this.submit(this.item, true); if (run !== this.run) return;
     // 切歌時先淡出
     if (e.playing && e.hush) { await e.hush(200); if (run !== this.run) return; }
-    this.item = item; this.done = false; this.prep = null; this.chart = null; this.f0 = null; this.live = {}; this.lines.clear(); this.problem = null; this.noChart = false; this.practice = null; this.tracks = []; this.singers = []; this.seen = this.told = null; this.raw = null; this.lostAt = null; this.pos = 0; this.agreed = new Set(); this.plan = ''; this.relay = false; e.unload(); this.simple = item?.song.mode === 'simple';
+    this.item = item; this.done = false; this.prep = null; this.chart = null; this.f0 = null; this.live = {}; this.lines.clear(); this.problem = null; this.noChart = false; this.practice = null; this.tracks = []; this.singers = []; this.seen = this.told = null; this.raw = null; this.lostAt = null; this.pos = 0; this.agreed = new Set(); this.plan = ''; this.relay = false; this.loadFrom = null; e.unload(); this.simple = item?.song.mode === 'simple';
     if (!item || this.judged?.id !== item.id || room.room?.phase !== 'singing') { this.judged = item && { id: item.id, on: this.scores(item) }; this.allowMics(true); } this.scored = this.judged?.on ?? false; if (!item) return;
     if (!item.song.readiness.playable) { this.problem = 'audio'; return; }
     // 中途加入時從房間目前的位置開始。先記下來，載入期間回報的就是這個位置
@@ -196,8 +212,10 @@ export class Stage {
     const [x, y] = next; if (this.swappedFor === item.id && next.length === 2 && x.source === 'local' && y.source === 'local') [x.mic, y.mic] = [y.mic, x.mic];
     const key = this.slotsKey(next) + plan; if (!force && key === this.tookSlots) return; this.tookSlots = key;
     let old = this.tracks; if (!this.prep || plan !== this.plan) { this.prep = chart ? prepare(chart) : null; this.raw = chart; this.plan = plan; old = []; }
-    this.relay = relay; this.singers = next; this.tracks = this.prep && this.scored ? this.voices.map((s) => old.find((x) => x.part === s.part && x.scorePart === s.scorePart) ?? new Track(s.part, s.scorePart, this.prep!)) : []; if (!force) this.sing(true); this.record();
+    this.relay = relay; this.singers = next; this.tracks = this.prep && this.scored ? this.shownVoices().map((s) => old.find((x) => x.part === s.part && x.scorePart === s.scorePart) ?? new Track(s.part, s.scorePart, this.prep!)) : []; if (!force) this.sing(true); this.record();
   }
+  /** 畫誰的音高線。一起唱時只畫自己的；旁觀才看得到每個人。 */
+  private shownVoices() { return this.together && !this.watching ? this.voices.filter((s) => s.memberId === room.memberId) : this.voices; }
   private slotsKey(l: Singer[]) { return JSON.stringify([this.shared, ...l.map((s) => [s.part, s.scorePart, s.source, s.mic, s.profile?.id, s.memberId])]); }
   private enter(p: Room['phase']) {
     if (p === 'ready' || p === 'singing') this.badges = [];
@@ -207,10 +225,12 @@ export class Stage {
   }
   private async end() { if (this.done || !this.item) return; if (room.transport?.loop_ms) return; await this.submit(this.item, false); }
   private async submit(item: QueueItem, partial: boolean) {
-    this.done = true; const e = this.engine; if (!e || (this.role !== 'host' && this.role !== 'singer')) return; const got: { singer: Singer; score: ScoreResult | null }[] = this.scored ? await e.finish() : [], list = partial ? got.filter((x) => x.score!.coverage >= 0.5) : got; if (partial && !list.length) return; // 不評分的歌送出空的結果，伺服器直接進下一首
+    this.done = true; const e = this.engine; if (!e || (this.role !== 'host' && this.role !== 'singer')) return;
+    if (this.together && !item.singers.some((s) => s.member_id === room.memberId)) return; // 旁觀的人沒有成績要交
+    const got: { singer: Singer; score: ScoreResult | null }[] = this.scored ? await e.finish() : [], list = partial ? got.filter((x) => x.score!.coverage >= 0.5) : got; if (partial && !list.length) return; // 不評分的歌送出空的結果，伺服器直接進下一首
     const all = this.joined ? list.flatMap(({ score }) => this.singers.map((singer) => ({ singer, score }))) : list;
     const takes = this.agreed.size ? ((await e.voices?.()) ?? []) : []; if (!this.scored) for (const singer of this.singers) if (takes.some((x) => x.people.includes(singer.profile?.id ?? ''))) all.push({ singer, score: null }); // 沒有分數也要有紀錄，錄音才有地方放
-    const result = all.map(({ singer, score }): Performance => ({ id: newId(), song_id: item.song.id, song_title: item.song.title, song_artist: item.song.artist, profile_id: singer.profile?.id ?? null, part: singer.part, key: item.key, rate: item.rate, score, recording: null, room_id: null, partners: [], personal_best: false, sung_at: Date.now() }));
+    const result = all.map(({ singer, score }): Performance => ({ id: newId(), song_id: item.song.id, song_title: item.song.title, song_artist: item.song.artist, profile_id: singer.profile?.id ?? null, part: singer.part, key: this.together ? this.sungKey : item.key, rate: item.rate, score, recording: null, room_id: null, partners: [], personal_best: false, sung_at: Date.now() }));
     room.send({ type: 'finished', result }); void this.upload(result, takes);
   }
 
@@ -235,15 +255,25 @@ export class Stage {
   // ---- 播放狀態 ----
   get rate() { return room.transport?.rate ?? 1; }
   get transportKey() { return room.transport?.key ?? 0; }
-  private tune(tr: Transport, singing: boolean) { return { playing: singing && tr.playing, rate: tr.rate, key: tr.key, mix: $state.snapshot(tr.mix), loop: tr.loop_ms ? ([tr.loop_ms[0], tr.loop_ms[1]] as [number, number]) : null, fillIn: tr.fill_in, voice: tr.guide_voice ?? null }; }
+  private tune(tr: Transport, singing: boolean) { return { playing: singing && tr.playing, rate: tr.rate, key: this.watchKey ?? tr.key, mix: $state.snapshot(tr.mix), loop: tr.loop_ms ? ([tr.loop_ms[0], tr.loop_ms[1]] as [number, number]) : null, fillIn: tr.fill_in, voice: tr.guide_voice ?? null }; }
   /** 連線中斷。歌曲在這裡繼續播，記下位置，重新連上時才分得出「停在那裡的舊位置」與「有人跳段」。 */
   private cut() { if (this.role === 'host' && this.engine?.playing && !this.done) this.lostAt ??= this.engine.position(); }
   /** 重新連上後收到的第一個位置是不是伺服器停住的舊位置。是的話以這裡為準，不往回跳。 */
   private ahead(w: Wire): boolean { const from = this.lostAt; this.lostAt = null; return from !== null && w.playing && w.position_ms >= from - 1500 && w.position_ms <= this.engine!.position() + 450; }
   private follow(tr: Transport, singing: boolean) {
-    const e = this.engine!; if (e.kind === 'native') return; const w: Wire = { playing: tr.playing && singing, position_ms: tr.position_ms, at: tr.at, rate: tr.rate }, now = socket.now(); e.setTune(this.tune(tr, singing));
+    const e = this.engine!; if (e.kind === 'native') return; const w: Wire = { playing: tr.playing && singing, position_ms: tr.position_ms, at: tr.at, rate: tr.rate }, now = socket.now(); if (singing) this.sungKey = tr.key; e.setTune(this.tune(tr, singing));
     if (this.lostAt !== null && room.online && this.ahead(w)) { this.seen = w; this.report(); return; }
     if (singing && this.st.status === 'ready' && !(this.role === 'singer' && w.playing && e.playing)) if (isSeek(w, now, e.position(), this.role === 'singer' ? [] : [this.seen, this.told])) { e.seek(wirePosition(w, now)); this.told = null; } this.seen = w;
+  }
+  private loadFrom: { at: number; loaded: number } | null = null; private loadSaid: { item: string; n: number; at: number } | null = null; private loadAgain?: ReturnType<typeof setTimeout>;
+  /** 等待室：每載入一成說一次。剩下的一定來得及時就算準備好了，不必等整首下載完。 */
+  private tellLoaded() {
+    const i = this.item, r = room.room, me = room.self; if (!r || !me || !i || !this.together || r.phase !== 'ready' || r.current?.id !== i.id || me.kind === 'remote' || me.kind === 'viewer') return;
+    const s = this.st, now = performance.now(); if (s.status !== 'ready' && s.status !== 'loading') return; this.loadFrom ??= { at: now, loaded: s.loaded };
+    const spent = now - this.loadFrom.at, got = s.loaded - this.loadFrom.loaded, rest = got > 0 ? (spent * (1 - s.loaded)) / got : Infinity, sure = s.loaded >= 1 || (spent > 3000 && rest * 2 < i.song.duration_ms);
+    const n = s.status === 'ready' && sure ? 100 : Math.min(90, Math.floor(s.loaded * 10) * 10); if ((me.loaded ?? -1) >= n) return;
+    clearTimeout(this.loadAgain); this.loadAgain = setTimeout(() => this.tellLoaded(), 2000); if (this.loadSaid?.item === i.id && this.loadSaid.n >= n && now - this.loadSaid.at < 1900) return;
+    this.loadSaid = { item: i.id, n, at: now }; room.send({ type: 'set_member', mic: null, order: null, latency_ms: null, loaded: n });
   }
   private report() {
     const e = this.engine, tr = room.transport; if (this.role !== 'host' || !e || room.room?.phase !== 'singing' || !tr?.playing || this.done || !this.item || this.st.status === 'failed') return; const ready = this.st.status === 'ready', playing = ready && e.playing && !this.st.buffering, position_ms = ready ? Math.max(0, e.position()) : this.startAt;
@@ -261,11 +291,15 @@ export class Stage {
   again(x: QueueItem) { void this.unlock(); room.send({ type: 'enqueue', song_id: x.song.id, key: x.key, next: true, singers: $state.snapshot(x.singers) as QueueItem['singers'], relay: $state.snapshot(x.relay) ?? null }); room.send({ type: 'play' }); }
   /** 能不能播放、暫停、變調、變速、混音、補原唱。線上房間的來賓只能調自己點或正在唱的歌。 */
   get adjust() { return party.can.adjust; }
+  /** 變調、混音、補原唱。一起唱時只影響自己，所以每個人都能調；旁觀的人聽的是歌手的 Key。 */
+  get tunable() { return party.can.tune; }
   /** 播放的限制看階段：成績畫面等同切歌。 */
   get play() { return party.can.play; }
   /** 切歌、重唱、跳段、循環。成員在自己裝置上的舞台也要照派對規則。 */
   get disrupt() { return party.can.disrupt; }
   seek(ms: number) { if (this.disrupt) room.send({ type: 'seek', position_ms: Math.max(0, ms) }); }
+  /** 讓瀏覽器准許出聲，不碰麥克風。 */
+  async allowSound() { this.asked = true; await this.engine?.unlock(); void rtc.resume(); }
   async unlock() { this.asked = true; const ok = (await this.engine?.unlock()) ?? true; if (this.engine instanceof BrowserEngine && this.micAllowed && this.micOpts.mics.length && !this.st.mics.some((m) => m.status === 'on')) await this.engine.setMics(this.micOpts); void rtc.resume(); return ok; }
 
   // ---- 麥克風 ----
@@ -277,7 +311,7 @@ export class Stage {
   /** 使用者在瀏覽器改成允許時會通知，要留著才收得到。 */
   private micRight: PermissionStatus | null | undefined;
   private async initMics(e: BrowserEngine) {
-    if (!this.opts.mics || !this.micAllowed) { this.micOpts = { ...this.micOpts, mics: [] }; if (this.st.mics.length) await e.setMics(this.micOpts); return; }
+    if (!this.opts.mics || !this.micAllowed || this.watching) { this.micOpts = { ...this.micOpts, mics: [] }; if (this.st.mics.length) await e.setMics(this.micOpts); return; }
     this.setMicSource(); const mine = session.me?.singer.fx; if (mine && !this.micSlots[0]?.id && this.micOpts.mics[0]) this.micOpts = { ...this.micOpts, mics: this.micOpts.mics.map((m, i) => (i ? m : { ...m, fx: fullFx(mine) })) }; const p = await navigator.permissions?.query({ name: 'microphone' as PermissionName }).catch(() => null); this.micRight = p; if (p) p.onchange = () => { if (p.state === 'granted' && this.engine === e && this.st.mics.some((m) => m.status === 'denied')) void e.setMics(this.micOpts); }; if ((p?.state === 'granted' || rtc.mic === 'on') && this.engine === e) await e.setMics(this.micOpts); // 有些瀏覽器每次都回答「要詢問」，但通話已經開著麥克風就是允許了
   }
   /** 線上房間輪到自己唱，麥克風卻沒有開。開唱後也要看得到按鈕，否則整首歌都沒有分數。 */
@@ -324,5 +358,5 @@ export class Stage {
   notice(kind: Notice['kind'], text: string, who: Profile | null = null) { const id = ++this.n; this.notices = [...this.notices.filter((x) => kind !== 'tune' || x.kind !== 'tune').slice(-2), { id, kind, text, who }]; setTimeout(() => { this.notices = this.notices.filter((x) => x.id !== id); }, { guard: 6000, queue: 4200, tune: 2000 }[kind]); }
   private async awake() { const p = room.room?.phase; if (p === 'idle' || !p) { void this.wake?.release().catch(() => {}); this.wake = null; } else if (!this.wake || this.wake.released) { try { this.wake = (await navigator.wakeLock?.request('screen')) ?? null; } catch { /* 省電模式或非安全連線 */ } } }
   name(s: Singer) { return s.profile?.name ?? room.room?.members.find((m) => m.id === s.memberId)?.profile?.name ?? t('stage.singer_n', { n: 'abcdefgh'.indexOf(s.part) + 1 }); }
-  dispose() { this.run++; if (this.micRight) this.micRight.onchange = null; clearTimeout(this.pullLater); for (const f of this.off) f(); for (const i of this.timers) clearInterval(i); this.teardown(); void this.wake?.release().catch(() => {}); if (import.meta.env.MODE !== 'mock' && ['stage', 'viewer', 'singer'].includes(socket.hello.kind)) socket.reconnect({ kind: this.kind === 'stage' ? 'remote' : this.kind }); }
+  dispose() { this.run++; clearTimeout(this.loadAgain); rtc.hear(null); if (this.micRight) this.micRight.onchange = null; clearTimeout(this.pullLater); for (const f of this.off) f(); for (const i of this.timers) clearInterval(i); this.teardown(); void this.wake?.release().catch(() => {}); if (import.meta.env.MODE !== 'mock' && ['stage', 'viewer', 'singer'].includes(socket.hello.kind)) socket.reconnect({ kind: this.kind === 'stage' ? 'remote' : this.kind }); }
 }

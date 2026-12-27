@@ -8,7 +8,7 @@ import { holders } from './mics';
 import { canReact, permissions, reactionLevel } from './permissions';
 
 const who = (id: string, role: string) => ({ id, name: id, role }) as Member['profile'];
-const mem = (id: string, kind: Member['kind'], role: string, order = 0): Member => ({ id, kind, order, mic: true, connected: true, profile: who(`p-${id}`, role), latency_ms: null });
+const mem = (id: string, kind: Member['kind'], role: string, order = 0): Member => ({ id, kind, order, mic: true, connected: true, profile: who(`p-${id}`, role), latency_ms: null, ready: false, watching: false });
 const item = (by: string) => ({ id: 'q', requested_by: who(`p-${by}`, 'guest'), singers: [] }) as unknown as QueueItem;
 const mk = (code: string, members: Member[], o: Partial<Room> = {}) => ({ code, is_local: code.length === 4, members, host: 'h', current: item('nobody'), mode: 'chain', ...o }) as unknown as Room;
 

@@ -19,7 +19,7 @@ impl RoomCell {
     pub fn lock(&self) -> MutexGuard<'_, RoomInner> { self.inner.lock().unwrap_or_else(|e| e.into_inner()) }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
-struct Saved { name: String, mode: RoomMode, queue: Vec<QueueItem>, current: Option<QueueItem>, mix: Mix, fill_in: bool, prefs: HashMap<Id, ItemPrefs>, #[serde(default)] history: Vec<HistoryItem>, #[serde(default)] locked: bool, #[serde(default)] pinned: std::collections::HashSet<Id>, #[serde(default)] tuned: Option<(f32, bool)>, #[serde(default)] tuned_by: HashMap<String, Tuned> }
+struct Saved { name: String, mode: RoomMode, queue: Vec<QueueItem>, current: Option<QueueItem>, mix: Mix, fill_in: bool, prefs: HashMap<Id, ItemPrefs>, #[serde(default)] history: Vec<HistoryItem>, #[serde(default)] locked: bool, #[serde(default)] pinned: std::collections::HashSet<Id>, #[serde(default)] tuned: Option<(f32, bool)>, #[serde(default)] tuned_by: HashMap<String, Tuned>, #[serde(default)] tonight: Vec<Standing> }
 
 #[derive(Debug, Clone)]
 pub struct PhoneMicMember { pub member_id: Id, pub profile_id: Option<Id>, pub name: String }
@@ -48,6 +48,7 @@ impl Rooms {
             r.pinned = s.pinned;
             r.tuned = s.tuned;
             r.tuned_by = s.tuned_by;
+            (r.before, r.room.tonight) = (s.tonight.clone(), s.tonight);
             r.restore(s.queue, s.current, s.history, s.locked);
             r.empty_since = Some(now_ms());
             let c = cell(r);
@@ -176,11 +177,14 @@ impl App {
     fn with_notes<T>(self: &Arc<Self>, room: &Arc<RoomCell>, notes: Notes, f: impl FnOnce(&mut RoomInner, &Ctx, &mut Vec<Effect>) -> T) -> T {
         let ctx = Ctx { notes: Arc::new(notes), ..self.ctx() };
         let mut fx = vec![];
-        let out = { let mut g = room.lock(); g.sync_settings(&ctx); let out = f(&mut g, &ctx, &mut fx); g.sync_fx(&ctx); out };
+        let out = { let mut g = room.lock(); g.sync_settings(&ctx); let out = f(&mut g, &ctx, &mut fx); g.sync_round(&ctx, &mut fx); g.sync_fx(&ctx); out };
         if room.is_local { room.poke.notify_one(); }
         for e in fx {
-            let Effect::Played(id) = e;
             let app = self.clone();
+            let id = match e {
+                Effect::Played(id) => id,
+                Effect::Cast => { let room = room.clone(); self.spawn(async move { app.ask_recording(&room).await; }); continue }
+            };
             self.spawn(async move {
                 let song = id.clone();
                 let r = app.db.write(move |c| { library::mark_played(c, &song)?; library::get(c, &song) }).await;
@@ -190,6 +194,12 @@ impl App {
         out
     }
 
+    /// 一起唱的名單變了：依每個人的演唱設定決定錄不錄他。
+    async fn ask_recording(self: &Arc<Self>, room: &Arc<RoomCell>) {
+        let ids: Vec<Id> = room.lock().room.current.iter().flat_map(|c| &c.singers).filter_map(|s| Some(s.profile.as_ref()?.id.clone())).collect();
+        let notes = self.people(ids).await;
+        self.with_notes(room, notes, |r, ctx, _| r.consent(ctx));
+    }
     pub async fn handle_command(self: &Arc<Self>, room: &Arc<RoomCell>, member: &str, m: ClientMessage) -> ApiResult<()> {
         room.lock().may_send(member, &m)?;
         match m {
@@ -592,7 +602,7 @@ impl App {
             let mut g = r.lock();
             if !std::mem::take(&mut g.dirty) { continue; }
             let q = &g.room;
-            let s = Saved { name: q.name.clone(), mode: q.mode, queue: q.queue.clone(), current: q.current.clone().filter(|_| q.phase != RoomPhase::Result), mix: q.transport.mix.clone(), fill_in: q.transport.fill_in, prefs: g.prefs.clone(), history: g.history.clone(), locked: q.queue_locked, pinned: g.pinned.clone(), tuned: g.tuned, tuned_by: g.tuned_by.clone() };
+            let s = Saved { name: q.name.clone(), mode: q.mode, queue: q.queue.clone(), current: q.current.clone().filter(|_| q.phase != RoomPhase::Result), mix: q.transport.mix.clone(), fill_in: q.transport.fill_in, prefs: g.prefs.clone(), history: g.history.clone(), locked: q.queue_locked, pinned: g.pinned.clone(), tuned: g.tuned, tuned_by: g.tuned_by.clone(), tonight: q.tonight.clone() };
             match serde_json::to_string(&s) { Ok(j) => rows.push((q.id.clone(), q.code.clone(), j, g.creator.clone(), g.is_local)), Err(e) => tracing::error!("save room: {e}") }
         }
         if rows.is_empty() { return; }

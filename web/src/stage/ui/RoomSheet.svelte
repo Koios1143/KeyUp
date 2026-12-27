@@ -1,0 +1,28 @@
+<script lang="ts">
+  import { go } from '@/app/router.svelte';
+  import { listen } from '@/app/queue/sound.svelte';
+  import { t } from '@/lib/i18n';
+  import { rtc } from '@/lib/rtc';
+  import { room } from '@/lib/state/room.svelte';
+  import Button from '@/lib/ui/Button.svelte';
+  import Sheet from '@/lib/ui/Sheet.svelte';
+  import { party } from '@/pages/remote/party.svelte';
+  import Ask from '@/pages/room/Ask.svelte';
+  import Members from '@/pages/room/Members.svelte';
+  import Mode from '@/pages/room/Mode.svelte';
+  /** 房間的成員與玩法。留在舞台上改，才不會失去準備與載入進度。 */
+  let { open = $bindable(false) }: { open?: boolean } = $props();
+  const r = $derived(room.room), admin = $derived(party.can.admin); let closing = $state(false);
+  function leave() { open = false; rtc.leaveCall(); listen.forget(); room.enter(null, { kind: 'remote' }); go('/'); }
+</script>
+
+<Sheet bind:open title={t('together.settings')}>
+  {#if r}
+    <Members room={r} online {admin} />
+    <section><Mode room={r} {admin} /></section>
+    <div class="end"><Button onclick={leave}>{t('room.leave')}</Button>{#if party.can.close}<Button variant="danger" onclick={() => (closing = true)}>{t('room.close')}</Button>{/if}</div>
+  {/if}
+</Sheet>
+{#if r}<Ask bind:open={closing} title={t('room.close_ask', { name: r.name })} hint={t('room.close_hint')} action={t('room.close')} onyes={() => { open = false; listen.forget(); room.close(); go('/'); }} />{/if}
+
+<style>section { margin-top: 28px; } .end { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }</style>

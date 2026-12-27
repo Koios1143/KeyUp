@@ -27,4 +27,4 @@ export class FakeEngine {
 }
 export const asEngine = (e: FakeEngine) => e as unknown as StageEngine;
 /** 代替 `@/lib/rtc`：沒有通話，也沒有手機麥克風。 */
-export const fakeRtc = () => ({ stageKind: () => 'stage', rtc: { phoneMics: [], onPitch: () => () => {}, onLive: () => () => {}, openStage: () => () => {}, sendLive() {}, sendPitch() {}, resume: async () => {} } });
+export const fakeRtc = () => ({ stageKind: () => 'stage', rtc: { phoneMics: [], hear() {}, setShifts() {}, onPitch: () => () => {}, onLive: () => () => {}, openStage: () => () => {}, sendLive() {}, sendPitch() {}, resume: async () => {} } });

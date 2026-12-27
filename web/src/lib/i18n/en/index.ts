@@ -13,5 +13,6 @@ import setup from './setup';
 import songs from './songs';
 import stage from './stage';
 import take from './take';
+import together from './together';
 import wiring from './wiring';
-export default { common, editor, error, import: importing, order, playlists, profile, queue, remote, room, settings, setup, songs, stage, take, wiring };
+export default { common, editor, error, import: importing, order, playlists, profile, queue, remote, room, settings, setup, songs, stage, take, together, wiring };

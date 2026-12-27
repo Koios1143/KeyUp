@@ -33,7 +33,7 @@
       const at = r ?? await api.room(code);
       if (import.meta.env.MODE !== 'mock') room.enter(at.code, { name: n || (session.me?.profile.name ?? null), kind: 'remote' });
       // 線上房間先到房間頁加入通話；在現場的人直接選歌。
-      const mic = router.query.get('mic') === '1'; go(mic ? '/remote?mic=1' : isOnline(at) ? '/room' : '/', true); toast(t('room.join.joined', { name: at.name }));
+      const mic = router.query.get('mic') === '1'; go(mic ? '/remote?mic=1' : at.mode === 'together' ? '/stage' : isOnline(at) ? '/room' : '/', true); toast(t('room.join.joined', { name: at.name }));
     } catch (e) { error = e instanceof ApiFail ? e.code : 'internal'; } busy = false;
   }
   const next = $derived(`/login?next=${encodeURIComponent(location.pathname + location.search)}`), song = $derived(r?.current?.song);

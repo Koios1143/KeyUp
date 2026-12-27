@@ -37,14 +37,37 @@ class RoomState {
   get current(): QueueItem | null { return this.room?.current ?? null; }
   /** 接下來會唱的歌。還在準備的會先跳過。 */
   get next(): QueueItem | null { return this.queue.find((q) => !q.job_id) ?? null; }
-  get transport(): Transport | null { return this.room?.transport ?? null; }
+  get transport(): Transport | null { return this.heard; }
+  /** 一起唱時每個人只改自己聽到的音量、補唱與導唱，不經過伺服器。換歌後只留下音量。 */
+  private own = $state.raw<{ item: string | null; mix: Partial<Transport['mix']>; fill_in?: boolean; guide_voice?: Transport['guide_voice'] }>({ item: null, mix: {} });
+  /** 這台裝置實際播放的方式。一起唱時 Key 與混音每個人自己決定，其他照房間。 */
+  private readonly heard = $derived.by<Transport | null>(() => {
+    const r = this.room, tr = r?.transport; if (!r || !tr) return null; if (r.mode !== 'together') return tr;
+    const o = this.own, same = o.item === (r.current?.id ?? null), { instrumental, mic } = o.mix, kept = { ...(instrumental === undefined ? {} : { instrumental }), ...(mic === undefined ? {} : { mic }) };
+    return { ...tr, key: this.singer?.key ?? tr.key, mix: { ...tr.mix, ...(same ? o.mix : kept) }, fill_in: (same ? o.fill_in : undefined) ?? tr.fill_in, guide_voice: same && o.guide_voice !== undefined ? o.guide_voice : tr.guide_voice };
+  });
+  /** 自己在這個房間裡的資料。 */
+  readonly self = $derived(this.room?.members.find((m) => m.id === this.memberId) ?? null);
+  /** 我是用哪一台唱：手機只是遙控時，是同一個帳號開著舞台的那台。 */
+  private readonly singer = $derived.by(() => { const me = this.self; return me?.kind !== 'remote' || !me.profile ? me : (this.room?.members.find((m) => m.connected && (m.kind === 'stage' || m.kind === 'singer') && m.profile?.id === me.profile!.id) ?? me); });
+  /** 只跟這台裝置有關的指令，在這裡處理掉。回傳有沒有處理。 */
+  private keep(m: ClientMessage): boolean {
+    if (this.room?.mode !== 'together') return false; const item = this.room.current?.id ?? null, tr = this.heard, o = this.own.item === item ? this.own : { item, mix: this.own.mix };
+    if (m.type === 'set_mix') this.own = { ...o, item, mix: { ...m.mix } }; else if (m.type === 'set_fill_in') this.own = { ...o, item, mix: { ...tr?.mix }, fill_in: m.on }; else if (m.type === 'set_guide_voice') this.own = { ...o, item, mix: { ...tr?.mix }, guide_voice: m.voice }; else return false;
+    return true;
+  }
   /** 開唱前的空檔算在開頭。 */
   position() { const x = this.transport; if (!x) return 0; return Math.max(0, x.playing ? x.position_ms + (socket.now() - x.at) * x.rate : x.position_ms); }
   /** 沒有加入任何房間。這時的操作不會送出，也不會留到加入下一個房間才送。 */
   private get outside() { return !!this.refused && !this.room; }
   /** 沒有加入房間的原因。 */
   get why() { return t(this.refused === 'feature_disabled' ? 'remote.off_by_host' : 'remote.not_joined'); }
-  send(m: ClientMessage) { if (!this.outside) socket.send(m); else if (m.type.startsWith('enqueue')) toast(this.why, 'bad'); }
+  send(m: ClientMessage) {
+    if (this.keep(m)) return;
+    // 準備與載入進度過了時機就不對，不留到重新連上才送；載入進度連上後會再回報一次。
+    if (m.type === 'set_member' && !this.online && (m.ready != null || m.watching != null || m.loaded != null)) { if (m.loaded == null) this.blocked(); return; }
+    if (!this.outside) socket.send(m); else if (m.type.startsWith('enqueue')) toast(this.why, 'bad');
+  }
   /** 監聽伺服器回傳的錯誤代碼。 */
   onerror(f: (code: string) => void) { this.watchers.add(f); return () => { this.watchers.delete(f); }; }
   private watchers = new Set<(code: string) => void>();

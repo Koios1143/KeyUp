@@ -8,6 +8,7 @@ import type { PhoneMicState } from "./PhoneMicState";
 import type { QueueItem } from "./QueueItem";
 import type { RoomMode } from "./RoomMode";
 import type { RoomPhase } from "./RoomPhase";
+import type { Standing } from "./Standing";
 import type { Transport } from "./Transport";
 
 export type Room = { id: string, 
@@ -39,6 +40,18 @@ party: PartySettings, transport: Transport, mics: Array<MicConfig>, phone_mics: 
  * 所有人共用一支麥克風，分不出誰在唱：合唱只有一個共同的分數。見 `MicWiring::shared`。
  */
 shared_mic: boolean, 
+/**
+ * `Together`：都準備好了，這個時間開唱。有人取消時回到 null。
+ */
+starts_at?: number | null, 
+/**
+ * `Together`：現在是今晚的第幾首。
+ */
+round: number, 
+/**
+ * `Together`：今晚的總分，高的在前。
+ */
+tonight: Array<Standing>, 
 /**
  * 每次變更加 1，用來偵測漏訊息。
  */

@@ -1,0 +1,16 @@
+export default {
+  nth: '第 {n} 首', by: '{name}点的', by_you: '你点的',
+  key_own: '只改你听到的伴奏', suggest: '建议 {key}', skip: '换下一首', record: '录下我的歌声', record_hint: '唱完可以一起听合唱。',
+  next: '接下来', add: '点歌', more: '还有 {n} 首', none_next: '还没有下一首。',
+  singing: '演唱', people: '{n} 人', about: '一起唱同一首，比分数', tonight: '今晚 {n} 分', key: 'Key {key}',
+  ready: '准备好了', not_ready: '还没准备', loading: '加载中 {n}%', away: '连接中断', no_stage: '还没打开舞台', host: '房主', you: '你',
+  watchers: '旁观 {n} 人', watch: '改成旁观', sing: '改成演唱', full: '最多 {n} 人一起唱，现在满了', nobody: '目前没有人要唱。',
+  mic_ok: '收音正常', mic_quiet: '还没收到声音', mic_loud: '音量过大', mic_ask: '开启麦克风', mic_blocked: '浏览器挡住了麦克风', headphones: '请戴耳机，扬声器的声音会影响分数',
+  waiting: '还差 {n} 人准备', load_wait: '都准备好了，等 {n} 人加载', starting: '大家都准备好了', others: '其他人还在看成绩', watching_wait: '还差 {n} 人准备，开始后会自动播放',
+  go: '准备', undo: '取消准备', count: '开始', force: '先开始', force_hint: '准备好的人先唱，其他人这首旁观。',
+  invite: '邀请朋友', settings: '房间设置', empty: '还没有歌', empty_hint: '点一首歌，大家就可以准备。',
+  rank_gap: '第 {n} 名，差 {d}', rank_first: '第 1 名', rank_lead: '第 1 名，领先 {d}', ranking: '实时排名',
+  watch_on: '旁观中', sing_next: '下一首我要唱', sing_queued: '下一首会轮到你唱', listen: '听谁唱', all: '全部', music: '伴奏音量', more_controls: '更多', no_voice: '听不到这个人的声音', connecting: '连接中',
+  sang: '{n} 人一起唱', total: '今晚总分', song_n: '第 {n} 首', film: '导出视频', chorus: '一起听合唱', chorus_hint: '{n} 个人的歌声对齐伴奏播放', chorus_wait: '正在准备录音', chorus_none: '这首歌没有录音', stop: '停止',
+  pitch: '音准', rhythm: '节奏', stability: '稳定', next_song: '下一首', no_next: '还没有下一首，回等待室点歌。', back: '回等待室', secs: '{n} 秒', up: '上升 {n} 名', down: '下降 {n} 名', no_scores: '这首歌没有成绩', saving: '正在计算成绩', again: '再唱一次',
+};

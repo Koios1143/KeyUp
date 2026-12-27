@@ -5,7 +5,7 @@ import { feel, type Feel } from './feel';
 import { JUDGE } from '@/lib/ui/judge';
 import { halves } from './colors';
 
-export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean; /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean };
+export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean; /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean; /** 旁觀很多人：疊在同一列，只畫每個人的歌聲線，不塗滿音符 */ crowd?: boolean };
 export type Flash = { part: Part; text: string; weak: boolean; at: number; judge: Judge | null; /** 連續第幾個 PERFECT */ run: number };
 type Row = { y: number; h: number; tracks: Track[]; part: Part | null; low: number; high: number };
 /** 播放位置在畫面寬度的比例。左邊留給剛唱過的部分。 */
@@ -29,7 +29,7 @@ export class LaneView {
   set(p: Prepared | null, tracks: Track[], o: LaneOptions) {
     const fresh = p !== this.p; this.p = p; this.o = o; this.still = 0; if (fresh) { this.flashes = []; this.ghost = []; this.runs.clear(); }
     // 兩人同時唱不同的音，或三人以上，才分成多列；否則疊在同一條比較好對照
-    const split = !o.single && (tracks.length > 2 || (tracks.length === 2 && !!p?.overlapping)), n = split ? tracks.length : 1, old = this.rows; this.rows = Array.from({ length: n }, (_, i) => ({ y: i / n, h: 1 / n, tracks: split ? [tracks[i]] : tracks, part: split ? tracks[i].scorePart : null, low: (!fresh && old[i]?.low) || 0, high: (!fresh && old[i]?.high) || 0 }));
+    const split = !o.single && !o.crowd && (tracks.length > 2 || (tracks.length === 2 && !!p?.overlapping)), n = split ? tracks.length : 1, old = this.rows; this.rows = Array.from({ length: n }, (_, i) => ({ y: i / n, h: 1 / n, tracks: split ? [tracks[i]] : tracks, part: split ? tracks[i].scorePart : null, low: (!fresh && old[i]?.low) || 0, high: (!fresh && old[i]?.high) || 0 }));
     this.words.clear(); if (p && o.words) { const seen = new Set<string>(); for (const n of p.notes) { const k = n.line != null && n.token != null ? p.chart.lines[n.line]?.tokens[n.token] : p.lines.flatMap((l) => l.tokens).find((t) => t.start_ms <= n.start_ms + 20 && t.end_ms > n.start_ms + 20); if (!k) continue; const id = `${k.start_ms}:${k.text}`; if (seen.has(id)) continue; seen.add(id); this.words.set(n, k.text.trim()); }
       // 字的大小以「大多數字不會碰到下一個字」為準；每個字寬約有多少毫秒，取偏小的十分位數
       const all = [...this.words], room = all.flatMap(([n, s], i) => { const next = all[i + 1]?.[0]; if (!next || next.start_ms <= n.start_ms) return []; const em = [...s].reduce((a, c) => a + (c > '\u2e80' ? 1 : 0.56), 0.1); return [(next.start_ms - n.start_ms) / em]; }).sort((a, b) => a - b); this.em = room[Math.floor(room.length * 0.1)] ?? Infinity; }
@@ -54,7 +54,7 @@ export class LaneView {
       const y0 = row.y * h, H = row.h * h, pad = H * (o.words ? 0.2 : 0.14), Y = (m: number) => y0 + H - pad - ((m - row.low) / (row.high - row.low)) * (H - 2 * pad), th = (o.prefs.style === 'bars' ? Math.min(15, (H / u) * 0.07) : o.words ? 5.6 : 4.6) * u, notes = row.part && row.part !== 'all' ? vis.filter((n) => n.part === row.part || n.part === 'all') : vis;
       if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); if (o.prefs.show_start && p.notes.length) this.head(x0, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
       if (o.words) this.labels(notes, t, X, Y, th, u, H); if (this.ghost.length && row.tracks[0]) this.line(this.ghost, X, Y, o.colors[row.tracks[0].part], 2.6 * u, 0.5);
-      for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
+      for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); if (!o.crowd || row.tracks.length < 3) this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
     }
     // 兩側淡出直接在畫布上做，比 CSS mask 省
     if (this.fade) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = this.fade[0]; g.fillRect(0, 0, w * 0.12, h); g.fillStyle = this.fade[1]; g.fillRect(w * 0.88, 0, w * 0.12, h); g.globalCompositeOperation = 'source-over'; } if (o.prefs.show_judge) this.judge(x0, u, now);
@@ -97,9 +97,9 @@ export class LaneView {
   /** 剛唱過的歌聲。 */
   private trail(k: Track, t: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number, thin: boolean) {
     const g = this.g, o = this.o!, tr = k.trail, color = o.colors[k.part], keep = (y: number) => Math.max(y0 + 7 * u, Math.min(y0 + H - 7 * u, y));
-    if (o.prefs.show_tail) { const w = (thin ? 2.4 : 3.4) * u; let q = null as { t: number; m: number } | null, from = tr.length; while (from > 0 && tr[from - 1].t > t - TAIL_MS) from--;
+    const tail = o.crowd ? 3200 : TAIL_MS; if (o.prefs.show_tail) { const w = (thin ? 2.4 : 3.4) * u; let q = null as { t: number; m: number } | null, from = tr.length; while (from > 0 && tr[from - 1].t > t - tail) from--;
       g.beginPath(); for (let i = from; i < tr.length; i++) { const a = tr[i]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) g.lineTo(X(a.t), keep(Y(a.m))); else g.moveTo(X(a.t), keep(Y(a.m))); q = a; } this.halo(w, u * (thin ? 0.5 : 0.8)); q = null; g.strokeStyle = color; g.lineWidth = w; // 歌聲分四段漸淡，避免每一小段各描一次
-      for (let b = 0; b < 4; b++) { g.globalAlpha = 0.34 + b * 0.2; g.beginPath(); const hi = t - TAIL_MS * (1 - (b + 1) / 4); for (; from < tr.length && tr[from].t <= hi + (b === 3 ? 1e9 : 0); from++) { const a = tr[from]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) { g.moveTo(X(q.t), keep(Y(q.m))); g.lineTo(X(a.t), keep(Y(a.m))); } q = a; } g.stroke(); } g.globalAlpha = 1; }
+      for (let b = 0; b < 4; b++) { g.globalAlpha = 0.34 + b * 0.2; g.beginPath(); const hi = t - tail * (1 - (b + 1) / 4); for (; from < tr.length && tr[from].t <= hi + (b === 3 ? 1e9 : 0); from++) { const a = tr[from]; if (Number.isNaN(a.m)) { q = null; continue; } if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) { g.moveTo(X(q.t), keep(Y(q.m))); g.lineTo(X(a.t), keep(Y(a.m))); } q = a; } g.stroke(); } g.globalAlpha = 1; }
   }
   /** 正在唱的位置。唱準時變大並發出柔和的光。兩個人唱同一個音時合成一顆，上下各一半顏色，和後面的線一致。 */
   private dots(row: Row, t: number, dt: number, x0: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number) {

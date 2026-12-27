@@ -1,10 +1,10 @@
 import { untrack } from 'svelte';
 import type { ClientKind, ClientMessage, LiveScore, Part, PitchFrame, Profile, Room } from '../api/types';
-import { MAX_DELAY_MS, isPerformer, oneWayMs, performers, planFor, settle, singersOf, singingMode, type Settle } from './delays';
+import { MAX_DELAY_MS, isPerformer, isTogether, oneWayMs, planFor, settle, singersOf, singingMode, type Settle } from './delays';
 import { Mic, listMics, micError, type MicError } from './mic';
 import { Peer, type PeerState } from './peer';
 import { quality, type Quality } from './stats';
-import { accepts, isFull, isOnline, mayHear, micTarget, wantedPeers } from './topology';
+import { accepts, inside, isFull, isOnline, mayHear, micTarget, wantedPeers } from './topology';
 import { Voices } from './voices';
 import { packPitch, parseSignal, type Ask, type PeerData, type Signal } from './wire';
 
@@ -69,7 +69,11 @@ export class Rtc {
   phoneMics = $state.raw<PhoneMic[]>([]);
   volume = $state(stored('kara_voice_volume', 1)); speakers = $state(stored('kara_voice_speakers', false)); maxKbps = $state(stored('kara_voice_kbps', 128));
   use = $state({ call: false, phoneMic: false, stage: false });
-  readonly inCall = $derived.by(() => { const r = this.link.room(), me = this.link.me(); return this.use.call && !!r && !!me && r.mode !== 'local' && performers(r).some((m) => m.id === me); });
+  /** 旁觀時只聽這些人；null 是全部。 */
+  hearing = $state.raw<string[] | null>(null);
+  /** 旁觀時每位歌手要移幾個半音，才和我聽到的伴奏同一個 Key。 */
+  shifts = $state.raw<Record<string, number>>({});
+  readonly inCall = $derived.by(() => { const r = this.link.room(), me = this.link.me(); return this.use.call && !!r && !!me && r.mode !== 'local' && inside(r, me); });
   readonly full = $derived.by(() => { const r = this.link.room(), me = this.link.me(); return this.use.call && !!r && !!me && isFull(r, me); });
   /** 手機麥克風直接送到主機時的狀態；null 代表沒有使用這條路 */
   direct = $state.raw<DirectState | null>(null);
@@ -163,6 +167,9 @@ export class Rtc {
   setMuted(on: boolean, byHost = false) {
     this.muted = on; this.silenced = on && (byHost || this.silenced); keepMuted(on ? (this.silenced ? 'host' : 'me') : null); if (!on) { this.asked = false; if (this.mic === 'on') this.tellMic(true); }
     const t = this.micDev.track; if (t) t.enabled = !on; if (on) this.level = 0; this.status(); }
+  /** 旁觀時選聽誰。 */
+  hear(ids: string[] | null) { this.hearing = ids; this.plan(); }
+  setShifts(s: Record<string, number>) { this.shifts = s; for (const id of this.entries.keys()) this.voices.shift(id, s[id] ?? 0); this.plan(); }
   setVolume(v: number) { this.volume = v; store('kara_voice_volume', v); this.plan(); }
   setMaxKbps(v: number) { this.maxKbps = v; store('kara_voice_kbps', v); }
   get micStream() { return this.micDev.stream; }
@@ -193,7 +200,7 @@ export class Rtc {
     const peer = new Peer(id, me < id, this.trackFor(id), { ice: () => this.link.ice(), cap: () => Math.min(510, Math.max(32, this.maxKbps)) * 1000 }, {
       send: (s) => { if (this.link.room()?.members.find((x) => x.id === id)?.connected) this.link.send({ type: 'signal', to: id, data: JSON.stringify(s) }); },
       state: (s) => { view.state = s; if (s !== 'connected') { view.quality = 'unknown'; view.level = 0; } else { this.status(); void this.tick(); } },
-      track: (stream, receiver) => { try { (receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget = phone ? 0 : 20; } catch { /* 舊版瀏覽器 */ } this.voices.add(id, stream); void this.voices.resume().then(() => { this.blocked = this.voices.blocked; }); this.phones(); this.plan(); },
+      track: (stream, receiver) => { try { (receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget = phone ? 0 : 20; } catch { /* 舊版瀏覽器 */ } this.voices.add(id, stream); this.voices.shift(id, this.shifts[id] ?? 0); void this.voices.resume().then(() => { this.blocked = this.voices.blocked; }); this.phones(); this.plan(); },
       data: (d) => this.data(id, d),
     });
     const e: Entry = { peer, view, theirDelay: 0, capture: 10, latency: null, heard: null, stateAt: 0 }; this.entries.set(id, e); return e;
@@ -264,11 +271,11 @@ export class Rtc {
   private plan() {
     const room = this.link.room(), me = this.link.me(); if (!room || !me) return;
     const singers = singersOf(room), playing = this.playing && singers.length > 0, list = [...this.entries.values()].filter((e) => e.view.source === 'singer' && e.view.state === 'connected');
-    const p = planFor(singingMode(room), me, singers, list.map((e) => ({ id: e.view.id, delay: e.theirDelay, latency: e.latency })), playing);
+    const p = planFor(singingMode(room), me, singers, list.map((e) => ({ id: e.view.id, delay: e.theirDelay, latency: e.latency === null ? null : e.latency + this.voices.extraMs(e.view.id) })), playing), heard = (id: string) => !isTogether(room) || !this.hearing || this.hearing.includes(id);
     this.settled = settle(this.settled, p.delay, performance.now(), playing); if (this.settled.delay !== this.delay) this.apply(this.settled.delay);
     // 一人一句遇到齊唱時，晚到的歌聲會干擾，所以壓低。
     const duck = singingMode(room) === 'split' && playing && this.part === 'all' && singers.includes(me) ? 0.35 : 1, extra = Math.max(0, this.settled.delay - p.delay);
-    for (const v of p.voices) { const e = this.entries.get(v.id); if (!e) continue; e.view.audible = v.audible; e.view.late = Math.max(0, v.late - extra); this.voices.set(v.id, playing && p.delay > 0 && v.audible ? v.pad + extra : 0, v.audible ? this.volume * duck : 0); }
+    for (const v of p.voices) { const e = this.entries.get(v.id); if (!e) continue; e.view.audible = v.audible && heard(v.id); e.view.late = Math.max(0, v.late - extra); this.voices.set(v.id, playing && p.delay > 0 && v.audible ? v.pad + extra : 0, v.audible && heard(v.id) ? this.volume * duck : 0); }
     for (const e of this.entries.values()) if (e.view.source === 'phone') this.voices.set(e.view.id, 0, 0);
   }
   private apply(ms: number) { this.delay = ms; this.engine?.setPlaybackDelay?.(ms); }
@@ -289,7 +296,8 @@ export class Rtc {
   // ---- 遠端歌手的音高與分數 ----
   /** 優先走點對點（較快、帶身分）；有人沒連上時同時經伺服器送。 */
   private spread(direct: string, viaServer: ClientMessage) {
-    const room = this.link.room(), me = this.link.me(); let missing = !room; for (const m of room?.members ?? []) if (m.id !== me && m.connected && m.kind !== 'remote' && !this.entries.get(m.id)?.peer.canSend) missing = true;
+    // 一起唱時，正在唱的人看不到別人的音高，不必為他們送。
+    const room = this.link.room(), me = this.link.me(), skip = room && isTogether(room) && viaServer.type === 'pitch' ? singersOf(room) : []; let missing = !room; for (const m of room?.members ?? []) if (m.id !== me && !skip.includes(m.id) && m.connected && m.kind !== 'remote' && !this.entries.get(m.id)?.peer.canSend) missing = true;
     for (const e of this.entries.values()) e.peer.send(direct); if (missing) this.link.send(viaServer);
   }
   sendPitch(part: Part, frames: PitchFrame[]) { if (frames.length) this.spread(packPitch(part, frames), { type: 'pitch', part, frames }); }

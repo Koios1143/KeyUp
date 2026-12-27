@@ -4,12 +4,16 @@ export const ITEMS = ['song', 'singers', 'lane', 'lyrics', 'next', 'code', 'prog
 export type ItemId = (typeof ITEMS)[number];
 export type Box = { visible: boolean; x: number; y: number; w: number; h: number };
 export type Layout = Record<ItemId, Box>;
-export type Shape = { portrait: boolean; layout: LyricLayout; laneHeight: number; /** 影片下方有字幕：歌詞上移，避開最下面約五分之一 */ raise?: boolean };
+export type Shape = { portrait: boolean; layout: LyricLayout; laneHeight: number; /** 影片下方有字幕：歌詞上移，避開最下面約五分之一 */ raise?: boolean; /** 左邊有即時排名：音高區變矮，歌詞往下收，中間留給它 */ board?: boolean };
 const BOTTOM = 0.79;
 const b = (x: number, y: number, w: number, h: number, visible = true): Box => ({ x, y, w, h, visible });
 
 /** 沒有自訂時的位置，依直橫向與歌詞版面而不同。單位為畫面比例。 */
-export function defaults(s: Shape): Layout { const d = plain(s); if (!s.raise) return d; const { lyrics: l, lane } = d; if (l.y + l.h <= BOTTOM) return d;
+export function defaults(s: Shape): Layout {
+  const d = usual(s), { lyrics: l, lane } = d; if (!s.board) return d; const slim = { ...lane, y: 0.115, h: Math.min(lane.h, s.layout === 'on_pitch' ? 0.3 : s.portrait ? 0.24 : 0.2) };
+  if (s.layout === 'scroll') return s.portrait ? d : { ...d, lyrics: { ...l, x: 0.27, w: 0.66 } }; const h = Math.min(l.h, s.portrait ? 0.32 : 0.35); return { ...d, lane: slim, lyrics: { ...l, y: l.y + l.h - h, h } };
+}
+function usual(s: Shape): Layout { const d = plain(s); if (!s.raise) return d; const { lyrics: l, lane } = d; if (l.y + l.h <= BOTTOM) return d;
   // 音高區太高時一起縮短，歌詞至少保留約三分之一的高度
   const top = Math.min(l.y, BOTTOM - (s.layout === 'on_pitch' ? 0.3 : 0.34)), room = lane.visible && lane.y + lane.h > top - 0.02 ? { ...lane, h: Math.max(0.12, top - 0.02 - lane.y) } : lane; return { ...d, lane: room, lyrics: { ...l, y: top, h: BOTTOM - top } }; }
 function plain({ portrait, layout, laneHeight }: Shape): Layout {

@@ -3,6 +3,7 @@ import type { ClientMessage, Performance, Profile, QueueItem, RelayOrder, Song }
 import { room } from '@/lib/state/room.svelte';
 import { socket } from '@/lib/state/socket';
 import { simulated } from './sim';
+import { togetherMock } from './together';
 import { EACH } from '@/lib/take/plan';
 import { realSong } from './real';
 import { demoChart, demoSong, demoStems } from './song';
@@ -38,7 +39,8 @@ export function stageMock({ songs, profiles, performances }: { songs: Song[]; pr
     const result = (list: Performance[]) => { clearTimeout(timer); const x = live(); if (!list.length) return next(); x.phase = 'result'; x.transport = { ...x.transport, playing: false }; const emit = (type: string, m: object) => { for (const f of (socket as unknown as { handlers: Map<string, Set<(m: unknown) => void>> }).handlers.get(type) ?? []) f({ type, ...m }); }; emit('result', { performances: list }); emit('badge_earned', { profile: who[0], badge: { id: 'combo_50', name: 'combo_50', description: '', earned_at: Date.now(), progress: 1 } }); if (!Q.has('hold')) timer = setTimeout(next, 12000); };
     r.members = r.members.map((m, i) => ({ ...m, kind: i ? 'remote' : 'stage' })); r.host = Q.has('mirror') ? 'm2' : room.memberId; r.current = item; if (!r.queue.length) r.queue = songs.slice(1, 5).map((x, i) => ({ ...item, id: `d${i}`, song: x, requested_by: profiles[i % profiles.length] })); if (Q.has('empty')) r.queue = []; if (Q.has('broken')) song.readiness.playable = false;
     r.transport = { playing: false, position_ms: 0, at: now(), rate: 1, key: 0, mix, loop_ms: null, fill_in: false }; const phase = Q.get('phase') ?? 'ready', t = Number(Q.get('t') ?? 0) * 1000;
-    if (phase === 'idle') { r.phase = 'idle'; r.current = null; } else if (phase === 'singing') { r.phase = 'singing'; r.transport.playing = true; at(t); void load().then(() => at(t)); } else if (phase === 'result') { r.phase = 'result'; setTimeout(() => result(simulated(chart, item)), 300); } else ready();
+    if (phase === 'idle') { r.phase = 'idle'; r.current = null; } else if (phase === 'singing') { r.phase = 'singing'; r.transport.playing = true; at(t); void load().then(() => at(t)); } else if (phase === 'result' && !Q.has('together')) { r.phase = 'result'; setTimeout(() => result(simulated(chart, item)), 300); } else ready();
+    if (Q.has('together')) { clearTimeout(timer); r.transport = { playing: false, position_ms: 0, at: now(), rate: 1, key: 0, mix, loop_ms: null, fill_in: false }; const say = togetherMock({ profiles, item, queue: songs.slice(1, 5).map((x, i) => ({ ...item, id: `d${i}`, song: x })), simulate: (i) => simulated(chart, i) }), keep = room.send.bind(room); room.send = (m: ClientMessage) => { if (['set_mix', 'set_fill_in', 'set_guide_voice'].includes(m.type)) keep(m); else say(m); }; return true; }
     room.send = (m: ClientMessage) => {
       const x = live(), tr = x.transport;
       switch (m.type) {

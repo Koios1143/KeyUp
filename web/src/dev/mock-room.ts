@@ -70,7 +70,7 @@ export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) 
   const phase = Q.get('phase'); if (phase) { r.phase = phase as Room['phase']; if (phase !== 'singing') r.transport.playing = false; }
   const mode = Q.get('online'); if (mode !== null) {
     Object.assign(r, { is_local: false, code: '583021', name: '週五晚上', mode: mode || 'chain', host: 'm1' }); const lat = [null, 48, 96, 210];
-    r.members = p.map((x, i) => ({ id: `m${i + 1}`, kind: 'singer', profile: x, mic: i < 3, connected: i < 3 || !Q.has('gone'), order: i, latency_ms: lat[i] })); if (r.current) r.current.singers = r.members.slice(0, 2).map((m, i) => ({ part: (['a', 'b'] as const)[i], profile: m.profile, member_id: m.id, mic_id: null }));
+    r.members = p.map((x, i) => ({ id: `m${i + 1}`, kind: 'singer', profile: x, mic: i < 3, connected: i < 3 || !Q.has('gone'), order: i, latency_ms: lat[i], ready: false, watching: false })); if (r.current) r.current.singers = r.members.slice(0, 2).map((m, i) => ({ part: (['a', 'b'] as const)[i], profile: m.profile, member_id: m.id, mic_id: null }));
   }
   // ?phone=live、weak、reconnecting、muted、closed：手機麥克風直接送到主機
   const phone = Q.get('phone'); if (phone) {

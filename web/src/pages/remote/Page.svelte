@@ -7,6 +7,7 @@
   import { api, ApiFail, fileUrl, type Chart, type ClientMessage } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { rtc } from '@/lib/rtc';
+  import { isTogether } from '@/lib/rtc/delays';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { socket } from '@/lib/state/socket';
@@ -47,7 +48,7 @@
   const lines = $derived(song?.hide_lyrics ? [] : readable(chart)), ms = $derived(drag ?? head.ms), stage = $derived(party.stage);
   const phoneOn = $derived(rtc.use.phoneMic && rtc.mic === 'on' && !rtc.muted && (!rtc.direct || (rtc.direct.phase === 'live' && !rtc.direct.muted)));
   const reason = (k: 'adjust' | 'disrupt') => t(`remote.reason.${k}`, { who: t(`settings.party.level.${levelOf(room.room, k === 'adjust' ? 'can_control' : 'can_skip')}`) });
-  const why = $derived(!live ? t('remote.reason.offline') : !can.control ? t('remote.reason.viewer') : null), whyTune = $derived(why ?? (can.adjust || !cur ? null : reason('adjust'))), whyPlay = $derived(why ?? (can.play ? null : reason(phase === 'result' ? 'disrupt' : 'adjust'))), whyCut = $derived(why ?? (can.disrupt ? null : reason('disrupt'))), whySing = $derived(why ?? (!cur || can.edit(cur) ? null : reason('adjust')));
+  const why = $derived(!live ? t('remote.reason.offline') : !can.control ? t('remote.reason.viewer') : null), whyTune = $derived(why ?? (can.adjust || !cur ? null : reason('adjust'))), whyKey = $derived(why ?? (can.tune || !cur ? null : reason('adjust'))), together = $derived(isTogether(room.room)), whyPlay = $derived(why ?? (can.play ? null : reason(phase === 'result' ? 'disrupt' : 'adjust'))), whyCut = $derived(why ?? (can.disrupt ? null : reason('disrupt'))), whySing = $derived(why ?? (!cur || can.edit(cur) ? null : reason('adjust')));
   function readFlag(k: string) { try { return localStorage.getItem(k) !== '0'; } catch { return true; } }
 
   onMount(() => { const a = queue.watch(), b = head.run(); const go = () => { if (lock) void mediaStart().then(media); }; addEventListener('pointerup', go, { once: true }); return () => { a(); b(); removeEventListener('pointerup', go); mediaStop(); }; });
@@ -114,9 +115,9 @@
               <button type="button" class="play" aria-label={tr.playing ? t('common.pause') : t('common.play')} aria-disabled={!!whyToggle} onclick={toggle}>{#if tr.playing}<Pause size={32} fill="currentColor" />{:else}<Play size={32} fill="currentColor" />{/if}</button>
               <button type="button" class="side" aria-disabled={!!whyCut} onclick={() => cut({ type: 'skip' })}><SkipForward size={26} />{t('common.skip')}</button>
             </div>
-            <div class={['tune', { off: !!whyTune }]} inert={!!whyTune}>
-              <div><b>{t('common.key')}</b><Stepper value={tr.key} min={-12} max={12} label={t('common.key')} format={keyText} onchange={(key) => act({ type: 'set_key', key })} /></div>
-              <div><b>{t('common.rate')}</b><Stepper value={tr.rate} min={0.5} max={1.5} step={0.05} label={t('common.rate')} format={(v) => `${Math.round(v * 100)}%`} onchange={(rate) => act({ type: 'set_rate', rate })} /></div>
+            <div class="tune">
+              <div class={{ off: !!whyKey }} inert={!!whyKey}><b>{t('common.key')}</b><Stepper value={tr.key} min={-12} max={12} label={t('common.key')} format={keyText} onchange={(key) => act({ type: 'set_key', key })} /></div>
+              <div class={{ off: !!whyTune }} inert={!!whyTune}><b>{t('common.rate')}</b><Stepper value={tr.rate} min={0.5} max={1.5} step={0.05} label={t('common.rate')} format={(v) => `${Math.round(v * 100)}%`} onchange={(rate) => act({ type: 'set_rate', rate })} /></div>
             </div>
           {/if}
           <div class={['react', { bare: !showEmoji }]}>{#if showEmoji}<React why={!live ? t('remote.reason.offline') : canReact(room.room) ? null : t('remote.reason.reactions')} onsend={(id) => room.send({ type: 'reaction', emoji: id })} onblocked={(w) => toast(w, 'bad')} />{/if}<button type="button" class="q" onclick={() => box?.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth' })}><ListMusic size={22} /><span class="lb">{t('common.queue')}</span><b class="num">{room.queue.length}</b></button></div>
@@ -126,7 +127,7 @@
         <div class="none"><h1>{t('remote.idle')}</h1><p class="dim">{room.queue.length ? t('remote.idle_queue', { n: room.queue.length }) : t('remote.idle_hint')}</p><div class="go">{#if room.next}<Button variant="primary" disabled={!!why} onclick={() => act({ type: 'play' })}><Play size={20} fill="currentColor" />{t('remote.start_queue')}</Button>{/if}<Button variant={room.next ? 'soft' : 'primary'} href="/">{t('remote.to_songs')}</Button></div></div>
       {/if}
     </section>
-    {#if song || room.queue.length}<div class="more"><section class="qbox" bind:this={box}><header><h2>{t('common.queue')}</h2><Button href="/" variant="ghost">{t('remote.to_songs')}</Button></header><Queue /></section>{#if song}<section><Mix disabled={!!whyTune} /></section>{/if}<Mics /></div>{/if}
+    {#if song || room.queue.length}<div class="more"><section class="qbox" bind:this={box}><header><h2>{t('common.queue')}</h2><Button href="/" variant="ghost">{t('remote.to_songs')}</Button></header><Queue /></section>{#if song && !together}<section><Mix disabled={!!whyTune} /></section>{/if}<Mics /></div>{/if}
   </main>
 
   <dialog bind:this={dlg} class="full" aria-label={t('remote.lyrics')} onclose={() => (full = false)}>
@@ -155,7 +156,7 @@
   .seek { margin-top: 4px; } .seek p { display: flex; justify-content: space-between; font-size: 14px; margin-top: -4px; }
   .keys { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; margin: 8px 0 14px; } .play { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: transform .18s var(--ease); } .play:active, .side:active { transform: scale(.94); } .play:focus-visible, .side:focus-visible { border-radius: 40px; }
   .side { display: grid; justify-items: center; gap: 4px; min-width: 84px; padding: 8px; font-size: 14px; font-weight: 700; transition: transform .18s var(--ease); } [aria-disabled='true'] { opacity: .4; } .who[aria-disabled='true'] { opacity: 1; cursor: default; }
-  .tune { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .tune > div { display: grid; gap: 4px; } .tune b { font-size: 14px; color: var(--ink-2); text-align: center; } .tune.off { opacity: .4; }
+  .tune { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .tune > div { display: grid; gap: 4px; } .tune b { font-size: 14px; color: var(--ink-2); text-align: center; } .tune .off { opacity: .4; }
   .react { display: flex; align-items: center; gap: 8px; margin: 12px 0 0 -8px; } .react .q { display: flex; align-items: center; flex: none; height: 48px; gap: 8px; margin-left: auto; padding: 0 12px; border-radius: 99px; font-size: 14px; font-weight: 700; color: var(--ink-2); } .react .q:hover { background: var(--fill); color: var(--ink); } @media (max-width: 479px) { .react:not(.bare) .lb { display: none; } .react:not(.bare) .q { padding: 0 8px; } }
   .why { font-size: 14px; text-align: center; margin-top: 6px; } .mid { display: grid; justify-items: center; gap: 14px; padding: 24px 0; }
   .none { flex: 1; display: grid; align-content: center; justify-items: start; gap: 8px; } .go { display: flex; gap: 10px; margin-top: 14px; }

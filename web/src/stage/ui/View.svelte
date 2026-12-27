@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Mic } from '@lucide/svelte';
+  import { Eye, Mic } from '@lucide/svelte';
   import { singerColors } from '../render/colors';
   import { onMount, untrack } from 'svelte';
   import type { Judge, Part, Technique } from '@/lib/api/types';
@@ -29,6 +29,12 @@
   import Elsewhere, { tells } from './Elsewhere.svelte';
   import Dock, { type Panel } from './Dock.svelte';
   import Idle from './Idle.svelte';
+  import Lobby from './Lobby.svelte';
+  import RoomSheet from './RoomSheet.svelte';
+  import Board from './Board.svelte';
+  import RoundResult, { type Round } from './RoundResult.svelte';
+  import WatchBar from './WatchBar.svelte';
+  import Invite from '@/pages/room/Invite.svelte';
   import { alignOf, resolve, type ItemId, type Layout } from './layout';
   import LayoutEditor from './LayoutEditor.svelte';
   import MicSheet from './MicSheet.svelte';
@@ -48,11 +54,27 @@
   import StaticLyrics from './StaticLyrics.svelte';
 
   const mock = import.meta.env.MODE === 'mock', query = new URLSearchParams(location.search), stage = new Stage({ mics: !mock || query.has('mic') }), HIDE_MS = 3000, INFO_MS = 9000;
-  let root = $state<HTMLElement>(), laneEl = $state<HTMLCanvasElement>(), lyricEl = $state<HTMLCanvasElement>(), W = $state(innerWidth), H = $state(innerHeight), shown = $state(false), castOpen = $state(false), panel = $state<Panel>(null), micOpen = $state(false), songsOpen = $state(false), leaving = $state(false), wordless = $state(false), editing = $state(false), full = $state(false), loopFrom = $state<number | null>(null), now = $state<Part | null>(null), gap = $state<{ intro: boolean; left: number } | null>(null), dockH = $state(0), fonts = $state(0), edited = $state.raw<Layout | null>(null), fresh = $state(true), lineText = $state('');
+  let root = $state<HTMLElement>(), laneEl = $state<HTMLCanvasElement>(), lyricEl = $state<HTMLCanvasElement>(), W = $state(innerWidth), H = $state(innerHeight), shown = $state(false), castOpen = $state(false), panel = $state<Panel>(null), micOpen = $state(false), songsOpen = $state(false), inviteOpen = $state(false), roomOpen = $state(false), leaving = $state(false), wordless = $state(false), editing = $state(false), full = $state(false), loopFrom = $state<number | null>(null), now = $state<Part | null>(null), gap = $state<{ intro: boolean; left: number } | null>(null), dockH = $state(0), fonts = $state(0), edited = $state.raw<Layout | null>(null), fresh = $state(true), lineText = $state('');
   let staticEl = $state<HTMLElement>(); let hideAt = 0, last = 0, tone = 0; const perf = new Perf(), governor = new Governor(); let level = $state(0), video = $state(false); let lane = $state.raw<LaneView | null>(null), lyrics = $state.raw<LyricsView | null>(null);
-  const phase = $derived(room.room?.phase ?? 'idle'), song = $derived(room.current?.song ?? room.next?.song ?? null), ui = $derived(prefs.ui), portrait = $derived(H > W), laneable = $derived(stage.scored && !!(stage.prep?.notes.length || stage.prep?.said.length)), lyricLayout = $derived(ui.lyrics.layout === 'on_pitch' && stage.prep && !laneable ? 'karaoke' as const : ui.lyrics.layout), words = $derived(stage.prep?.text ?? null), shape = $derived({ portrait, layout: lyricLayout, laneHeight: ui.pitch.height, raise: video && ui.stage.subtitles === 'raise' }), layout = $derived(edited ?? resolve(ui.stage.items, shape)), wordsOn = $derived(layout.lyrics.visible && (!song?.hide_lyrics || !!edited));
-  const scale = $derived(Math.min(3, Math.max(1, Math.min(W / 1500, H / 860))) * { compact: 0.92, normal: 1, large: 1.25 }[ui.theme.density]), singing = $derived(phase === 'singing'), solo = $derived(stage.singers.length < 2), calling = $derived(isOnline(room.room) && (rtc.use.call || rtc.peers.length > 0)), colors = $derived(singerColors(ui.theme.colors, stage.singers.length)), /** 歌曲沒有分部時，歌詞和音符是大家的，不用某一位歌手的顏色 */ joint = $derived(solo || (stage.prep?.parts.length ?? 0) < 2), lyricColors = $derived(joint && !solo ? { ...colors, a: colors.all } : colors);
-  const dock = $derived(singing && !editing && (shown || panel !== null)), laneOn = $derived(layout.lane.visible && ui.pitch.style !== 'off' && laneable), info = $derived(editing || dock || fresh || !ui.stage.clean_video), lift = $derived(dock && lyricLayout !== 'scroll' ? Math.max(0, dockH + 24 - H * (1 - layout.lyrics.y - layout.lyrics.h)) : 0);
+  /** 一起唱時左邊有即時排名。直向的畫面放不下，唱的人改成在分數下面寫名次。 */
+  const boarded = $derived(stage.together && stage.scored && stage.singers.length > 1 && (!(H > W) || stage.watching));
+  const phase = $derived(room.room?.phase ?? 'idle'), song = $derived(room.current?.song ?? room.next?.song ?? null), ui = $derived(prefs.ui), portrait = $derived(H > W), laneable = $derived(stage.scored && !!(stage.prep?.notes.length || stage.prep?.said.length)), lyricLayout = $derived(ui.lyrics.layout === 'on_pitch' && stage.prep && !laneable ? 'karaoke' as const : ui.lyrics.layout), words = $derived(stage.prep?.text ?? null), shape = $derived({ portrait, layout: lyricLayout, laneHeight: ui.pitch.height, raise: video && ui.stage.subtitles === 'raise', board: boarded }), layout = $derived(edited ?? resolve(ui.stage.items, shape)), wordsOn = $derived(layout.lyrics.visible && (!song?.hide_lyrics || !!edited));
+  const scale = $derived(Math.min(3, Math.max(1, Math.min(W / 1500, H / 860))) * { compact: 0.92, normal: 1, large: 1.25 }[ui.theme.density]), singing = $derived(phase === 'singing'), solo = $derived(stage.singers.length < 2), calling = $derived(isOnline(room.room) && !stage.together && (rtc.use.call || rtc.peers.length > 0)), colors = $derived(singerColors(ui.theme.colors, stage.singers.length)), /** 歌曲沒有分部時，歌詞和音符是大家的，不用某一位歌手的顏色 */ joint = $derived(solo || (stage.prep?.parts.length ?? 0) < 2), lyricColors = $derived(joint && !solo ? { ...colors, a: colors.all } : colors);
+  /** 線上房間一起唱：等待室、旁觀與成績用自己的畫面。 */
+  const together = $derived(stage.together);
+  /** 一起唱的成績畫面。留著快照，自己還在看或在聽合唱時，房間換到下一首也不會被蓋掉。 */
+  let round = $state.raw<Round | null>(null), early = $state(false), report = $state<{ busy(): boolean }>();
+  $effect(() => {
+    const r = room.room, results = stage.results, p = phase; if (!together || !r) { untrack(() => { round = null; early = false; }); return; } const tonight = r.tonight, item = r.current;
+    untrack(() => {
+      if (p === 'result' && item) { if (!early) round = { item: round?.item ?? item, results: results ?? round?.results ?? null, tonight, round: r.round, until: round?.until ?? performance.now() + Math.max(r.party.show_result_ms, 20_000) }; return; }
+      early = false; if (p === 'singing' || !report?.busy()) round = null;
+    });
+  });
+  function backToLobby() { if (phase === 'result') { early = true; room.send({ type: 'dismiss_result' }); } round = null; }
+  /** 旁觀時底部固定有一列，工具列由「更多」叫出來。 */
+  const watching = $derived(stage.watching && singing);
+  const dock = $derived(singing && !editing && (shown || panel !== null)), laneOn = $derived(layout.lane.visible && ui.pitch.style !== 'off' && laneable), info = $derived(editing || dock || fresh || !ui.stage.clean_video), lift = $derived((dock || watching) && lyricLayout !== 'scroll' ? Math.max(0, dockH + 24 - H * (1 - layout.lyrics.y - layout.lyrics.h)) : 0);
   const url = $derived(room.room ? inviteUrl(room.room, session.info, location).url.replace(/^https?:\/\/|\/r\/.*/g, '') : ''), nearEnd = $derived(!!song && singing && stage.pos > song.duration_ms - 20000 && !!room.next);
   /** 用自己的手機唱接力時，輪到自己要提醒。電視與電腦看名片就好。 */
   const mine = $derived(stage.relay && matchMedia('(pointer: coarse)').matches ? (stage.singers.find((s) => s.profile && s.profile.id === session.me?.profile.id)?.scorePart ?? null) : null);
@@ -65,12 +87,12 @@
   /** 滑鼠：移到畫面下方才顯示，離開就隱藏。鍵盤、觸控與手把用 wake 的時間。 */
   const pointer = new DockTimer();
   function hover(e: PointerEvent) {
-    if (!singing || editing || e.pointerType !== 'mouse' || Math.abs(e.movementX) + Math.abs(e.movementY) <= 1) return;
+    if (!singing || editing || (watching && !dock) || e.pointerType !== 'mouse' || Math.abs(e.movementX) + Math.abs(e.movementY) <= 1) return;
     const ms = pointer.move(e.clientY >= H - zone(H, dock ? dockH : 0) || !!(e.target as Element).closest?.('.dock, .pop')); if (ms !== null) wake(ms);
   }
   $effect(() => { if (!shown) return; const id = setInterval(() => { const a = document.activeElement; if (panel || micOpen || songsOpen || leaving || !room.transport?.playing || (a instanceof HTMLElement && a.closest('.dock') && a.matches(':focus-visible')) ) { hideAt = Math.max(hideAt, performance.now() + 100); return; } if (performance.now() > hideAt) shown = false; }, 60); return () => clearInterval(id); });
-  $effect(() => { if (singing) { fresh = true; wake(2500); const id = setTimeout(() => (fresh = false), INFO_MS); return () => clearTimeout(id); } panel = null; loopFrom = null; editing = false; });
-  $effect(() => { if (singing && room.transport?.playing === false) wake(); });
+  $effect(() => { if (singing) { fresh = true; if (!untrack(() => stage.watching)) wake(2500); const id = setTimeout(() => (fresh = false), INFO_MS); return () => clearTimeout(id); } panel = null; loopFrom = null; editing = false; });
+  $effect(() => { if (singing && !watching && room.transport?.playing === false) wake(); });
   // 沒有歌詞的歌：前 10 秒在歌詞的位置說明，不讓人以為壞了
   $effect(() => { if (!singing || !stage.noChart) { wordless = false; return; } wordless = true; const id = setTimeout(() => (wordless = false), 10_000); return () => clearTimeout(id); });
   // 影片裡可能已經有字幕。第一次播放時問一次，之後在「外觀」更改
@@ -93,7 +115,7 @@
   $effect(() => { const b = layout.lane; lane?.resize(W * b.w, H * b.h, dpr); }); $effect(() => { const b = layout.lyrics; lyrics?.resize(W * b.w, H * b.h, dpr); });
   $effect(() => { const p = stage.prep, s = song; if (p && s) void loadFonts(p.chart.lines, s.lang).then(() => fonts++); });
   $effect(() => { void fonts; lyrics?.set(stage.prep, { prefs: { ...$state.snapshot(ui.lyrics), layout: lyricLayout }, colors: lyricColors, solo: joint, portrait, lang: song?.lang ?? 'unknown', font: ui.theme.font }); });
-  $effect(() => { lane?.set(stage.prep, stage.tracks, { prefs: $state.snapshot(ui.pitch), colors, solo: joint, stack: fontStack(song?.lang ?? 'unknown', ui.theme.font), words: lyricLayout === 'on_pitch' && !song?.hide_lyrics, scale: Math.max(1, Math.min(3, H / 900, W / 1000)) * (portrait ? 1.1 : 1), judges: J, techniques: K, still: ui.theme.reduce_motion }); });
+  $effect(() => { lane?.set(stage.prep, stage.tracks, { prefs: $state.snapshot(ui.pitch), colors, solo: joint || together, crowd: watching, stack: fontStack(song?.lang ?? 'unknown', ui.theme.font), words: lyricLayout === 'on_pitch' && !song?.hide_lyrics, scale: Math.max(1, Math.min(3, H / 900, W / 1000)) * (portrait ? 1.1 : 1), judges: J, techniques: K, still: ui.theme.reduce_motion }); });
   const J = Object.fromEntries((['perfect', 'great', 'good', 'miss'] as const).map((k) => [k, t(`stage.judge.${k}`)])) as Record<Judge, string>, K = Object.fromEntries((['vibrato', 'scoop', 'fall', 'kobushi', 'hold'] as const).map((k) => [k, t(`stage.technique.${k}`)])) as Record<Technique, string>;
   stage.onflash = (part, s, line) => { if (line && s.last_line) lane?.judged(part, s.last_line.judge); else if (!line) for (const x of s.techniques) if (x.kind !== 'hold') lane?.flash(part, K[x.kind]); };
   $effect(() => { const p = stage.practice; lane?.setGhost(p?.take?.trail ?? []); });
@@ -130,45 +152,48 @@
   function practice() { const p = stage.prep; if (!p) return; const i = lineAt(p, stage.pos); stage.practise(i < 0 ? p.lines.length - 1 : i); }
   function section(d: 1 | -1) { const s = song?.sections ?? [], at = stage.pos; const to = d > 0 ? s.find((x) => x.start_ms > at + 300)?.start_ms : [...s].reverse().find((x) => x.start_ms < at - 2000)?.start_ms; if (to !== undefined) stage.seek(to); else if (d < 0) stage.seek(0); }
   /** 開關原唱；記住關閉前的音量。 */
-  let leadWas = 0.8; function toggleLead() { const tr = room.transport; if (!tr || !stage.adjust) return; const on = tr.mix.lead > 0.02; if (on) leadWas = tr.mix.lead; room.send({ type: 'set_mix', mix: { ...$state.snapshot(tr.mix), lead: on ? 0 : leadWas } }); }
+  let leadWas = 0.8; function toggleLead() { const tr = room.transport; if (!tr || !stage.tunable) return; const on = tr.mix.lead > 0.02; if (on) leadWas = tr.mix.lead; room.send({ type: 'set_mix', mix: { ...$state.snapshot(tr.mix), lead: on ? 0 : leadWas } }); }
   const cycle = <T,>(l: readonly T[], v: T) => l[(l.indexOf(v) + 1) % l.length];
   /** 這個畫面的主要按鈕；正在退場的畫面不算。 */
   const main = () => [...(root?.querySelectorAll<HTMLElement>('[data-primary] :is(button, a)') ?? [])].find((x) => !x.closest('[inert]'));
   function key(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || editing) { if (editing && e.key === 'Escape') editing = false; return; } const el = e.target as HTMLElement, dialog = [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1), field = el.matches?.('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select'); if (field && e.key !== 'Escape' && !(dialog && el.tagName === 'INPUT' && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return;
-    if (locked && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); void stage.unlock(); return; }
+    if (locked && !(together && !singing) && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); void stage.unlock(); return; }
     if (e.key === 'Escape') { if (dialog) { if (!e.isTrusted) dialog.close(); return; } if (panel) { panel = null; return; } if (singing) { shown = false; (document.activeElement as HTMLElement | null)?.blur(); } else leave(); e.preventDefault(); return; }
     if (isDir(e.key)) { const within = dialog ?? (singing ? (dock ? root?.querySelector<HTMLElement>(panel && el.closest('.pop') ? '.pop' : '.dock') : null) : root); if (within && (dialog || !singing || (dock && el.closest?.('.dock, .pop')))) { if (nudge(el, e.key) || move(within, e.key)) e.preventDefault(); wake(); return; } if (singing) { e.preventDefault(); if (staticEl && !dock && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { staticEl.scrollBy({ top: (e.key === 'ArrowUp' ? -1 : 1) * staticEl.clientHeight * 0.4, behavior: ui.theme.reduce_motion ? 'auto' : 'smooth' }); return; } wake(); if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') stage.seek(stage.pos + (e.key === 'ArrowLeft' ? -5000 : 5000)); else requestAnimationFrame(() => root?.querySelector<HTMLElement>('.dock [data-primary] button')?.focus()); } return; }
     if (dialog) return; const onControl = !!el.closest?.('button, a, input, [role=button]');
     if (e.key === 'Enter' && !onControl) { const b = main(); if (singing) { toggle(); wake(); } else b?.click(); e.preventDefault(); return; }
     if (e.key === ' ' && !(onControl && el.matches('input[type=checkbox], input[type=radio]'))) { e.preventDefault(); if (singing) { toggle(); wake(); } else main()?.click(); return; }
     if (e.key === 'f' || e.key === 'F') { fullscreen(); return; } if (!singing || !room.transport) return; const tr = room.transport, k = e.key.toLowerCase(); let did = true;
-    if (('-_=+'.includes(k) && !stage.adjust) || ('rna'.includes(k) && !stage.disrupt)) wake(); else if (k === '-' || k === '_') room.send({ type: 'set_key', key: Math.max(-12, tr.key - 1) }); else if (k === '=' || k === '+') room.send({ type: 'set_key', key: Math.min(12, tr.key + 1) }); else if (k === '[' || k === 'pageup') section(-1); else if (k === ']' || k === 'pagedown') section(1); else if (k === 'r') room.send({ type: 'restart' }); else if (k === 'n') room.send({ type: 'skip' }); else if (k === 'a') loop(); else if (k === 'm') panel = panel === 'mix' ? null : 'mix'; else if (k === 'k') panel = panel === 'key' ? null : 'key'; else if (k === 'v') toggleLead(); else if (k === ',' || k === '.') stage.nudge(k === ',' ? -100 : 100);
+    if (('-_=+'.includes(k) && !stage.tunable) || ('rna'.includes(k) && !stage.disrupt)) wake(); else if (k === '-' || k === '_') room.send({ type: 'set_key', key: Math.max(-12, tr.key - 1) }); else if (k === '=' || k === '+') room.send({ type: 'set_key', key: Math.min(12, tr.key + 1) }); else if (k === '[' || k === 'pageup') section(-1); else if (k === ']' || k === 'pagedown') section(1); else if (k === 'r') room.send({ type: 'restart' }); else if (k === 'n') room.send({ type: 'skip' }); else if (k === 'a') loop(); else if (k === 'm') panel = panel === 'mix' ? null : 'mix'; else if (k === 'k') panel = panel === 'key' ? null : 'key'; else if (k === 'v') toggleLead(); else if (k === ',' || k === '.') stage.nudge(k === ',' ? -100 : 100);
     else if (k === 'l') { ui.lyrics.layout = cycle(['karaoke', 'scroll', 'on_pitch'], ui.lyrics.layout); prefs.save(); } else if (k === 'p') { ui.pitch.style = cycle(['line', 'curve', 'dots', 'bars', 'off'], ui.pitch.style); prefs.save(); } else did = false; if (did) { e.preventDefault(); wake(); }
   }
   const toggle = () => { const on = room.transport?.playing; if (on ? stage.adjust : stage.play) room.send({ type: on ? 'pause' : 'play' }); }, locked = $derived(stage.st.locked && !!stage.engine && phase !== 'idle' && stage.engine.kind === 'browser');
   /** 點畫面：先叫出控制列；捲動歌詞時點某一句就跳到那裡。 */
-  function tap(e: PointerEvent) { if (!singing || editing || (e.target as HTMLElement).closest('.dock, .pop, button, a')) return; if (panel) { panel = null; return; } if (lyricLayout === 'scroll' && !words && (shown || e.pointerType === 'mouse') && lyricEl && !lift) { const r = lyricEl.getBoundingClientRect(), l = e.clientY > r.top && e.clientY < r.bottom ? lyrics?.hit(e.clientY - r.top) : null; if (l) { stage.seek(l.start_ms - 200); wake(); return; } } if (e.pointerType === 'mouse') return; if (shown) shown = false; else wake(); }
-  $effect(() => { if (dock) requestAnimationFrame(() => { dockH = root?.querySelector('.dock')?.getBoundingClientRect().height ?? 0; }); void stage.practice; void askSubs; void told; });
+  function tap(e: PointerEvent) { if (!singing || editing || (watching && !dock) || (e.target as HTMLElement).closest('.dock, .pop, button, a')) return; if (panel) { panel = null; return; } if (lyricLayout === 'scroll' && !words && (shown || e.pointerType === 'mouse') && lyricEl && !lift) { const r = lyricEl.getBoundingClientRect(), l = e.clientY > r.top && e.clientY < r.bottom ? lyrics?.hit(e.clientY - r.top) : null; if (l) { stage.seek(l.start_ms - 200); wake(); return; } } if (e.pointerType === 'mouse') return; if (shown) shown = false; else wake(); }
+  $effect(() => { if (dock || watching) requestAnimationFrame(() => { dockH = root?.querySelector(dock ? '.dock' : '.watch')?.getBoundingClientRect().height ?? 0; }); void stage.practice; void askSubs; void told; });
   $effect(() => { if (!singing && phase && root) { void phase; const id = requestAnimationFrame(() => { if (document.activeElement === document.body) main()?.focus({ focusVisible: false } as FocusOptions); }); return () => cancelAnimationFrame(id); } });
 </script>
 
 <svelte:window onkeydown={key} />
 
-<main bind:this={root} class={['stage', { portrait, light: level > 0 }]} style:--scale={scale} style:--a={colors.a} onpointermove={hover} onpointerleave={() => { const ms = pointer.leave(); if (ms !== null) wake(ms); }} onpointerup={tap} aria-label={t('stage.title')}>
+<main bind:this={root} style:--foot="{watching ? dockH : 0}px" class={['stage', { portrait, light: level > 0 }]} style:--scale={scale} style:--a={colors.a} onpointermove={hover} onpointerleave={() => { const ms = pointer.leave(); if (ms !== null) wake(ms); }} onpointerup={tap} aria-label={t('stage.title')}>
   <Backdrop {song} {stage} quiet={!singing} {level} lane={singing && laneOn ? layout.lane : null} words={wordsOn ? layout.lyrics.y : 1} bind:playing={video} />
   <Reactions items={stage.reactions} {level} words={singing && wordsOn ? layout.lyrics.y : null} />
   {#if !room.room}<div class="mid"><Empty title={room.refused === 'room_closed' ? t('room.closed_title') : room.refused === 'removed_from_room' || room.refused === 'left' ? t('room.removed_title') : room.refused ? t('common.cannot_connect') : t('common.loading')} hint={room.refused && room.refused !== 'left' ? t(`error.${room.refused as 'internal'}`) : undefined}>{#if room.refused}<Button onclick={leave}>{t('stage.leave')}</Button>{/if}</Empty></div>
+  {:else if together && round && !singing}<div class="screen" in:stageIn={{ delay: 260 }} out:stageOut><RoundResult bind:this={report} {stage} {round} colors={singerColors(ui.theme.colors, round.item.singers.length)} onback={backToLobby} onleave={leave} /></div>
+  {:else if together && !singing && !(phase === 'ready' && stage.problem)}<div class="screen" in:stageIn out:stageOut><Lobby {stage} early={phase === 'result'} colors={singerColors(ui.theme.colors, 8)} onleave={leave} onmic={() => (micOpen = true)} onsongs={() => (songsOpen = true)} oninvite={() => (inviteOpen = true)} onroom={() => (roomOpen = true)} /></div>
   {:else if phase === 'idle'}<div class={['screen', { calling, told }]} in:stageIn out:stageOut><Idle {stage} onleave={leave} /></div>
-  {:else if stage.problem && phase !== 'result'}<div class="mid"><Empty title={t('stage.problem.title')} hint={stage.engine ? t('stage.problem.hint') : t('stage.problem.engine')}><Button onclick={() => stage.retry()}>{t('common.retry')}</Button><span data-primary><Button variant="primary" onclick={() => room.send({ type: 'skip' })}>{t('common.skip')}</Button></span><Button variant="ghost" onclick={leave}>{t('stage.leave')}</Button></Empty></div>
+  {:else if stage.problem && phase !== 'result'}<div class="mid"><Empty title={t('stage.problem.title')} hint={stage.engine ? t('stage.problem.hint') : t('stage.problem.engine')}><Button onclick={() => stage.retry()}>{t('common.retry')}</Button><span data-primary><Button variant="primary" disabled={together && !stage.disrupt} onclick={() => room.send({ type: 'skip' })}>{t('common.skip')}</Button></span><Button variant="ghost" onclick={leave}>{t('stage.leave')}</Button></Empty></div>
   {:else if phase === 'ready'}<div class={['screen', { calling, told }]} in:stageIn out:stageOut><Ready {stage} onmic={() => (micOpen = true)} onsingers={() => (castOpen = true)} onleave={leave} /></div>
   {:else if phase === 'result'}<div class={['screen', { calling, told }]} in:stageIn={{ delay: 260 }} out:stageOut><Result {stage} onleave={leave} /></div>
   {:else}<div class="screen play" out:stageOut={{ to: 1.06 }}>
     {#if laneOn || (editing && layout.lane.visible)}<canvas bind:this={laneEl} class="el" style={css('lane')} aria-hidden="true"></canvas>{/if}
     {#if words}{#if wordsOn}<StaticLyrics lines={words} low={dock ? dockH + 16 : 0} bind:el={staticEl} />{/if}{:else if wordsOn}<canvas bind:this={lyricEl} class="el lyr" style={css('lyrics')} style:transform="translateY({-lift}px)" aria-hidden="true"></canvas>{/if}
+    {#if boarded && !editing}{const top = $derived((laneOn ? layout.lane.y + layout.lane.h : 0.2) * H)}<div class="board" style:top="{top}px"><Board {stage} {colors} room={Math.max(H * 0.12, (wordsOn && lyricLayout !== 'scroll' ? layout.lyrics.y * H - lift : H * 0.8) - top)} /></div>{/if}
     <p class="sr" aria-live="off">{song?.hide_lyrics ? '' : lineText}</p>
     {#if layout.song.visible && song}<div class={['el', 'song', alignOf(layout.song), { gone: !info }]} style={css('song')}><b class="cut">{song.title}</b><span class="cut">{song.artist}</span></div>{/if}
-    {#if layout.singers.visible}<div class="el box" style={css('singers')}>{#if stage.relay}<RelayPlate {stage} {colors} align={alignOf(layout.singers)} />{:else}<Singers {stage} {now} align={alignOf(layout.singers)} />{/if}</div>{/if}
+    {#if watching && !editing}<div class="seat"><span><Eye size={20} aria-hidden="true" />{t('together.watch_on')}</span>{#if room.self && room.self.kind !== 'viewer'}<Button pressed={!room.self.watching} onclick={() => room.send({ type: 'set_member', mic: null, order: null, latency_ms: null, watching: !room.self!.watching })}>{t(room.self.watching ? 'together.sing_next' : 'together.sing_queued')}</Button>{/if}</div>{:else if layout.singers.visible}<div class="el box" style={css('singers')}>{#if stage.relay}<RelayPlate {stage} {colors} align={alignOf(layout.singers)} />{:else}<Singers {stage} {now} place={together && portrait} align={alignOf(layout.singers)} />{/if}</div>{/if}
     {#if (layout.next.visible || (nearEnd && !editing)) && room.next}<div class={['el', 'note', alignOf(layout.next)]} style={css('next')}><span class="cut">{t('stage.up_next', { title: room.next.song.title })}</span></div>{/if}
     {#if layout.code.visible}<div class={['el', 'note', alignOf(layout.code)]} style={css('code')}><span class="cut num">{t('stage.room', { url, code: room.room.code })}</span></div>{/if}
     {#if layout.progress.visible && song && !dock}<div class="el prog" style={css('progress')}><i style:transform="scaleX({Math.min(1, stage.pos / song.duration_ms)})"></i></div>{/if}
@@ -177,6 +202,7 @@
     {#if stage.practice}{const pr = $derived(stage.practice)}<p class="prac" role="status" style:top="{(portrait ? 0.158 : 0.115) * 100}%"><b>{pr.listen ? t('stage.practice.listen') : t('stage.practice.sing')}</b>{#if pr.take?.score}<span class="num">{t('stage.practice.score', { n: Math.round(pr.take.score.score) })}{t('common.sep.comma')}{t(`profile.result.tip.${pr.take.score.tip}`)}</span>{/if}</p>{/if}
     {#if stage.mute && !editing}<div class="ask"><Button variant="primary" onclick={() => { if (stage.micDenied) micOpen = true; else void stage.unlock(); }}><Mic size={20} />{t(stage.micDenied ? 'stage.ready.mic_denied' : 'stage.ready.mic_on')}</Button></div>{/if}
     {#if stage.st.status === 'loading' || stage.st.buffering}<p class="gap load" role="status">{stage.st.buffering ? t('stage.buffering') : t('common.loading')}</p>{/if}
+    {#if watching && !dock && !editing}<WatchBar {stage} {colors} onmore={() => wake(6000)} />{/if}
     {#if dock}<Dock {stage} bind:panel onsongs={() => { panel = null; songsOpen = true; }} onsubs={askSubs ? answerSubs : null} {told} {full} {loopFrom} onfull={fullscreen} onleave={leave} onmic={() => { panel = null; micOpen = true; }} onsingers={stage.recastable && room.current && !queue.can.edit(room.current) ? () => { panel = null; castOpen = true; } : null} onwords={song ? () => { panel = null; picker.open(song!); } : undefined} onlead={toggleLead} onarrange={() => { panel = null; edited = layout; editing = true; }} onloop={loop} onclear={clearLoop} onpractice={practice} />{/if}
     {#if editing && edited}<LayoutEditor bind:layout={() => edited!, (v) => (edited = v)} {shape} onclose={() => (editing = false)} />{/if}
   </div>{/if}
@@ -184,9 +210,10 @@
   {#if calling && !singing}<div class="call"><CallStrip size={36} /></div>{/if}
   <Notices {stage} low={portrait} />
   {#if told && !dock && !(gap && portrait)}<div class="where"><Elsewhere /></div>{/if}
-  {#if locked}<div class="lock"><h1>{t('stage.unlock')}</h1><p>{t('stage.unlock_hint')}</p><Button variant="primary" onclick={() => void stage.unlock()}>{t('stage.unlock_go')}</Button></div>{/if}
+  {#if locked && !(together && phase !== 'singing')}<div class="lock"><h1>{t('stage.unlock')}</h1><p>{t('stage.unlock_hint')}</p><Button variant="primary" onclick={() => void stage.unlock()}>{t('stage.unlock_go')}</Button></div>{/if}
   {#if !room.online && !room.refused}<p class="off" role="status">{t('common.offline')}</p>{/if}
   <MicSheet {stage} bind:open={micOpen} /><Sheet bind:open={castOpen} title={t('remote.singers')}><Cast onswap={stage.swap} /></Sheet><Songs bind:open={songsOpen} />
+  {#if together && room.room}<Sheet bind:open={inviteOpen} title={t('together.invite')}><Invite room={room.room} /></Sheet><RoomSheet bind:open={roomOpen} />{/if}
   <Sheet bind:open={leaving} title={t('stage.leave')} center><p>{t(held ? 'stage.leave_native' : 'stage.leave_ask')}</p>{#snippet footer()}<Button variant="ghost" onclick={() => (leaving = false)}>{t('common.cancel')}</Button>{#if held}<Button onclick={() => quit(false)}>{t('stage.leave_keep')}</Button>{/if}<Button variant="primary" onclick={() => quit()}>{t(held ? 'stage.leave_pause' : 'stage.leave_go')}</Button>{/snippet}</Sheet>
 </main>
 
@@ -207,7 +234,8 @@
   .mid { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; }
   .gap { position: absolute; left: 50%; transform: translate(-50%, -50%); font-size: var(--t-xl); font-weight: 700; color: var(--ink-2); display: flex; align-items: baseline; gap: .6em; text-shadow: 0 1px 10px rgb(0 0 0 / .6); } .load { top: 50%; }
   /* 間奏倒數放在右下角、進度線上方，不擋影片中央 */
-  .rest { position: absolute; right: 3%; bottom: max(14px, 1.3vh); display: flex; align-items: baseline; gap: .5em; font-size: var(--tv); line-height: 1.2; font-weight: 700; color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); animation: rest .4s; } .rest b { color: var(--ink); min-width: 1.3em; text-align: right; } @keyframes rest { from { opacity: 0; } }
+  .rest { position: absolute; right: 3%; bottom: calc(max(14px, 1.3vh) + var(--foot, 0px)); display: flex; align-items: baseline; gap: .5em; font-size: var(--tv); line-height: 1.2; font-weight: 700; color: var(--ink-2); text-shadow: 0 1px 8px rgb(0 0 0 / .7); animation: rest .4s; } .rest b { color: var(--ink); min-width: 1.3em; text-align: right; } @keyframes rest { from { opacity: 0; } }
+  .board { position: absolute; left: 3.25%; pointer-events: none; } .seat { position: absolute; right: 3%; top: max(18px, 2.6vh); display: flex; align-items: center; gap: 14px; font-weight: 700; } .seat span { display: flex; align-items: center; gap: 8px; text-shadow: 0 1px 8px rgb(0 0 0 / .6); } .portrait .seat { top: calc(8px + env(safe-area-inset-top)); }
   .ask { position: absolute; top: max(14px, 2vh); left: 50%; translate: -50%; }
   .wordless { position: absolute; left: 50%; max-width: 90%; font-size: var(--t-xl); font-weight: 700; text-align: center; text-shadow: 0 1px 10px rgb(0 0 0 / .7); }
   /* 電視從三公尺外看：1080p 時文字至少 28px */
