@@ -15,7 +15,7 @@
   const mine = $derived(previewer.heard === song.id), playing = $derived(mine && !previewer.paused), timed = $derived(song.readiness.timing), now = $derived(timed ? lineAt(lines, pos) : -1);
   const note = $derived.by(() => { if (playing) return ''; const no = noListening(); return no === 'host' ? t('common.host_playing') : no === 'mic' ? t('songs.listen.mic') : hushPreview() ? t('songs.listen.busy') : ''; });
 
-  $effect(() => { const id = song.id; lines = []; pos = song.preview_ms; touched = 0; if (!song.readiness.lyrics) return; let live = true; api.chart(id).then((c: Chart) => { if (live) lines = sungLines(c); }, () => {}); return () => { live = false; }; });
+  $effect(() => { const id = song.id; lines = []; pos = song.preview_ms; touched = 0; if (!song.readiness.lyrics || song.hide_lyrics) return; let live = true; api.chart(id).then((c: Chart) => { if (live) lines = sungLines(c); }, () => {}); return () => { live = false; }; });
   $effect(() => { if (!mine) return; const f = () => { pos = previewer.position() ?? pos; }; f(); const id = setInterval(f, 150); return () => clearInterval(id); });
   $effect(() => { previewer.tune(key); });
   // 麥克風打開後，試聽會被收進去。

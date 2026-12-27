@@ -158,7 +158,7 @@
     {:else if !lib.loading}{@render empty()}{/if}
   </main>
   <dialog bind:this={dlg} class="full" aria-label={sheet?.title} onclose={() => (sheet = null)}>
-    {#if sheet}<div class={['bg', { dark: !hitOf(sheet) && sheet.readiness.lyrics }]} style:background-image={sheet.cover ? `url("${fileUrl(sheet.id, sheet.cover.path)}")` : ''} style:background-color={sheet.color}></div>
+    {#if sheet}<div class={['bg', { dark: !hitOf(sheet) && sheet.readiness.lyrics && !sheet.hide_lyrics }]} style:background-image={sheet.cover ? `url("${fileUrl(sheet.id, sheet.cover.path)}")` : ''} style:background-color={sheet.color}></div>
       <div class="col"><header><IconButton label={t('common.close')} onclick={() => (sheet = null)}><ChevronDown size={28} /></IconButton></header>{#if hitOf(sheet)}<WebInfo hit={hitOf(sheet)!} bind:title onadd={() => sheet && add(sheet)} />{:else}{#if sheet.readiness.playable && !sheet.away}<Listen song={sheet} {key} fill />{/if}<Info song={sheet} bind:key bind:title onadd={(n) => sheet && add(sheet, n)} />{/if}</div>{/if}
   </dialog>
 {:else}
