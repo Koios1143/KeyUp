@@ -64,7 +64,7 @@ pub fn repair(cfg: &ServerConfig, s: &mut AppSettings) -> anyhow::Result<()> {
         }}; }
         part!(models.languages); part!(models.compute_hosts); part!(models.mirror); part!(models.parallel_jobs);
         part!(network.ice_servers); part!(network.public_url); part!(network);
-        part!(audio.mics); part!(audio); part!(import.proxy); part!(import); part!(party); part!(backgrounds); part!(ui);
+        part!(audio.mics); part!(audio); part!(import.proxy); part!(import); part!(party); part!(backgrounds); part!(skin); part!(ui);
         if check(s).is_err() { anyhow::bail!("設定檔有誤：{}", first.0.message); }
     }
     let https = s.network.https;
@@ -135,6 +135,8 @@ pub fn patch<T: serde::Serialize + serde::de::DeserializeOwned>(current: &T, pat
 fn range(name: &str, v: f32, lo: f32, hi: f32) -> ApiResult<()> {
     if (lo..=hi).contains(&v) { Ok(()) } else { Err(AppError::invalid(format!("{name} must be {lo}..{hi}"))) }
 }
+/// skin 刪除後編號可以留著，畫面會改用內建的外觀，所以不檢查它在不在。
+fn validate_skin(s: &SkinChoice) -> ApiResult<()> { if s.id.as_deref().is_none_or(crate::util::is_id) && s.off.len() <= 20 { Ok(()) } else { Err(AppError::invalid("skin.id must be the id of a skin")) } }
 pub fn validate_ui(u: &UiPrefs) -> ApiResult<()> {
     if u.theme.colors.len() != 5 || !u.theme.colors.iter().all(|c| is_color(c)) { return Err(AppError::invalid("theme.colors must be five #rrggbb values")); }
     range("theme.glass_opacity", u.theme.glass_opacity, 0.0, 1.0)?;
@@ -146,6 +148,7 @@ pub fn validate_ui(u: &UiPrefs) -> ApiResult<()> {
     range("lyrics.outline", u.lyrics.outline, 0.0, 20.0)?;
     range("lyrics.idle_opacity", u.lyrics.idle_opacity, 0.0, 1.0)?;
     range("stage.dim", u.stage.dim, 0.0, 1.0)?;
+    if let Some(s) = &u.skin { validate_skin(s)?; }
     if u.stage.items.len() > 50 { return Err(AppError::invalid("too many stage items")); }
     for i in &u.stage.items { for v in [i.x, i.y, i.w, i.h] { range("stage.items", v, -1.0, 2.0)?; } }
     if [&u.theme.preset, &u.theme.font].iter().any(|s| s.len() > 100) || serde_json::to_string(u)?.len() > 32_000 { return Err(AppError::invalid("ui preferences are too large")); }
@@ -202,6 +205,7 @@ pub fn validate(s: &mut AppSettings) -> ApiResult<()> {
     if s.library_host.as_ref().and_then(|h| h.keep_gb).is_some_and(|g| !(g > 0.0 && g <= 100_000.0)) { return Err(AppError::invalid("library_host.keep_gb must be above 0")); }
     validate_ice(&s.network.ice_servers)?;
     range("backgrounds.seconds", s.backgrounds.seconds as f32, 5.0, 120.0)?;
+    validate_skin(&s.skin)?;
     for m in &mut s.audio.mics { m.fx = m.fx.clone().clamped(); }
     let n = &s.network;
     if n.port == 0 || n.https_port == 0 { return Err(AppError::invalid("port must be 1-65535")); }

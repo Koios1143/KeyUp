@@ -30,6 +30,16 @@ model! {
         SongTooLong,
         /// 輪播背景的檔案數已達上限。
         BackgroundLimit,
+        /// skin 檔案壞掉、不完整，或裡面有不接受的檔案。
+        SkinInvalid,
+        /// skin 是較新版本的程式做的。
+        SkinNewer,
+        /// `style.css` 有不接受的寫法，在 [`ApiError::css`]。
+        SkinCss,
+        /// skin 的數量、檔案數或大小已達上限。
+        SkinLimit,
+        /// 音效太長，或讀不出來。
+        SkinSound,
         /// 需要先下載工具，使用者還沒同意。項目在 [`ApiError::items`]。
         ToolsMissing,
         /// 剛下載的檔案一直被其他程式占用，通常是防毒軟體正在檢查。下載的檔案會留著。
@@ -57,13 +67,21 @@ model! {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         pub limit: Option<LimitHit>,
+        /// `SkinCss` 時的每一處問題。其他錯誤是空的。
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[cfg_attr(feature = "ts", ts(as = "Option<Vec<crate::CssProblem>>", optional))]
+        pub css: Vec<crate::CssProblem>,
+        /// 匯入 skin 時，裡面的哪個檔案有問題。其他錯誤沒有。
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        pub file: Option<String>,
     }
 }
 
 impl ApiError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
         let retryable = matches!(code, ErrorCode::RateLimited | ErrorCode::Offline | ErrorCode::SourceUnavailable | ErrorCode::GpuOutOfMemory | ErrorCode::WorkerUnavailable | ErrorCode::FileHeld);
-        Self { code, message: message.into(), retryable, items: vec![], limit: None }
+        Self { code, message: message.into(), retryable, items: vec![], limit: None, css: vec![], file: None }
     }
 }
 impl ApiError {

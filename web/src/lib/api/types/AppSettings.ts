@@ -9,13 +9,18 @@ import type { ModelSettings } from "./ModelSettings";
 import type { NetworkSettings } from "./NetworkSettings";
 import type { PartySettings } from "./PartySettings";
 import type { Scenario } from "./Scenario";
+import type { SkinChoice } from "./SkinChoice";
 import type { UiPrefs } from "./UiPrefs";
 
 export type AppSettings = { setup_done: boolean, scenario: Scenario, library_path: string, locale: string, features: Features, audio: AudioSettings, models: ModelSettings, 
 /**
  * 有值時，歌曲存放在這台主機。
  */
-library_host?: LibraryHost | null, network: NetworkSettings, import: ImportSettings, party: PartySettings, backgrounds: BackgroundSettings, difficulty: Difficulty, 
+library_host?: LibraryHost | null, network: NetworkSettings, import: ImportSettings, party: PartySettings, backgrounds: BackgroundSettings, 
+/**
+ * 這台主機的舞台用哪個 skin。
+ */
+skin: SkinChoice, difficulty: Difficulty, 
 /**
  * 新使用者與訪客的介面預設。
  */

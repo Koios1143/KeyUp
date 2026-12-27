@@ -73,6 +73,20 @@ pub async fn fit(path: std::path::PathBuf, side: u32) -> ApiResult<(Vec<u8>, u32
     }).await.map_err(AppError::internal)?
 }
 
+/// skin 的圖：整張保留，長邊縮到 `side` 以內。`photo` 是背景，一律存成 JPEG；其他的圖有透明或原本是 PNG 時存成 PNG，邊緣才不會糊。
+/// 動畫只留第一格。回傳內容、副檔名與大小。
+pub fn redraw(bytes: &[u8], side: u32, photo: bool) -> ApiResult<(Vec<u8>, &'static str, u32, u32)> {
+    let png = bytes.starts_with(b"\x89PNG");
+    let mut img = decode(Cursor::new(bytes))?;
+    if img.width().max(img.height()) > side { img = img.resize(side, side, FilterType::CatmullRom); }
+    let img = img.into_rgba8();
+    let (w, h) = img.dimensions();
+    if photo || !(png || img.pixels().any(|p| p[3] < 255)) { return Ok((jpeg(&img, 90)?, "jpg", w, h)); }
+    let mut out = Cursor::new(vec![]);
+    img.write_to(&mut out, image::ImageFormat::Png).map_err(AppError::internal)?;
+    Ok((out.into_inner(), "png", w, h))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

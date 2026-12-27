@@ -53,6 +53,9 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem",
 time = "0.3"
 mdns-sd = "0.23"
 if-addrs = "0.16"
+cssparser = "0.38"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+symphonia = { version = "0.6", default-features = false, features = ["flac", "wav", "pcm", "mp3", "aac", "isomp4", "ogg", "vorbis", "alac"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

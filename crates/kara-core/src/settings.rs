@@ -1,4 +1,4 @@
-use crate::{ApiError, Difficulty, Lang, Profile, Role, VoiceFx};
+use crate::{ApiError, Difficulty, Lang, Profile, Role, SkinChoice, VoiceFx};
 use std::collections::BTreeMap;
 
 model! {
@@ -377,6 +377,9 @@ model! {
         pub party: PartySettings,
         #[serde(default)]
         pub backgrounds: BackgroundSettings,
+        /// 這台主機的舞台用哪個 skin。
+        #[serde(default)]
+        pub skin: SkinChoice,
         pub difficulty: Difficulty,
         /// 新使用者與訪客的介面預設。
         pub ui: UiPrefs,
@@ -468,6 +471,9 @@ model! {
         /// 介面語言。沒有選過時依裝置的語言。
         #[serde(default)]
         pub language: Option<UiLanguage>,
+        /// 只用在這個帳號的 skin。null 是跟著主機；`id` 是 null 時一律用自己的外觀。
+        #[serde(default)]
+        pub skin: Option<SkinChoice>,
     }
 }
 
@@ -480,6 +486,7 @@ impl Default for UiPrefs {
             stage: StagePrefs { backdrop: Backdrop::Video, dim: 0.35, items: vec![], clean_video: true, subtitles: VideoSubtitles::Keep },
             confirm_first: false,
             language: None,
+            skin: None,
         }
     }
 }
@@ -502,6 +509,7 @@ impl AppSettings {
             import: ImportSettings { max_video_height: 1080, keep_original_audio: true, lyric_providers: ["lrclib", "amll", "netease", "qq", "kugou"].map(String::from).to_vec(), cookies_file: None, proxy: None, storage_limit_gb: None, confirm: ConfirmMode::Always, mode: Default::default() },
             party: PartySettings { fair_queue: console, ..Default::default() },
             backgrounds: BackgroundSettings::default(),
+            skin: SkinChoice::default(),
             difficulty: Difficulty::Normal,
             ui: UiPrefs::default(),
         }

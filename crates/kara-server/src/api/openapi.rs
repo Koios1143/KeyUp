@@ -187,6 +187,16 @@ pub const OPS: &[Op] = ops! {
     patch "/backgrounds" owner "改變順序；order 是全部檔案的 id" [] "{order}" => "Backgrounds";
     delete "/backgrounds/{id}" owner "刪除一個檔案" [] "" => "204";
     get "/backgrounds/{id}/file" read "圖片或影片。支援 Range" [] "" => "application/octet-stream";
+    get "/skins" read "主機用的 skin 與全部的 skin" [] "" => "Skins";
+    post "/skins" owner "匯入 .kuskin（multipart 欄位 file），100 MB 以內，最多 50 個" [] "multipart/form-data" => "Skin";
+    post "/skins/new" owner "建立沒有檔案的 skin；theme 是 SkinTheme" [] "{name,author?,theme?}" => "Skin";
+    patch "/skins/{id}" owner "修改名稱、作者、版本、theme（整份取代）或 style.css。css 是空字串時刪除" [] "{name?,author?,version?,theme?,css?}" => "Skin";
+    delete "/skins/{id}" owner "刪除 skin。主機正在用的話改回內建的外觀" [] "" => "204";
+    get "/skins/{id}/css" owner "作者寫的 style.css" [] "" => "{css}";
+    get "/skins/{id}/export" read "下載 .kuskin" [] "" => "application/zip";
+    put "/skins/{id}/files/{folder}/{name}" owner "加入或取代一個檔案（multipart 欄位 file），例如 ranks/s。圖片與音效會重新編碼" [] "multipart/form-data" => "Skin";
+    delete "/skins/{id}/files/{folder}/{name}" owner "刪除一個檔案" [] "" => "Skin";
+    get "/skins/{id}/at/{rev}/{path}" read "skin 的檔案。rev 是 Skin.rev，內容改變時會不同；style.css 是檢查並限制範圍後的版本" [] "" => "application/octet-stream";
     post "/rooms/{code}/code" member "換掉本機房間的房號；裡面的人不受影響" [] "" => "Room";
     post "/rooms/{code}/pause" any "不必加入就暫停主機的房間；規則和房間裡的暫停一樣" [] "" => "204";
     get "/rooms/{code}/recorded" any "目前的歌手中同意錄音的人" [] "" => "string[]";
@@ -205,7 +215,7 @@ fn schema(t: &str) -> Value {
         for f in x.split(',') {
             let name = f.trim_end_matches('?');
             props.insert(name.into(), match name {
-                "scenario" => schema("Scenario"), "tier" => schema("ModelTier"), "settings" => schema("AppSettings"), "me" => schema("Me"), "role" => schema("Role"), "mode" => schema("RoomMode"), "origin" => schema("LyricOrigin"), "singer" => schema("SingerPrefs"), "ui" => schema("UiPrefs"),
+                "scenario" => schema("Scenario"), "tier" => schema("ModelTier"), "settings" => schema("AppSettings"), "me" => schema("Me"), "role" => schema("Role"), "mode" => schema("RoomMode"), "origin" => schema("LyricOrigin"), "singer" => schema("SingerPrefs"), "ui" => schema("UiPrefs"), "theme" => schema("SkinTheme"),
                 "stages" => json!({ "type": "array", "items": schema("Stage") }), "owner" => schema("{name,pin?}"), "profile" => json!({ "type": "object" }),
                 "items" => json!({ "type": "array", "items": schema("ImportRequest") }), "order" => json!({ "type": "array", "items": { "type": "string" } }), "indexes" => json!({ "type": "array", "items": { "type": "integer" } }), "on_duplicate" => schema("OnDuplicate"), "skipped" => json!({ "type": "array", "items": { "type": "object", "properties": { "song_id": { "type": "string" }, "error": schema("ApiError") } } }),
                 "key" => json!({ "type": ["integer", "null"] }), "added_at" | "bytes" | "offset" | "chunk" | "expires_at" => json!({ "type": "number" }),
