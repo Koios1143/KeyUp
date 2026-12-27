@@ -19,6 +19,7 @@ import { isSeek, type Wire, wirePosition } from './engine/clock';
 import { DEFAULT_MICS, defaultMic, loadMics, savedMics, saveMics, serverMics, type MicOptions } from './engine/mics';
 import { NativeEngine } from './engine/native';
 import { recordable, type Voiced } from './engine/take';
+import { recorded } from '@/lib/recorded';
 import type { EngineState, Singer, StageEngine } from './engine/types';
 import { assignParts, giveMics, shareMic, type Cast, type MicSlot } from './parts';
 import { party } from '@/pages/remote/party.svelte';
@@ -81,6 +82,8 @@ export class Stage {
     return this.role === 'host' && own(a) && own(b) && a.mic !== b.mic ? () => { this.swappedFor = this.swappedFor === i.id ? null : i.id; } : null;
   });
   /** 可以在這個畫面換演唱者。線上房間裡每個人各自演唱，不從這裡換。 */
+  /** 這首歌正在錄誰的聲音。 */
+  taping = $derived(recorded(room.room, room.current, { host: session.info?.features.recording !== false, native: this.role === 'native' }));
   get recastable() { const i = room.current; return !!i && this.role !== 'mirror' && this.role !== 'singer' && room.room?.mode === 'local'; }
   get shared() { const r = room.room; return r?.mode === 'local' && (!!r.shared_mic || sharesMic(r.current?.singers ?? []) || (this.sharedFor !== null && this.sharedFor === r.current?.id)); }
   /** 主機沒有設定麥克風、只用這個瀏覽器的麥克風時，在這裡決定這首歌要不要共用；值是待唱項目的 id。 */
