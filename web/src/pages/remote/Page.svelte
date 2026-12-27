@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronDown, Ellipsis, ListMusic, Mic, MicOff, Pause, Play, RotateCcw, SkipForward } from '@lucide/svelte';
+  import { ChevronDown, Ellipsis, FastForward, ListMusic, Mic, MicOff, Pause, Play, RotateCcw, SkipForward } from '@lucide/svelte';
   import { onMount, untrack } from 'svelte';
   import Queue from '@/app/Queue.svelte';
   import { queue } from '@/app/queue/state.svelte';
@@ -39,6 +39,7 @@
   import Turn from './Turn.svelte';
   import { turnsOf } from '@/lib/relay';
   import { applyPlan } from '@/lib/take/plan';
+  import { prepare, skippable } from '@/stage/chart/prepare';
 
   const head = new Playhead(), cur = $derived(room.current), tr = $derived(room.transport), song = $derived(cur?.song ?? null), phase = $derived(room.room?.phase ?? 'idle'), can = $derived(party.can), live = $derived(room.online);
   let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed' | 'signin'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), box = $state<HTMLElement>(), lock = $state(readFlag('kara_lockscreen')), /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
@@ -48,6 +49,7 @@
   const phoneOn = $derived(rtc.use.phoneMic && rtc.mic === 'on' && !rtc.muted && (!rtc.direct || (rtc.direct.phase === 'live' && !rtc.direct.muted)));
   const reason = (k: 'adjust' | 'disrupt') => t(`remote.reason.${k}`, { who: t(`settings.party.level.${levelOf(room.room, k === 'adjust' ? 'can_control' : 'can_skip')}`) });
   const why = $derived(!live ? t('remote.reason.offline') : !can.control ? t('remote.reason.viewer') : null), whyTune = $derived(why ?? (can.adjust || !cur ? null : reason('adjust'))), whyPlay = $derived(why ?? (can.play ? null : reason(phase === 'result' ? 'disrupt' : 'adjust'))), whyCut = $derived(why ?? (can.disrupt ? null : reason('disrupt'))), whySing = $derived(why ?? (!cur || can.edit(cur) ? null : reason('adjust')));
+  const prep = $derived(chart?.lines ? prepare(chart) : null), rest = $derived(prep && song && tr && phase === 'singing' && !tr.loop_ms && !whyCut ? skippable(prep, head.ms, tr.rate, song.duration_ms) : null);
   function readFlag(k: string) { try { return localStorage.getItem(k) !== '0'; } catch { return true; } }
 
   onMount(() => { const a = queue.watch(), b = head.run(); const go = () => { if (lock) void mediaStart().then(media); }; addEventListener('pointerup', go, { once: true }); return () => { a(); b(); removeEventListener('pointerup', go); mediaStop(); }; });
@@ -99,6 +101,7 @@
         {:else}<button type="button" class="ly" aria-label={t('remote.lyrics_open')} disabled={!lines.length} onclick={() => (full = true)}>
           {#if lines.length}<Lyrics {lines} {ms} lang={song.lang} />{:else if chartState !== 'loading'}<p class="dim">{chartState === 'failed' ? t('remote.lyrics_failed') : t('remote.no_lyrics')}</p>{/if}
         </button>{/if}
+        {#if rest}<div class="jump"><Button onclick={() => cut({ type: 'seek', position_ms: rest.to })}><FastForward size={20} />{t(`common.skip_rest.${rest.kind}`)}</Button></div>{/if}
         <div class="ctl">
           {#if turns.length && phase === 'singing'}<Turn item={cur} {turns} ms={head.ms} rate={tr.rate} playing={tr.playing} />{/if}
           <div class="title">
@@ -151,6 +154,8 @@
   /* 高度只看剩下的空間，不看歌詞長短，換句時整頁才不會跳動。放得下就靠下，放不下時目前這句在最上面 */
   .ly { flex: 1; display: flex; flex-direction: column; min-height: 150px; padding: 16px 0 20px; text-align: left; overflow: hidden; contain: size; -webkit-mask: linear-gradient(transparent, #000 16px, #000 calc(100% - 24px), transparent); mask: linear-gradient(transparent, #000 16px, #000 calc(100% - 24px), transparent); } .ly:disabled { cursor: default; } .ly > :global(*) { flex: none; margin-top: auto; }
   .ask { display: grid; justify-items: start; gap: 12px; }
+  /* 疊在歌詞區的右下角，不佔高度，出現時其他按鈕才不會移動 */
+  .jump { position: relative; z-index: 1; height: 0; } .jump > :global(*) { position: absolute; right: 0; bottom: 8px; background: #2c2c31; }
   .title h1 { font-size: 24px; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .who { display: flex; align-items: center; gap: 10px; min-height: 44px; max-width: 100%; font-size: var(--t-sm); font-weight: 700; } .faces { display: flex; flex: none; } .faces > :global(* + *) { margin-left: -8px; }
   .seek { margin-top: 4px; } .seek p { display: flex; justify-content: space-between; font-size: 14px; margin-top: -4px; }
   .keys { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; justify-items: center; margin: 8px 0 14px; } .play { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--accent); color: var(--on-accent); transition: transform .18s var(--ease); } .play:active, .side:active { transform: scale(.94); } .play:focus-visible, .side:focus-visible { border-radius: 40px; }
@@ -172,6 +177,7 @@
   }
   /* 手機橫放 */
   @media (min-width: 560px) and (max-height: 520px) {
+    .jump { grid-area: 3 / 1; align-self: end; }
     .now { display: grid; grid-template: auto auto minmax(0, 1fr) / 1fr 1fr; column-gap: 32px; height: calc(100dvh - var(--nav-h)); min-height: 0; padding: 0 0 8px; } .now > header { grid-area: 1 / 1; } .note { grid-area: 2 / 1; margin-top: 0; } .ly { grid-area: 3 / 1; min-height: 0; padding: 0 0 8px; } .ctl { grid-area: 1 / 2 / -1; align-self: center; } .none { grid-area: 3 / 1 / auto / -1; } .title h1 { font-size: 20px; -webkit-line-clamp: 1; line-clamp: 1; } .play { width: 60px; height: 60px; } .keys { margin: 0 0 6px; } .react { margin-top: 4px; } .tune b { display: none; } .ly :global(.near .l.on) { font-size: 24px; } .ly :global(.near .l) { font-size: 18px; }
   }
 </style>
