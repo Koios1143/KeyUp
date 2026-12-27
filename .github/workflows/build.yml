@@ -3,6 +3,12 @@ on:
   push: { branches: [main] }
   pull_request:
   workflow_dispatch:
+    inputs:
+      target:
+        description: Which packages to build
+        type: choice
+        options: [all, linux-arm64]
+        default: all
 permissions: { contents: read }
 concurrency: { group: "${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}", cancel-in-progress: true }
 
@@ -30,13 +36,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15, ubuntu-22.04]
+        # linux-arm64：樹莓派等 ARM 電腦，在 ARM 機器上直接編譯
+        os: ${{ fromJSON(inputs.target == 'linux-arm64' && '["ubuntu-22.04-arm"]' || '["windows-2025", "macos-15", "ubuntu-22.04", "ubuntu-22.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       # 用較舊的 Ubuntu 建置，產生的檔案才能在更多發行版執行
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file xdg-utils
       - uses: dtolnay/rust-toolchain@1.96
         with: { targets: wasm32-unknown-unknown }
       - uses: Swatinem/rust-cache@v2
@@ -55,7 +62,7 @@ jobs:
         with: { name: "karaoke-${{ runner.os }}-${{ runner.arch }}", path: dist/, if-no-files-found: error }
 
   arch:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.target == 'all'
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     steps:
