@@ -23,6 +23,7 @@
   import Filters from './Filters.svelte';
   import { heads, nameOf } from './groups';
   import Info from './Info.svelte';
+  import Listen from './Listen.svelte';
   import { lib } from './library.svelte';
   import { follow, hitOf, online as web } from './online.svelte';
   import PhoneRow from './PhoneRow.svelte';
@@ -53,9 +54,9 @@
   let set: string | undefined; $effect(() => { const id = song?.id; if (id === set) return; set = id; key = 0; });
   /** 還沒停穩就要用到選中的歌時，馬上換過去。 */
   function flush() { const s = target; if (s && shown?.id !== s.id) { shown = s; set = s.id; key = 0; } }
-  /** 主機正在播放或即將開始時，同一個地方的人保持安靜。 */
+  /** 主機正在播放或即將開始時，會干擾演唱的裝置保持安靜。 */
   const busy = $derived(hushPreview());
-  $effect(() => { if (leaving) return; if (song && !hitOf(song) && lib.preview && !busy) previewer.play(song); else if (!busy && lib.preview && lib.q && previewer.heard) previewer.muffle(true, 250); else { previewer.release(260); previewer.stop(); } });
+  $effect(() => { if (leaving) return; if (song && !hitOf(song) && ((lib.preview && !busy) || previewer.asked === song.id)) previewer.play(song); else if (!busy && lib.preview && lib.q && previewer.heard) previewer.muffle(true, 250); else { previewer.release(260); previewer.stop(); } });
   $effect(() => { if (!leaving) previewer.tune(key); });
   $effect(() => { previewer.hush(hidden); });
   // 拍點跟著聽得到的聲音：試聽，或正在演唱的歌。
@@ -144,8 +145,8 @@
     {:else if !lib.loading}{@render empty()}{/if}
   </main>
   <dialog bind:this={dlg} class="full" aria-label={sheet?.title} onclose={() => (sheet = null)}>
-    {#if sheet}<div class="bg" style:background-image={sheet.cover ? `url("${fileUrl(sheet.id, sheet.cover.path)}")` : ''} style:background-color={sheet.color}></div>
-      <div class="col"><header><IconButton label={t('common.close')} onclick={() => (sheet = null)}><ChevronDown size={28} /></IconButton></header>{#if hitOf(sheet)}<WebInfo hit={hitOf(sheet)!} bind:title onadd={() => sheet && add(sheet)} />{:else}<Info song={sheet} bind:key bind:title onadd={(n) => sheet && add(sheet, n)} />{/if}</div>{/if}
+    {#if sheet}<div class={['bg', { dark: !hitOf(sheet) && sheet.readiness.lyrics }]} style:background-image={sheet.cover ? `url("${fileUrl(sheet.id, sheet.cover.path)}")` : ''} style:background-color={sheet.color}></div>
+      <div class="col"><header><IconButton label={t('common.close')} onclick={() => (sheet = null)}><ChevronDown size={28} /></IconButton></header>{#if hitOf(sheet)}<WebInfo hit={hitOf(sheet)!} bind:title onadd={() => sheet && add(sheet)} />{:else}{#if sheet.readiness.playable && !sheet.away}<Listen song={sheet} {key} fill />{/if}<Info song={sheet} bind:key bind:title onadd={(n) => sheet && add(sheet, n)} />{/if}</div>{/if}
   </dialog>
 {:else}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -193,5 +194,9 @@
   .web { margin-top: 26px; font-size: var(--t-lg); } .web + p { margin: 2px 0 8px; font-size: var(--t-sm); } .find { display: flex; align-items: center; gap: 10px; padding: 18px 0; color: var(--ink-2); }
   .plus { flex: none; margin-right: -12px; }
   .full { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: inherit; overflow: hidden; } .full[open] { animation: up .32s var(--ease); } @keyframes up { from { transform: translateY(100%); } } .full .bg { inset: 0 0 42%; -webkit-mask: linear-gradient(#000 40%, transparent); mask: linear-gradient(#000 40%, transparent); }
+  .full .dark { filter: brightness(.45); }
+  /* 歌詞佔了高度，矮的畫面要捲動；點歌一直看得到 */
+  @media (max-width: 759px) and (max-height: 760px) { .dark + .col :global(article .range) { display: none; } }
+  .col :global(article .act) { position: sticky; z-index: 1; bottom: calc(-28px - env(safe-area-inset-bottom) + 14px); margin-inline: calc(var(--gut) * -1); padding: 12px var(--gut) calc(14px + env(safe-area-inset-bottom)); margin-bottom: calc(-14px - env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 14px); }
   .col { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: calc(8px + env(safe-area-inset-top)) var(--gut) calc(28px + env(safe-area-inset-bottom)); overflow-y: auto; } .col header { justify-self: start; align-self: flex-start; margin-left: -8px; border-radius: 50%; background: rgb(12 12 15 / .6); }
 </style>

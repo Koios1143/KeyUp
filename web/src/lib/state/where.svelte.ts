@@ -11,8 +11,8 @@ export const onHost = import.meta.env.MODE === 'mock' ? !new URLSearchParams(glo
 export const soundElsewhere = () => !onHost && !!session.info?.native_audio && !isOnline(room.room);
 /** 主機的名稱；還沒取過名字時只說「主機」，不然會像是在說這個程式。 */
 export const hostName = () => { const n = session.info?.host_name?.trim(); return n && n !== 'KeyUp' ? n : t('common.host'); };
-/** 選歌頁要不要停下試聽：主機在播歌或即將開始。不在同一個地方的人聽不到主機，用自己的裝置試聽不會吵到人；但是麥克風開著時會收進去，所以也要停。 */
-export const hushPreview = () => !!room.current && (!!room.transport?.playing || room.room?.phase === 'ready') && !(soundElsewhere() && !!session.info?.outside && rtc.mic !== 'on');
+/** 選歌頁要不要停下試聽：主機在播歌或即將開始。聲音從主機出來時，其他裝置用自己的喇叭試聽，不會蓋過演唱；但是麥克風開著時會收進去，所以要停。 */
+export const hushPreview = () => !!room.current && (!!room.transport?.playing || room.room?.phase === 'ready') && !(soundElsewhere() && rtc.mic !== 'on');
 /**
  * 一台電腦同時只有一個聲音：主機在播歌時，開在主機上的畫面不播試聽、錄音或編輯器的聲音，正在播的也停下來。
  * 其他裝置有自己的喇叭，不受影響。
@@ -31,3 +31,5 @@ class Quiet {
   watch() { if (this.on) this.all(); }
 }
 export const quiet = new Quiet();
+/** 使用者自己按了播放，還是不能試聽的原因：這台就是正在播歌的主機，或麥克風開著（試聽會被收進去）。 */
+export const noListening = (): 'host' | 'mic' | null => (quiet.on ? 'host' : rtc.mic === 'on' ? 'mic' : null);
