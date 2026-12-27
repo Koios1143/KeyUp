@@ -318,7 +318,7 @@ async fn singing_again_is_another_take() {
 struct Slow { begun: Notify, go: Notify }
 #[async_trait::async_trait]
 impl Takes for Slow {
-    async fn voice(&self, _: TakeSong, raw: PathBuf, _: VoiceFx, _: bool, out: PathBuf, _: CancellationToken) -> SvcResult<()> { std::fs::copy(raw, out).unwrap(); Ok(()) }
+    async fn voice(&self, _: TakeSong, raw: PathBuf, _: Vec<KeyMark>, _: VoiceFx, _: bool, out: PathBuf, _: CancellationToken) -> SvcResult<()> { std::fs::copy(raw, out).unwrap(); Ok(()) }
     async fn stem(&self, _: TakeSong, _: StemKind, _: PathBuf, _: CancellationToken) -> SvcResult<bool> { Ok(false) }
     async fn mix(&self, _: TakeSong, _: MixPlan, out: PathBuf, _: CancellationToken) -> SvcResult<()> { self.begun.notify_one(); self.go.notified().await; std::fs::write(out, b"fLaC mix").unwrap(); Ok(()) }
     async fn gains(&self, _: PathBuf, _: Song, v: Vec<(PathBuf, Vec<(f64, f64)>, f32)>) -> SvcResult<Vec<f32>> { Ok(vec![0.0; v.len()]) }

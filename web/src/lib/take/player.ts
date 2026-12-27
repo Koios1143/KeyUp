@@ -40,8 +40,10 @@ export class TakePlayer {
   /** 現在的設定需要哪些聲音。音量是 0 的先不下載。 */
   private wanted(): { key: string; url: string; rate: number; spans: Span[] }[] {
     const c = this.choices.levels, low = small(), stem = (k: StemKind, rate: number) => ({ key: k as string, url: stemUrl(this.id, k), rate, spans: [] as Span[] }), fill = c.fill && this.take.fill.length > 0;
-    return [stem('instrumental', low ? 32000 : 48000), ...(c.backing > 0 ? [stem('backing', 24000)] : []), ...(c.lead > 0 || fill ? [stem('lead', 24000)] : []), ...this.take.voices.filter((v) => !this.voice(v.performance_id).mute).map((v) => ({ key: v.performance_id, url: voiceUrl(v.performance_id, fxOf(this.voice(v.performance_id))), rate: 24000, spans: v.windows }))].filter((x) => !this.missing.has(x.key));
+    return [stem('instrumental', low ? 32000 : 48000), ...(c.backing > 0 ? [stem('backing', 24000)] : []), ...(c.lead > 0 || fill ? [stem('lead', 24000)] : []), ...this.take.voices.filter((v) => !this.voice(v.performance_id).mute).map((v) => ({ key: v.performance_id, url: voiceUrl(v.performance_id, fxOf(this.voice(v.performance_id)), this.into(v)), rate: 24000, spans: v.windows }))].filter((x) => !this.missing.has(x.key));
   }
+  /** 每個人的 Key 不同時，歌聲移到這份伴奏的 Key；大家相同時網址不變，用同一份暫存。 */
+  private into(v: Take['voices'][number]) { const own = this.take.voices.find((x) => x.performance_id === this.id); return own && JSON.stringify(own.meta.keys) !== JSON.stringify(v.meta.keys) ? this.id : v.performance_id; }
   private voice(id: string) { return this.choices.voices[id] ?? DEFAULT_VOICE; }
   /** 載入還缺的聲音。已經在載入的不會重來。 */
   load() {
@@ -113,6 +115,12 @@ export class TakePlayer {
   }
   /** 現在聽到的位置，歌曲毫秒。 */
   get position(): number { const c = this.ctx; if (!this.state.playing || !c) return this.from; const heard = c.currentTime - (c.outputLatency || c.baseLatency || 0) - this.startAt; return Math.min(this.seconds * 1000 * this.rate, this.from + Math.max(0, heard) * 1000 * this.rate); }
+  /** 每一段時間裡歌聲有多大聲，0–1。還沒載入時是 null。 */
+  peaks(n: number): number[] | null {
+    const list = this.take.voices.flatMap((v) => this.tracks.get(v.performance_id) ?? []), total = this.seconds; if (!list.length || !total) return null; const out = new Array<number>(n).fill(0);
+    for (const x of list) for (const p of x.pieces) { const d = p.buffer.getChannelData(0), sr = p.buffer.sampleRate; for (let i = 0; i < d.length; i += 64) { const k = Math.min(n - 1, Math.floor(((p.at + i / sr) / total) * n)), v = Math.abs(d[i]); if (v > out[k]) out[k] = v; } }
+    const top = Math.max(...out, 1e-4); return out.map((v) => v / top);
+  }
   private halt() {
     this.from = this.position; this.run++; clearTimeout(this.end); const c = this.ctx!, bus = this.bus, at = c.currentTime, all = [...this.live.values()].flatMap((x) => x.sources); this.live.clear(); this.bus = null; this.state = { ...this.state, playing: false };
     bus?.gain.setValueAtTime(1, at); bus?.gain.linearRampToValueAtTime(0, at + 0.02); for (const s of all) { s.onended = null; try { s.stop(at + 0.03); } catch { /* 還沒開始 */ } }

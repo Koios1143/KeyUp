@@ -17,7 +17,8 @@ export type SongQuery = { q?: string; lang?: string; sort?: 'recent' | 'title' |
 export type Auth = { token: string; me: Me };
 
 /** 演唱的聲音，已套用麥克風效果（省略 `fx` 時和演唱時相同），從歌曲開頭起。 */
-export const voiceUrl = (id: string, fx?: VoiceFx | null) => `${BASE}/performances/${id}/voice?${new URLSearchParams({ mono: '1', ...(fx ? { fx: JSON.stringify(fx) } : {}) })}`;
+/** `into`：放進哪一份成績的伴奏。每個人的 Key 不同時會移過去。 */
+export const voiceUrl = (id: string, fx?: VoiceFx | null, into = id) => `${BASE}/performances/${id}/voice?${new URLSearchParams({ mono: '1', ...(into !== id ? { with: into } : {}), ...(fx ? { fx: JSON.stringify(fx) } : {}) })}`;
 export type StemKind = 'instrumental' | 'backing' | 'lead';
 /** 演唱時的 Key 與速度下的伴奏、和聲或原唱。 */
 export const stemUrl = (id: string, stem: StemKind) => `${BASE}/performances/${id}/stem/${stem}`;

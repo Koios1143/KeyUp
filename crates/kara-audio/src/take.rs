@@ -11,7 +11,7 @@ use crate::source::{Decoder, SongPaths, StemFile, open};
 use crate::stretch::Stretch;
 use crate::{Error, Result, SAMPLE_RATE};
 use crossbeam_channel::bounded;
-use kara_core::{VoiceFx, VoiceMeta};
+use kara_core::{KeyMark, VoiceFx, VoiceMeta};
 pub use kara_dsp::voice::VoiceGuide;
 use kara_dsp::voice::{Limiter, VoiceChain};
 use std::path::{Path, PathBuf};
@@ -70,6 +70,9 @@ pub struct Voice {
     /// Sings only in these parts of the song (ms), which apply after the delay; empty stands for all
     /// of it. Echo and reverb ring on.
     pub windows: Vec<(f64, f64)>,
+    /// The keys it was sung in, where everybody had their own; empty if they are those of the song.
+    /// The voice is then moved to the key of the song, by half an octave at most.
+    pub keys: Vec<KeyMark>,
 }
 
 const SR: f64 = SAMPLE_RATE as f64;
@@ -96,10 +99,11 @@ pub fn stem(paths: &SongPaths, which: Stem, meta: &VoiceMeta, out: &Path, progre
 }
 
 /// A recorded voice with effects, and with the end of its echo and reverb. `raw` is mono, or is mixed
-/// to mono.
-pub fn voice(raw: &Path, fx: &VoiceFx, guide: Option<Arc<VoiceGuide>>, meta: &VoiceMeta, mono: bool, out: &Path, progress: &mut Progress) -> Result<()> {
+/// to mono. `sung` as in [`Voice::keys`].
+#[allow(clippy::too_many_arguments)]
+pub fn voice(raw: &Path, fx: &VoiceFx, sung: &[KeyMark], guide: Option<Arc<VoiceGuide>>, meta: &VoiceMeta, mono: bool, out: &Path, progress: &mut Progress) -> Result<()> {
     let total = frames(raw)?;
-    let v = Voice { path: raw.into(), fx: fx.clone(), gain: 1.0, delay_ms: 0.0, windows: vec![] };
+    let v = Voice { path: raw.into(), fx: fx.clone(), gain: 1.0, delay_ms: 0.0, windows: vec![], keys: sung.to_vec() };
     let mut source = VoiceSource::new(&v, guide, meta)?;
     render(vec![Box::new(move |b| source.fill(b))], &Output { path: out, mono, limit: true, from: 0, total, fades: [0; 2], tail: true }, progress)
 }
@@ -390,8 +394,10 @@ impl Windows {
 struct Keys(Vec<(i64, f32)>);
 impl Keys {
     fn new(meta: &VoiceMeta) -> Self {
-        let rate = speed(meta);
-        Self(meta.keys.iter().map(|k| ((k.at_ms * SR / 1000.0 / rate).round() as i64, Tune::new(1.0, k.key as f32).key)).collect())
+        Self::of(&meta.keys, speed(meta))
+    }
+    fn of(keys: &[KeyMark], rate: f64) -> Self {
+        Self(keys.iter().map(|k| ((k.at_ms * SR / 1000.0 / rate).round() as i64, Tune::new(1.0, k.key as f32).key)).collect())
     }
     fn at(&self, frame: i64) -> f32 {
         self.0.iter().rev().find(|k| k.0 <= frame).or(self.0.first()).map_or(0.0, |k| k.1)
@@ -534,11 +540,22 @@ impl StemSource {
     }
 }
 
+/// The same note in the closest octave: men and women who sing together are an octave apart anyway, and
+/// a voice sounds natural only when it is not moved far.
+fn nearest(semitones: f32) -> f32 {
+    (semitones + 6.0).rem_euclid(12.0) - 6.0
+}
+
 struct VoiceSource {
     tape: Tape,
     chain: Box<VoiceChain>,
     rate: f64,
     keys: Keys,
+    /// Where it was sung in other keys than those of the song.
+    sung: Option<Keys>,
+    /// The effects as chosen, and by how much the voice is moved on top of that.
+    fx: VoiceFx,
+    moved: f32,
     /// Output frame of the first sample in the file.
     delay: i64,
     windows: Option<Windows>,
@@ -557,7 +574,7 @@ impl VoiceSource {
         let mut left = chain.max_latency_samples();
         let rate = speed(meta);
         let windows = (!v.windows.is_empty()).then(|| Windows::new(&v.windows, rate));
-        let mut s = Self { tape: Tape::open(&v.path)?, chain, rate, keys: Keys::new(meta), delay: (delay * SR / 1000.0).round() as i64, windows, gain: factor(v.gain), at: 0 };
+        let mut s = Self { tape: Tape::open(&v.path)?, chain, rate, keys: Keys::new(meta), sung: (!v.keys.is_empty() && v.keys != meta.keys).then(|| Keys::of(&v.keys, rate)), fx: v.fx.clone(), moved: 0.0, delay: (delay * SR / 1000.0).round() as i64, windows, gain: factor(v.gain), at: 0 };
         while left > 0 {
             let n = left.min(BLOCK);
             s.block(&mut [0.0; BLOCK * 2][..n * 2])?;
@@ -575,7 +592,14 @@ impl VoiceSource {
         for (i, (x, f)) in x.iter_mut().zip(out.chunks_exact(2)).enumerate() {
             *x = (f[0] + f[1]) * 0.5 * self.windows.as_mut().map_or(1.0, |w| w.level(self.at + i as i64));
         }
-        self.chain.set_key(self.keys.at(self.at));
+        let key = self.keys.at(self.at);
+        let sung = self.sung.as_ref().map_or(key, |s| s.at(self.at));
+        let by = nearest(key - sung);
+        if by != self.moved {
+            self.moved = by;
+            self.chain.set_fx(&VoiceFx { voice_shift: (self.fx.voice_shift + by).clamp(-12.0, 12.0), ..self.fx.clone() });
+        }
+        self.chain.set_key(sung);
         self.chain.set_position(Some(self.at as f64 * 1000.0 * self.rate / SR), self.rate as f32);
         self.chain.process(&x[..n], &mut l[..n], &mut r[..n]);
         for (f, (l, r)) in out.chunks_exact_mut(2).zip(l.iter().zip(&r)) {

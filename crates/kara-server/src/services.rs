@@ -306,7 +306,7 @@ pub struct Services {
 }
 /// 混音裡的一個人。
 #[derive(Debug, Clone)]
-pub struct VoicePart { /** 錄音檔 */ pub raw: PathBuf, pub fx: VoiceFx, pub gain: f32, pub delay_ms: f32, /** 只在這些時間出聲（歌曲毫秒）；空的是整首 */ pub windows: Vec<(f64, f64)> }
+pub struct VoicePart { /** 錄音檔 */ pub raw: PathBuf, pub fx: VoiceFx, pub gain: f32, pub delay_ms: f32, /** 只在這些時間出聲（歌曲毫秒）；空的是整首 */ pub windows: Vec<(f64, f64)>, /** 他唱的時候的 Key，和伴奏不同時移到伴奏的 Key */ pub keys: Vec<KeyMark> }
 #[derive(Debug, Clone)]
 pub struct MixPlan { pub instrumental: f32, pub backing: f32, pub lead: f32, /** 用原唱補上的時間 */ pub fill: Vec<(f64, f64)>, pub voices: Vec<VoicePart>, pub format: TakeFormat, pub cut: Option<MixCut> }
 /// 只要歌曲的一段。`from`、`to` 是歌曲毫秒，淡入淡出是成品的毫秒。
@@ -318,8 +318,9 @@ pub struct TakeSong { pub dir: PathBuf, pub song: Song, pub chart: Option<Chart>
 /// 唱完之後的回放與匯出。輸出一律從歌曲開頭開始。
 #[async_trait]
 pub trait Takes: Send + Sync {
-    /// 加上效果的歌聲，寫成 FLAC。
-    async fn voice(&self, t: TakeSong, raw: PathBuf, fx: VoiceFx, mono: bool, out: PathBuf, cancel: CancellationToken) -> SvcResult<()>;
+    /// 加上效果的歌聲，寫成 FLAC。`sung` 是他唱的時候的 Key，和 `t.meta` 不同時移過去。
+    #[allow(clippy::too_many_arguments)]
+    async fn voice(&self, t: TakeSong, raw: PathBuf, sung: Vec<KeyMark>, fx: VoiceFx, mono: bool, out: PathBuf, cancel: CancellationToken) -> SvcResult<()>;
     /// 那一軌不存在時回傳 false。
     async fn stem(&self, t: TakeSong, stem: StemKind, out: PathBuf, cancel: CancellationToken) -> SvcResult<bool>;
     async fn mix(&self, t: TakeSong, m: MixPlan, out: PathBuf, cancel: CancellationToken) -> SvcResult<()>;
@@ -336,7 +337,7 @@ fn no<T>(what: &str) -> SvcResult<T> { Err(ApiError::new(ErrorCode::WorkerUnavai
 
 #[async_trait]
 impl Takes for Unavailable {
-    async fn voice(&self, _: TakeSong, _: PathBuf, _: VoiceFx, _: bool, _: PathBuf, _: CancellationToken) -> SvcResult<()> { no("mixing") }
+    async fn voice(&self, _: TakeSong, _: PathBuf, _: Vec<KeyMark>, _: VoiceFx, _: bool, _: PathBuf, _: CancellationToken) -> SvcResult<()> { no("mixing") }
     async fn stem(&self, _: TakeSong, _: StemKind, _: PathBuf, _: CancellationToken) -> SvcResult<bool> { no("mixing") }
     async fn mix(&self, _: TakeSong, _: MixPlan, _: PathBuf, _: CancellationToken) -> SvcResult<()> { no("mixing") }
     async fn gains(&self, _: PathBuf, _: Song, _: Vec<(PathBuf, Vec<(f64, f64)>, f32)>) -> SvcResult<Vec<f32>> { no("mixing") }

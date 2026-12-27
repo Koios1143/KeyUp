@@ -82,7 +82,7 @@ fn job(paths: SongPaths, duration_ms: f64) -> Mix {
     Mix { paths, meta: meta(1.0, &[(0.0, 0)]), guide: None, instrumental: 1.0, backing: 0.0, lead: 0.0, fill: vec![], voices: vec![], duration_ms, cut: None }
 }
 fn sung(path: &Path) -> Voice {
-    Voice { path: path.into(), fx: off(), gain: 1.0, delay_ms: 0.0, windows: vec![] }
+    Voice { path: path.into(), fx: off(), gain: 1.0, delay_ms: 0.0, windows: vec![], keys: vec![] }
 }
 
 #[test]
@@ -149,7 +149,7 @@ fn effects_do_not_move_the_voice() {
     let file = d.flac("raw.flac", &raw, 1);
     let out = d.0.join("out.flac");
     let m = meta(1.0, &[(0.0, 0)]);
-    voice(&file, &off(), None, &m, true, &out, &mut go()).unwrap();
+    voice(&file, &off(), &[], None, &m, true, &out, &mut go()).unwrap();
     let x = read(&out);
     assert_eq!(x.len(), raw.len(), "nothing rings");
     assert!(x.iter().zip(&raw).all(|(a, b)| (a - b).abs() < 1e-4), "untouched");
@@ -163,7 +163,7 @@ fn effects_do_not_move_the_voice() {
         let words = if sings { words(&vowel) } else { words(&noise) };
         let file = d.flac("words.flac", &words, 1);
         for mono in [false, true] {
-            voice(&file, &fx, Some(guide.clone()), &m, mono, &out, &mut go()).unwrap();
+            voice(&file, &fx, &[], Some(guide.clone()), &m, mono, &out, &mut go()).unwrap();
             let x = read(&out);
             for k in 1..4 {
                 let word = k * 48000 - 4800..k * 48000 + 30000;
@@ -416,8 +416,26 @@ fn how_fast() {
     }
     time("two tuned voices", &mut || mix(&Mix { voices: vec![Voice { fx: FxPreset::Robot.fx(), ..sung(&raw) }; 2], ..job(paths.clone(), 240_000.0) }, &out, &mut go()).unwrap());
     time("stem, key 2", &mut || _ = stem(&paths, Stem::Instrumental, &meta(1.0, &[(0.0, 2)]), &out, &mut go()).unwrap());
-    time("voice", &mut || voice(&raw, &FxPreset::Karaoke.fx(), None, &meta(1.0, &[]), true, &out, &mut go()).unwrap());
+    time("voice", &mut || voice(&raw, &FxPreset::Karaoke.fx(), &[], None, &meta(1.0, &[]), true, &out, &mut go()).unwrap());
     time("recording of one microphone", &mut || _ = d.flac("w.flac", &read(&raw), 1));
     time("song level", &mut || _ = song_level_db(&paths));
     time("voice level", &mut || _ = level_db(&raw, &meta(1.0, &[]), &[]));
+}
+
+/// Everybody chose a key of their own: together they are heard in one, the notes an octave apart at most.
+#[test]
+fn a_voice_sung_in_another_key_is_moved_to_the_song() {
+    let d = Dir::new("take-own-key");
+    let n = 48000 * 6;
+    // Harmonics, so that there is a voice to find cycles in.
+    let raw = d.flac("a.flac", &(0..n).map(|i| (1..6).map(|h| sine(220.0 * h as f64, 0.12 / h as f32)(i)).sum()).collect::<Vec<f32>>(), 1);
+    let out = d.0.join("out.flac");
+    let keys = |k: i8| vec![KeyMark { at_ms: 0.0, key: k }];
+    for (own, song, want) in [(-2, 0, 2.0), (3, 0, -3.0), (-4, 5, -3.0), (0, 0, 0.0)] {
+        let j = Mix { meta: meta(1.0, &[(0.0, song)]), instrumental: 0.0, voices: vec![Voice { keys: keys(own), ..sung(&raw) }], ..job(SongPaths::default(), 6000.0) };
+        mix(&j, &out, &mut go()).unwrap();
+        let x = read(&out);
+        let at = |semis: f64| tone(&x, 220.0 * 2f64.powf(semis / 12.0), 2000.0, 4000.0);
+        assert!(at(want) > 0.05 && [-3.0, 0.0, 2.0].iter().filter(|s| **s != want).all(|s| at(*s) * 4.0 < at(want)), "{own} to {song}: {} of {want}", at(want));
+    }
 }

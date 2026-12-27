@@ -114,7 +114,7 @@ pub async fn take(State(app): State<AppState>, auth: Auth, Path(id): Path<String
     Ok(Json(Take { id: key(&p), song: s.map(|s| s.song), performances: list, profiles: people, voices, fill }))
 }
 #[derive(serde::Deserialize)]
-pub struct VoiceQuery { #[serde(default)] fx: Option<String>, #[serde(default)] mono: u8 }
+pub struct VoiceQuery { #[serde(default)] fx: Option<String>, #[serde(default)] mono: u8, /** 要放進誰的伴奏：同一次演唱裡的另一份成績。每個人的 Key 不同時，移到那一份的 Key */ #[serde(default)] with: Option<Id> }
 /// 一個人的歌聲，已加上效果。
 pub async fn voice(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Query(q): Query<VoiceQuery>, method: Method, headers: HeaderMap) -> ApiResult<Response> {
     let p = listenable(&app, &auth, id).await?;
@@ -122,10 +122,13 @@ pub async fn voice(State(app): State<AppState>, auth: Auth, Path(id): Path<Strin
     let fx = match &q.fx { Some(f) => serde_json::from_str::<VoiceFx>(f).map_err(|_| AppError::invalid("bad effect"))?.clamped(), None => meta.fx.clone().unwrap_or_default() };
     let raw = recording_file(&app, &p.id).await?;
     let s = sung(&app, &p).await?.ok_or_else(|| AppError::not_found("song"))?;
-    let what = format!("voice {} {} {} {} {}", raw.display(), serde_json::to_string(&fx)?, q.mono, serde_json::to_string(&meta)?, p.relay.as_deref().unwrap_or(""));
+    let keys = meta.keys.clone();
+    let mut meta = meta;
+    if let Some(w) = q.with.filter(|w| *w != p.id) { meta.keys = need_voice(all(&app, &p).await?.iter().find(|x| x.id == w).ok_or_else(|| AppError::invalid("not the same take"))?)?.keys; }
+    let what = format!("voice {keys:?} {} {} {} {} {}", raw.display(), serde_json::to_string(&fx)?, q.mono, serde_json::to_string(&meta)?, p.relay.as_deref().unwrap_or(""));
     let (t, svc) = (song_of(&app, s, meta)?, app.services.takes.clone());
     let files = [raw.clone(), t.dir.join("chart.json")];
-    let name = cached(&app, &key(&p), &what, &files, "flac", |out, stop| async move { svc.voice(t, raw, fx, q.mono != 0, out, stop).await?; Ok(true) }).await?;
+    let name = cached(&app, &key(&p), &what, &files, "flac", |out, stop| async move { svc.voice(t, raw, keys, fx, q.mono != 0, out, stop).await?; Ok(true) }).await?;
     send(&app, name.ok_or_else(|| AppError::not_found("voice"))?, &method, &headers).await
 }
 /// 演唱當時的 Key 與速度的伴奏、和聲或原唱。
@@ -179,7 +182,7 @@ pub async fn mix(State(app): State<AppState>, auth: Auth, Path(id): Path<String>
         // 速度不同的錄音無法和這份伴奏對齊。
         let Some(own) = x.voice.as_ref().filter(|x| x.rate == meta.rate) else { continue };
         if gain(v.gain) <= 0.0 { continue; }
-        voices.push(VoicePart { raw: recording_file(&app, &x.id).await?, fx: v.fx.clone().or_else(|| own.fx.clone()).unwrap_or_default().clamped(), gain: gain(v.gain), delay_ms: if v.delay_ms.is_finite() { v.delay_ms.clamp(-500.0, 500.0) } else { 0.0 }, windows: windows(x) });
+        voices.push(VoicePart { raw: recording_file(&app, &x.id).await?, fx: v.fx.clone().or_else(|| own.fx.clone()).unwrap_or_default().clamped(), gain: gain(v.gain), delay_ms: if v.delay_ms.is_finite() { v.delay_ms.clamp(-500.0, 500.0) } else { 0.0 }, windows: windows(x), keys: own.keys.clone() });
     }
     let plan = MixPlan { instrumental: gain(m.instrumental), backing: gain(m.backing), lead: gain(m.lead), fill: if m.fill { fill } else { vec![] }, voices, format: m.format, cut: cut_of(&m, s.song.duration_ms as f64)? };
     let what = format!("mix {} {} {plan:?}", serde_json::to_string(&s.song.stems)?, serde_json::to_string(&(meta.rate, &meta.keys))?);

@@ -29,10 +29,10 @@ fn cached(levels: &Mutex<Levels>, path: &Path, what: String, f: impl FnOnce() ->
 
 #[async_trait]
 impl Takes for Studio {
-    async fn voice(&self, t: TakeSong, raw: PathBuf, fx: VoiceFx, mono: bool, out: PathBuf, cancel: CancellationToken) -> SvcResult<()> {
+    async fn voice(&self, t: TakeSong, raw: PathBuf, sung: Vec<KeyMark>, fx: VoiceFx, mono: bool, out: PathBuf, cancel: CancellationToken) -> SvcResult<()> {
         work(move || {
             let g = guide(&t, &SongPaths::from_song(&t.dir, &t.song));
-            take::voice(&raw, &fx, Some(g), &t.meta, mono, &out, &mut |_| !cancel.is_cancelled())
+            take::voice(&raw, &fx, &sung, Some(g), &t.meta, mono, &out, &mut |_| !cancel.is_cancelled())
         }).await
     }
     async fn stem(&self, t: TakeSong, stem: StemKind, out: PathBuf, cancel: CancellationToken) -> SvcResult<bool> {
@@ -44,7 +44,7 @@ impl Takes for Studio {
         let job = Mix {
             guide: Some(guide(&t, &paths)), paths, meta: t.meta, instrumental: m.instrumental, backing: m.backing, lead: m.lead, fill: m.fill, duration_ms: t.song.duration_ms as f64,
             cut: m.cut.map(|c| Cut { start_ms: c.from, end_ms: c.to, fade_in_ms: c.fade_in, fade_out_ms: c.fade_out }),
-            voices: m.voices.into_iter().map(|v| Voice { path: v.raw, fx: v.fx, gain: v.gain, delay_ms: v.delay_ms, windows: v.windows }).collect(),
+            voices: m.voices.into_iter().map(|v| Voice { path: v.raw, fx: v.fx, gain: v.gain, delay_ms: v.delay_ms, windows: v.windows, keys: v.keys }).collect(),
         };
         let (aac, stop) = (m.format == TakeFormat::M4a, cancel.clone());
         // 結尾仍是 .part，中斷時會跟著暫存一起清掉。
