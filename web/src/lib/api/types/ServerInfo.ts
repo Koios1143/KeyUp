@@ -14,7 +14,15 @@ outside: boolean, features: Features,
 /**
  * 可供手機開啟的網址，第一個最適合做成 QR。
  */
-urls: Array<string>, secure_urls: Array<string>, native_audio: boolean, 
+urls: Array<string>, secure_urls: Array<string>, 
+/**
+ * 房主自己的網址（`NetworkSettings::public_url`）。
+ */
+own_url?: string | null, 
+/**
+ * 開著的邀請連結，外面的朋友也連得到。關閉後就失效。
+ */
+link?: string | null, native_audio: boolean, 
 /**
  * 不需要帳號密碼的 STUN／TURN；完整清單在 WebSocket 的 Welcome。
  */

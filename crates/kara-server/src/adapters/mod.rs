@@ -4,20 +4,22 @@
 mod audio;
 mod downloads;
 mod imports;
+mod link;
 mod lyrics;
 #[cfg(feature = "audio")]
 mod takes;
 
 pub use imports::LazyArchives;
+pub use link::Cloudflared;
 use crate::{config::ServerConfig, services::*};
 use kara_core::AppSettings;
 use std::sync::Arc;
 
 pub async fn connect(cfg: &ServerConfig, settings: &AppSettings) -> Services {
     let none = Arc::new(Unavailable::default());
-    let mut s = Services { imports: none.clone(), search: none.clone(), models: none.clone(), audio: none.clone(), archives: none, takes: takes(cfg, settings), lyrics: Arc::new(lyrics::Exporter) };
+    let mut s = Services { link: Arc::new(Cloudflared::new(&cfg.data_dir, none.clone())), imports: none.clone(), search: none.clone(), models: none.clone(), audio: none.clone(), archives: none, takes: takes(cfg, settings), lyrics: Arc::new(lyrics::Exporter) };
     match imports::Importer::open(cfg, settings).await {
-        Ok(i) => { s.imports = i.clone(); s.search = i.clone(); s.archives = i.clone(); s.models = i; }
+        Ok(i) => { s.imports = i.clone(); s.search = i.clone(); s.archives = i.clone(); s.link = Arc::new(Cloudflared::new(&cfg.data_dir, i.clone())); s.models = i; }
         Err(e) => tracing::error!("匯入功能無法啟動：{e}"),
     }
     #[cfg(feature = "audio")]

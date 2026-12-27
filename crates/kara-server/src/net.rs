@@ -1,10 +1,11 @@
 //! 監聽埠、區網位址、mDNS。設定改變時不必重新啟動程式。
 pub mod lan;
-use crate::{config::ServerConfig, security::Secure, state::{App, AppState}, tls};
+use crate::{config::ServerConfig, security::Secure, state::{App, AppState}, tls, tunnel::Through};
 use axum::{Extension, Router};
 use axum_server::{Handle, tls_rustls::RustlsConfig};
 use kara_core::*;
 use std::{collections::HashSet, net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener}, sync::{Mutex, RwLock}, time::Duration};
+use tokio_util::sync::CancellationToken;
 
 struct Active { secure: bool, addr: SocketAddr, handle: Handle<SocketAddr> }
 #[derive(Default)]
@@ -143,6 +144,18 @@ fn serve(app: &AppState, l: TcpListener, tls: Option<RustlsConfig>) -> Option<So
         if let Err(e) = r { tracing::error!("listener {addr}: {e}"); }
     });
     Some(addr)
+}
+/// 只給邀請連結用的監聽埠：外面進不來，只有這台電腦上的通道程式會連，從這裡來的一律是外面的人。
+pub fn serve_tunnel(app: &AppState, through: Through, stop: &CancellationToken) -> Result<u16, String> {
+    let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).and_then(|l| { l.set_nonblocking(true)?; Ok(l) }).map_err(|e| e.to_string())?;
+    let port = l.local_addr().map_err(|e| e.to_string())?.port();
+    let make = app.net.router.read().unwrap_or_else(|e| e.into_inner()).clone().ok_or("shutting down")?.layer(Extension(Secure(true))).layer(Extension(through)).into_make_service_with_connect_info::<SocketAddr>();
+    let (handle, stop) = (Handle::new(), stop.clone());
+    let server = axum_server::from_tcp(l).map_err(|e| e.to_string())?.handle(handle.clone());
+    // 關閉連結就是要讓外面的人離開，不等他們自己斷線。
+    app.spawn(async move { stop.cancelled().await; handle.graceful_shutdown(Some(Duration::from_secs(1))); });
+    app.spawn(async move { if let Err(e) = server.serve(make).await { tracing::error!("invite link listener: {e}"); } });
+    Ok(port)
 }
 pub fn stop(app: &App) {
     for a in app.net.active.lock().unwrap_or_else(|e| e.into_inner()).drain(..) { a.handle.graceful_shutdown(Some(Duration::from_secs(5))); }

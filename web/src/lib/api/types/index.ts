@@ -1,5 +1,6 @@
 export type { ApiError } from './ApiError';
 export type { AppSettings } from './AppSettings';
+export type { AddressCheck } from './AddressCheck';
 export type { ArchiveInfo } from './ArchiveInfo';
 export type { ArchiveSong } from './ArchiveSong';
 export type { Asset } from './Asset';
@@ -70,6 +71,9 @@ export type { Lang } from './Lang';
 export type { LibraryDownload } from './LibraryDownload';
 export type { LibraryHost } from './LibraryHost';
 export type { LibraryTransfer } from './LibraryTransfer';
+export type { LinkProblem } from './LinkProblem';
+export type { LinkState } from './LinkState';
+export type { LinkStatus } from './LinkStatus';
 export type { LimitHit } from './LimitHit';
 export type { Line } from './Line';
 export type { LineScore } from './LineScore';

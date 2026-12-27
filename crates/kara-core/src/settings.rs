@@ -650,6 +650,12 @@ model! {
         /// 可供手機開啟的網址，第一個最適合做成 QR。
         pub urls: Vec<String>,
         pub secure_urls: Vec<String>,
+        /// 房主自己的網址（`NetworkSettings::public_url`）。
+        #[serde(default)]
+        pub own_url: Option<String>,
+        /// 開著的邀請連結，外面的朋友也連得到。關閉後就失效。
+        #[serde(default)]
+        pub link: Option<String>,
         pub native_audio: bool,
         /// 不需要帳號密碼的 STUN／TURN；完整清單在 WebSocket 的 Welcome。
         #[serde(default)]

@@ -7,9 +7,14 @@ use serde_json::{Value, json};
 pub fn server_info(app: &App) -> ServerInfo {
     let s = app.settings();
     let (urls, secure_urls) = app.net.urls(&s.network);
-    ServerInfo { outside: false, name: PRODUCT_NAME.into(), host_name: s.party.host_name.clone(), version: env!("CARGO_PKG_VERSION").into(), setup_done: s.setup_done, features: s.features.clone(), urls, secure_urls, native_audio: app.native_active(), ice_servers: s.network.ice_servers.iter().filter(|x| x.credential.is_none()).cloned().collect() }
+    ServerInfo { outside: false, name: PRODUCT_NAME.into(), host_name: s.party.host_name.clone(), version: env!("CARGO_PKG_VERSION").into(), setup_done: s.setup_done, features: s.features.clone(), urls, secure_urls, own_url: s.network.public_url.as_ref().and_then(|u| url::Url::parse(u).ok()).map(|u| u.origin().ascii_serialization()), link: app.tunnel.url(), native_audio: app.native_active(), ice_servers: s.network.ice_servers.iter().filter(|x| x.credential.is_none()).cloned().collect() }
 }
-pub async fn info(State(app): State<AppState>, auth: Auth) -> Json<ServerInfo> { Json(ServerInfo { outside: auth.peer.outside(), ..server_info(&app) }) }
+pub async fn info(State(app): State<AppState>, auth: Auth) -> Json<ServerInfo> {
+    let mut i = ServerInfo { outside: auth.peer.outside(), ..server_info(&app) };
+    // 猜到邀請連結的人不需要知道家裡的位址。
+    if auth.peer.tunnel && auth.profile.is_none() { (i.urls, i.secure_urls, i.own_url) = (vec![], vec![], None); }
+    Json(i)
+}
 
 #[derive(serde::Serialize)]
 pub struct SetupStatus { setup_done: bool, /** 這個裝置可以直接設定，不需要設定碼 */ allowed: bool, /** 只有在主機上才看得到，用來顯示在畫面上 */ code: Option<String>, scenario: Scenario, library_path: Option<String> }
@@ -199,7 +204,7 @@ pub async fn tls(State(app): State<AppState>, auth: Auth) -> Json<Value> {
         { "platform": "linux", "steps": steps(&["下載憑證檔", "在瀏覽器設定的「憑證」→「授權單位」匯入，並勾選信任用於識別網站"]) },
     ]) };
     Json(json!({
-        "mode": n.https, "active": app.net.address(true).is_some(), "secure_urls": app.net.urls(&n).1,
+        "mode": n.https, "active": app.net.address(true).is_some(), "secure_urls": if auth.peer.tunnel && auth.profile.is_none() { vec![] } else { app.net.urls(&n).1 },
         "ca_url": self_signed.then_some("/api/v1/tls/ca.crt"), "instructions": instructions,
         "error": app.net.https_error().filter(|_| owner),
         "tailscale_name": if owner { tls::tailscale_name().await } else { None },

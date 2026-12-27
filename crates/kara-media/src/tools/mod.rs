@@ -32,25 +32,28 @@ pub enum Tool {
     /// Node 22+ or Deno, needed by yt-dlp for YouTube. Installs Deno.
     JsRuntime,
     Uv,
+    /// Makes the public link for online rooms. Installed only when the owner asks for a link.
+    Cloudflared,
 }
 
 impl Tool {
     /// What an import from the web uses.
     pub const ONLINE: [Self; 3] = [Self::YtDlp, Self::JsRuntime, Self::Ffmpeg];
-    pub const ALL: [Self; 4] = [Self::YtDlp, Self::Ffmpeg, Self::JsRuntime, Self::Uv];
+    pub const ALL: [Self; 5] = [Self::YtDlp, Self::Ffmpeg, Self::JsRuntime, Self::Uv, Self::Cloudflared];
     pub fn id(self) -> &'static str {
         match self {
             Self::YtDlp => "yt-dlp",
             Self::Ffmpeg => "ffmpeg",
             Self::JsRuntime => "js-runtime",
             Self::Uv => "uv",
+            Self::Cloudflared => "cloudflared",
         }
     }
-    pub fn label(self) -> &'static str { match self { Self::YtDlp => "yt-dlp", Self::Ffmpeg => "FFmpeg", Self::JsRuntime => "Deno", Self::Uv => "uv" } }
+    pub fn label(self) -> &'static str { match self { Self::YtDlp => "yt-dlp", Self::Ffmpeg => "FFmpeg", Self::JsRuntime => "Deno", Self::Uv => "uv", Self::Cloudflared => "cloudflared" } }
     /// Size of the download in December 2026.
     pub fn download_bytes(self) -> f64 {
         let (win, mac) = (cfg!(windows), cfg!(target_os = "macos"));
-        1e6 * match self { Self::YtDlp => if win { 24.0 } else if mac { 56.0 } else { 42.0 }, Self::Ffmpeg => if win { 83.0 } else { 50.0 }, Self::JsRuntime => 44.0, Self::Uv => 16.0 }
+        1e6 * match self { Self::YtDlp => if win { 24.0 } else if mac { 56.0 } else { 42.0 }, Self::Ffmpeg => if win { 83.0 } else { 50.0 }, Self::JsRuntime => 44.0, Self::Uv => 16.0, Self::Cloudflared => release::cloudflared_megabytes() }
     }
     /// File names searched on PATH, best first.
     fn names(self) -> &'static [&'static str] {
@@ -59,6 +62,15 @@ impl Tool {
             Self::Ffmpeg => &["ffmpeg"],
             Self::JsRuntime => &["deno", "node"],
             Self::Uv => &["uv"],
+            Self::Cloudflared => &["cloudflared"],
+        }
+    }
+    /// Where installers put it although an app started from the desktop does not have that folder on PATH.
+    fn places(self) -> &'static [&'static str] {
+        match self {
+            Self::Cloudflared if cfg!(windows) => &["C:/Program Files (x86)/cloudflared/cloudflared.exe", "C:/Program Files/cloudflared/cloudflared.exe"],
+            Self::Cloudflared => &["/opt/homebrew/bin/cloudflared", "/usr/local/bin/cloudflared", "/usr/bin/cloudflared"],
+            _ => &[],
         }
     }
 }
@@ -288,7 +300,7 @@ impl Tools {
     async fn system(&self, tool: Tool) -> Option<ToolPath> {
         let mut fallback = None;
         for name in tool.names() {
-            for path in which::which_all(name).into_iter().flatten().take(6) {
+            for path in which::which_all(name).into_iter().flatten().take(6).chain(tool.places().iter().map(PathBuf::from).filter(|p| p.is_file())) {
                 // Never pick up our own copy or a program from the current directory.
                 if !path.is_absolute() || path.starts_with(&self.0.dir) {
                     continue;
@@ -656,6 +668,7 @@ fn find_program(tool: Tool, dir: &Path) -> Option<PathBuf> {
         Tool::Ffmpeg => name == exe("ffmpeg"),
         Tool::JsRuntime => name == exe("deno"),
         Tool::Uv => name == exe("uv"),
+        Tool::Cloudflared => name == exe("cloudflared"),
     };
     let mut queue = std::collections::VecDeque::from([dir.to_owned()]);
     while let Some(d) = queue.pop_front() {
@@ -718,6 +731,11 @@ async fn probe_program(tool: Tool, path: &Path, ours: bool, waiting: &(dyn Fn(bo
                 return Err(unreadable());
             }
             Ok(Probe { version: n.iter().map(u32::to_string).collect::<Vec<_>>().join("."), outdated: n.as_slice() < [0, 9].as_slice() })
+        }
+        Tool::Cloudflared => {
+            // "cloudflared version 2025.1.0 (built 2025-01-07-1218 UTC)"
+            let n = text.lines().find_map(|l| l.split("cloudflared version ").nth(1)).map(version::numbers).filter(|n| !n.is_empty()).ok_or_else(unreadable)?;
+            Ok(Probe { version: n.iter().map(u32::to_string).collect::<Vec<_>>().join("."), outdated: n.as_slice() < [2025].as_slice() })
         }
     }
 }

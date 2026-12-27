@@ -38,6 +38,7 @@ pub mod fx;
 #[cfg(feature = "held")]
 pub mod held;
 pub mod import;
+pub mod link;
 pub mod playlist;
 pub mod profile;
 pub mod protocol;
@@ -49,6 +50,7 @@ pub mod song;
 pub use error::*;
 pub use fx::*;
 pub use import::*;
+pub use link::*;
 pub use playlist::*;
 pub use profile::*;
 pub use protocol::*;

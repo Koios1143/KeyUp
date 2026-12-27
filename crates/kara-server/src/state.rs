@@ -24,6 +24,8 @@ pub struct App {
     pub limiter: Limiter,
     setup_code: Mutex<Option<String>>,
     pub net: Net,
+    /// 給外面的朋友用的邀請連結。
+    pub tunnel: crate::tunnel::Tunnel,
     /// 匯入完成後要自動加入的房間。
     pub pending_enqueue: Arc<Mutex<Queued>>,
     /// 匯入工作用掉的上傳檔，歌曲完成後刪除。
@@ -74,11 +76,11 @@ impl App {
     pub fn new(cfg: ServerConfig, db: Db, settings: AppSettings, rooms: Rooms, voices: crate::rooms::Voices, services: Services, remote: Arc<crate::compute::remote::Remote>) -> Self {
         let setup_code = (!settings.setup_done).then(new_setup_code);
         let queued: Queued = db.read_sync(|c| crate::db::meta_get(c, WAITING)).unwrap_or_default().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default();
-        Self { net: Net::new(&cfg), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), rendering: tokio::sync::Semaphore::new(2), backups: Default::default(), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
+        Self { net: Net::new(&cfg), tunnel: Default::default(), info: Default::default(), mic_held: Default::default(), background_files: crate::api::backgrounds::Store::open(&cfg.data_dir), cfg, db, settings: RwLock::new(Arc::new(settings)), settings_lock: Default::default(), package_lock: Default::default(), chart_lock: Default::default(), rooms, voices: Arc::new(voices), services, remote, share: Default::default(), limiter: Limiter::default(), setup_code: Mutex::new(setup_code), pending_enqueue: Arc::new(Mutex::new(queued)), job_uploads: Mutex::default(), upload_gate: Mutex::default(), recordings: Mutex::default(), sockets: Default::default(), revoked: tokio::sync::broadcast::channel(64).0, list_jobs: Mutex::default(), uploading: Mutex::default(), exports: Mutex::default(), exporting: tokio::sync::Semaphore::new(1), rendering: tokio::sync::Semaphore::new(2), backups: Default::default(), shutdown: CancellationToken::new(), tasks: TaskTracker::new() }
     }
     /// 其他裝置有沒有可能連到這台。
     pub fn reachable(&self, n: &NetworkSettings) -> bool {
-        n.lan || n.public_url.is_some() || n.https == HttpsMode::Tailscale || self.cfg.bind.is_some_and(|b| !b.is_loopback()) || !self.cfg.trust_local || !self.cfg.trusted_proxies.is_empty()
+        n.lan || n.public_url.is_some() || self.tunnel.active() || n.https == HttpsMode::Tailscale || self.cfg.bind.is_some_and(|b| !b.is_loopback()) || !self.cfg.trust_local || !self.cfg.trusted_proxies.is_empty()
     }
     pub fn waiting(&self) -> std::sync::MutexGuard<'_, Queued> { self.pending_enqueue.lock().unwrap_or_else(|e| e.into_inner()) }
     /// 改過 `waiting` 之後呼叫。輪到寫入時才讀取內容，先後順序不會顛倒。

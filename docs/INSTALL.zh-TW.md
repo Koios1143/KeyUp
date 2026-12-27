@@ -227,6 +227,23 @@ docker build -f packaging/docker/Dockerfile -t karaoke-server .
 docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d --build
 ```
 
+## 邀請外面的朋友
+
+開一個線上房間，按「邀請朋友」。有三種方式，按鈕旁的「使用說明」（`/help/hosting`）有圖文步驟。
+
+| 方式 | 適合 | 做法 |
+|---|---|---|
+| 邀請連結 | 偶爾一起唱 | 按一下就好。KeyUp 會啟動 Cloudflare 臨時通道並顯示 https 網址。電腦上沒有 `cloudflared` 時，會先問過你再下載。不用帳號，也不用設定路由器 |
+| 自己的網址 | 常常一起唱 | 把通道或反向代理指向 KeyUp，例如 Cloudflare 具名通道，服務填 `http://localhost:7800`。到設定 →「網路與手機」→「公開網址」填入網址，按「檢查」。之後的邀請都用這個網址 |
+| 同一個 Wi-Fi | 朋友就在旁邊 | 開啟「區域網路連線」，讓朋友掃描 QR 碼 |
+
+- 邀請連結每次都不同。最後一個線上房間關閉、你按下關閉，或 KeyUp 結束時，連結就失效。Cloudflare 把這種連結定位為測試用途，不保證隨時可用，同時最多 200 個請求。常常唱的話請用自己的網址。
+- 經過這兩種網址的內容都會通過 Cloudflare，它的服務條款可能限制大量傳送音訊。
+- 從連結進來的人一律當成外部的人，要有房號或帳號。
+- 播放時，主機要為每位朋友上傳約 4 Mbps，一首 4 分鐘的歌約 110 MB。上傳 40 Mbps 大約夠 8 位朋友。
+- 說話與歌聲直接在裝置之間傳送，有些網路會擋住，歌曲、歌詞與分數不受影響。KeyUp 沒有內建 TURN 伺服器，可以在設定 →「網路與手機」填自己的。
+- 朋友連不上時，加入頁的「檢查連線」會說明原因。
+
 ## HTTPS 與手機麥克風
 
 瀏覽器只在 https 網址或本機開放麥克風。只用手機點歌與遙控不需要 https。匯出影片和麥克風的規定相同：要用執行 KeyUp 的電腦，或 https 網址。

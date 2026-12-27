@@ -14,6 +14,7 @@ pub fn tool(t: Tool, state: ModelState, progress: f32, error: Option<ErrorCode>)
         Tool::Ffmpeg => (if cfg!(target_os = "macos") { "GPL-2.0+" } else { "LGPL-2.1+" }, "https://ffmpeg.org"),
         Tool::JsRuntime => ("MIT", "https://github.com/denoland/deno"),
         Tool::Uv => ("Apache-2.0 / MIT", "https://github.com/astral-sh/uv"),
+        Tool::Cloudflared => ("Apache-2.0", "https://github.com/cloudflare/cloudflared"),
     };
     PlanItem { id: t.id().into(), kind: PlanKind::Tool, name: t.label().into(), tasks: vec![], languages: vec![], bytes: t.download_bytes(), approximate: true, license: license.into(), commercial_use: true, homepage: homepage.into(), state, progress, error }
 }

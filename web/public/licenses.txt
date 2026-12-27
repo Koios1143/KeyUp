@@ -2,7 +2,7 @@
 Third-party software licences
 
 本程式碼採用 MIT 或 Apache-2.0。以下是成品裡包含的第三方套件與授權全文。
-yt-dlp、FFmpeg、Deno、uv、Python 套件與模型不包含在成品裡，使用時才從原作者的網站下載。它們的授權列在最後面。
+yt-dlp、FFmpeg、Deno、uv、cloudflared、Python 套件與模型不包含在成品裡，使用時才從原作者的網站下載。它們的授權列在最後面。
 MPL-2.0 套件的原始碼可從列出的網址取得，本程式沒有修改。
 
 ================================================================================
@@ -11411,6 +11411,8 @@ FFmpeg
     Windows、Linux：LGPL-2.1-or-later；macOS：GPL-2.0-or-later    https://ffmpeg.org
 Deno
     MIT    https://github.com/denoland/deno
+cloudflared
+    Apache-2.0    https://github.com/cloudflare/cloudflared
 uv
     Apache-2.0 OR MIT    https://github.com/astral-sh/uv
 

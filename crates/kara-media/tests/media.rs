@@ -4,7 +4,7 @@
 
 use kara_core::{ErrorCode, Platform};
 use kara_media::decode::{self, FileProbe};
-use kara_media::process::{RunOptions, command, run};
+use kara_media::process::{RunOptions, command, run, run_service};
 use kara_media::sources::{BilibiliSource, GenericSource, LocalSource, YoutubeSource};
 use kara_media::tools::release::{Origins, Platform as ToolPlatform};
 use kara_media::tools::{Ffmpeg, ToolOrigin, ToolPhase, ToolState};
@@ -762,6 +762,24 @@ async fn local_files_bring_tags_cover_and_lyrics() {
     // Same content under another name keeps its id.
     std::fs::copy(at("x.mp3"), at("sub/y.mp3")).unwrap();
     assert_eq!(s.probe(at("sub/y.mp3").to_str().unwrap()).await.unwrap().external_id, s.probe(&path).await.unwrap().external_id);
+}
+
+#[tokio::test]
+async fn a_service_reports_its_log_and_ends_with_its_children() {
+    let sh = |win: &str, unix: &str| {
+        let mut c = command(if cfg!(windows) { "cmd" } else { "sh" }, false);
+        c.args(if cfg!(windows) { ["/c", win] } else { ["-c", unix] });
+        c
+    };
+    let mut lines = Vec::new();
+    let out = run_service(sh("echo one 1>&2& echo two 1>&2& exit 3", "echo one >&2; echo two >&2; exit 3"), &CancellationToken::new(), |l| lines.push(l.trim().to_owned())).await.unwrap();
+    assert_eq!((lines, out.code), (vec!["one".to_owned(), "two".to_owned()], Some(3)));
+    // The child keeps a grandchild open; both must go when it is cancelled.
+    let (stop, begin) = (CancellationToken::new(), Instant::now());
+    let s2 = stop.clone();
+    let e = run_service(sh("echo up 1>&2& ping -n 60 127.0.0.1 >nul", "echo up >&2; sleep 60; true"), &stop, move |_| s2.cancel()).await.map(|o| o.code).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Cancelled);
+    assert!(begin.elapsed() < Duration::from_secs(10));
 }
 
 // ---- internet ----

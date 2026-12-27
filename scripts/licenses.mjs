@@ -75,6 +75,7 @@ const TOOLS = [
   ['yt-dlp', '執行檔 GPL-3.0-or-later（原始碼 Unlicense）', 'https://github.com/yt-dlp/yt-dlp'],
   ['FFmpeg', 'Windows、Linux：LGPL-2.1-or-later；macOS：GPL-2.0-or-later', 'https://ffmpeg.org'],
   ['Deno', 'MIT', 'https://github.com/denoland/deno'],
+  ['cloudflared', 'Apache-2.0', 'https://github.com/cloudflare/cloudflared'],
   ['uv', 'Apache-2.0 OR MIT', 'https://github.com/astral-sh/uv'],
 ];
 /** uv.lock 裡執行時需要的套件，不含開發工具。 */
@@ -143,7 +144,7 @@ function main() {
     walk(join(root, c));
   }
   const doc = [
-    '第三方軟體授權\nThird-party software licences\n\n本程式碼採用 MIT 或 Apache-2.0。以下是成品裡包含的第三方套件與授權全文。\nyt-dlp、FFmpeg、Deno、uv、Python 套件與模型不包含在成品裡，使用時才從原作者的網站下載。它們的授權列在最後面。\nMPL-2.0 套件的原始碼可從列出的網址取得，本程式沒有修改。\n',
+    '第三方軟體授權\nThird-party software licences\n\n本程式碼採用 MIT 或 Apache-2.0。以下是成品裡包含的第三方套件與授權全文。\nyt-dlp、FFmpeg、Deno、uv、cloudflared、Python 套件與模型不包含在成品裡，使用時才從原作者的網站下載。它們的授權列在最後面。\nMPL-2.0 套件的原始碼可從列出的網址取得，本程式沒有修改。\n',
     part('套件清單 / Packages', rows.map((p) => `${p.name} ${p.version}\n    ${p.chosen.join(' AND ')}    ${p.url}`).join('\n')),
     part('動態表情圖案 / Animated emoji (web/src/lib/rtc/emoji)', 'Animated Noto Emoji, Copyright Google LLC, CC BY 4.0\nhttps://googlefonts.github.io/noto-emoji-animation/\nhttps://creativecommons.org/licenses/by/4.0/legalcode\n\n縮小成 224 像素並降低影格率，另各取一格當靜止圖。\nResized to 224 pixels with fewer frames; one frame of each is used as a still image.'),
     ...own,

@@ -5,6 +5,7 @@ pub mod backgrounds;
 pub mod backup;
 pub mod compute;
 pub mod imports;
+pub mod link;
 pub mod reviews;
 pub mod openapi;
 pub mod performances;
@@ -40,6 +41,10 @@ pub fn router() -> Router<AppState> {
     let big = || DefaultBodyLimit::max(16 << 20);
     Router::new()
         .route("/info", get(system::info))
+        .route("/link", get(link::status).post(link::start).delete(link::stop))
+        .route("/link/check", post(link::check))
+        .route("/ping", get(link::ping))
+        .route("/speed", get(link::speed))
         .route("/setup", get(system::setup_status).post(system::setup))
         .route("/hardware", get(system::hardware))
         .route("/settings", get(system::settings).patch(system::patch_settings))

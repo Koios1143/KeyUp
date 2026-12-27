@@ -1,5 +1,5 @@
 //! 來源檢查、身分、頻率限制、安全標頭。
-use crate::{config::Range, error::{ApiResult, AppError}, profiles, state::{App, AppState}};
+use crate::{config::Range, error::{ApiResult, AppError}, profiles, state::{App, AppState}, tunnel::Through};
 use axum::{extract::{ConnectInfo, FromRequestParts, Request, State}, http::{HeaderMap, HeaderValue, Method, header, request::Parts}, middleware::Next, response::{IntoResponse, Response}};
 use kara_core::*;
 use std::{collections::HashMap, net::{IpAddr, SocketAddr}, sync::Mutex, time::Instant};
@@ -28,6 +28,8 @@ pub struct Peer {
     pub local: bool,
     pub lan: bool,
     pub secure: bool,
+    /// 從邀請連結進來。
+    pub tunnel: bool,
 }
 fn split_host(h: &str) -> &str {
     if let Some(r) = h.strip_prefix('[') { return r.split(']').next().unwrap_or(r); }
@@ -56,6 +58,13 @@ impl Peer {
         match self.ip { IpAddr::V6(v) if !is_private(self.ip) => { let s = v.segments(); format!("{:x}:{:x}:{:x}:{:x}::/64", s[0], s[1], s[2], s[3]) } ip => ip.to_string() }
     }
     pub fn of(parts: &Parts, trust_local: bool, proxies: &[Range], many: &[Range]) -> Self {
+        // 通道從 127.0.0.1 連進來，但另一頭是外面的人，不看其他設定。位址由 Cloudflare 填寫，訪客自己帶的會被換掉。
+        // 平常的監聽埠不採用這個標頭，誰都能亂填。
+        if parts.extensions.get::<Through>().is_some() {
+            let mut v = parts.headers.get_all("cf-connecting-ip").iter();
+            let ip = v.next().filter(|_| v.next().is_none()).and_then(|x| x.to_str().ok()?.trim().parse::<IpAddr>().ok()).map(canonical).filter(|i| !i.is_unspecified());
+            return Self { ip: ip.unwrap_or(IpAddr::from([0, 0, 0, 0])), shared: ip.is_none(), local: false, lan: false, secure: true, tunnel: true };
+        }
         let addr = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|c| canonical(c.0.ip())).unwrap_or(IpAddr::from([0, 0, 0, 0]));
         let h = &parts.headers;
         let forwarded = ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip", "tailscale-user-login", "x-forwarded-host"].iter().any(|k| h.contains_key(*k));
@@ -70,7 +79,7 @@ impl Peer {
         let shared = ip.is_loopback() && (forwarded || !trust_local) || trusted && forwarded && ip.is_unspecified() || crowd(ip);
         let hidden = (forwarded && !trusted) || shared;
         let https = parts.extensions.get::<Secure>().is_some_and(|s| s.0) || (trusted && h.get("x-forwarded-proto").is_some_and(|v| v == "https"));
-        Self { ip, local: trust_local && addr.is_loopback() && !forwarded && !shared && host_local, lan: is_private(ip) && !hidden, secure: https, shared }
+        Self { ip, local: trust_local && addr.is_loopback() && !forwarded && !shared && host_local, lan: is_private(ip) && !hidden, secure: https, shared, tunnel: false }
     }
 }
 
@@ -98,7 +107,12 @@ impl App {
 /// 最外層：Host 白名單（防 DNS rebinding）、Origin 檢查（防跨站請求）、安全標頭。
 pub async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Response {
     let Some(host) = host_of(req.headers(), req.uri()) else { return AppError::invalid("missing Host header").into_response() };
-    if !app.host_allowed(&host) {
+    let through = req.extensions().get::<Through>().cloned();
+    if let Some(t) = &through {
+        let path = req.uri().path();
+        // 首次設定只能在家裡做。`Peer` 已經擋下，這裡再擋一次。
+        if !t.is(&host) || path.trim_end_matches('/') == "/api/v1/setup" && req.method() != Method::GET { return AppError::forbidden("not available through this link").into_response(); }
+    } else if !app.host_allowed(&host) {
         tracing::warn!("rejected host {host:?}");
         return AppError::forbidden("this host name is not allowed; set network.public_url or --allow-host").into_response();
     }
@@ -106,6 +120,7 @@ pub async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Res
     let changes = !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     if ws || changes {
         let ok = match req.headers().get(header::ORIGIN).map(|o| o.to_str()) {
+            Some(Ok(o)) if through.is_some() => o.eq_ignore_ascii_case(&format!("https://{host}")),
             Some(Ok(o)) => app.origin_allowed(&o.to_ascii_lowercase(), &host),
             Some(Err(_)) => false,
             // 非瀏覽器程式沒有 Origin；瀏覽器的跨站請求會帶 Sec-Fetch-Site。
@@ -120,6 +135,10 @@ pub async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Res
     h.insert(header::REFERRER_POLICY, HeaderValue::from_static("same-origin"));
     h.insert("permissions-policy", HeaderValue::from_static("microphone=(self), camera=(self), geolocation=()"));
     h.entry(header::X_FRAME_OPTIONS).or_insert(HeaderValue::from_static("SAMEORIGIN"));
+    if through.is_some() {
+        h.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=604800"));
+        h.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
+    }
     if api { h.entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-store")); }
     res
 }
@@ -167,6 +186,7 @@ impl Auth {
     /// 首次設定期間：本機，或提供正確的設定碼。
     pub fn setup(&self, app: &App, code: Option<&str>) -> ApiResult<()> {
         if app.settings().setup_done { return Err(AppError::conflict("setup is already done")); }
+        if self.peer.tunnel { return Err(AppError::forbidden("not available through this link")); }
         if self.peer.local { return Ok(()); }
         app.limiter.check(&format!("setup:{}", self.peer.key()), 10, 600.0)?;
         let given = code.or(self.setup_code.as_deref()).map(|c| c.trim().to_ascii_uppercase());
