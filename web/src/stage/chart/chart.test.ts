@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Chart, Line, Note, Part } from '@/lib/api/types';
+import type { Chart, Line, Note, Part, Technique, TechniqueHit } from '@/lib/api/types';
 import { canBreak, countdown, fillX, karaokeSlots, wrap } from './lyrics';
 import { OctaveFold, Track } from './hits';
 import { above, interlude, lineTimed, prepare, visibleNotes } from './prepare';
@@ -122,4 +122,11 @@ describe('lyrics without word timing', () => {
   });
   it('keeps word timing where it exists', () => { const l = line('1', 0, 1000, '好'); expect(lineTimed(l)).toBe(false); expect(lineTimed({ ...l, tokens: [{ ...l.tokens[0], end_ms: 400 }, { ...l.tokens[0], start_ms: 400 }] })).toBe(false); });
   it('returns plain lyrics as text, without timed lines', () => { const p = prepare(chart([line('1', 0, 0, '第一句'), line('2', 0, 0, '第二句')])); expect(p.lines).toEqual([]); expect(p.text).toHaveLength(2); expect(interlude(p, 1000)).toBeNull(); });
+});
+
+describe('techniques found while singing', () => {
+  const hit = (kind: Technique, start_ms: number, end_ms: number): TechniqueHit => ({ kind, start_ms, end_ms }), track = () => new Track('a', 'a', prepare(chart([], [note(0, 5000)]))), kinds = (k: Track) => k.marks.map((m) => m.kind);
+  it('counts each one once, in order, and leaves out long notes', () => { const k = track(); k.mark([hit('fall', 3000, 3200), hit('hold', 0, 2000)]); k.mark([hit('vibrato', 1000, 1800)]); k.mark([hit('fall', 3060, 3200)]); expect(kinds(k)).toEqual(['vibrato', 'fall']); });
+  it('forgets the ones that will be sung again', () => { const k = track(); k.mark([hit('scoop', 100, 300), hit('vibrato', 1000, 1800), hit('fall', 3000, 3200)]); k.clearFrom(1500); expect(kinds(k)).toEqual(['scoop']); k.mark([hit('vibrato', 1000, 1800)]); expect(kinds(k)).toEqual(['scoop', 'vibrato']); });
+  it('keeps them when a part nobody sings is skipped', () => { const k = track(); k.mark([hit('scoop', 100, 300)]); k.clearFrom(60000); expect(kinds(k)).toEqual(['scoop']); });
 });

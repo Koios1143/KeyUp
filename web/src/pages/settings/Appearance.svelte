@@ -66,6 +66,10 @@
   <Switch id="grid" checked={ui.pitch.show_grid} onchange={(v) => { prefs.ui.pitch.show_grid = v; prefs.save(); }} />
 {/if}
 <Switch id="judge" checked={ui.pitch.show_judge} onchange={(v) => { prefs.ui.pitch.show_judge = v; prefs.save(); }} />
+{#if ui.pitch.style !== 'off'}<Switch id="techniques" checked={ui.pitch.show_techniques} onchange={(v) => { prefs.ui.pitch.show_techniques = v; prefs.save(); }} />{/if}
+<Switch id="technique_count" checked={ui.pitch.show_technique_count} onchange={(v) => { prefs.ui.pitch.show_technique_count = v; prefs.save(); }} />
+{@render pick('technique_style', ui.pitch.technique_style, (['color', 'line', 'badge'] as const).map((v) => ({ value: v, label: t(`stage.look.technique_styles.${v}`) })), (v) => (prefs.ui.pitch.technique_style = v as UiPrefs['pitch']['technique_style']))}
+{@render pick('technique_side', ui.pitch.technique_side, (['left', 'right'] as const).map((v) => ({ value: v, label: t(`stage.look.technique_sides.${v}`) })), (v) => (prefs.ui.pitch.technique_side = v as UiPrefs['pitch']['technique_side']))}
 
 <h3>{t('settings.look.lyrics_title')}</h3>
 {@render pick('lyric_layout', ui.lyrics.layout, (['karaoke', 'scroll', 'on_pitch'] as const).map((v) => ({ value: v, label: t(`settings.look.layout.${v}`) })), (v) => (prefs.ui.lyrics.layout = v as UiPrefs['lyrics']['layout']))}

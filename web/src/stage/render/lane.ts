@@ -1,12 +1,13 @@
-import type { Judge, Note, Part, PitchPrefs, Technique } from '@/lib/api/types';
+import type { Judge, Note, Part, PitchPrefs } from '@/lib/api/types';
 import type { Hit, Track } from '../chart/hits';
-import { paragraphAt, visibleNotes, type Prepared } from '../chart/prepare';
+import { noteNear, paragraphAt, visibleNotes, type Prepared } from '../chart/prepare';
 import { feel, type Feel } from './feel';
 import { JUDGE } from '@/lib/ui/judge';
 import { halves } from './colors';
+import { drawMark } from './techniques';
 
-export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; techniques: Record<Technique, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean; /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean };
-export type Flash = { part: Part; text: string; weak: boolean; at: number; judge: Judge | null; /** 連續第幾個 PERFECT */ run: number };
+export type LaneOptions = { prefs: PitchPrefs; colors: Record<Part, string>; solo: boolean; stack: string; /** 把字寫在音符上 */ words: boolean; judges: Record<Judge, string>; scale: number; /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean; /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean };
+export type Flash = { part: Part; text: string; at: number; judge: Judge | null; /** 連續第幾個 PERFECT */ run: number };
 type Row = { y: number; h: number; tracks: Track[]; part: Part | null; low: number; high: number };
 /** 播放位置在畫面寬度的比例。左邊留給剛唱過的部分。 */
 const HEAD = 0.27, TAIL_MS = 1100;
@@ -35,12 +36,10 @@ export class LaneView {
       const all = [...this.words], room = all.flatMap(([n, s], i) => { const next = all[i + 1]?.[0]; if (!next || next.start_ms <= n.start_ms) return []; const em = [...s].reduce((a, c) => a + (c > '\u2e80' ? 1 : 0.56), 0.1); return [(next.start_ms - n.start_ms) / em]; }).sort((a, b) => a - b); this.em = room[Math.floor(room.length * 0.1)] ?? Infinity; }
   }
   /** 每句結束時的判定。沒唱好的只中斷連續次數，不在畫面上寫出來。 */
-  judged(part: Part, judge: Judge) { const run = judge === 'perfect' ? (this.runs.get(part) ?? 0) + 1 : 0; this.runs.set(part, run); if (judge !== 'miss' && this.o) this.put({ part, text: this.o.judges[judge], weak: false, at: performance.now(), judge, run }); }
-  /** 技巧名稱。 */
-  flash(part: Part, text: string) { this.put({ part, text, weak: true, at: performance.now(), judge: null, run: 0 }); }
+  judged(part: Part, judge: Judge) { const run = judge === 'perfect' ? (this.runs.get(part) ?? 0) + 1 : 0; this.runs.set(part, run); if (judge !== 'miss' && this.o) this.put({ part, text: this.o.judges[judge], at: performance.now(), judge, run }); }
   /** 直接指定畫面上的判定，不累計。匯出影片時由時間算出來，同一格每次都一樣。 */
   show(list: Flash[]) { this.flashes = list; }
-  private put(x: Flash) { this.flashes = [...this.flashes.filter((f) => f.part !== x.part || (x.weak && !f.weak)), x]; }
+  private put(x: Flash) { this.flashes = [...this.flashes.filter((f) => f.part !== x.part), x]; }
   /** 練習時留在畫面上的上一遍歌聲。 */
   setGhost(points: { t: number; m: number }[]) { this.ghost = points; this.still = 0; }
   /** `now` 是判定動畫的時鐘。 */
@@ -54,7 +53,7 @@ export class LaneView {
       const y0 = row.y * h, H = row.h * h, pad = H * (o.words ? 0.2 : 0.14), Y = (m: number) => y0 + H - pad - ((m - row.low) / (row.high - row.low)) * (H - 2 * pad), th = (o.prefs.style === 'bars' ? Math.min(15, (H / u) * 0.07) : o.words ? 5.6 : 4.6) * u, notes = row.part && row.part !== 'all' ? vis.filter((n) => n.part === row.part || n.part === 'all') : vis;
       if (o.prefs.show_grid) this.grid(p, t, X, Y, row, y0, H, u); if (o.prefs.show_start && p.notes.length) this.head(x0, y0, H, u); this.notes(notes, row, X, Y, th, u, t);
       if (o.words) this.labels(notes, t, X, Y, th, u, H); if (this.ghost.length && row.tracks[0]) this.line(this.ghost, X, Y, o.colors[row.tracks[0].part], 2.6 * u, 0.5);
-      for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u);
+      for (const k of row.tracks) this.trail(k, t, X, Y, y0, H, u, row.tracks.length > 1); this.sung(notes, row, X, Y, th, u, t); this.dots(row, t, dt, x0, X, Y, y0, H, u); if (o.prefs.show_techniques) this.marks(row, t, X, Y, y0, H, u);
     }
     // 兩側淡出直接在畫布上做，比 CSS mask 省
     if (this.fade) { g.globalCompositeOperation = 'destination-out'; g.fillStyle = this.fade[0]; g.fillRect(0, 0, w * 0.12, h); g.fillStyle = this.fade[1]; g.fillRect(w * 0.88, 0, w * 0.12, h); g.globalCompositeOperation = 'source-over'; } if (o.prefs.show_judge) this.judge(x0, u, now);
@@ -92,6 +91,19 @@ export class LaneView {
       if (f.pop >= 0) { const out = 1 - (1 - f.pop) ** 3, back = (1 - f.pop) ** 2, from = done || !solid ? n.start_ms : parts[0].a, W = w * (1 + (0.8 + 0.7 * f.held) * f.power * back); bar(from, n.end_ms, y, W); if (color !== '#ffffff' && color !== '#fff') { g.globalAlpha = 0.85 * f.power * back; g.strokeStyle = '#fff'; bar(from, n.end_ms, y, W); g.strokeStyle = color; }
         const e = (2 + (9 + 6 * f.held) * f.power * out) * u, h = w + 2 * e; const whole = f.share >= 0.95 && n.end_ms - n.start_ms >= 400; if (whole) g.strokeStyle = JUDGE.perfect; g.globalAlpha = f.power * (1 - f.pop) ** 1.2; g.lineWidth = Math.max(1, (3 - 2 * out) * u); g.beginPath(); g.roundRect(X(from) - e, y - h / 2, X(n.end_ms) - X(from) + 2 * e, h, h / 2); g.stroke(); if (whole) { g.save(); g.translate(X(n.end_ms), y); sparks(g, w * 0.6, w * 0.6, f.pop, u * 0.7, 6, n.start_ms); g.restore(); } } } g.globalAlpha = 1; });
   }
+  /** 技巧符號：畫在那個音的上面，跟著音符往左移。上面有字，或是同一列的第二個人，就畫在下面。 */
+  private marks(row: Row, t: number, X: (t: number) => number, Y: (m: number) => number, y0: number, H: number, u: number) {
+    const g = this.g, o = this.o!, k = u * Math.max(0.6, Math.min(1, H / (210 * u))), size = 26 * k; row.tracks.forEach((tr, i) => {
+      const down = o.words || i % 2 > 0; let px = -Infinity, py = 0;
+      for (const m of tr.marks) {
+        const n = noteNear(this.p!, (m.a + m.b) / 2, tr.scorePart); if (!n || m.b > t || X(m.b) < -size) continue;
+        const keep = (v: number) => Math.max(y0 + size / 2, Math.min(y0 + H - size / 2, v)), near = () => x - px < size * 1.1 && Math.abs(y - py) < size;
+        // 和前一個重疊時往外疊；外面沒有空間就排在它的右邊
+        let x = X((m.a + m.b) / 2), y = keep(Y(n.midi) + (down ? 1 : -1) * (size / 2 + 12 * u)); if (near()) y = keep(py + (down ? 1 : -1) * size * 1.05); if (near()) x = px + size * 1.1; px = x; py = y; const age = o.still ? 1 : Math.min(1, (t - m.at) / 180);
+        g.globalAlpha = Math.max(0, age); drawMark(g, m.kind, o.prefs.technique_style, x, y, k * (1 + 0.5 * (1 - age) ** 2), o.colors[tr.part]);
+      }
+    }); g.globalAlpha = 1;
+  }
   private labels(ns: Note[], t: number, X: (t: number) => number, Y: (m: number) => number, th: number, u: number, H: number) { const g = this.g, o = this.o!, f = Math.max(13 * u, Math.min(40 * u, H * 0.11, (X(1000) - X(0)) * (this.em / 1000))); g.font = `900 ${f}px ${o.stack}`; g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = f * 0.14; for (const n of ns) { const s = this.words.get(n); if (!s) continue; const on = t >= n.start_ms, now = on && t < n.end_ms, x = X(n.start_ms), y = Y(n.midi) - th - f * 0.22; g.globalAlpha = on && !now ? 0.5 : now ? 1 : 0.88; g.strokeText(s, x, y); g.fillStyle = now ? o.solo ? (this.rows[0]?.tracks.length > 1 || this.rows.length > 1 ? o.colors.all : o.colors.a) : o.colors[n.part] : '#fff'; g.fillText(s, x, y); } g.globalAlpha = 1; }
   private line(pts: { t: number; m: number }[], X: (t: number) => number, Y: (m: number) => number, color: string, width: number, alpha: number) { const g = this.g; g.globalAlpha = alpha; g.strokeStyle = color; g.lineWidth = width; g.beginPath(); let q: { t: number; m: number } | null = null; for (const a of pts) { if (Number.isNaN(a.m)) { q = null; continue; } const x = X(a.t); if (q && a.t - q.t < 90 && Math.abs(a.m - q.m) < 5) g.lineTo(x, Y(a.m)); else g.moveTo(x, Y(a.m)); q = a; } g.stroke(); g.globalAlpha = 1; }
   /** 剛唱過的歌聲。 */
@@ -119,10 +131,10 @@ export class LaneView {
   }
   /** 判定：和歌詞一樣的粗體字與柔和陰影，沒有邊框，依等級上色。PERFECT 由左到右染成金色，並飛出幾點火花；連續 PERFECT 顯示次數。 */
   private judge(x0: number, u: number, now: number) {
-    const g = this.g, o = this.o!; this.flashes = this.flashes.filter((f) => now - f.at < LIFE); if (!this.flashes.length) return; g.textAlign = 'center'; g.textBaseline = 'middle'; const strong = this.flashes.filter((f) => !f.weak), multi = this.rows.length > 1 || this.rows.some((r) => r.tracks.length > 1);
+    const g = this.g, o = this.o!; this.flashes = this.flashes.filter((f) => now - f.at < LIFE); if (!this.flashes.length) return; g.textAlign = 'center'; g.textBaseline = 'middle'; const multi = this.rows.length > 1 || this.rows.some((r) => r.tracks.length > 1);
     for (const f of this.flashes) {
-      const ms = now - f.at, i = strong.indexOf(f), j = f.judge, best = j === 'perfect', z = (j ? SIZE[j] : 15) * u, row = this.rows.find((r) => r.tracks.some((t) => t.part === f.part)), top = row && this.rows.length > 1 ? row.y * this.h : 0;
-      const x = x0 + (strong.length > 1 && this.rows.length === 1 && i >= 0 ? (i - (strong.length - 1) / 2) * 170 * u : 0), y = top + (f.weak ? 58 * u : 34 * u) - (o.still ? 0 : (ms / LIFE) ** 2 * 6 * u), alpha = Math.min(1, ms / 60, (LIFE - ms) / 260) * (f.weak ? 0.85 : 1), color = j ? JUDGE[j] : o.colors[f.part];
+      const ms = now - f.at, i = this.flashes.indexOf(f), j = f.judge, best = j === 'perfect', z = (j ? SIZE[j] : 15) * u, row = this.rows.find((r) => r.tracks.some((t) => t.part === f.part)), top = row && this.rows.length > 1 ? row.y * this.h : 0;
+      const x = x0 + (this.flashes.length > 1 && this.rows.length === 1 ? (i - (this.flashes.length - 1) / 2) * 170 * u : 0), y = top + 34 * u - (o.still ? 0 : (ms / LIFE) ** 2 * 6 * u), alpha = Math.min(1, ms / 60, (LIFE - ms) / 260), color = j ? JUDGE[j] : o.colors[f.part];
       g.font = `900 ${z}px ${o.stack}`; const half = g.measureText(f.text).width / 2, zoom = o.still || !j ? 1 : pop(ms, best ? 0.28 : 0.14), count = f.run > 1 ? `×${f.run}` : '';
       g.save(); g.translate(x, y); if (best && !o.still && ms < 520) sparks(g, half, z * 0.3, ms / 520, u * 0.75, 8, f.at, 0.4);
       const write = () => { g.fillText(f.text, 0, 0); if (count) { g.textAlign = 'left'; g.font = `900 ${z * 0.62}px ${o.stack}`; g.fillText(count, half + z * 0.22, z * 0.1); g.textAlign = 'center'; g.font = `900 ${z}px ${o.stack}`; } if (multi && j) { g.beginPath(); g.roundRect(-half * 0.5, z * 0.58, half, 3 * u, 1.5 * u); g.fill(); } };

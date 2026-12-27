@@ -166,6 +166,7 @@ export type { TakeVoice } from './TakeVoice';
 export type { TakeVoiceMix } from './TakeVoiceMix';
 export type { Technique } from './Technique';
 export type { TechniqueHit } from './TechniqueHit';
+export type { TechniqueStyle } from './TechniqueStyle';
 export type { ThemePrefs } from './ThemePrefs';
 export type { Tip } from './Tip';
 export type { Token } from './Token';

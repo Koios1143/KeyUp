@@ -2,7 +2,7 @@ import { reactionOf } from '@/lib/rtc/reactions';
 import { Reactions } from './reactions.svelte';
 import { reactionLevel } from '@/pages/remote/permissions';
 import { untrack } from 'svelte';
-import { api, ApiFail, upkeep, type Badge, type Chart, type F0Track, type LiveScore, type MonitorMode, type Part, type Performance, type PitchFrame, type Profile, type QueueItem, type Room, type ScoreResult, type SingerSlot, type Transport, type VoiceFx } from '@/lib/api';
+import { api, ApiFail, upkeep, type Badge, type Chart, type F0Track, type Judge, type LiveScore, type MonitorMode, type Part, type Performance, type PitchFrame, type Profile, type QueueItem, type Room, type ScoreResult, type SingerSlot, type Transport, type VoiceFx } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { rtc, stageKind } from '@/lib/rtc';
 import { room } from '@/lib/state/room.svelte';
@@ -47,7 +47,7 @@ export class Stage {
   /** 練習：循環中的句子索引、目前是示範還是演唱、上一遍的結果。 */
   practice = $state.raw<{ line: number; guided: boolean; listen: boolean; take: Take | null; rounds: number } | null>(null);
   /** 每句判定，畫面用來顯示文字。 */
-  onflash: ((part: Part, live: LiveScore, line: boolean) => void) | null = null;
+  onjudge: ((part: Part, judge: Judge) => void) | null = null;
   private off: (() => void)[] = []; private item: QueueItem | null = null; /** 這首歌開始時決定要不要評分。重試或換引擎時沿用。 */ private judged: { id: string; on: boolean } | null = null; private chart: Chart | null = null; private f0: F0Track | null = null; private run = 0; private done = false; private difficulty: 'easy' | 'normal' | 'hard' = 'normal';
   private seen: Wire | null = null; private told: Wire | null = null; private outbox = new Map<Part, PitchFrame[]>(); private timers: ReturnType<typeof setInterval>[] = []; private rtcOff: (() => void) | null = null; private phones = new Map<string, { index: number; off: (() => void) | null }>(); private micSlots: MicSlot[] = []; private n = 0; private lines = new Map<Part, string>(); private wake: WakeLockSentinel | null = null; private kind = socket.hello.kind; private tookSlots = ''; /** 引擎手上那份譜面的位移 */ private sent = 0; /** 目前這份譜面套用位移之前的樣子 */ private raw: Chart | null = null; /** 引擎手上那份譜面 */ private given: { raw: Chart | null; chart: Chart | null } = { raw: null, chart: null }; /** 連線中斷時唱到哪裡 */ private lostAt: number | null = null; private saveLater?: ReturnType<typeof setTimeout>; private startAt = 0; /** 這首歌會錄音的歌手 */ private agreed = new Set<string>(); /** 目前譜面的接力分配 */ private plan = ''; private fxAt = -1e4; private pullLater?: ReturnType<typeof setTimeout>;
 
@@ -136,7 +136,7 @@ export class Stage {
     this.engine = e; this.st = e.state; this.item = null;
     e.on('state', (s) => { const was = this.st.status; this.st = s; if (s.status === 'failed' && was !== 'failed' && this.item) this.fail(); }); e.on('level', (l) => { this.levels[l.mic] = { db: l.db, midi: l.midi }; });
     e.on('pitch', ({ part, frames, local }) => { const own = this.tracks.find((x) => x.part === part), turns = this.turns; own?.push(turns.length ? frames.map((f) => (f.midi === null || onTurn(turns, own.scorePart, f.t_ms) ? f : { ...f, midi: null })) : frames, room.transport?.key ?? 0); if (local && this.scored) this.outbox.set(part, [...(this.outbox.get(part) ?? []), ...frames]); });
-    e.on('live', ({ score, local }) => { if (!this.scored) return; this.live[score.part] = score; const l = score.last_line; if (l && this.lines.get(score.part) !== l.line_id) { this.lines.set(score.part, l.line_id); this.onflash?.(score.part, score, true); this.takeLine(score); } else if (score.techniques.length) this.onflash?.(score.part, score, false); if (local) { rtc.sendLive(score); if (this.role === 'host') room.send({ type: 'live', score }); } });
+    e.on('live', ({ score, local }) => { if (!this.scored) return; this.live[score.part] = score; this.tracks.find((x) => x.part === score.part)?.mark(score.techniques); const l = score.last_line; if (l && this.lines.get(score.part) !== l.line_id) { this.lines.set(score.part, l.line_id); this.onjudge?.(score.part, l.judge); this.takeLine(score); } if (local) { rtc.sendLive(score); if (this.role === 'host') room.send({ type: 'live', score }); } });
     e.on('jump', (j) => { if (j.reason === 'loop' || j.reason === 'seek') { for (const x of this.tracks) x.clearFrom(j.to); this.lines.clear(); if (j.reason === 'loop') this.round(); } this.report(); });
     e.on('ended', () => void this.end());
     if (e instanceof BrowserEngine) { void this.initMics(e); void this.settings(); } this.applyRole();
