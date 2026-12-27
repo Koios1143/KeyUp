@@ -390,7 +390,7 @@ pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
 }
 
 /// Whether `reading` is a dictionary-plausible reading of `surface`, kanji by kanji.
-fn plausible(surface: &str, reading: &str) -> bool {
+pub(crate) fn plausible(surface: &str, reading: &str) -> bool {
     let p = furigana(surface, reading);
     let kanji = surface.chars().filter(|c| is_han(*c)).count();
     p.iter().filter(|x| x.1.is_some()).count() == kanji
@@ -493,6 +493,9 @@ const ROMAJI: &[(&str, &str)] = &[
     ("ば", "ba"), ("び", "bi"), ("ぶ", "bu"), ("べ", "be"), ("ぼ", "bo"), ("ぱ", "pa"), ("ぴ", "pi"), ("ぷ", "pu"), ("ぺ", "pe"), ("ぽ", "po"), ("ゔ", "vu"),
     ("ぁ", "a"), ("ぃ", "i"), ("ぅ", "u"), ("ぇ", "e"), ("ぉ", "o"), ("ゃ", "ya"), ("ゅ", "yu"), ("ょ", "yo"), ("ゎ", "wa"),
 ];
+
+/// The kana that are written so, in Hepburn.
+pub(crate) fn kana_of(roman: &str) -> Option<&'static str> { ROMAJI.iter().find(|(_, r)| *r == roman).map(|x| x.0) }
 
 /// Hepburn without macrons (とうきょう → toukyou), the spelling singers can follow kana by
 /// kana. `parts` are consecutive kana pieces; each gets its own romaji, and っ takes the

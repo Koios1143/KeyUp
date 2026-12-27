@@ -30,6 +30,7 @@ pub mod parts;
 pub mod providers;
 pub mod rank;
 pub mod readings;
+pub mod romaji;
 pub mod service;
 pub mod sung;
 pub mod text;

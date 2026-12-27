@@ -91,7 +91,9 @@ impl Signals {
     }
     fn weigh(&self, heard: Option<Lang>, reliable: bool) -> Option<SongLanguage> {
         let lyrics = self.lyrics.filter(|l| l.0 != Unknown);
-        let text = lyrics.map(|(l, _)| (if chinese(l) { self.hint.unwrap_or(l) } else { l }, LangBy::Lyrics)).or(self.title.map(|t| (t, LangBy::Title)));
+        // Kana or hangul in the title outweigh lyrics that may be another song's.
+        let lyrics_first = lyrics.filter(|(l, strong)| *strong || !self.title.is_some_and(|t| proof(t) && t != *l));
+        let text = lyrics_first.map(|(l, _)| (if chinese(l) { self.hint.unwrap_or(l) } else { l }, LangBy::Lyrics)).or(self.title.map(|t| (t, LangBy::Title)));
         let written = |certain| text.map(|(l, by)| self.is(l, by, certain));
         let Some(m) = heard else { return written(false) };
         let strong = lyrics.is_some_and(|l| l.1);
@@ -108,6 +110,18 @@ impl Signals {
         if against && !reliable { return written(false) }
         Some(self.is(m, LangBy::Model, reliable && !against))
     }
+}
+
+/// The language that the words themselves prove, if it is not the one the recogniser was told. It writes kana for
+/// Japanese even when it expects Chinese.
+pub(crate) fn heard_as(text: &str, told: Lang) -> Option<Lang> {
+    let n = |k: Class| text.chars().filter(|c| class(*c) == k && *c != 'ー').count();
+    let (kana, hangul, han, latin) = (n(Class::Kana), n(Class::Hangul), n(Class::Han), n(Class::Letter));
+    // Letters of a word for each sign.
+    let all = kana + hangul + han + latin / 4;
+    let lang = if kana >= 24 && kana * 5 >= all { Ja } else if hangul >= 24 && hangul * 5 >= all { Ko } else if latin >= 120 && (kana + hangul + han) * 10 <= latin / 4 && (chinese(told) || proof(told)) { En } else { return None };
+    // A Korean or Japanese song may have a verse in the other language.
+    (lang != told && !(proof(told) && proof(lang) && if told == Ja { kana * 3 >= hangul } else { hangul * 3 >= kana })).then_some(lang)
 }
 
 /// Japanese or Korean, if the text is written in their own script.
@@ -167,6 +181,9 @@ mod tests {
         let split = s(Some((Ja, true)), Some(Ko), None);
         assert_eq!(is(split, Some((Ko, 0.9)), true), Some((Ko, Model, true)));
         assert_eq!(is(split, Some((En, 0.9)), true), Some((Ja, Lyrics, false)));
+        // Lyrics that may belong to something else do not beat the kana of the title.
+        let doubt = s(Some((Zh, false)), Some(Ja), None);
+        assert_eq!((is(doubt, None, true), is(doubt, Some((Ja, 0.9)), true)), (Some((Ja, Title, false)), Some((Ja, Model, true))));
         // A recogniser never beats kana or hangul, and is never sure.
         assert_eq!(is(ja, Some((En, 1.0)), false), Some((Ja, Lyrics, false)));
         assert_eq!(is(split, Some((Ko, 1.0)), false), Some((Ja, Lyrics, false)));
@@ -184,6 +201,15 @@ mod tests {
         assert_eq!((of((Ko, 0.7), true, &[Zh, Ja]), of((Ko, 0.7), true, &[Ko])), (None, Some((Ko, true))));
         assert_eq!((of((Ko, 0.9), true, &[Zh, Ja]), of((Yue, 0.9), true, &[Zh])), (Some((Ko, true)), Some((Yue, true))));
         assert_eq!((of((Yue, 0.7), false, &[En, Zh]), of((Zh, 0.9), false, &[Yue])), (Some((Zh, false)), Some((Yue, false))));
+    }
+
+    #[test]
+    fn what_was_heard_corrects_the_language() {
+        let (ja, zh, en, ko) = ("そらをみあげてあるいていく道の先".repeat(4), "天上的星星在說話".repeat(10), "walking down the road again ".repeat(8), "하늘을 보며 걸어가".repeat(5));
+        assert_eq!([(&ja, Zh), (&ko, Zh), (&en, Zh), (&en, Ja), (&ja, En)].map(|(t, l)| heard_as(t, l)), [Some(Ja), Some(Ko), Some(En), Some(En), Some(Ja)]);
+        assert_eq!([(&ja, Ja), (&zh, Zh), (&zh, Yue), (&en, En), (&ko, Ko)].map(|(t, l)| heard_as(t, l)), [None; 5]);
+        // A verse of rap, a few foreign words, almost nothing.
+        assert_eq!([(format!("{zh}{en}"), Zh), (format!("{ja}{en}"), Ja), (format!("{zh}{}", "のは".repeat(6)), Zh), ("yeah yeah".into(), Zh), (format!("{ja}{ko}"), Ko)].map(|(t, l)| heard_as(&t, l)), [None; 5]);
     }
 
     #[test]

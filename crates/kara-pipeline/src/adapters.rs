@@ -3,7 +3,7 @@
 use crate::{Library, Pipeline, PipelineConfig, PipelineError, Result, ports::*};
 use async_trait::async_trait;
 use kara_core::{GuessSource, SongGuess, AppSettings, ErrorCode, ImportSettings, Lang, Line, LyricCandidate, LyricOrigin, NeededItem, Platform, Token};
-use kara_lyrics::{AnnotateOptions, Cancel, ChineseScript, LyricsConfig, LyricsError, LyricsService, RawLyrics, Reason, SongQuery, SyncLevel, VerifyOptions, annotate_with, service::user_lyrics, sung};
+use kara_lyrics::{AnnotateOptions, Cancel, ChineseScript, LyricsConfig, LyricsError, LyricsService, RawLyrics, Reason, SongQuery, SyncLevel, VerifyOptions, annotate_with, service::user_lyrics, romaji, sung};
 use kara_media::{FetchOptions, FetchPhase, MediaCache, MediaError, MediaInfo, SourceConfig, Sources, Tool, Tools, ToolsOptions, decode};
 use kara_ml::{GateConfig, GpuGate, HeardSegment, MlEngine, MlError, ModelStore, Router, TaskCtx, TaskEvent, TitleQuestion, ToolProvider, worker::WorkerPaths};
 use std::{path::{Path, PathBuf}, sync::{Arc, RwLock}, time::Duration};
@@ -236,6 +236,7 @@ impl Lyrics {
     }
 }
 fn raw(s: &Sheet) -> Result<RawLyrics> { Ok(serde_json::from_value(s.raw.clone())?) }
+fn raws(s: &[Sheet]) -> Vec<RawLyrics> { s.iter().filter_map(|s| raw(s).ok()).collect() }
 fn to_sheet(mut r: RawLyrics, origin: LyricOrigin, id: &str) -> Result<Sheet> {
     r.origin = origin;
     if r.lines.is_empty() && !r.instrumental { return Err(PipelineError::new(ErrorCode::LyricsNotFound, "no lines in these lyrics")) }
@@ -313,6 +314,8 @@ impl LyricsPort for Lyrics {
     fn sound(&self, line: &Line) -> Vec<Option<String>> { sung::kana(line) }
     fn choices(&self, lines: &[Line], lang: Lang, kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> { sung::choices(lines, lang, kept) }
     fn given(&self, sheet: &Sheet, lines: &[Line]) -> Vec<(usize, usize, usize)> { raw(sheet).map(|r| sung::given(&r, lines)).unwrap_or_default() }
+    fn romanised(&self, sheets: &[Sheet], lines: &[Line], lang: Lang) -> Vec<(usize, usize, usize)> { romaji::known(lines, lang, &raws(sheets)) }
+    fn read_from(&self, lines: &mut [Line], lang: Lang, sheets: &[Sheet]) -> usize { romaji::read_from(lines, lang, &raws(sheets)) }
     fn choose(&self, lines: &mut [Line], lang: Lang, choices: &[ReadingChoice], by: &[Vec<Judged>]) -> usize {
         let picks: Vec<_> = choices.iter().zip(by).filter_map(|(c, by)| Some((c, sung::decide(c, by)?))).collect();
         sung::apply(lines, lang, &picks);

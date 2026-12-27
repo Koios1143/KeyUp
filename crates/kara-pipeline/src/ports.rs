@@ -179,6 +179,10 @@ pub trait LyricsPort: Send + Sync {
     fn choices(&self, _: &[Line], _: Lang, _kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> { vec![] }
     /// Readings that the source itself gives.
     fn given(&self, _: &Sheet, _: &[Line]) -> Vec<(usize, usize, usize)> { vec![] }
+    /// The same for the romanisation of whole lines, by any of the sources.
+    fn romanised(&self, _: &[Sheet], _: &[Line], _: Lang) -> Vec<(usize, usize, usize)> { vec![] }
+    /// Takes the readings from the romanisation. Returns how many words changed.
+    fn read_from(&self, _: &mut [Line], _: Lang, _: &[Sheet]) -> usize { 0 }
     /// Takes the readings that the models are sure of, one list of opinions per choice. Tokens may be joined or split.
     /// Returns how many changed.
     fn choose(&self, _: &mut [Line], _: Lang, _: &[ReadingChoice], _: &[Vec<Judged>]) -> usize { 0 }

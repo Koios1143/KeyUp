@@ -153,7 +153,7 @@ impl LyricsPort for FakeLyrics {
         Ok(self.known.lock().unwrap().iter().map(|(t, a, s)| Named { guess: SongGuess { title: (*t).into(), artist: (*a).into(), source: GuessSource::Heard, confidence: 0.5, origin: Some(LyricOrigin::Netease) }, sheet: s.clone(), only_singer: true }).collect())
     }
     fn same_artist(&self, a: &str, b: &str) -> bool { if self.recorded.lock().unwrap().is_empty() { !a.is_empty() && a == b } else { crate::adapters::same_artist(a, b) } }
-    fn title_fit(&self, a: &str, b: &str) -> f32 { if !self.recorded.lock().unwrap().is_empty() { return crate::adapters::title_fit(a, b) } f32::from(u8::from(crate::names::same(a, b))) }
+    fn title_fit(&self, a: &str, b: &str) -> f32 { if !self.recorded.lock().unwrap().is_empty() { return crate::adapters::title_fit(a, b) } let name = |s: &str| s.split(" (").next().unwrap_or_default().to_string(); f32::from(u8::from(crate::names::same(&name(a), &name(b)))) }
     fn parse(&self, text: &str, origin: LyricOrigin) -> Result<Sheet> { Ok(sheet(origin, "", text)) }
     fn verify(&self, s: &Sheet, heard: &[HeardSegment], lang: Lang, _: u32, _: &CancellationToken) -> Result<Verified> {
         let h: Vec<String> = heard.iter().flat_map(|h| bag(&h.text)).collect();

@@ -62,6 +62,9 @@ re!(VERSION_NOTE, r"^\s*($|ver\b|version\b|edit\b|at\b|from\b|session|take\b|mix
 re!(FEAT, r"(?i)\s*[\(（\[]?\s*\b(?:feat\.?|ft\.?|featuring)\s+([^\)）\]\-–|]+)[\)）\]]?|\s*[\(（\[]\s*with\s+([^\)）\]]+)[\)）\]]");
 // Between artists, unlike in a title, "with" always joins two names.
 re!(ARTIST_FEAT, r"(?i)\s*[\(（\[]?\s*\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)）\]\-–|]+)[\)）\]]?");
+// A name with its translation behind it, often without a space: "楓Maple Leaf", "夜曲Nocturne". One Latin word must look
+// like one, or "LOVEマシーン" would be a translation as well.
+re!(TRANSLATED, r"^\s*([\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー]+)\s*([A-Za-z][A-Za-z'’.]*(?:\s+[A-Za-z'’.]+)+)\s*$|^\s*(\p{Han}+)\s*([A-Z][a-z]{5,})\s*$");
 re!(QUOTED, r"[「『《]([^」』》]{1,60})[」』》]");
 re!(
     NOISE,
@@ -198,6 +201,10 @@ impl TitleKey {
         if !only_noise(&main) {
             add(&main);
         }
+        if let Some((own, other)) = translated(&main) {
+            add(&own);
+            add(&other);
+        }
         let split = main.replace(" - ", "|");
         for (i, part) in split.split(['–', '~', '/', '／', '|', '｜']).enumerate() {
             if i > 0 {
@@ -219,6 +226,16 @@ impl TitleKey {
         }
         Self { names, versions: v }
     }
+}
+
+/// The two names in "楓Maple Leaf".
+pub(crate) fn translated(title: &str) -> Option<(String, String)> {
+    let title = cut_noise(&BRACKET.replace_all(title, " "));
+    let c = TRANSLATED.captures(&title)?;
+    let get = |a, b| c.get(a).or(c.get(b)).map(|m| m.as_str().trim().to_string());
+    // "晴天 Official Video", "夜曲 Live Version"
+    let (own, other) = (get(1, 3)?, get(2, 4)?);
+    (!only_noise(&other) && versions(&fold(&other)).is_empty()).then_some((own, other))
 }
 
 fn strip_version_words(s: &str) -> String {
@@ -479,6 +496,14 @@ mod tests {
         assert!(rank(&q, "远方的灯火 (伴奏)", "山谷乐团", 241_000) < 0.7);
         assert!(rank(&q, "近處的人", "山谷樂團", 240_000) < 0.45);
         assert!(rank(&q, "Yuan Fang De Deng Huo", "Someone", 240_000) > 0.55);
+    }
+    #[test]
+    fn a_translation_behind_the_name() {
+        let t = |s: &str| translated(s).map(|t| t.0);
+        assert_eq!(["燈Paper Lantern", "燈 Paper Lantern (Official Video)", "遠方Horizon", "LOVEの歌", "君とDance", "晴天 Official Video", "晴天 Live Version", "Paper Lantern", "晴天"].map(t), [Some("燈".into()), Some("燈".into()), Some("遠方".into()), None, None, None, None, None, None]);
+        let q = SongQuery::new("燈Paper Lantern", "山谷樂團").duration(240_000);
+        assert!(rank(&q, "灯", "山谷乐团", 240_500) > 0.9 && rank(&q, "近處的人", "山谷樂團", 240_000) < 0.45);
+        assert!(crate::providers::phrases(&q).contains(&"燈 山谷樂團".to_string()));
     }
     #[test]
     fn readings_match() {
