@@ -383,8 +383,10 @@ async fn a_copy_every_day_when_something_changed() {
     let t = now_ms() + 2.0 * DAY;
     let day = async |n: f64| { let a = s.app().clone(); tokio::task::spawn_blocking(move || backup::daily(&a, t + n * DAY).unwrap()).await.unwrap() };
     let count = || backup::copies(&s.dir).iter().filter(|x| x.kind == backup::CopyKind::Daily).count();
-    // 啟動時可能已經有一份
+    // 啟動後會自己先做一份，電腦忙的時候晚一點；等它做完再開始算
+    for _ in 0..200 { if count() > 0 { break; } tokio::time::sleep(std::time::Duration::from_millis(50)).await; }
     let had = count();
+    assert_eq!(had, 1);
     assert!(day(0.0).await);
     assert_eq!(count(), had + 1);
     // 同一天不再做；隔天沒有變動也不做
