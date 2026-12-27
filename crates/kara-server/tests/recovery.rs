@@ -154,10 +154,11 @@ async fn a_failed_import_still_joins_the_queue_after_a_retry() {
     let (_, job) = s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
     let id = job["id"].as_str().unwrap().to_string();
     w.until("failed", |m| m["type"] == "job" && m["job"]["state"] == "failed").await;
-    assert!(local(&s).await["queue"].as_array().unwrap().is_empty());
+    let q = local(&s).await["queue"].clone();
+    assert_eq!((q.as_array().unwrap().len(), &q[0]["job_id"]), (1, &json!(id)), "its place stays");
     let r = s.post(&format!("/imports/{id}/retry"), Some(&t), Value::Null).await;
     assert!(r.0.is_success(), "{r:?}");
-    w.room("queued after the retry", |r| r["queue"].as_array().unwrap().len() == 1).await;
+    w.room("queued after the retry", ready(1)).await;
     for _ in 0..100 { if s.app().waiting().is_empty() { break; } sleep(20).await; }
     assert!(s.app().waiting().is_empty());
     s.stop().await;
@@ -188,7 +189,7 @@ async fn everyone_who_shares_a_link_gets_the_song() {
     // 示範的匯入程式不會合併相同的連結，所以直接登記第二個人。
     let (b2, room) = (b.clone(), s.app().rooms.local().id.clone());
     let by = s.app().db.read(move |c| kara_server::profiles::need(c, &b2)).await.unwrap();
-    s.app().waiting().get_mut(&id).unwrap().push(Waiting { room, by: Some(by), trusted: false, since: now_ms(), wish: Default::default() });
+    s.app().waiting().get_mut(&id).unwrap().push(Waiting { item: None, room, by: Some(by), trusted: false, since: now_ms(), wish: Default::default() });
     s.post(&format!("/imports/{id}/retry"), Some(&t), Value::Null).await;
     let r = w.room("both requests", |r| r["queue"].as_array().unwrap().len() == 2).await;
     let who: HashSet<&str> = r["queue"].as_array().unwrap().iter().filter_map(|i| i["requested_by"]["id"].as_str()).collect();

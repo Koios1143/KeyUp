@@ -18,7 +18,7 @@ async fn the_song_joins_the_queue_when_it_can_be_sung() {
     let mut w = s.ws(json!({"room": "local", "token": g, "kind": "remote"})).await;
     let (st, j) = s.post("/imports", Some(&g), url("party")).await;
     assert_eq!((st.as_u16(), &j["for_room"]), (202, &json!(true)));
-    let r = w.room("queued", |r| !r["queue"].as_array().unwrap().is_empty()).await;
+    let r = w.room("queued", ready(1)).await;
     let now = s.get(&path(&j), Some(&g)).await.1;
     let over = |x: &str| now["stages"].as_array().unwrap().iter().find(|y| y["stage"] == x).is_some_and(|y| y["state"] == "done");
     // 只下載完的歌還沒有伴奏，不能排進去。
@@ -43,7 +43,7 @@ async fn whoever_asked_for_the_song_is_asked_which_one_it_is() {
     assert_eq!(s.post(&format!("{}/info", path(&j)), Some(&h), answer.clone()).await.0, 403);
     let (st, v) = s.post(&format!("{}/info", path(&j)), Some(&g), answer).await;
     assert_eq!((st.as_u16(), &v["title"], &v["artist"], &v["asks_name"]), (202, &json!("真正的歌名"), &json!("歌手"), &Value::Null), "{v}");
-    let r = mine.room("queued under that name", |r| !r["queue"].as_array().unwrap().is_empty()).await;
+    let r = mine.room("queued under that name", ready(1)).await;
     assert_eq!(r["queue"][0]["song"]["title"], "真正的歌名");
     s.stop().await;
 }

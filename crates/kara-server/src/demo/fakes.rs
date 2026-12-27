@@ -24,7 +24,7 @@ fn demo_review(j: &ImportJob, unsure: bool, heard: bool) -> SongReview {
     let c = others.remove(0);
     SongReview {
         title: j.title.clone(), artist: j.artist.clone(), lang: Lang::Zh, duration_ms: 60_000, others, heard,
-        lyrics: Some(ReviewLyrics { origin: c.origin, external_id: c.external_id, title: c.title, artist: c.artist, duration_ms: c.duration_ms, lines: 24, first_line_ms: Some(4000), preview: c.preview, has_line_sync: true, has_word_sync: false, has_translation: false }),
+        lyrics: Some(ReviewLyrics { origin: c.origin, external_id: c.external_id, title: c.title, artist: c.artist, duration_ms: c.duration_ms, lines: 24, first_line_ms: Some(4000), preview: c.preview, has_line_sync: true, has_word_sync: false, has_translation: false, match_score: Some(0.96).filter(|_| heard) }),
         guesses: if unsure { vec![SongGuess { title: "示範歌曲一".into(), artist: "示範歌手甲".into(), source: GuessSource::VideoTitle, confidence: 0.6, origin: Some(LyricOrigin::Lrclib) }] } else { vec![] },
         doubts: if unsure { vec![Doubt::TitleUnsure, Doubt::ArtistUnsure] } else { vec![] },
         query: format!("{} {}", j.title, j.artist), can_transcribe: true, file_name: None, duet_model: None, first_voice_ms: heard.then_some(4000), original: j.song_id.is_some().then(|| "original.flac".into()),
@@ -254,19 +254,26 @@ impl ImportService for DemoImports {
         let job_id = self.work().iter().find(|w| active(&w.job) && w.job.song_id.as_deref() == Some(song)).map(|w| w.job.id.clone());
         let review = SongReview {
             title: s.title.clone(), artist: s.artist.clone(), lang: s.lang, duration_ms: s.duration_ms, heard: true, guesses: vec![], doubts: vec![], others: demo_lyrics(&s.title, &s.artist, s.duration_ms),
-            lyrics: c.as_ref().filter(|_| !lines.is_empty()).map(|c| ReviewLyrics { origin: s.quality.origin, external_id: String::new(), title: s.title.clone(), artist: s.artist.clone(), duration_ms: None, lines: lines.len() as u32, first_line_ms: c.lines.first().map(|l| l.start_ms), preview: lines[..lines.len().min(6)].join("\n"), has_line_sync: true, has_word_sync: true, has_translation: false }),
+            lyrics: c.as_ref().filter(|_| !lines.is_empty()).map(|c| ReviewLyrics { origin: s.quality.origin, external_id: String::new(), title: s.title.clone(), artist: s.artist.clone(), duration_ms: None, lines: lines.len() as u32, first_line_ms: c.lines.first().map(|l| l.start_ms), preview: lines[..lines.len().min(6)].join("\n"), has_line_sync: true, has_word_sync: true, has_translation: false, match_score: Some(0.93) }),
             query: format!("{} {}", s.title, s.artist).trim().into(), can_transcribe: true, file_name: None, duet_model: None, first_voice_ms: None, original: Some("original.flac".into()),
         };
         Ok(SongFix { review, edited: self.lib().join(song).join("chart.prev.json").is_file(), can_undo: self.former.lock().unwrap_or_else(|e| e.into_inner()).contains_key(song), job_id })
     }
     async fn fix_song(&self, song: &str, c: ConfirmRequest, by: Option<Id>) -> SvcResult<FixResult> {
         let old = self.song(song)?;
+        if c.hide_lyrics == Some(true) || c.hide_lyrics.is_some() && c.is_empty() {
+            let mut s = Song { hide_lyrics: c.hide_lyrics == Some(true), ..old };
+            s.quality.needs_review &= !s.hide_lyrics;
+            library::write_json(&self.lib().join(song).join("song.json"), &s).map_err(|e| e.0)?;
+            let _ = self.events.send(ImportEvent::SongChanged(s.id.clone()));
+            return Ok(FixResult { song: s, job: None });
+        }
         let (dir, words) = (self.lib().join(song), c.lyrics.is_some() || c.candidate.is_some());
         if words && !c.discard_edits && dir.join("chart.prev.json").is_file() { return Err(ApiError::new(ErrorCode::Conflict, "the lyrics were corrected by hand")); }
         let chart = library::read_json(&dir.join("chart.json")).ok().flatten();
         self.former.lock().unwrap_or_else(|e| e.into_inner()).insert(song.into(), (old.clone(), chart));
         let mut s = Song { title: c.title.unwrap_or(old.title.clone()), artist: c.artist.unwrap_or(old.artist.clone()), lang: c.lang.unwrap_or(old.lang), ..old };
-        s.quality.needs_review = false;
+        (s.quality.needs_review, s.hide_lyrics) = (false, s.hide_lyrics && !words);
         library::write_json(&dir.join("song.json"), &s).map_err(|e| e.0)?;
         let _ = self.events.send(ImportEvent::SongChanged(s.id.clone()));
         let text = c.lyrics.or(c.candidate.map(|_| "示範候選歌詞".into()));
@@ -299,7 +306,7 @@ impl ImportService for DemoImports {
         let s = self.song(song)?;
         // 簡易的歌重新處理就是升級成完整製作。
         if s.mode == ImportMode::Simple && stages.iter().any(|x| !SIMPLE.contains(x)) {
-            let req = ImportRequest { source: ImportSource::Url { url: s.source.url.unwrap_or_default() }, title: Some(s.title.clone()), artist: Some(s.artist.clone()), lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: s.temporary, for_room: false, max_minutes: None, lang: None, keep_video: None };
+            let req = ImportRequest { source: ImportSource::Url { url: s.source.url.unwrap_or_default() }, title: Some(s.title.clone()), artist: Some(s.artist.clone()), lyrics: None, enqueue_room: None, playlist_id: None, mode: ImportMode::Full, temporary: s.temporary, for_room: false, max_minutes: None, duration_ms: None, shown_title: None, keep: None, lang: None, keep_video: None };
             return Ok(self.start(s.title, s.artist, Some(s.id), Some(req), ImportMode::Full, STAGES.to_vec(), None, by));
         }
         Ok(self.start(s.title, s.artist, Some(s.id), None, s.mode, stages, None, by))

@@ -521,7 +521,7 @@ async fn fetch(p: Arc<Pipeline>, j: Arc<Job>, req: ImportRequest, input: MediaIn
         let video = got.video.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
         let cover = got.cover.as_deref().map(|v| lib.asset(&id, v, 0.0)).transpose()?;
         lib.insert(Song {
-            mode, temporary, confirmed: temporary || !ask, away: false,
+            mode, temporary, confirmed: temporary || !ask, away: false, hide_lyrics: false,
             id: id.clone(), title, title_reading: None, artist, artist_reading: None, album, year, lang: req.lang.unwrap_or_default(), duration_ms: got.duration_ms, bpm: None, musical_key: None, tags: vec![],
             source: SourceRef { platform, url, external_id, uploader }, stems, readiness: Readiness { playable: true, video: video.is_some(), ..Default::default() }, video, cover, color: got.color,
             preview_ms: got.duration_ms / 4, sections: vec![], range: None, difficulty: None, difficulty_parts: None, contour: None, parts: 1, duet: None, duet_model: None, quality: Default::default(), added_at: now(), added_by: requested_by, play_count: 0, last_played_at: None,

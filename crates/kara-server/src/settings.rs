@@ -232,6 +232,8 @@ pub fn validate(s: &mut AppSettings) -> ApiResult<()> {
     if s.party.host_name.is_empty() { s.party.host_name = PRODUCT_NAME.into(); }
     if s.party.show_result_ms > 600_000 { return Err(AppError::invalid("party.show_result_ms must be at most 600000")); }
     if !(5..=30).contains(&s.party.max_song_minutes) { return Err(AppError::invalid("party.max_song_minutes must be 5-30")); }
+    if s.party.max_queue.is_some_and(|n| !(1..=200).contains(&n)) { return Err(AppError::invalid("party.max_queue must be 1-200")); }
+    if s.party.max_list_songs.is_some_and(|n| !(1..=50).contains(&n)) { return Err(AppError::invalid("party.max_list_songs must be 1-50")); }
     if s.party.max_per_person == Some(0) { return Err(AppError::invalid("party.max_per_person must be at least 1")); }
     validate_ui(&s.ui)
 }

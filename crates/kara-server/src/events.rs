@@ -41,6 +41,7 @@ pub async fn prune_waiting(app: &Arc<App>, now: f64) {
         let mut w = app.waiting();
         for id in before {
             let state = jobs.iter().find(|j| j.id == id).map(|j| j.state);
+            // 位置由 `tidy_preparing` 拿掉。
             if state.is_none() { w.remove(&id); } else if state == Some(JobState::Failed) && let Some(l) = w.get_mut(&id) { l.retain(|x| now - x.since < KEEP_FAILED_MS); }
         }
         w.retain(|_, l| !l.is_empty());
@@ -59,7 +60,7 @@ pub async fn imports(app: AppState) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(20));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        let e = tokio::select! { _ = app.shutdown.cancelled() => return, _ = tick.tick() => { enqueue_ready(&app).await; continue } e = rx.recv() => e };
+        let e = tokio::select! { _ = app.shutdown.cancelled() => return, _ = tick.tick() => { enqueue_ready(&app).await; tidy_preparing(&app, now_ms()).await; continue } e = rx.recv() => e };
         match e {
             Ok(ImportEvent::Job(j)) => {
                 let running = crate::services::active(&j);
@@ -98,11 +99,14 @@ fn singable(j: &ImportJob, s: &Song) -> bool {
 pub async fn try_enqueue(app: &Arc<App>, job: &str) {
     if !app.waiting().contains_key(job) { return; }
     let Some(j) = app.services.imports.jobs().await.into_iter().find(|j| j.id == job) else { return };
-    // 失敗的可以重試，登記要留著。
-    if j.state == JobState::Cancelled { app.waiting().remove(job); app.save_waiting().await; return; }
-    let Some(song) = j.song_id.clone() else { return };
-    let sid = song.clone();
-    let Some(s) = app.db.read(move |c| library::get(c, &sid)).await.ok().flatten() else { return };
+    // 失敗的可以重試，登記和位置都要留著。
+    if j.state == JobState::Cancelled { app.waiting().remove(job); app.save_waiting().await; drop_places(app, job); return; }
+    let have = match j.song_id.clone() { Some(id) => app.db.read(move |c| library::get(c, &id)).await.ok().flatten(), None => None };
+    let known = have.as_ref().map_or_else(|| Some(unknown_song(&j)).filter(|_| j.library_song.is_none()), |s| Some(s.clone()));
+    let rooms: std::collections::HashSet<Id> = app.waiting().get(job).into_iter().flatten().map(|w| w.room.clone()).collect();
+    if let Some(k) = known { for r in rooms.iter().filter_map(|r| app.rooms.by_id(r)) { r.lock().prepared(job, &k, j.state == JobState::Failed); } }
+    let Some(s) = have else { return };
+    let song = s.id.clone();
     let late = app.waiting().get(job).is_some_and(|l| l.iter().any(|w| now_ms() - w.since > PATIENCE_MS));
     if !(singable(&j, &s) || late && s.readiness.playable) { return; }
     let Some(list) = app.waiting().remove(job) else { return };
@@ -116,13 +120,54 @@ async fn enqueue_for(app: &Arc<App>, mut w: crate::state::Waiting, song: &str) {
     let by = match id { Some(id) => app.db.read(move |c| crate::profiles::get(c, &id)).await.ok().flatten().or(w.by), None => None };
     let trusted = w.trusted || by.as_ref().is_some_and(|b| b.role != Role::Guest);
     if by.as_ref().is_some_and(|b| room.lock().is_blocked(&b.id, now_ms())) { return; }
+    if let Some(item) = &w.item {
+        let id = song.to_string();
+        let Ok(Some(s)) = app.db.read(move |c| library::get(c, &id)).await else { return };
+        if let Err(e) = app.fill(&room, item, s).await { refused(&room, by.as_ref(), e); }
+        return;
+    }
     // 下載期間離開的人不能再演唱，沒有人時改由點歌的人唱。
     { let g = room.lock(); w.wish.singers.retain(|s| s.member_id.as_ref().is_none_or(|m| g.member(m).is_some())); }
-    if let Err(e) = app.enqueue(&room, None, by.clone(), trusted, song, w.wish).await {
-        tracing::info!("enqueue imported song: {e}");
-        let Some(by) = by else { return };
-        let g = room.lock();
-        if let Some(m) = g.present(&by.id) { g.send_to(&m.id, &ServerMessage::Error { error: e.0 }); }
+    if let Err(e) = app.enqueue(&room, None, by.clone(), trusted, song, w.wish).await { refused(&room, by.as_ref(), e); }
+}
+fn refused(room: &crate::rooms::RoomCell, by: Option<&Profile>, e: crate::error::AppError) {
+    tracing::info!("enqueue imported song: {e}");
+    let Some(by) = by else { return };
+    let g = room.lock();
+    if let Some(m) = g.present(&by.id) { g.send_to(&m.id, &ServerMessage::Error { error: e.0 }); }
+}
+/// 還沒下載完的歌先用工作知道的內容顯示。
+pub fn unknown_song(j: &ImportJob) -> Song {
+    Song {
+        id: j.id.clone(), title: j.title.clone(), title_reading: None, artist: j.artist.clone(), artist_reading: None, album: None, year: None, lang: Lang::Unknown, duration_ms: 0, bpm: None, musical_key: None, tags: vec![],
+        source: SourceRef { platform: Platform::Local, url: None, external_id: None, uploader: None }, stems: Default::default(), video: None, cover: None, color: None, preview_ms: 0, sections: vec![], range: None,
+        difficulty: None, difficulty_parts: None, contour: None, parts: 1, readiness: Default::default(), quality: Default::default(), added_at: j.created_at, added_by: j.requested_by.clone(), play_count: 0, last_played_at: None,
+        mode: j.mode, temporary: j.temporary, confirmed: true, away: false, duet: None, duet_model: None, hide_lyrics: false,
+    }
+}
+/// 工作取消了，所有房間裡等它的位置一起拿掉。
+pub fn drop_places(app: &Arc<App>, job: &str) { for r in app.rooms.all() { app.with_room(&r, |r, _, _| r.drop_preparing(|i| i.job_id.as_deref() == Some(job))); } }
+/// 位置被拿掉的歌停止準備（剛登記的可能還沒放進清單，先不管）；沒有登記的位置（工作已經不在）也拿掉。
+pub async fn tidy_preparing(app: &Arc<App>, now: f64) {
+    let all: Vec<(Id, Id, Id)> = app.waiting().iter().flat_map(|(j, l)| l.iter().filter(|w| now - w.since > 5000.0).filter_map(|w| Some((j.clone(), w.room.clone(), w.item.clone()?)))).collect();
+    let gone: Vec<(Id, Id)> = all.into_iter().filter(|(_, room, item)| app.rooms.by_id(room).is_none_or(|r| !r.lock().wants(item, now))).map(|(j, _, i)| (j, i)).collect();
+    if !gone.is_empty() {
+        let idle: Vec<Id> = {
+            let mut w = app.waiting();
+            for (_, i) in &gone { w.retain(|_, l| { l.retain(|w| w.item.as_ref() != Some(i)); !l.is_empty() }); }
+            gone.iter().map(|g| g.0.clone()).filter(|j| !w.contains_key(j)).collect()
+        };
+        app.save_waiting().await;
+        // 要留在曲庫的歌照樣做完。
+        for j in app.services.imports.jobs().await.into_iter().filter(|j| idle.contains(&j.id) && j.temporary && crate::services::active(j)) {
+            if let Err(e) = app.services.imports.cancel(&j.id).await { tracing::warn!("cancel {}: {e}", j.id); }
+        }
+    }
+    let known: std::collections::HashSet<Id> = app.waiting().values().flatten().filter_map(|w| w.item.clone()).collect();
+    for r in app.rooms.all() {
+        let lost = r.lock().preparing().iter().any(|(i, _)| !known.contains(i));
+        // 剛放進清單、登記還沒看到的不會有：一律先登記。
+        if lost { app.with_room(&r, |r, _, _| r.drop_preparing(|i| !known.contains(&i.id))); }
     }
 }
 
