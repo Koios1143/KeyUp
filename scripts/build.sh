@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # 一次建置全部：wasm → 網頁 → 伺服器 → 桌面程式 → 安裝檔。成品在 dist/。
-# 用法：scripts/build.sh [--skip wasm,web,server,desktop] [--jobs N] [--out 資料夾]
+# 用法：scripts/build.sh [--skip wasm,web,server,desktop] [--jobs N] [--out 資料夾] [--no-bundle]
+# --no-bundle：只編譯桌面程式，不製作安裝檔。packaging/arch 使用
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-skip="" out="$root/dist"
+skip="" out="$root/dist" bundle=1
 while [ $# -gt 0 ]; do
   case "$1" in
     --skip) skip=",$2,"; shift 2 ;;
     --jobs) export CARGO_BUILD_JOBS="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
+    --no-bundle) bundle=; shift ;;
     *) echo "不認得的參數：$1" >&2; exit 2 ;;
   esac
 done
@@ -49,7 +51,10 @@ if want server; then
   tar -czf "$out/karaoke-server-$version-$os-$arch.tar.gz" -C "$(dirname "$stage")" karaoke-server
 fi
 
-if want desktop; then
+if want desktop && [ -z "$bundle" ]; then
+  step "桌面程式"
+  (cd apps/desktop && pnpm install --frozen-lockfile && pnpm tauri build --no-bundle --ci)
+elif want desktop; then
   step "桌面程式與安裝檔"
   (cd apps/desktop && pnpm install --frozen-lockfile && pnpm tauri build --bundles "$bundles" --ci)
   # 安裝檔改用英文檔名，上傳到各種平台才不會變成亂碼。
@@ -60,6 +65,7 @@ if want desktop; then
   if [ "$os" = macos ]; then tar -czf "$out/karaoke-$version-$os-$arch.app.tar.gz" -C "$CARGO_TARGET_DIR/release/bundle/macos" KeyUp.app; fi
 fi
 
+[ -n "$bundle" ] || exit 0
 cd "$out"
 sum="sha256sum"; command -v sha256sum >/dev/null || sum="shasum -a 256"
 find . -maxdepth 1 -type f -name "*$version*" | sed 's|^\./||' | sort | while read -r f; do $sum "$f"; done > SHA256SUMS.txt

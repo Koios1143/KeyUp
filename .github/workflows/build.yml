@@ -53,3 +53,20 @@ jobs:
       # 目前沒有程式碼簽章。取得憑證後，在這裡提供 WINDOWS_CERTIFICATE、APPLE_CERTIFICATE 等密鑰，做法見 docs/INSTALL.md
       - uses: actions/upload-artifact@v4
         with: { name: "karaoke-${{ runner.os }}-${{ runner.arch }}", path: dist/, if-no-files-found: error }
+
+  arch:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      # makepkg 不能用 root 執行
+      - run: |
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder
+          chown -R builder .
+          sudo -u builder bash -c 'cd packaging/arch && makepkg -s --noconfirm'
+      - uses: actions/upload-artifact@v4
+        with: { name: karaoke-arch-x86_64, path: packaging/arch/*.pkg.tar.zst, if-no-files-found: error }

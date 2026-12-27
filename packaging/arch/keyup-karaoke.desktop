@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=KeyUp
+GenericName=Karaoke
+GenericName[zh_TW]=卡拉OK
+GenericName[zh_CN]=卡拉OK
+GenericName[ja]=カラオケ
+Comment=Self-hosted karaoke
+Comment[zh_TW]=可以自己架設的卡拉OK
+Exec=karaoke %U
+Icon=keyup-karaoke
+Terminal=false
+StartupWMClass=karaoke
+Categories=AudioVideo;Audio;Music;
+MimeType=application/x-karaoke-song;x-scheme-handler/karaoke;audio/mpeg;audio/flac;audio/x-wav;audio/mp4;audio/ogg;video/mp4;video/x-matroska;video/webm;
