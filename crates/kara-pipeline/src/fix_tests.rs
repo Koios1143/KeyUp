@@ -285,18 +285,21 @@ async fn a_crash_is_no_problem() {
 }
 
 #[tokio::test]
-async fn songs_that_cannot_be_corrected_this_way() {
+async fn songs_sung_once_or_still_in_question_can_be_corrected() {
     let mut r = Rig::new();
     let id = r.p.submit(ImportRequest { temporary: true, ..request("https://example.com/abc") }, None).unwrap().id;
     let s = r.end(&id).await.song_id.unwrap();
-    assert_eq!(code(fix(&r, &s, named("A", "B")).await), ErrorCode::Conflict);
+    assert!(fix(&r, &s, named("A", "B")).await.is_ok(), "people pick other lyrics for songs that are only sung once");
     assert_eq!(code(fix(&r, "nothing", named("A", "B")).await), ErrorCode::NotFound);
     r.settings.confirm = ConfirmMode::Always;
     r.p.configure(r.settings.clone());
     let id = r.p.submit(request("https://example.com/def"), None).unwrap().id;
     let s = r.end(&id).await.song_id.unwrap();
-    assert_eq!(code(fix(&r, &s, named("A", "B")).await), ErrorCode::Conflict);
-    r.p.confirm(&id, ConfirmRequest::default()).unwrap();
-    assert!(fix(&r, &s, named("A", "B")).await.is_ok());
+    assert!(!r.p.library().get(&s).unwrap().confirmed);
+    // Picking something for a song that waits for its confirmation answers the question.
+    assert_eq!(fix(&r, &s, named("A", "B")).await.unwrap().job.map(|j| j.id), Some(id.clone()));
+    r.end(&id).await;
+    let now = r.p.library().get(&s).unwrap();
+    assert_eq!((now.confirmed, &now.title[..]), (true, "A"));
     assert_eq!(code(fix(&r, &s, ConfirmRequest { title: Some(" ".into()), ..Default::default() }).await), ErrorCode::InvalidInput);
 }

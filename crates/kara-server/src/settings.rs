@@ -20,6 +20,7 @@ pub fn load(cfg: &ServerConfig) -> anyhow::Result<AppSettings> {
             // 以情境預設值打底，舊版設定檔缺少的欄位會自動補上。
             let mut v = serde_json::to_value(AppSettings::for_scenario(scenario, default_library(cfg)))?;
             merge(&mut v, &saved);
+            keep_unlimited(&mut v, &saved);
             serde_json::from_value(v).map_err(|e| anyhow::anyhow!("{} 內容有誤：{e}", path.display()))
     };
     match std::fs::read(&path) {
@@ -109,6 +110,10 @@ pub fn merge(target: &mut Value, patch: &Value) {
         if v.is_null() { t.remove(k); } else { merge(t.entry(k.clone()).or_insert(Value::Null), v); }
     }
 }
+/// 這兩個上限的預設值不是空的，null 要留著當成不限，不能像其他欄位一樣變回預設值。
+fn keep_unlimited(target: &mut Value, patch: &Value) {
+    for k in ["max_queue", "max_list_songs"] { if patch["party"].get(k).is_some_and(Value::is_null) { target["party"][k] = Value::Null; } }
+}
 /// 找出 patch 內不存在的欄位，避免打錯字卻以為有生效。
 fn unknown(known: &Value, patch: &Value, path: &str) -> Option<String> {
     let (Value::Object(k), Value::Object(p)) = (known, patch) else { return None };
@@ -123,6 +128,7 @@ pub fn patch<T: serde::Serialize + serde::de::DeserializeOwned>(current: &T, pat
     let mut v = serde_json::to_value(current)?;
     if let Some(k) = unknown(&v, patch, "").filter(|k| !open.iter().any(|o| k.starts_with(o))) { return Err(AppError::invalid(format!("unknown field {k}"))); }
     merge(&mut v, patch);
+    keep_unlimited(&mut v, patch);
     serde_json::from_value(v).map_err(|e| AppError::invalid(e.to_string()))
 }
 

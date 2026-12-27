@@ -754,7 +754,8 @@ impl RoomInner {
         for i in self.room.queue.iter_mut().chain(self.undo.iter_mut().flat_map(|u| &mut u.removed)).filter(|i| i.job_id.as_deref() == Some(job)) {
             // 工作不知道長度與來源時，保留點歌當下寫的。
             let source = if song.source.url.is_none() { &i.song.source } else { &song.source };
-            let s = Song { duration_ms: if song.duration_ms == 0 { i.song.duration_ms } else { song.duration_ms }, source: source.clone(), ..song.clone() };
+            let (title, artist) = if song.title.is_empty() { (&i.song.title, &i.song.artist) } else { (&song.title, &song.artist) };
+            let s = Song { title: title.clone(), artist: artist.clone(), duration_ms: if song.duration_ms == 0 { i.song.duration_ms } else { song.duration_ms }, source: source.clone(), ..song.clone() };
             if i.song != s { i.song = s; hit = true; }
         }
         if hit { self.changed(); }

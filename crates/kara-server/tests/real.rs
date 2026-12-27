@@ -47,7 +47,7 @@ async fn whole_way() {
     let lyrics = "[00:04.00]第一句測試歌詞\n[00:08.00]第二句測試歌詞\n";
     let (st, job) = s.post("/imports", Some(&t), json!({"source": {"type": "upload", "upload_id": up["upload_id"]}, "title": "我的測試", "artist": "測試歌手", "lang": "zh", "keep_video": false, "lyrics": lyrics, "enqueue_room": "local"})).await;
     assert_eq!(st, 202, "{job}");
-    let r = w.room("queued as soon as it can be played", |r| r["queue"].as_array().unwrap().len() == 1).await;
+    let r = w.room("queued as soon as it can be played", |r| r["queue"].as_array().unwrap().len() == 1 && r["queue"][0]["job_id"].is_null()).await;
     let id = r["queue"][0]["song"]["id"].as_str().unwrap().to_string();
     let path = format!("/imports/{}", job["id"].as_str().unwrap());
     let mut last = Value::Null;
@@ -114,9 +114,10 @@ async fn whole_way() {
 
 /// 曲庫裡的歌換歌詞：手動修改過要先確認，正在唱時等唱完，可以復原。
 async fn fix_lyrics(s: &Server, t: &str, id: &str, import: &str, w: &mut Ws) {
-    // 匯入時的核對還沒回答
-    assert_eq!(s.post(&format!("/songs/{id}/fix"), Some(t), json!({})).await.0, 409);
-    assert_eq!(s.post(&format!("/imports/{import}/confirm"), Some(t), json!({})).await.0, 202);
+    // 匯入時的核對還沒回答，從這裡更換就等於回答。
+    assert!(s.get(&format!("/imports/{import}"), Some(t)).await.1["review"].is_object());
+    assert_eq!(s.post(&format!("/songs/{id}/fix"), Some(t), json!({})).await.0, 202);
+    assert!(s.get(&format!("/imports/{import}"), Some(t)).await.1["review"].is_null());
     let words = || async { let c = s.get(&format!("/songs/{id}/chart"), Some(t)).await.1; c["lines"].as_array().unwrap().iter().map(|l| l["tokens"].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap()).collect::<String>()).collect::<Vec<_>>().join("\n") };
     let old = words().await;
     let q = s.get(&format!("/songs/{id}/review"), Some(t)).await.1;

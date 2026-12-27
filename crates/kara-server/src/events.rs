@@ -102,7 +102,9 @@ pub async fn try_enqueue(app: &Arc<App>, job: &str) {
     // 失敗的可以重試，登記和位置都要留著。
     if j.state == JobState::Cancelled { app.waiting().remove(job); app.save_waiting().await; drop_places(app, job); return; }
     let have = match j.song_id.clone() { Some(id) => app.db.read(move |c| library::get(c, &id)).await.ok().flatten(), None => None };
-    let known = have.as_ref().map_or_else(|| Some(unknown_song(&j)).filter(|_| j.library_song.is_none()), |s| Some(s.clone()));
+    let mut known = have.as_ref().map_or_else(|| Some(unknown_song(&j)).filter(|_| j.library_song.is_none()), |s| Some(s.clone()));
+    // 還沒讀到影片資料時，工作的名稱只是連結。留空表示沿用點歌當下寫的。
+    if j.song_id.is_none() && let Some(k) = &mut known { k.title.clear(); }
     let rooms: std::collections::HashSet<Id> = app.waiting().get(job).into_iter().flatten().map(|w| w.room.clone()).collect();
     if let Some(k) = known { for r in rooms.iter().filter_map(|r| app.rooms.by_id(r)) { r.lock().prepared(job, &k, j.state == JobState::Failed); } }
     let Some(s) = have else { return };

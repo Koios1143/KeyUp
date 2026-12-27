@@ -122,6 +122,13 @@ async fn the_queue_has_a_length_limit() {
     me.send(Ws::enqueue("song-2")).await;
     me.room("the owner may", |r| queue(r).len() == 4).await;
     for bad in [0, 201] { assert_eq!(s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"max_queue": bad}})).await.0, 400); }
+    // null 是不限，之後改別的設定也不會變回預設值。
+    let (st, v) = s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"max_queue": null, "max_list_songs": null}})).await;
+    assert_eq!((st.as_u16(), &v["party"]["max_queue"], &v["party"]["max_list_songs"]), (200, &Value::Null, &Value::Null), "{v}");
+    let v = s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"autoplay": false}})).await.1;
+    assert_eq!((&v["party"]["max_queue"], &v["party"]["max_list_songs"]), (&Value::Null, &Value::Null));
+    w.send(Ws::enqueue("song-2")).await;
+    w.room("no limit", |r| queue(r).len() == 5).await;
     s.stop().await;
 }
 
@@ -216,5 +223,20 @@ async fn a_request_can_be_kept_after_singing() {
     w.send(json!({"type": "finished", "result": [result(&song, "a", 90.0)]})).await;
     w.room("results", |r| r["phase"] != "singing").await;
     assert_eq!(s.get(&format!("/songs/{song}"), Some(&t)).await.1["temporary"], false);
+    s.stop().await;
+}
+
+/// 還沒讀到影片資料之前，工作的名稱只是連結，清單要一直顯示點歌時看到的標題。
+#[tokio::test]
+async fn the_title_seen_when_asking_stays_until_the_video_is_read() {
+    let s = slow(party(json!({}))).await;
+    let (g, _) = s.guest("G").await;
+    let mut b = body("連結");
+    b.as_object_mut().unwrap().remove("title");
+    b["shown_title"] = json!("影片的標題");
+    let (_, j) = s.post("/imports", Some(&g), b).await;
+    for _ in 0..100 { if state(&s, &g, &j).await == "running" { break } tokio::time::sleep(Duration::from_millis(20)).await; }
+    assert_eq!(state(&s, &g, &j).await, "running");
+    for _ in 0..10 { tokio::time::sleep(Duration::from_millis(50)).await; assert_eq!(queue(&local(&s, &g).await), ["影片的標題"]); }
     s.stop().await;
 }
