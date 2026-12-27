@@ -12,7 +12,7 @@
 </script>
 
 {#snippet over()}{#if lib.picking}<span class={['ck', { yes }]}>{#if yes}<Check size={16} strokeWidth={3} />{/if}</span>{/if}{/snippet}
-<button aria-pressed={lib.picking ? yes : undefined} {onclick}>{#if web}<SongLine song={s} size={56} rank={null} level={false} wrap length={!!s.duration_ms} note={spot?.at ? null : [web.song_id ? t('import.in_library') : siteName(web.platform), long].filter(Boolean).join(t('common.sep.comma'))}>{#if spot?.at}<StatusLine q={spot.item} job={online.jobFor(spot)} />{/if}</SongLine>{:else}<SongLine song={s} size={56} level={false} {over} />{/if}</button>
+<button aria-pressed={lib.picking ? yes : undefined} {onclick}>{#if web}<SongLine song={s} size={56} rank={null} level={false} wrap length={!!s.duration_ms} note={spot?.at ? null : [web.song_id ? t('import.in_library') : siteName(web.platform), long].filter(Boolean).join(t('common.sep.comma'))}>{#if spot?.at}<StatusLine q={spot.item} job={online.jobFor(spot)} />{/if}</SongLine>{:else}<SongLine song={s} size={56} level="inline" {over} />{/if}</button>
 
 <style>
   button { flex: 1; min-width: 0; display: flex; padding: 8px 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
