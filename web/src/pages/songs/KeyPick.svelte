@@ -1,7 +1,9 @@
-<!-- Key 與依音域算出的建議。 -->
+<!-- Key、上次唱的 Key，與依音域算出的建議。 -->
 <script lang="ts">
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
+  import { mine } from '@/lib/songs/best.svelte';
+  import LastKey from '@/lib/songs/LastKey.svelte';
   import { suggestKey } from '@/lib/state/keyfit';
   import Button from '@/lib/ui/Button.svelte';
   import { keyText } from '@/lib/ui/format';
@@ -11,7 +13,7 @@
   const fit = $derived(suggestKey(song.range, lib.stats?.range));
 </script>
 
-<div><Stepper bind:value={key} min={-6} max={6} label={t('common.key')} format={keyText} />{#if fit === null}<span class="dim">{t('songs.key_unknown')}</span>{:else if fit === 0}<span class="dim">{t('songs.key_ok')}</span>{:else if key === fit}<span class="dim">{t('songs.key_used')}</span>{:else}<Button variant="ghost" onclick={() => (key = fit!)}>{t('songs.key_fit', { key: keyText(fit) })}</Button>{/if}</div>
+<div><Stepper bind:value={key} min={-6} max={6} label={t('common.key')} format={keyText} /><LastKey last={mine.key.get(song.id)} bind:key />{#if fit === null}<span class="dim">{t('songs.key_unknown')}</span>{:else if fit === 0}<span class="dim">{t('songs.key_ok')}</span>{:else}<Button pressed={key === fit} onclick={() => (key = key === fit ? 0 : fit!)}>{t('songs.key_fit', { key: keyText(fit) })}</Button>{/if}</div>
 
 <style>div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } span { font-size: var(--t-sm); white-space: nowrap; }
   @media (min-width: 760px) and (max-height: 520px) { div > :global(:not([role='group'])) { display: none; } }</style>
