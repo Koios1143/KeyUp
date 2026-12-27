@@ -407,7 +407,8 @@ export class VoiceChain {
         wasm.voicechain_setFeedbackGuard(this.__wbg_ptr, on);
     }
     /**
-     * VoiceFx JSON; missing fields take their defaults. Changes glide, so this can follow a slider.
+     * VoiceFx JSON; missing fields take their defaults. Changes glide, so this can follow a
+     * slider.
      * @param {string} fx
      */
     setFx(fx) {
