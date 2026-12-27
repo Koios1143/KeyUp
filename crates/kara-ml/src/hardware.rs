@@ -29,7 +29,8 @@ fn nvidia_smi() -> Vec<PathBuf> {
     v
 }
 
-/// NVIDIA GPUs with live free memory. Empty when there is none or the driver does not answer in 5 s.
+/// NVIDIA GPUs with live free memory. Empty when there is none or the driver does not answer in 5
+/// s.
 pub async fn query_gpus() -> Vec<GpuInfo> {
     for exe in nvidia_smi() {
         let mut cmd = Command::new(&exe);
@@ -74,7 +75,8 @@ pub(crate) fn parse_smi(text: &str) -> Vec<GpuInfo> {
 pub fn disk_free_bytes(path: &Path) -> Option<u64> {
     on_volume(path, |d| d.available_space())
 }
-/// Whether the volume can hold symbolic links and junctions. FAT and exFAT, common on portable disks, cannot.
+/// Whether the volume can hold symbolic links and junctions. FAT and exFAT, common on portable
+/// disks, cannot.
 pub fn supports_links(path: &Path) -> bool {
     on_volume(path, |d| d.file_system().to_string_lossy().to_lowercase())
         .is_none_or(|f| !f.contains("fat") && f != "msdos")
@@ -106,9 +108,9 @@ fn starts_with_ci(p: &Path, root: &Path) -> bool {
     }
 }
 
-/// By total rather than free VRAM: other programs come and go, and [`crate::GpuGate`] handles waiting. The largest
-/// model of `Max` needs about 5.5 GB free. On an 8 GB card a game or a browser is enough to make it wait for hours, so
-/// there it has to be chosen.
+/// By total rather than free VRAM: other programs come and go, and [`crate::GpuGate`] handles
+/// waiting. The largest model of `Max` needs about 5.5 GB free. On an 8 GB card a game or a browser
+/// is enough to make it wait for hours, so there it has to be chosen.
 pub fn recommend_tier(gpus: &[GpuInfo], ram_mb: u32, threads: u32) -> ModelTier {
     let vram = gpus.iter().filter(|g| g.cuda).map(|g| g.vram_total_mb).max().unwrap_or(0);
     match vram {

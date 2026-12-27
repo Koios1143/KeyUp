@@ -70,7 +70,8 @@ pub async fn delete(
     app.close_room(&r).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-/// 換掉本機房間的房號，例如房號被不該知道的人看到時。裡面的人不受影響。
+/// Replaces the room code of the local room, e.g. when someone who should not know it has seen it.
+/// People inside are not affected.
 pub async fn renew_code(
     State(app): State<AppState>,
     auth: Auth,
@@ -87,7 +88,8 @@ pub async fn renew_code(
     let v = r.lock().full();
     Ok(Json(v))
 }
-/// 目前歌曲會錄音的歌手。舞台收音前先問，沒列出的人不錄。
+/// The singers of the current song who will be recorded. The stage asks before capturing audio;
+/// people not listed are not recorded.
 pub async fn recorded(
     State(app): State<AppState>,
     auth: Auth,
@@ -108,7 +110,8 @@ pub async fn recorded(
     v.sort();
     Ok(Json(v))
 }
-/// 不必加入就能讓主機的房間暫停：人在別的房間時，主機可能還在播歌。
+/// Lets the host's room be paused without joining: while someone is in another room, the host may
+/// still be playing.
 pub async fn pause(
     State(app): State<AppState>,
     auth: Auth,
@@ -127,7 +130,7 @@ pub struct ChainItem {
     order: u8,
     delay_ms: f64,
 }
-/// Chain 模式中每個人的伴奏要比伺服器時鐘晚多少播放。
+/// How much later than the server clock each person's backing track should play in Chain mode.
 pub async fn chain(
     State(app): State<AppState>,
     auth: Auth,

@@ -5,7 +5,10 @@
   import { resolve, type Layout, type Shape } from '@/stage/ui/layout';
   import LayoutEditor from '@/stage/ui/LayoutEditor.svelte';
   import Row from './Row.svelte';
-  /** 與舞台上相同的版面編輯器，讀寫同一份 `stage.items`。和舞台一樣，直向與橫向的畫面各有一份。 */
+  /**
+   * The same layout editor as on the stage, reading and writing the same `stage.items`. As on the
+   * stage, portrait and landscape each have their own.
+   */
   let W = $state(1),
     H = $state(1),
     el = $state<HTMLDialogElement>(),

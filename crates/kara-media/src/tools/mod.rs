@@ -1,7 +1,7 @@
 //! Locates, installs, updates and checks the external programs.
 //!
-//! Each version lives in its own folder and `manifest.json` points at the current one, so an
-//! update is one atomic file replace, works while the old version is running, and can be rolled back.
+//! Each version lives in its own folder and `manifest.json` points at the current one, so an update
+//! is one atomic file replace, works while the old version is running, and can be rolled back.
 
 mod archive;
 pub mod release;
@@ -94,7 +94,8 @@ impl Tool {
             Self::Cloudflared => &["cloudflared"],
         }
     }
-    /// Where installers put it although an app started from the desktop does not have that folder on PATH.
+    /// Where installers put it although an app started from the desktop does not have that folder
+    /// on PATH.
     fn places(self) -> &'static [&'static str] {
         match self {
             Self::Cloudflared if cfg!(windows) => &[
@@ -155,8 +156,8 @@ pub struct ToolStatus {
 }
 
 impl ToolStatus {
-    /// Nothing has to be downloaded first. Same rule as [`Tools::missing`]: an old copy of the system does not count,
-    /// because ours has to be downloaded instead.
+    /// Nothing has to be downloaded first. Same rule as [`Tools::missing`]: an old copy of the
+    /// system does not count, because ours has to be downloaded instead.
     pub fn usable(&self) -> bool {
         match self.state {
             ToolState::Ready => true,
@@ -484,7 +485,8 @@ impl Tools {
         }
     }
 
-    /// There is a copy to work with. One from the system that is too old does not count: ours would be a first download.
+    /// There is a copy to work with. One from the system that is too old does not count: ours would
+    /// be a first download.
     async fn has(&self, tool: Tool) -> Result<bool> {
         match self.locate(tool).await {
             Ok(t) => {
@@ -515,8 +517,9 @@ impl Tools {
         self.0.tried.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&tool)
     }
 
-    /// The copy on this machine, kept up to date. Never installs one for the first time: that needs the user's
-    /// consent, so it fails with `ToolsMissing` and names everything that online sources need.
+    /// The copy on this machine, kept up to date. Never installs one for the first time: that needs
+    /// the user's consent, so it fails with `ToolsMissing` and names everything that online sources
+    /// need.
     pub async fn ready(&self, tool: Tool, cancel: &CancellationToken) -> Result<ToolPath> {
         // An attempt that failed leaves an old copy of the system as the best there is.
         if self.has(tool).await.is_ok_and(|h| !h)
@@ -543,7 +546,8 @@ impl Tools {
         true
     }
 
-    /// Called after a site broke the current yt-dlp. Returns true when a different version is now in use.
+    /// Called after a site broke the current yt-dlp. Returns true when a different version is now
+    /// in use.
     pub(crate) async fn refresh_after_failure(
         &self,
         tool: Tool,
@@ -671,7 +675,8 @@ impl Tools {
         report: &(impl Fn(ToolPhase, u64, Option<u64>) + Sync),
         cancel: &CancellationToken,
     ) -> Result<(Release, Installed)> {
-        // BtbN replaces files in place once a day, so checksum list and file can disagree for a moment.
+        // BtbN replaces files in place once a day, so checksum list and file can disagree for a
+        // moment.
         let mut attempt = 0;
         loop {
             let release = self.resolver()?.resolve(tool, wanted).await?;
@@ -741,7 +746,8 @@ impl Tools {
             ));
         }
         let tmp = TempDir::new_in(&self.0.dir.join(".tmp"))?;
-        // Unpacked where it stays: a folder with a new program in it cannot be renamed while a scanner reads it.
+        // Unpacked where it stays: a folder with a new program in it cannot be renamed while a
+        // scanner reads it.
         let files = TempDir::at(home.clone())?;
         for f in &release.files {
             let file = tmp.path().join("download");

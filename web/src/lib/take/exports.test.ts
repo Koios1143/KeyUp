@@ -5,7 +5,7 @@ import { Exports, type Kit } from './exports.svelte';
 const tick = async () => {
   for (let i = 0; i < 10; i++) await Promise.resolve();
 };
-/** 由測試決定什麼時候完成的工作。 */
+/** A job whose completion the test controls. */
 function job() {
   let ok!: () => void,
     no!: (e: unknown) => void,

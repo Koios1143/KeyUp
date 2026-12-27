@@ -17,14 +17,20 @@ import {
 } from './model';
 import { lcs, segment, tokenize, weight } from './tokenize';
 
-/** 歌詞的所有編輯操作。純函式：`(doc, …) => doc`；沒有效果時回傳同一個 doc。 */
+/**
+ * All lyric editing operations. Pure functions: `(doc, …) => doc`; returns the same doc when there
+ * is no effect.
+ */
 
 const swap = (doc: Doc, id: string, line: ELine): Doc => ({
   ...doc,
   lines: sorted(doc.lines.map((l) => (l.id === id ? line : l))),
 });
 const find = (doc: Doc, id: string) => doc.lines.find((l) => l.id === id);
-/** 改變字的時間後，讓句子範圍跟著第一個與最後一個字。原本多出來的前後空白保留。 */
+/**
+ * After changing word times, make the line range follow the first and last words. The original
+ * leading and trailing slack is kept.
+ */
 function refit(old: ELine, tokens: readonly EToken[]): ELine {
   if (!tokens.length) return { ...old, tokens };
   const a = tokens[0].start_ms,
@@ -38,7 +44,10 @@ function refit(old: ELine, tokens: readonly EToken[]): ELine {
     end_ms: ob === old.end_ms ? b : Math.max(old.end_ms, b),
   };
 }
-/** 同一聲部中，這句可以使用的時間範圍（不碰到前後句）。已經重疊的資料以現狀為界。 */
+/**
+ * The time range this line can use within the same part (without touching the previous or next
+ * line). Data that already overlaps is bounded by its current state.
+ */
 export function roomOf(
   doc: Doc,
   line: ELine,
@@ -57,7 +66,10 @@ export function roomOf(
 }
 
 export type Edge = 'start' | 'end';
-/** 拖曳字的邊界。相鄰的字共用同一條邊界；`ripple` 時後面的字整段跟著移動。 */
+/**
+ * Drag a word boundary. Adjacent words share the boundary; with `ripple`, all following words move
+ * too.
+ */
 export function moveEdge(
   doc: Doc,
   lineId: string,
@@ -118,7 +130,10 @@ export function moveEdge(
   return swap(doc, lineId, refit(line, out));
 }
 
-/** 移動一個字，長度不變；緊鄰的前後字自動伸縮。`ripple` 時後面的字一起移動。 */
+/**
+ * Move a word without changing its length; the adjacent words on both sides stretch or shrink
+ * automatically. With `ripple`, the following words move too.
+ */
 export function moveToken(
   doc: Doc,
   lineId: string,
@@ -152,7 +167,10 @@ export function moveToken(
   return swap(doc, lineId, refit(line, out));
 }
 
-/** 整句平移，不會越過同聲部的其他句子。`withNotes` 時對應的音符一起移動。 */
+/**
+ * Shift whole lines, never past other lines of the same part. With `withNotes`, the matching notes
+ * move too.
+ */
 export function moveLines(doc: Doc, ids: Iterable<string>, delta: number, withNotes = false): Doc {
   const set = new Set(ids),
     list = doc.lines.filter((l) => set.has(l.id));
@@ -185,7 +203,7 @@ export function moveLines(doc: Doc, ids: Iterable<string>, delta: number, withNo
       : doc.notes,
   };
 }
-/** 同聲部前後重疊時，縮短前一個；縮到太短就拿掉。 */
+/** When notes of the same part overlap, shorten the earlier one; remove it if it gets too short. */
 function untangle(list: readonly ENote[]): readonly ENote[] {
   const last = new Map<Part, number>(),
     out: ENote[] = [];
@@ -205,7 +223,7 @@ function untangle(list: readonly ENote[]): readonly ENote[] {
   }
   return changed ? out : list;
 }
-/** 移動部分音符；蓋到沒有移動的音符時，修短被蓋到的那一個。 */
+/** Move some of the notes; where they cover notes that did not move, trim the covered ones. */
 export function trimMoved(
   notes: readonly ENote[],
   pick: (n: ENote) => boolean,
@@ -237,7 +255,7 @@ export function trimMoved(
 
 const lettersMeet = (a: string, b: string) =>
   /[\p{L}\p{N}]$/u.test(a) && /^[\p{L}\p{N}]/u.test(b) && /[a-zà-ɏ가-힣]$/iu.test(a);
-/** 從第 `at` 個字元切成兩格。`ms` 省略時依字數比例。 */
+/** Split into two cells at character `at`. Without `ms`, time is divided by character count. */
 export function splitToken(doc: Doc, lineId: string, tokId: number, at: number, ms?: number): Doc {
   const line = find(doc, lineId),
     i = line?.tokens.findIndex((t) => t.id === tokId) ?? -1;
@@ -278,7 +296,7 @@ const halves = (r?: string | null): [string | null, string | null] => {
     : [p.slice(0, Math.ceil(p.length / 2)).join(' '), p.slice(Math.ceil(p.length / 2)).join(' ')];
 };
 
-/** 合併一段連續的字（依 id，順序不拘）。 */
+/** Merge a consecutive run of words (by id, in any order). */
 export function mergeTokens(doc: Doc, lineId: string, ids: Iterable<number>): Doc {
   const line = find(doc, lineId);
   if (!line) return doc;
@@ -317,7 +335,7 @@ export function mergeTokens(doc: Doc, lineId: string, ids: Iterable<number>): Do
   };
 }
 
-/** 從指定的字開始另起一句。翻譯留在前一句。 */
+/** Start a new line at the given word. The translation stays with the first line. */
 export function splitLine(doc: Doc, lineId: string, tokId: number): Doc {
   const line = find(doc, lineId),
     i = line?.tokens.findIndex((t) => t.id === tokId) ?? -1;
@@ -339,7 +357,7 @@ export function splitLine(doc: Doc, lineId: string, tokId: number): Doc {
     ),
   };
 }
-/** 與同聲部的下一句合併。 */
+/** Merge with the next line of the same part. */
 export const nextInLane = (doc: Doc, line: ELine) =>
   doc.lines.slice(doc.lines.indexOf(line) + 1).find((l) => laneOf(l) === laneOf(line));
 export function mergeLines(doc: Doc, lineId: string): Doc {
@@ -367,7 +385,7 @@ export function mergeLines(doc: Doc, lineId: string): Doc {
   };
 }
 
-/** 依唱的長度比例，把 `texts` 排進 [a, b]。 */
+/** Fit `texts` into [a, b] in proportion to their sung length. */
 function spreadTexts(
   texts: readonly string[],
   a: number,
@@ -387,7 +405,10 @@ function spreadTexts(
     };
   });
 }
-/** 換成新的字：沒變的字保留時間與注音，改過的字排進原本的位置。 */
+/**
+ * Replace with new words: unchanged words keep their timing and readings, changed ones are placed
+ * where the originals were.
+ */
 export function retime(
   old: readonly EToken[],
   texts: readonly string[],
@@ -424,7 +445,8 @@ export function retime(
         e = gone.at(-1)?.end_ms ?? old[pi]?.start_ms ?? b;
       const need = add.length * MIN_TOKEN * 4,
         last = out.at(-1);
-      // 沒有空位時，向前一個字借一半；第一個字之前則向後一個字借。
+      // With no free room, borrow half from the previous word; before the first word, borrow from
+      // the next one.
       if (!gone.length && e - s < need) {
         if (last) {
           const mid = Math.floor((last.start_ms + last.end_ms) / 2);
@@ -474,7 +496,7 @@ export function setText(doc: Doc, lineId: string, text: string, origin: LyricOri
     d = swap(doc, lineId, next);
   return { ...d, notes: relink(d, next) };
 }
-/** 使用者聽過，時間沒有問題。 */
+/** The user has listened; the timing is fine. */
 export const confirmLine = (doc: Doc, lineId: string): Doc => {
   const l = find(doc, lineId);
   return !l || (l.confidence === 1 && l.tokens.every((t) => t.confidence === 1))
@@ -538,7 +560,7 @@ export function setTranslation(doc: Doc, lineId: string, lang: string, text: str
   else delete tr[lang];
   return swap(doc, lineId, { ...line, translations: tr });
 }
-/** 在空白處加入一句。放不下時回傳 null。 */
+/** Add a line in an empty spot. Returns null when it does not fit. */
 export function addLine(
   doc: Doc,
   start: number,
@@ -602,7 +624,7 @@ export function deleteTokens(doc: Doc, lineId: string, ids: Iterable<number>): D
     notes: doc.notes.map((n) => (n.tok !== null && set.has(n.tok) ? { ...n, tok: null } : n)),
   };
 }
-/** 在句子範圍內平均分配每個字。 */
+/** Distribute the words evenly within the line range. */
 export function spread(doc: Doc, lineId: string): Doc {
   const line = find(doc, lineId);
   if (!line || line.tokens.length < 2) return doc;
@@ -620,7 +642,7 @@ export function spread(doc: Doc, lineId: string): Doc {
     ? doc
     : swap(doc, lineId, { ...line, tokens });
 }
-/** 依音符的起點對齊字。沒有對應音符的字維持不變。 */
+/** Align words to note onsets. Words without a matching note are left as they are. */
 export function alignToNotes(doc: Doc, lineId: string): Doc {
   const line = find(doc, lineId);
   if (!line) return doc;
@@ -654,13 +676,13 @@ export const setOffset = (doc: Doc, ms: number): Doc => {
   return v === doc.offset_ms ? doc : { ...doc, offset_ms: v };
 };
 
-/** 採用其中一種歌詞後，這一句的文字。 */
+/** The text of this line after adopting one of the two lyric versions. */
 export function resolvedText(line: ELine, c: LyricConflict, useHeard: boolean): string {
   const old = lineText(line);
   if (c.use_heard === useHeard) return old;
   const [from, to] = useHeard ? [c.source_text, c.heard_text] : [c.heard_text, c.source_text];
   if (from && old.includes(from)) return old.replace(from, () => to);
-  // 原文已被改過，或是漏掉的字：依時間找位置。
+  // The original text has been changed, or it is a missed word: find the position by time.
   let before = '',
     after = '';
   for (const t of line.tokens) {
@@ -699,7 +721,7 @@ export const resolveAll = (doc: Doc, useHeard: boolean, origin?: LyricOrigin): D
     .reduce((d, c) => resolveConflict(d, c.id, useHeard, origin), doc);
 export const pending = (doc: Doc) => doc.conflicts.filter((c) => !c.resolved);
 
-/** 在沒有時間的歌詞裡，把新的一句放在指定句子後面（省略時放最後）。 */
+/** In untimed lyrics, place a new line after the given line (at the end when omitted). */
 export function insertLine(
   doc: Doc,
   after: string | null,
@@ -733,7 +755,10 @@ export function insertLine(
   lines.splice(at < 0 ? lines.length : at + 1, 0, line);
   return { id, doc: { ...doc, lines } };
 }
-/** 替沒有時間的歌詞排出時間：敲過的字用敲到的時間，其餘依字數平均排到歌曲結尾。 */
+/**
+ * Lay out times for untimed lyrics: tapped words use the tapped time, the rest are spread by
+ * character count to the end of the song.
+ */
 export function layOut(doc: Doc, duration: number, taps: readonly Tap[] = []): Doc {
   const by = new Map(taps.map((t) => [t.tok, t])),
     rest = doc.lines.filter((l) => !l.tokens.some((t) => by.has(t.id))),
@@ -785,7 +810,10 @@ export function layOut(doc: Doc, duration: number, taps: readonly Tap[] = []): D
 }
 
 export type Tap = { line: string; tok: number; start: number; end: number };
-/** 套用敲拍結果。字的順序不變；超過下一句時縮短最後一個字，仍放不下就把後面的句子往後推。 */
+/**
+ * Apply the tap results. Word order does not change; when a line runs past the next, shorten its
+ * last word, and if it still does not fit push the following lines back.
+ */
 export function applyTaps(doc: Doc, taps: readonly Tap[]): Doc {
   if (!taps.length) return doc;
   const by = new Map<string, Map<number, Tap>>();
@@ -809,7 +837,7 @@ export function applyTaps(doc: Doc, taps: readonly Tap[]): Doc {
           }
         : t;
     });
-    // 沒敲到的字夾在敲過的字之間：縮進空隙。
+    // Words that were not tapped and lie between tapped ones are squeezed into the gap.
     const tokens = T.map((t, i) => {
       const nx = T.slice(i + 1).find((_, k) => m.has(T[i + 1 + k].id)),
         hi = m.has(t.id) ? Infinity : (nx?.start_ms ?? Infinity),
@@ -818,7 +846,8 @@ export function applyTaps(doc: Doc, taps: readonly Tap[]): Doc {
       cur = b;
       return { ...t, start_ms: a, end_ms: b };
     });
-    // 整句的把握跟著敲過的字一起更新，全部敲完就不再列為不確定。
+    // The confidence of the whole line updates with the tapped words; once all are tapped it is no
+    // longer listed as uncertain.
     const confidence = Math.max(
       l.confidence,
       tokens.reduce((n, x) => n + x.confidence, 0) / Math.max(1, tokens.length),

@@ -5,9 +5,11 @@
     key: number;
     item: BackgroundItem;
     el: Media | null;
-    /** 可以顯示了 */ ready: boolean;
+    /** Ready to be shown */
+    ready: boolean;
     on: boolean;
-    /** 太亮的畫面要多壓暗多少 */ veil: number;
+    /** How much extra to dim a picture that is too bright */
+    veil: number;
     shownMs: number;
     waitMs: number;
     stuckMs: number;
@@ -15,8 +17,13 @@
   };
   const FADE_MS = 700,
     TICK_MS = 200,
-    /** 該換了但下一個還沒載入，最多等這麼久 */ WAIT_MS = 15_000,
-    /** 靜態顯示影片時取第一秒，許多影片開頭是全黑 */ STILL_S = 1;
+    /** Longest wait when it is time to switch but the next one has not loaded */
+    WAIT_MS = 15_000,
+    /**
+     * When showing a video as a still, take it at the first second, since many videos start
+     * completely black
+     */
+    STILL_S = 1;
 </script>
 
 <script lang="ts">
@@ -24,7 +31,10 @@
   import { fade } from 'svelte/transition';
   import { due, glare, type Rotation } from '../render/rotation';
   import Blur from './Blur.svelte';
-  /** 輪播背景。最多同時有兩個圖片或影片：目前的，加上正在淡出的或預先載入的下一個。 */
+  /**
+   * Background slideshow. At most two images or videos exist at once: the current one, plus the one
+   * fading out or the preloaded next one.
+   */
   let {
     rotation,
     seconds,
@@ -36,11 +46,16 @@
   }: {
     rotation: Rotation<BackgroundItem>;
     seconds: number;
-    /** 準備與成績畫面 */ blurred: boolean;
-    /** 影片只顯示靜態畫面 */ still: boolean;
-    /** 換圖時淡入 */ smooth: boolean;
-    /** 歌曲暫停 */ paused: () => boolean;
-    /** 已經蓋住整個畫面 */ filled?: boolean;
+    /** Preparing and result screens */
+    blurred: boolean;
+    /** Videos show only a still image */
+    still: boolean;
+    /** Fade in when changing images */
+    smooth: boolean;
+    /** The song is paused */
+    paused: () => boolean;
+    /** Already covers the whole screen */
+    filled?: boolean;
   } = $props();
   let layers = $state<Layer[]>([]),
     keys = 0,
@@ -60,7 +75,9 @@
     if (l.el && !l.ready) l.veil = glare(sample(l.el));
     l.ready = true;
   };
-  /** 歌詞所在的下半部縮成幾十個點，用來看亮不亮。 */
+  /**
+   * Shrink the lower half, where the lyrics are, to a few dozen points to judge how bright it is.
+   */
   function sample(el: Media): Uint8ClampedArray {
     const c = document.createElement('canvas'),
       [w, h] =
@@ -112,7 +129,8 @@
         next = layers.at(-1);
       }
     }
-    // `current` 被清掉代表目前的檔案播到一半壞了；不在清單上代表已被刪除
+    // `current` having been cleared means the current file broke midway through playback; not being
+    // in the list means it was deleted.
     const lost = !!cur && (rotation.current !== cur.item.id || !rotation.has(cur.item.id)),
       v = cur?.el instanceof HTMLVideoElement ? cur.el : null;
     if (
@@ -148,7 +166,8 @@
       l.stuckMs = 0;
       return;
     }
-    if (v.paused) void v.play().catch(() => {}); // 只有這一部時，播完後 play() 會從頭開始
+    // When this is the only one, play() after it ends starts from the beginning.
+    if (v.paused) void v.play().catch(() => {});
     l.stuckMs = v.currentTime === l.at ? l.stuckMs + step : 0;
     l.at = v.currentTime;
   }
@@ -162,14 +181,17 @@
     };
   });
 
-  /** 瀏覽器不支援影像編碼（例如 HEVC）但支援聲音時不會報錯，只是沒有畫面。 */
+  /**
+   * When the browser does not support the video codec (such as HEVC) but supports the audio, no
+   * error is raised; there is just no picture.
+   */
   function loaded(l: Layer, v: HTMLVideoElement) {
     if (!v.videoWidth) failed(l.key);
     else if (still && v.currentTime < STILL_S && v.duration > STILL_S * 1.5)
       v.currentTime = STILL_S;
     else ready(l.key);
   }
-  /** 記住元素；離開時停止下載並釋放解碼器。 */
+  /** Remember the element; on removal stop downloading and release the decoder. */
   const hold = (l: Layer) => (node: Media) => {
     l.el = node;
     return () => {

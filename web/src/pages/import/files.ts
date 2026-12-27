@@ -7,7 +7,7 @@ export const fromList = (l: FileList | null): Picked[] =>
     path: file.webkitRelativePath || file.name,
     file,
   }));
-/** 拖進來的項目，資料夾會往下展開。必須在 drop 事件內同步呼叫。 */
+/** Dropped items, with folders expanded. Must be called synchronously inside the drop event. */
 export async function fromDrop(d: DataTransfer): Promise<Picked[]> {
   const roots = [...d.items]
       .filter((i) => i.kind === 'file')
@@ -36,7 +36,9 @@ export async function fromDrop(d: DataTransfer): Promise<Picked[]> {
 }
 export const upload = (file: File, onprogress: (p: number) => void, signal: AbortSignal) =>
   sendFile<{ upload_id: string }>('/uploads', file, onprogress, signal);
-/** 以 multipart 上傳一個檔案並回報進度。fetch 沒有上傳進度，所以用 XHR。 */
+/**
+ * Upload one file as multipart and report progress. fetch has no upload progress, so XHR is used.
+ */
 export function sendFile<T>(
   path: string,
   file: File,
@@ -83,7 +85,7 @@ export function sendFile<T>(
     x.send(form);
   });
 }
-/** 歌詞檔多半是 UTF-8；失敗時依序嘗試常見的舊編碼。 */
+/** Lyric files are mostly UTF-8; on failure, try common legacy encodings in turn. */
 export async function readText(f: File): Promise<string> {
   const b = await f.arrayBuffer(),
     h = new Uint8Array(b.slice(0, 2));
@@ -92,7 +94,7 @@ export async function readText(f: File): Promise<string> {
     try {
       return new TextDecoder(enc, { fatal: true }).decode(b);
     } catch {
-      /* 換下一種 */
+      /* Try the next one */
     }
   }
   return new TextDecoder().decode(b);

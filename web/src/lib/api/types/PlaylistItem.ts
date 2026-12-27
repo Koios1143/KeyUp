@@ -4,6 +4,6 @@ import type { Song } from "./Song";
 
 export type PlaylistItem = { id: string, 
 /**
- * 尚未完成下載時為 null，看 job。
+ * null while the download has not finished; see job.
  */
 song?: Song | null, job?: ImportJob | null, key?: number | null, added_by?: string | null, added_at: number, };

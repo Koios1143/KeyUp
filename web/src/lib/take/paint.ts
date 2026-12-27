@@ -1,4 +1,7 @@
-/** 把演唱影片的一格畫到畫布上。只看歌曲時間，不看時鐘，所以預覽和匯出一模一樣，同一格每次都相同。 */
+/**
+ * Draw one frame of the performance video onto the canvas. Depends only on song time, not the
+ * clock, so preview and export are identical and the same frame is the same every time.
+ */
 import type {
   Judge,
   Lang,
@@ -59,7 +62,7 @@ import { levelAt, type Cut } from './range';
 import { placeOf, SCALE, type Look, type Place } from './settings';
 
 type G = CanvasRenderingContext2D;
-/** 影片的一格，或正在播放的 `<video>`。 */
+/** One frame of video, or a playing `<video>`. */
 export type Frame = {
   w: number;
   h: number;
@@ -83,8 +86,10 @@ export type Words = {
 };
 export type Singer = {
   id: string;
-  /** 顏色 */ part: Part;
-  /** 唱哪些句子 */ sings: Part;
+  /** Color */
+  part: Part;
+  /** Which lines they sing */
+  sings: Part;
   name: string;
   profile: Profile | null;
   perf: Performance;
@@ -97,17 +102,22 @@ export type Scene = {
   mode: Mode;
   singers: Singer[];
   rate: number;
-  /** 音樂多長，歌曲毫秒 */ end: number;
+  /** Length of the music, in song milliseconds */
+  end: number;
   ui: UiPrefs & { draw?: Draw };
   words: Words;
 };
 export type Pics = {
   cover: HTMLImageElement | null;
-  /** 自己選的背景 */ own?: ImageBitmap | null;
+  /** A background the user chose */
+  own?: ImageBitmap | null;
   cards: { art: HTMLImageElement | null; avatar: HTMLImageElement | null }[];
 };
 
-/** 整理一次演唱：誰唱哪些句子、用什麼顏色。`traces` 是含有音高軌跡的成績，沒有時不畫歌聲。 */
+/**
+ * Organize one performance: who sings which lines and in what color. `traces` are results that
+ * include pitch traces; without them the voice is not drawn.
+ */
 export function sceneOf(o: {
   take: Take;
   id: string;
@@ -132,7 +142,7 @@ export function sceneOf(o: {
       downbeats_ms: [],
     },
     prep = prepare(applyPlan(chart ?? empty, plan));
-  // 接力要照上場的順序排；其他照聲部
+  // Relays are ordered by turn on stage; others by part
   const relay = !!plan && take.performances.length > 1,
     order = [...take.performances].sort((a, b) => (a.part < b.part ? -1 : a.part > b.part ? 1 : 0)),
     used = new Set<Part>(),
@@ -142,8 +152,11 @@ export function sceneOf(o: {
     const part =
         p.part !== 'all' && !used.has(p.part) ? p.part : (EACH.find((x) => !used.has(x)) ?? 'h'),
       own = take.profiles.find((x) => x.id === p.profile_id) ?? null,
-      /* 接力時卡片和歌詞同色，和舞台一樣，才看得出這句是誰的 */ profile =
-        own && relay ? { ...own, card: { ...own.card, color: colors[part] } } : own;
+      /*
+       * In a relay the card has the same color as the lyrics, as on the stage, so it is clear whose
+       * line it is
+       */
+      profile = own && relay ? { ...own, card: { ...own.card, color: colors[part] } } : own;
     used.add(part);
     return {
       id: p.id,
@@ -167,7 +180,7 @@ export function sceneOf(o: {
     words: o.words,
   };
 }
-/** 已經有假名（或注音）讀音的字不再標羅馬拼音。 */
+/** Words that already have a kana (or Zhuyin) reading get no romaji. */
 export function plainRoman(
   p: Prepared,
   lang: Lang,
@@ -219,17 +232,20 @@ type Box = { x: number; y: number; w: number; h: number };
 type Layout = {
   u: number;
   m: number;
-  /** 影片在直式與方形畫面的位置；null 是填滿 */ band: Box | null;
+  /** Position of the video on portrait and square frames; null is fill */
+  band: Box | null;
   lane: Box;
   lyrics: Box;
   card: Box;
-  /** 並排時左邊的畫面 */ side: Box | null;
-  /** 一起唱的小格：一列幾個、最右到哪裡 */ cols: number;
+  /** The left picture when side by side */
+  side: Box | null;
+  /** Small tiles for singing together: how many per row and how far right they go */
+  cols: number;
   right: number;
 };
-/** 名片寬高比，和其他地方的橫式名片相同。 */
+/** Aspect ratio of the singer card, the same as landscape cards elsewhere. */
 const CARD = 3.4;
-/** 縮到這個寬度再模糊，放大後看不出格子。 */
+/** Shrink to this width before blurring, so no blocks show when enlarged. */
 const TINY = 96;
 
 export function layoutOf(
@@ -239,9 +255,11 @@ export function layoutOf(
     lane: boolean;
     laneHeight: number;
     raise: boolean;
-    /** 直式與方形：形狀相近的影片填滿 */ full: boolean;
+    /** Portrait and square: a video of similar shape fills the frame */
+    full: boolean;
     place?: Place;
-    /** 選了大字 */ large?: boolean;
+    /** Large text was chosen */
+    large?: boolean;
   },
 ): Layout {
   const place = o.place ?? 'bottom',
@@ -284,7 +302,7 @@ export function layoutOf(
       card: { x: m, y: bottom - h, w: cw, h: cw / CARD },
     };
   }
-  // 方形：影片在上面，歌詞接在下面
+  // Square: video on top, lyrics below it
   if (W === H) {
     const u = W / 1080,
       m = 56 * u,
@@ -303,7 +321,8 @@ export function layoutOf(
       card: { x: m, y: bottom - h, w: cw, h: cw / CARD },
     };
   }
-  // 下方約五分之一會被短影片平台的介面蓋住，歌詞放在它上面
+  // About the bottom fifth is covered by the interface of short video platforms, so the lyrics go
+  // above it
   const u = W / 1080,
     m = 60 * u,
     bottom = 0.828 * H,
@@ -321,7 +340,11 @@ export function layoutOf(
     card: { x: m, y: bottom - h, w: cw, h: cw / CARD },
   };
 }
-/** 歌詞排好、知道最高一段（`tall`）之後，決定歌詞、名片與音高線的高度。`people` 是一起唱的人數，不顯示名片時是 null。回傳歌詞最多能多高。 */
+/**
+ * After the lyrics are laid out and the tallest block (`tall`) is known, decide the heights of the
+ * lyrics, singer cards and pitch guide. `people` is the number singing together, null when cards
+ * are not shown. Returns how tall the lyrics may be at most.
+ */
 export function arrange(
   L: Layout,
   H: number,
@@ -331,7 +354,8 @@ export function arrange(
     lane: boolean;
     tall: number;
     people: number | null;
-    /** 並排時畫面的寬高比 */ ratio: number;
+    /** Aspect ratio of the pictures when side by side */
+    ratio: number;
   },
 ): number {
   const { u, card: c, lyrics: l, lane } = L,
@@ -358,7 +382,8 @@ export function arrange(
     least = o.wide ? 0.05 * H : H / u < 1200 ? 130 * u : 230 * u;
   const most = l.y + l.h;
   let bottom = most;
-  // 人多或字大時先把音高線往上移，還不夠才縮小歌詞
+  // With many people or large text, move the pitch guide up first, and shrink the lyrics only if
+  // that is not enough
   if (o.lane)
     lane.y = Math.max(
       Math.min(lane.y, least),
@@ -370,7 +395,7 @@ export function arrange(
   c.y = Math.max(top - need + stack - c.h, bottom - o.tall - c.h - 28 * u);
   return most - top;
 }
-/** 把來源裁成目標的比例，盡量保留中間。 */
+/** Crop the source to the target ratio, keeping the middle as far as possible. */
 export function crop(
   w: number,
   h: number,
@@ -429,7 +454,7 @@ export class Painter {
     this.solo = one || prep.parts.length < 2;
     this.colors = this.solo && !one ? { ...colors, a: colors.all } : colors;
     this.marks = singers.map((x) => marksOf(x.perf.score, prep));
-    // 接力時別人的聲音也可能被麥克風收到，只畫輪到自己的時候
+    // In a relay the microphone may also pick up others' voices, so draw only during one's own turn
     const list = turns(prep);
     this.own = singers.map((x) =>
       x.sings === 'all'
@@ -443,7 +468,10 @@ export class Painter {
   }
   private laneColors: Record<Part, string>;
   private cut: Cut | null = null;
-  /** 音樂載入後才知道確切的長度。`end` 是影片在歌曲的哪裡結束，`cut` 是只要歌曲的一段。 */
+  /**
+   * The exact length is known only after the music loads. `end` is where in the song the video
+   * ends, and `cut` is set when only a segment of the song is wanted.
+   */
   retime(end: number, cut: Cut | null = null) {
     const { prep, singers, mode, rate } = this.s;
     const from = cut?.from ?? 0;
@@ -458,7 +486,8 @@ export class Painter {
       from,
     );
     this.intro = introOf(prep, end, rate, from);
-    /* 剪掉結尾時沒有尾奏可以用，成績放在最後四秒 */ this.tail = cut?.ends
+    /* With the end trimmed there is no outro to use, so the results go in the last four seconds */
+    this.tail = cut?.ends
       ? Math.max(from + 1000 * rate, end - 4000 * rate)
       : endFrom(prep.end, end, rate);
     this.last = NaN;
@@ -466,7 +495,7 @@ export class Painter {
   get rate() {
     return this.s.rate;
   }
-  /** `ratio` 是影片的寬高比，沒有影片時是 null。 */
+  /** `ratio` is the video's aspect ratio, null without a video. */
   set(look: Look, w: number, h: number, ratio: number | null) {
     const { s } = this,
       ui = s.ui,
@@ -476,8 +505,8 @@ export class Painter {
       video = ratio !== null,
       lang = s.song?.lang ?? 'unknown',
       wish = placeOf(look),
-      /* 沒有畫面可以放在左邊 */ place = (this.place =
-        wish === 'side' && !video && !pic ? 'middle' : wish),
+      /* There is no picture to put on the left */
+      place = (this.place = wish === 'side' && !video && !pic ? 'middle' : wish),
       mine = (this.mine = (look.back === 'own' && this.pics.own) || null),
       auto = place === 'bottom' && !mine && look.back !== 'blur';
     this.look = look;
@@ -517,7 +546,8 @@ export class Painter {
       font: ui.theme.font,
       draw: ui.draw,
     });
-    // 名片放在歌詞上面，不擋到最高的一段；放不下時歌詞縮小
+    // Cards go above the lyrics without covering the tallest block; if they do not fit, the lyrics
+    // shrink
     const fit = () =>
         arrange(L, h, {
           place,
@@ -539,19 +569,19 @@ export class Painter {
     this.tracks = [];
     this.fed = NaN;
   }
-  /** 目前的外觀用不用得到歌曲的影片。 */
+  /** Whether the current look uses the song video. */
   moving(look: Look) {
     return !(look.back === 'own' && this.pics.own) || placeOf(look) === 'side';
   }
   private get laned() {
     return this.look.lane && this.s.prep.notes.length > 0;
   }
-  /** 位置跳開（拖曳、重新開始）時，捲動與軌跡要重新算。 */
+  /** When the position jumps (seek, restart), scrolling and traces must be recomputed. */
   private jumped(t: number) {
     return !(t >= this.last && t - this.last < 400 * this.s.rate);
   }
 
-  /** `fades` 是兩端的淡入淡出；停著看或存成圖片時不要。 */
+  /** `fades` is the fade in and out at both ends; not wanted for a paused view or a saved image. */
   paint(t: number, frame: Frame | null, fades = true) {
     const { g, L, look, s } = this,
       end = look.end ? settle((t - this.tail) / (700 * s.rate)) : 0,
@@ -580,7 +610,7 @@ export class Painter {
     }
   }
 
-  // ── 背景 ──────────────────────────────
+  // ── Background ──────────────────────────────
   private shade(k: string, y: number, h: number, at: (y: number) => number) {
     let v = this.shades.get(k);
     if (!v) {
@@ -617,7 +647,7 @@ export class Painter {
     this.g.drawImage(this.still, 0, 0);
     if (L.side && frame) this.sleeve(this.g, frame, L.side, 1);
   }
-  /** 沒有影片也沒有封面：和舞台一樣用歌曲的顏色。 */
+  /** No video and no cover: use the song's color, as on the stage. */
   private plain(g: G) {
     const { W, H } = this,
       c = tones(this.s.song?.color ?? '#30313a'),
@@ -629,7 +659,9 @@ export class Painter {
     g.fillStyle = 'rgba(0,0,0,.28)';
     g.fillRect(0, 0, W, H);
   }
-  /** 自己的圖片：填滿、照選的程度壓暗，歌詞後面再暗一點。 */
+  /**
+   * Your own picture: fill, darken by the chosen amount, and darken a bit more behind the lyrics.
+   */
   private chosen(g: G, pic: ImageBitmap) {
     const { W, H, L } = this,
       [sx, sy, sw, sh] = crop(pic.width, pic.height, W / H);
@@ -689,7 +721,10 @@ export class Painter {
       g.fillRect(0, 0, W, H);
     } else this.shade('all', 0, H, (y) => this.veil(y, dim, lane, strip));
   }
-  /** 橫式和舞台相同；直式的影片在中間，只有歌詞那邊要壓暗。 */
+  /**
+   * Landscape is the same as the stage; a portrait video sits in the middle, so only the lyrics
+   * side needs darkening.
+   */
   private veil(
     y: number,
     dim: number,
@@ -709,7 +744,8 @@ export class Painter {
       ? 0.42 * ease((y - lane.y + 0.05) / 0.07) * (1 - ease((y - lane.y - lane.h) / 0.05))
       : 0;
     if (!below) {
-      /* 歌詞在中間或旁邊：暗的地方跟著歌詞 */ const b = (lyrics.y + lyrics.h) / H,
+      /* Lyrics in the middle or on the side: the dark area follows the lyrics */
+      const b = (lyrics.y + lyrics.h) / H,
         a = Math.min(b - this.tall / H, lane?.y ?? 1),
         k =
           place === 'side' ? 0.3 : 0.42 * ease((y - a + 0.12) / 0.12) * (1 - ease((y - b) / 0.12));
@@ -717,7 +753,10 @@ export class Painter {
     }
     return 1 - (1 - dim * 0.4) * (1 - 0.42 * ease((y - 0.44) / 0.2)) * (1 - l);
   }
-  /** 縮到很小、平均左右上下幾格，再放大：每一格都要做，不能從顯示卡讀回來。 */
+  /**
+   * Shrink very small, average a few neighboring pixels, then enlarge: done on every frame, so it
+   * cannot read back from the graphics card.
+   */
   private blur(g: G, f: Frame) {
     const { W, H, tiny } = this,
       w = W > H ? TINY : Math.round((TINY * W) / H),
@@ -749,7 +788,7 @@ export class Painter {
       p.globalAlpha = 1;
       [from, to] = [to, from];
     }
-    // 四邊混到了透明，放大時裁掉
+    // The four edges blend into transparency, so they are cropped off when enlarging
     const e = 5;
     g.drawImage(from, e, e, w - 2 * e, h - 2 * e, 0, 0, W, H);
   }
@@ -778,7 +817,7 @@ export class Painter {
     p.fillRect(0, 0, w, h);
     g.drawImage(c, Math.round(b.x), Math.round(b.y));
   }
-  /** 封面：清楚的一張放在模糊的底上。 */
+  /** Cover: a sharp copy on a blurred backdrop. */
   private sleeve(g: G, f: Frame, b: Box, fill = 0.86) {
     const k = Math.min((b.w * fill) / f.w, b.h / f.h),
       w = f.w * k,
@@ -803,7 +842,7 @@ export class Painter {
     g.restore();
   }
 
-  // ── 音高線 ──────────────────────────────
+  // ── Pitch guide ──────────────────────────────
   private pitch(t: number, dt: number, alpha: number) {
     const { s, L, g } = this,
       portrait = this.H >= this.W;
@@ -822,7 +861,8 @@ export class Painter {
         draw: s.ui.draw,
       });
     }
-    // 從頭或從 9 秒前補上歌聲，譜面左邊看得到的部分才完整
+    // Fill in the voice from the start or from 9 seconds earlier, so the visible part on the left
+    // of the chart is complete
     if (!(t >= this.fed) || !Number.isFinite(dt)) {
       this.fed = Math.max(0, t - 9000);
       for (const k of this.tracks) k.clearFrom(this.fed);
@@ -872,7 +912,7 @@ export class Painter {
     k.mark(sc.techniques.filter((x) => x.end_ms > from && x.end_ms <= to));
   }
 
-  // ── 文字 ──────────────────────────────
+  // ── Text ──────────────────────────────
   private text(
     s: string,
     x: number,
@@ -897,7 +937,10 @@ export class Painter {
     const b = block(s, { x: 0, y: 0, w }, from, to, 1, this.measure);
     return { s: b.lines[0] ?? '', size: b.size };
   }
-  /** 開頭的歌名。前奏夠長時放在歌詞的位置，否則在左上角；直式另外在影片上方一直留著小字。 */
+  /**
+   * The title at the start. With a long enough intro it takes the lyrics position, otherwise the
+   * top left; portrait also keeps small text above the video throughout.
+   */
   private title(t: number, live: number) {
     const { s, L, W, H, intro } = this,
       u = L.u,
@@ -957,8 +1000,8 @@ export class Painter {
     return this.L.card.y + this.L.card.h;
   }
 
-  // ── 名片 ──────────────────────────────
-  /** 一個人是完整的名片；很多人是一格一張頭像。畫一次就留著。 */
+  // ── Singer cards ──────────────────────────────
+  /** One person gets a full card; many people get one portrait per tile. Drawn once and kept. */
   private face(who: number[], w: number): HTMLCanvasElement {
     const W = Math.round(w),
       key = `${who.join()}@${W}`,
@@ -1029,7 +1072,7 @@ export class Painter {
     while (x && w(x === s ? x : `${x}…`) > room) x = [...x].slice(0, -1).join('');
     return x === s ? s : `${x}…`;
   }
-  /** 頭像；沒有圖時是名字的第一個字。 */
+  /** Portrait; the first character of the name when there is no picture. */
   private portrait(g: G, i: number, b: Box, mid = 0.5) {
     const { profile, name } = this.s.singers[i],
       c = tones(profile?.card.color),
@@ -1088,7 +1131,8 @@ export class Painter {
       g.drawImage(f, x, y);
       g.restore();
       if (now.over || k < 1) {
-        /* 斜邊上的一道亮線，跟著新的名片掃過去 */ const a = (1 - k) * now.alpha * live;
+        /* A bright line along the slanted edge that sweeps across with the new card */
+        const a = (1 - k) * now.alpha * live;
         if (edge < c.w + cut && a > 0.01) {
           g.save();
           g.beginPath();
@@ -1104,7 +1148,7 @@ export class Painter {
           g.restore();
         }
       }
-      // 底下的線是歌詞裡這個人的顏色
+      // The line underneath is this person's color in the lyrics
       if (now.who.length === 1) {
         g.save();
         g.globalAlpha = now.alpha * live;
@@ -1158,7 +1202,7 @@ export class Painter {
     this.text(s.words.next, x + w + 14 * u, y + h * 0.36, h * 0.3, { weight: 700, alpha: a * 0.8 });
     this.text(label.s, x + w + 12 * u, y + h * 0.9, label.size, { alpha: a });
   }
-  /** 一起唱：每個人一小格，沒有在唱的暗一點。 */
+  /** Singing together: one small tile per person, dimmer for those not singing. */
   private row(t: number, enter: number, alpha: number) {
     const { s, L, g } = this,
       { cols } = L,
@@ -1170,7 +1214,7 @@ export class Painter {
       names = s.singers.map((x) => this.fit(x.name, most - w - 40 * u, h * 0.4, h * 0.26)),
       rows = Math.ceil(n / cols),
       y0 = L.card.y + L.card.h - rows * h - (rows - 1) * 22 * u;
-    // 依名字的長度排，一列最多 `cols` 個人
+    // Arranged by name length, at most `cols` people per row
     const wide = names.map(
         (x) => w + 14 * u + Math.max(this.measure(x.s, x.size), this.look.score ? h * 1.1 : 0),
       ),
@@ -1213,7 +1257,7 @@ export class Painter {
     });
   }
 
-  // ── 結尾 ──────────────────────────────
+  // ── Ending ──────────────────────────────
   private finale(t: number, k: number) {
     const { s, g, W, H, L } = this,
       u = L.u,
@@ -1241,7 +1285,8 @@ export class Painter {
         1.16,
       ),
       who = this.fit(s.artist, tw, 40 * u, 28 * u);
-    // 成績的一列：名片、評級、分數。人多時分兩欄並縮小
+    // One row of results: singer card, rank, score. With many people, split into two columns and
+    // shrink
     const cols = portrait ? (n > (even ? 2 : 6) ? 2 : 1) : n > 4 ? 2 : 1,
       rows = Math.ceil(n / cols),
       area: Box = portrait
@@ -1258,9 +1303,8 @@ export class Painter {
       listH = rows * rh + (rows - 1) * gap,
       headH = head.h + 62 * u + (average === null ? 0 : 150 * u);
     const space = (even ? 44 : 80) * u,
-      /* 方形放不下時整份名單縮小 */ zoom = even
-        ? Math.min(1, (0.9 * H - headH - space) / listH)
-        : 1,
+      /* Shrink the whole list when it does not fit in a square */
+      zoom = even ? Math.min(1, (0.9 * H - headH - space) / listH) : 1,
       top = even
         ? Math.max(0.05 * H, (H - headH - space - listH * zoom) / 2)
         : portrait
@@ -1299,12 +1343,8 @@ export class Painter {
         alpha = Math.min(1, e * 1.2),
         color = rankColor(sc.rank),
         pic = picture(s.ui.draw?.ranks[sc.rank]),
-        /** 評級；skin 有圖時畫圖。回傳寬度 */ mark = (
-          x: number,
-          y: number,
-          size: number,
-          right = false,
-        ) => {
+        /** Rank; draws the image when the skin has one. Returns the width */
+        mark = (x: number, y: number, size: number, right = false) => {
           if (!pic) {
             this.text(rank, x, y, size, { color, alpha, align: right ? 'right' : 'left' });
             return this.measure(rank, size);

@@ -1,18 +1,24 @@
 import type { DownloadPlan, Lang, ModelInfo } from '@/lib/api';
 
-/** 伺服器只有來源清單。清單是空的就不自動上網找歌詞，由模型聽寫。 */
+/**
+ * The server only has a list of sources. With an empty list, lyrics are not searched online and the
+ * model transcribes them.
+ */
 export const SOURCES = ['lrclib', 'amll', 'netease', 'qq', 'kugou'] as const;
 export type LyricMode = 'search' | 'listen';
 export const modeOf = (providers: string[]): LyricMode => (providers.length ? 'search' : 'listen');
 
 const KEY = 'kara_lyric_sources';
-/** 改成聽寫之前記住選過的來源，換回時恢復。這台裝置沒有紀錄時使用全部來源。 */
+/**
+ * Remember the chosen sources before switching to transcription, and restore them when switching
+ * back. Use all sources when this device has no record.
+ */
 export function remember(providers: string[]) {
   if (providers.length)
     try {
       localStorage.setItem(KEY, JSON.stringify(providers));
     } catch {
-      /* 換回時使用全部來源 */
+      /* All sources are used when switching back. */
     }
 }
 export function remembered(): string[] {
@@ -21,12 +27,15 @@ export function remembered(): string[] {
       list = Array.isArray(v) ? SOURCES.filter((x) => v.includes(x)) : [];
     if (list.length) return list;
   } catch {
-    /* 同上 */
+    /* Same as above */
   }
   return [...SOURCES];
 }
 
-/** 會唱的語言中，還沒有任何辨識模型可用的語言。`coming`：這些模型都正在下載。 */
+/**
+ * Among the languages that will be sung, those with no usable recognition model yet. `coming`: all
+ * of these models are downloading.
+ */
 export function lacking(plan: DownloadPlan, list: ModelInfo[]): { langs: Lang[]; coming: boolean } {
   const wait = plan.items.filter(
     (i) => i.state !== 'ready' && i.tasks.some((k) => /^asr(\.|$)/.test(k)),

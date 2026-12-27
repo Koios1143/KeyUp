@@ -1,4 +1,7 @@
-<!-- skin 的預覽。放在框架裡，所以可以完整套用 skin 的 CSS，又碰不到管理頁本身。用的是舞台真正的畫法與元件。 -->
+<!--
+  Skin preview. It sits in a frame, so the skin's CSS applies fully without reaching the management
+  page itself. It uses the stage's real rendering and components.
+-->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, fileUrl, type Song } from '@/lib/api';
@@ -142,7 +145,7 @@
       portrait,
       draw: ui.draw,
     });
-    // 內容變了就從目前的位置重畫；不動的模式只畫這一次
+    // Redraw from the current position when the content changes; in still mode draw only this once.
     if (still) {
       feed(0, STILL);
       paint(STILL, 1e6);
@@ -245,7 +248,7 @@
         />{:else}<b style:color={ui.draw.judge[j]}>{judges[j]}</b>{/if}{/each}
   </div>
   {#if song}<div class="list">
-      <!-- 列表的背景在後面，看得出文字清不清楚 -->
+      <!-- The list background is behind, to show whether the text is legible -->
       {#if list}<img src={list} alt="" />{/if}
       <ul data-skin="song-list" bind:clientWidth={rowW} style:height="{176 * rem}px">
         {#each [song, songs.find((s) => s !== song && s.cover) ?? song] as s, i (i)}<SongRow

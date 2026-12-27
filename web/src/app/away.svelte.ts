@@ -9,20 +9,26 @@ import { socket } from '@/lib/state/socket';
 import { onHost, quiet } from '@/lib/state/where.svelte';
 import { listen } from './queue/sound.svelte';
 
-/** 平常由伺服器通知，這是漏掉通知時的保險。 */
+/** The server normally sends notices; this is a safeguard for missed ones. */
 const EVERY_MS = 10_000;
-/** 人在線上房間時，主機的房間可能還在播歌。播放列只有自己房間的歌，所以另外查，讓人不必先換房間也能暫停。 */
+/**
+ * While you are in an online room, the host's room may still be playing. The player bar only has
+ * your own room's song, so check separately and allow pausing without switching rooms.
+ */
 class Away {
   private seen = $state.raw<Room | null>(null);
   busy = $state(false);
   private readonly online = $derived(isOnline(room.room));
-  /** 主機的房間正在播的歌；自己就在那個房間，或沒有在播時為 null。 */
+  /**
+   * The song playing in the host's room; null when you are in that room yourself or nothing is
+   * playing.
+   */
   readonly playing = $derived(
     this.online && this.seen?.phase === 'singing' && this.seen.transport.playing
       ? this.seen.current
       : null,
   );
-  /** 開在主機上的舞台正在播線上房間的歌。 */
+  /** A stage opened on the host is playing an online room's song. */
   private readonly here = $derived(
     onHost && this.online && room.room?.phase === 'singing' && !!room.transport?.playing,
   );
@@ -38,9 +44,9 @@ class Away {
     }
     return true;
   }
-  /** 沒有權限看主機的房間時就不再問。`path` 是目前的頁面。 */
+  /** Stop asking when not permitted to see the host's room. `path` is the current page. */
   watch(path: () => string) {
-    // 開啟單房間模式時別的房間都關了，直接回到主機的房間。
+    // Turning on single-room mode closes all other rooms, so go straight back to the host's room.
     if (single() && room.refused === 'room_closed') {
       this.back();
       return;
@@ -83,7 +89,8 @@ class Away {
       await api.pauseRoom('local');
       this.seen = null;
       quiet.behind = false;
-      /* 馬上又有人按播放時不會有通知 */ setTimeout(() => {
+      /* No notice arrives if someone presses play again right away */
+      setTimeout(() => {
         if (this.online) void this.look();
       }, 1000);
     } catch (e) {
@@ -92,7 +99,7 @@ class Away {
       this.busy = false;
     }
   }
-  /** 離開線上房間，回到主機的房間。 */
+  /** Leave the online room and return to the host's room. */
   back() {
     listen.forget();
     room.enter(null, { kind: 'remote' });

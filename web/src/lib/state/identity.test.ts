@@ -108,7 +108,8 @@ describe('identity of the connection', () => {
     expect(a.readyState).toBe(3);
     expect(room.room).toBeNull();
     expect(asked).toEqual(['Bearer t-p']);
-    // 伺服器撤銷登入後關閉舊連線，或舊連線上晚到的訊息，都不能讓舊的身分回來。
+    // An old connection closed after the server revoked the sign-in, or late messages on it, must
+    // not bring the old identity back.
     a.onclose!({ code: 1001, reason: '' });
     a.get({ type: 'room_state', room: mk('999999') });
     vi.advanceTimersByTime(20_000);

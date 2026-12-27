@@ -1,4 +1,5 @@
-//! 下載影片用的登入狀態，每個網站一個檔案，放在資料夾的 `cookies/`。內容等同登入，所以不回傳也不進備份。
+//! Sign-in state used to download videos, one file per website, in `cookies/` under the data
+//! folder. The content amounts to a sign-in, so it is never returned or included in backups.
 use crate::{
     error::{ApiResult, AppError},
     tls::write_private,
@@ -6,7 +7,8 @@ use crate::{
 use kara_core::Platform;
 use std::path::{Path, PathBuf};
 
-/// 可以匯入的網站、它的網域，以及代表已登入的 cookie。
+/// The websites whose cookies can be imported, their domains, and the cookies that indicate being
+/// signed in.
 const SITES: [(Platform, &str, &str, &[&str]); 2] = [
     (
         Platform::Youtube,
@@ -20,11 +22,11 @@ const SITES: [(Platform, &str, &str, &[&str]); 2] = [
 #[derive(Debug, PartialEq, serde::Serialize)]
 pub struct Cookies {
     pub platform: Platform,
-    /// 匯入的時間，沒有匯入時是 null。
+    /// When it was imported, null when not imported.
     pub added_at: Option<f64>,
-    /// 檔案裡有登入資訊。沒有登入就匯出的檔案是 false。
+    /// The file contains sign-in information. false for a file exported without being signed in.
     pub signed_in: bool,
-    /// 登入資訊的期限。網站可能提早讓它失效。
+    /// Expiry of the sign-in information. The website may invalidate it earlier.
     pub expires_at: Option<f64>,
 }
 
@@ -33,7 +35,7 @@ struct Kept {
     signed_in: bool,
     expires_at: Option<f64>,
 }
-/// 只留下這個網站的 cookies。瀏覽器擴充功能常把所有網站匯出在同一個檔案。
+/// Keeps only this website's cookies. Browser extensions often export all sites into one file.
 fn keep(all: &str, domain: &str, login: &[&str]) -> Option<Kept> {
     let mut k =
         Kept { text: "# Netscape HTTP Cookie File\n".into(), signed_in: false, expires_at: None };
@@ -50,7 +52,7 @@ fn keep(all: &str, domain: &str, login: &[&str]) -> Option<Kept> {
         }
         if login.contains(&f[5]) && !f[6].trim().is_empty() {
             k.signed_in = true;
-            // 0 是關閉瀏覽器就失效，沒有期限可以顯示。
+            // 0 means it expires when the browser closes, so there is no expiry to show.
             if let Some(t) = f[4].parse::<f64>().ok().filter(|t| *t > 0.0) {
                 k.expires_at = Some(k.expires_at.map_or(t * 1000.0, |x| x.max(t * 1000.0)))
             }

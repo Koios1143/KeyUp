@@ -63,7 +63,8 @@ fn weight(token: &str) -> f32 {
 }
 
 /// Line-level timing only: lines keep their given times or are laid over the voiced phrases in
-/// proportion to their length, and tokens share a line evenly. Confidence says how little this is worth.
+/// proportion to their length, and tokens share a line evenly. Confidence says how little this is
+/// worth.
 pub fn align(lines: &[AlignLine], phrases: &[(f32, f32)]) -> Option<Vec<AlignedLine>> {
     if lines.is_empty() || (phrases.is_empty() && lines.iter().any(|l| l.start_ms.is_none())) {
         return None;
@@ -71,7 +72,8 @@ pub fn align(lines: &[AlignLine], phrases: &[(f32, f32)]) -> Option<Vec<AlignedL
     let sum = |l: &AlignLine| l.tokens.iter().map(|t| weight(t)).sum::<f32>().max(0.5);
     let total: f32 = lines.iter().map(sum).sum();
     let voiced: f32 = phrases.iter().map(|(a, b)| b - a).sum();
-    // Song time after `v` ms of voice. At a phrase border, `late` picks the start of the next phrase.
+    // Song time after `v` ms of voice. At a phrase border, `late` picks the start of the next
+    // phrase.
     let at = |v: f32, late: bool| {
         let mut left = v;
         for (i, (a, b)) in phrases.iter().enumerate() {

@@ -1,4 +1,5 @@
-//! 匯入、線上搜尋與模型管理。三者共用同一組工具、下載快取與模型資料夾。
+//! Import, online search and model management. The three share the same tools, download cache and
+//! model folder.
 use super::downloads;
 use crate::{config::ServerConfig, services::*};
 use async_trait::async_trait;
@@ -27,12 +28,13 @@ use std::{
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio_util::sync::CancellationToken;
 
-/// 下載快取的上限。歌曲匯入完成後就會刪掉對應的檔案，留下的多半是失敗的工作。
+/// Upper limit of the download cache. A song's files are deleted once its import finishes, so what
+/// remains is mostly from failed jobs.
 const CACHE_MAX: u64 = 5 << 30;
 const DAY: Duration = Duration::from_secs(86_400);
 
 type Res<T> = Result<T, PipelineError>;
-/// 安裝 Python 環境時要求的剩餘空間，與 `WorkerEnv::ensure` 相同。
+/// Free space required when installing the Python environment, same as `WorkerEnv::ensure`.
 const PYTHON_SPACE: u64 = 9 << 30;
 fn folder_bytes(p: &std::path::Path) -> u64 {
     std::fs::read_dir(p)
@@ -50,7 +52,7 @@ fn ml(e: kara_ml::MlError) -> ApiError {
     ApiError::new(e.code(), e.to_string())
 }
 
-/// 一個工具的更新狀況。
+/// The update status of one tool.
 #[derive(Clone, Default)]
 struct ToolWork {
     now: Option<ToolUpdate>,
@@ -72,14 +74,14 @@ pub struct Importer {
     models: Arc<ModelStore>,
     tools: Tools,
     tool_work: Arc<Mutex<HashMap<Tool, ToolWork>>>,
-    /// 和匯入用的是同一個資料夾；安裝只從這裡開始。
+    /// The same folder that imports use; installation only starts from here.
     env: Arc<WorkerEnv>,
     env_work: Arc<Mutex<EnvWork>>,
     engine: Arc<Router>,
     settings: RwLock<AppSettings>,
     pipeline: RwLock<Arc<Pipeline>>,
     on_air: RwLock<Option<kara_pipeline::OnAir>>,
-    /// 換曲庫資料夾一次只做一個。
+    /// Only one library folder switch at a time.
     switching: tokio::sync::Mutex<()>,
     events: broadcast::Sender<ImportEvent>,
 }
@@ -87,7 +89,7 @@ impl Importer {
     pub async fn open(cfg: &ServerConfig, s: &AppSettings) -> Res<Arc<Self>> {
         let data = &cfg.data_dir;
         let cache = MediaCache::open(data.join("cache"))?;
-        // 只能在沒有匯入時清理，所以排在管線啟動之前。
+        // Cleanup is only safe when nothing is importing, so it runs before the pipeline starts.
         prune(&cache).await;
         let Stack { media, models, engine, pipeline, tools, .. } =
             Stack::open(data, &cfg.models_dir, s).await?;
@@ -124,7 +126,7 @@ impl Importer {
     fn settings(&self) -> AppSettings {
         self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
-    /// 模型與下載工具沿用，正在下載的模型不會中斷。
+    /// Models and download tools are kept, so a model being downloaded is not interrupted.
     async fn start(&self, s: &AppSettings) -> Res<Arc<Pipeline>> {
         let (root, data) = (PathBuf::from(&s.library_path), &self.data_dir);
         let library = tokio::task::spawn_blocking(move || Library::open(root))
@@ -149,7 +151,8 @@ impl Importer {
         }
         Ok(p)
     }
-    /// 在背景執行緒操作歌曲包。伺服器啟動後才放進資料夾的歌，匯入程式還不認得，先重新掃描。
+    /// Operates on a song package on a background thread. The import program does not yet know
+    /// songs put into the folder after the server started, so rescan first.
     async fn on_song<T: Send + 'static>(
         &self,
         id: &str,
@@ -165,7 +168,7 @@ impl Importer {
         .await;
         Ok(r.map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))??)
     }
-    /// 換曲庫資料夾：停下目前的工作，在新的資料夾繼續。
+    /// Switching library folders: stops the current work and continues in the new folder.
     async fn switch_library(&self) {
         let _one = self.switching.lock().await;
         let s = self.settings();
@@ -176,7 +179,7 @@ impl Importer {
         old.shutdown().await;
         match self.start(&s).await {
             Ok(p) => *self.pipeline.write().unwrap_or_else(|e| e.into_inner()) = p,
-            Err(e) => tracing::error!("無法在新的曲庫資料夾啟動匯入：{e}"),
+            Err(e) => tracing::error!("cannot start imports in the new library folder: {e}"),
         }
     }
 }
@@ -185,7 +188,7 @@ async fn prune(cache: &MediaCache) {
     if let Ok(n) = tokio::task::spawn_blocking(move || c.prune(CACHE_MAX)).await
         && n > 0
     {
-        tracing::info!("下載快取已清出 {} MB", n >> 20);
+        tracing::info!("freed {} MB of the download cache", n >> 20);
     }
 }
 fn forward(p: &Pipeline, events: &broadcast::Sender<ImportEvent>) {
@@ -383,7 +386,7 @@ impl ImportService for Importer {
     }
     async fn housekeeping(&self) {
         let due = self.pruned.lock().unwrap_or_else(|e| e.into_inner()).elapsed() >= DAY;
-        // 正在匯入就等下一個小時。
+        // If an import is running, wait for the next hour.
         if !due || self.now().list().iter().any(active) {
             return;
         }
@@ -407,7 +410,7 @@ impl MediaSearch for Importer {
         for (p, e) in &r.errors {
             tracing::warn!("search {p:?}: {e}");
         }
-        // 有一個平台成功就先給結果。
+        // If one platform succeeds, return its results first.
         match r.errors.into_iter().next() {
             Some((_, e)) if r.hits.is_empty() => Err(e.into()),
             _ => Ok(r.hits),
@@ -415,7 +418,7 @@ impl MediaSearch for Importer {
     }
     async fn resolve(&self, text: &str) -> SvcResult<Resolved> {
         let opts = kara_media::ResolveOptions::default();
-        // 用戶端離開頁面時停止還在執行的下載工具。
+        // Stops the download tool still running when the client leaves the page.
         let _stop = opts.cancel.clone().drop_guard();
         let r = self.media.sources(&self.settings().import)?.resolve(text, &opts, &|_| {}).await?;
         Ok(Resolved {
@@ -467,7 +470,8 @@ impl Archives for Importer {
         })
     }
 }
-/// 示範模式與測試用：真的讀寫 `.kara`，第一次使用時才開啟匯入程式。
+/// For demo mode and tests: really reads and writes `.kara`, opening the import program on first
+/// use.
 pub struct LazyArchives {
     cfg: ServerConfig,
     settings: AppSettings,
@@ -489,7 +493,7 @@ impl LazyArchives {
 impl Archives for LazyArchives {
     async fn export(&self, o: ExportOptions, p: Option<String>) -> SvcResult<Download> {
         let i = self.get().await?;
-        // 模擬的匯入直接改檔案，曲庫快取不會知道。
+        // Simulated imports change files directly, which the library cache does not know about.
         let x = i.now();
         tokio::task::spawn_blocking(move || x.library().rescan().map(drop))
             .await
@@ -525,7 +529,7 @@ impl ModelService for Importer {
             return Err(ApiError::new(ErrorCode::NotFound, "model not found"));
         }
         self.fetch(id.to_string());
-        // 讓背景工作先登記，回傳的狀態才會是下載中。
+        // Let the background task register first, so that the returned state is "downloading".
         tokio::task::yield_now().await;
         self.models.get(id).map_err(ml)
     }
@@ -622,7 +626,7 @@ impl ModelService for Importer {
         })
         .await
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
-        // 輕量等級使用內建的引擎，其他等級需要 Python。
+        // The light tier uses the built-in engine; other tiers need Python.
         let worker = matches!(tier, ModelTier::Max | ModelTier::Standard).then(|| {
             self.env.set_accelerator(accelerator_for(&self.engine.hardware().gpus, tier));
             let w = self.env_work.lock().unwrap_or_else(|e| e.into_inner());
@@ -653,7 +657,7 @@ impl ModelService for Importer {
                 Tool::Ffmpeg => true,
                 Tool::YtDlp | Tool::JsRuntime => all.features.online_import,
                 Tool::Uv => worker.as_ref().is_some_and(|w| w.state != ModelState::Ready),
-                // 建立連結時另外詢問
+                // Asked separately when creating the link
                 Tool::Cloudflared => false,
             };
             if !needed {
@@ -698,7 +702,7 @@ impl ModelService for Importer {
             .filter_map(|i| self.models.manifest().get(i))
             .map(ModelSpec::bytes)
             .sum();
-        // 安裝程式要求的剩餘空間。
+        // Free space required by the installer.
         if ids.iter().any(|i| i == downloads::PYTHON) && !self.env.is_ready() {
             need += PYTHON_SPACE;
         }
@@ -710,9 +714,9 @@ impl ModelService for Importer {
                 format!("{} MB needed, {} MB free", need >> 20, free >> 20),
             ));
         }
-        // 重新啟動後，等待中的匯入仍知道這些已經同意過。
+        // Imports still waiting after a restart know that these were already approved.
         self.models.permit(&ids);
-        // 工具先開始，Python 環境會等 uv。
+        // Tools start first; the Python environment waits for uv.
         for id in ids.iter().filter(|i| tool(i).is_ok()) {
             if let Err(e) = self.update_tool(id).await
                 && e.code != ErrorCode::Conflict
@@ -723,7 +727,7 @@ impl ModelService for Importer {
         if ids.iter().any(|i| i == downloads::PYTHON) {
             self.install_python();
         }
-        // 不用 start_download：它會一併下載清單上沒有的模型。
+        // Do not use start_download: it would also download models that are not on the list.
         for id in ids.into_iter().filter(|i| self.models.manifest().get(i).is_some()) {
             self.fetch(id);
         }
@@ -745,7 +749,8 @@ impl ModelService for Importer {
         if self.env_work.lock().unwrap_or_else(|e| e.into_inner()).progress.is_some() {
             return Err(busy());
         }
-        // 先確定裝得下：標記之後舊的環境就不能用了。安裝前會刪除舊的，那些空間算進來。
+        // Make sure it fits first: once marked, the old environment can no longer be used. The old
+        // one is deleted before installing, so that space counts.
         if let Some(free) = kara_ml::disk_free_bytes(self.models.root())
             && free < PYTHON_SPACE
         {
@@ -758,7 +763,7 @@ impl ModelService for Importer {
                 ));
             }
         }
-        // 畫質剛剛才改過時，這個等級可能沒有 Python。
+        // When the quality was only just changed, this tier may have no Python.
         let Some(r) = self.engine.begin_repair().await else {
             return Err(ApiError::new(
                 ErrorCode::FeatureDisabled,
@@ -876,13 +881,13 @@ fn tool(id: &str) -> SvcResult<Tool> {
         .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "tool not found"))
 }
 impl Importer {
-    /// 只下載這一個模型。
+    /// Downloads only this model.
     fn fetch(&self, id: String) {
         let m = self.models.clone();
         m.permit(std::slice::from_ref(&id));
         tokio::spawn(async move {
             if let Err(e) = m.ensure(&id, &TaskCtx::detached()).await {
-                tracing::warn!(model = %id, error = %e, "模型下載未完成");
+                tracing::warn!(model = %id, error = %e, "model download did not finish");
             }
         });
     }
@@ -921,7 +926,7 @@ impl Importer {
             if let Err(e) = r
                 && !matches!(e, kara_ml::MlError::Cancelled)
             {
-                tracing::warn!("Python 環境安裝失敗：{e}");
+                tracing::warn!("cannot install the Python environment: {e}");
                 w.error = Some(e.code());
             }
         });

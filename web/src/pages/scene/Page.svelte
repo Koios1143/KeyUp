@@ -41,14 +41,14 @@
   const now = $derived(all?.scenes.find((x) => x.id === all!.current)),
     pick = $derived(all?.scenes.find((x) => x.id === to) ?? now),
     here = $derived(pick?.id === all?.current);
-  /** 選到目前的情境時，比較的是目前的設定和預設值。 */
+  /** When the current scenario is selected, the current settings are compared with the defaults. */
   const next = $derived(
       pick && (here ? { native: pick.preset_native, settings: pick.preset } : pick),
     ),
     rows = $derived(now && next ? diff(now, next, s?.audio.mic_wiring === 'room') : []),
     after = $derived(next && adjusted(next, edit));
   const name = (x: Scenario) => t(`scene.name.${x}`);
-  /** 斜切的列。選中的往左突出。 */
+  /** Slanted rows. The selected one sticks out to the left. */
   const slant = $derived(h * 0.19),
     shape = $derived(
       w && h
@@ -90,7 +90,10 @@
     await tick();
     panel?.querySelector<HTMLElement>('li select, li button')?.focus();
   }
-  /** 主機這台的瀏覽器自己存了一份監聽設定，要一起換。 */
+  /**
+   * The browser on the host keeps its own copy of the monitoring settings, which must change
+   * together.
+   */
   function took(x: AppSettings) {
     if (isLoopback(location.hostname) && !session.info?.native_audio) mirror(x.audio);
   }
@@ -130,7 +133,7 @@
     if (!back && !reset && want.start === 'room' && want.online_rooms) await open();
     busy = false;
   }
-  /** 沒有開著的線上房間就開一個，然後到房間頁。 */
+  /** Open an online room if none is open, then go to the room page. */
   async function open() {
     try {
       if (!isOnline(room.room)) {

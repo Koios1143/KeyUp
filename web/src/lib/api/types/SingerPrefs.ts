@@ -3,10 +3,11 @@ import type { VoiceFx } from "./VoiceFx";
 
 export type SingerPrefs = { guide_level: number, fill_in: boolean, save_recordings: boolean, 
 /**
- * 成績是否讓同伺服器的人看到。
+ * Whether others on the same server can see the scores.
  */
 public_scores: boolean, 
 /**
- * 自己的麥克風效果；登入後唱歌時自動套用，null 用麥克風原本的設定。
+ * One's own microphone effects; applied automatically when singing while signed in. null
+ * uses the microphone's own settings.
  */
 fx?: VoiceFx | null, };

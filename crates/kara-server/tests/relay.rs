@@ -1,4 +1,4 @@
-//! 接力與唱完之後：分配句子、錄音開關、混音與刪除。
+//! Relay and after singing: line assignment, the recording switch, mixing and deletion.
 mod common;
 use common::*;
 use kara_core::*;
@@ -9,7 +9,7 @@ use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-/// 單聲道或立體聲的正弦波，16 位元 WAV。
+/// A mono or stereo sine wave, 16-bit WAV.
 fn tone(secs: f64, hz: f64, channels: u16) -> Vec<u8> {
     let (rate, n) = (48_000u32, (secs * 48_000.0) as u32);
     let bytes = n * channels as u32 * 2;
@@ -33,7 +33,7 @@ fn tone(secs: f64, hz: f64, channels: u16) -> Vec<u8> {
     }
     w
 }
-/// song-0 換成真的能解碼的音檔。
+/// Replace song-0 with audio that really decodes.
 fn playable() -> PathBuf {
     let dir = temp();
     let song = dir.join("library/song-0");
@@ -85,7 +85,8 @@ async fn the_lines_are_divided_until_the_song_starts() {
     let mut w = s.ws(json!({"kind": "stage", "token": o})).await;
     let two = slots(&s, &o, &[(&pa, "a"), (&pb, "b")]).await;
     let n = lines(&s, "song-0");
-    // 新房間預設接力，但點歌時選了幾個人而沒有選接力，就是一起唱。
+    // New rooms default to relay, but choosing several people at request time without choosing
+    // relay means singing together.
     w.send(json!({"type": "set_mode", "mode": "split"})).await;
     w.send(
         json!({"type": "enqueue", "song_id": "song-1", "key": null, "next": false, "singers": two}),
@@ -101,22 +102,22 @@ async fn the_lines_are_divided_until_the_song_starts() {
     let (item, id) = (&r["queue"][1], r["queue"][1]["id"].clone());
     let plan = item["relay"]["plan"].as_str().unwrap().to_string();
     assert!(plan.len() == n && plan.contains('a') && plan.contains('b'), "{plan}");
-    // 接力預設要錄，每個人都看得到自己在裡面。
+    // A relay is recorded by default, and everyone can see they are in it.
     assert_eq!((&item["record"], &item["unrecorded"]), (&json!(true), &json!([])));
-    // 自己分配：長度要和歌詞相同。
+    // Manual assignment: the length must match the lyrics.
     let custom = |p: &str| json!({"type": "set_relay", "item_id": id, "relay": {"order": "custom", "plan": p}});
     w.send(custom("ab")).await;
     assert_eq!(w.error().await, "invalid_input");
     let mine = "b*".to_string() + &"a".repeat(n - 2);
     w.send(custom(&mine)).await;
     w.room("own plan", |r| r["queue"][1]["relay"]["plan"] == mine).await;
-    // 改回一起唱，錄音跟著回到平常的預設。
+    // Change back to singing together, and recording returns to the usual default.
     w.send(json!({"type": "set_relay", "item_id": id, "relay": null})).await;
     w.room("together", |r| r["queue"][1]["relay"].is_null() && r["queue"][1]["record"] == false)
         .await;
     w.send(custom(&mine)).await;
     w.room("relay again", |r| r["queue"][1]["relay"]["plan"] == mine).await;
-    // 開始唱之後不能重新分配，同一個聲部可以換人。
+    // Lines cannot be reassigned after singing starts, but the person on a part can be changed.
     w.send(json!({"type": "play_now", "item_id": id})).await;
     w.send(json!({"type": "play"})).await;
     w.room("singing", |r| r["phase"] == "singing" && r["current"]["id"] == id).await;
@@ -129,7 +130,7 @@ async fn the_lines_are_divided_until_the_song_starts() {
     s.stop().await;
 }
 
-/// 任何人都能替別人退出錄音，改回要錄只有本人可以。
+/// Anyone can opt others out of recording; only the person themselves can turn it back on.
 #[tokio::test]
 async fn only_the_singer_agrees_to_be_recorded() {
     let s = start(Opts {
@@ -157,7 +158,8 @@ async fn only_the_singer_agrees_to_be_recorded() {
     s.stop().await;
 }
 
-/// 唱完：同一次演唱的人都看得到，可以混音；有人刪掉自己的錄音後，舊的混音也不留。
+/// After singing: everyone in that performance can see it and mix it; after someone deletes their
+/// recording, old mixes are not kept either.
 #[tokio::test]
 async fn a_take_can_be_heard_mixed_and_deleted() {
     let s = start(Opts { dir: Some(playable()), patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;
@@ -224,7 +226,8 @@ async fn a_take_can_be_heard_mixed_and_deleted() {
         s.post(&format!("/performances/{ix}/mix"), Some(&a), mix(json!([one("other")]))).await.0,
         400
     );
-    // 只要一段：比整首短，超出歌曲或太短時拒絕；兩端都在歌曲外緣時就是整首。
+    // Just one section: shorter than the whole song; refused when outside the song or too short;
+    // with both ends at the song's edges it is the whole song.
     let part = |more: Value| {
         let mut m = mix(json!([one(&ix), one(&iy)]));
         m.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
@@ -264,7 +267,8 @@ async fn a_take_can_be_heard_mixed_and_deleted() {
             "{bad}"
         );
     }
-    // B 刪除錄音：B 的句子改用原唱補，舊的混音不能再下載，A 的錄音還在。
+    // B deletes their recording: B's lines are filled with the original vocals, the old mix can no
+    // longer be downloaded, and A's recording remains.
     assert_eq!(
         s.call(Method::DELETE, &format!("/performances/{iy}/recording"), Some(&b), Value::Null)
             .await
@@ -286,7 +290,9 @@ async fn a_take_can_be_heard_mixed_and_deleted() {
     s.stop().await;
 }
 
-/// 一起唱的歌：只錄自己同意的人，別人打開整首的開關不能代替他。退出的人換下來再換回去還是不錄。
+/// A song sung together: only those who agreed are recorded, and someone else turning on the
+/// whole-song switch cannot stand in for them. Someone who opted out stays unrecorded even after
+/// being swapped out and back in.
 #[tokio::test]
 async fn nobody_agrees_for_somebody_else() {
     let s = start(Opts { patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "can_control": "everyone"}}), ..Default::default() }).await;
@@ -312,40 +318,43 @@ async fn nobody_agrees_for_somebody_else() {
     let whole = |on: bool| json!({"type": "set_record", "item_id": id, "on": on});
     let person =
         |p: &str, on: bool| json!({"type": "set_record", "item_id": id, "on": on, "profile_id": p});
-    // A 用手機打開：只替自己同意
+    // A turns it on from a phone: agrees only for themselves
     phone_a.send(whole(true)).await;
     assert!(wait(|| state(0) == (true, ids(&[&pb, &pc]))).await, "{:?}", state(0));
-    // 主機的畫面打開：沒有自己裝置的 C 也算，拿著手機的 B 要自己按
+    // Turned on from the host screen: C, who has no device of their own, counts too; B, who has a
+    // phone, must press it themselves
     stage.send(whole(true)).await;
     assert!(wait(|| state(0) == (true, ids(&[&pb]))).await, "{:?}", state(0));
     phone_b.send(person(&pb, true)).await;
     assert!(wait(|| state(0) == (true, vec![])).await);
-    // B 退出後換下來再換回來
+    // B opts out, is swapped out and then back in
     phone_b.send(person(&pb, false)).await;
     assert!(wait(|| state(0) == (true, ids(&[&pb]))).await);
     let update = |v: &[Value]| json!({"type": "update_item", "item_id": id, "key": null, "rate": null, "scoring": null, "singers": v});
     stage.send(update(&[all[0].clone()])).await;
     assert!(wait(|| state(0) == (true, vec![])).await);
-    // 開關動過之後才加入的人也要自己同意；退出的人即使改成接力也不錄
+    // Someone joining after the switch was touched must agree too; someone who opted out is not
+    // recorded even if it changes to a relay
     let (_, pd) = s.account("D", Role::Member).await;
     let more = [all[0].clone(), all[1].clone(), slots(&s, &o, &[(&pd, "c")]).await.remove(0)];
     stage.send(update(&more)).await;
     assert!(wait(|| state(0) == (true, ids(&[&pb, &pd]))).await, "{:?}", state(0));
     stage.send(json!({"type": "set_relay", "item_id": id, "relay": {"order": "line"}})).await;
     assert!(wait(|| state(0) == (true, ids(&[&pb]))).await, "{:?}", state(0));
-    // 接力裡，自己重新打開整首的開關不等於收回退出
+    // In a relay, turning the whole-song switch on again yourself does not undo opting out
     for on in [false, true] {
         phone_b.send(whole(on)).await;
         assert!(wait(|| state(0) == (on, ids(&[&pb]))).await, "{:?}", state(0));
     }
-    // 點歌時就選了要錄，規則相同
+    // Choosing to record at request time follows the same rules
     phone_a.send(add(Value::Null, json!(true))).await;
     assert!(wait(|| s.app().rooms.local().lock().room.queue.len() == 2).await);
     assert_eq!(state(1), (true, ids(&[&pb, &pc])));
     s.stop().await;
 }
 
-/// 沒有登入的臨時訪客沒有帳號可以管理錄音，接力也不錄他。
+/// A temporary guest who is not signed in has no account to manage recordings, so a relay does not
+/// record them either.
 #[tokio::test]
 async fn visitors_without_an_account_are_never_recorded() {
     let s = start(Opts { patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "can_control": "everyone"}}), ..Default::default() }).await;
@@ -371,7 +380,8 @@ async fn visitors_without_an_account_are_never_recorded() {
     s.stop().await;
 }
 
-/// 唱的時候歌詞改了句數：正在唱的分配不變，再唱一次才照新的分。
+/// The line count of the lyrics changed while singing: the current assignment stays, and only
+/// singing again assigns by the new lines.
 #[tokio::test]
 async fn new_lyrics_wait_for_the_next_time() {
     let s = start(Opts {
@@ -424,7 +434,8 @@ async fn new_lyrics_wait_for_the_next_time() {
     s.stop().await;
 }
 
-/// 再唱一次是另一次演唱：錄音不會疊在一起。只有項目編號的舊成績照樣讀得到。
+/// Singing again is a separate performance: recordings do not pile onto each other. Old scores with
+/// only an item id can still be read.
 #[tokio::test]
 async fn singing_again_is_another_take() {
     let s = start(Opts { patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;
@@ -494,7 +505,7 @@ async fn singing_again_is_another_take() {
     s.stop().await;
 }
 
-/// 混音把錄音的內容原樣寫出；`mix` 等到放行才寫完。
+/// Mixing writes out the recording content unchanged; `mix` does not finish writing until released.
 #[derive(Default)]
 struct Slow {
     begun: Notify,
@@ -545,7 +556,8 @@ impl Takes for Slow {
         Ok(vec![0.0; v.len()])
     }
 }
-/// 錄音換掉或刪除之後，之前算好的與正在算的都不能再拿到。
+/// After a recording is replaced or deleted, neither previously computed results nor ones being
+/// computed can be fetched.
 #[tokio::test]
 async fn rendered_files_follow_the_recording() {
     let slow = Arc::new(Slow::default());
@@ -588,11 +600,11 @@ async fn rendered_files_follow_the_recording() {
     let rendered = || std::fs::read_dir(s.dir.join("takes")).into_iter().flatten().count();
     put(1).await;
     assert!(voice().await.iter().all(|b| *b == 1) && rendered() == 1);
-    // 同樣大小、同樣檔名的另一份錄音
+    // Another recording with the same size and file name
     put(2).await;
     assert_eq!(rendered(), 0, "the old voice is gone");
     assert!(voice().await.iter().all(|b| *b == 2));
-    // 混音算到一半時刪除錄音
+    // Delete the recording while the mix is half done
     let mix = json!({"instrumental": 1.0, "backing": 0.0, "lead": 0.0, "fill": false, "voices": [{"performance_id": id, "gain": 1.0, "delay_ms": 0.0}], "format": "flac"});
     let making = tokio::spawn(send(
         s.req(Method::POST, &format!("/performances/{id}/mix")).bearer_auth(&o).json(&mix),

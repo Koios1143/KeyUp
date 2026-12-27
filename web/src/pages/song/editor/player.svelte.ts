@@ -6,19 +6,22 @@ export type Source = (typeof SOURCES)[number];
 export const RATES = [0.25, 0.5, 0.6, 0.75, 0.85, 1, 1.25];
 type Segment = { a: number; b: number; loop: boolean };
 
-/** 編輯器自己的播放器：一次只播一個音軌，換軌時接著同一個位置。放慢時保持音高。 */
+/**
+ * The editor's own player: plays one track at a time and keeps the position when switching tracks.
+ * Pitch is preserved when slowed down.
+ */
 export class Player {
   playing = $state(false);
   waiting = $state(false);
   failed = $state(false);
   source = $state<Source>('original');
   rate = $state(1);
-  /** 給文字顯示用，約每秒更新 10 次；畫面動畫請用 `now()`。 */
+  /** For text display, updated about 10 times per second; use `now()` for animation. */
   at = $state(0);
   sources = $state.raw<Source[]>([]);
   segment = $state.raw<Segment | null>(null);
   duration = 0;
-  /** 每個畫面更新呼叫一次（只在播放時）。 */
+  /** Called once per frame (only during playback). */
   onframe: () => void = () => {};
   private els = new Map<Source, HTMLAudioElement>();
   private urls = new Map<Source, string>();
@@ -65,7 +68,10 @@ export class Player {
     });
     return el;
   }
-  /** 目前位置（毫秒）。瀏覽器回報的時間更新較慢時，以經過的時間補上。 */
+  /**
+   * Current position (milliseconds). When the time reported by the browser updates slowly, fill in
+   * with the elapsed time.
+   */
   now(): number {
     const el = this.el;
     if (!el || !this.playing) return this.pos;
@@ -163,7 +169,7 @@ export class Player {
     if (this.playing) this.pause();
     else void this.play(seg);
   }
-  /** 使用者跳到某處：離開正在播放的片段。 */
+  /** The user jumped somewhere: leave the segment being played. */
   seek(ms: number) {
     const t = Math.min(this.duration, Math.max(0, ms));
     if (this.segment && (t < this.segment.a || t > this.segment.b)) this.segment = null;

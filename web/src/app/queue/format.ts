@@ -5,7 +5,7 @@ export const hhmm = (ms: number) => {
   const d = new Date(ms);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
-/** 總長度：「48 分鐘」「1 小時 12 分」。 */
+/** Total length: "48 minutes", "1 hour 12 minutes". */
 export const span = (ms: number) => {
   const m = Math.max(1, Math.round(ms / 60000));
   return m < 60 ? t('queue.min', { m }) : t('queue.hour_min', { h: Math.floor(m / 60), m: m % 60 });
@@ -24,5 +24,5 @@ export const jobText = (j: ImportJob) =>
             : t(j.library_song ? 'queue.fetching_n' : 'queue.processing_n', {
                 n: Math.round(j.progress * 100),
               });
-/** 歌單預設名稱用的日期：「12月24日」。 */
+/** The date used in default playlist names: "December 24". */
 export const today = () => new Date().toLocaleDateString(lang(), { month: 'long', day: 'numeric' });

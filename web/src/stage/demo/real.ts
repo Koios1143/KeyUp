@@ -1,10 +1,12 @@
 /**
- * 用曲庫裡的一首真歌看舞台：`/stage?real=<資料夾網址>`，資料夾有 song.json、chart.json 與影片、封面、音軌。只在 mock 模式使用。
- * 時間與音高照原來的，歌詞換成自編、字數相同的句子，截圖裡不會出現原本的歌詞。
+ * View the stage with a real song from the library: `/stage?real=<folder URL>`, where the folder
+ * has song.json, chart.json, and the video, cover and audio tracks. Used only in mock mode.
+ * Timing and pitch are kept, and the lyrics are replaced with invented lines of the same character
+ * count, so the original lyrics never appear in screenshots.
  */
 import type { Chart, F0Track, Song } from '@/lib/api/types';
 
-/** 自編的句子，`漢(かん)` 是讀音；後面是翻譯。 */
+/** Invented lines, where `漢(かん)` marks a reading; the translation follows. */
 const LINES = [
   '灯(とも)る窓(まど)辺(べ)|亮著燈的窗邊',
   '夜(よる)をほどく|解開夜色',
@@ -31,7 +33,7 @@ const LINES = [
   };
 });
 
-/** 示範用的簡單羅馬字；真歌的羅馬字由伺服器產生。 */
+/** Simple romanization for the demo; for real songs the server generates it. */
 const ROWS: [string, string][] = [
   ['あいうえお', ' '],
   ['かきくけこ', 'k'],
@@ -77,7 +79,10 @@ const romaji = (s: string) =>
     .map((x) => KANA.get(x) ?? '')
     .join('');
 
-/** 每一句換成同樣字數的自編句子；沒有剛好的長度時接兩句再裁切。相鄰的句子不重複。 */
+/**
+ * Replace each line with an invented line of the same character count; when no length fits exactly,
+ * join two and trim. Adjacent lines do not repeat.
+ */
 export function invent(chart: Chart): Chart {
   const used = new Map<number, number>();
   return {
@@ -117,7 +122,10 @@ export function invent(chart: Chart): Chart {
   };
 }
 
-/** 模擬伺服器要在畫面載入前就有資料，所以用同步請求；只有開發時會執行。 */
+/**
+ * The mock server needs data before the screen loads, so it uses synchronous requests; this runs
+ * only in development.
+ */
 const read = <T>(url: string): T | null => {
   try {
     const x = new XMLHttpRequest();

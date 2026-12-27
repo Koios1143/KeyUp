@@ -1,4 +1,7 @@
-/** 只供 loopback 測試使用的頁面，不在正式建置中。每個分頁是一位成員，用 BroadcastChannel 代替伺服器轉送 signal。 */
+/**
+ * A page only for the loopback test, not part of production builds. Each tab is one member, with
+ * BroadcastChannel in place of the server relaying signals.
+ */
 import type { ClientMessage, Member, PitchFrame, Room } from '../../api/types';
 import { Rtc } from '../rtc.svelte';
 
@@ -126,7 +129,8 @@ document.getElementById('go')!.onclick = async () => {
   await ctx.audioWorklet.addModule(
     URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })),
   );
-  // 圖形時間 ↔ 實際時間：取最近觀察到的最大差，排除渲染提前量的抖動。
+  // Graph time to real time: take the largest recently observed difference, which removes jitter in
+  // how far ahead rendering runs.
   const pairs: number[] = [];
   setInterval(() => {
     pairs.push(wall() - ctx.currentTime * 1000);
@@ -179,7 +183,7 @@ document.getElementById('go')!.onclick = async () => {
     if (!phoneTest) rtc.joinCall();
   }
   if (singing.includes(me) && q.get('real') === null) rtc.useStream(dest.stream);
-  // 手機麥克風預設不播出，所以直接接到偵測器。
+  // Phone microphones are not played by default, so connect straight to the detector.
   if (phoneTest && !me.startsWith('ph')) {
     let on = false;
     setInterval(() => {
@@ -236,7 +240,7 @@ Object.assign(window, {
       out.pair = e.peer.pc.getTransceivers().length;
       return out;
     },
-    /** 收到的聲音封包，以及自己的麥克風有沒有交給任何人 */
+    /** Audio packets received, and whether the local microphone was handed to anyone */
     inbound: async () => {
       let packets = 0,
         sending = 0;
@@ -250,7 +254,7 @@ Object.assign(window, {
       }
       return { packets, sending };
     },
-    /** 改過的用戶端：直接打招呼要求連線 */
+    /** A modified client: greets directly to ask for a connection */
     knock: (to: string) =>
       bus.postMessage({ to, from: me, data: JSON.stringify({ t: 'hi', s: 'rogue', r: null }) }),
     gone: () => gone,

@@ -1,7 +1,8 @@
-//! `.kuskin` 檔：一個 ZIP，裡面是 `skin.json` 與固定資料夾裡的檔案。
-//!
-//! 和 `.kara` 一樣：檔名用允許清單，解開前後都限制大小，每個檔案都看內容判斷格式，
-//! 圖片與音效重新編碼。解到暫存資料夾，全部成功才改成正式的名稱。
+//! The `.kuskin` file: a ZIP containing `skin.json` and files in fixed folders.
+//! As with `.kara`: filenames are checked against an allowlist, size is limited before and after
+//! unpacking, each file's format is judged by its content, and images and sound effects are
+//! re-encoded. Unpack into a temporary folder and rename to the final name only when everything
+//! succeeds.
 use super::{css, sound};
 use crate::{
     error::{ApiResult, AppError},
@@ -17,17 +18,18 @@ use std::{
 use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub const FORMAT: u64 = 1;
-/// 一個 skin 全部的檔案，匯入前後都不能超過。
+/// The total of all files in a skin must not exceed this, before or after import.
 pub const MAX_BYTES: u64 = 100 << 20;
 pub const MAX_FILES: usize = 200;
 const MAX_JSON: u64 = 64 << 10;
 const MAX_NOTE: u64 = 64 << 10;
-/// 壓縮得比這個倍數還小的大檔不接受。
+/// Large files compressed smaller than this ratio are rejected.
 const MAX_RATIO: u64 = 200;
 pub const INFO: &str = "skin.json";
 pub const STYLE: &str = "style.css";
 
-/// 檔案的用途。副檔名不影響：同一個位置只有一個檔案，格式看內容。
+/// The role of a file. The extension does not matter: each slot holds one file, and the format is
+/// judged by content.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Slot {
     Rank,
@@ -37,11 +39,11 @@ pub enum Slot {
     Sound,
     Image,
     Style,
-    /** 授權與說明 */
+    /** License and description */
     Note,
 }
 impl Slot {
-    /// `style.css` 能不能用這個檔案。
+    /// Whether `style.css` can use this file.
     pub fn in_css(self) -> bool {
         matches!(self, Slot::Rank | Slot::Judge | Slot::Background | Slot::Font | Slot::Image)
     }
@@ -59,14 +61,14 @@ const JUDGES: [&str; 3] = ["perfect", "great", "good"];
 const SOUNDS: [&str; 6] = ["select", "confirm", "countdown", "start", "result", "rank_up"];
 const NOTES: [&str; 3] = ["license", "readme", "credits"];
 
-/// 去掉副檔名並改成小寫。同一個檔案在不同寫法下得到相同的名字。
+/// Drop the extension and lowercase. The same file written differently gets the same name.
 pub fn stem(path: &str) -> String {
     path.rsplit_once('.')
         .filter(|(_, e)| !e.contains('/'))
         .map_or(path, |x| x.0)
         .to_ascii_lowercase()
 }
-/// 只接受固定的資料夾與檔名；其他名稱是 None。
+/// Only fixed folders and filenames are accepted; any other name is None.
 pub fn slot(path: &str) -> Option<Slot> {
     let (name, ext) = path.rsplit_once('.').filter(|(_, e)| !e.contains('/')).unwrap_or((path, ""));
     if ext.len() > 5 || !ext.bytes().all(|b| b.is_ascii_alphanumeric()) {
@@ -89,7 +91,7 @@ pub fn slot(path: &str) -> Option<Slot> {
     {
         return None;
     }
-    // Windows 不能用這些名字當檔名。
+    // Windows cannot use these names as filenames.
     if matches!(n, "con" | "prn" | "aux" | "nul")
         || (n.len() == 4
             && (n.starts_with("com") || n.starts_with("lpt"))
@@ -116,7 +118,8 @@ fn font(b: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// 檢查並轉換一個檔案。回傳要存的內容與說明；`style.css` 另外檢查，因為要先知道有哪些檔案。
+/// Check and convert one file. Returns the content to store and its description; `style.css` is
+/// checked separately, because the existing files must be known first.
 pub fn accept(path: &str, bytes: Vec<u8>) -> ApiResult<(SkinFile, Vec<u8>)> {
     let s = slot(path).ok_or_else(|| AppError::new(ErrorCode::SkinInvalid, "unexpected file"))?;
     if bytes.len() as u64 > s.limit() {
@@ -125,7 +128,7 @@ pub fn accept(path: &str, bytes: Vec<u8>) -> ApiResult<(SkinFile, Vec<u8>)> {
     let (mut width, mut height, mut duration_ms) = (None, None, None);
     let (bytes, ext) = match s {
         Slot::Rank | Slot::Judge | Slot::Image | Slot::Background => {
-            // 其他格式（例如 GIF）不接受，和輪播背景一樣。
+            // Other formats (such as GIF) are not accepted, same as slideshow backgrounds.
             if !(bytes.starts_with(&[0xFF, 0xD8, 0xFF])
                 || bytes.starts_with(b"\x89PNG\r\n\x1a\n")
                 || (bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP")))
@@ -175,7 +178,7 @@ pub fn accept(path: &str, bytes: Vec<u8>) -> ApiResult<(SkinFile, Vec<u8>)> {
     ))
 }
 
-/// `skin.json` 的內容。
+/// The contents of `skin.json`.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Info {
     #[serde(default)]
@@ -185,12 +188,13 @@ struct Info {
     author: String,
     #[serde(default)]
     version: String,
-    /// 製作時的 KeyUp 版本。
+    /// The KeyUp version it was made with.
     #[serde(default)]
     app: String,
     #[serde(default)]
     theme: SkinTheme,
-    /// 有哪些部分，給人看的；匯入時依檔案與設定判斷。
+    /// Which parts it has, for people to read; on import this is determined from the files and
+    /// settings.
     #[serde(default)]
     parts: Vec<serde_json::Value>,
 }
@@ -247,13 +251,15 @@ pub fn check_theme(t: &SkinTheme) -> ApiResult<()> {
 fn damaged(m: impl std::fmt::Display) -> AppError {
     AppError::new(ErrorCode::SkinInvalid, format!("damaged skin: {m}"))
 }
-/// 指出是哪個檔案。
+/// Point out which file it is.
 pub fn at(mut e: AppError, path: &str) -> AppError {
     e.0.file = Some(clean_text(path, 100));
     e
 }
 
-/// 目錄有幾筆要先看過，zip 函式庫會把整份目錄讀進記憶體。目錄記錄必須在檔案最後面，前面緊接著目錄，函式庫才會用同一筆。
+/// Check the number of directory entries first, because the zip library reads the whole directory
+/// into memory. The end record must be at the very end of the file with the directory immediately
+/// before it, so the library uses the same record.
 fn check_end(r: &mut (impl Read + Seek)) -> ApiResult<()> {
     let len = r.seek(SeekFrom::End(0))?;
     let mut e = [0u8; 22];
@@ -283,7 +289,7 @@ fn check_end(r: &mut (impl Read + Seek)) -> ApiResult<()> {
     }
     Ok(())
 }
-/// 系統自己加進 ZIP 的檔案。
+/// Files the operating system adds to a ZIP on its own.
 fn junk(n: &str) -> bool {
     n.ends_with('/')
         || n.starts_with("__MACOSX/")
@@ -298,7 +304,7 @@ pub struct Unpacked {
     pub files: Vec<SkinFile>,
     pub css: bool,
 }
-/// 把檔案解到 `dir`。失敗時由呼叫的人刪除資料夾。
+/// Unpack the files into `dir`. On failure the caller deletes the folder.
 pub fn unpack(mut r: impl Read + Seek, dir: &Path) -> ApiResult<Unpacked> {
     check_end(&mut r)?;
     let mut zip = ZipArchive::new(r).map_err(damaged)?;
@@ -330,7 +336,7 @@ pub fn unpack(mut r: impl Read + Seek, dir: &Path) -> ApiResult<Unpacked> {
     if names.len() > MAX_FILES {
         return Err(AppError::new(ErrorCode::SkinLimit, "too many files"));
     }
-    // 壓縮整個資料夾時，外面會多一層。
+    // Compressing a whole folder adds one extra level on the outside.
     let root = names
         .iter()
         .find(|(_, n)| n == INFO)
@@ -348,7 +354,7 @@ pub fn unpack(mut r: impl Read + Seek, dir: &Path) -> ApiResult<Unpacked> {
         if f.size() > max {
             return Err(large());
         }
-        // 標頭寫的大小不一定是真的。
+        // The size written in the header is not necessarily true.
         let mut b = vec![];
         f.take(max + 1).read_to_end(&mut b).map_err(|e| at(damaged(e), name))?;
         if b.len() as u64 > max { Err(large()) } else { Ok(b) }
@@ -382,7 +388,7 @@ pub fn unpack(mut r: impl Read + Seek, dir: &Path) -> ApiResult<Unpacked> {
             style = Some(b);
             continue;
         }
-        // 固定的資料夾與檢查過的檔名，不會離開 `dir`。
+        // Fixed folders and checked filenames cannot leave `dir`.
         let to = dir.join(&f.path);
         if let Some(p) = to.parent() {
             std::fs::create_dir_all(p)?;
@@ -424,7 +430,7 @@ pub fn check_css(text: &str, exists: &dyn Fn(&str) -> bool) -> ApiResult<String>
     })
 }
 
-/// 圖片、音效與字型本來就壓縮過，只有文字再壓縮。
+/// Images, sound effects and fonts are already compressed; only text is compressed again.
 pub fn pack(skin: &Skin, dir: &Path) -> ApiResult<Vec<u8>> {
     let mut z = ZipWriter::new(Cursor::new(vec![]));
     let zipped = |e: zip::result::ZipError| AppError::internal(e);
@@ -586,7 +592,7 @@ mod tests {
                 .find(|f| f.path == p)
                 .unwrap_or_else(|| panic!("{p} missing in {:?}", u.files))
         };
-        // 透明的圖保留透明並縮小，背景改成 JPEG
+        // Transparent images stay transparent and are shrunk; the background becomes JPEG
         assert_eq!(
             (
                 find("ranks/s.png").width,
@@ -611,7 +617,7 @@ mod tests {
             updated_at: 0.0,
         };
         let b = open(pack(&skin, &d.0).unwrap()).unwrap();
-        // 很短的音效也要讀得回來
+        // Very short sound effects must be readable back too
         for ms in [20, 80, 300] {
             let a = super::super::sound::encode(wav(ms)).unwrap();
             assert!(super::super::sound::encode(a.0).unwrap().1 >= ms as f64, "{ms}");
@@ -688,7 +694,7 @@ mod tests {
             );
         }
         assert_eq!(code(b"hello, this is certainly not a zip".to_vec()).0, SkinInvalid);
-        // 檔案後面多出東西、目錄被改過
+        // Extra data after the file, a tampered directory
         let mut z = build(&[j]);
         z.extend(b"tail");
         assert_eq!(code(z).0, SkinInvalid);

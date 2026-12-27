@@ -1,4 +1,4 @@
-//! 使用情境：一次換完、記住、不越過安全規則。
+//! Usage scenarios: switch everything at once, remember it, and never cross the security rules.
 mod common;
 use common::*;
 use kara_core::*;
@@ -33,7 +33,7 @@ async fn the_preview_is_exactly_what_happens() {
         assert_eq!((st, &now["scenario"]), (200, &json!(id)), "{now}");
         let after = s.get("/settings/scenes", Some(&owner)).await.1;
         assert_eq!((&after["current"], &scene(&after, id)["settings"]), (&json!(id), want));
-        // 不在清單上的一項都沒動，檔案和回應一致。
+        // Nothing outside the list was touched, and the file and response agree.
         for (p, keys) in [
             ("/audio", &["engine", "monitor"][..]),
             ("/party", &["fair_queue", "max_per_person", "autoplay", "show_result_ms"]),
@@ -67,7 +67,7 @@ async fn the_preview_is_exactly_what_happens() {
             (&now["scenario"], &now["features"], &now["scenes"])
         );
     }
-    // 情境與首頁只告訴擁有者。
+    // The scenario and home page are told only to the owner.
     assert_eq!(s.get("/info", Some(&owner)).await.1["scenario"], "party");
     assert!(s.get("/info", Some(&member)).await.1["scenario"].is_null());
     s.stop().await;
@@ -102,7 +102,7 @@ async fn changes_come_back_with_the_scene() {
     assert_eq!(scene(&s.get("/settings/scenes", Some(&owner)).await.1, "friends")["used"], true);
     let (_, v) = go(&s, &owner, json!({"scenario": "friends", "reset": true})).await;
     assert_eq!(v["start"], "room");
-    // 打錯的欄位、無效的值都不會換一半。
+    // Mistyped fields and invalid values never apply halfway.
     for bad in [
         json!({"scenario": "party", "adjust": {"lann": true}}),
         json!({"scenario": "party", "adjust": {"max_per_person": 0}}),
@@ -128,7 +128,7 @@ async fn opening_the_network_still_needs_a_long_pin() {
     let (st, v) = go(&s, &owner, json!({"scenario": "party"})).await;
     assert_eq!((st, v["code"].as_str()), (400, Some("pin_too_short")));
     assert_ne!(s.get("/settings", Some(&owner)).await.1["scenario"], "party");
-    // 不開放網路就不需要。
+    // Not needed when the network is not opened.
     assert_eq!(go(&s, &owner, json!({"scenario": "party", "adjust": {"lan": false}})).await.0, 200);
     s.stop().await;
 }
@@ -143,7 +143,7 @@ async fn old_files_and_leaving_friends() {
         (a.scenario, a.start, a.party.show_result_ms, a.scenes.len(), a.network.lan),
         (Scenario::Console, StartPage::Songs, 9000, 0, true)
     );
-    // 離開「跟遠方朋友」時線上房間會關閉。
+    // Online rooms close when leaving "friends".
     let s = start(Opts::default()).await;
     let owner = s.owner().await.0;
     go(&s, &owner, json!({"scenario": "friends"})).await;

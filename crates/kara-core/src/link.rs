@@ -1,4 +1,4 @@
-//! 給外面的朋友用的邀請連結。
+//! Invitation links for friends outside.
 use crate::PlanItem;
 
 model! {
@@ -6,11 +6,12 @@ model! {
     pub enum LinkState {
         #[default]
         Off,
-        /// 要先下載工具，等房主同意。內容在 [`LinkStatus::tool`]。
+        /// Tools need to be downloaded first, pending the owner's consent. Details are in
+        /// [`LinkStatus::tool`].
         NeedsDownload,
         Downloading,
         Starting,
-        /// 已經從外面確認連得到。
+        /// Confirmed reachable from outside.
         Ready,
         Failed,
     }
@@ -18,22 +19,23 @@ model! {
 model! {
     pub enum LinkProblem {
         DownloadFailed,
-        /// 這個系統沒有可用的工具。
+        /// No usable tool for this system.
         Unsupported,
-        /// 連不到提供連結的服務，通常是這台電腦沒有網路。
+        /// The link service cannot be reached, usually because this computer has no network.
         NoInternet,
-        /// 有網路，但網路不允許建立通道，常見於公司與學校。
+        /// There is a network, but it does not allow creating a tunnel, which is common at
+        /// companies and schools.
         Blocked,
-        /// 對方暫時不再發連結。
+        /// The provider is temporarily not issuing links.
         Busy,
-        /// 網址存在，但沒有回應。
+        /// The URL exists but does not respond.
         NotAnswering,
-        /// 工具一直自己結束。
+        /// The tool keeps exiting on its own.
         Stopped,
-        /// 找不到這個網域。
+        /// The domain cannot be found.
         NoName,
         BadCertificate,
-        /// 有回應，但不是這台 KeyUp，例如別的網站或登入頁。
+        /// Something responds, but it is not this KeyUp, e.g. another website or a sign-in page.
         NotThisServer,
     }
 }
@@ -42,18 +44,19 @@ model! {
     #[serde(default)]
     pub struct LinkStatus {
         pub state: LinkState,
-        /// 可以傳給朋友的網址，沒有路徑。
+        /// The URL that can be sent to friends, without a path.
         pub url: Option<String>,
         pub problem: Option<LinkProblem>,
-        /// 給房主看的技術細節，英文。
+        /// Technical details for the owner, in English.
         pub detail: Option<String>,
         pub tool: Option<PlanItem>,
-        /// 這次開啟期間換過網址，之前傳出去的已經失效。
+        /// The URL changed while the link was open; previously shared ones no longer work.
         pub changed: bool,
     }
 }
 model! {
-    /// 從這台電腦連自己的網址的結果。沒有 `problem` 就是連得到。
+    /// The result of connecting to this computer's own URL from this computer. No `problem` means
+    /// it is reachable.
     pub struct AddressCheck {
         pub url: String,
         #[serde(default)]

@@ -6,7 +6,7 @@ vi.mock('./analysis.worker?worker', async () => ({
 }));
 vi.mock('./player.worklet?worker&url', () => ({ default: 'player.js' }));
 vi.mock('./voice', async () => (await import('./testing/audio')).fakeVoice());
-/** 有值時由測試決定每個檔案什麼時候讀完。 */
+/** When set, the test decides when each file finishes loading. */
 const files = vi.hoisted(() => ({
   held: null as null | { url: string; end: () => void; signal: AbortSignal }[],
 }));

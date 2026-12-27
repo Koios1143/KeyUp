@@ -12,7 +12,7 @@ StandardInput=tty
 StandardOutput=journal
 UtmpIdentifier=tty1
 UtmpMode=user
-# EnvironmentFile 內可用 KARAOKE_KIOSK_URL 指定其他主機
+# KARAOKE_KIOSK_URL in the EnvironmentFile can point to another host
 EnvironmentFile=-/etc/karaoke.env
 ExecStart=/usr/local/bin/karaoke-kiosk
 Restart=always

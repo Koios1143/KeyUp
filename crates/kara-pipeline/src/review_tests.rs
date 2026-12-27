@@ -142,7 +142,8 @@ async fn an_answer_during_any_stage_counts() {
 
 #[tokio::test]
 async fn what_the_user_confirmed_is_never_overwritten() {
-    // Before the lyrics are searched, while the title model reads, and while the words are being looked up.
+    // Before the lyrics are searched, while the title model reads, and while the words are being
+    // looked up.
     for (task, file) in
         [("title", "some name.mp3"), ("search", "some name.mp3"), ("identify", "audio.mp3")]
     {
@@ -636,7 +637,8 @@ async fn searching_by_hand() {
         (f.failed[0].origin, f.failed[0].code),
         (LyricOrigin::Netease, ErrorCode::RateLimited)
     );
-    // Nothing is applied: not the name, not the lyrics, not the list. Only the keyword is remembered.
+    // Nothing is applied: not the name, not the lyrics, not the list. Only the keyword is
+    // remembered.
     let q = review(&r, &id).unwrap();
     assert_eq!(
         (q.query.as_str(), q.title.as_str(), q.lyrics.unwrap().external_id.as_str()),

@@ -366,12 +366,12 @@ pub(crate) enum Link {
     },
     Episode(Target),
     Favourites(String),
-    /// 合集
+    /// A collection (`合集`).
     Season {
         id: String,
         mid: String,
     },
-    /// 系列
+    /// A series (`系列`).
     Series {
         id: String,
         mid: String,
@@ -527,7 +527,8 @@ fn part_title(video: &str, part: &str, n: u32) -> String {
     if bare.chars().any(char::is_alphabetic) { part.to_owned() } else { format!("{video} P{n}") }
 }
 
-/// Reads a video from the "view", favourites, season and series answers. `None` when it was removed.
+/// Reads a video from the "view", favourites, season and series answers. `None` when it was
+/// removed.
 fn hit(e: &Value, uploader: &str) -> Option<SearchHit> {
     let id = e["bvid"].as_str().filter(|b| is_bv(b))?;
     let title = e["title"].as_str().filter(|t| !matches!(*t, "" | "已失效视频"))?;
@@ -911,7 +912,8 @@ mod tests {
                 "not the other person's season"
             );
             assert_eq!((l[3].title.as_deref(), l[3].unavailable), (Some("Tomorrow"), 1));
-            // 45 favourites, of which 44 are also in the collection; whichever came first keeps them.
+            // 45 favourites, of which 44 are also in the collection; whichever came first keeps
+            // them.
             assert_eq!(l[1].found + l[3].found, 130);
             assert_eq!(l[1].duplicates + l[3].duplicates, 44);
             assert_eq!(l[4].error.as_ref().unwrap().code, ErrorCode::NotFound);

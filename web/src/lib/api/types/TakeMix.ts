@@ -3,26 +3,28 @@ import type { TakeFormat } from "./TakeFormat";
 import type { TakeVoiceMix } from "./TakeVoiceMix";
 
 /**
- * 匯出用的混音。音量是倍率。
+ * The mix used for export. Volumes are multipliers.
  */
 export type TakeMix = { instrumental: number, 
 /**
- * 原曲的和聲。
+ * The backing vocals of the original.
  */
 backing: number, 
 /**
- * 整首的原唱。
+ * The original lead vocals for the whole song.
  */
 lead: number, 
 /**
- * 沒有錄音的句子用原唱補上。
+ * Fill lines that have no recording with the original vocals.
  */
 fill: boolean, voices: Array<TakeVoiceMix>, format: TakeFormat, 
 /**
- * 只要這一段（歌曲毫秒），至少一秒；null 是歌曲的開頭與結尾。
+ * Only this range (song milliseconds), at least one second; null is from the start to the
+ * end of the song.
  */
 start_ms?: number | null, end_ms?: number | null, 
 /**
- * 剪開的兩端淡入與淡出多久，0..=5000，以成品的時間計算。歌曲本來的開頭與結尾不受影響。
+ * How long the two cut ends fade in and out, 0..=5000, measured in the time of the output.
+ * The song's own start and end are not affected.
  */
 fade_in_ms: number, fade_out_ms: number, };

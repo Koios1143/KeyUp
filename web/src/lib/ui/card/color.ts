@@ -1,4 +1,7 @@
-/** 由使用者選的一個顏色推出整張名片的色階。用 OKLCH，換任何顏色亮度都一致。 */
+/**
+ * Derive the whole card's shades from one color chosen by the user. Uses OKLCH, so lightness stays
+ * consistent whatever the color.
+ */
 type Lch = [l: number, c: number, h: number];
 const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
   gam = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
@@ -19,7 +22,7 @@ export function toLch(hex: string): Lch {
   ];
 }
 export function toHex([L, C, h]: Lch): string {
-  // 超出 sRGB 時降彩度，不改亮度與色相。
+  // When outside sRGB, reduce chroma without changing lightness or hue.
   for (let c = C; ; c *= 0.9) {
     const a = c * Math.cos(h),
       b = c * Math.sin(h),
@@ -45,7 +48,7 @@ const lum = (hex: string) => {
   const [r, g, b] = rgb(hex).map(lin);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
-/** OKLab 色差 ×100。 */
+/** OKLab color difference ×100. */
 export const distance = (a: string, b: string) => {
   const [L, c, h] = toLch(a),
     [M, d, k] = toLch(b);
@@ -68,7 +71,10 @@ export type Tones = {
   light: string;
   ink: string;
 };
-/** deep 接近黑，是底；base 是使用者選的顏色；ink 是放在 base 上的字。 */
+/**
+ * deep is near black and is the background; base is the user's color; ink is the text placed on
+ * base.
+ */
 export function tones(color: string | null | undefined): Tones {
   const hex = isHex(color) ? color : '#c6c6cc',
     [, c, h] = toLch(hex),
@@ -83,13 +89,16 @@ export function tones(color: string | null | undefined): Tones {
     ink: contrast(hex, '#0b0b0d') >= contrast(hex, '#ffffff') ? '#0b0b0d' : '#ffffff',
   };
 }
-/** 圖表與強調用：保留色相，亮度提高到在黑底上清楚。 */
+/** For charts and emphasis: keep the hue and raise lightness until it is clear on black. */
 export const markOf = (color: string) => {
   const hex = isHex(color) ? color : '#c6c6cc',
     [L, c, h] = toLch(hex);
   return L >= 0.72 ? hex : toHex([0.72, c, h]);
 };
-/** 名片可選顏色；也能自訂。順序與伺服器預設一致，後面補上較深的顏色。 */
+/**
+ * Selectable card colors; custom ones are also allowed. The order matches the server default, with
+ * deeper colors added at the end.
+ */
 export const CARD_COLORS = [
   '#9ccaff',
   '#ffc9d6',

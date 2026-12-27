@@ -2,7 +2,7 @@
   import { t } from '@/lib/i18n';
   import Button from '@/lib/ui/Button.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
-  /** 無法復原的動作，先確認再執行。 */
+  /** Confirm before running an action that cannot be undone. */
   let {
     open = $bindable(false),
     title,

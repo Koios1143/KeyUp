@@ -1,4 +1,7 @@
-/** 找 FLAC 音框邊界，讓一首歌能分段解碼：不必一次把整軌展開成 100 MB 以上的浮點數，也能邊下載邊開始播。 */
+/**
+ * Find FLAC frame boundaries so a song can be decoded in chunks: no need to expand a whole track
+ * into more than 100 MB of floats at once, and playback can start while downloading.
+ */
 export type FlacInfo = {
   head: Uint8Array;
   start: number;
@@ -12,7 +15,7 @@ const CRC8 = new Uint8Array(256).map((_, i) => {
   return c;
 });
 
-/** 讀檔頭。資料還不夠時回傳 'more'，不是 FLAC 回傳 null。 */
+/** Read the header. Returns 'more' when there is not enough data yet, null when it is not FLAC. */
 export function flacInfo(b: Uint8Array): FlacInfo | 'more' | null {
   if (b.length < 42) return 'more';
   if (b[0] !== 0x66 || b[1] !== 0x4c || b[2] !== 0x61 || b[3] !== 0x43 || (b[4] & 0x7f) !== 0)
@@ -34,7 +37,7 @@ export function flacInfo(b: Uint8Array): FlacInfo | 'more' | null {
     (b[s + 15] << 16) +
     (b[s + 16] << 8) +
     b[s + 17];
-  // 只留 STREAMINFO；總長度與 MD5 清空，因為每段都不是完整的檔案
+  // Keep only STREAMINFO; total length and MD5 are cleared, because no chunk is a complete file.
   const head = new Uint8Array(42);
   head.set(b.subarray(0, 42));
   head[4] = 0x80;
@@ -42,7 +45,7 @@ export function flacInfo(b: Uint8Array): FlacInfo | 'more' | null {
   head.fill(0, s + 14, s + 34);
   return { head, start: p, rate, channels, total };
 }
-/** 位置 i 是合法音框時回傳它的第一個取樣編號，否則 −1。 */
+/** Returns the first sample number when position i is a valid frame, otherwise −1. */
 export function flacFrame(b: Uint8Array, i: number, channels: number): number {
   if (b[i] !== 0xff || (b[i + 1] & 0xfe) !== 0xf8 || i + 16 > b.length) return -1;
   const bs = b[i + 2] >> 4,
@@ -91,7 +94,10 @@ export function flacFrame(b: Uint8Array, i: number, channels: number): number {
   if (crc !== b[p]) return -1;
   return b[i + 1] & 1 ? num : num * size;
 }
-/** 從尾端往回找最後一個音框起點。`min` 為這段已知的下限取樣編號，用來排除碰巧符合的位元組。 */
+/**
+ * Search backward from the end for the last frame start. `min` is the known lower bound of the
+ * sample number for this chunk, used to reject bytes that match by chance.
+ */
 export function lastFrame(
   b: Uint8Array,
   from: number,

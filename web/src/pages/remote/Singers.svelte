@@ -17,7 +17,11 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
   import { tick } from './haptic';
 
-  /** 目前這首歌由誰演唱。先選哪一位（預設第一位），再點名字就換人；麥克風留在原本的位置。`onswap`：舞台自己的麥克風由舞台對調。 */
+  /**
+   * Who sings the current song. Pick a singer slot first (the first by default), then tap a name to
+   * replace that person; the microphone stays where it was. `onswap`: the stage's own microphone is
+   * swapped by the stage.
+   */
   let { onswap = null }: { onswap?: (() => void) | null } = $props();
   const people = $derived.by(() => {
     const seen = new Map<string, { profile: Profile; member: string }>();
@@ -33,7 +37,10 @@
   });
   let editing = $state<Profile | null>(null),
     picked = $state(0);
-  /** 接力開始唱之後不能加人或減人，只能換人唱同一部分。 */
+  /**
+   * Once relay singing has started, people cannot be added or removed; a part can only be handed to
+   * someone else.
+   */
   const locked = $derived(!!room.current?.relay && room.room?.phase === 'singing');
   const slots = $derived((room.current?.singers ?? []).filter((s) => s.profile)),
     at = $derived(Math.min(picked, slots.length)),
@@ -175,7 +182,7 @@
   }
   li > button {
     min-width: 0;
-  } /* 有人可以改名時，其他列也留同樣的位置，勾選才會對齊 */
+  } /* When someone can be renamed, other rows reserve the same space so that the checkboxes line up. */
   ul:has(li > :global(button + button)) li:not(:has(> :global(button + button))) {
     padding-right: 44px;
   }

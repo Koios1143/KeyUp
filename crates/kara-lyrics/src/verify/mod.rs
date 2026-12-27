@@ -91,7 +91,8 @@ pub struct VerifyOptions {
     pub rescue: f32,
     /// `Verification::density` needed for that.
     pub rescue_density: f32,
-    /// [`Match::evidence`] that is enough whatever the score: a TV size holds a fifth of a long song.
+    /// [`Match::evidence`] that is enough whatever the score: a TV size holds a fifth of a long
+    /// song.
     pub part: f32,
     /// Matched units needed whatever the score.
     pub min_matched: usize,
@@ -133,8 +134,9 @@ pub struct LineMatch {
 pub struct Verification {
     /// 0–1: overlap between the lyrics and what was heard.
     pub score: f32,
-    /// The same without the lines that are not in this recording: how well the lines in [`Self::lines`] fit. `score`
-    /// decides whether it is this song, `fit` how good the result is. Equal to `score` on `Reject`.
+    /// The same without the lines that are not in this recording: how well the lines in
+    /// [`Self::lines`] fit. `score` decides whether it is this song, `fit` how good the result is.
+    /// Equal to `score` on `Reject`.
     pub fit: f32,
     /// Share of the lyrics, 0–1, that is not in this recording.
     pub cut: f32,
@@ -386,9 +388,10 @@ impl Match {
         let w = c.len().clamp(1, 8);
         c.windows(w).map(|x| x.iter().sum::<f32>() / w as f32).fold(0.0, f32::max)
     }
-    /// 0–1 that what was heard is a part of this song, however small. Most of it has to belong to whole lines, and
-    /// there have to be eight of them: other songs share words and a phrase, but not that. In tests/cuts.rs the
-    /// right songs have at least 0.39 and the wrong ones at most 0.20.
+    /// 0–1 that what was heard is a part of this song, however small. Most of it has to belong to
+    /// whole lines, and there have to be eight of them: other songs share words and a phrase, but
+    /// not that. In tests/cuts.rs the right songs have at least 0.39 and the wrong ones at most
+    /// 0.20.
     fn evidence(&self, heard: usize) -> f32 {
         let mut c: Vec<(f32, f32)> = (0..self.lines.len())
             .filter(|&l| self.lines[l].1 > 0)
@@ -655,9 +658,10 @@ impl Planner<'_> {
         };
         let ear: Vec<Option<(f32, f32)>> =
             (0..n).map(|i| if sure(i) { self.heard_time(i) } else { None }).collect();
-        // Shouts are repeated, and recognition that loses a choir squeezes its words into the next moment it understands.
-        // Between lines that are heard where the source has them, a section that really moved does so as a whole. A single
-        // line, or lines that disagree with each other, are mistakes.
+        // Shouts are repeated, and recognition that loses a choir squeezes its words into the next
+        // moment it understands. Between lines that are heard where the source has them, a section
+        // that really moved does so as a whole. A single line, or lines that disagree with each
+        // other, are mistakes.
         let mut astray = vec![false; n];
         let off: Vec<(usize, f32)> =
             (0..n).filter_map(|i| Some((i, ear[i]?.0 - source(i)?.0))).collect();
@@ -731,7 +735,8 @@ impl Planner<'_> {
             let sung = units >= 4.0;
             // Same offset before and after: nothing was cut here, whatever else went wrong.
             let piece = |l: usize| self.v.pieces.iter().position(|p| (p.from..p.to).contains(&l));
-            // A last chorus of a few lines is too short for a piece of its own, but it is heard where it is.
+            // A last chorus of a few lines is too short for a piece of its own, but it is heard
+            // where it is.
             let as_expected = || {
                 let at = |k: usize| {
                     Some((self.heard_time(k)?.0, self.map(k, self.raw.lines[k].start_ms?)?))
@@ -762,8 +767,8 @@ impl Planner<'_> {
             let garbled = gap.is_some_and(|(a, b)| {
                 (a + 1..b).filter(|&j| !self.m.heard_used[j]).count() as f32 >= units * 0.4
             });
-            // Nothing was heard before the first line or after the last one, and the lines do not really fit there:
-            // the recording starts later or stops earlier than the song.
+            // Nothing was heard before the first line or after the last one, and the lines do not
+            // really fit there: the recording starts later or stops earlier than the song.
             let outside =
                 (i == 0 || e == n) && i < e && e - i < n && heard_there < units * 0.2 && {
                     let early = i == 0
@@ -900,8 +905,8 @@ impl Planner<'_> {
         plan
     }
 
-    /// A line that is sung once but written twice, say at the end of two choruses, can be matched half here and half
-    /// there. It belongs to the first of them.
+    /// A line that is sung once but written twice, say at the end of two choruses, can be matched
+    /// half here and half there. It belongs to the first of them.
     fn join_halves(&self, spot: &mut [Option<(f32, f32)>], ears: &mut [Option<(String, f32)>]) {
         let hits = |l: usize| {
             let u = line_units(self.r, l);

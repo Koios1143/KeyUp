@@ -3,14 +3,15 @@ import type { KeyMark } from "./KeyMark";
 import type { VoiceFx } from "./VoiceFx";
 
 /**
- * 錄音第 t 秒是歌曲的 `t × 1000 × rate` 毫秒。跳段、重唱與暫停都不影響。
+ * Second t of the recording is millisecond `t × 1000 × rate` of the song. Jumping between
+ * sections, singing again and pausing do not affect this.
  */
 export type VoiceMeta = { rate: number, 
 /**
- * 依時間排列，第一個從 0 開始。
+ * In time order, the first starting at 0.
  */
 keys: Array<KeyMark>, 
 /**
- * 演唱時的麥克風效果。
+ * Microphone effects during the performance.
  */
 fx?: VoiceFx | null, };

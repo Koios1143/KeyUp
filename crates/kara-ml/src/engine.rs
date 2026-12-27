@@ -154,7 +154,8 @@ pub struct PairRequest {
     pub spots: Vec<u32>,
     pub expected: bool,
 }
-/// Nobody knows whose voices they are, and from each of `breaks` (ms) on they may have changed places.
+/// Nobody knows whose voices they are, and from each of `breaks` (ms) on they may have changed
+/// places.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pair {
     pub voices: [PathBuf; 2],
@@ -163,7 +164,8 @@ pub struct Pair {
 
 #[derive(Debug, Clone)]
 pub struct TranscribeRequest {
-    /// There is no way to pass the title along: told one, recognisers write it down wherever they hear nothing else.
+    /// There is no way to pass the title along: told one, recognisers write it down wherever they
+    /// hear nothing else.
     pub input: PathBuf,
     /// `Lang::Unknown` lets the model decide.
     pub lang: Lang,
@@ -288,12 +290,13 @@ pub trait MlEngine: Send + Sync {
     fn configure(&self, _: &kara_core::ModelSettings) {}
     async fn capabilities(&self) -> Capabilities;
     async fn separate(&self, req: SeparateRequest, ctx: &TaskCtx) -> Result<SeparateOutput>;
-    /// The model for [`Self::split_voices`] if it could run here but is not installed. Nothing ever waits for it.
+    /// The model for [`Self::split_voices`] if it could run here but is not installed. Nothing ever
+    /// waits for it.
     fn duet_model(&self) -> Option<String> {
         None
     }
-    /// A stem for the man and one for the woman if the song is a duet of the two, otherwise `None`. Without the model,
-    /// or where it would take minutes, this fails like any other missing model.
+    /// A stem for the man and one for the woman if the song is a duet of the two, otherwise `None`.
+    /// Without the model, or where it would take minutes, this fails like any other missing model.
     async fn split_voices(&self, _: VoicesRequest, _: &TaskCtx) -> Result<Option<Voices>> {
         Err(MlError::Unsupported("splitting duets".into()))
     }
@@ -301,20 +304,23 @@ pub trait MlEngine: Send + Sync {
     fn pair_model(&self) -> Option<String> {
         None
     }
-    /// Both voices if two people sing different notes at the same time, whoever they are. Fails like [`Self::split_voices`].
+    /// Both voices if two people sing different notes at the same time, whoever they are. Fails
+    /// like [`Self::split_voices`].
     async fn split_pair(&self, _: PairRequest, _: &TaskCtx) -> Result<Option<Pair>> {
         Err(MlError::Unsupported("splitting duets".into()))
     }
     async fn transcribe(&self, req: TranscribeRequest, ctx: &TaskCtx) -> Result<Transcript>;
     async fn align(&self, req: AlignRequest, ctx: &TaskCtx) -> Result<Alignment>;
-    /// Compares readings by ear, one result per model that can. Cheap right after [`Self::align`] with the same recording.
+    /// Compares readings by ear, one result per model that can. Cheap right after [`Self::align`]
+    /// with the same recording.
     async fn score_readings(&self, _: ReadingsRequest, _: &TaskCtx) -> Result<Vec<ReadingScores>> {
         Err(MlError::Unsupported("judging readings".into()))
     }
     async fn melody(&self, req: MelodyRequest, ctx: &TaskCtx) -> Result<Melody>;
     /// Language of the vocals and the confidence, 0–1.
     async fn detect_language(&self, input: PathBuf, ctx: &TaskCtx) -> Result<(Lang, f32)>;
-    /// A title will have to be read soon, so its model may load now. Drop the result when it is not needed any more.
+    /// A title will have to be read soon, so its model may load now. Drop the result when it is not
+    /// needed any more.
     fn expect_title(&self) -> Option<Box<dyn std::any::Any + Send + Sync>> {
         None
     }

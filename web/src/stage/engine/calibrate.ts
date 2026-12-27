@@ -1,5 +1,8 @@
 export type Calibration = { roundTripMs: number; /** 0–1 */ confidence: number };
-/** 校正用的短促掃頻，喇叭與麥克風都容易傳遞，且自相關很尖。 */
+/**
+ * A short frequency sweep for calibration, which speakers and microphones carry well and which has
+ * a very sharp autocorrelation.
+ */
 export function chirp(sr: number): Float32Array {
   const n = Math.round(sr * 0.03);
   return Float32Array.from({ length: n }, (_, i) => {
@@ -10,8 +13,10 @@ export function chirp(sr: number): Float32Array {
 }
 
 /**
- * 從錄到的聲音估計來回延遲。`rec` 從 context 時間 `from`（秒）開始，`clicks` 為播放測試音的 context 時間。
- * 每一聲各自找相關最高的位置，再取中位數；彼此一致的比例就是信心。
+ * Estimate round-trip latency from the recorded audio. `rec` starts at context time `from`
+ * (seconds), and `clicks` are the context times the test tones were played.
+ * Each tone finds its own position of highest correlation, then the median is taken; the fraction
+ * that agree with each other is the confidence.
  */
 export function calibrate(
   rec: Float32Array,

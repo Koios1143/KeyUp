@@ -17,7 +17,7 @@
     { m: range.p90, big: true },
     { m: range.high, big: false },
   ]);
-  // 兩個音太近時不顯示外側的標記，數值在下方文字。
+  // When two notes are too close, the outer marker is hidden; the value is in the text below.
   const shown = $derived(
     marks.filter((x, i) => x.big || Math.abs(at(x.m) - at(marks[i === 0 ? 1 : 2].m)) > 9),
   );

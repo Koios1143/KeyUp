@@ -4,7 +4,10 @@ import { lineLang, readings } from '@/lib/ui/reading';
 import { canBreak, fillX, wrap, type Cell } from '../chart/lyrics';
 
 export { fontStack, lineLang };
-/** 網頁字型依字元分檔載入，畫到 canvas 前要先要求需要的字。 */
+/**
+ * Web fonts load in files by character, so the needed characters must be requested before drawing
+ * to canvas.
+ */
 export async function loadFonts(lines: Line[], lang: Lang, font?: string): Promise<void> {
   const text =
     [
@@ -44,7 +47,10 @@ export type Style = {
   idle: number;
   outline: number;
   color: string;
-  /** 未唱的字、外框與陰影；沒有寫時是白字、黑框與陰影 */ unsung?: string | null;
+  /**
+   * Unsung text, outline and shadow; white text with a black outline and shadow when not specified
+   */
+  unsung?: string | null;
   edge?: string | null;
   shadow?: boolean;
   minRows: number;
@@ -73,9 +79,12 @@ type Row = {
 let pad: CanvasRenderingContext2D | null = null;
 const measure = () => (pad ??= document.createElement('canvas').getContext('2d')!);
 
-/** 一句歌詞的排版與兩張點陣圖（未唱、已唱）。每格畫面只需要貼圖，不必重新排字。 */
+/**
+ * The layout and two bitmaps (unsung, sung) of one lyric line. Each frame only needs to blit them,
+ * without laying out again.
+ */
 export class LineArt {
-  /** 只有整句時間時，開始後整句一起淡入。 */
+  /** With line timing only, the whole line fades in together after it starts. */
   readonly whole: boolean;
   readonly rows: Row[] = [];
   readonly width: number;
@@ -209,7 +218,7 @@ export class LineArt {
   get painted() {
     return !!this.idle;
   }
-  /** 文字的左緣（倒數點對齊用）。 */
+  /** Left edge of the text (for aligning the countdown dots). */
   get left() {
     return this.rows[0]?.x0 ?? 0;
   }
@@ -263,7 +272,10 @@ export class LineArt {
       h = sung.getContext('2d')!;
     g.lineJoin = h.lineJoin = 'round';
     g.strokeStyle = h.strokeStyle = s.edge ?? 'rgba(0,0,0,.85)';
-    // 陰影單獨畫一次，才不會因為未唱的字是半透明而變淡。WebKit 用顯示卡算模糊時偶爾會混進殘留的畫面，字後面出現黑色方塊，所以這一步不用顯示卡；反正是模糊的，縮小來算才夠快
+    // The shadow is drawn separately, so it does not fade because unsung text is translucent. When
+    // WebKit computes blur on the GPU, leftover frames occasionally bleed in and black squares
+    // appear behind the text, so this step does not use the GPU; since it is blurred anyway,
+    // computing it at a smaller size is what makes it fast enough.
     if (s.shadow !== false) {
       const z = Math.min(1, 40 / s.size),
         shade = document.createElement('canvas');
@@ -304,7 +316,7 @@ export class LineArt {
     this.idle = idle;
     this.sung = sung;
   }
-  /** 畫面上看得出差別的狀態；相同就不必重畫。 */
+  /** The visibly distinct state of the picture; if it is the same, there is no need to redraw. */
   stamp(t: number): string {
     return this.whole
       ? String(Math.round(Math.min(1, Math.max(0, (t - this.line.start_ms) / 180)) * 60))

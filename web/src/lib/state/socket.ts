@@ -7,7 +7,11 @@ const CLIENT_KEY = 'kara_client',
     Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
       b.toString(16).padStart(2, '0'),
     ).join('');
-/** 每個分頁一個重連碼，重新整理或登入後保留同一個 member_id，登出後換新。離開頁面時才寫回，複製分頁不會拿到同一個碼。 */
+/**
+ * One reconnect code per tab: the same member_id is kept across reloads and sign-ins, and a new one
+ * is used after signing out. Written back only when leaving the page, so a duplicated tab does not
+ * get the same code.
+ */
 export let CLIENT = (() => {
   if (typeof sessionStorage === 'undefined') return make();
   let id = '';
@@ -18,17 +22,24 @@ export let CLIENT = (() => {
       try {
         sessionStorage.setItem(CLIENT_KEY, CLIENT);
       } catch {
-        /* 略 */
+        /* Ignore */
       }
     });
   } catch {
-    /* 私密瀏覽 */
+    /* Private browsing */
   }
   return id || make();
 })();
-/** 不該自動重連的關閉代碼：拒絕加入、登入失效、被請離、房間關閉。 */
+/**
+ * Close codes that should not reconnect automatically: join refused, sign-in expired, removed, room
+ * closed.
+ */
 const REFUSED = new Set([4400, 4401, 4403, 4410]);
-/** 斷線期間先留著、連上後補送的訊息：點歌、成績與這台裝置自己的設定。其他操作（播放、切歌、改清單）過了時機就不對，直接放棄。 */
+/**
+ * Messages held during a disconnection and resent after reconnecting: requests, results and this
+ * device's own settings. Other actions (playback, skipping, queue changes) are wrong once their
+ * moment has passed, so they are dropped.
+ */
 const KEPT = new Set<ClientMessage['type']>([
   'enqueue',
   'enqueue_playlist',
@@ -41,32 +52,46 @@ const KEPT = new Set<ClientMessage['type']>([
   'assign_mic',
   'signal',
 ]);
-/** 本來就一直在送，漏掉不用說明。 */
+/** These are sent constantly anyway, so losing some needs no explanation. */
 const QUIET = new Set<ClientMessage['type']>(['ping', 'position', 'pitch', 'live', 'reaction']);
 const PING_MS = 4000,
-  /** 連續幾次沒有回音就算斷線（8 到 12 秒） */ MISSED = 2,
-  /** 剛醒來或換了網路時，等這麼久確認連線 */ PROBE_MS = 3000,
+  /** This many unanswered pings in a row counts as disconnected (8 to 12 seconds) */
+  MISSED = 2,
+  /** How long to wait to confirm the connection after waking up or switching networks */
+  PROBE_MS = 3000,
   OPEN_MS = 10_000;
-/** 自動重連的 WebSocket，並估算伺服器時差。 */
+/** A WebSocket that reconnects automatically and estimates the offset from server time. */
 export class Socket {
   private ws: WebSocket | null = null;
   private handlers = new Map<string, Set<(m: never) => void>>();
   private outbox: ClientMessage[] = [];
   private tries = 0;
   private closed = false;
-  /** 被請離、房間已關閉或自己離開：只有明確加入房間才會再連線 */ private barred = false;
+  /**
+   * Removed, the room closed or left by yourself: connect again only after explicitly joining a
+   * room
+   */
+  private barred = false;
   private ping?: ReturnType<typeof setInterval>;
   private again?: ReturnType<typeof setTimeout>;
   private probing?: ReturnType<typeof setTimeout>;
-  /** 送出後還沒有回音的次數。用次數而不是時間，裝置睡眠或分頁在背景時不會誤判 */ private missed = 0;
+  /**
+   * Number of sends still unanswered. Counted rather than timed, so device sleep or a background
+   * tab causes no false positives
+   */
+  private missed = 0;
   private watching = false;
   private samples: { rtt: number; offset: number }[] = [];
   offset = 0;
   rtt = 0;
   onstatus: (up: boolean) => void = () => {};
-  /** 伺服器拒絕加入或要求離開（房間不存在、沒有權限、登入失效、被請離、房間關閉）。不會自動重試。被請離與房間關閉後，要指定 room 的 reconnect 才會再連線。 */
+  /**
+   * The server refuses the join or asks the client to leave (room does not exist, no permission,
+   * sign-in expired, removed, room closed). No automatic retry. After removal or room closure,
+   * connecting again requires reconnect with a room.
+   */
   onrefused: (code: string) => void = () => {};
-  /** 斷線期間的操作沒有送出，也不會補送。 */
+  /** Actions taken while disconnected were not sent and will not be resent. */
   onblocked: (m: ClientMessage) => void = () => {};
   hello: { kind: ClientKind; room: string | null; name: string | null } = {
     kind: 'remote',
@@ -94,7 +119,8 @@ export class Socket {
       if (this.ws !== ws) return;
       this.tries = 0;
       this.missed = 0;
-      this.samples = []; // 睡眠後時鐘可能已經偏移，舊的量測不能用
+      // The clock may have drifted after sleep, so old measurements cannot be used
+      this.samples = [];
       ws.send(
         JSON.stringify({ type: 'hello', ...this.hello, token: getToken() } satisfies ClientMessage),
       );
@@ -108,7 +134,8 @@ export class Socket {
       }, PING_MS);
     };
     ws.onmessage = (e) => {
-      if (this.ws !== ws) return; // 已經換了房間或身分，舊連線的訊息不再採用
+      // The room or identity has changed, so messages from the old connection are ignored
+      if (this.ws !== ws) return;
       this.missed = 0;
       clearTimeout(this.probing);
       this.probing = undefined;
@@ -146,7 +173,10 @@ export class Socket {
       Math.min(8000, 400 * 2 ** this.tries++),
     );
   }
-  /** 連線已經沒有反應（換網路、睡眠、主機消失）。瀏覽器可能要好幾分鐘才發現，所以自己放棄舊的再連。 */
+  /**
+   * The connection is unresponsive (network switch, sleep, host gone). The browser may take minutes
+   * to notice, so give up the old one here and reconnect.
+   */
   private lost() {
     const old = this.ws;
     this.ws = null;
@@ -157,7 +187,10 @@ export class Socket {
     this.onstatus(false);
     this.retry();
   }
-  /** 網路恢復或畫面重新顯示：等待重連的馬上連，看似連著的確認一次。 */
+  /**
+   * Network restored or screen shown again: reconnect at once if waiting, and verify a connection
+   * that only seems alive.
+   */
   private wake = () => {
     if (this.closed) return;
     if (this.again !== undefined) {
@@ -193,7 +226,10 @@ export class Socket {
     old?.close();
     this.connect();
   }
-  /** 自己離開房間：換身分之類的動作不會重新連線，要指定 room 的 reconnect 才會。 */
+  /**
+   * Leaving the room yourself: actions such as changing identity do not reconnect; only reconnect
+   * with a room does.
+   */
   bar() {
     this.barred = true;
   }
@@ -203,7 +239,10 @@ export class Socket {
     this.again = undefined;
     this.ws?.close();
   }
-  /** 這個人離開了（登出或換帳號）：立刻結束連線，不留下未送出的操作，之後用新的重連碼。再次連線要呼叫 reconnect。 */
+  /**
+   * This person is gone (signed out or switched accounts): end the connection at once, leave no
+   * unsent actions, and use a new reconnect code afterwards. Call reconnect to connect again.
+   */
   end() {
     const old = this.ws;
     this.ws = null;
@@ -227,7 +266,8 @@ export class Socket {
     const now = performance.timeOrigin + performance.now(),
       rtt = now - t,
       offset = server + rtt / 2 - now;
-    // 兩次量測的誤差範圍沒有交集：時鐘在睡眠期間偏移了，重新量
+    // The error ranges of the two measurements do not overlap: the clock drifted during sleep, so
+    // measure again
     if (this.samples.some((s) => Math.abs(s.offset - offset) > (s.rtt + rtt) / 2 + 100))
       this.samples = [];
     this.samples.push({ rtt, offset });
@@ -239,7 +279,7 @@ export class Socket {
   now() {
     return performance.timeOrigin + performance.now() + this.offset;
   }
-  /** 斷線時只有 KEPT 的訊息會留到連上再送。 */
+  /** While disconnected, only KEPT messages are held to be sent once connected. */
   send(m: ClientMessage) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
     else if (KEPT.has(m.type)) this.outbox.push(m);

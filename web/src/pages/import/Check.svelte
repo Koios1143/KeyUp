@@ -3,7 +3,8 @@
     key: K;
     title: string;
     sub?: string;
-    /** undefined：這種清單沒有縮圖 */ thumb?: string | null;
+    /** undefined: this kind of list has no thumbnails */
+    thumb?: string | null;
     time?: number | null;
     tag?: string;
     bad?: string;
@@ -15,7 +16,10 @@
   import type { Snippet } from 'svelte';
   import { t } from '@/lib/i18n';
   import { clock } from '@/lib/ui/format';
-  /** 可全選的歌曲清單。列數多時在自己的範圍內捲動，操作按鈕不會被推走。 */
+  /**
+   * A song list that supports select all. With many rows it scrolls within its own area, so the
+   * action buttons are not pushed away.
+   */
   let {
     rows,
     picked,
@@ -31,13 +35,14 @@
     summary: Snippet;
     disabled?: boolean;
     label: string;
-    /** 每列右側、不屬於勾選的控制項 */ extra?: Snippet<[CheckRow<K>]>;
+    /** Controls on the right of each row that are not part of the selection */
+    extra?: Snippet<[CheckRow<K>]>;
   } = $props();
   const can = $derived(rows.filter((r) => !r.disabled)),
     on = $derived(can.filter((r) => picked.has(r.key)).length),
     every = $derived(can.length > 0 && on === can.length);
   let last: number | null = null;
-  /** 按住 Shift 一次選取一段。 */
+  /** Hold Shift to select a range at once. */
   function pick(i: number, v: boolean, range: boolean) {
     const s = new Set(picked),
       [a, b] = range && last !== null ? [Math.min(last, i), Math.max(last, i)] : [i, i];

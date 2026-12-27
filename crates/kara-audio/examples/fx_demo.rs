@@ -1,4 +1,5 @@
-//! Renders every effect preset, for listening: `fx_demo <out dir> [vocal.flac title start_s seconds key]…`
+//! Renders every effect preset, for listening:
+//! `fx_demo <out dir> [vocal.flac title start_s seconds key]…`
 //!
 //! Always renders a synthetic singer who is out of tune on purpose; recordings can be added.
 

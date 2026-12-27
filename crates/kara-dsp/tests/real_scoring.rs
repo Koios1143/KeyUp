@@ -325,7 +325,8 @@ fn same_take_other_microphone() {
         println!("\n== {s:?}");
         let t = takes(s);
         for (name, f) in mics {
-            // Changes per clip against the plain recording: reference chart, and chart 40 cents off.
+            // Changes per clip against the plain recording: reference chart, and chart 40 cents
+            // off.
             let d = parallel(&t, |t| {
                 let mut x = t.clip.audio.clone();
                 f(&mut x);
@@ -422,7 +423,8 @@ fn duet() {
     });
 }
 
-/// Per-note mistakes put on top of recorded singing. Pitch in cents, time in ms, the rest are shares.
+/// Per-note mistakes put on top of recorded singing. Pitch in cents, time in ms, the rest are
+/// shares.
 struct Skill {
     name: &'static str,
     pitch: f32,

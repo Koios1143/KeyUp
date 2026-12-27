@@ -1,4 +1,4 @@
-//! 監聽埠、區網位址、mDNS。設定改變時不必重新啟動程式。
+//! Listening ports, LAN addresses and mDNS. Settings changes do not require restarting the program.
 pub mod lan;
 use crate::{
     config::ServerConfig,
@@ -37,7 +37,8 @@ pub struct Net {
     host: Option<String>,
     info: RwLock<Info>,
     active: Mutex<Vec<Active>>,
-    /// 上次用的埠號（HTTP、HTTPS）。設定成 0（任選一個）時，換設定後也留在同一個。
+    /// The ports used last time (HTTP, HTTPS). When set to 0 (any port), the same one is kept after
+    /// settings change.
     kept: Mutex<[u16; 2]>,
     tls: Mutex<Option<RustlsConfig>>,
     mdns: Mutex<Option<(mdns_sd::ServiceDaemon, String)>>,
@@ -108,11 +109,12 @@ impl Net {
             .map(|a| a.addr)
     }
 
-    /// 這台電腦自己開啟用的網址。
+    /// The URL this computer itself uses to open the app.
     pub fn local_url(&self) -> Option<String> {
         self.address(false).map(|a| format!("http://localhost:{}", a.port()))
     }
-    /// 給手機開啟的網址，(http, https)，第一個最適合做成 QR Code。
+    /// The URLs for phones to open, as (http, https); the first is the best one to put in a QR
+    /// code.
     pub fn urls(&self, n: &NetworkSettings) -> (Vec<String>, Vec<String>) {
         let (mut plain, mut secure) = (vec![], vec![]);
         if let Some(u) = &n.public_url {
@@ -153,7 +155,7 @@ impl Net {
             (n.https != HttpsMode::Off).then(|| self.https_port.unwrap_or(n.https_port)),
         )
     }
-    /// 儲存設定前先確認新埠號可用。
+    /// Confirm the new ports are available before saving the settings.
     pub fn reserve(&self, old: &NetworkSettings, new: &NetworkSettings) -> Result<(), ApiError> {
         let ((_, op, os), (ips, np, ns)) = (self.wanted(old), self.wanted(new));
         for (o, n) in [(Some(op), Some(np)), (os, ns)] {
@@ -174,7 +176,7 @@ impl Net {
 
 async fn bind(ip: IpAddr, port: u16) -> std::io::Result<TcpListener> {
     let mut last = None;
-    // 舊的監聽剛關閉時，埠號可能還要一下才釋放。
+    // A listener that has just closed may take a moment to release its port.
     for _ in 0..20 {
         match TcpListener::bind(SocketAddr::new(ip, port)) {
             Ok(l) => {
@@ -194,13 +196,14 @@ async fn bind(ip: IpAddr, port: u16) -> std::io::Result<TcpListener> {
     Err(last.unwrap_or_else(|| std::io::ErrorKind::AddrInUse.into()))
 }
 
-/// 設定改變後重新開啟。埠號剛好被別的程式拿走時一直試，不然要重新啟動程式才連得上。
+/// Reopen after settings change. If another program has just taken the port, keep trying; otherwise
+/// the program would have to be restarted to be reachable.
 pub async fn reapply(app: &AppState) {
     while !apply(app).await {
         tokio::select! { _ = app.shutdown.cancelled() => return, _ = tokio::time::sleep(Duration::from_secs(1)) => {} }
     }
 }
-/// 依目前設定開關監聽埠。回傳 HTTP 有沒有開成。
+/// Open and close listening ports according to the current settings. Returns whether HTTP opened.
 pub async fn apply(app: &AppState) -> bool {
     let _guard = app.net.apply_lock.lock().await;
     if app.shutdown.is_cancelled() {
@@ -230,7 +233,7 @@ pub async fn apply(app: &AppState) -> bool {
                     tracing::info!("http://{a}");
                 }
             }
-            Err(e) if i == 0 => tracing::error!("無法使用 {ip}:{port}：{e}"),
+            Err(e) if i == 0 => tracing::error!("cannot use {ip}:{port}: {e}"),
             Err(_) => {}
         }
         if !ok {
@@ -254,7 +257,7 @@ pub async fn apply(app: &AppState) -> bool {
             Err(e) => error = Some(format!("{e:#}")),
         }
         if let Some(e) = &error {
-            tracing::error!("HTTPS 未啟用：{e}");
+            tracing::error!("HTTPS is off: {e}");
         }
     }
     app.net.info.write().unwrap_or_else(|e| e.into_inner()).https_error = error;
@@ -281,7 +284,8 @@ fn serve(app: &AppState, l: TcpListener, tls: Option<RustlsConfig>) -> Option<So
     });
     let stop = app.shutdown.clone();
     app.spawn(async move {
-        // 關閉的同時可能正在換埠；晚一步開啟的監聽埠也要跟著結束。
+        // The port may be changing while shutting down; a listener opened a moment late must end
+        // too.
         let h = handle.clone();
         let _end = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
             stop.cancelled().await;
@@ -303,7 +307,8 @@ fn serve(app: &AppState, l: TcpListener, tls: Option<RustlsConfig>) -> Option<So
     });
     Some(addr)
 }
-/// 只給邀請連結用的監聽埠：外面進不來，只有這台電腦上的通道程式會連，從這裡來的一律是外面的人。
+/// A listener only for invite links: it cannot be reached from outside, only the tunnel program on
+/// this computer connects to it, and everyone coming through it is treated as an outsider.
 pub fn serve_tunnel(
     app: &AppState,
     through: Through,
@@ -328,7 +333,8 @@ pub fn serve_tunnel(
         .into_make_service_with_connect_info::<SocketAddr>();
     let (handle, stop) = (Handle::new(), stop.clone());
     let server = axum_server::from_tcp(l).map_err(|e| e.to_string())?.handle(handle.clone());
-    // 關閉連結就是要讓外面的人離開，不等他們自己斷線。
+    // Closing the link is meant to make outsiders leave, so do not wait for them to disconnect on
+    // their own.
     app.spawn(async move {
         stop.cancelled().await;
         handle.graceful_shutdown(Some(Duration::from_secs(1)));
@@ -350,7 +356,7 @@ pub fn stop(app: &App) {
     }
 }
 
-/// 以 mDNS 公布 karaoke.local。只在開放區域網路時進行。
+/// Advertise karaoke.local over mDNS. Only done when the local network is open.
 fn advertise(app: &App) {
     let mut slot = app.net.mdns.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((d, name)) = slot.take() {
@@ -380,11 +386,12 @@ fn advertise(app: &App) {
     })();
     match r {
         Ok(x) => *slot = Some(x),
-        Err(e) => tracing::warn!("mDNS 未啟用：{e}"),
+        Err(e) => tracing::warn!("mDNS is off: {e}"),
     }
 }
 
-/// 換了網路（例如接上別的 Wi-Fi）時更新位址、憑證與 mDNS；也負責憑證到期前更新。
+/// Update the addresses, certificate and mDNS when the network changes (such as joining another
+/// Wi-Fi); also renews the certificate before it expires.
 pub async fn watch(app: AppState) {
     let mut every = tokio::time::interval(Duration::from_secs(20));
     let mut renewed = std::time::Instant::now();
@@ -399,14 +406,14 @@ pub async fn watch(app: AppState) {
         }
         renewed = std::time::Instant::now();
         if moved {
-            tracing::info!("網路位址改變，更新憑證與 mDNS");
+            tracing::info!("the network address changed, updating the certificate and mDNS");
             advertise(&app);
         }
         let tls = app.net.tls.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(t) = tls {
             match tls::load(&app).await {
                 Ok(new) => t.reload_from_config(new.get_inner()),
-                Err(e) => tracing::error!("更新憑證失敗：{e:#}"),
+                Err(e) => tracing::error!("cannot update the certificate: {e:#}"),
             }
         }
     }

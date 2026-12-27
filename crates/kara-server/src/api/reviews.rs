@@ -1,5 +1,5 @@
-//! 新歌加入曲庫前的核對，見 docs/CONTRACTS.md 的「Confirming imports」。
-//! 核對的內容有歌詞的前幾行，不寫進記錄檔。
+//! Checking new songs before they join the library, see "Confirming imports" in docs/CONTRACTS.md.
+//! The content to check includes the first lines of the lyrics and is not written to the log.
 use super::{
     Body,
     imports::{can_import, find},
@@ -21,7 +21,7 @@ use kara_core::*;
 
 const MAX_BATCH: usize = 200;
 
-/// 訪客只看得到自己匯入的歌。
+/// Guests can only see the songs they imported.
 pub fn sees(me: Option<&Profile>, j: &ImportJob) -> bool {
     me.is_some_and(|p| {
         (p.role != Role::Guest && !p.pending) || j.requested_by.as_ref() == Some(&p.id)
@@ -35,7 +35,7 @@ pub fn hide(me: Option<&Profile>, j: &mut ImportJob) {
 fn own(me: &Profile, j: &ImportJob) -> bool {
     me.role == Role::Owner || j.requested_by.as_ref() == Some(&me.id)
 }
-/// 只有匯入的人與擁有者可以核對。
+/// Only the person who imported it and the owner can check it.
 async fn mine(app: &App, auth: &Auth, id: &str) -> ApiResult<ImportJob> {
     let me = auth.login()?;
     let j = find(app, id).await?;
@@ -45,20 +45,22 @@ async fn mine(app: &App, auth: &Auth, id: &str) -> ApiResult<ImportJob> {
     unsettled(app, me, &j).await?;
     Ok(j)
 }
-/// 訪客只能回答還沒進曲庫的歌，或自己帶來、還在問他的歌。
-/// 匯入曲庫已有的連結也會得到工作，不能因此改到別人的歌；那是成員的 `/songs/{id}/fix`。
+/// Guests can only answer for songs not yet in the library, or ones they brought that are still
+/// asking them. Importing a link the library already has also yields a job, which must not allow
+/// changing someone else's song; that is the members' `/songs/{id}/fix`.
 pub(super) async fn unsettled(app: &App, me: &Profile, j: &ImportJob) -> ApiResult<()> {
     let asked = j.review.is_some() || j.needs_info.is_some() || j.asks_name.is_some();
     settled(app, me, j, move |mine| asked && mine).await
 }
-/// 做完的工作重做會重新處理那首歌，訪客只能對自己帶來的歌這樣做。失敗的不受限。
+/// Redoing a finished job reprocesses that song, which guests can only do to songs they brought.
+/// Failed ones are not restricted.
 pub(super) async fn again(app: &App, me: &Profile, j: &ImportJob) -> ApiResult<()> {
     if j.state != JobState::Done {
         return Ok(());
     }
     settled(app, me, j, |mine| mine).await
 }
-/// 訪客的工作指向曲庫裡的歌時，由 `ok(是不是他帶來的)` 決定。
+/// When a guest's job points to a song in the library, `ok(whether they brought it)` decides.
 async fn settled(
     app: &App,
     me: &Profile,
@@ -157,14 +159,15 @@ pub async fn search(
 ) -> ApiResult<Json<LyricSearchResult>> {
     let me = can_import(&app, &auth)?;
     mine(&app, &auth, &id).await?;
-    // 每次都會問全部的歌詞來源。
+    // Every time asks all lyrics sources.
     app.limiter.check(&format!("lyrics:{}", me.id), 30, 60.0)?;
     Ok(Json(look_up(&app, &id, s).await?))
 }
 
-// ---- 曲庫裡的歌：歌詞不對 ----
+// ---- Songs in the library: wrong lyrics ----
 
-/// 和編輯譜面相同：成員與擁有者。訪客可以改自己點的一次性歌，曲庫的歌只能回報。
+/// Same as editing charts: members and the owner. Guests can change one-time songs they requested;
+/// for library songs they can only report.
 async fn editable(app: &AppState, auth: &Auth, id: &str) -> ApiResult<Id> {
     let me = auth.login()?;
     let s = super::songs::song(app, id).await?;
@@ -195,7 +198,7 @@ pub async fn song_search(
     app.limiter.check(&format!("lyrics:{me}"), 30, 60.0)?;
     Ok(Json(look_up(&app, &id, s).await?))
 }
-/// 需要重新處理時回 202 與工作，不需要時回 200。
+/// Returns 202 with a job when reprocessing is needed, and 200 when it is not.
 async fn fixed(app: &AppState, r: FixResult) -> ApiResult<(StatusCode, Json<FixResult>)> {
     super::songs::refresh(app, &r.song.id).await?;
     Ok((if r.job.is_some() { StatusCode::ACCEPTED } else { StatusCode::OK }, Json(r)))
@@ -208,7 +211,8 @@ pub async fn fix(
 ) -> ApiResult<(StatusCode, Json<FixResult>)> {
     let me = editable(&app, &auth, &id).await?;
     let mut c = tidy(c)?;
-    // 接力的分句跟著歌詞；換了歌詞就對不上，等唱完再換。
+    // A relay's line split follows the lyrics; with new lyrics it no longer matches, so swap after
+    // the song ends.
     c.now &= !app.rooms.all().iter().any(|r| r.lock().relays(&id));
     let _one = app.chart_lock.lock().await;
     let r = app.services.imports.fix_song(&id, c, Some(me)).await?;
@@ -225,7 +229,8 @@ pub async fn undo(
     let r = app.services.imports.undo_fix(&id, body.is_some_and(|b| b.discard_edits)).await?;
     fixed(&app, r).await
 }
-/// 不能編輯的人（訪客）回報歌詞不對，歌會出現在「待檢查」。
+/// People who cannot edit (guests) report wrong lyrics, and the song appears under "Needs
+/// checking".
 pub async fn report(
     State(app): State<AppState>,
     auth: Auth,
@@ -238,7 +243,8 @@ pub async fn report(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// 取消這個工作時，歌要不要一起刪除：只有還沒核對的新歌才刪，而且不能是別人正要唱的。
+/// Whether the song is deleted too when this job is cancelled: only new songs not yet checked are
+/// deleted, and not ones someone else is about to sing.
 pub(super) async fn discard(app: &App, auth: &Auth, j: &ImportJob) -> ApiResult<bool> {
     let Some(id) = j.song_id.clone() else { return Ok(false) };
     let i = id.clone();

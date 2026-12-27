@@ -10,14 +10,14 @@ import { go } from '../router.svelte';
 import { countAdded, queueCan, working } from './queue';
 import { isFor, leftFor } from './spots';
 
-/** 失敗的也留著：佔著位置的歌要說明原因，也能再試一次。 */
+/** Failed ones are kept too: a song holding a place must explain why and can be retried. */
 const kept = (j: ImportJob) => working(j) || j.state === 'failed';
 
 class QueueState {
-  /** 這個裝置做過可以復原的操作。訪客只能復原自己的。 */
+  /** This device has done something that can be undone. Guests can only undo their own. */
   acted = $state(false);
   can = $derived(queueCan(room.room, room.memberId, room.online));
-  /** 還可以點幾首；null 是不受限制。 */
+  /** How many more songs can be requested; null means unlimited. */
   left = $derived.by(() => {
     const r = room.room,
       self = r?.members.find((m) => m.id === room.memberId),
@@ -29,7 +29,7 @@ class QueueState {
         (r.host === room.memberId || (self?.kind === 'stage' && r.is_local && role !== 'member')),
     );
   });
-  /** 正在處理或失敗的匯入工作。 */
+  /** Import jobs in progress or failed. */
   jobs = $state.raw<ImportJob[]>([]);
   private users = 0;
 
@@ -66,18 +66,18 @@ class QueueState {
       a();
     };
   }
-  /** 替這一項準備的工作。同一首重新處理過時用最新的。 */
+  /** The job preparing this item. When the same song was reprocessed, use the latest. */
   jobOf(q: QueueItem) {
     return this.jobs.findLast((j) => isFor(q, j));
   }
-  /** 顯示用的歌曲。還沒下載的歌先用搜尋結果的封面。 */
+  /** The song for display. Songs not yet downloaded use the search result's cover first. */
   songOf(q: QueueItem): Song {
     const u = q.job_id && !q.song.cover ? this.jobOf(q)?.thumbnail : null;
     return u && /^(data|https?):/.test(u)
       ? { ...q.song, cover: { path: u, mime: '', bytes: 0, gain_db: 0 } }
       : q.song;
   }
-  /** 準備失敗的歌再試一次，位置不變。 */
+  /** Retry a song that failed to prepare, keeping its place. */
   async retry(j: ImportJob) {
     try {
       const n = await api.retryImport(j.id);
@@ -87,7 +87,10 @@ class QueueState {
     }
   }
 
-  /** 存成歌單，成功時回傳歌單 id。伺服器以 playlist_changed 通知完成。 */
+  /**
+   * Save as a playlist; returns the playlist id on success. The server announces completion with
+   * playlist_changed.
+   */
   save(name: string, history: boolean): Promise<string | null> {
     return new Promise((done) => {
       const end = (id: string | null) => {
@@ -99,7 +102,8 @@ class QueueState {
         timer = setTimeout(() => end(null), 8000),
         me = session.me?.profile.id,
         flat = (x: string) => x.replace(/\s+/g, '');
-      // 同時可能有別人在改歌單，確認名稱與擁有者才算完成。
+      // Others may be changing playlists at the same time, so confirm the name and owner before
+      // treating it as done.
       const a = socket.on('playlist_changed', (m) => {
           void api
             .playlist(m.playlist_id)
@@ -112,7 +116,10 @@ class QueueState {
       room.send({ type: 'save_queue', name, history });
     });
   }
-  /** 一次加入多首，完成後依實際加入的數量提示。`want` 為應該加入的首數。 */
+  /**
+   * Add several songs at once, then report how many were actually added. `want` is how many should
+   * be added.
+   */
   addMany(want: number, send: () => void) {
     const before = new Set([room.current, ...room.queue].flatMap((q) => (q ? [q.id] : []))),
       idle = !room.current && !room.queue.length,

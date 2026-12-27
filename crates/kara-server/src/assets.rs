@@ -1,4 +1,5 @@
-//! 前端靜態檔：release 內嵌 web/dist，開發時可轉給 Vite。
+//! Frontend static files: release builds embed web/dist, and during development requests can be
+//! forwarded to Vite.
 use crate::{error::AppError, state::AppState};
 use axum::{
     body::Body,
@@ -14,12 +15,12 @@ use sha2::Digest;
 #[allow_missing = true]
 struct Dist;
 
-const MISSING: &str = r#"<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>伺服器已啟動</title>
-<style>body{background:#0c0c0d;color:#e8e8ea;font:16px/1.7 system-ui,"Microsoft JhengHei",sans-serif;max-width:640px;margin:12vh auto;padding:0 20px}a{color:#9ccaff}code{background:#1b1b1e;padding:2px 6px;border-radius:4px}</style>
-<h1>伺服器已啟動</h1><p>這個版本沒有包含網頁介面。請在 <code>web</code> 執行 <code>pnpm build</code> 後重新編譯，或以 <code>--dev-proxy http://localhost:5173</code> 啟動。</p><p><a href="/api/v1/docs">API 文件</a></p>"#;
+const MISSING: &str = r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>The server is running</title>
+<style>body{background:#0c0c0d;color:#e8e8ea;font:16px/1.7 system-ui,sans-serif;max-width:640px;margin:12vh auto;padding:0 20px}a{color:#9ccaff}code{background:#1b1b1e;padding:2px 6px;border-radius:4px}</style>
+<h1>The server is running</h1><p>This build does not contain the web app. Run <code>pnpm build</code> in <code>web</code> and compile again, or start with <code>--dev-proxy http://localhost:5173</code>.</p><p><a href="/api/v1/docs">API reference</a></p>"#;
 
-/// 只允許自己的程式碼；index.html 裡的內嵌 script 以雜湊放行。
-/// `desktop`：桌面程式的視窗另外需要連到 Tauri 的 IPC。
+/// Allows only the app's own code; inline scripts in index.html are allowed by hash. `desktop`: the
+/// desktop app's windows additionally need to connect to Tauri's IPC.
 fn csp(html: &str, desktop: bool) -> String {
     let mut hashes = String::new();
     let mut rest = html;
@@ -59,7 +60,7 @@ pub async fn serve(State(app): State<AppState>, req: Request) -> Response {
     {
         let etag = format!("\"{}\"", crate::util::hex(&f.metadata.sha256_hash()[..12]));
         let mut h = HeaderMap::new();
-        // Vite 的檔名含雜湊，可以永久快取。
+        // Vite file names contain hashes and can be cached permanently.
         h.insert(
             header::CACHE_CONTROL,
             HeaderValue::from_static(if name.starts_with("assets/") {
@@ -85,7 +86,7 @@ pub async fn serve(State(app): State<AppState>, req: Request) -> Response {
         }
         return (h, Body::from(f.data)).into_response();
     }
-    // 找不到的資源檔回 404，不要用 index.html 充數。
+    // Return 404 for missing asset files instead of substituting index.html.
     if name.starts_with("assets/") {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -99,7 +100,7 @@ pub async fn serve(State(app): State<AppState>, req: Request) -> Response {
     r
 }
 
-/// 把頁面請求轉給 Vite。熱更新的 WebSocket 由瀏覽器直接連 Vite。
+/// Forwards page requests to Vite. The browser connects the hot reload WebSocket to Vite directly.
 async fn proxy(base: &str, req: Request) -> reqwest::Result<Response> {
     static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
         reqwest::Client::builder().no_proxy().build().unwrap_or_default()

@@ -1,11 +1,11 @@
-//! 點歌順序的切換與每人上限。
+//! Switching the queue order and the per-person limit.
 mod common;
 use common::*;
 use kara_core::*;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-/// 依序是「誰點的第幾首」，例如 A1。
+/// In order, "whose song number", for example A1.
 fn order(r: &Value) -> Vec<String> {
     r["queue"]
         .as_array()
@@ -44,7 +44,7 @@ async fn switching_the_rule_rearranges_the_waiting_songs() {
         let t = s.account(n, Role::Member).await.0;
         people.push(s.ws(json!({"kind": "remote", "token": t})).await);
     }
-    // A 正在唱，所以 A 的下一首算第二輪
+    // A is singing, so A's next song counts as the second round
     add(&mut people[0], 0, false).await;
     people[0].send(json!({"type": "play"})).await;
     host.room("singing", |r| r["phase"] == "singing").await;
@@ -59,11 +59,11 @@ async fn switching_the_rule_rearranges_the_waiting_songs() {
     }
     let asked = ["A1", "A2", "B0", "B1", "B2", "C0"];
     rule(&s, &o, json!({"fair_queue": true})).await;
-    // 只送出一次改變，歌一首都沒少
+    // Only one change is sent, and no song is lost
     let r = host.room("new rule", |r| r["party"]["fair_queue"] == true).await;
     assert_eq!(order(&r), ["B0", "C0", "A1", "B1", "A2", "B2"]);
     assert_eq!((&r["current"]["song"]["id"], &r["can_undo"]), (&json!("song-0"), &json!(true)));
-    // 之後再加的歌接著同一套順序
+    // Songs added later follow the same order
     people[2].send(Ws::enqueue("song-1")).await;
     let r = host.room("one more", |r| r["queue"].as_array().unwrap().len() == 7).await;
     assert_eq!(order(&r), ["B0", "C0", "A1", "B1", "C1", "A2", "B2"]);
@@ -73,11 +73,11 @@ async fn switching_the_rule_rearranges_the_waiting_songs() {
     host.send(json!({"type": "undo_queue"})).await;
     let r = host.room("undone", |r| order(r)[0] == "B0").await;
     assert_eq!(order(&r), ["B0", "C0", "A1", "B1", "C1", "A2", "B2"]);
-    // 其他設定不會重新排列
+    // Other settings do not reorder
     host.send(json!({"type": "shuffle_queue"})).await;
     rule(&s, &o, json!({"show_result_ms": 9000})).await;
     let before = host.room("unrelated change", |r| r["party"]["show_result_ms"] == 9000).await;
-    // 重新啟動也不會
+    // Neither does a restart
     let s = start(Opts { dir: Some(s.pause().await), ..Default::default() }).await;
     assert_eq!(order(&s.get("/rooms/local", None).await.1), order(&before));
     s.stop().await;
@@ -106,14 +106,15 @@ async fn songs_placed_by_hand_keep_their_place() {
         last = host.room("queued", |r| r["queue"].as_array().unwrap().len() == n + 1).await;
     }
     assert_eq!(order(&last), ["A0", "A0", "A1", "A2", "B0", "B1"]);
-    // A0 是插播；把 B1 拖到第三
+    // A0 was moved up with play next; drag B1 to third
     host.send(json!({"type": "move_item", "item_id": last["queue"][5]["id"], "index": 2})).await;
     host.room("moved", |r| order(r)[2] == "B1").await;
     let s = start(Opts { dir: Some(s.pause().await), ..Default::default() }).await;
     let mut host = s.ws(json!({"kind": "stage", "token": o})).await;
     rule(&s, &o, json!({"fair_queue": true})).await;
     let r = host.room("new rule", |r| r["party"]["fair_queue"] == true).await;
-    // 第一首與第三首不動。插播算 A 的一首，所以先輪到 B，之後兩個人輪流。
+    // The first and third songs stay. Play next counts as one of A's songs, so B is up first, then
+    // the two alternate.
     assert_eq!(order(&r), ["A0", "B0", "B1", "A0", "A1", "A2"]);
     assert_eq!(r["queue"][0]["id"], last["queue"][0]["id"]);
     s.stop().await;
@@ -144,7 +145,7 @@ async fn an_account_can_have_its_own_limit() {
     };
     let count = async |n: usize| host_count(&s, n).await;
 
-    // 沒有另外設定時依一般規則，成員與訪客都一樣
+    // Without a separate setting the general rule applies, the same for members and guests
     for _ in 0..2 {
         w.send(Ws::enqueue("song-0")).await;
     }
@@ -159,7 +160,7 @@ async fn an_account_can_have_its_own_limit() {
     assert_eq!(refused(&mut x).await["limit"]["personal"], false);
     count(4).await;
 
-    // 較高、較低、不限、恢復
+    // Higher, lower, unlimited, restored
     assert_eq!(set(json!({"queue_limit": 3})).await, 3);
     w.send(Ws::enqueue("song-0")).await;
     let e = refused(&mut w).await;
@@ -185,7 +186,7 @@ async fn an_account_can_have_its_own_limit() {
     assert_eq!(set(json!({"name": "A2"})).await, 0, "a missing field changes nothing");
     assert_eq!(set(json!({"queue_limit": null})).await, Value::Null);
     assert_eq!(refused(&mut w).await["limit"]["max"], 2);
-    // 房主與主機的畫面不受限
+    // The room owner and screens on the host are not limited
     for _ in 0..4 {
         host.send(Ws::enqueue("song-2")).await;
     }
@@ -194,7 +195,7 @@ async fn an_account_can_have_its_own_limit() {
     })
     .await;
 
-    // 權限與顯示
+    // Permissions and display
     set(json!({"queue_limit": 7})).await;
     let seen = async |t: &str| {
         s.get("/profiles", Some(t))
@@ -232,7 +233,7 @@ async fn an_account_can_have_its_own_limit() {
         0
     );
     let _ = oid;
-    // 重新啟動後仍然有效
+    // Still in effect after a restart
     let s = start(Opts { dir: Some(s.pause().await), ..Default::default() }).await;
     let mut w = s.ws_as(json!({"kind": "remote", "token": a}), None, &[LAN]).await;
     assert_eq!(refused(&mut w).await["limit"], json!({"max": 7, "personal": true, "name": "A2"}));

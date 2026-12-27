@@ -4,18 +4,19 @@ import type { SkinTheme } from "./SkinTheme";
 
 export type Skin = { id: string, name: string, author: string, 
 /**
- * 作者自己寫的版本。
+ * Version written by the author.
  */
 version: string, theme: SkinTheme, files: Array<SkinFile>, 
 /**
- * 有沒有 `style.css`。
+ * Whether there is a `style.css`.
  */
 css: boolean, 
 /**
- * 所有檔案合計。
+ * Total of all files.
  */
 bytes: number, 
 /**
- * 每次修改都會變，是檔案網址的一部分：`/api/v1/skins/{id}/at/{rev}/{path}`。
+ * Changes on every modification and is part of the file URL:
+ * `/api/v1/skins/{id}/at/{rev}/{path}`.
  */
 rev: string, updated_at: number, };

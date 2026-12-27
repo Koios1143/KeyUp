@@ -8,14 +8,18 @@ type Block = { line: PLine; art: LineArt; under: LineArt[]; w: number; h: number
 export type LyricsOptions = {
   prefs: LyricPrefs;
   colors: Record<Part, string>;
-  /** 只有一位歌手時所有句子同色 */ solo: boolean;
+  /** With only one singer all lines share one color */
+  solo: boolean;
   lang: Lang;
-  /** `UiPrefs.theme.font` */ font?: string;
-  /** skin 的歌詞顏色 */ draw?: Draw;
-  /** 直向畫面：字以高度為準、置中並允許多換一行 */ portrait: boolean;
+  /** `UiPrefs.theme.font` */
+  font?: string;
+  /** The skin's lyric colors */
+  draw?: Draw;
+  /** Portrait screen: size text by height, center it and allow one more wrapped row */
+  portrait: boolean;
 };
 
-/** 歌詞畫布。兩行（karaoke、on_pitch）或捲動（scroll）。 */
+/** The lyrics canvas. Two lines (karaoke, on_pitch) or scrolling (scroll). */
 export class LyricsView {
   private g: CanvasRenderingContext2D;
   private w = 0;
@@ -68,7 +72,8 @@ export class LyricsView {
     const wide = !o.portrait,
       scroll = o.prefs.layout === 'scroll',
       shrink = o.prefs.layout === 'on_pitch' ? (wide ? 0.62 : 0.78) : scroll ? 0.82 : 1;
-    // 橫向以寬度為準；直向字太小會看不清楚，改以高度為準並允許換行
+    // Landscape is sized by width; in portrait the text would be too small to read, so size by
+    // height and allow wrapping.
     let size =
       Math.max(22 * this.dpr, Math.min(w * (wide ? 0.0535 : 0.094), h * (wide ? 0.24 : 0.2))) *
       o.prefs.scale *
@@ -137,7 +142,7 @@ export class LyricsView {
       return top;
     });
   }
-  /** 每格最多先畫好一句，避免在換句時一次畫太多。 */
+  /** Pre-render at most one line per frame, to avoid drawing too much at once on a line change. */
   private warm(from: number) {
     for (let i = Math.max(0, from); i < Math.min(this.blocks.length, from + 5); i++) {
       const b = this.blocks[i],
@@ -216,7 +221,8 @@ export class LyricsView {
             )
           : null;
       };
-    // 沒有任何像素會改變時不重畫（長音、兩句之間、暫停），省下整張畫布的上傳與合成
+    // Do not redraw when no pixel would change (long notes, between lines, paused), which saves
+    // uploading and compositing the whole canvas.
     const stamp = shown
       .map((s) => {
         const b = this.blocks[s.line.index],
@@ -257,7 +263,8 @@ export class LyricsView {
       { h, size } = this,
       active: number[] = [];
     for (const l of p.lines) if (t >= l.start_ms - 120 && t < l.end_ms + 160) active.push(l.index);
-    // 句子開始前就先捲到位，換氣時眼睛已經看到下一句
+    // Scroll into place before the line starts, so the next line is already in view during the
+    // breath.
     let focus = 0;
     for (const l of p.lines)
       if (t >= Math.min(l.start_ms - 120, (p.lines[l.index - 1]?.end_ms ?? 0) + 350))
@@ -290,12 +297,15 @@ export class LyricsView {
       }
     }
   }
-  /** 捲動版面中，y（CSS 像素）落在哪一句。 */
+  /** Which line y (CSS pixels) falls on in the scrolling layout. */
   hit(y: number): PLine | null {
     const b = this.boxes.find((x) => y >= x.y0 && y < x.y1);
     return b ? (this.p?.lines[b.index] ?? null) : null;
   }
-  /** 兩行版面最高的一段佔多少（畫布像素），從下緣算起。名片放在這上面就不會蓋到歌詞。 */
+  /**
+   * The height taken by the tallest section in the two-line layout (canvas pixels), measured from
+   * the bottom edge. A singer card placed above this does not cover the lyrics.
+   */
   get tall() {
     if (this.dirty) this.build();
     return Math.max(

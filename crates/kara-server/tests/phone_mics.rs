@@ -1,5 +1,5 @@
 #![cfg(feature = "audio")]
-//! 手機麥克風：真正的 WebSocket 與真正的引擎程式，只是沒有音效卡。
+//! Phone microphones: real WebSockets and the real engine code, just without a sound card.
 mod common;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
@@ -20,7 +20,7 @@ use tokio_tungstenite::{
     tungstenite::{Message, client::IntoClientRequest},
 };
 
-/// 只記得有沒有收到聲音，用來測試連線規則。
+/// Only remembers whether any audio arrived, for testing the connection rules.
 struct Deaf;
 impl PhoneMicFeed for Deaf {
     fn clock_ms(&self) -> f64 {
@@ -35,12 +35,12 @@ impl PhoneMicFeed for Deaf {
     }
 }
 
-/// 一條執行緒照實際時間推動引擎，並記下喇叭會播放的聲音。
+/// A thread drives the engine in real time and records the sound the speakers would play.
 struct Stage {
     demo: DemoAudio,
     engine: Option<Arc<Mutex<OfflineEngine>>>,
     out: Arc<Mutex<Vec<f32>>>,
-    /** 引擎時鐘比實際時鐘快多少奈秒 */
+    /** How many nanoseconds the engine clock is ahead of the real clock */
     ahead: i64,
     stop: Arc<AtomicBool>,
     speakers: Mutex<Vec<(String, bool)>>,
@@ -159,7 +159,7 @@ impl NativeAudio for Audio {
     }
     fn set_mic_speaker(&self, mic: &str, on: bool) -> SvcResult<()> {
         self.0.speakers.lock().unwrap().push((mic.into(), on));
-        // 還沒加入時只記下來，和真正的引擎介面一樣。
+        // Before it is added, only record it, the same as the real engine interface.
         if let Some(e) = &self.0.engine {
             let _ = e.lock().unwrap().set_mic_speaker(mic, on.then_some(0.0));
         }
@@ -226,7 +226,7 @@ async fn only_members_nearby_with_native_audio() {
     let mut phone = s.ws_as(json!({"kind": "remote", "name": "Ann"}), Some(KEY), &[LAN]).await;
     assert_eq!(refusal(&mut open(&s, KEY, WAN).await).await, "not_local");
     assert_eq!(refusal(&mut open(&s, "someone-elses-key", LAN).await).await, "unauthorized");
-    // 同一人再開一次會取代舊的，麥克風仍然只有一支。
+    // The same person opening again replaces the old one; there is still only one microphone.
     let mut a = open(&s, KEY, LAN).await;
     let id = next(&mut a).await["mic_id"].as_str().unwrap().to_owned();
     let mut b = open(&s, KEY, LAN).await;
@@ -242,7 +242,7 @@ async fn only_members_nearby_with_native_audio() {
         s.app().rooms.local().lock().room.phone_mics.len() == 1,
         "the replaced connection must not take the microphone away"
     );
-    // 不合格式就中斷，麥克風也收走。
+    // A malformed packet disconnects, and the microphone is taken away too.
     b.send(Message::binary(vec![1u8; 40])).await.unwrap();
     assert_eq!(refusal(&mut b).await, "invalid");
     phone
@@ -251,7 +251,8 @@ async fn only_members_nearby_with_native_audio() {
                 && !r["mics"].to_string().contains("phone-")
         })
         .await;
-    // 喇叭開關跟著房間：重連後套用，離開房間後回到關閉。
+    // The speaker switch follows the room: applied after reconnecting, and back to off after
+    // leaving the room.
     phone
         .send(json!({"type": "set_phone_mic", "mic_id": id, "speaker": true, "muted": null}))
         .await;
@@ -264,12 +265,12 @@ async fn only_members_nearby_with_native_audio() {
     phone.room("speaker", |r| r["phone_mics"][0]["speaker"] == true).await;
     e.close(None).await.unwrap();
     phone.room("no mic", |r| r["phone_mics"].as_array().is_some_and(|p| p.is_empty())).await;
-    // 安靜太久（例如鎖定螢幕）。
+    // Quiet for too long (for example, the screen locked).
     let mut c = open(&s, KEY, LAN).await;
     assert_eq!(next(&mut c).await["type"], "ready");
     assert_eq!(stage.speakers.lock().unwrap().last().unwrap(), &(id.clone(), true));
     assert_eq!(refusal(&mut c).await, "idle");
-    // 主連線離開後，聲音也停止。
+    // After the main connection leaves, the audio stops too.
     let mut d = open(&s, KEY, LAN).await;
     assert_eq!(next(&mut d).await["type"], "ready");
     s.app().rooms.local().lock().detach_phone(&phone.id);
@@ -282,7 +283,8 @@ async fn only_members_nearby_with_native_audio() {
     s.stop().await;
 }
 
-/// 從收音到混音器的真正延遲：每秒一聲短音，找出它在喇叭聲音裡的位置。引擎要跟得上實際時間，所以要最佳化：
+/// The real latency from capture to the mixer: one short beep per second, then find its position in
+/// the speaker output. The engine has to keep up with real time, so it must be optimized:
 /// `cargo --config 'profile.dev.package.kara-audio.opt-level=2' --config 'profile.dev.package.kara-dsp.opt-level=3' test -p kara-server --test phone_mics -- --ignored --nocapture`
 #[ignore = "needs an optimised engine"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -299,7 +301,7 @@ async fn sound_reaches_the_mixer_quickly_and_is_reported() {
     let mut m = open(&s, KEY, LAN).await;
     let ready = next(&mut m).await;
     let id = ready["mic_id"].as_str().unwrap().to_owned();
-    // 喇叭預設關閉。靜音只有主持人能改。
+    // The speaker is off by default. Only the host can change mute.
     phone
         .send(json!({"type": "set_phone_mic", "mic_id": id, "speaker": null, "muted": true}))
         .await;
@@ -319,7 +321,7 @@ async fn sound_reaches_the_mixer_quickly_and_is_reported() {
         while n < 48_000 * 8 {
             let due = Duration::from_secs_f64((n + 384) as f64 / 48_000.0);
             tokio::time::sleep_until((begun + due).into()).await;
-            // 第 5 秒起掉一成封包。
+            // Drop one tenth of the packets from the 5th second on.
             if n < 48_000 * 5 || !(n / 384).is_multiple_of(10) {
                 tx.send(packet(
                     48_000,
@@ -352,7 +354,7 @@ async fn sound_reaches_the_mixer_quickly_and_is_reported() {
     assert!(states.iter().any(|v| v["type"] == "pong" && v["t"] == 1.5));
     let status: Vec<_> = states.iter().filter(|v| v["type"] == "status").collect();
     let reported = status[4]["latency_ms"].as_f64().unwrap();
-    // 引擎時鐘從 10 秒起算，輸出的第 0 格也是。
+    // The engine clock starts at 10 seconds, and so does output frame 0.
     let start = (zero * 1e6 + stage.ahead as f64 - 10e9) * 48e-6;
     let true_ms: Vec<f64> = (1..5)
         .map(|k| {
@@ -397,7 +399,8 @@ async fn sound_reaches_the_mixer_quickly_and_is_reported() {
     s.stop().await;
 }
 
-/// 給 `web/src/lib/phone-mic/testing/browser.mjs` 用的主機：等瀏覽器連上，再看十秒的聲音。埠號寫到 KARA_PORT_FILE。
+/// The host used by `web/src/lib/phone-mic/testing/browser.mjs`: wait for the browser to connect,
+/// then watch ten seconds of audio. The port is written to KARA_PORT_FILE.
 #[ignore = "driven by a browser"]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn host_for_a_browser() {

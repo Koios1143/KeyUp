@@ -2,7 +2,10 @@ import type { AudioSettings } from '@/lib/api';
 import { fullFx } from '@/lib/ui/voice-fx/fx';
 import { defaultMic, loadMics, saveMics } from '@/stage/engine/mics';
 const web = (id: string) => (id === 'default' ? '' : id);
-/** 瀏覽器引擎從這台裝置的 localStorage 讀麥克風設定，所以在這台裝置改音訊設定時同步一份。 */
+/**
+ * The browser engine reads microphone settings from this device's localStorage, so keep a copy in
+ * sync when audio settings are changed on this device.
+ */
 export function mirror(a: AudioSettings) {
   const old = loadMics(),
     mics = a.mics.filter((m) => m.enabled);

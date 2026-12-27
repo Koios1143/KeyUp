@@ -46,7 +46,8 @@ pub fn ffmpeg_token(output: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Release 5 or newer. Snapshot builds are judged by date ("2024-06-30-git-…") or commit count ("N-129895-…").
+/// Release 5 or newer. Snapshot builds are judged by date ("2024-06-30-git-…") or commit count
+/// ("N-129895-…").
 pub fn ffmpeg_is_recent(token: &str) -> bool {
     if let Some(n) = token.strip_prefix("N-") {
         return numbers(n).first().is_some_and(|n| *n >= 105_000);

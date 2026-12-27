@@ -1,8 +1,10 @@
-/** 把分數換成一看就懂的說法。 */
+/** Turn a score into wording that is understandable at a glance. */
 export type Trust = 'high' | 'mid' | 'low';
 export const trust = (v: number): Trust => (v >= 0.9 ? 'high' : v >= 0.8 ? 'mid' : 'low');
 export type Format = 'plain' | 'lrc' | 'elrc' | 'ttml' | 'ass' | 'srt' | 'yrc' | 'ultrastar';
-/** 判斷貼上的歌詞格式，只用來告訴使用者；實際解析在伺服器。 */
+/**
+ * Detect the format of pasted lyrics, only to tell the user; actual parsing happens on the server.
+ */
 export function sniff(text: string): Format {
   if (/<tt[\s>]/i.test(text)) return 'ttml';
   if (/^\s*\[Script Info\]|^Dialogue:/im.test(text)) return 'ass';

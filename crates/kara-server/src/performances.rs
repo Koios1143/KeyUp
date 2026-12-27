@@ -1,4 +1,4 @@
-//! 成績紀錄、經驗值、統計、排行榜。
+//! Score records, experience points, statistics and leaderboards.
 use crate::{
     badges,
     error::{ApiResult, AppError},
@@ -10,10 +10,11 @@ use kara_core::*;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::collections::{HashMap, HashSet};
 
-/// 少於這個比例不列入次數、排行榜與個人最佳。
+/// Below this ratio, a performance does not count toward play counts, leaderboards or personal
+/// bests.
 pub const MIN_COVERAGE: f64 = 0.3;
 
-/// 統計與徽章需要的摘要，避免每次都解析完整成績。
+/// The summary that statistics and badges need, to avoid parsing the full score every time.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Facts {
@@ -29,7 +30,8 @@ pub struct Facts {
     pub artist: String,
 }
 
-/// 伺服器不相信用戶端送來的衍生欄位：夾住範圍並重算等級。
+/// The server does not trust derived fields sent by the client: clamp the ranges and recompute the
+/// rank.
 pub fn sanitize_score(s: &mut ScoreResult) -> ApiResult<()> {
     if s.lines.len() > 5000 || s.techniques.len() > 20_000 || s.trace.len() > 400_000 {
         return Err(AppError::invalid("score is too large"));
@@ -70,7 +72,7 @@ fn histogram(trace: &[u16]) -> Vec<u32> {
 }
 fn range_of(h: &[u32]) -> Option<VocalRange> {
     let total: u64 = h.iter().map(|x| *x as u64).sum();
-    // 少於約 20 秒的有聲資料不足以估計。
+    // Less than about 20 seconds of voiced data is not enough to estimate from.
     if total < 1000 {
         return None;
     }
@@ -89,7 +91,7 @@ fn range_of(h: &[u32]) -> Option<VocalRange> {
 fn pack16(v: &[u16]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
-/// 由打包過的軌跡算出 `pitch_hist` 欄位。
+/// Compute the `pitch_hist` field from a packed trace.
 pub fn pitch_counts(trace: &[u8]) -> Vec<u8> {
     histogram(&unpack16(trace)).iter().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -97,7 +99,8 @@ fn unpack16(b: &[u8]) -> Vec<u16> {
     b.chunks_exact(2).map(|x| u16::from_le_bytes([x[0], x[1]])).collect()
 }
 
-/// 回傳 (等級, 這一級已累積, 這一級需要)。每一級比前一級多 50。
+/// Returns (level, earned within this level, needed for this level). Each level needs 50 more than
+/// the previous one.
 pub fn level_of(xp: f64) -> (u32, f64, f64) {
     let (mut level, mut left) = (1u32, xp.max(0.0));
     loop {
@@ -128,7 +131,8 @@ pub struct Recorded {
     pub badges: Vec<Id>,
 }
 
-/// 寫入一筆成績。同一個 id 重送只算一次（用戶端斷線重送時不會重複計分）。
+/// Write a score. Resending the same id counts only once (a client resending after a dropped
+/// connection is not scored twice).
 pub fn record(c: &Connection, mut p: Performance, song: &Song) -> ApiResult<Recorded> {
     if !crate::util::is_id(&p.id) {
         return Err(AppError::invalid("bad performance id"));
@@ -210,7 +214,7 @@ pub fn record(c: &Connection, mut p: Performance, song: &Song) -> ApiResult<Reco
     Ok(Recorded { performance: p, badges: earned })
 }
 
-/// 把錄音資料夾內的檔案接到成績上。
+/// Attach a file in the recordings folder to a score.
 pub fn set_recording(
     c: &Connection,
     id: &str,
@@ -223,14 +227,16 @@ pub fn set_recording(
     )?;
     Ok(())
 }
-/// 同一次演唱的全部成績，依聲部排列，不含音高軌跡。
+/// All scores from the same performance, ordered by part, without pitch traces.
 pub fn of_take(c: &Connection, take: &str) -> ApiResult<Vec<Performance>> {
     let mut s = c.prepare_cached(&format!("SELECT {COLS} FROM performances WHERE take=?1"))?;
     let mut v = s.query_map([take], row)?.collect::<Result<Vec<_>, _>>()?;
     v.sort_by_key(|p| p.part);
     Ok(v)
 }
-/// 移除錄音，回傳要刪除的檔名。共用麥克風的人是同一個檔案：裡面也有這個人的聲音，所以都移除，成績不變。
+/// Remove a recording and return the file name to delete. People who shared a microphone share one
+/// file: it contains this person's voice too, so it is removed for all of them; scores do not
+/// change.
 pub fn forget_recording(c: &Connection, id: &str) -> ApiResult<Option<String>> {
     let Some(f) = c
         .query_row("SELECT recording FROM performances WHERE id=?1", [id], |r| {
@@ -258,7 +264,7 @@ fn row(r: &Row) -> rusqlite::Result<Performance> {
     p.voice = r.get::<_, Option<String>>(4)?.and_then(|v| serde_json::from_str(&v).ok());
     Ok(p)
 }
-/// 含完整音高軌跡。
+/// Includes the full pitch trace.
 pub fn get(c: &Connection, id: &str) -> ApiResult<Option<Performance>> {
     let Some(mut p) = c
         .query_row(&format!("SELECT {COLS} FROM performances WHERE id=?1"), [id], row)
@@ -275,7 +281,7 @@ pub fn get(c: &Connection, id: &str) -> ApiResult<Option<Performance>> {
     }
     Ok(Some(p))
 }
-/// 列表不含音高軌跡，需要時再取單筆。
+/// The list omits pitch traces; fetch a single entry when one is needed.
 pub fn of_profile(
     c: &Connection,
     id: &str,
@@ -288,7 +294,7 @@ pub fn of_profile(
     let items = s.query_map(params![id, limit, offset], row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(Page::new(items, offset, total))
 }
-/// `since` 之後每人取最佳一筆。只列公開成績的成員，加上查詢者自己。
+/// Each person's best since `since`. Lists only members with public scores, plus the person asking.
 pub fn leaderboard(
     c: &Connection,
     song: &str,
@@ -309,7 +315,7 @@ pub struct History {
     pub at: f64,
     pub facts: Facts,
 }
-/// 由舊到新，只含唱滿一定比例的。
+/// Oldest first, only those sung past a certain ratio.
 pub fn history(c: &Connection, id: &str) -> ApiResult<Vec<History>> {
     let mut s = c.prepare_cached("SELECT song_id,total,sung_ms,sung_at,facts FROM performances WHERE profile_id=?1 AND coverage>=?2 ORDER BY sung_at")?;
     Ok(s.query_map(params![id, MIN_COVERAGE], |r| {
@@ -336,7 +342,7 @@ pub fn vocal_range(c: &Connection, id: &str) -> ApiResult<Option<VocalRange>> {
 pub fn local_day(ms: f64) -> NaiveDate {
     Local.timestamp_millis_opt(ms as i64).single().map(|d| d.date_naive()).unwrap_or_default()
 }
-/// 到今天（或昨天）為止的連續天數，以及歷來最長。
+/// The streak of consecutive days up to today (or yesterday), and the longest ever.
 pub fn streaks(days: &HashSet<NaiveDate>, today: NaiveDate) -> (u32, u32) {
     let run = |mut d: NaiveDate| {
         let mut n = 0;

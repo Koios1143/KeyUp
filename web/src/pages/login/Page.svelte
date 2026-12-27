@@ -21,8 +21,8 @@
   import PinPad from './PinPad.svelte';
   import { leave } from './where';
 
-  /** 從邀請連結過來時不必再填房號。 */ const invited =
-    /^\/r\/(\w+)/.exec(router.query.get('next') ?? '')?.[1] ?? '';
+  /** No room code to enter when arriving from an invite link. */
+  const invited = /^\/r\/(\w+)/.exec(router.query.get('next') ?? '')?.[1] ?? '';
   const next = router.query.get('next'),
     convert = router.query.has('convert') && session.isGuest && !session.isPending,
     LAST = 'kara_last_profile';
@@ -41,9 +41,8 @@
   const who = $derived(list?.[at] ?? null),
     canCreate = $derived(session.info?.features.accounts !== false || session.isOwner),
     canGuest = $derived(session.info?.features.guests !== false);
-  /** 填寫到一半時主機關閉了這項功能。 */ const off = $derived(
-    step === 'create' && !canCreate ? 'profile.login.create_off' : null,
-  );
+  /** The host turned this feature off while the form was being filled in. */
+  const off = $derived(step === 'create' && !canCreate ? 'profile.login.create_off' : null);
   const last = (() => {
     try {
       return localStorage.getItem(LAST);
@@ -68,7 +67,10 @@
     await tick();
     if (step === 'pick') focus(at);
   }
-  /** 名稱留空時會得到的名稱。讀不到時欄位只是沒有提示。 */
+  /**
+   * The name assigned when the name is left empty. If it cannot be read, the field just has no
+   * placeholder.
+   */
   const suggest = async () => {
     try {
       nextGuest = (await api.nextGuest()).name;
@@ -90,7 +92,7 @@
       if (session.me && (!session.isGuest || session.isPending))
         localStorage.setItem(LAST, session.me.profile.id);
     } catch {
-      /* 略 */
+      /* Ignore */
     }
     leave(next);
   };
@@ -143,7 +145,8 @@
       if (c) room.enter(c, { name: session.me?.profile.name ?? null, kind: 'remote' });
       done();
     } catch (x) {
-      // 從外部網路連線的訪客要有房號。第一次先顯示欄位，再錯才說不正確。
+      // Guests connecting from an external network need the room code. The first time only shows
+      // the field; a later failure says the code is wrong.
       const e = x instanceof ApiFail ? x.code : 'internal';
       if (e === 'room_code_required') {
         codeError = c ? t('profile.login.code_bad') : askCode ? t('profile.login.code_need') : null;
@@ -179,7 +182,7 @@
       focus(at);
     }
   }
-  /** 下方按鈕之間左右移動。 */
+  /** Move left and right between the buttons below. */
   function step2(e: KeyboardEvent) {
     const b = [...document.querySelectorAll<HTMLElement>('[data-acts] button')],
       i = b.indexOf(document.activeElement as HTMLElement);
@@ -366,7 +369,9 @@
   .pick h1 {
     font-size: var(--t-2xl);
   }
-  /* 斜切的直條並排，目前選取的那一條展開。斜度與名片一致。 */
+  /*
+   * Slanted bars side by side, with the selected one expanded. The slant matches the singer card.
+   */
   .row {
     --hgt: clamp(240px, 40dvh, 1100px);
     --narrow: clamp(104px, 10.5vw, 420px);
@@ -394,7 +399,7 @@
   .row .on {
     width: var(--wide);
   }
-  /* 沒選到的只壓暗圖面，名字與等級維持全白。 */
+  /* Unselected bars only dim the artwork; the name and level stay full white. */
   .face::after {
     content: '';
     position: absolute;
@@ -554,7 +559,7 @@
     .mid {
       padding-block: 20px;
     }
-    /* PIN 鍵盤一次放得下 */
+    /* The PIN pad fits on screen at once. */
     .mid.pinbox {
       padding-block: 10px;
     }

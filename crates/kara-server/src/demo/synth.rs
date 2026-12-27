@@ -1,4 +1,5 @@
-//! 示範歌曲的譜面與聲音合成。旋律由固定種子的亂數產生。
+//! Charts and audio synthesis for the demo songs. Melodies are generated from random numbers with a
+//! fixed seed.
 use super::songs::DemoSong;
 use anyhow::{Context, anyhow};
 use flacenc::{component::BitRepr, error::Verify};
@@ -22,7 +23,7 @@ impl Rng {
     pub fn unit(&mut self) -> f32 {
         (self.bits() >> 40) as f32 / (1u64 << 24) as f32
     }
-    /// 近似常態分布，標準差 1。
+    /// Approximately normal distribution with standard deviation 1.
     pub fn normal(&mut self) -> f32 {
         (0..6).map(|_| self.unit()).sum::<f32>() * 1.414 - 4.242
     }
@@ -47,7 +48,7 @@ fn hangul(c: char) -> Option<String> {
     ];
     Some(format!("{}{}{}", A[i / 588], B[i % 588 / 28], C[i % 28]))
 }
-/// 切成最小上色單位並補上讀音。時間稍後再填。
+/// Splits into the smallest coloring units and adds readings. Times are filled in later.
 fn tokens(text: &str, lang: Lang) -> Vec<Token> {
     let mut out: Vec<(String, Option<String>)> = vec![];
     let mut it = text.chars().peekable();
@@ -81,7 +82,7 @@ fn tokens(text: &str, lang: Lang) -> Vec<Token> {
             Some(l) if join => l.0.push(c),
             _ => out.push((c.to_string(), None)),
         }
-        // 「昨日{きのう}」這類連讀：讀音前的漢字屬於同一個單位
+        // Combined readings such as `昨日{きのう}`: the kanji before the reading belong to the same unit
         if it.peek() == Some(&'{') && out.len() >= 2 {
             let n = out.len();
             let kanji = |s: &str| s.chars().all(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
@@ -144,7 +145,8 @@ pub fn compose(s: &DemoSong, id: &str, seed: u64) -> Composed {
         let (text, translation) = raw.split_once('|').map_or((raw, None), |(a, b)| (a, Some(b)));
         let mut toks = tokens(text, s.lang);
         let n = toks.len().max(1);
-        // 前面的字平均排在 5.5 拍內，最後一個字拉長到第 7 拍。
+        // The earlier characters are spread evenly within 5.5 beats, and the last one is stretched
+        // to beat 7.
         let step = (5.5 / n as f64).min(1.0);
         let chorus = i >= half;
         let mut d = progression[i % 4] + if chorus { 4 } else { 2 };
@@ -238,7 +240,7 @@ pub fn f0(c: &Composed) -> F0Track {
 fn hz(midi: f32) -> f32 {
     440.0 * 2f32.powf((midi - 69.0) / 12.0)
 }
-/// 把一個音加進緩衝區。`harmonics` 是各泛音的音量。
+/// Adds one note into the buffer. `harmonics` are the volumes of the overtones.
 #[allow(clippy::too_many_arguments)]
 fn tone(
     buf: &mut [f32],
@@ -286,7 +288,7 @@ fn encode(path: &Path, left: &[f32], right: &[f32]) -> anyhow::Result<u64> {
     crate::util::write_atomic(path, &flac)?;
     Ok(flac.len() as u64)
 }
-/// 16 位元立體聲，左右交錯。
+/// 16-bit stereo, left and right interleaved.
 pub(crate) fn flac(pcm: &[i32], rate: u32) -> anyhow::Result<Vec<u8>> {
     let config = flacenc::config::Encoder::default()
         .into_verified()
@@ -298,7 +300,7 @@ pub(crate) fn flac(pcm: &[i32], rate: u32) -> anyhow::Result<Vec<u8>> {
     stream.write(&mut sink).map_err(|e| anyhow!("flac write: {e:?}"))?;
     Ok(sink.as_slice().to_vec())
 }
-/// 合成四條音軌。回傳 (代號, 檔名, 位元組數)。
+/// Synthesizes four audio tracks. Returns (code, file name, bytes).
 pub fn render(c: &Composed, dir: &Path) -> anyhow::Result<Vec<(&'static str, String, u64)>> {
     let n = (c.duration_ms as u64 * RATE as u64 / 1000) as usize;
     let (mut lead, mut back, mut left, mut right) =
@@ -384,7 +386,7 @@ pub fn render(c: &Composed, dir: &Path) -> anyhow::Result<Vec<(&'static str, Str
     }
     Ok(out)
 }
-/// 幾何圖形封面。
+/// Geometric cover art.
 pub fn cover(s: &DemoSong, path: &Path, seed: u64) -> anyhow::Result<u64> {
     let rgb = |h: &str| -> [f32; 3] {
         [1, 3, 5]
@@ -411,7 +413,7 @@ pub fn cover(s: &DemoSong, path: &Path, seed: u64) -> anyhow::Result<u64> {
     crate::util::write_atomic(path, &out)?;
     Ok(out.len() as u64)
 }
-/// 系統裡有 ffmpeg 時產生一段漸層背景影片。
+/// Generates a gradient background video when the system has ffmpeg.
 pub async fn video(s: &DemoSong, dir: &Path, seconds: f64) -> anyhow::Result<u64> {
     let (tmp, out) = (dir.join("video.tmp.mp4"), dir.join("video.mp4"));
     let hex = |c: &str| c.replace('#', "0x");
@@ -447,7 +449,7 @@ pub async fn video(s: &DemoSong, dir: &Path, seconds: f64) -> anyhow::Result<u64
     .stdin(std::process::Stdio::null())
     .kill_on_drop(true);
     #[cfg(windows)]
-    c.creation_flags(0x0800_4000); // 不開視窗、低優先權
+    c.creation_flags(0x0800_4000); // No window, low priority
     let r = tokio::time::timeout(std::time::Duration::from_secs(120), c.output())
         .await
         .context("ffmpeg timeout")??;

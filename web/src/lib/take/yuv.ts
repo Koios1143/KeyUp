@@ -1,6 +1,8 @@
 /**
- * 把畫布轉成標準的 BT.709 有限範圍（黑 16、白 235）。
- * 直接把畫布交給瀏覽器編碼時，顯示卡的編碼器用全範圍（黑 0、白 255）。標記雖然正確，但很多播放程式不看標記，顏色就太深或太淡。
+ * Convert the canvas to standard BT.709 limited range (black 16, white 235).
+ * When the canvas is handed straight to the browser to encode, graphics card encoders use full
+ * range (black 0, white 255). The tagging is correct, but many players ignore it, so colors come
+ * out too dark or too washed out.
  */
 const COLOR: VideoColorSpaceInit = {
   primaries: 'bt709',
@@ -10,14 +12,17 @@ const COLOR: VideoColorSpaceInit = {
 };
 const VERT =
   '#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID%2,gl_VertexID/2)*4.-1.,0,1);}';
-/** 一個像素放四個位元組：前 h 列是亮度，後 h/2 列是交錯的色度。色度的位置和 H.264 預設的一樣，在每兩個像素的左邊那個。 */
+/**
+ * Four bytes per pixel: the first h rows are luma and the last h/2 rows are interleaved chroma.
+ * Chroma siting matches the H.264 default, at the left pixel of every two.
+ */
 const FRAG = `#version 300 es
 precision highp float;precision highp int;uniform sampler2D t;uniform ivec2 s;out vec4 o;const vec3 K=vec3(.2126,.7152,.0722);
 float Y(int x,int y){return (dot(texelFetch(t,ivec2(x,y),0).rgb,K)*219.+16.)/255.;}
 vec2 C(vec2 p){vec2 z=vec2(s);vec3 c=(texture(t,p/z).rgb+texture(t,(p+vec2(1,0))/z).rgb)*.5;float y=dot(c,K);return (vec2((c.b-y)/1.8556,(c.r-y)/1.5748)*224.+128.)/255.;}
 void main(){ivec2 p=ivec2(gl_FragCoord.xy);int x=p.x*4;if(p.y<s.y)o=vec4(Y(x,p.y),Y(x+1,p.y),Y(x+2,p.y),Y(x+3,p.y));else{float v=float(p.y-s.y)*2.+1.;o=vec4(C(vec2(x,v)),C(vec2(x+2,v)));}}`;
 
-/** 和 FRAG 相同的計算，給沒有 WebGL2 的裝置。`w`、`h` 是偶數。 */
+/** The same computation as FRAG, for devices without WebGL2. `w` and `h` are even. */
 export function toNv12(rgba: Uint8ClampedArray, w: number, h: number, out: Uint8Array) {
   for (let i = 0, p = 0; i < w * h; i++, p += 4)
     out[i] = 16.5 + (0.2126 * rgba[p] + 0.7152 * rgba[p + 1] + 0.0722 * rgba[p + 2]) * (219 / 255);
@@ -41,7 +46,7 @@ export function toNv12(rgba: Uint8ClampedArray, w: number, h: number, out: Uint8
       out[q + 1] = 128.5 + ((r - Y) / 1.5748) * (224 / 255);
     }
 }
-/** 一格 NV12 的畫面，時間與長度是秒。 */
+/** One NV12 frame; time and duration are in seconds. */
 export const frameFrom = (
   data: Uint8Array<ArrayBuffer>,
   w: number,
@@ -58,7 +63,10 @@ export const frameFrom = (
     colorSpace: COLOR,
   });
 
-/** 每次匯出一個。先用顯示卡轉，用不了時（沒有 WebGL2、顯示卡重新啟動）改用處理器，顏色相同，只是比較慢。 */
+/**
+ * One per export. Converts on the graphics card first; when that is unavailable (no WebGL2,
+ * graphics card restarted), switches to the processor, with the same colors, only slower.
+ */
 export class Yuv {
   private data: Uint8Array<ArrayBuffer>;
   private gl: WebGL2RenderingContext | null;
@@ -111,7 +119,7 @@ export class Yuv {
     gl.viewport(0, 0, w / 4, h * 1.5);
     return gl;
   }
-  /** `canvas` 目前的畫面。 */
+  /** What `canvas` currently shows. */
   frame(canvas: HTMLCanvasElement, at: number, length: number): VideoFrame {
     const { w, h, data, gl } = this;
     let ok = false;

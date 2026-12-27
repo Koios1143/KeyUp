@@ -1,7 +1,9 @@
-//! 運算主機：把需要模型的匯入交給另一台電腦。
+//! Compute host: hands imports that need models to another computer.
 //!
-//! `share` 是有顯示卡、替別人處理的那一側；`remote` 是現場、送出工作的那一側，`pool` 決定交給哪一台；
-//! `library` 是歌曲存放在另一台時，兩邊的歌保持一致的部分；`sync` 把對方的歌單下載到這台。兩側都在同一個伺服器裡，各自預設關閉。
+//! `share` is the side with a graphics card that processes for others; `remote` is the on-site side
+//! that sends jobs, and `pool` decides which host gets them; `library` keeps the songs of both
+//! sides consistent when songs are stored on another machine; `sync` downloads the other side's
+//! playlists to this machine. Both sides live in the same server, each off by default.
 pub mod client;
 pub mod library;
 pub mod pool;
@@ -12,7 +14,7 @@ pub mod sync;
 use kara_core::*;
 use serde::{Deserialize, Serialize};
 
-/// 歌單裡的一首歌，用來判斷對方是否已經有了。
+/// A song in a playlist, used to tell whether the other side already has it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SongRef {
     pub id: Id,
@@ -22,7 +24,7 @@ pub struct SongRef {
     pub duration_ms: u32,
     pub platform: Platform,
     pub external_id: Option<String>,
-    /// 檔案總大小，`.kara` 大致相同。
+    /// Total file size, about the same as the `.kara`.
     pub bytes: f64,
 }
 impl SongRef {
@@ -53,12 +55,12 @@ pub struct SharedPlaylist {
     pub name: String,
     pub count: u32,
 }
-/// 整個曲庫。`songs` 是空白代表和 `known` 相同，沒有變化。
+/// The whole library. An empty `songs` means it is the same as `known`, with no changes.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SongList {
     pub rev: String,
     pub songs: Option<Vec<SharedSong>>,
-    /** 正在處理的歌：暫時不列，但沒有刪除 */
+    /** Songs being processed: not listed for now, but not deleted. */
     #[serde(default)]
     pub busy: Vec<Id>,
 }
@@ -68,13 +70,15 @@ pub struct SharedSong {
     pub rev: String,
     pub bytes: f64,
 }
-/// 存進歌曲庫的結果。那台已有同一首時，回傳原本那一首。
+/// The result of saving into the song library. When that machine already has the same song, the
+/// existing one is returned.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Stored {
     pub id: Id,
     pub rev: String,
 }
-/// 歌曲內容的版本：歌曲資料與譜面改過就不同，和加入時間、演唱次數無關。
+/// Revision of a song's content: differs when the song data or chart changes, unrelated to the time
+/// added or the play count.
 pub fn revision(dir: &std::path::Path) -> crate::error::ApiResult<String> {
     let mut v: serde_json::Value = crate::library::read_json(&dir.join("song.json"))?
         .ok_or_else(|| crate::error::AppError::not_found("song"))?;
@@ -99,7 +103,7 @@ pub fn revision(dir: &std::path::Path) -> crate::error::ApiResult<String> {
     }
     Ok(crate::util::sha256_hex(&b)[..16].into())
 }
-/// 這台伺服器的編號，用來認出新歌是不是又繞回自己。
+/// The id of this server, used to recognize whether a new song has looped back to itself.
 pub fn server_id(c: &rusqlite::Connection) -> crate::error::ApiResult<Id> {
     if let Some(i) = crate::db::meta_get(c, "server_id")?.filter(|i| crate::util::is_id(i)) {
         return Ok(i);
@@ -108,7 +112,7 @@ pub fn server_id(c: &rusqlite::Connection) -> crate::error::ApiResult<Id> {
     crate::db::meta_set(c, "server_id", &i)?;
     Ok(i)
 }
-/// 新歌最多經過幾台主機。
+/// The maximum number of hosts a new song can pass through.
 pub const MAX_HOPS: usize = 4;
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PairRequest {

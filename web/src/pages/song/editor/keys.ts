@@ -1,4 +1,7 @@
-/** 編輯器快捷鍵。用實體鍵位判斷，所以開著注音或其他輸入法也能用。 */
+/**
+ * Editor shortcuts. Matched by physical key, so they also work with Zhuyin or other input methods
+ * active.
+ */
 export type Action =
   | 'play'
   | 'play_selection'
@@ -106,11 +109,11 @@ export function action(e: K): Action | null {
         : e.code === 'ArrowDown'
           ? 'down'
           : null;
-  // 手把與部分遙控器只送 key，沒有 code。
+  // Gamepads and some remotes send only key, without code.
   const code = e.code || ({ ' ': 'Space' }[e.key] ?? e.key);
   return (e.shiftKey ? SHIFT[code] : PLAIN[code]) ?? null;
 }
-/** 說明頁的內容：分組、按鍵、文案代碼。 */
+/** Content of the help page: group, keys, text id. */
 export const SHEET = [
   {
     group: 'play',

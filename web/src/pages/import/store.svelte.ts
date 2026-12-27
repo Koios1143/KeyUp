@@ -54,22 +54,29 @@ export type Draft = {
   lang: Lang | '';
   lyrics: string;
   keep_video: boolean;
-  /** 處理好就排進待唱清單 */ enqueue: boolean;
+  /** Add to the queue once processed */
+  enqueue: boolean;
   thumbnail?: string | null;
-  /** 正在讀取影片的名稱與封面 */ peeking?: boolean;
-  /** 曲庫已經有這首 */ song_id?: string | null;
+  /** Reading the video's title and cover */
+  peeking?: boolean;
+  /** The library already has this song */
+  song_id?: string | null;
   busy: boolean;
   sent: number;
   error: string | null;
-  /** 不能匯入，只能移除 */ blocked?: boolean;
-  /** 影片所屬的播放清單 */ list?: string | null;
-  /** 檔名看不出是哪首歌 */ nameless?: boolean;
-  /** 從檔名預填的內容。沒有改動就不送出，讓檔案標籤優先。 */ filled?: {
+  /** Cannot be imported, only removed */
+  blocked?: boolean;
+  /** Playlist the video belongs to */
+  list?: string | null;
+  /** The file name does not reveal the song */
+  nameless?: boolean;
+  /** Content prefilled from the file name. Not sent if unchanged, so file tags take precedence. */
+  filled?: {
     title: string;
     artist: string;
   };
 };
-/** 多個連結或播放清單展開後的勾選清單。 */
+/** Checklist after expanding several links or a playlist. */
 export type Batch = {
   urls: string[];
   phase: 'loading' | 'ready' | 'sending';
@@ -77,7 +84,7 @@ export type Batch = {
   hits: SearchHit[];
   missing: number;
 };
-/** 一個 .kara 檔。 */
+/** One .kara file. */
 export type Pack = {
   key: string;
   name: string;
@@ -94,12 +101,12 @@ export type Pack = {
   error: string | null;
   songs: Song[];
 };
-/** '' 不加入歌單；'new' 建立新歌單；其他為歌單 id。 */
+/** '' adds to no playlist; 'new' creates one; anything else is a playlist id. */
 export type Target = string;
 export type Site = 'youtube' | 'bilibili';
 export const codeText = errorText;
 
-/** 匯入頁狀態。離開頁面後搜尋結果與準備清單仍保留。 */
+/** Import page state. Search results and the preparation list are kept after leaving the page. */
 class Imports {
   q = $state('');
   searched = $state('');
@@ -111,22 +118,23 @@ class Imports {
   jobs = $state.raw<ImportJob[]>([]);
   loaded = $state(false);
   failed = $state(false);
-  /** 影片網址 → 由這個頁面建立的工作。 */
+  /** Video URL to the job created by this page. */
   private started = $state.raw<Record<string, string>>({});
   private uploads = new Map<string, AbortController>();
-  /** 展開步驟的工作。 */
+  /** Jobs with their steps expanded. */
   opened = $state.raw<Set<string>>(new Set());
   toggle(id: string) {
     const s = new Set(this.opened);
     if (!s.delete(id)) s.add(id);
     this.opened = s;
   }
-  /** 歌詞不可靠的歌。 */
+  /** Songs with unreliable lyrics. */
   doubt = $state.raw<Record<string, boolean>>({});
   batch = $state.raw<Batch | null>(null);
   picked = $state.raw<Set<string>>(new Set());
   target = $state<Target>('');
-  /** 從歌單進來時，這次匯入的歌都加入這張歌單。 */ into = $state.raw<Playlist | null>(null);
+  /** When coming from a playlist, every song imported this time is added to it. */
+  into = $state.raw<Playlist | null>(null);
   listName = $state('');
   lists = $state.raw<Playlist[]>([]);
   packs = $state<Pack[]>([]);
@@ -138,7 +146,7 @@ class Imports {
   get shown() {
     return this.site === 'all' ? this.hits : this.hits.filter((h) => h.platform === this.site);
   }
-  /** 目前篩選範圍內還在搜尋的平台。 */
+  /** Platforms still searching within the current filter. */
   get waiting() {
     return this.pending.filter((p) => this.site === 'all' || p === this.site);
   }
@@ -146,9 +154,12 @@ class Imports {
     const id = this.started[url];
     return id ? this.jobs.find((j) => j.id === id) : undefined;
   }
-  /** 最後一個動作是搜尋時，結果排在勾選清單與歌曲檔之前。 */
+  /** When the last action was a search, results go above the checklist and song files. */
   searchFirst = $state(false);
-  /** 兩個平台分開查詢（Bilibili 約 1 秒、YouTube 約 4 秒），先到的先顯示。 */
+  /**
+   * The two platforms are queried separately (Bilibili about 1 second, YouTube about 4), and
+   * whichever arrives first is shown first.
+   */
   async search(q: string) {
     q = q.trim();
     this.abort?.abort();
@@ -189,10 +200,15 @@ class Imports {
     this.search('');
   }
 
-  /** 搜尋或讀取連結前要先下載的工具。同意並下載完後，從停下的地方繼續。 */
+  /**
+   * Tools to download before searching or reading links. After consent and download, continue from
+   * where it stopped.
+   */
   need = $state.raw<NeededItem[]>([]);
-  /** 下載進度；沒有在下載時為 null。 */ getting = $state<number | null>(null);
-  /** 已經下載、正在等防毒軟體檢查；會自動繼續。 */ scanning = $state(false);
+  /** Download progress; null when not downloading. */
+  getting = $state<number | null>(null);
+  /** Already downloaded and waiting for the antivirus check; resumes automatically. */
+  scanning = $state(false);
   private redo = new Map<string, () => unknown>();
   lack(e: unknown, key: string, again: () => unknown) {
     if (!(e instanceof ApiFail) || e.code !== 'tools_missing') return;
@@ -200,7 +216,10 @@ class Imports {
     this.need = [...new Map([...this.need, ...e.items].map((i) => [i.id, i])).values()];
     void this.follow();
   }
-  /** 工具已經在下載（首次設定或設定頁開始的）：不必再按一次，跟著進度，完成後自動繼續。 */
+  /**
+   * Tools are already downloading (started by first-time setup or the settings page): no need to
+   * press again; follow the progress and continue automatically when done.
+   */
   async follow() {
     if (this.getting !== null || !this.need.length) return;
     const ids = this.need.map((i) => i.id);
@@ -209,7 +228,7 @@ class Imports {
       if (this.getting === null && items.some((i) => i.state === 'downloading'))
         await this.getTools(ids, false);
     } catch {
-      /* 訪客讀不到下載進度，由擁有者處理 */
+      /* Guests cannot read download progress; the owner handles it */
     }
   }
   async getTools(ids: string[], install = true) {
@@ -226,7 +245,8 @@ class Imports {
         }
         this.scanning = items.some(held);
         if (items.every((i) => i.state === 'ready')) break;
-        // 排在後面的項目會先顯示為未下載；一直沒有動靜就是被停止了。
+        // Items later in line show as not downloaded at first; if nothing happens for long, it was
+        // stopped.
         idle = items.some((i) => i.state === 'downloading') ? 0 : idle + 1;
         if (idle > 5) return;
         this.getting =
@@ -291,7 +311,10 @@ class Imports {
     );
     for (const url of list) void this.peek(url);
   }
-  /** 補上連結的影片名稱與封面，以及曲庫是否已有。讀不到也不影響匯入。 */
+  /**
+   * Fill in the link's video title and cover, and whether the library already has it. Failing to
+   * read them does not affect importing.
+   */
   private async peek(url: string) {
     const find = () => this.drafts.find((d) => d.key === url);
     let d = find();
@@ -354,7 +377,7 @@ class Imports {
     this.drafts = this.drafts.filter((d) => d.key !== key);
   }
 
-  /** 開始匯入。成功後從準備清單移到進度清單。 */
+  /** Start importing. On success it moves from the preparation list to the progress list. */
   async start(d: Draft): Promise<boolean> {
     if (d.busy || d.blocked) return false;
     if (lyricsTooBig(d.lyrics)) {
@@ -413,7 +436,7 @@ class Imports {
       this.uploads.delete(d.key);
     }
   }
-  /** 貼上的影片連結：讀到的影片當成一筆搜尋結果。 */
+  /** A pasted video link: the video that is read is treated as one search result. */
   async link(q: string, url: string) {
     this.search('');
     this.searched = q;
@@ -437,9 +460,12 @@ class Imports {
     }
     this.pending = [];
   }
-  /** 連結讀不到的原因。 */
+  /** Why the link could not be read. */
   linkWhy = $state('');
-  /** 點歌：馬上排進待唱清單，準備好就能唱。唱完要不要留在曲庫，在點歌後的面板或待唱清單裡改。 */
+  /**
+   * Request a song: queued right away and sung once ready. Whether to keep it in the library
+   * afterwards is changed in the panel shown after requesting or in the queue.
+   */
   async playOnce(h: SearchHit) {
     try {
       const job = await api.importSong({
@@ -470,7 +496,7 @@ class Imports {
       toast(codeText(e), 'bad');
     }
   }
-  /** 舊版伺服器會忽略 mode，所以從回傳的工作確認真的改了。 */
+  /** Older servers ignore mode, so confirm from the returned job that it really changed. */
   async toSimple(j: ImportJob) {
     try {
       const n = await api.retryImport(j.id, { mode: 'simple' });
@@ -483,7 +509,10 @@ class Imports {
       toast(codeText(e), 'bad');
     }
   }
-  /** 缺少模型時的處理方式。還有其他歌在等同樣的決定時，提供一次套用。 */
+  /**
+   * How to handle a missing model. When other songs are waiting on the same decision, offer to
+   * apply it to all.
+   */
   async answerModels(j: ImportJob, answer: ModelAnswer, all = false): Promise<boolean> {
     try {
       this.put(await api.answerModels(j.id, answer, all));
@@ -506,7 +535,10 @@ class Imports {
       });
     return true;
   }
-  /** 等顯示卡記憶體太久時，把模型改為「均衡」。正在等的工作會用新的模型接著做。 */
+  /**
+   * After waiting too long for graphics card memory, switch the models to "balanced". Waiting jobs
+   * carry on with the new models.
+   */
   async smaller() {
     try {
       const [o, s] = await Promise.all([api.modelOptions(), api.settings()]),
@@ -521,7 +553,7 @@ class Imports {
       toast(codeText(e), 'bad');
     }
   }
-  /** 運算主機連不上時，改在這台處理。 */
+  /** When the compute host is unreachable, process on this computer instead. */
   async runHere(j: ImportJob) {
     try {
       this.put(await api.retryImport(j.id, { local: true }));
@@ -530,7 +562,10 @@ class Imports {
       toast(codeText(e), 'bad');
     }
   }
-  /** 完成後查一次歌詞是否可靠，需要檢查才提示。 */
+  /**
+   * After completion, check once whether the lyrics are reliable and prompt only if a check is
+   * needed.
+   */
   async check(id: string) {
     if (id in this.doubt) return;
     this.doubt = { ...this.doubt, [id]: false };
@@ -538,10 +573,13 @@ class Imports {
       const s = await api.song(id);
       if (s.mode !== 'simple' && s.quality.needs_review) this.doubt = { ...this.doubt, [id]: true };
     } catch {
-      /* 只是提示，查不到就不顯示 */
+      /* Only a hint; show nothing if it cannot be queried */
     }
   }
-  /** 依序開始，避免同時上傳太多檔案。伺服器限制次數時停下，其餘留在清單。 */
+  /**
+   * Start them in order to avoid uploading too many files at once. Stop when the server rate
+   * limits, leaving the rest in the list.
+   */
   async startAll() {
     for (const d of this.drafts.filter((x) => !x.song_id)) {
       const mine = this.drafts.find((x) => x.key === d.key);
@@ -549,8 +587,8 @@ class Imports {
     }
   }
 
-  // ---- 多個連結與播放清單 ----
-  /** 展開後加到勾選清單；清單已開啟時接在後面。 */
+  // ---- Multiple links and playlists ----
+  /** Add to the checklist after expanding; append when the list is already open. */
   async resolve(urls: string[]) {
     this.searchFirst = false;
     this.reading?.abort();
@@ -596,7 +634,7 @@ class Imports {
     this.target = this.into?.id ?? '';
     this.listName = '';
   }
-  /** 讀不到資訊時，單一影片的連結仍可逐一匯入。 */
+  /** When the info cannot be read, single video links can still be imported one by one. */
   batchToDrafts() {
     const u = (this.batch?.urls ?? []).filter((x) => !isList(x));
     this.closeBatch();
@@ -618,7 +656,7 @@ class Imports {
       this.lists = [];
     }
   }
-  /** 已在曲庫的歌只有要加入歌單時才需要送出。 */
+  /** Songs already in the library need to be sent only when they are to be added to a playlist. */
   get chosen() {
     return (this.batch?.hits ?? []).filter(
       (h) => this.picked.has(h.url) && (!h.song_id || this.target) && !tooLong(h.duration_ms),
@@ -630,14 +668,16 @@ class Imports {
     if (!b || !chosen.length || b.phase === 'sending') return;
     this.batch = { ...b, phase: 'sending', error: null };
     try {
-      // 建立後立刻改選這張歌單，送出失敗再試時不會重複建立。
+      // Select the new playlist right after creating it, so retrying after a failed send does not
+      // create it again.
       if (this.target === 'new') {
         const l = await api.createPlaylist({ name: this.listName.trim() });
         this.lists = [...this.lists, l];
         this.target = l.id;
       }
       const name = this.lists.find((l) => l.id === this.target)?.name;
-      // 伺服器一次最多收 200 首。中途失敗時，已送出的取消勾選，再按一次只送剩下的。
+      // The server accepts at most 200 songs at a time. On failure partway, the ones already sent
+      // are unticked, so pressing again sends only the rest.
       let sent = 0;
       for (let i = 0; i < chosen.length; i += 200) {
         const part = chosen.slice(i, i + 200),
@@ -676,7 +716,7 @@ class Imports {
     }
   }
 
-  // ---- 歌曲檔 .kara ----
+  // ---- Song files .kara ----
   private addPacks(files: Picked[]) {
     if (files.length && !canKeep()) {
       toast(t('import.ar.members'), 'bad');
@@ -705,7 +745,7 @@ class Imports {
     this.pump();
   }
   private pumping = false;
-  /** 一次上傳一個檔。 */
+  /** Upload one file at a time. */
   private async pump() {
     if (this.pumping) return;
     this.pumping = true;
@@ -773,14 +813,14 @@ class Imports {
       p.error = codeText(e);
     }
   }
-  /** 上傳靠這個頁面進行，關閉會中斷。 */
+  /** Uploading depends on this page; closing it interrupts the upload. */
   get uploading() {
     return (
       this.packs.some((p) => p.phase === 'upload') || this.drafts.some((d) => d.busy && !!d.file)
     );
   }
 
-  // ---- 整批整理 ----
+  // ---- Batch actions ----
   private async each(
     list: ImportJob[],
     f: (j: ImportJob) => Promise<void>,
@@ -815,7 +855,7 @@ class Imports {
       (n) => t('import.retried', { n }),
     );
   }
-  /** 對已結束的工作，伺服器的 DELETE 只移除紀錄，歌曲不受影響。 */
+  /** For finished jobs, the server's DELETE removes only the record; songs are unaffected. */
   clearDone(list: ImportJob[]) {
     return this.each(
       list,
@@ -837,7 +877,7 @@ class Imports {
     );
   }
 
-  /** 頁面使用期間接收進度；回傳停止函式。 */
+  /** Receive progress while the page is in use; returns a stop function. */
   use() {
     this.users++;
     this.load();
@@ -858,7 +898,7 @@ class Imports {
     this.jobs = i < 0 ? [j, ...this.jobs] : this.jobs.with(i, j);
     if (j.song_id && (j.state === 'done' || ready(j))) this.mark(j);
   }
-  /** 完成後把搜尋結果標成已在曲庫。 */
+  /** After completion, mark the search result as already in the library. */
   private mark(j: ImportJob) {
     if (j.temporary) return;
     const url = Object.keys(this.started).find((u) => this.started[u] === j.id);
@@ -880,13 +920,13 @@ class Imports {
     this.loaded = true;
     this.poll();
   }
-  /** WebSocket 之外的保險：有進行中的工作時每 3 秒讀一次。 */
+  /** A backup besides the WebSocket: read every 3 seconds while jobs are running. */
   private poll() {
     clearTimeout(this.timer);
     if (this.users && (this.failed || this.jobs.some(live)))
       this.timer = setTimeout(() => this.load(), 3000);
   }
-  /** 工作換了一個新的，舊的不再顯示。 */
+  /** The job was replaced by a new one; the old one is no longer shown. */
   forget(id: string) {
     reviews.forget(id);
     this.jobs = this.jobs.filter((j) => j.id !== id);
@@ -922,6 +962,6 @@ const named = (name: string) => {
 };
 const isList = (u: string) => listKind(u) === 'list';
 export const imports = new Imports();
-/** 點歌只需要 id 與歌名。 */
+/** Requesting a song needs only the id and title. */
 export const enqueue = (id: string, title: string) =>
   askAdd.want({ id, title }, {}, (who) => room.enqueue({ id, title }, who));

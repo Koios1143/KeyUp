@@ -10,8 +10,10 @@ export type Sample = {
   rttMs: number | null;
   jitterMs: number | null;
   jitterBufferMs: number | null;
-  /** 我收到的封包遺失率 0–1 */ loss: number | null;
-  /** 對方回報的遺失率 */ sendLoss: number | null;
+  /** Loss rate of packets received here, 0 to 1 */
+  loss: number | null;
+  /** Loss rate reported by the other side */
+  sendLoss: number | null;
   available: number | null;
   relay: boolean;
   counters: Counters;
@@ -19,7 +21,10 @@ export type Sample = {
 type Any = Record<string, unknown>;
 const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
 
-/** 從 getStats 結果取出需要的值。累計值與上一次相減，得到最近一段的平均。 */
+/**
+ * Extract the needed values from getStats results. Cumulative values are subtracted from the
+ * previous ones to get the average over the latest interval.
+ */
 export function readStats(report: Iterable<Any>, prev?: Counters): Sample {
   const all = [...report],
     byId = new Map(all.map((r) => [r.id as string, r]));
@@ -65,7 +70,10 @@ export function quality(s: Pick<Sample, 'rttMs' | 'loss' | 'jitterMs'> | null): 
   return s.rttMs > 100 || loss > 0.015 || jitter > 15 ? 'fair' : 'good';
 }
 export const MIN_BITRATE = 32_000;
-/** 遺失多就快速降，乾淨時慢慢升，不超過使用者設定的上限與估計頻寬的八成。 */
+/**
+ * Drop quickly under heavy loss and rise slowly when clean, without exceeding the user's limit or
+ * 80% of the estimated bandwidth.
+ */
 export function nextBitrate(
   now: number,
   cap: number,

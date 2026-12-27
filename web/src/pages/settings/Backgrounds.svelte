@@ -17,7 +17,7 @@
   import { label } from './sections';
   import { store } from './store.svelte';
   import Switch from './Switch.svelte';
-  /** 沒有影片或封面的歌曲使用的圖片與影片。只有擁有者看得到。 */
+  /** Images and videos used for songs without a video or cover. Visible only to the owner. */
   const s = $derived(store.s!.backgrounds),
     own = $derived(prefs.ui.stage.backdrop),
     list = $derived(bg.list ?? []),
@@ -37,7 +37,7 @@
   }
 </script>
 
-<!-- 沒有放準時，不讓瀏覽器直接開啟檔案 -->
+<!-- Keep the browser from opening the file when the drop misses -->
 <svelte:window
   ondragover={(e) => {
     if (hasFiles(e)) e.preventDefault();

@@ -1,6 +1,6 @@
 <script lang="ts" generics="T extends string">
   import { tick, type Snippet } from 'svelte';
-  /** 有說明文字的單選清單。 */
+  /** Single-choice list with descriptions. */
   let {
     value,
     options,
@@ -14,7 +14,8 @@
       label: string;
       hint: string;
       tag?: string;
-      /** 不能選的原因 */ blocked?: string | null;
+      /** Why it cannot be selected */
+      blocked?: string | null;
     }[];
     label: string;
     onchange: (v: T) => void;
@@ -22,7 +23,10 @@
   } = $props();
   const name = $props.id();
   let root = $state<HTMLElement>();
-  /** 上層還沒接受新的值（例如先詢問）時，選取狀態跟著 `value`。 */
+  /**
+   * While the parent has not accepted the new value (for example it asks first), the selection
+   * follows `value`.
+   */
   async function pick(v: T) {
     onchange(v);
     await tick();

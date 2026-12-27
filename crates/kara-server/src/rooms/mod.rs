@@ -1,4 +1,5 @@
-//! 房間登記、需要資料庫的操作、定時器與存檔。規則本身在 `state`。
+//! The room registry, operations that need the database, timers and saving. The rules themselves
+//! are in `state`.
 pub mod outbox;
 pub mod state;
 
@@ -30,7 +31,7 @@ pub struct RoomCell {
     pub id: Id,
     pub is_local: bool,
     inner: Mutex<RoomInner>,
-    /** 原生音訊橋接用：狀態可能有變 */
+    /** For the native audio bridge: state may have changed */
     pub poke: Notify,
 }
 impl RoomCell {
@@ -82,7 +83,7 @@ fn cell(r: RoomInner) -> Arc<RoomCell> {
 }
 
 impl Rooms {
-    /// 讀回上次的房間；本機房間不存在時建立一個。
+    /// Read back the previous rooms; create the local room if it does not exist.
     pub fn restore(db: &db::Db, settings: &AppSettings) -> ApiResult<Self> {
         let rows: Vec<(String, String, String, Option<String>, bool)> = db.read_sync(|c| {
             let mut s = c.prepare("SELECT id,code,json,creator,is_local FROM rooms")?;
@@ -93,7 +94,7 @@ impl Rooms {
         let mut local = None;
         let mut taken: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
         for (id, mut code, json, creator, is_local) in rows {
-            // 舊版的本機房號只有 4 位，太容易猜到。
+            // Older versions' local room code had only 4 digits, which was too easy to guess.
             if code.len() < CODE_DIGITS {
                 code = new_code(|c| taken.iter().any(|t| t == c));
                 taken.push(code.clone());
@@ -132,7 +133,7 @@ impl Rooms {
                 let l = cell(RoomInner::new(
                     new_id(),
                     new_code(|c| taken.iter().any(|t| t == c)),
-                    "這台主機".into(),
+                    "This host".into(),
                     RoomMode::Local,
                     true,
                     None,
@@ -153,7 +154,7 @@ impl Rooms {
     pub fn by_id(&self, id: &str) -> Option<Arc<RoomCell>> {
         self.all.read().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
     }
-    /// 房號由使用者輸入時，一律改用 `App::room_by_code`。
+    /// When the room code is typed by a user, always use `App::room_by_code` instead.
     fn by_code(&self, code: &str) -> Option<Arc<RoomCell>> {
         self.all
             .read()
@@ -162,7 +163,7 @@ impl Rooms {
             .find(|r| r.lock().room.code == code)
             .cloned()
     }
-    /// 換掉本機房間的房號。
+    /// Replace the local room's code.
     fn renew(&self, r: &RoomCell) {
         let all = self.all.write().unwrap_or_else(|e| e.into_inner());
         let code = new_code(|c| {
@@ -197,13 +198,13 @@ impl Rooms {
             r.lock().close_all();
         }
     }
-    /// 送給所有房間的所有人。
+    /// Send to everyone in every room.
     pub fn broadcast(&self, m: &ServerMessage, lossy: bool) {
         for r in self.all() {
             r.lock().broadcast(m, lossy, None);
         }
     }
-    /// 匯入進度。要核對的內容只送給看得到的人。
+    /// Import progress. Content awaiting review is sent only to those who can see it.
     pub fn broadcast_job(&self, j: ImportJob, lossy: bool) {
         if j.review.is_none() && j.asks_name.is_none() {
             return self.broadcast(&ServerMessage::Job { job: j }, lossy);
@@ -224,9 +225,11 @@ fn new_code(taken: impl Fn(&str) -> bool) -> String {
 }
 
 impl App {
-    /// 以房號尋找。先計次再查，猜太多次後猜對也沒有用；猜對的不算。`device` 是以前加入過的裝置。
-    ///
-    /// 換位址也有總量，陌生人與加入過的人分開計算，所以陌生人猜到上限時，其他人仍然進得來。
+    /// Look up by room code. The try is counted before the lookup, so after too many guesses even a
+    /// correct one is useless; correct ones are not counted. `device` is a device that has joined
+    /// before.
+    /// Changing addresses also hits a total limit, counted separately for strangers and for those
+    /// who have joined, so when strangers reach the limit, others can still get in.
     pub fn room_by_code(
         &self,
         peer: &Peer,
@@ -263,14 +266,16 @@ impl App {
         }
         Ok(r)
     }
-    /// 換掉本機房間的房號。以前加入過的裝置也要用新的房號，不再有自己的額度。
+    /// Replace the local room's code. Devices that joined before must also use the new code and no
+    /// longer have their own allowance.
     pub async fn renew_code(self: &Arc<Self>, r: &Arc<RoomCell>) -> ApiResult<()> {
         self.limiter.check(&format!("code:{}", r.id), 10, 600.0)?;
         self.rooms.renew(r);
         self.save_rooms().await;
         self.db.write(|c| Ok(c.execute("DELETE FROM visitors", [])?)).await.map(drop)
     }
-    /// 誰可以進入哪個房間，HTTP 與 WebSocket 共用。`code` 省略或 "local" 是本機房間，其餘是房號。
+    /// Who may enter which room, shared by HTTP and WebSocket. `code` omitted or "local" is the
+    /// local room; anything else is a room code.
     pub fn enter(
         &self,
         peer: &Peer,
@@ -285,7 +290,7 @@ impl App {
         if !peer.local && profile.is_none() {
             return Err(AppError::unauthorized());
         }
-        // 房間編號會出現在演唱紀錄裡，知道編號不代表可以進去。
+        // The room id appears in performance records; knowing the id does not grant entry.
         if let Some(r) = self.rooms.by_id(code) {
             let mine = profile.is_some_and(|p| {
                 p.role == Role::Owner || {
@@ -317,13 +322,13 @@ impl App {
             shared_mic: self.settings().audio.mic_wiring.is_some_and(MicWiring::shared),
         }
     }
-    /// 在鎖內執行一個動作，再處理需要資料庫的後續。
-    /// 設定改變後更新所有房間。
+    /// Update all rooms after settings change.
     pub fn sync_rooms(self: &Arc<Self>) {
         for r in self.rooms.all() {
             self.with_room(&r, |_, _, _| ());
         }
     }
+    /// Run an action inside the lock, then handle the follow-ups that need the database.
     pub fn with_room<T>(
         self: &Arc<Self>,
         room: &Arc<RoomCell>,
@@ -331,7 +336,8 @@ impl App {
     ) -> T {
         self.with_notes(room, Notes::default(), f)
     }
-    /// 分配接力與決定誰要錄音時需要的資料。`item` 省略時是這個房間裡所有還沒唱的歌。
+    /// The data needed for assigning relay parts and deciding who to record. When `item` is
+    /// omitted, covers all songs in this room not yet sung.
     async fn notes(
         &self,
         room: &RoomCell,
@@ -352,7 +358,8 @@ impl App {
                 .collect::<Vec<_>>()
         } {
             people.extend(i.singers.iter().filter_map(|s| Some(s.profile.as_ref()?.id.clone())));
-            // 一個人唱的歌不必分配；指定某一首時可能正要加人。
+            // A song sung by one person needs no assignment; when a specific one is given, someone
+            // may be about to be added.
             if (item.is_some() || i.singers.len() > 1 || room.is_local && i.relay.is_some())
                 && !songs.iter().any(|s| s.id == i.song.id)
             {
@@ -361,7 +368,7 @@ impl App {
         }
         Notes { outlines: self.outlines(songs).await, ..self.people(people).await }
     }
-    /// 決定誰要錄音時需要的資料。
+    /// The data needed to decide who to record.
     async fn people(&self, ids: impl IntoIterator<Item = Id>) -> Notes {
         let ids: HashSet<Id> = ids.into_iter().collect();
         Notes {
@@ -435,7 +442,8 @@ impl App {
         out
     }
 
-    /// 一起唱的名單變了：依每個人的演唱設定決定錄不錄他。
+    /// The list of people singing together changed: decide from each person's singing settings
+    /// whether to record them.
     async fn ask_recording(self: &Arc<Self>, room: &Arc<RoomCell>) {
         let ids: Vec<Id> = room
             .lock()
@@ -465,7 +473,8 @@ impl App {
                 self.with_room(room, |r, ctx, _| {
                     r.apply(member, ClientMessage::RemoveMember { member_id }, ctx)
                 })?;
-                // 他還在匯入、準備自動點的歌也取消。
+                // Songs they are still importing and about to queue automatically are cancelled
+                // too.
                 self.waiting().retain(|_, l| {
                     l.retain(|w| w.room != room.id || w.by.is_none() || w.who() != who.as_ref());
                     !l.is_empty()
@@ -553,7 +562,7 @@ impl App {
                 let notes = self.people(ids).await;
                 Ok(self.with_notes(room, notes, |r, ctx, _| r.apply(member, m, ctx))?)
             }
-            // 唱的時候歌詞可能改過，再唱一次要重新分配。
+            // The lyrics may have been edited while singing, so singing again requires reassigning.
             m @ ClientMessage::Restart if room.lock().room.phase == RoomPhase::Result => {
                 let song = room
                     .lock()
@@ -582,7 +591,7 @@ impl App {
             }
             ClientMessage::SetPhoneMic { mic_id, speaker, muted } => {
                 room.lock().may_set_phone(member, &mic_id, speaker.is_some(), muted.is_some())?;
-                // 引擎接受了才改畫面。
+                // Change the screen only after the engine accepts.
                 if speaker == Some(true) && self.settings().audio.monitoring() == MonitorMode::Off {
                     return Err(ApiError::new(
                         ErrorCode::FeatureDisabled,
@@ -630,7 +639,7 @@ impl App {
         }
     }
 
-    /// 關閉線上房間並通知裡面的人。
+    /// Close an online room and notify the people in it.
     pub async fn close_room(&self, room: &Arc<RoomCell>) -> ApiResult<()> {
         self.rooms.remove(&room.id);
         let id = room.id.clone();
@@ -639,7 +648,7 @@ impl App {
             .await
             .map(drop)
     }
-    /// 手機麥克風：以 `/ws?client=` 的重連碼找出本機房間裡是誰。
+    /// Phone microphone: find who it is in the local room by the reconnect key in `/ws?client=`.
     pub fn phone_mic_member(&self, client: &str) -> Option<PhoneMicMember> {
         if !(8..=128).contains(&client.len()) {
             return None;
@@ -655,7 +664,7 @@ impl App {
     pub fn attach_phone_mic(self: &Arc<Self>, member: &str) -> ApiResult<MicConfig> {
         Ok(self.with_room(self.rooms.local(), |r, _, _| r.attach_phone(member))?)
     }
-    /// 手機回報的延遲與連線品質。每秒最多一次。
+    /// Latency and connection quality reported by the phone. At most once per second.
     pub fn report_phone_mic(self: &Arc<Self>, member: &str, latency_ms: f32, weak: bool) {
         self.with_room(self.rooms.local(), |r, _, _| r.report_phone(member, latency_ms, weak));
     }
@@ -663,7 +672,8 @@ impl App {
         self.with_room(self.rooms.local(), |r, _, _| r.detach_phone(member));
     }
 
-    /// 用戶端只指定「誰」，名稱、等級等一律用伺服器的資料。
+    /// The client only specifies who; names, levels and the rest always come from the server's
+    /// data.
     async fn resolve_singers(
         self: &Arc<Self>,
         room: &Arc<RoomCell>,
@@ -707,7 +717,8 @@ impl App {
         Ok(out)
     }
 
-    /// 點歌。`member` 是房間內的人；匯入完成自動點歌時改用 `profile`，`trusted` 表示不受訪客的限制。
+    /// Request a song. `member` is a person in the room; automatic requests after an import
+    /// finishes use `profile` instead, and `trusted` means guest restrictions do not apply.
     #[allow(clippy::too_many_arguments)]
     pub async fn enqueue(
         self: &Arc<Self>,
@@ -731,7 +742,7 @@ impl App {
         let id = song_id.to_string();
         let song = self.db.read(move |c| library::need(c, &id)).await?;
         if song.away {
-            // 太長的不必下載。
+            // Songs that are too long need not be downloaded.
             self.settings().party.check_length(
                 profile.as_ref().or(me.as_ref().and_then(|m| m.profile.as_ref())),
                 song.duration_ms,
@@ -772,7 +783,7 @@ impl App {
         } else {
             self.resolve_singers(room, singers).await?
         };
-        // 個人偏好與音域只在獨唱時套用。
+        // Personal preferences and vocal range apply only to solos.
         let taste = self
             .taste(match &singers[..] {
                 [SingerSlot { profile, .. }] => profile.as_ref(),
@@ -786,7 +797,7 @@ impl App {
         if let Some(on) = record {
             (item.record, prefs.record_set) = (on && self.settings().features.recording, true);
         }
-        // 線上房間可能預設接力，所以兩個人以上都要準備。
+        // Online rooms may default to relay, so two or more people require preparing it.
         let outlines = if item.singers.len() > 1 {
             self.outlines(vec![item.song.clone()]).await
         } else {
@@ -800,8 +811,9 @@ impl App {
         };
         Ok((item, prefs, notes))
     }
-    /// 歌還要準備：先在待唱清單佔一個位置，並登記在 `waiting`。規則和直接點歌相同。
-    /// 同一個人已經在等同一個工作時不會佔兩個。
+    /// The song still needs preparing: hold a place in the queue first and register it in
+    /// `waiting`. The rules are the same as for requesting a song directly.
+    /// The same person already waiting on the same job does not take two places.
     #[allow(clippy::too_many_arguments)]
     pub async fn reserve(
         self: &Arc<Self>,
@@ -815,7 +827,8 @@ impl App {
     ) -> ApiResult<()> {
         let who = by.as_ref().map(|p| p.id.clone());
         let mine = |w: &crate::state::Waiting| w.room == room.id && w.who() == who.as_ref();
-        // 沒有登入的人分不出是不是同一位，各算一次。
+        // There is no telling whether people who are not signed in are the same person, so each
+        // counts separately.
         let had: Vec<Id> = self
             .waiting()
             .get(&job.id)
@@ -854,7 +867,7 @@ impl App {
         let member = me
             .map(|m| m.id.clone())
             .or_else(|| who.as_ref().and_then(|p| room.lock().present(p).map(|m| m.id.clone())));
-        // 送出的同時可能剛好被請出房間。
+        // They may have just been removed from the room while this was being sent.
         let r = if who.as_ref().is_some_and(|w| room.lock().is_blocked(w, now_ms())) {
             Err(AppError::forbidden("removed from the room"))
         } else {
@@ -871,11 +884,12 @@ impl App {
         }
         self.save_waiting().await;
         r?;
-        // 工作可能在登記前就已完成（例如曲庫已有同一首）。
+        // The job may have finished before it was registered (for example when the library already
+        // has the same song).
         crate::events::try_enqueue(self, &job.id).await;
         Ok(())
     }
-    /// 佔著位置的歌可以唱了。位置已經不在就算了。
+    /// The song holding a place is ready to sing. If the place is gone, do nothing.
     pub async fn fill(
         self: &Arc<Self>,
         room: &Arc<RoomCell>,
@@ -903,8 +917,9 @@ impl App {
         self.with_notes(room, notes, |r, ctx, _| r.fill(item, song, ctx))?;
         Ok(())
     }
-    /// 歌還在歌曲庫主機：先下載，完成後再點。規則和直接點歌相同，先檢查一次才不會白下載。
-    /// 完成後會回到 `enqueue`，所以這裡的型別要寫明。
+    /// The song is still on a library host: download it first, then add it. The rules are the same
+    /// as for requesting it directly; check once up front so nothing is downloaded for nothing.
+    /// It returns to `enqueue` when done, so the type here has to be spelled out.
     fn fetch_first<'a>(
         self: &'a Arc<Self>,
         room: &'a Arc<RoomCell>,
@@ -971,7 +986,7 @@ impl App {
                 Ok(l)
             })
             .await?;
-        // 太長的歌略過；全部都太長才算錯誤。
+        // Songs that are too long are skipped; it is an error only if all of them are too long.
         let party = self.settings().party.clone();
         let (count, mut list, mut long) = (list.items.len(), list, None);
         list.items.retain(|i| {
@@ -994,12 +1009,12 @@ impl App {
                 list.items.swap(i, random_below(i as u32 + 1) as usize);
             }
         }
-        // 一次最多加入幾首由擁有者設定；還在處理的歌不算。
+        // The owner sets how many songs can be added at once; songs still processing do not count.
         if let Some(n) = party.list_limit(me.profile.as_ref()) {
             list.items.retain(|i| i.song.as_ref().is_some_and(|s| s.away || s.readiness.playable));
             list.items.truncate(n as usize);
         }
-        // 還在歌曲庫主機的歌先下載，各自完成後加入。
+        // Songs still on a library host are downloaded first and added as each one finishes.
         let away: Vec<(Song, Option<i8>)> = list
             .items
             .iter()
@@ -1022,7 +1037,7 @@ impl App {
             )
             .await?;
         }
-        // 還在處理的歌略過，處理完可以再加一次。
+        // Songs still processing are skipped; they can be added again once done.
         let songs: Vec<(Song, Option<i8>)> = list
             .items
             .into_iter()
@@ -1066,7 +1081,8 @@ impl App {
     ) -> ApiResult<()> {
         let (me, mut songs): (_, Vec<(Id, i32)>) = {
             let g = room.lock();
-            // 不能匯入的人存歌單時，略過點一次的歌：放進歌單就會留在曲庫。
+            // When someone who cannot import saves a playlist, one-off requests are skipped:
+            // putting them in a playlist would keep them in the library.
             let keep = g
                 .member(member)
                 .and_then(|m| m.profile.as_ref())
@@ -1074,7 +1090,7 @@ impl App {
             let pick = |i: &QueueItem| {
                 (keep || !i.song.temporary).then(|| (i.song.id.clone(), i.key as i32))
             };
-            // 紀錄是新的在前，存成歌單時照演唱順序。
+            // The history is newest first; saved as a playlist, it follows the order sung.
             (
                 g.member(member).and_then(|m| m.profile.clone()),
                 if history {
@@ -1096,7 +1112,8 @@ impl App {
         self.playlist_changed(&id);
         Ok(())
     }
-    /// 建立歌單並放入歌曲。一次性點歌的歌會因此保留到曲庫。
+    /// Create a playlist and put songs in it. One-off request songs are kept in the library as a
+    /// result.
     pub async fn make_playlist(
         self: &Arc<Self>,
         me: &Profile,
@@ -1127,7 +1144,7 @@ impl App {
         self.rooms.broadcast(&ServerMessage::PlaylistChanged { playlist_id: id.into() }, false);
     }
 
-    /// 唱完：驗證 → 寫入資料庫 → 公布。
+    /// Song finished: validate, write to the database, then publish.
     pub async fn finished(
         self: &Arc<Self>,
         room: &Arc<RoomCell>,
@@ -1149,12 +1166,14 @@ impl App {
                 }
             };
         let mut done = vec![];
-        // 帳號可能在唱的時候刪除：沒有人能管理的錄音不留。
+        // An account may be deleted while singing: recordings nobody can manage are not kept.
         let unknown = self.unknown(recordings.iter().flat_map(|t| t.people.iter().cloned())).await;
         let (recordings, gone): (Vec<_>, Vec<_>) =
             recordings.into_iter().partition(|t| t.people.is_disjoint(&unknown));
         self.drop_takes(gone).await;
-        // 這首要留，或擁有者選擇留下所有唱過的歌：先留進曲庫，成績才有歌曲可以掛。留不成就照一次性點歌處理。
+        // This song is to be kept, or the owner chose to keep every song sung: keep it in the
+        // library first so scores have a song to attach to. If that fails, treat it as a one-off
+        // request.
         let mut once = item.song.temporary;
         if once && (item.keep || self.settings().party.keep_requests) {
             match crate::api::songs::keep(self, &item.song.id).await {
@@ -1163,11 +1182,12 @@ impl App {
             }
         }
         if once {
-            // 一次性點歌只顯示成績，不留紀錄。
+            // One-off requests only show the score and keep no record.
             self.drop_takes(recordings).await;
             done = list;
         } else {
-            // 不評分的演唱不留紀錄。要錄音的人例外：錄音要附在紀錄上，那筆紀錄沒有分數。
+            // Unscored performances keep no record. People to be recorded are the exception: the
+            // recording must be attached to a record, and that record has no score.
             let recorded: HashSet<Id> = if member.is_none() {
                 recordings.iter().flat_map(|t| t.people.clone()).collect()
             } else {
@@ -1194,8 +1214,9 @@ impl App {
             let _ = tokio::fs::remove_file(self.cfg.data_dir.join("recordings").join(t.file)).await;
         }
     }
-    /// 寫入成績並通知個人資料變更。
-    /// `recording` 是錄音資料夾內的檔名，只來自這台主機的音訊引擎。
+    /// Write a score and notify of the profile change.
+    /// `recording` is a file name inside the recordings folder and comes only from this host's
+    /// audio engine.
     pub async fn record(
         self: &Arc<Self>,
         p: Performance,
@@ -1205,7 +1226,8 @@ impl App {
             .db
             .write(move |c| {
                 let mut p = p;
-                // 沒有帳號的臨時訪客：成績留在歌曲上，不掛名。
+                // A temporary guest without an account: the score stays on the song with no name
+                // attached.
                 let known = match &p.profile_id {
                     Some(id) => profiles::get(c, id)?.is_some(),
                     None => false,
@@ -1247,7 +1269,7 @@ impl App {
             .await?;
         if let Some(p) = profile {
             self.profile_changed(&p);
-            // 沒有房間的成績（單人練唱）只通知本人所在的房間。
+            // Scores without a room (solo practice) notify only the room the singer is in.
             let here = |r: &Arc<RoomCell>| match &perf.room_id {
                 Some(id) => &r.id == id,
                 None => r
@@ -1277,9 +1299,9 @@ impl App {
     pub fn song_changed(self: &Arc<Self>, s: &Song) {
         for r in self.rooms.all() {
             r.lock().song_updated(s);
-            // 正在播放的引擎可能還沒有這首歌的旋律。
+            // The engine that is playing may not have this song's melody yet.
             r.poke.notify_one();
-            // 歌詞可能改了，接力要跟著重新分配。
+            // The lyrics may have changed, so the relay has to be reassigned to match.
             if r.lock().relays(&s.id) {
                 let (app, s) = (self.clone(), s.clone());
                 self.spawn(async move {
@@ -1291,7 +1313,8 @@ impl App {
                 });
             }
         }
-        // 還沒核對的新歌不屬於曲庫；待唱清單裡的已經由上一行更新。
+        // New songs not yet reviewed are not part of the library; those in the queue were already
+        // updated by the line above.
         if s.confirmed {
             self.rooms.broadcast(&ServerMessage::SongUpdated { song: s.clone() }, false);
         }
@@ -1303,7 +1326,7 @@ impl App {
         self.rooms.broadcast(&ServerMessage::SongRemoved { song_id: id.into() }, false);
     }
 
-    /// 定時器：流程推進、離線清理、每 2 秒存檔。
+    /// Timer: advances the flow, cleans up disconnected clients, and saves every 2 seconds.
     pub async fn run_room_clock(self: Arc<Self>) {
         let mut every = tokio::time::interval(Duration::from_millis(100));
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1370,7 +1393,7 @@ impl App {
         let _g = self.settings_lock.lock().await;
         self.save_mics();
     }
-    /// 把唱歌時調整的個人效果寫進資料庫。
+    /// Write personal effects adjusted while singing to the database.
     pub async fn save_voices(&self) {
         let list = self.voices.take_dirty();
         if list.is_empty() {
@@ -1389,7 +1412,8 @@ impl App {
             tracing::error!("save microphone effects: {e}");
         }
     }
-    /// 把房間裡調整的麥克風效果與音量寫進設定檔。呼叫者需持有 `settings_lock`。
+    /// Write the microphone effects and volumes adjusted in rooms to the settings file. The caller
+    /// must hold `settings_lock`.
     pub fn save_mics(&self) {
         let list = {
             let mut g = self.rooms.local().lock();
@@ -1442,7 +1466,8 @@ impl App {
         }).await;
         if let Err(e) = r {
             tracing::error!("save rooms: {e}");
-            // 例如磁碟滿了：下次再存，不必等到清單又有變化。
+            // For example, the disk is full: save again next time without waiting for another
+            // change to the queue.
             for r in ids.iter().filter_map(|i| self.rooms.by_id(i)) {
                 r.lock().dirty = true;
             }
@@ -1450,11 +1475,11 @@ impl App {
     }
 }
 
-/// 點歌的人的習慣：導唱音量與補唱。
+/// Habits of the person requesting: guide vocal volume and vocal assist.
 #[derive(Default)]
 struct Taste {
     prefs: ItemPrefs,
-    /** 主機開啟評分 */
+    /** The host has scoring on */
     scoring: bool,
 }
 impl Taste {

@@ -26,10 +26,13 @@
   }: {
     onconfirm: (s: Song) => void;
     song: Song | undefined;
-    /** 開始演唱：其他列退場，只留下選中的 */ leaving?: boolean;
+    /** Start singing: other rows exit, leaving only the selected one */
+    leaving?: boolean;
     key?: number;
-    /** 選中的列已展開 */ roomy?: boolean;
-    /** 選中歌曲的封面，開始演唱時移動到舞台 */ cover?: HTMLElement;
+    /** The selected row is expanded */
+    roomy?: boolean;
+    /** Cover of the selected song, which moves to the stage when singing starts */
+    cover?: HTMLElement;
   } = $props();
   let h = $state(800),
     w = $state(900),
@@ -48,21 +51,27 @@
     HEAD = $derived((low ? 34 : 46) * rem);
   const look = $derived(skin.look.theme.song_row),
     pad = $derived(lead(look, 1, false, BIG / rem) + 6);
-  /** 右下角的圓形按鈕從這裡開始，靠右的難度與評級要讓開。畫面較窄時清單在按鈕上方就結束。 */
+  /**
+   * The round bottom-right button starts here, so the difficulty and rank on the right must give
+   * way. On narrow screens the list ends above the button.
+   */
   const button = $derived(
     lib.picking || (innerWidth.current ?? 0) <= 1400 ? Infinity : h - 160 * rem,
   );
   const half = $derived(Math.ceil(h / 2 / ROW) + 2);
   const from = $derived(Math.max(0, Math.round(pos) - half)),
     to = $derived(Math.min(lib.rows.length, Math.round(pos) + half + 1));
-  /** 分組標題，與每一列前面累計有幾個標題。搜尋結果依相關程度排列，不分組。 */
+  /**
+   * Group headings, and how many headings precede each row. Search results are ordered by relevance
+   * and not grouped.
+   */
   const titles = $derived(lib.q.trim() ? [] : heads(lib.items, lib.sort, today)),
     before = $derived.by(() => {
       let n = 0;
       return titles.map((x) => (x ? ++n : n));
     });
 
-  /** 排在待唱清單第幾首；0 是正在播放。 */
+  /** Position in the queue; 0 is now playing. */
   const queued = $derived.by(() => {
     const m = new Map<string, number>();
     room.queue.forEach((q, i) => {
@@ -72,8 +81,10 @@
     return m;
   });
 
-  // 捲動位置（pos）與選取（foc）分開：滾輪和拖曳只是瀏覽，不會換歌；點選或按方向鍵才會。
-  // 兩者都像彈簧一樣追著目標；跟著選取走時稍微越過再回來，瀏覽時不越過。
+  // Scroll position (pos) and selection (foc) are separate: the wheel and dragging only browse
+  // without changing songs; clicking or pressing arrow keys does.
+  // Both chase their targets like springs; when following the selection they overshoot slightly and
+  // come back, but not while browsing.
   let raf = 0,
     last = 0,
     speed = 0,
@@ -88,13 +99,13 @@
         raf = requestAnimationFrame(step);
       }
     };
-  /** 回到選中的歌。 */
+  /** Return to the selected song. */
   export function home() {
     free = false;
     aim = lib.index;
     wakeUp();
   }
-  /** 按下的那一列閃一下。 */
+  /** Flash the pressed row. */
   export function flash(id: string) {
     document
       .getElementById(`opt-${id}`)
@@ -143,7 +154,7 @@
     void lib.stamp;
     untrack(home);
   });
-  // 瀏覽到清單末端時載入更多。
+  // Load more when browsing reaches the end of the list.
   $effect(() => {
     if (to > lib.items.length - 30) untrack(() => void lib.more());
   });
@@ -153,7 +164,10 @@
   });
 
   const above = (i: number) => before[Math.max(0, Math.min(before.length - 1, i))] ?? 0;
-  /** 第 p 列的中心離清單開頭多遠。選中的列比較高，把後面的往下推。 */
+  /**
+   * How far the center of row p is from the start of the list. The selected row is taller and
+   * pushes the later ones down.
+   */
   const depth = (p: number) => {
       const i = Math.floor(p),
         k = p - i;
@@ -194,8 +208,12 @@
     vy = 0,
     ly = 0,
     y1 = 0,
-    /** 右鍵拖曳過，放開時不開選單 */ swept = false;
-  /** 按住右鍵拖曳：整份清單對應到畫面高度，歌多時一下就能到想去的地方。 */
+    /** Right-button dragged, so no menu opens on release */
+    swept = false;
+  /**
+   * Right-button drag: the whole list maps to the screen height, so with many songs any place can
+   * be reached at once.
+   */
   function jump(e: PointerEvent) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect(),
       k = Math.max(0, Math.min(1, (e.clientY - r.top - r.height * 0.2) / (r.height * 0.6)));
@@ -320,7 +338,7 @@
     >
       <span><Plus size={24 * rem} /></span>{t('songs.more_songs')}
     </a>{/if}
-  <!-- 搜尋時，清單最後說明上網找得怎麼樣 -->
+  <!-- During search, the end of the list reports how the online search is going -->
   {#if to === lib.rows.length && (online.waiting || online.failed)}{const p = $derived(
       place(lib.rows.length),
     )}
@@ -362,7 +380,10 @@
   ul:active {
     cursor: grabbing;
   }
-  /* 標題直接壓在封面背景上，需要自己的深色底；和歌曲列一樣斜切 */
+  /*
+   * Headings sit directly on the cover background and need their own dark backing; slanted like the
+   * song rows.
+   */
   .head {
     position: absolute;
     top: 0;
@@ -387,7 +408,7 @@
     border-radius: min(7px, calc(var(--radius) * 0.7));
     transform: skewX(-11.3deg);
   }
-  /* 展開的內容放在選中那一列的下半部 */
+  /* The expanded content goes in the lower half of the selected row. */
   .open {
     position: absolute;
     top: 0;
@@ -424,7 +445,7 @@
     align-items: center;
     gap: 8px calc(16px * var(--scale));
   }
-  /* 開始演唱：其他列往右退場，選中的留到最後 */
+  /* Start singing: other rows exit to the right, and the selected one stays until last. */
   .w :global(li),
   .head,
   .more,

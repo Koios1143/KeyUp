@@ -3,6 +3,6 @@ import type { LyricOrigin } from "./LyricOrigin";
 
 export type LyricCandidate = { origin: LyricOrigin, external_id: string, title: string, artist: string, duration_ms?: number | null, has_line_sync: boolean, has_word_sync: boolean, 
 /**
- * 與模型聽到內容的符合度 0–1；尚未核對為 null。
+ * How well it matches what the model heard, 0-1; null when not checked yet.
  */
 match_score?: number | null, preview: string, };

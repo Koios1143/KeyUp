@@ -11,7 +11,7 @@
   import type { Editor } from './store.svelte';
   import { diffText, type Piece } from './tokenize';
 
-  /** 逐一比對抓到的歌詞與模型聽到的內容。 */
+  /** Compare the fetched lyrics with what the model heard, one by one. */
   let { ed }: { ed: Editor } = $props();
   let id = $state<string | null>(null);
   const all = $derived(ed.doc.conflicts),

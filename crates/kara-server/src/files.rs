@@ -1,4 +1,5 @@
-//! 檔案回應：Range、ETag、Last-Modified、條件式請求。影音拖曳需要這些。
+//! File responses: Range, ETag, Last-Modified and conditional requests. Seeking in audio and video
+//! needs these.
 use crate::error::{ApiResult, AppError};
 use axum::{
     body::Body,
@@ -13,11 +14,12 @@ use std::{
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::ReaderStream;
 
-/// 解析單一範圍。Ok(None) 代表忽略 Range，回整個檔案；Err 代表範圍無法滿足。
+/// Parses a single range. Ok(None) means ignore Range and return the whole file; Err means the
+/// range cannot be satisfied.
 #[allow(clippy::result_unit_err)]
 pub fn parse_range(v: &str, len: u64) -> Result<Option<(u64, u64)>, ()> {
     let Some(spec) = v.trim().strip_prefix("bytes=") else { return Ok(None) };
-    // 多重範圍很少用到，回整個檔案是合規的做法。
+    // Multiple ranges are rarely used, and returning the whole file is compliant.
     if spec.contains(',') {
         return Ok(None);
     }
@@ -53,7 +55,8 @@ pub fn parse_range(v: &str, len: u64) -> Result<Option<(u64, u64)>, ()> {
     Ok(Some((start, end)))
 }
 
-/// 要送出的內容。`cache` 為 Cache-Control；`download` 有值時瀏覽器會存成這個檔名。
+/// The content to send. `cache` is Cache-Control; with `download`, the browser saves it under this
+/// file name.
 pub struct Content<'a> {
     pub len: u64,
     pub etag: String,
@@ -63,7 +66,8 @@ pub struct Content<'a> {
     pub download: Option<&'a str>,
 }
 
-/// 處理條件式請求與 Range。`Err` 是已經完成的回應；`Ok` 代表還要送出內容：狀態、標頭、起點、長度。
+/// Handles conditional requests and Range. `Err` is a completed response; `Ok` means the content
+/// still has to be sent: status, headers, start, length.
 #[allow(clippy::result_large_err)]
 pub fn plan(
     method: &Method,
@@ -104,7 +108,7 @@ pub fn plan(
             ),
         );
     }
-    // If-Range 不符代表檔案已換，要回整份。
+    // A mismatched If-Range means the file has been replaced, so return the whole file.
     let fresh = get(header::IF_RANGE).is_none_or(|v| v == etag);
     let range = match get(header::RANGE).filter(|_| fresh).map(|v| parse_range(v, len)) {
         Some(Err(())) => {
@@ -127,7 +131,7 @@ pub fn plan(
     }
     Ok((status, h, start, size))
 }
-/// `cache` 為 Cache-Control 內容。
+/// `cache` is the Cache-Control value.
 pub async fn serve(
     path: &Path,
     method: &Method,
@@ -162,7 +166,7 @@ pub async fn serve(
         .into_response())
 }
 
-/// 依副檔名決定 MIME，只允許媒體檔。
+/// Decides the MIME type by extension, allowing only media files.
 pub fn media_mime(name: &str) -> Option<&'static str> {
     Some(match name.rsplit_once('.')?.1.to_ascii_lowercase().as_str() {
         "flac" => "audio/flac",

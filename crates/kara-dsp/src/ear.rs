@@ -1,14 +1,14 @@
-//! A small network that says which note a voice sings, also with music or noise in the microphone, where the period of
-//! the sound alone does not tell. SwiftF0 by Lars Nieradzik (MIT, see NOTICE.md); `scripts/export_ear.py` writes the
-//! weights. Everything is allocated in `new`.
+//! A small network that says which note a voice sings, also with music or noise in the microphone,
+//! where the period of the sound alone does not tell. SwiftF0 by Lars Nieradzik (MIT, see
+//! NOTICE.md); `scripts/export_ear.py` writes the weights. Everything is allocated in `new`.
 
 use crate::fft::{C32, RealFft};
 
 static WEIGHTS: &[u8] = include_bytes!("../assets/ear.bin");
 const RATE: f64 = 16000.0;
 const HOP: usize = 256;
-/// Sound before and after the instant in question. The network was trained on longer pieces, but this is as good, and
-/// more after it would mean a later answer.
+/// Sound before and after the instant in question. The network was trained on longer pieces, but
+/// this is as good, and more after it would mean a later answer.
 const BEFORE: usize = 1024;
 const AFTER: usize = 256;
 /// The end is played backwards for this long, so that the last frames do not fall into silence.
@@ -86,7 +86,8 @@ impl Conv {
             taps,
         }
     }
-    /// `out = max(0, conv(x) + skip)` for the given frames and the first `bands` bands (rounded up to a block).
+    /// `out = max(0, conv(x) + skip)` for the given frames and the first `bands` bands (rounded up
+    /// to a block).
     #[inline(always)]
     fn run(
         &self,
@@ -428,7 +429,8 @@ impl Resampler {
         for p in 0..PHASES {
             let at = fir.len();
             for i in 0..taps {
-                // The newest sample is the last. Phase p asks for the instant p/PHASES before the usual one.
+                // The newest sample is the last. Phase p asks for the instant p/PHASES before the
+                // usual one.
                 let x = i as f64 - (taps / 2) as f64 + p as f64 / PHASES as f64;
                 let sinc = if x.abs() < 1e-9 {
                     2.0 * cutoff

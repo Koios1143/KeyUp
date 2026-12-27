@@ -23,7 +23,7 @@ async fn api_tokens_have_limited_rights_and_can_be_revoked() {
         read["token"].as_str().unwrap().to_string(),
         make("點歌", "control").await.1["token"].as_str().unwrap().to_string(),
     );
-    // 列表不再顯示憑證；資料庫只有雜湊
+    // The list no longer shows tokens; the database has only hashes
     let l = s.get("/tokens", Some(&o)).await.1;
     assert_eq!(l.as_array().unwrap().len(), 2);
     assert!(l[0].get("token").is_none() && !l.to_string().contains(&rt));
@@ -37,7 +37,7 @@ async fn api_tokens_have_limited_rights_and_can_be_revoked() {
             .await
             .unwrap()
     );
-    // 只讀：能看不能改；擁有者的憑證也沒有擁有者權限
+    // Read-only: can view but not change; the owner's token has no owner permissions either
     let me = s.get("/me", Some(&rt)).await;
     assert_eq!((me.0.as_u16(), &me.1["profile"]["id"]), (200, &json!(oid)));
     assert_eq!(s.post("/playlists", Some(&rt), json!({"name": "a"})).await.0, 403);
@@ -59,7 +59,7 @@ async fn api_tokens_have_limited_rights_and_can_be_revoked() {
     }
     assert_eq!(s.call(Method::PATCH, "/me", Some(&ct), json!({"pin": "1234"})).await.0, 403);
     assert_eq!(s.post("/tokens", Some(&ct), json!({"name": "x", "scope": "read"})).await.0, 403);
-    // WebSocket：只讀只能觀看
+    // WebSocket: read-only can only watch
     assert_eq!(
         s.ws_as(json!({"kind": "remote", "token": rt}), None, &[LAN]).await.room["error"]["code"],
         "forbidden"
@@ -70,7 +70,7 @@ async fn api_tokens_have_limited_rights_and_can_be_revoked() {
     let mut c = s.ws_as(json!({"kind": "remote", "token": ct}), None, &[LAN]).await;
     c.send(Ws::enqueue("song-0")).await;
     c.until("queued", |m| m["type"] == "room_state").await;
-    // 撤銷後連線中斷，請求被拒
+    // After revocation the connection drops and requests are refused
     let id = l.as_array().unwrap().iter().find(|x| x["name"] == "點歌").unwrap()["id"]
         .as_str()
         .unwrap()
@@ -81,10 +81,10 @@ async fn api_tokens_have_limited_rights_and_can_be_revoked() {
     );
     while !c.next().await.is_null() {}
     assert_eq!(s.get("/me", Some(&ct)).await.0, 401);
-    // 到期
+    // Expired
     s.app().db.write(|c| Ok(c.execute("UPDATE api_tokens SET expires_at=1", [])?)).await.unwrap();
     assert_eq!(s.get("/me", Some(&rt)).await.0, 401);
-    // 關閉公開 API 時全部停用
+    // All disabled when the public API is turned off
     s.app()
         .db
         .write(|c| Ok(c.execute("UPDATE api_tokens SET expires_at=NULL", [])?))
@@ -123,7 +123,7 @@ async fn owner_can_look_after_the_server() {
             "{p}"
         );
     }
-    // Cookies：只回報狀態，不回傳內容
+    // Cookies: only the status is reported, never the content
     let put = async |site: &str, body: &'static str| {
         let r = s
             .req(Method::PUT, &format!("/import/cookies/{site}"))
@@ -147,18 +147,18 @@ async fn owner_can_look_after_the_server() {
         l[0]["signed_in"] == true && l[0]["expires_at"] == 2e12 && l[1]["added_at"].is_null(),
         "{l}"
     );
-    // 工具：查詢後才有新版本
+    // Tools: new versions appear only after checking
     let t = s.get("/tools", Some(&o)).await.1;
     assert_eq!((&t[0]["id"], &t[0]["latest"]), (&json!("yt-dlp"), &Value::Null));
     assert!(s.get("/tools?check=true", Some(&o)).await.1[0]["latest"].is_string());
-    // 各等級的模型：關閉時沒有，標準比最高小
+    // Models per tier: none when off, and standard is smaller than highest
     let t = s.get("/models/tiers", Some(&m)).await.1;
     let find = |k: &str| t.as_array().unwrap().iter().find(|x| x["tier"] == k).unwrap().clone();
     assert!(
         find("off")["models"].as_array().unwrap().is_empty()
             && find("max")["bytes"].as_f64() >= find("standard")["bytes"].as_f64()
     );
-    // 停止下載
+    // Stop downloading
     let ms = s.get("/models", Some(&o)).await.1;
     let id = ms.as_array().unwrap().iter().find(|x| x["state"] == "failed").unwrap()["id"]
         .as_str()
@@ -181,7 +181,7 @@ async fn owner_can_look_after_the_server() {
             .unwrap()["state"],
         "downloading"
     );
-    // 空間：三首歌的伴奏各 200000 位元組
+    // Space: each of the three songs has a 200000-byte backing track
     let u = s.get("/storage", Some(&o)).await.1;
     let bytes = |k: &str| {
         u["categories"].as_array().unwrap().iter().find(|x| x["id"] == k).unwrap()["bytes"]
@@ -203,7 +203,7 @@ async fn owner_can_look_after_the_server() {
             .sum::<f64>(),
         u["total"].as_f64().unwrap()
     );
-    // 重新掃描：手動刪掉的歌消失
+    // Rescan: songs deleted by hand disappear
     std::fs::remove_dir_all(s.dir.join("library/song-1")).unwrap();
     assert_eq!(s.get("/songs/song-1", Some(&o)).await.0, 200);
     let r = s.post("/library/rescan", Some(&o), Value::Null).await;
@@ -238,7 +238,7 @@ async fn guests_import_only_when_allowed() {
     s.stop().await;
 }
 
-/// 下載清單依語言變化，只下載列出的項目。
+/// The download list varies with language, and only listed items are downloaded.
 #[tokio::test]
 async fn the_download_list_follows_the_chosen_languages() {
     let s = start(Opts::default()).await;
@@ -265,7 +265,7 @@ async fn the_download_list_follows_the_chosen_languages() {
     assert_eq!(ids(&more).len(), ids(&usual.1).len() + 1);
     let zh = s.post("/models/plan", Some(&o), json!({"languages": ["zh"]})).await.1;
     assert!(zh["unused"].as_array().unwrap().contains(&json!("demo-asr-multi")), "{zh}");
-    // 查詢不改變設定
+    // Querying does not change settings
     assert_eq!(
         s.get("/settings", Some(&o)).await.1["models"]["languages"],
         json!(["zh", "ja", "ko", "en"])
@@ -288,7 +288,7 @@ async fn the_download_list_follows_the_chosen_languages() {
         .1["models"]["languages"],
         json!(["ja", "nan"])
     );
-    // 下載
+    // Download
     assert_eq!(s.post("/models/install", Some(&o), json!({"ids": ["nothing"]})).await.0, 404);
     assert_eq!(
         s.post("/models/install", Some(&o), json!({"ids": ["demo-asr-nan", "uv"]})).await.0,
@@ -304,7 +304,8 @@ async fn the_download_list_follows_the_chosen_languages() {
     );
 }
 
-/// 重新安裝 Python 環境：只有擁有者可以，正在處理歌曲或安裝時不行。
+/// Reinstalling the Python environment: owner only, and not while songs are being processed or
+/// something is installing.
 #[tokio::test]
 async fn python_is_reinstalled_only_when_idle() {
     let s = start(Opts::default()).await;
@@ -348,7 +349,8 @@ async fn python_is_reinstalled_only_when_idle() {
     s.stop().await;
 }
 
-/// 缺少模型時，下載只有擁有者可以決定；其他做法照匯入的權限。
+/// When a model is missing, only the owner can decide on downloading; other choices follow import
+/// permissions.
 #[tokio::test]
 async fn only_the_owner_answers_with_a_download() {
     let s =
@@ -375,7 +377,7 @@ async fn only_the_owner_answers_with_a_download() {
     let say = async |by: &str, id: &str, body: Value| {
         s.post(&format!("/imports/{id}/models"), Some(by), body).await.0.as_u16()
     };
-    // 自己的工作也不能下載；不存在的工作也一樣
+    // One cannot download even for one's own job; the same for a job that does not exist
     for (by, id) in [(&g, &a), (&m, &b), (&m, &"nothing".to_string())] {
         assert_eq!(say(by, id, json!({"answer": "download"})).await, 403);
         assert_eq!(say(by, id, json!({"answer": "download", "all": true})).await, 403);
@@ -393,7 +395,8 @@ async fn only_the_owner_answers_with_a_download() {
     );
 }
 
-/// 設定改變時，每個房間的每個連線都收到一則沒有內容的通知；私人設定不通知。
+/// When settings change, every connection in every room receives a notice without content; private
+/// settings send none.
 #[tokio::test]
 async fn open_pages_hear_that_shared_settings_changed() {
     let s = start(Opts::default()).await;
@@ -405,7 +408,7 @@ async fn open_pages_hear_that_shared_settings_changed() {
     let mut there = s.ws(json!({"kind": "remote", "token": o, "room": room["code"]})).await;
     let set =
         async |v: Value| assert_eq!(s.call(Method::PATCH, "/settings", Some(&o), v).await.0, 200);
-    // 等一段時間內的全部訊息，只留下通知
+    // All messages within a period, keeping only notices
     async fn heard(w: &mut common::Ws, ms: u64) -> Vec<Value> {
         let (end, mut out) = (tokio::time::Instant::now() + Duration::from_millis(ms), vec![]);
         while let Ok(m) = tokio::time::timeout_at(end, w.next()).await {
@@ -417,7 +420,7 @@ async fn open_pages_hear_that_shared_settings_changed() {
         out
     }
     let one = [json!({"type": "info_changed"})];
-    // 連續的修改合成一則，訊息裡沒有任何值
+    // Consecutive changes merge into one, and the message carries no values
     for v in [
         json!({"features": {"scoring": false}}),
         json!({"features": {"video": false}}),
@@ -430,7 +433,7 @@ async fn open_pages_hear_that_shared_settings_changed() {
     assert_eq!(s.get("/info", None).await.1["features"]["scoring"], false);
     set(json!({"backgrounds": {"seconds": 31}})).await;
     assert_eq!(heard(&mut here, 2000).await, one);
-    // 私人設定，以及改了又改回來
+    // Private settings, and changes that are changed back
     set(json!({"import": {"max_video_height": 720}})).await;
     set(json!({"features": {"scoring": true}})).await;
     set(json!({"features": {"scoring": false}})).await;

@@ -1,5 +1,5 @@
-//! Japanese: word readings (lindera + IPADIC), furigana per kanji, Hepburn romaji,
-//! and recognising the special readings singers use (`運命` sung さだめ).
+//! Japanese: word readings (lindera + IPADIC), furigana per kanji, Hepburn romaji, and recognising
+//! the special readings singers use (`運命` sung さだめ).
 
 use super::PhraseTable;
 use crate::{
@@ -117,8 +117,8 @@ pub struct Word {
     pub known: bool,
 }
 
-/// Morphological analysis with readings. Falls back to one word per run when the
-/// dictionary is missing; check [`available`] to tell. A space ends a word: `今 上を` is not 今上.
+/// Morphological analysis with readings. Falls back to one word per run when the dictionary is
+/// missing; check [`available`] to tell. A space ends a word: `今 上を` is not 今上.
 pub fn analyze(text: &str) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
     let mut at = 0;
@@ -447,8 +447,8 @@ fn split_run(run: &[char], reading: &str) -> Option<Vec<String>> {
 /// `None` for kana and symbols, which need no furigana.
 pub type Piece = (usize, Option<String>);
 
-/// Distributes a word's reading over its characters.
-/// `食べる/たべる` → 食(た) べ る, `今日/きょう` → 今日(きょう), `未来/みらい` → 未(み) 来(らい).
+/// Distributes a word's reading over its characters. `食べる/たべる` → 食(た) べ る, `今日/きょう` → 今日(きょう),
+/// `未来/みらい` → 未(み) 来(らい).
 pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
     let chars: Vec<char> = surface.chars().collect();
     // Runs of kanji/digits (need a reading) and of kana (match themselves).
@@ -601,7 +601,8 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
         }
         let Some(a) = flat.iter().position(|f| f.1 == wi) else { continue };
         let b = a + flat[a..].iter().take_while(|f| f.1 == wi).count();
-        // Contiguously matched kana on each side; a line edge counts when the heard text ends there too.
+        // Contiguously matched kana on each side; a line edge counts when the heard text ends there
+        // too.
         let before = (0..a)
             .rev()
             .take_while(|&k| {

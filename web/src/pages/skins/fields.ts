@@ -1,4 +1,7 @@
-/** 編輯器裡的顏色與樣式欄位。每一項都可以不寫，不寫就用每個人自己的設定。 */
+/**
+ * Color and style fields in the editor. Each one may be left out, in which case everyone's own
+ * setting is used.
+ */
 import type { Look } from '@/lib/skin/overlay';
 import { LYRIC_FONTS } from '@/lib/ui/lyricFont';
 import { LIMITS } from '../settings/theme';
@@ -7,8 +10,10 @@ import { LOOKS } from '../songs/look';
 type Base = {
   group: 'theme' | 'lyrics' | 'pitch';
   key: string;
-  /** `skin.ed` 裡的名稱 */ name: string;
-  /** 打開時先填的值 */ from: (l: Look) => unknown;
+  /** Name in `skin.ed` */
+  name: string;
+  /** Value filled in when first opened */
+  from: (l: Look) => unknown;
 };
 export type Field = Base &
   (

@@ -31,10 +31,16 @@ socket.on('live', (m) => rtc.fromServer(m));
 
 room.ondropped = () => rtc.end();
 
-/** 舞台頁連線時該用的身分：線上房間各自播放並演唱，本機房間是主畫面。 */
+/**
+ * The identity the stage page should use when connecting: in online rooms each plays and sings on
+ * their own, while a local room is the main screen.
+ */
 const kindOf = (local: boolean) => (local ? ('stage' as const) : ('singer' as const));
 let guessed = false;
-/** 還不知道是哪種房間時先用 singer（訪客也能加入），伺服器回覆後再更正。 */
+/**
+ * While the kind of room is still unknown, use singer (guests can join too), and correct it after
+ * the server replies.
+ */
 export const stageKind = () => {
   guessed = !room.room && room.local === null;
   return kindOf(room.room ? !isOnline(room.room) : (room.local ?? false));

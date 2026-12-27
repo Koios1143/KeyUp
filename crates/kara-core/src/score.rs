@@ -32,7 +32,7 @@ model! {
     }
 }
 model! {
-    /// 介面依代碼顯示建議文字。
+    /// The UI shows the advice text according to the code.
     pub enum Tip {
         Accurate,
         Flat,
@@ -58,7 +58,8 @@ model! {
 }
 
 model! {
-    /// 每項 0–100。加權：音準45 穩定15 抑揚15 節奏10 長音10 技巧5。
+    /// Each item 0-100. Weights: pitch 45, stability 15, expression 15, rhythm 10, long notes 10,
+    /// technique 5.
     #[derive(Default)]
     pub struct ScoreBreakdown {
         pub pitch: f32,
@@ -70,7 +71,7 @@ model! {
     }
 }
 model! {
-    /// 即時音高，每 10–20 ms 一格。t_ms 是扣除延遲後的歌曲時間。
+    /// Live pitch, one frame every 10-20 ms. t_ms is the song time with latency subtracted.
     pub struct PitchFrame {
         pub t_ms: f64,
         pub midi: Option<f32>,
@@ -90,15 +91,15 @@ model! {
         pub line_id: Id,
         pub score: f32,
         pub judge: Judge,
-        /// 正值偏高。
+        /// Positive values are sharp.
         pub cents_offset: f32,
-        /// 正值偏晚。
+        /// Positive values are late.
         pub timing_ms: f32,
         pub tip: Tip,
     }
 }
 model! {
-    /// 演唱中持續更新。
+    /// Updated continuously while singing.
     pub struct LiveScore {
         pub part: Part,
         pub total: f32,
@@ -109,7 +110,7 @@ model! {
 }
 model! {
     pub struct ScoreResult {
-        /// 0–100，含最多 5 分加分但不超過 100。
+        /// 0-100, including up to 5 bonus points but never above 100.
         pub total: f32,
         pub rank: Rank,
         pub bonus: f32,
@@ -117,10 +118,10 @@ model! {
         pub lines: Vec<LineScore>,
         pub techniques: Vec<TechniqueHit>,
         pub max_combo: u32,
-        /// 評分涵蓋的比例；中途切歌會小於 1。
+        /// Fraction covered by scoring; below 1 when the song is skipped midway.
         pub coverage: f32,
         pub difficulty: Difficulty,
-        /// 每 20 ms 一格的歌聲音高 MIDI×100，0 為沒唱。
+        /// Voice pitch as MIDI×100, one frame every 20 ms, 0 for not singing.
         pub trace_hop_ms: f32,
         pub trace: Vec<u16>,
     }
@@ -136,75 +137,79 @@ model! {
         pub key: i8,
         pub rate: f32,
         pub score: Option<ScoreResult>,
-        /// 錄音檔網址。
+        /// URL of the recording file.
         pub recording: Option<String>,
         pub room_id: Option<Id>,
         pub partners: Vec<Id>,
         pub personal_best: bool,
         pub sung_at: UnixMs,
-        /// 同一次演唱的人相同。較早的成績沒有。
+        /// The same for people in the same performance. Older scores do not have it.
         #[serde(default)]
         pub take: Option<Id>,
-        /// 接力時每一句由誰唱，見 `Relay::plan`。
+        /// Who sang each line in a relay, see `Relay::plan`.
         #[serde(default)]
         pub relay: Option<String>,
-        /// 錄音是沒有伴奏與效果的原聲時，怎麼和歌曲對齊。null 是較早的錄音，伴奏已經混在裡面。
+        /// How to align with the song when the recording is the dry voice without backing track and
+        /// effects. null is an older recording with the backing track already mixed in.
         #[serde(default)]
         pub voice: Option<VoiceMeta>,
     }
 }
 model! {
-    /// 從歌曲的 `at_ms` 起用這個 Key。
+    /// This Key is used from `at_ms` of the song.
     pub struct KeyMark {
         pub at_ms: f64,
         pub key: i8,
     }
 }
 model! {
-    /// 錄音第 t 秒是歌曲的 `t × 1000 × rate` 毫秒。跳段、重唱與暫停都不影響。
+    /// Second t of the recording is millisecond `t × 1000 × rate` of the song. Jumping between
+    /// sections, singing again and pausing do not affect this.
     pub struct VoiceMeta {
         pub rate: f32,
-        /// 依時間排列，第一個從 0 開始。
+        /// In time order, the first starting at 0.
         pub keys: Vec<KeyMark>,
-        /// 演唱時的麥克風效果。
+        /// Microphone effects during the performance.
         #[serde(default)]
         pub fx: Option<VoiceFx>,
     }
 }
 model! {
-    /// 一個人在這次演唱裡的聲音。共用麥克風的人各有一項，用的是同一個檔案。
+    /// One person's voice in this performance. People sharing a microphone each have an entry,
+    /// using the same file.
     pub struct TakeVoice {
-        /// 用這份成績的 id 取得聲音。
+        /// Get the sound with the id of this score.
         pub performance_id: Id,
         pub meta: VoiceMeta,
-        /// 只在這些時間出聲（歌曲毫秒）；空的是整首。
+        /// Audible only during these times (song milliseconds); empty means the whole song.
         pub windows: Vec<(f64, f64)>,
-        /// 讓歌聲和伴奏平衡的建議音量。
+        /// Suggested volume to balance the voice against the backing track.
         pub gain_db: f32,
     }
 }
 model! {
-    /// 一次演唱的全部內容，用來回放與匯出。
+    /// The entire content of one performance, used for playback and export.
     pub struct Take {
         pub id: Id,
-        /// 歌曲已經刪除時是 null，只剩錄音可以聽。
+        /// null when the song has been deleted and only the recording is left to listen to.
         pub song: Option<Song>,
-        /// 不含音高軌跡。
+        /// Without pitch traces.
         pub performances: Vec<Performance>,
         pub profiles: Vec<Profile>,
         pub voices: Vec<TakeVoice>,
-        /// 輪到的人沒有錄音的時間（歌曲毫秒），可以用原唱補上。
+        /// Times (song milliseconds) when the person whose turn it is has no recording; the
+        /// original vocals can fill them.
         pub fill: Vec<(f64, f64)>,
     }
 }
 model! {
     pub struct TakeVoiceMix {
         pub performance_id: Id,
-        /// 倍率，1 是原本的音量，0 是靜音。
+        /// Multiplier, 1 is the original volume, 0 is mute.
         pub gain: f32,
-        /// 正值讓歌聲晚一點，-500..=500。
+        /// Positive values make the voice later, -500..=500.
         pub delay_ms: f32,
-        /// null 沿用演唱時的效果。
+        /// null keeps the effects used during the performance.
         #[serde(default)]
         pub fx: Option<VoiceFx>,
     }
@@ -212,31 +217,33 @@ model! {
 model! {
     #[derive(Default)]
     pub enum TakeFormat {
-        /** 放進影片 */
+        /** Put into the video. */
         #[default]
         M4a,
         Flac,
     }
 }
 model! {
-    /// 匯出用的混音。音量是倍率。
+    /// The mix used for export. Volumes are multipliers.
     pub struct TakeMix {
         pub instrumental: f32,
-        /// 原曲的和聲。
+        /// The backing vocals of the original.
         pub backing: f32,
-        /// 整首的原唱。
+        /// The original lead vocals for the whole song.
         pub lead: f32,
-        /// 沒有錄音的句子用原唱補上。
+        /// Fill lines that have no recording with the original vocals.
         pub fill: bool,
         pub voices: Vec<TakeVoiceMix>,
         #[serde(default)]
         pub format: TakeFormat,
-        /// 只要這一段（歌曲毫秒），至少一秒；null 是歌曲的開頭與結尾。
+        /// Only this range (song milliseconds), at least one second; null is from the start to the
+        /// end of the song.
         #[serde(default)]
         pub start_ms: Option<f64>,
         #[serde(default)]
         pub end_ms: Option<f64>,
-        /// 剪開的兩端淡入與淡出多久，0..=5000，以成品的時間計算。歌曲本來的開頭與結尾不受影響。
+        /// How long the two cut ends fade in and out, 0..=5000, measured in the time of the output.
+        /// The song's own start and end are not affected.
         #[serde(default)]
         pub fade_in_ms: f32,
         #[serde(default)]
@@ -244,20 +251,26 @@ model! {
     }
 }
 model! {
-    /// 從哪裡看出聲音晚了多久。
+    /// Where the lateness of the sound is measured from.
     pub enum DelayBy {
-        /** 麥克風收到的伴奏：只有裝置的延遲，很準 */
+        /**
+         * The backing track picked up by the microphone: only the device latency, very accurate.
+         */
         Speaker,
-        /** 唱的時間：也包含這個人自己習慣早一點或晚一點唱，差幾十毫秒是正常的 */
+        /**
+         * The timing of the singing: also includes the person's own habit of singing slightly early
+         * or late, so a difference of a few tens of milliseconds is normal.
+         */
         Singing,
     }
 }
 model! {
-    /// 自動對齊的結果。
+    /// The result of automatic alignment.
     pub struct TakeDelay {
-        /// 填進 `TakeVoiceMix.delay_ms` 就會對齊。null 是看不出來，或沒有明顯的延遲。
+        /// Putting this into `TakeVoiceMix.delay_ms` aligns it. null means it cannot be determined,
+        /// or there is no noticeable delay.
         pub delay_ms: Option<f32>,
-        /// 可以直接套用。false 時只能當作建議。
+        /// Can be applied directly. When false it is only a suggestion.
         pub sure: bool,
         pub by: Option<DelayBy>,
     }

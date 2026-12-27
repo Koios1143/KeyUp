@@ -6,7 +6,7 @@
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Ask from './Ask.svelte';
-  /** 換掉本機房間的房號。所有人的畫面由 room_state 更新。 */
+  /** Replace the local room's code. Everyone's screen updates through room_state. */
   let { code, ondone }: { code: string; ondone?: (code: string) => void } = $props();
   let open = $state(false),
     busy = $state(false);

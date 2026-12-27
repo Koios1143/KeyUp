@@ -82,7 +82,8 @@ pub struct ModelSpec {
     /// Free VRAM needed. 0 runs on the CPU.
     #[serde(default)]
     pub vram_mb: u32,
-    /// Measured with the smallest batches, for models that run with less than `vram_mb`. 0 if they do not.
+    /// Measured with the smallest batches, for models that run with less than `vram_mb`. 0 if they
+    /// do not.
     #[serde(default)]
     pub vram_min_mb: u32,
     #[serde(default)]
@@ -127,7 +128,8 @@ impl ModelSpec {
     pub fn engine(&self) -> EngineKind {
         self.engine.unwrap_or_default()
     }
-    /// Everything from the file is untrusted once users can edit it: ids and paths must stay inside the store.
+    /// Everything from the file is untrusted once users can edit it: ids and paths must stay inside
+    /// the store.
     fn validate(&self) -> Result<()> {
         let bad = |w: &str| {
             Err(MlError::InvalidInput(format!("models.json: {} has an invalid {w}", self.id)))
@@ -163,10 +165,12 @@ pub struct Manifest {
     /// Tier → task → model id. `null` means there is none.
     #[serde(default)]
     pub defaults: BTreeMap<String, BTreeMap<String, Option<String>>>,
-    /// Task → further models that make tier `Max` better. The worker uses them once they are installed.
+    /// Task → further models that make tier `Max` better. The worker uses them once they are
+    /// installed.
     #[serde(default)]
     pub second_opinions: BTreeMap<String, Vec<String>>,
-    /// Task → models that are better than the default of tier `Max`, but not worth a download of their own.
+    /// Task → models that are better than the default of tier `Max`, but not worth a download of
+    /// their own.
     #[serde(default)]
     pub if_installed: BTreeMap<String, Vec<String>>,
 }
@@ -215,7 +219,8 @@ impl Manifest {
         self.models.iter().find(|m| m.id == id)
     }
 
-    /// The model for a task such as `asr.zh`: user override, then the tier's default, then the best listed model.
+    /// The model for a task such as `asr.zh`: user override, then the tier's default, then the best
+    /// listed model.
     pub fn resolve(
         &self,
         task: &str,
@@ -223,7 +228,8 @@ impl Manifest {
         overrides: &BTreeMap<String, String>,
     ) -> Option<&ModelSpec> {
         let family = task.split('.').next().unwrap_or(task);
-        // "separation.karaoke" is a different job from "separation"; only per-language tasks fall back to their family.
+        // "separation.karaoke" is a different job from "separation"; only per-language tasks fall
+        // back to their family.
         let keys = if ["asr", "align"].contains(&family) && task != family {
             vec![task, family]
         } else {
@@ -270,8 +276,9 @@ impl Manifest {
 }
 
 impl Manifest {
-    /// What the native engine separates with: the model that the settings name, or the first one, which is the fastest.
-    /// An override may name a model of the worker, which is not for this engine.
+    /// What the native engine separates with: the model that the settings name, or the first one,
+    /// which is the fastest. An override may name a model of the worker, which is not for this
+    /// engine.
     pub fn native_separator(&self, overrides: &BTreeMap<String, String>) -> Option<&ModelSpec> {
         let all = || {
             self.models.iter().filter(|m| {
@@ -285,8 +292,8 @@ impl Manifest {
             .and_then(|id| all().find(|m| &m.id == id))
             .or_else(|| all().next())
     }
-    /// Models that align lyrics in the language of `task` (`align.ja`): the one for the tier, then second opinions
-    /// for `Max`. Recognition needs them too, for the times of the words.
+    /// Models that align lyrics in the language of `task` (`align.ja`): the one for the tier, then
+    /// second opinions for `Max`. Recognition needs them too, for the times of the words.
     pub fn aligners(
         &self,
         task: &str,
@@ -311,9 +318,10 @@ impl Manifest {
         }
         v
     }
-    /// The model that tells the language of a song. One made for nothing else is large, so it is only wanted for telling
-    /// Cantonese from Mandarin, or if no recogniser for the chosen languages can tell the language as well. `None` for a
-    /// single language whose recogniser cannot: the choice says enough.
+    /// The model that tells the language of a song. One made for nothing else is large, so it is
+    /// only wanted for telling Cantonese from Mandarin, or if no recogniser for the chosen
+    /// languages can tell the language as well. `None` for a single language whose recogniser
+    /// cannot: the choice says enough.
     /// `s.tier` must not be `Auto`.
     pub fn lid_model(&self, s: &ModelSettings) -> Option<&ModelSpec> {
         let own = self.resolve("lid", s.tier, &s.overrides)?;
@@ -355,8 +363,8 @@ impl Manifest {
         }
         Some(own)
     }
-    /// An installed model that can do `task` in place of a missing one: the one for all other languages first, then
-    /// any in the order of the manifest.
+    /// An installed model that can do `task` in place of a missing one: the one for all other
+    /// languages first, then any in the order of the manifest.
     pub fn substitute(
         &self,
         task: &str,
@@ -371,7 +379,8 @@ impl Manifest {
             .and_then(|(t, _)| self.resolve(&format!("{t}.other"), s.tier, &s.overrides));
         other.filter(can).or_else(|| self.models.iter().find(can))
     }
-    /// What has to be installed along with a model, for the languages it is meant for. Empty unless it recognises speech or reads titles.
+    /// What has to be installed along with a model, for the languages it is meant for. Empty unless
+    /// it recognises speech or reads titles.
     pub fn companions(&self, id: &str) -> Vec<String> {
         let Some(m) = self.get(id).filter(|m| m.engine() != EngineKind::Native) else {
             return vec![];

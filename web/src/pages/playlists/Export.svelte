@@ -9,7 +9,10 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
 
-  /** 匯出成 .kara。`playlistId` 有值時匯出整張歌單，檔名用歌單名稱。`ondone` 在開始下載後呼叫。 */
+  /**
+   * Exports as .kara. With `playlistId` set, the whole playlist is exported and the file is named
+   * after the playlist. `ondone` is called after the download starts.
+   */
   let {
     open = $bindable(false),
     songs,
@@ -28,7 +31,7 @@
     busy = $state(false);
   const unique = $derived(new Set(songs.map((s) => s.id)).size),
     size = $derived(exportBytes(songs, video, original));
-  /** 簡易模式的歌一定包含原曲，沒有選擇。 */
+  /** Songs in simple mode always include the original track, so there is no choice. */
   const separated = $derived(songs.some((s) => s.stems.instrumental));
   async function go() {
     busy = true;

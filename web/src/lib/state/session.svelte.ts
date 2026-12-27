@@ -4,10 +4,13 @@ import { prefs } from './prefs.svelte';
 import { room } from './room.svelte';
 import { socket } from './socket';
 
-/** 主機改了設定時，每個畫面隨機等到這麼久才重新讀取，不會同時湧向伺服器。 */
+/**
+ * When the host changes settings, each screen waits a random time up to this before reloading, so
+ * they do not all hit the server at once.
+ */
 const SPREAD_MS = 3000;
 
-/** 登入狀態與伺服器資訊。 */
+/** Sign-in state and server info. */
 class Session {
   info = $state<ServerInfo | null>(null);
   me = $state<Me | null>(null);
@@ -19,15 +22,21 @@ class Session {
   get isGuest() {
     return this.me?.profile.role === 'guest';
   }
-  /** 可以使用麥克風。主機的開關只管主機所在的房間；線上房間的人用自己的裝置收音，不受影響。 */
+  /**
+   * The microphone can be used. The host's switch governs only the room on the host; people in
+   * online rooms capture on their own devices and are unaffected.
+   */
   get microphone() {
     return this.info?.features.microphone !== false || isOnline(room.room);
   }
-  /** 可以把手機當麥克風。 */
+  /** A phone can be used as the microphone. */
   get phoneMic() {
     return this.microphone && this.info?.features.phone_mic !== false;
   }
-  /** 自己註冊、還在等擁有者核准的帳號。權限和訪客相同，但資料會保留。 */
+  /**
+   * A self-registered account still waiting for the owner's approval. Same permissions as a guest,
+   * but its data is kept.
+   */
   get isPending() {
     return !!this.me?.profile.pending;
   }
@@ -54,7 +63,10 @@ class Session {
   private later?: ReturnType<typeof setTimeout>;
   private asked = 0;
   private got = 0;
-  /** 伺服器資訊只在這裡重新讀取：主機改了設定，或重新連線後（離線時的通知不會補送）。 */
+  /**
+   * Server info is reloaded only here: when the host changes settings, or after reconnecting
+   * (notices sent while offline are not resent).
+   */
   private watch() {
     if (this.watching) return;
     this.watching = true;
@@ -64,7 +76,10 @@ class Session {
     socket.on('info_changed', soon);
     socket.on('welcome', soon);
   }
-  /** 重新讀取伺服器資訊。讀不到就維持原本的內容，晚到的舊回應不採用，沒有改變時不更新畫面。 */
+  /**
+   * Reload the server info. Keep the current content if it cannot be read, ignore late old
+   * responses, and do not update the screen when nothing changed.
+   */
   async reload() {
     clearTimeout(this.later);
     this.later = undefined;
@@ -75,17 +90,23 @@ class Session {
       this.got = n;
       if (JSON.stringify(x) !== JSON.stringify(this.info)) this.info = x;
     } catch {
-      /* 重新連線後會再讀一次 */
+      /* Read again after reconnecting */
     }
   }
-  /** 換成另一個人時（含首次設定完成），房間的連線也要換。 */
+  /**
+   * When switching to another person (including completing first-time setup), the room connection
+   * has to change too.
+   */
   private accept(me: Me) {
     const before = this.me?.profile.id;
     this.me = me;
     prefs.replace(me.ui);
     if (before !== me.profile.id) room.rejoin();
   }
-  /** 換成另一個人時，先結束原本那個人的連線。同一個人拿到新的登入（訪客轉為帳號）時也要重新連線。 */
+  /**
+   * When switching to another person, end the previous person's connection first. Also reconnect
+   * when the same person gets a new sign-in (a guest turned into an account).
+   */
   signIn(a: Auth) {
     const same = this.me?.profile.id === a.me.profile.id;
     if (this.me && !same) room.hangUp();
@@ -94,8 +115,10 @@ class Session {
     if (same) room.rejoin();
   }
   /**
-   * 先結束連線再登出，舊的身分不會重新連上；之後以沒有登入的身分回到房間。
-   * 伺服器沒有回應時登入仍然有效（cookie 只有伺服器能清除），所以維持登入並回傳 false，讓使用者再試一次。
+   * End the connection before signing out so the old identity cannot reconnect; afterwards return
+   * to the room signed out.
+   * If the server does not respond, the sign-in is still valid (only the server can clear the
+   * cookie), so stay signed in and return false to let the user try again.
    */
   async signOut(): Promise<boolean> {
     room.hangUp();
@@ -132,5 +155,5 @@ class Session {
   }
 }
 export const session = new Session();
-/** 單房間模式：只有主機的房間，不能另開線上房間。 */
+/** Single room mode: only the host's room, with no other online rooms. */
 export const single = () => session.info?.features.online_rooms === false;

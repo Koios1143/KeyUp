@@ -5,10 +5,10 @@ import type { SongRow } from "./SongRow";
 
 export type SkinTheme = { 
 /**
- * 各分部顏色 [A, B, C, D, 齊唱]，和 `ThemePrefs.colors` 相同。
+ * Colors of the parts [A, B, C, D, unison], same as `ThemePrefs.colors`.
  */
 colors?: Array<string> | null, radius_px?: number | null, glass_opacity?: number | null, glass_blur_px?: number | null, 
 /**
- * 內建的歌詞字型。skin 有自己的字型檔時用檔案。
+ * Built-in lyric font. When the skin has its own font file, the file is used.
  */
 font?: string | null, song_row?: SongRow | null, lyrics: SkinLyrics, pitch: SkinPitch, };

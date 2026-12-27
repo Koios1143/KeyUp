@@ -356,7 +356,8 @@ mod tests {
             })
             .fold(0.0, f32::max);
         assert!(off < 80.0, "{off}");
-        // 28.8 s in steps of 250 ms; the first and the fourth chord are the same, the second is another.
+        // 28.8 s in steps of 250 ms; the first and the fourth chord are the same, the second is
+        // another.
         let c = &a.curve;
         let alike = |i: usize, j: usize| {
             c.chroma[i].iter().zip(&c.chroma[j]).map(|(a, b)| a * b).sum::<f32>()

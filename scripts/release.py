@@ -1,18 +1,25 @@
-"""把各平台的成品簽章，產生自動更新用的 latest.json，並建立 GitHub Release 的草稿。
+"""Sign the builds of every platform, write latest.json for the updater and draft the GitHub release.
 
-用法：python scripts/release.py <成品資料夾> --notes <說明.md> [--key <私鑰>] [--draft]
+Usage: python scripts/release.py <folder with the builds> --notes <notes.md> --key <private key> [--draft]
 
-私鑰只留在這台電腦，不放進 git，也不上傳到 GitHub。遺失後，已經安裝的程式就收不到之後的更新。
-沒有 --draft 時只在本機簽章，不會連線。
-急著發佈時用 --partial：只簽已經有的平台，其他平台暫時不會收到更新，之後再補上。
+The private key stays on this computer: never in git, never on GitHub. If it is lost, installed
+copies cannot receive updates any more. KEYUP_UPDATE_KEY can name it instead of --key.
+Without --draft, everything happens on this computer and nothing is uploaded.
+--partial signs only the platforms that are there; the others get their update once they are added.
 """
 
-import argparse, datetime, hashlib, json, subprocess, sys
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 REPO = "owenliu0924/KeyUp"
-# latest.json 裡的平台名稱，以及更新時下載的檔案
+# Platform names in latest.json, and the file downloaded for each update
 UPDATES = {
     "windows-x86_64": "karaoke-{v}-windows-x64-setup.exe",
     "darwin-aarch64": "karaoke-{v}-macos-arm64.app.tar.gz",
@@ -22,7 +29,7 @@ UPDATES = {
 
 def sign(file: Path, key: Path, version: str) -> str:
     cli = ROOT / "apps/desktop/node_modules/@tauri-apps/cli/tauri.js"
-    # 簽章含版本號，舊版的安裝檔不能冒充新版
+    # The signature includes the version number, so an old installer cannot pose as a new one
     subprocess.run(
         [
             "node",
@@ -50,9 +57,14 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("dist", type=Path)
     p.add_argument("--notes", type=Path, required=True)
-    p.add_argument("--key", type=Path, default=ROOT.parent / "KaraokeDev-env/updater/keyup.key")
-    p.add_argument("--draft", action="store_true", help="建立 GitHub Release 的草稿並上傳")
-    p.add_argument("--partial", action="store_true", help="允許缺少平台，至少要有一個")
+    key = os.environ.get("KEYUP_UPDATE_KEY")
+    p.add_argument("--key", type=Path, default=key, required=not key)
+    p.add_argument(
+        "--draft", action="store_true", help="create a draft of the GitHub release and upload"
+    )
+    p.add_argument(
+        "--partial", action="store_true", help="allow missing platforms, at least one is needed"
+    )
     a = p.parse_args()
     version = json.loads(
         (ROOT / "apps/desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8")
@@ -64,7 +76,7 @@ def main() -> None:
         n for n in (t.format(v=version) for t in UPDATES.values()) if not (a.dist / n).is_file()
     ]
     if len(missing) == len(UPDATES) or missing and not a.partial:
-        sys.exit("缺少：" + "、".join(missing))
+        sys.exit("Missing: " + ", ".join(missing))
     base = f"https://github.com/{REPO}/releases/download/v{version}"
     platforms = {
         k: {

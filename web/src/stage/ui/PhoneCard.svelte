@@ -8,7 +8,10 @@
   import { isLoopback } from '@/pages/room/invite';
   import { qrPath } from '@/pages/room/qr';
 
-  /** 手機當麥克風的 QR 碼與步驟。`early`：舞台還沒開啟，手機要等開唱才會接上。 */
+  /**
+   * QR code and steps for using a phone as a microphone. `early`: the stage is not open yet, so the
+   * phone connects only when singing starts.
+   */
   let { early = false }: { early?: boolean } = $props();
   const base = $derived(lanUrl(session.info)),
     url = $derived(
@@ -17,7 +20,7 @@
     code = $derived(url ? qrPath(url) : null);
   const native = $derived(!!session.info?.native_audio),
     allowed = $derived(session.phoneMic && session.info?.features.phone_remote !== false);
-  /** 缺哪一項就帶到那一項設定。 */
+  /** Link to whichever setting is missing. */
   const missing = $derived.by(() => {
     const f = session.info?.features;
     return f?.microphone === false
@@ -28,7 +31,7 @@
           ? 'scenario?f=f_phone_remote'
           : `network?f=${session.info?.urls.some((u) => !isLoopback(new URL(u).hostname)) ? 'https' : 'lan'}`;
   });
-  /** 已經接上、正在當麥克風的手機。 */
+  /** Phones already connected and acting as microphones. */
   const names = $derived(
     [
       ...new Set([

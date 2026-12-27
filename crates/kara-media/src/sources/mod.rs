@@ -158,7 +158,8 @@ pub struct FetchProgress {
 
 pub type FetchProgressFn<'a> = dyn Fn(FetchProgress) + Send + Sync + 'a;
 
-/// Files on disk. Online media live in the cache; local media stay where they are and must not be deleted.
+/// Files on disk. Online media live in the cache; local media stay where they are and must not be
+/// deleted.
 #[derive(Debug, Clone)]
 pub struct FetchedMedia {
     pub info: MediaInfo,
@@ -191,7 +192,8 @@ pub trait MediaSource: Send + Sync {
 pub struct SourceConfig {
     /// Netscape cookies.txt exported by the user. A copy is used; the original is never changed.
     pub cookies_file: Option<PathBuf>,
-    /// Folder with one such file per site, `youtube.txt` and `bilibili.txt`. These come before `cookies_file`.
+    /// Folder with one such file per site, `youtube.txt` and `bilibili.txt`. These come before
+    /// `cookies_file`.
     pub cookies_dir: Option<PathBuf>,
     pub proxy: Option<String>,
 }
@@ -235,7 +237,8 @@ pub(crate) struct Shared {
 }
 
 impl Shared {
-    /// The way to addresses that nobody has vetted: a proxy for other programs, and a client that uses it.
+    /// The way to addresses that nobody has vetted: a proxy for other programs, and a client that
+    /// uses it.
     pub async fn guard(&self) -> Result<&(Guard, reqwest::Client)> {
         self.guard
             .get_or_try_init(|| async {
@@ -328,7 +331,8 @@ impl SearchCache {
 pub struct SearchOutcome {
     /// Platforms take turns, each in its own order of relevance.
     pub hits: Vec<SearchHit>,
-    /// If tools are missing, that is the only one and there are no hits: the search is repeated after the download.
+    /// If tools are missing, that is the only one and there are no hits: the search is repeated
+    /// after the download.
     pub errors: Vec<(Platform, MediaError)>,
 }
 
@@ -359,7 +363,8 @@ impl Sources {
         &self.local
     }
 
-    /// Source for a web link. Local paths are never accepted here, because links may come from guests.
+    /// Source for a web link. Local paths are never accepted here, because links may come from
+    /// guests.
     pub fn for_url(&self, url: &str) -> Result<&dyn MediaSource> {
         if let Some(s) = self.online.iter().find(|s| s.matches(url)) {
             return Ok(s.as_ref());

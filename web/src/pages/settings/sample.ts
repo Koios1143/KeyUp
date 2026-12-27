@@ -1,4 +1,4 @@
-/** 預覽用的自製短句與旋律，不取自任何歌曲。 */
+/** An original short phrase and melody for the preview, not taken from any song. */
 export type Tok = {
   text: string;
   ruby?: string;
@@ -55,7 +55,7 @@ export const LINES: Sample[] = [
   },
 ];
 export const NOTES = LINES.slice(0, 2).flatMap((l) => l.tokens);
-/** 示範歌聲：接近正確音高，帶一點滑音與抖音。 */
+/** Demo singing: close to the correct pitch, with a little glide and vibrato. */
 export function voice(sec: number): number | null {
   const s = ((sec % LOOP) + LOOP) % LOOP,
     n = NOTES.find((x) => s >= x.start && s < x.end);

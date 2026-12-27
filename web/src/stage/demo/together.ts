@@ -1,4 +1,8 @@
-/** 線上房間「一起唱」的示範：`/stage?together` 加上 `phase=idle|ready|singing|result`、`watch`（自己旁觀）、`all`（大家都準備好）、`t=秒`、`people=人數`、`many`（再加三個人）、`guest`（自己不是主持人）。 */
+/**
+ * Demo of "singing together" in an online room: `/stage?together` plus
+ * `phase=idle|ready|singing|result`, `watch` (you are watching), `all` (everyone is ready),
+ * `t=seconds`, `people=count`, `many` (three more people), `guest` (you are not the room host).
+ */
 import type { ClientMessage, Member, Performance, Profile, QueueItem, Room } from '@/lib/api/types';
 import { rtc } from '@/lib/rtc';
 import type { PeerView } from '@/lib/rtc';
@@ -185,7 +189,7 @@ export function togetherMock(o: {
     ready();
     check();
   }
-  // 旁觀時示範每位歌手的音量
+  // While watching, demonstrate each singer's volume.
   setTimeout(() => {
     const v = (m: Member): PeerView => ({
       id: m.id,

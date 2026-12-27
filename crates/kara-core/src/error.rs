@@ -1,5 +1,6 @@
 model! {
-    /// 穩定的錯誤代碼。介面依代碼顯示翻譯後的文字，不直接顯示 message。
+    /// A stable error code. The UI shows translated text according to the code and never shows
+    /// message directly.
     pub enum ErrorCode {
         NotFound,
         InvalidInput,
@@ -29,47 +30,51 @@ model! {
         QueueLocked,
         SongNotReady,
         RoomFull,
-        /// 房間數量已達上限。
+        /// The maximum number of rooms has been reached.
         RoomLimit,
-        /// 被主持人移出房間，暫時不能再加入。
+        /// Removed from the room by the room host; cannot rejoin for a while.
         RemovedFromRoom,
-        /// 房間已經關閉。
+        /// The room has been closed.
         RoomClosed,
-        /// 需要正確的房號。
+        /// The correct room code is required.
         RoomCodeRequired,
-        /// 帳號還在等房主核准。
+        /// The account is still waiting for the owner's approval.
         ApprovalPending,
-        /// 其他裝置能連線時，擁有者的 PIN 至少 6 個字。
+        /// When other devices can connect, the owner's PIN must be at least 6 characters.
         PinTooShort,
-        /// 同一個網路位址或帳號開啟的連線太多。
+        /// Too many connections opened by the same network address or account.
         TooManyConnections,
-        /// 這個人的上傳總量已達上限。
+        /// This person's total upload quota has been reached.
         UploadQuota,
-        /// 單一檔案超過大小上限。
+        /// A single file exceeds the size limit.
         FileTooLarge,
-        /// 歌曲超過派對規則的長度上限，幾分鐘在 [`ApiError::limit`]。
+        /// The song exceeds the length limit of the party rules; the number of minutes is in
+        /// [`ApiError::limit`].
         SongTooLong,
-        /// 輪播背景的檔案數已達上限。
+        /// The maximum number of files for the rotating background has been reached.
         BackgroundLimit,
-        /// skin 檔案壞掉、不完整，或裡面有不接受的檔案。
+        /// The skin file is broken or incomplete, or contains a file that is not accepted.
         SkinInvalid,
-        /// skin 是較新版本的程式做的。
+        /// The skin was made by a newer version of the program.
         SkinNewer,
-        /// `style.css` 有不接受的寫法，在 [`ApiError::css`]。
+        /// `style.css` contains constructs that are not accepted, listed in [`ApiError::css`].
         SkinCss,
-        /// skin 的數量、檔案數或大小已達上限。
+        /// The limit on the number of skins, number of files or size has been reached.
         SkinLimit,
-        /// 音效太長，或讀不出來。
+        /// The sound effect is too long or cannot be read.
         SkinSound,
-        /// 需要先下載工具，使用者還沒同意。項目在 [`ApiError::items`]。
+        /// Tools need to be downloaded first and the user has not agreed yet. The items are in
+        /// [`ApiError::items`].
         ToolsMissing,
-        /// 剛下載的檔案一直被其他程式占用，通常是防毒軟體正在檢查。下載的檔案會留著。
+        /// A file that was just downloaded stays held by another program, usually antivirus
+        /// software checking it. The downloaded file is kept.
         FileHeld,
     }
 }
 
 model! {
-    /// 待唱上限：`max` 首；`SongTooLong` 時是幾分鐘。`personal` 是房主替這個帳號另外設定的，否則是所有人的規則。
+    /// Queue limit: `max` songs; for `SongTooLong`, a number of minutes. `personal` means the owner
+    /// set it for this account; otherwise it is the rule for everyone.
     pub struct LimitHit {
         pub max: u32,
         pub personal: bool,
@@ -78,25 +83,27 @@ model! {
 }
 
 model! {
-    /// REST 錯誤回應與 WebSocket 錯誤共用。
+    /// Shared by REST error responses and WebSocket errors.
     pub struct ApiError {
         pub code: ErrorCode,
-        /// 給記錄檔看的細節，不是介面文案。
+        /// Details for the log file, not UI text.
         pub message: String,
         pub retryable: bool,
-        /// `ToolsMissing` 時要下載的項目，和模型清單的 id 相同。其他錯誤是空的。
+        /// The items to download for `ToolsMissing`, with the same ids as in the model list. Empty
+        /// for other errors.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(feature = "ts", ts(as = "Option<Vec<crate::NeededItem>>", optional))]
         pub items: Vec<crate::NeededItem>,
-        /// `QueueLimit` 時是誰的上限、幾首；`SongTooLong` 時 `max` 是幾分鐘。其他錯誤沒有。
+        /// For `QueueLimit`, whose limit it is and how many songs; for `SongTooLong`, `max` is a
+        /// number of minutes. Absent for other errors.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         pub limit: Option<Box<LimitHit>>,
-        /// `SkinCss` 時的每一處問題。其他錯誤是空的。
+        /// Every problem found, for `SkinCss`. Empty for other errors.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[cfg_attr(feature = "ts", ts(as = "Option<Vec<crate::CssProblem>>", optional))]
         pub css: Vec<crate::CssProblem>,
-        /// 匯入 skin 時，裡面的哪個檔案有問題。其他錯誤沒有。
+        /// Which file inside the skin has a problem when importing it. Absent for other errors.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         pub file: Option<String>,

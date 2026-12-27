@@ -1,4 +1,6 @@
-<!-- 一起唱時的即時排名。唱的人只看名字和分數，旁觀的人多看到頭像。 -->
+<!--
+  Live ranking when singing together. Singers see only names and scores; watchers also see avatars.
+-->
 <script lang="ts">
   import { flip } from 'svelte/animate';
   import type { Part } from '@/lib/api/types';
@@ -13,11 +15,12 @@
     colors,
     room,
   }: {
-    /** 可以用的高度，px。人多時每一列變矮 */ room: number;
+    /** Usable height in px. With many people each row gets shorter */
+    room: number;
     stage: Stage;
     colors: Record<Part, string>;
   } = $props();
-  // 每秒換一次順序就夠了，不然分數接近時會一直跳
+  // Reordering once a second is enough, otherwise close scores keep jumping.
   let order = $state.raw<{ x: Stage['singers'][number]; rank: number; score: number | null }[]>([]);
   const make = () => {
     order = ranked([...stage.singers], (s) => {

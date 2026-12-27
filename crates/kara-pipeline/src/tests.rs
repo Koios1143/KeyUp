@@ -501,7 +501,8 @@ async fn smaller_models_take_over_a_wait_for_the_gpu() {
         (1, 2),
         "only the step that waited starts again"
     );
-    // They have to be downloaded, also for a song that a room asked for: whoever chose them is there to answer.
+    // They have to be downloaded, also for a song that a room asked for: whoever chose them is
+    // there to answer.
     for room in [false, true] {
         let r = Rig::new();
         r.script.on("transcribe", Act::FullGpu(&[1000]));
@@ -1475,7 +1476,8 @@ async fn a_simple_song_becomes_a_full_one() {
             && s.readiness.melody
             && s.range.is_some()
     };
-    // On request, by adding the same link again, and by repeating the job. Nothing is downloaded twice.
+    // On request, by adding the same link again, and by repeating the job. Nothing is downloaded
+    // twice.
     for way in 0..3 {
         let r = Rig::new();
         let id = r.p.submit(simple("https://example.com/abc"), None).unwrap().id;
@@ -1662,7 +1664,8 @@ async fn unsure_names_are_only_suggested() {
     );
     assert!(s.readiness.timing && s.quality.origin != LyricOrigin::Model);
 
-    // Lyrics that do not match, or cannot be compared, are suggestions. The song is finished with what was heard.
+    // Lyrics that do not match, or cannot be compared, are suggestions. The song is finished with
+    // what was heard.
     let r2 = Rig::new();
     *r2.lyrics.known.lock().unwrap() = vec![
         ("Wrong", "X", Some(sheet(LyricOrigin::Qq, "x", "0|quite different words here"))),
@@ -1998,7 +2001,8 @@ async fn a_misread_artist_is_never_stored() {
         ("【MAD】CLANNAD ED だんご大家族 茶太 HD", "だんご大家族", "CLANNAD", "茶太"),
     ] {
         let case = all.iter().find(|c| c.title == text).unwrap();
-        // The recording is as long as the song that was meant, and as long as something else that was found.
+        // The recording is as long as the song that was meant, and as long as something else that
+        // was found.
         let own = case
             .found()
             .iter()
@@ -2179,7 +2183,8 @@ async fn written_signals_decide_the_language_before_any_model() {
         ),
         ((Lang::Ja, LangBy::Lyrics, true), 0, Lang::Ja, vec![Lang::Ja])
     );
-    // Of another recording: the model is asked. A recogniser that takes its place does not beat kana.
+    // Of another recording: the model is asked. A recogniser that takes its place does not beat
+    // kana.
     for (quality, want) in [
         (Quality::High, (Lang::Zh, LangBy::Model, false)),
         (Quality::Basic, (Lang::Ja, LangBy::Lyrics, false)),
@@ -2442,7 +2447,8 @@ async fn lyrics_nobody_could_hear_are_marked() {
     }
 }
 
-/// Instead of lyrics of another song with the same title, a language taken from those, and a few stray notes.
+/// Instead of lyrics of another song with the same title, a language taken from those, and a few
+/// stray notes.
 #[tokio::test]
 async fn a_song_without_a_voice_is_left_alone() {
     let r = Rig::new();

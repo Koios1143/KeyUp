@@ -18,7 +18,10 @@
     type Size,
   } from './crop';
 
-  /** 裁切圖片。給檔案就開啟；`onsave` 收到已縮到輸出大小的 JPEG。 */
+  /**
+   * Crop an image. Opens when given a file; `onsave` receives a JPEG already scaled to the output
+   * size.
+   */
   let {
     file = $bindable(null),
     width,

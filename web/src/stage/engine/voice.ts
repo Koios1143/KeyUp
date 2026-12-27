@@ -5,7 +5,7 @@ import type { FromFx, SongFx, ToFx } from './fx.worklet';
 import fxUrl from './fx.worklet?worker&url';
 import wasmUrl from './wasm/kara_bg.wasm?url';
 
-/** 語音模組使用 WebAssembly SIMD；這個最小模組只用來確認瀏覽器支援。 */
+/** The voice module uses WebAssembly SIMD; this minimal module only checks browser support. */
 const SIMD =
   typeof WebAssembly !== 'undefined' &&
   WebAssembly.validate(
@@ -14,20 +14,26 @@ const SIMD =
       15, 253, 98, 11,
     ]),
   );
-/** 退回 WebAudio 節點時做得到的效果。 */
+/** The effects available when falling back to WebAudio nodes. */
 export const BASIC_FX: readonly FxFeature[] = ['reverb', 'echo', 'eq', 'compressor'];
-/** 這個瀏覽器做得到的效果。 */
+/** The effects this browser can do. */
 export const WEB_FX: readonly FxFeature[] = SIMD ? FX_FEATURES : BASIC_FX;
 
-/** 一支麥克風的效果。評分用的原聲不經過這裡。`output` 是立體聲。 */
+/**
+ * The effects of one microphone. The raw voice used for scoring does not pass through here.
+ * `output` is stereo.
+ */
 export interface Voice {
   readonly input: AudioNode;
   readonly output: AudioNode;
   set(fx: VoiceFx): void;
-  /** 只輸出回音、殘響與和聲：歌手直接從錄音介面聽到自己時使用。 */
+  /**
+   * Output only echo, reverb and harmony: used when the singer hears themselves directly from the
+   * audio interface.
+   */
   wetOnly(on: boolean): void;
   active(on: boolean): void;
-  /** 防嘯叫：聲音從喇叭播出時使用。 */
+  /** Howling prevention: used when sound plays through speakers. */
   guard(on: boolean): void;
   song(s: VoiceSong): void;
   key(semitones: number, rate: number): void;
@@ -37,7 +43,10 @@ export interface Voice {
 }
 export type VoiceSong = SongFx;
 
-/** 載入語音模組；不支援或失敗時回傳 null，改用 WebAudio 節點。 */
+/**
+ * Load the voice module; returns null when unsupported or on failure, and WebAudio nodes are used
+ * instead.
+ */
 export async function loadVoice(ctx: AudioContext): Promise<WebAssembly.Module | null> {
   if (!SIMD) return null;
   try {
@@ -119,7 +128,9 @@ export class KaraVoice implements Voice {
   timing(rt: number, shift: number) {
     this.post({ t: 'timing', rt, shift });
   }
-  /** 從上次呼叫到現在處理了幾個區塊、漏了幾次。供量測使用。 */
+  /**
+   * How many blocks were processed and how many were missed since the last call. For measurement.
+   */
   stats() {
     return new Promise<{ blocks: number; gaps: number; silent: number }>((ok) => {
       this.waiting.push(ok);
@@ -132,7 +143,10 @@ export class KaraVoice implements Voice {
   }
 }
 
-/** 跟著節拍的回音間隔：取拍長的整數倍或整數分之一，落在 200–420 ms。 */
+/**
+ * Tempo-synced echo interval: a whole multiple or fraction of the beat length that falls within
+ * 200–420 ms.
+ */
 export function beatEcho(beatMs: number): number {
   let t = beatMs;
   if (!(t > 0)) return 260;
@@ -150,7 +164,10 @@ const ROOMS: Record<ReverbKind, { len: number; pre: number; damp: number; curve:
   spring: { len: 1.7, pre: 0.012, damp: 0.5, curve: 3.6 },
 };
 const made = new WeakMap<BaseAudioContext, Map<ReverbKind, AudioBuffer>>();
-/** 用衰減雜訊產生的殘響，能量固定，換類型時音量一致。彈簧另外加上重複的反射。 */
+/**
+ * Reverb generated from decaying noise, with fixed energy so the volume is consistent across types.
+ * Spring adds repeated reflections.
+ */
 export function impulse(ctx: BaseAudioContext, kind: ReverbKind): AudioBuffer {
   let all = made.get(ctx);
   if (!all) made.set(ctx, (all = new Map()));
@@ -183,7 +200,10 @@ export function impulse(ctx: BaseAudioContext, kind: ReverbKind): AudioBuffer {
   return b;
 }
 
-/** 沒有語音模組時的替代：WebAudio 節點。沒有修音、和聲、變聲、消除齒音與防嘯叫。 */
+/**
+ * Substitute when there is no voice module: WebAudio nodes. No pitch correction, harmony, voice
+ * changing, de-essing or howling prevention.
+ */
 export class BasicVoice implements Voice {
   readonly output: GainNode;
   private direct: GainNode;
@@ -286,7 +306,7 @@ export class BasicVoice implements Voice {
       this.comp.disconnect();
       if (c > 0) this.high.connect(this.comp).connect(this.dry);
       else this.high.connect(this.dry);
-    } // 壓縮器有約 6 ms 延遲，不用時不經過
+    } // The compressor has about 6 ms of latency, so it is bypassed when unused.
     to(this.echo.delayTime, echoMs(fx, this.beat) / 1000, 0.08);
     to(this.again.gain, fx.echo_feedback);
     to(this.echoOut.gain, fx.echo);

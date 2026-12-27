@@ -1,12 +1,22 @@
-/** 畫面跟不上時依序降低效果：1 關閉毛玻璃，2 歌詞與音高的解析度降低，3 再降低。影片與文字內容不變。 */
+/**
+ * Effects are reduced step by step when rendering cannot keep up: 1 turns off frosted glass, 2
+ * lowers the resolution of lyrics and pitch, 3 lowers it further. Video and text content are
+ * unchanged.
+ */
 export const MAX_LEVEL = 3;
 export const canvasScale = (level: number) => (level >= 3 ? 0.5 : level === 2 ? 0.72 : 1);
-/** 目標是 60，螢幕較慢時以螢幕為準；還不知道螢幕多快時只處理明顯的卡頓。 */
+/**
+ * The target is 60, or the screen's rate when the screen is slower; while the screen's speed is
+ * unknown, only handle obvious stutter.
+ */
 const UNKNOWN = 46,
   WINDOW_MS = 2000,
   SKIP_MS = 400;
 
-/** 只看實際的畫面間隔。降低效果沒有幫助時（例如 30 Hz 螢幕、瀏覽器限速）恢復原狀並停止嘗試。 */
+/**
+ * Looks only at actual frame intervals. When reducing effects does not help (for example a 30 Hz
+ * screen or browser throttling), restore and stop trying.
+ */
 export class Governor {
   level = 0;
   private hz = 0;
@@ -21,13 +31,16 @@ export class Governor {
   get enough() {
     return Math.max(UNKNOWN, Math.min(60, this.hz) * 0.92);
   }
-  /** 每個畫面呼叫一次；等級改變時回傳 true。`active` 為假（待機、準備）時只觀察螢幕的更新率。 */
+  /**
+   * Call once per frame; returns true when the level changes. With `active` false (idle, preparing)
+   * it only observes the screen's refresh rate.
+   */
   frame(ms: number, active = true): boolean {
     if (this.stop || ms <= 0) return false;
     if (ms > SKIP_MS) {
       this.reset();
       return false;
-    } // 分頁在背景或正在載入
+    } // The tab is in the background or loading.
     if (this.settle > 0) {
       this.settle -= ms;
       return false;
@@ -58,7 +71,10 @@ export class Governor {
     this.level = 0;
     return true;
   }
-  /** 換歌時試著恢復一級，因為變慢可能只是暫時的；恢復後又變慢就不再試。 */
+  /**
+   * Try restoring one level on a song change, since the slowness may have been temporary; if it
+   * slows again after restoring, do not retry.
+   */
   relax(): boolean {
     this.reset();
     if (this.stop || this.level <= this.floor) return false;

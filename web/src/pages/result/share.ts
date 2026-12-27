@@ -1,4 +1,7 @@
-/** 成績分享圖。版面計算（shareLayout）是純函式，可測；繪圖只照著版面畫。 */
+/**
+ * Score share image. The layout calculation (shareLayout) is a pure, testable function; drawing
+ * just follows the layout.
+ */
 import type { Performance, Profile, Song } from '@/lib/api/types';
 import { fileUrl } from '@/lib/api/client';
 import { lang, t } from '@/lib/i18n';
@@ -17,7 +20,10 @@ export type Measure = (text: string, size: number) => number;
 export type Box = { x: number; y: number; w: number; h: number };
 export type TextBlock = Box & { size: number; lines: string[]; lead: number };
 
-/** 斷行：中日韓逐字，拉丁文逐詞；單詞太長時才從中間切開。超過行數以「…」結尾。 */
+/**
+ * Line breaking: CJK by character, Latin by word; a word is split only when too long. Text beyond
+ * the line limit ends with "…".
+ */
 export function wrap(
   text: string,
   max: number,
@@ -44,7 +50,7 @@ export function wrap(
   while (last && width(`${last}…`) > max) last = [...last].slice(0, -1).join('');
   return { lines: [...out.slice(0, lines - 1), `${last}…`], cut: true };
 }
-/** 在字級範圍內找最大、放得下的。 */
+/** Find the largest font size within the range that still fits. */
 export function block(
   text: string,
   box: { x: number; y: number; w: number },
@@ -91,7 +97,7 @@ export function shareLayout(
       rw = measure(d.rank, 74),
       tw = measure(d.total, total.size),
       pw = cw / 6;
-    // 評級與分數同一排；放不下就縮分數。
+    // Rank and score share a row; shrink the score if they do not fit.
     const room = cw - rw - 24,
       size = tw > room ? Math.floor((total.size * room) / tw) : total.size;
     return {
@@ -170,7 +176,10 @@ const alpha = (hex: string, a: number) =>
     .toString(16)
     .padStart(2, '0')}`;
 
-/** 橫式名片，比例與 ProfileCard 相同（內部單位 1 = 寬度的 1%）。 */
+/**
+ * Landscape singer card with the same proportions as ProfileCard (internal unit 1 = 1% of the
+ * width).
+ */
 export function drawCard(
   g: CanvasRenderingContext2D,
   p: Profile,

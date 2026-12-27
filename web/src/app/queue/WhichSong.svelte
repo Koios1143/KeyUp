@@ -11,7 +11,10 @@
   import { ordered } from './ordered.svelte';
   import { which } from './which.svelte';
 
-  /** 剛出現時不接受點選：手指正要點別的地方時不會選錯。 */
+  /**
+   * Taps are not accepted right after it appears: a finger heading elsewhere will not choose the
+   * wrong one.
+   */
   const SETTLE = 450,
     TYPING = 2500;
   let open = $state(false),
@@ -29,7 +32,10 @@
       ),
     ),
     form = $derived(typing || !list.length);
-  /** 舞台上不出現；點歌後的面板、別的對話框開著或正在打字時先等。 */
+  /**
+   * Never appears on the stage; waits while the after-request panel or another dialog is open or
+   * while typing.
+   */
   const free = () =>
     router.path !== '/stage' &&
     !askAdd.now &&
@@ -67,7 +73,7 @@
     id = setTimeout(wait, 250);
     return () => clearTimeout(id);
   });
-  // 使用者關掉畫面。
+  // The user closed the screen.
   $effect(() => {
     if (!open && shown && which.now?.id === shown.id) {
       shown = null;

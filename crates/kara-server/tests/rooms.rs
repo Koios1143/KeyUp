@@ -30,12 +30,12 @@ async fn full_song_flow_with_remote() {
         ),
         (&json!("song-0"), &json!(pid), &json!("mic-1"))
     );
-    // 自動開始
+    // Starts automatically
     let r = phone.room("singing", |r| r["phase"] == "singing").await;
     assert!(
         r["transport"]["playing"] == true && r["transport"]["mix"]["lead"].as_f64().unwrap() < 0.2
     );
-    // 舞台回報真實位置 → 其他人收到修正
+    // The stage reports the real position → others receive the correction
     tokio::time::sleep(Duration::from_millis(1600)).await;
     stage.send(json!({"type": "position", "position_ms": 9000.0, "playing": true})).await;
     let t1 = phone
@@ -46,7 +46,7 @@ async fn full_song_flow_with_remote() {
     stage
         .until("seek", |m| m["type"] == "transport" && m["transport"]["position_ms"] == 20000.0)
         .await;
-    // 剛跳轉時送達的舊位置不採用
+    // Old positions arriving right after a seek are not used
     stage.send(json!({"type": "position", "position_ms": 9400.0, "playing": true})).await;
     phone.send(json!({"type": "pause"})).await;
     let p = phone
@@ -58,7 +58,7 @@ async fn full_song_flow_with_remote() {
     phone.send(json!({"type": "set_key", "key": -20})).await;
     assert_eq!(stage.room("key", |r| r["transport"]["key"] == -12).await["current"]["key"], -12);
     phone.send(json!({"type": "play"})).await;
-    // 音高即時轉送，但不送回自己；遙控不能送
+    // Pitch is relayed immediately but not back to the sender; a remote cannot send it
     stage.send(json!({"type": "pitch", "part": "a", "frames": [{"t_ms": 1.0, "midi": 60.0, "confidence": 1.0, "rms_db": -20.0}]})).await;
     assert_eq!(
         phone.until("pitch", |m| m["type"] == "pitch" && m["frames"][0]["midi"] == 60.0).await["member_id"],
@@ -66,9 +66,10 @@ async fn full_song_flow_with_remote() {
     );
     phone.send(json!({"type": "pitch", "part": "a", "frames": []})).await;
     assert_eq!(phone.error().await, "forbidden");
-    // 唱完：分數夾在範圍內、等級重算、記在歌手名下
+    // Finished: the score is clamped to the range, the rank recomputed, and recorded under the
+    // singer's name
     stage.send(json!({"type": "finished", "result": [result("song-0", "a", 250.0)]})).await;
-    // 徽章在存檔後送出，早於成績畫面
+    // Badges are sent after saving, before the score screen
     let b = phone.until("badge", |m| m["type"] == "badge_earned").await;
     assert_eq!((&b["badge"]["id"], &b["profile"]["id"]), (&json!("first_song"), &json!(pid)));
     assert!(b["badge"]["earned_at"].is_number());
@@ -90,7 +91,7 @@ async fn full_song_flow_with_remote() {
         (&r["current"]["song"]["id"], &r["transport"]["position_ms"]),
         (&json!("song-1"), &json!(0.0))
     );
-    // 次數、排行榜、個人統計
+    // Play count, leaderboard, personal statistics
     assert_eq!(s.get("/songs/song-0", None).await.1["play_count"], 1);
     assert_eq!(s.get("/songs/song-0/leaderboard", None).await.1[0]["profile_id"], json!(pid));
     let st = s.get(&format!("/profiles/{pid}/stats"), Some(&t)).await.1;
@@ -124,7 +125,7 @@ async fn guests_and_queue_rules() {
     a.room("three", |r| r["queue"].as_array().unwrap().len() == 3).await;
     a.send(Ws::enqueue("song-0")).await;
     assert_eq!(a.error().await, "queue_limit");
-    // 公平輪替：B 的第一首排在 A 的第二首之前
+    // Fair rotation: B's first song goes before A's second
     b.send(Ws::enqueue("song-1")).await;
     let r = b.room("fair", |r| r["queue"].as_array().unwrap().len() == 4).await;
     let order: Vec<&str> = r["queue"]
@@ -135,7 +136,7 @@ async fn guests_and_queue_rules() {
         .collect();
     assert_eq!(order, ["G1", "G2", "G1", "G1"]);
     let first = r["queue"][0]["id"].clone();
-    // 訪客不能動別人的歌、不能插播、不能調順序、不能改模式
+    // Guests cannot touch others' songs, play next, reorder or change the mode
     for bad in [
         json!({"type": "dequeue", "item_id": first}),
         json!({"type": "move_item", "item_id": first, "index": 3}),
@@ -151,7 +152,7 @@ async fn guests_and_queue_rules() {
     )
     .await;
     assert_eq!(b.error().await, "not_found");
-    // 本人與成員可以
+    // The person themselves and members can
     a.send(
         json!({"type": "update_item", "item_id": first, "key": 2, "rate": 0.9, "singers": null}),
     )
@@ -164,14 +165,14 @@ async fn guests_and_queue_rules() {
     m.send(json!({"type": "enqueue", "song_id": "song-2", "key": 3, "next": true, "singers": []}))
         .await;
     m.room("next", |r| r["queue"][0]["song"]["id"] == "song-2" && r["queue"][0]["key"] == 3).await;
-    // 訪客不能冒充舞台；沒有舞台時按播放會停在準備好的位置
+    // A guest cannot pose as the stage; without a stage, pressing play stops at the ready state
     let fake = s.ws_as(json!({"kind": "stage", "token": g1}), None, &[LAN]).await;
     assert_eq!(fake.room["error"]["code"], "forbidden");
     m.send(json!({"type": "play"})).await;
     m.room("playing", |r| r["phase"] == "singing").await;
     b.send(json!({"type": "skip"})).await;
     assert_eq!(b.error().await, "forbidden");
-    // 網際網路上的訪客要有房號
+    // Guests from the internet need a room code
     let w = s.ws_as(json!({"kind": "remote", "token": g1}), None, &[WAN]).await;
     assert_eq!(w.room["error"]["code"], "room_code_required");
     s.stop().await;
@@ -190,7 +191,7 @@ async fn reconnect_keeps_member_and_host_moves_on() {
     let a = s.ws_as(hello(&t1), Some("client-key-one"), &[]).await;
     let (aid, bid) = (a.id.clone(), b.id.clone());
     b.room("creator is host", |r| r["host"] == json!(aid)).await;
-    // 斷線重連：同一個 member_id，仍是主持人
+    // Reconnect after a drop: same member_id, still the host
     drop(a);
     b.room("offline", |r| {
         r["members"]
@@ -202,7 +203,7 @@ async fn reconnect_keeps_member_and_host_moves_on() {
     .await;
     let mut a = s.ws_as(hello(&t1), Some("client-key-one"), &[]).await;
     assert_eq!((&a.id, &a.room["host"]), (&aid, &json!(aid)));
-    // 沒有重連碼時，以帳號與類型認人
+    // Without a reconnect key, identify by account and client kind
     drop(b);
     a.room("two offline", |r| {
         r["members"]
@@ -214,7 +215,7 @@ async fn reconnect_keeps_member_and_host_moves_on() {
     .await;
     let mut b = s.ws(hello(&t2)).await;
     assert_eq!(b.id, bid);
-    // 合唱接力的順序與延遲
+    // Order and latency of a chained relay
     b.send(json!({"type": "set_member", "mic": null, "order": 0, "latency_ms": 80.0})).await;
     b.room("order", |r| {
         r["members"].as_array().unwrap().iter().any(|m| m["id"] == json!(bid) && m["order"] == 0)
@@ -230,13 +231,13 @@ async fn reconnect_keeps_member_and_host_moves_on() {
         (&c[0]["member_id"], &c[0]["delay_ms"], &c[1]["delay_ms"]),
         (&json!(bid), &json!(0.0), &json!(150.0))
     );
-    // WebRTC 交涉只轉送給指定的人
+    // WebRTC negotiation is forwarded only to the intended person
     a.send(json!({"type": "signal", "to": bid, "data": "offer"})).await;
     let m = b.until("signal", |m| m["type"] == "signal").await;
     assert_eq!((&m["from"], &m["data"]), (&json!(aid), &json!("offer")));
     a.send(json!({"type": "signal", "to": "nobody", "data": "x"})).await;
     assert_eq!(a.error().await, "not_found");
-    // 兩個人都交成績才結算
+    // Settle only after both submit scores
     a.send(Ws::enqueue("song-0")).await;
     a.room("singing", |r| r["phase"] == "singing").await;
     a.send(json!({"type": "finished", "result": [result("song-0", "a", 90.0)]})).await;
@@ -262,7 +263,7 @@ async fn guest_becomes_member_and_keeps_results() {
     p["profile_id"] = json!("someone-else");
     let (st, v) = s.post("/performances", Some(&t), p.clone()).await;
     assert_eq!((st.as_u16(), &v["profile_id"]), (201, &json!(id)));
-    // 重送同一筆不會重複計算
+    // Resending the same entry is not counted twice
     assert_eq!(s.post("/performances", Some(&t), p).await.0, 200);
     assert!(s.get("/songs/song-0/leaderboard", None).await.1.as_array().unwrap().is_empty());
     let (st, v) = s
@@ -301,7 +302,7 @@ async fn guest_becomes_member_and_keeps_results() {
         .map(|b| b["id"].as_str().unwrap())
         .collect();
     assert_eq!(earned, ["first_song", "score_90", "pitch_95"]);
-    // 錄音：上傳、播放、別人不能聽
+    // Recording: upload, playback, others cannot listen
     s.agree(&t).await;
     let up = s
         .req(Method::PUT, &format!("/performances/{perf}/recording"))
@@ -351,8 +352,9 @@ async fn import_enqueues_when_playable_and_broadcasts() {
         (&r["queue"][0]["song"]["title"], &r["queue"][0]["song"]["readiness"]["melody"]),
         (&json!("匯入測試"), &json!(false))
     );
-    // 全部完成後，待唱清單內的歌曲資料也會更新
-    // 房間狀態會合併成最新一份，和工作進度的先後順序不固定。
+    // When everything finishes, song data in the queue is updated too
+    // Room state is merged into the latest copy, so its order relative to job progress is not
+    // fixed.
     let (mut ready, mut done) = (false, false);
     while !(ready && done) {
         let m = w
@@ -373,7 +375,7 @@ async fn import_enqueues_when_playable_and_broadcasts() {
     s.stop().await;
 }
 
-/// 只記錄收到哪些呼叫的音訊引擎。
+/// An audio engine that only records which calls it receives.
 struct Recorder {
     log: std::sync::Mutex<Vec<String>>,
     tx: tokio::sync::broadcast::Sender<AudioEvent>,
@@ -437,7 +439,8 @@ impl NativeAudio for Recorder {
         self.tx.subscribe()
     }
 }
-// 歌還在分析就先唱：音高算好時要交給正在播放的引擎，不然會一直是 0 分
+// Singing while the song is still being analyzed: once the pitch is computed it must be given to
+// the playing engine, or the score stays 0
 #[tokio::test]
 async fn a_melody_finished_while_singing_reaches_the_engine() {
     let audio = std::sync::Arc::new(Recorder {
@@ -462,7 +465,7 @@ async fn a_melody_finished_while_singing_reaches_the_engine() {
         200
     );
     audio.wait("chart song-0 true").await;
-    // 已經在評分的歌，改資料時不重來
+    // A song already being scored does not restart when its data changes
     assert_eq!(
         s.call(Method::PATCH, "/songs/song-0", Some(&o), json!({"artist": "again"})).await.0,
         200
@@ -488,7 +491,7 @@ async fn microphone_effects() {
     let mut m = s.ws(json!({"kind": "remote", "token": member})).await;
     let mut g = s.ws(json!({"kind": "remote", "token": guest})).await;
 
-    // 權限：訪客只能調自己手上的麥克風
+    // Permissions: guests can only adjust the microphone they hold
     g.send(set(0.9)).await;
     assert_eq!(g.until("denied", |m| m["type"] == "error").await["error"]["code"], "forbidden");
     o.send(json!({"type": "set_mic_fx", "mic_id": "nope", "fx": fx(0.1)})).await;
@@ -503,7 +506,7 @@ async fn microphone_effects() {
     g.send(json!({"type": "set_mic_gain", "mic_id": "mic-1", "gain_db": 99.0})).await;
     o.room("gain is limited", |r| r["mics"][0]["gain_db"] == 24.0).await;
     g.send(json!({"type": "assign_mic", "mic_id": "mic-1", "profile_id": null})).await;
-    // 麥克風本身的設定會存檔
+    // The microphone's own settings are saved
     let v = s.get("/settings", Some(&owner)).await.1;
     assert!(
         close(&v["audio"]["mics"][0]["fx"]["reverb"], 0.5)
@@ -511,7 +514,7 @@ async fn microphone_effects() {
         "{v}"
     );
 
-    // 登入者唱歌時套用自己的效果，唱完還原
+    // A signed-in singer's own effects apply while singing and are restored afterwards
     let (st, me) =
         s.call(Method::PATCH, "/me", Some(&member), json!({"singer": {"fx": fx(0.7)}})).await;
     assert_eq!(st, 200, "{me}");
@@ -522,15 +525,16 @@ async fn microphone_effects() {
         r["phase"] == "singing" && close(&r["mics"][0]["fx"]["reverb"], 0.7)
     })
     .await;
-    // 唱歌時自己調整：記在個人設定，不動麥克風設定
+    // Adjusting it yourself while singing: saved to personal settings, the microphone settings
+    // untouched
     m.send(set(0.8)).await;
     o.room("singer changed it", |r| close(&r["mics"][0]["fx"]["reverb"], 0.8)).await;
     assert!(close(&s.get("/me", Some(&member)).await.1["singer"]["fx"]["reverb"], 0.8));
-    // 別人調整：只到這首歌結束
+    // Adjusted by someone else: only until this song ends
     o.send(set(0.2)).await;
     o.room("host changed it", |r| close(&r["mics"][0]["fx"]["reverb"], 0.2)).await;
     assert!(close(&s.get("/me", Some(&member)).await.1["singer"]["fx"]["reverb"], 0.8));
-    // 改其他設定不會蓋掉正在用的效果
+    // Changing other settings does not overwrite the effects in use
     assert_eq!(
         s.call(Method::PATCH, "/settings", Some(&owner), json!({"audio": {"master": 0.5}})).await.0,
         200
@@ -555,7 +559,8 @@ async fn microphone_effects() {
         "{v}"
     );
 
-    // 引擎只收到效果變更，沒有重開裝置；連續變更時中間值可能略過
+    // The engine only receives the effect change and does not reopen the device; intermediate
+    // values may be skipped during rapid changes
     for x in [
         "fx mic-1 0.5",
         "gain mic-1 24",
@@ -599,7 +604,7 @@ async fn queue_commands_undo_and_permissions() {
     let r = o.room("three songs", |r| ids(r) == "012" && r["can_undo"] == false).await;
     let item = |i: usize| r["queue"][i]["id"].clone();
     assert_eq!(code(&mut g, Ws::enqueue("song-0")).await, "queue_duplicate");
-    // 訪客預設不能插播、排序、清空、洗牌、鎖定
+    // By default guests cannot play next, reorder, clear, shuffle or lock
     let mut next = Ws::enqueue("song-0");
     next["next"] = json!(true);
     for m in [
@@ -628,7 +633,7 @@ async fn queue_commands_undo_and_permissions() {
     o.room("removed", |r| ids(r) == "21").await;
     o.send(json!({"type": "clear_queue"})).await;
     o.room("cleared", |r| ids(r).is_empty()).await;
-    // 復原到刪除之前；中途新點的歌留在最後
+    // Undo back to before the deletion; songs requested in between stay at the end
     o.send(Ws::enqueue("song-0")).await;
     o.room("added after clearing", |r| ids(r) == "0").await;
     assert_eq!(
@@ -643,7 +648,7 @@ async fn queue_commands_undo_and_permissions() {
     g.send(json!({"type": "undo_queue"})).await;
     o.room("move undone", |r| ids(r) == "0120" && r["can_undo"] == false).await;
     assert_eq!(code(&mut o, json!({"type": "undo_queue"})).await, "not_found");
-    // 立即播放
+    // Play now
     o.send(
         json!({"type": "update_item", "item_id": item(1), "key": 2, "rate": null, "singers": null}),
     )
@@ -663,7 +668,8 @@ async fn queue_commands_undo_and_permissions() {
     o.send(json!({"type": "lock_queue", "on": true})).await;
     o.room("locked", |r| r["queue_locked"] == true).await;
     assert_eq!(code(&mut g, Ws::enqueue("song-1")).await, "queue_locked");
-    // 還沒重新整理的頁面送出已移除的操作或欄位：不回錯誤，其他部分照常。沒有錯誤訊息時，下一則 pong 會先到
+    // A page not yet reloaded sends removed operations or fields: no error, the rest works as
+    // usual. With no error message, the next pong arrives first
     for m in [
         json!({"type": "set_chorus_only", "on": true}),
         json!({"type": "update_item", "item_id": item(0), "key": 3, "rate": null, "chorus_only": true, "singers": null}),
@@ -676,7 +682,7 @@ async fn queue_commands_undo_and_permissions() {
             "{m}"
         );
     }
-    // 還不能播放的歌
+    // A song that cannot be played yet
     let p = s.dir.join("library/song-0/song.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
     v["readiness"]["playable"] = json!(false);
@@ -724,7 +730,7 @@ async fn native_audio_drives_the_stage() {
         m["type"] == "pitch" && m["frames"][0]["t_ms"].as_f64().unwrap() > ms - 6500.0
     })
     .await;
-    // 介面回報的位置與成績都不採用，以引擎為準
+    // Positions and scores reported by the interface are not used; the engine is authoritative
     w.send(json!({"type": "position", "position_ms": 10.0, "playing": true})).await;
     w.until("live from engine", |m| m["type"] == "live").await;
     let m = w.until("result from engine", |m| m["type"] == "result").await;
@@ -745,7 +751,7 @@ async fn queue_survives_restart_and_ports_change_live() {
     w.send(Ws::enqueue("song-1")).await;
     let code =
         w.room("queued", |r| r["queue"].as_array().unwrap().len() == 1).await["code"].clone();
-    // 登出後，同一個憑證的連線立即中斷
+    // After signing out, connections with the same token are cut at once
     let mut mine = s.ws(json!({"kind": "remote", "token": t})).await;
     s.post("/auth/logout", Some(&t), json!({})).await;
     while !mine.next().await.is_null() {}
@@ -757,7 +763,7 @@ async fn queue_survives_restart_and_ports_change_live() {
         (&r["code"], &r["queue"][0]["song"]["id"], &r["members"]),
         (&code, &json!("song-1"), &json!([]))
     );
-    // 唱到一半重新啟動：同一首從頭、暫停；演唱紀錄還在
+    // Restart midway: the same song from the start, paused; the performance history is still there
     let mut w = s.ws(json!({"kind": "stage"})).await;
     w.send(Ws::enqueue("song-0")).await;
     w.send(Ws::enqueue("song-2")).await;
@@ -792,7 +798,8 @@ async fn queue_survives_restart_and_ports_change_live() {
     s.stop().await;
 }
 
-/// 50 個用戶端，其中一個完全不讀取：其他人不能被拖慢，也不能漏掉最終狀態。
+/// 50 clients, one of which never reads: the others must not be slowed down or miss the final
+/// state.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn fifty_clients_with_one_stalled() {
     let s =
@@ -855,7 +862,8 @@ async fn fifty_clients_with_one_stalled() {
     s.stop().await;
 }
 
-/// 單房間模式：打開時關閉線上房間，之後不能再開；主機的房間不受影響。
+/// Single-room mode: turning it on closes online rooms and no new ones can be opened; the host's
+/// room is unaffected.
 #[tokio::test]
 async fn single_room_mode_closes_the_online_rooms() {
     let s = start(Opts::default()).await;
@@ -874,7 +882,8 @@ async fn single_room_mode_closes_the_online_rooms() {
     local.until("still here", |m| m["type"] == "pong").await;
     s.stop().await;
 }
-/// 人進了線上房間，主機的房間還在播：不必換房間也能暫停。
+/// The person has entered an online room while the host's room is still playing: it can be paused
+/// without switching rooms.
 #[tokio::test]
 async fn the_local_room_can_be_paused_from_another_room() {
     let s = start(Opts::default()).await;
@@ -892,7 +901,7 @@ async fn the_local_room_can_be_paused_from_another_room() {
     let mut away = s
         .ws_as(json!({"kind": "remote", "room": code, "token": a}), Some("client-away-1"), &[LAN])
         .await;
-    // 主機以外的人照派對規則，自己點的歌一律可以。
+    // People other than the host follow the party rules; songs you requested are always allowed.
     s.call(Method::PATCH, "/settings", Some(&o), json!({"party": {"can_control": "owner"}})).await;
     let from = |t: String| {
         let r = s
@@ -906,14 +915,14 @@ async fn the_local_room_can_be_paused_from_another_room() {
     assert_eq!(s.get("/rooms/local", None).await.1["transport"]["playing"], true);
     assert_eq!(from(a.clone()).await, 204);
     stage.until("pause", |m| m["type"] == "transport" && m["transport"]["playing"] == false).await;
-    // 每個房間都知道主機什麼時候在出聲。
+    // Every room knows when the host is making sound.
     away.until("host stops", |m| m["type"] == "host_playing" && m["playing"] == false).await;
     assert_eq!(s.post(&format!("/rooms/{code}/pause"), Some(&a), json!({})).await.0, 403);
     s.stop().await;
 }
 
 const TURN: &str = "turn:turn.example:3478";
-/// 線上房間：主持人與兩位成員，另有擁有者。
+/// An online room: the host and two members, plus the owner.
 async fn online(s: &Server) -> (String, [String; 3], [Ws; 3]) {
     let (a, _) = s.account("Host", Role::Member).await;
     let (b, _) = s.account("B", Role::Member).await;
@@ -935,7 +944,7 @@ async fn online(s: &Server) -> (String, [String; 3], [Ws; 3]) {
 fn set(member: Option<&str>, mic: Option<bool>, order: Option<i32>) -> Value {
     json!({"type": "set_member", "member_id": member, "mic": mic, "order": order, "latency_ms": null})
 }
-/// 讀到關閉為止，回傳關閉碼。
+/// Read until closed and return the close code.
 async fn close_code(w: &mut Ws) -> u16 {
     use futures_util::StreamExt;
     use tokio_tungstenite::tungstenite::Message;
@@ -960,7 +969,7 @@ async fn the_host_manages_members_of_an_online_room() {
             .find(|m| m["id"] == json!(id))
             .map(|m| m["mic"].clone())
     };
-    // 自己開麥克風；主持人可以關，不能替別人開
+    // Turn on your own microphone; the host can turn it off but cannot turn it on for others
     mb.send(set(None, Some(true), None)).await;
     let bid = mb.id.clone();
     host.room("mic on", |r| mic(r, &bid) == Some(json!(true))).await;
@@ -972,7 +981,7 @@ async fn the_host_manages_members_of_an_online_room() {
     assert_eq!(host.error().await, "forbidden");
     host.send(set(Some("nobody"), Some(false), None)).await;
     assert_eq!(host.error().await, "not_found");
-    // 移出：收到原因，五分鐘內不能再進來，其他人不受影響
+    // Removal: the reason is received, no re-entry for five minutes, and others are not affected
     guest.send(json!({"type": "remove_member", "member_id": bid})).await;
     assert_eq!(guest.error().await, "forbidden");
     let hid = host.id.clone();
@@ -990,7 +999,7 @@ async fn the_host_manages_members_of_an_online_room() {
             "removed_from_room"
         );
     }
-    // 關閉房間
+    // Close the room
     guest.send(json!({"type": "close_room"})).await;
     assert_eq!(guest.error().await, "forbidden");
     host.send(json!({"type": "close_room"})).await;
@@ -1001,7 +1010,7 @@ async fn the_host_manages_members_of_an_online_room() {
             ["code"],
         "not_found"
     );
-    // 本機房間不能關
+    // The local room cannot be closed
     let (o, _) = s.owner().await;
     let mut l = s.ws(json!({"kind": "stage", "token": o})).await;
     l.send(json!({"type": "close_room"})).await;
@@ -1044,7 +1053,7 @@ async fn turn_credentials_reach_only_signed_in_members() {
             "{m}"
         );
     }
-    // 網址與帳號密碼要完整
+    // URLs and credentials must be complete
     for bad in [json!([{"urls": ["https://x"]}]), json!([{"urls": [TURN]}]), json!([{"urls": []}])]
     {
         assert_eq!(
@@ -1054,7 +1063,7 @@ async fn turn_credentials_reach_only_signed_in_members() {
             400
         );
     }
-    // 每人開房的上限有自己的代碼
+    // The per-person limit on opening rooms has its own code
     for i in 1..5 {
         assert_eq!(
             s.post("/rooms", Some(&o), json!({"name": format!("r{i}"), "mode": "chain"})).await.0,
@@ -1093,7 +1102,7 @@ async fn a_phone_can_become_a_microphone() {
     assert_eq!(app.attach_phone_mic(&m.member_id).unwrap().id, mic.id);
     let id = mic.id.clone();
     stage.room("uses the phone", |r| r["current"]["singers"][0]["mic_id"] == json!(id)).await;
-    // 不寫進設定；改設定後仍在房間裡
+    // Not written to the settings; still in the room after settings change
     let (o, _) = s.owner().await;
     let v = s
         .call(Method::PATCH, "/settings", Some(&o), json!({"party": {"show_result_ms": 4000}}))
@@ -1101,7 +1110,8 @@ async fn a_phone_can_become_a_microphone() {
         .1;
     assert!(!v["audio"]["mics"].to_string().contains("external"));
     app.sync_rooms();
-    // 主持人（舞台）可以靜音；本人只能切換喇叭，瀏覽器播放時沒有喇叭可切
+    // The host (stage) can mute; the person themselves can only toggle the speaker, and with
+    // browser playback there is no speaker to toggle
     let set = |sp: Option<bool>, mu: Option<bool>| json!({"type": "set_phone_mic", "mic_id": id, "speaker": sp, "muted": mu});
     let (g, _) = s.guest("G").await;
     let mut other = s.ws(json!({"kind": "remote", "token": g})).await;
@@ -1131,7 +1141,7 @@ async fn a_phone_can_become_a_microphone() {
                 == (&json!(42.0), &json!(true))
         })
         .await;
-    // 重新接上仍是靜音
+    // Still muted after reconnecting
     app.detach_phone_mic(&m.member_id);
     assert!(!app.attach_phone_mic(&m.member_id).unwrap().enabled);
     stage.send(set(None, Some(false))).await;
@@ -1156,7 +1166,8 @@ async fn a_phone_can_become_a_microphone() {
     s.stop().await;
 }
 
-/// 正在抑制嘯叫的麥克風顯示在房間裡；關閉功能或移除麥克風後不會殘留。
+/// A microphone whose howling is being suppressed shows in the room; nothing lingers after the
+/// feature is turned off or the microphone is removed.
 #[tokio::test]
 async fn feedback_state_follows_the_microphones() {
     let audio = std::sync::Arc::new(Recorder {
@@ -1197,7 +1208,8 @@ async fn feedback_state_follows_the_microphones() {
     s.stop().await;
 }
 
-/// 日式包廂的接法：每人一支、所有人一支、手機收現場聲音、完全不收音。
+/// Japanese karaoke box wiring: one microphone each, one for everyone, phones receiving the live
+/// sound, and no capture at all.
 #[tokio::test]
 async fn microphones_of_an_amplifier() {
     let audio = std::sync::Arc::new(Recorder {
@@ -1220,7 +1232,7 @@ async fn microphones_of_an_amplifier() {
     let two = s.ws(json!({"kind": "remote", "token": b})).await;
     let wire =
         async |v: Value| assert_eq!(s.call(Method::PATCH, "/settings", Some(&o), v).await.0, 200);
-    // 用某支手機校正：只限擁有者，而且要在房間裡
+    // Calibrating with a given phone: owner only, and it must be in the room
     assert_eq!(s.post("/audio/calibrate", Some(&a), json!({"mic_id": "mic-1"})).await.0, 403);
     assert_eq!(
         s.post("/audio/calibrate", Some(&o), json!({"mic_id": "phone-nobody"})).await.0,
@@ -1235,20 +1247,21 @@ async fn microphones_of_an_amplifier() {
             .as_array()
             .map(|v| v.iter().map(|s| s["mic_id"].clone()).collect::<Vec<_>>())
     };
-    // 每人一支
+    // One each
     stage
         .room("one each", |r| {
             r["shared_mic"] == false && used(r) == Some(vec![json!("mic-1"), json!("mic-2")])
         })
         .await;
-    // 擴大機只有一路輸出
+    // The amplifier has only one output
     wire(json!({"audio": {"mic_wiring": "mixed", "monitor": "off"}})).await;
     stage
         .room("one for all", |r| {
             r["shared_mic"] == true && used(r) == Some(vec![json!("mic-1"), json!("mic-1")])
         })
         .await;
-    // 包廂裡只有手機；唱歌的人接上手機後所有人都用它，而且不能從喇叭播放
+    // Only phones in the box; once the singer connects a phone everyone uses it, and it must not
+    // play through the speakers
     wire(json!({"audio": {"mic_wiring": "room", "monitor": "software"}})).await;
     assert_eq!(
         app.live_audio().monitor,
@@ -1261,7 +1274,7 @@ async fn microphones_of_an_amplifier() {
         .send(json!({"type": "set_phone_mic", "mic_id": id, "speaker": true, "muted": null}))
         .await;
     assert_eq!(stage.error().await, "feature_disabled");
-    // 共同的分數記在每個人名下
+    // The shared score is recorded under each person
     let score: ScoreResult = serde_json::from_value(common::score(81.0)).unwrap();
     for _ in 0..50 {
         if audio.log.lock().unwrap().iter().any(|l| l.starts_with("load")) {
@@ -1289,7 +1302,7 @@ async fn microphones_of_an_amplifier() {
         })
         .collect();
     assert_eq!(who, [(pa.as_str(), pb.as_str(), 81.0), (pb.as_str(), pa.as_str(), 81.0)]);
-    // 只播放：一支都不開
+    // Playback only: open none
     wire(json!({"features": {"microphone": false, "scoring": false}})).await;
     stage
         .room("no microphones", |r| {
@@ -1298,7 +1311,7 @@ async fn microphones_of_an_amplifier() {
         .await;
     app.detach_phone_mic(&two.id);
     assert!(app.live_audio().mics.is_empty());
-    // 改回來時設定還在
+    // The settings are still there after changing back
     wire(json!({"features": {"microphone": true, "scoring": true}, "audio": {"mic_wiring": "channels"}})).await;
     stage
         .room("back", |r| r["shared_mic"] == false && r["mics"].as_array().unwrap().len() == 2)
@@ -1307,7 +1320,8 @@ async fn microphones_of_an_amplifier() {
     s.stop().await;
 }
 
-/// 兩支麥克風傳來傳去：固定給別人的那支也要輪得到，手機上按一下就換人。
+/// Two microphones passed around: the one fixed to someone else must get its turn too, and one tap
+/// on a phone switches the person.
 #[tokio::test]
 async fn two_microphones_are_passed_around() {
     let s = start(Opts {
@@ -1340,7 +1354,7 @@ async fn two_microphones_are_passed_around() {
     let is = |r: &Value, want: &[(&str, &str)]| {
         cast(r) == want.iter().map(|(p, m)| (p.to_string(), m.to_string())).collect::<Vec<_>>()
     };
-    // A 把兩支都碰過，最後固定拿第一支；第二支固定給 B
+    // A has touched both and ends up fixed on the first; the second is fixed to B
     pa.send(json!({"type": "assign_mic", "mic_id": "mic-1", "profile_id": aid})).await;
     pb.send(json!({"type": "assign_mic", "mic_id": "mic-2", "profile_id": bid})).await;
     stage
@@ -1355,17 +1369,18 @@ async fn two_microphones_are_passed_around() {
             r["phase"] == "singing" && is(r, &[(&oid, "mic-1")])
         })
         .await;
-    // B 在手機上接手：用他自己的那支
+    // B takes over on the phone: using their own one
     pb.send(json!({"type": "sing_now", "replace": "a"})).await;
     stage.room("B took over", |r| is(r, &[(&bid, "mic-2")])).await;
-    // A 加入一起唱
+    // A joins in singing
     pa.send(json!({"type": "sing_now", "replace": null})).await;
     let r = stage.room("A joined", |r| is(r, &[(&bid, "mic-2"), (&aid, "mic-1")])).await;
     assert_eq!(
         (&r["phase"], &r["current"]["singers"][1]["part"]),
         (&json!("singing"), &json!("b"))
     );
-    // 已經在唱的人再按一次沒有影響；指定的部沒有人時說明原因
+    // Someone already singing pressing again has no effect; explain why when the given part has
+    // nobody
     pa.send(json!({"type": "sing_now", "replace": "a"})).await;
     stage.send(json!({"type": "sing_now", "replace": "d"})).await;
     assert_eq!(stage.error().await, "not_found");
@@ -1378,7 +1393,8 @@ async fn two_microphones_are_passed_around() {
     s.stop().await;
 }
 
-/// 線上房間變成 local 時，只有主持人那台會播放伴奏，其他人都聽不到。
+/// When an online room becomes local, only the host's plays the backing track and nobody else can
+/// hear it.
 #[tokio::test]
 async fn an_online_room_is_never_local() {
     let s = start(Opts::default()).await;

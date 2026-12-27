@@ -1,4 +1,7 @@
-<!-- 清單裡的一首歌：封面、歌名、自己的評級與歌手、難度。空間夠寬時評級與長度移到右邊。外層決定是不是按鈕。 -->
+<!--
+  One song in a list: cover, title, your rank and the artist, difficulty. With enough width, the
+  rank and length move to the right. The outer layer decides whether it is a button.
+-->
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { Rank as R } from '@/lib/api/types';
@@ -23,14 +26,25 @@
     children,
   }: {
     song: Song;
-    /** 封面 px */ size?: number;
-    /** 預設是自己的最佳評級；null 不顯示 */ rank?: R | null;
-    /** 第二行的文字，預設是歌手；null 不顯示這一行 */ note?: string | null;
-    /** 歌曲長度，放不下時整個省略 */ length?: boolean;
-    /** 難度；網路上的歌沒有。`inline` 寫在長度後面，右邊留給按鈕 */ level?: boolean | 'inline';
-    /** 歌名最多兩行；影片標題通常很長 */ wrap?: boolean;
-    /** 蓋在封面上 */ over?: Snippet;
-    /** 第三行，例如處理進度 */ children?: Snippet;
+    /** Cover size in px */
+    size?: number;
+    /** Defaults to your best rank; null hides it */
+    rank?: R | null;
+    /** Text of the second line, the artist by default; null hides the line */
+    note?: string | null;
+    /** Song length, omitted entirely when it does not fit */
+    length?: boolean;
+    /**
+     * Difficulty; songs from the internet have none. With `inline` it follows the length, leaving
+     * the right side for buttons
+     */
+    level?: boolean | 'inline';
+    /** At most two lines of title; video titles are usually long */
+    wrap?: boolean;
+    /** Overlaid on the cover */
+    over?: Snippet;
+    /** Third line, such as processing progress */
+    children?: Snippet;
   } = $props();
 </script>
 
@@ -90,7 +104,7 @@
     margin-right: 7px;
     font-style: normal;
   }
-  /* 長度放不下時換到看不見的第二行，不會只露出一半 */
+  /* When the length does not fit, it wraps to an invisible second line instead of showing half */
   small {
     display: flex;
     flex-wrap: wrap;
@@ -107,7 +121,7 @@
   .len {
     white-space: nowrap;
   }
-  /* 難度每首都要看得到，所以改成歌手名稱變短 */
+  /* Difficulty must be visible on every song, so the artist name gets shorter instead */
   .inline small {
     flex-wrap: nowrap;
   }

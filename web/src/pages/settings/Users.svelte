@@ -66,7 +66,7 @@
       toast(errorText(e, { invalid_input: t('settings.users.need_pin') }), 'bad');
     }
   }
-  /** 先更新畫面，失敗再還原。 */
+  /** Update the screen first, then revert on failure. */
   async function limit(p: Profile, v: string) {
     const queue_limit = limitFrom(v),
       old = limitValue(p),
@@ -133,7 +133,7 @@
     const x = await approve(p);
     if (x) swap(x);
   }
-  // 開著這一頁時有人註冊：房間裡出現新的等待者就重新讀取。
+  // Someone signs up while this page is open: reload when a new waiting person appears in the room.
   const waiting = $derived(
     (room.room?.members ?? [])
       .filter((m) => m.profile?.pending)

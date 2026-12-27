@@ -1,4 +1,5 @@
-//! The job queue: submit, cancel, retry, resume, progress and events. The work itself is in `stages.rs`.
+//! The job queue: submit, cancel, retry, resume, progress and events. The work itself is in
+//! `stages.rs`.
 
 use crate::{
     Library, PipelineError, Result,
@@ -81,7 +82,8 @@ pub(crate) struct Job {
     waiting: Mutex<Wait>,
     /// The stage that waits for the GPU, and since when.
     gpu_since: Mutex<Option<(Stage, Instant)>>,
-    /// Somebody chose other models while this job waited for the GPU, so there is a person to ask about downloads.
+    /// Somebody chose other models while this job waited for the GPU, so there is a person to ask
+    /// about downloads.
     pub(crate) attended: AtomicBool,
     emitted: Mutex<Option<Instant>>,
     task: Mutex<Option<JoinHandle<()>>>,
@@ -110,7 +112,8 @@ pub struct Pipeline {
     jobs: RwLock<HashMap<String, Arc<Job>>>,
     events: broadcast::Sender<PipelineEvent>,
     pub(crate) downloads: Turns,
-    /// Somebody waits for a simple import in front of the screen, so it does not queue behind a long list.
+    /// Somebody waits for a simple import in front of the screen, so it does not queue behind a
+    /// long list.
     pub(crate) quick: Turns,
     pub(crate) models: Turns,
     seq: AtomicU64,
@@ -204,7 +207,8 @@ impl Pipeline {
     pub fn configure(&self, s: ImportSettings) {
         *self.settings.write().unwrap_or_else(|e| e.into_inner()) = s
     }
-    /// The engine was given other models. Whatever waits for the GPU with the old ones starts its step again.
+    /// The engine was given other models. Whatever waits for the GPU with the old ones starts its
+    /// step again.
     pub fn models_changed(&self) {
         self.chosen.send_replace(());
     }
@@ -228,8 +232,8 @@ impl Pipeline {
     }
 
     // ---- submitting ----
-    /// Queues an import. Jobs start in the order of the calls, and one that fails does not hold up the rest.
-    /// Links to a song that is already in the library finish at once with its id.
+    /// Queues an import. Jobs start in the order of the calls, and one that fails does not hold up
+    /// the rest. Links to a song that is already in the library finish at once with its id.
     ///
     /// The caller must make sure that `ImportSource::File` comes from the owner.
     pub fn submit(
@@ -239,8 +243,8 @@ impl Pipeline {
     ) -> Result<ImportJob> {
         self.take_in(request, requested_by, false)
     }
-    /// The same for another computer, whose user is asked to check the song. Nobody here is: [`Pipeline::review`] has
-    /// the question, and the song counts as confirmed here.
+    /// The same for another computer, whose user is asked to check the song. Nobody here is:
+    /// [`Pipeline::review`] has the question, and the song counts as confirmed here.
     pub fn submit_for_client(
         self: &Arc<Self>,
         request: ImportRequest,
@@ -346,7 +350,8 @@ impl Pipeline {
         self.enqueue(r)
     }
 
-    /// Applies what a later request for the same link said, once the song exists. Until then `fetch` takes care of it.
+    /// Applies what a later request for the same link said, once the song exists. Until then
+    /// `fetch` takes care of it.
     pub(crate) fn take_additions(self: &Arc<Self>, j: &Job) -> Result<()> {
         let (used, now, song, named) = {
             let r = lock(&j.rec);
@@ -389,7 +394,8 @@ impl Pipeline {
     }
 
     /// Runs stages of an existing song again, plus those that depend on them.
-    /// Asking for any model on a simple song makes it a full one, with everything that this includes.
+    /// Asking for any model on a simple song makes it a full one, with everything that this
+    /// includes.
     pub fn reprocess(
         self: &Arc<Self>,
         song_id: &str,
@@ -446,9 +452,9 @@ impl Pipeline {
     ) -> Result<ImportJob> {
         self.apply_lyrics_if(song_id, choice, requested_by, None)
     }
-    /// [`Self::apply_lyrics`] for someone who has seen revision `expected` of the chart ("" if there was none).
-    /// Fails with `conflict` if the chart has changed since. The job checks again before each write and fails the
-    /// same way, so an edit made while it runs is kept.
+    /// [`Self::apply_lyrics`] for someone who has seen revision `expected` of the chart ("" if
+    /// there was none). Fails with `conflict` if the chart has changed since. The job checks again
+    /// before each write and fails the same way, so an edit made while it runs is kept.
     pub fn apply_lyrics_if(
         self: &Arc<Self>,
         song_id: &str,
@@ -479,9 +485,10 @@ impl Pipeline {
         }
         self.lyrics.parse(text, kara_core::LyricOrigin::User).map(drop)
     }
-    /// Answers `ImportJob::needs_info`, or corrects the name of a finished song. `id` is a job or a song.
-    /// Finds, checks and times the lyrics again; stems and melody stay. If the song is still being
-    /// processed, its job does this at the end. With another language than before, the words are recognised again.
+    /// Answers `ImportJob::needs_info`, or corrects the name of a finished song. `id` is a job or a
+    /// song. Finds, checks and times the lyrics again; stems and melody stay. If the song is still
+    /// being processed, its job does this at the end. With another language than before, the words
+    /// are recognised again.
     pub fn set_info(
         self: &Arc<Self>,
         id: &str,
@@ -561,8 +568,8 @@ impl Pipeline {
         self.change(&j, true, |r| r.job.asks_name = None);
         true
     }
-    /// Answers `ImportJob::asks_name`. The song may still be on its way; then `fetch` uses the answer when it is there.
-    /// `None` if that question is not open.
+    /// Answers `ImportJob::asks_name`. The song may still be on its way; then `fetch` uses the
+    /// answer when it is there. `None` if that question is not open.
     pub(crate) fn answer_name(
         self: &Arc<Self>,
         id: &str,
@@ -786,7 +793,8 @@ impl Pipeline {
         let first = Self::rank(j);
         if simple { self.quick.take(first, j.seq) } else { self.downloads.take(first, j.seq) }
     }
-    /// Somebody at the party waits for this song, while a list of songs for the library can take all night.
+    /// Somebody at the party waits for this song, while a list of songs for the library can take
+    /// all night.
     fn rank(j: &Job) -> u8 {
         lock(&j.rec).job.for_room as u8
     }
@@ -796,8 +804,8 @@ impl Pipeline {
         }
         self.models.take(Self::rank(j), j.seq)
     }
-    /// Between two steps that use models there is a short one that does not. Without this, the next song would
-    /// start in the gap and this one would wait for all of it.
+    /// Between two steps that use models there is a short one that does not. Without this, the next
+    /// song would start in the gap and this one would wait for all of it.
     pub(crate) fn keep_turn(&self, j: &Arc<Job>, turn: Turn) {
         const MOMENT: Duration = Duration::from_secs(8);
         if self.models.outranked(Self::rank(j), j.seq) {
@@ -922,7 +930,8 @@ impl Pipeline {
     pub fn retry_as(self: &Arc<Self>, id: &str, mode: Option<ImportMode>) -> Result<ImportJob> {
         self.retry_limited(id, mode, None)
     }
-    /// [`Self::retry_as`] with the longest song the person who asks may add; the rule may have changed since the first try.
+    /// [`Self::retry_as`] with the longest song the person who asks may add; the rule may have
+    /// changed since the first try.
     pub fn retry_limited(
         self: &Arc<Self>,
         id: &str,
@@ -959,8 +968,8 @@ impl Pipeline {
         r.rewind();
         self.enqueue(r)
     }
-    /// Answers `ImportJob::needs_models`. With `all`, also the same question of all other jobs, as far as the answer
-    /// is possible there. A download covers exactly the items that were shown.
+    /// Answers `ImportJob::needs_models`. With `all`, also the same question of all other jobs, as
+    /// far as the answer is possible there. A download covers exactly the items that were shown.
     pub fn answer_models(&self, id: &str, answer: ModelAnswer, all: bool) -> Result<ImportJob> {
         let j = self.job(id)?;
         let fits = |q: &ModelRequest| match answer {
@@ -1021,8 +1030,9 @@ impl Pipeline {
         self.emit(PipelineEvent::SongUpdated((*s).clone()));
         Ok(s)
     }
-    /// Deletes one-off songs that have not been added or sung for `max_age`. The caller lists the songs that
-    /// are still in a queue; songs with a running job are left alone. Returns the ids that were deleted.
+    /// Deletes one-off songs that have not been added or sung for `max_age`. The caller lists the
+    /// songs that are still in a queue; songs with a running job are left alone. Returns the ids
+    /// that were deleted.
     pub async fn remove_temporary(&self, in_use: &[String], max_age: Duration) -> Vec<String> {
         let (active, limit) = (self.active_songs(), now() - max_age.as_millis() as f64);
         let mut gone = vec![];
@@ -1117,7 +1127,8 @@ impl Pipeline {
     fn sweep(&self) {
         let active = self.active_songs();
         for p in self.library.problems() {
-            // Only folders with nothing but our own unfinished files; never something a user put there.
+            // Only folders with nothing but our own unfinished files; never something a user put
+            // there.
             if p.kind != crate::ProblemKind::Incomplete
                 || active.contains(&p.song_id)
                 || uuid::Uuid::parse_str(&p.song_id).is_err()
@@ -1152,7 +1163,8 @@ impl Pipeline {
             f(&mut r);
             if !r.finished() {
                 let wait = *lock(&j.waiting);
-                // While downloading, the stage shows the download. That is not progress on the song.
+                // While downloading, the stage shows the download. That is not progress on the
+                // song.
                 let (p, eta) = match wait {
                     Wait::Download(s) => {
                         let mut st = r.job.stages.clone();
@@ -1240,7 +1252,8 @@ impl Pipeline {
         });
         (ctx, clock)
     }
-    /// Ends the wait of one stage. The lyrics search runs at the same time and must not end that of another.
+    /// Ends the wait of one stage. The lyrics search runs at the same time and must not end that of
+    /// another.
     pub(crate) fn clear_wait(&self, j: &Job, s: Stage) {
         let mut w = lock(&j.waiting);
         if matches!(*w, Wait::Gpu(x) | Wait::Download(x) if x == s) {
@@ -1268,7 +1281,8 @@ impl Pipeline {
             }
         }
     }
-    /// Returns when a stage waits for the GPU with models that were replaced after `chosen` was subscribed.
+    /// Returns when a stage waits for the GPU with models that were replaced after `chosen` was
+    /// subscribed.
     pub(crate) async fn outdated(&self, j: &Job, s: Stage, chosen: &mut watch::Receiver<()>) {
         if chosen.changed().await.is_err() {
             return std::future::pending().await;
@@ -1308,8 +1322,9 @@ impl Pipeline {
     pub fn save_chart(&self, chart: Chart) -> Result<Arc<Song>> {
         self.save_chart_if(chart, None).map(|r| r.0)
     }
-    /// [`Self::save_chart`] for an editor that opened revision `expected` (see [`Library::chart_revision`]).
-    /// Fails with `conflict` if the chart has changed since. Returns the new revision.
+    /// [`Self::save_chart`] for an editor that opened revision `expected` (see
+    /// [`Library::chart_revision`]). Fails with `conflict` if the chart has changed since. Returns
+    /// the new revision.
     pub fn save_chart_if(
         &self,
         chart: Chart,
@@ -1348,8 +1363,9 @@ impl Pipeline {
     ) -> Result<Vec<LyricConflict>> {
         self.resolve_conflict_if(song_id, conflict_id, use_heard, None).map(|r| r.0)
     }
-    /// [`Self::resolve_conflict`] for someone who has seen revision `expected` of the chart. Fails with `conflict`
-    /// and writes nothing if the chart has changed since. Returns the new revision as well.
+    /// [`Self::resolve_conflict`] for someone who has seen revision `expected` of the chart. Fails
+    /// with `conflict` and writes nothing if the chart has changed since. Returns the new revision
+    /// as well.
     pub fn resolve_conflict_if(
         &self,
         song_id: &str,

@@ -170,18 +170,19 @@ describe('analysis worker', () => {
     player.onmessage!({ data: { t: 'mark', mark: { at: 2, pos: 4000, rate: 0.5 } } });
     say(a, 2.05);
     say(a, 2.6);
-    say(b, 2.6); // 2.05：開始播放之前聽到的，不錄
+    say(b, 2.6); // 2.05: heard before playback started, so it is not recorded.
     const [x, ...rest] = await voices();
     expect(rest).toEqual([]);
     expect(x.people).toEqual(['a']);
-    // 聽到的位置是 4000 + 500 × 0.5 = 4250 毫秒；半速時錄音長度是兩倍，在 8.5 秒
+    // The heard position is 4000 + 500 × 0.5 = 4250 ms; at half speed the recording is twice as
+    // long, at 8.5 seconds.
     const pcm = new Int16Array(await x.wav.arrayBuffer(), 44);
     expect(pcm.length).toBe(8.51 * 48000);
     expect(pcm.findIndex((n) => n !== 0)).toBe(8.5 * 48000);
     say(a, 2.7);
     await send({ t: 'record', mics: [], people: [] });
     say(a, 2.8);
-    expect(await voices()).toEqual([]); // 不再同意：立刻丟掉
+    expect(await voices()).toEqual([]); // Consent withdrawn: discard immediately.
   });
   it('starts a new score after the result', async () => {
     await load([v('a', 0)]);

@@ -1,9 +1,12 @@
-<!-- 評級徽章。S 以上與 A 是實心，B 以下是空心，不靠顏色也分得出高低。 -->
+<!--
+  Rank badge. S and above and A are filled, B and below are outlined, so high and low can be told
+  apart without color.
+-->
 <script lang="ts">
   import type { Rank } from '@/lib/api/types';
   import { skin } from '@/lib/state/skin.svelte';
   import { rounded } from './plate';
-  let { rank, size }: { rank: Rank; /** 高度 px */ size: number } = $props();
+  let { rank, size }: { rank: Rank; /** Height in px */ size: number } = $props();
   const text = $derived(rank === 'sss_plus' ? 'SSS' : rank.toUpperCase()),
     plus = $derived(rank === 'sss_plus'),
     solid = $derived(/^[sa]/.test(rank)),
@@ -16,7 +19,8 @@
             ? '#a9d4ff'
             : '#d4d4da',
     );
-  /** skin 有評級圖時用圖，讀不到再換回徽章 */ const url = $derived(skin.look.draw.ranks[rank]);
+  /** Use the skin's rank image when there is one; fall back to the badge if it cannot be read */
+  const url = $derived(skin.look.draw.ranks[rank]);
   let bad = $state<string | null>(null);
   const d = $derived(
     rounded(

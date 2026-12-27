@@ -7,7 +7,7 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
 
-  /** 新增歌單，或編輯名稱與分享範圍。 */
+  /** Create a playlist, or edit its name and sharing scope. */
   let {
     open = $bindable(false),
     list = null,

@@ -1,10 +1,13 @@
-//! 線上房間的「一起唱」：等待室 → 都準備好才倒數 → 同時唱同一首 → 成績與今晚總分 → 下一首的等待室。
-//! 歌、進度與速度整個房間共用，只有主持人能動；Key 與混音每個人自己決定。
+//! "Sing together" in an online room: waiting room → countdown once everyone is ready → all sing
+//! the same song at once → scores and tonight's totals → waiting room for the next song.
+//! The song, position and speed are shared by the whole room and only the host can change them; key
+//! and mix are each person's own choice.
 use super::*;
 
-/// 都準備好之後倒數多久。
+/// How long to count down after everyone is ready.
 pub(super) const COUNT_MS: f64 = 4000.0;
-/// 成績畫面至少留這麼久，才來得及看排名和聽合唱。
+/// The score screen stays at least this long, so there is time to see the ranking and listen to the
+/// combined singing.
 const RESULT_MS: f64 = 20_000.0;
 const LOADED: u8 = 100;
 fn performs(k: ClientKind) -> bool {
@@ -15,7 +18,8 @@ impl RoomInner {
     pub(super) fn together(&self) -> bool {
         self.room.mode == RoomMode::Together
     }
-    /// 要不要自己接著下一首。一起唱本來就會停在等待室，不必另外開「自動播放」。
+    /// Whether to move on to the next song by itself. Singing together already stops at the waiting
+    /// room, so "auto play" need not be turned on separately.
     pub(super) fn flows(&self, ctx: &Ctx) -> bool {
         ctx.party.autoplay || self.together()
     }
@@ -24,7 +28,8 @@ impl RoomInner {
         if self.together() { ms.max(RESULT_MS) } else { ms }
     }
 
-    /// 要唱下一首的人，照加入的順序。同一個人開著電腦和手機時算一個，以開著舞台的那台為準。
+    /// Who will sing the next song, in joining order. The same person with both a computer and a
+    /// phone open counts once, using the one with the stage open.
     fn people(&self) -> Vec<Id> {
         let mut v: Vec<&Member> = self
             .room
@@ -38,7 +43,7 @@ impl RoomInner {
         v.sort_by_key(|m| m.order);
         v.into_iter().map(|m| m.id.clone()).collect()
     }
-    /// 正在唱、而且還連著的人。
+    /// People who are singing and still connected.
     pub(super) fn singing_now(&self) -> Vec<Id> {
         self.room
             .current
@@ -48,7 +53,8 @@ impl RoomInner {
             .filter(|i| self.member(i).is_some_and(|m| m.connected && performs(m.kind)))
             .collect()
     }
-    /// 手機遙控改 Key 時，改的是同一個人正在唱的那台。
+    /// When a phone remote changes the key, it changes it on the device the same person is singing
+    /// on.
     fn singing_as(&self, id: &str) -> Id {
         let who = self
             .member(id)
@@ -71,7 +77,8 @@ impl RoomInner {
             .find(|s| s.member_id.as_deref() == Some(id))
             .map(|s| s.part)
     }
-    /// 每人一個聲部，顏色才分得開。已經在名單上的人不換。
+    /// One part per person, so the colors stay distinct. People already on the list are not
+    /// swapped.
     fn cast(&self, old: &[SingerSlot], people: &[Id]) -> Vec<SingerSlot> {
         let mut out: Vec<SingerSlot> = old
             .iter()
@@ -93,7 +100,7 @@ impl RoomInner {
         out
     }
 
-    /// 換歌：每個人重新準備。
+    /// Song change: everyone gets ready again.
     pub(super) fn new_round(&mut self) {
         if !self.together() {
             return;
@@ -105,7 +112,7 @@ impl RoomInner {
         self.back.clear();
         self.before = self.room.tonight.clone();
     }
-    /// 一首歌進到等待室。點歌的人選的 Key 只用在他自己。
+    /// A song enters the waiting room. The key chosen by the requester applies only to them.
     pub(super) fn open_round(&mut self, item: &mut QueueItem) {
         item.relay = None;
         let key = std::mem::take(&mut item.key);
@@ -123,12 +130,13 @@ impl RoomInner {
         let mut people = self.people();
         people.truncate(MAX_TOGETHER);
         item.singers = self.cast(&[], &people);
-        // 唱到一半切掉、但有排名的歌也算一首。
+        // A song cut off midway but with a ranking also counts.
         self.room.round =
             self.history.iter().filter(|h| !h.skipped || !h.performances.is_empty()).count() as u32
                 + 1;
     }
-    /// 等待室的名單跟著誰在房間裡更新；都準備好就開始倒數，有人反悔就停。每次動作後呼叫。
+    /// The waiting room list updates with who is in the room; the countdown starts when everyone is
+    /// ready and stops if someone changes their mind. Call after every action.
     pub fn sync_round(&mut self, ctx: &Ctx, fx: &mut Vec<Effect>) {
         if !self.together() {
             return;
@@ -165,7 +173,7 @@ impl RoomInner {
                 _ => {}
             }
         }
-        // 名單變了，要到資料庫查新加入的人同不同意錄音。
+        // The list changed; check in the database whether newly joined people consent to recording.
         let now: Option<(Id, Vec<Id>)> = self.room.current.as_ref().map(|c| {
             (
                 c.id.clone(),
@@ -182,7 +190,8 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 誰會被錄音：演唱設定裡開著的人，和這首歌自己打開的人。每個人只決定自己的。
+    /// Who gets recorded: people who have it on in their singing settings, and those who turned it
+    /// on for this song. Each person decides only for themselves.
     pub fn consent(&mut self, ctx: &Ctx) {
         if !self.together() {
             return;
@@ -205,7 +214,7 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 今晚的總分：以前的加上這一首。
+    /// Tonight's totals: the previous ones plus this song.
     pub(super) fn tally(&mut self) {
         if !self.together() {
             return;
@@ -245,7 +254,8 @@ impl RoomInner {
         self.room.tonight = v;
     }
 
-    /// 準備、旁觀、載入進度與自己的 Key。`other` 是主持人要改的別人。
+    /// Ready, watching, loading progress and one's own key. `other` is someone else the host wants
+    /// to change.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn set_round_member(
         &mut self,
@@ -297,7 +307,8 @@ impl RoomInner {
         if let Some(k) = key {
             m.key = Some(k.clamp(-12, 12));
         }
-        // 唱到一半改成旁觀：離開這首歌。最後一個人也走了就換下一首。
+        // Switched to watching midway: leave this song. If the last person also left, move to the
+        // next song.
         if watching == Some(true)
             && self.room.phase == RoomPhase::Singing
             && self.slot_of(&id).is_some()
@@ -311,7 +322,8 @@ impl RoomInner {
         }
         Ok(())
     }
-    /// 一起唱時規則不同的指令。回傳還要照一般規則處理的指令。
+    /// Commands with different rules when singing together. Returns the commands that still need
+    /// the normal rules.
     pub(super) fn apply_together(
         &mut self,
         id: &str,
@@ -326,7 +338,7 @@ impl RoomInner {
             })
         };
         match m {
-            // 主持人不等了：準備好的人先唱，其他人這首旁觀。
+            // The host stops waiting: those ready sing first, and the others watch this song.
             M::Play if phase == RoomPhase::Ready => {
                 self.need_admin(id)?;
                 let go: Vec<Id> = self
@@ -361,13 +373,14 @@ impl RoomInner {
                 }
                 let item = self.room.queue.remove(i);
                 self.room.queue.insert(0, item);
-                // 唱到一半改播別首時，先看成績再回等待室。
+                // When switching to another song midway, show the score first and then return to
+                // the waiting room.
                 if !self.cut_short(ctx) {
                     self.advance(ctx, true);
                 }
                 self.changed();
             }
-            // 還沒開始唱的歌，點的人可以自己換掉。
+            // The requester can replace their own song if it has not started.
             M::Skip if phase == RoomPhase::Ready && mine(self) => {
                 self.advance(ctx, false);
                 self.changed();
@@ -385,7 +398,7 @@ impl RoomInner {
                 self.need_admin(id)?;
                 return Ok(Some(m));
             }
-            // 只有自己回等待室；大家都回去了就換下一首。
+            // Only you return to the waiting room; once everyone has, move to the next song.
             M::DismissResult => {
                 if phase != RoomPhase::Result {
                     return Ok(None);
@@ -407,7 +420,8 @@ impl RoomInner {
                 self.set_round_member(&at, None, None, None, None, Some(key), ctx)?;
                 self.changed();
             }
-            // 音量、補唱與導唱在每個人自己的裝置上，不影響別人。
+            // Volume, vocal assist and guide vocals are on each person's own device and do not
+            // affect others.
             M::SetMix { .. } | M::SetFillIn { .. } | M::SetGuideVoice { .. } => {}
             M::SetRecord { item_id, on, profile_id } if self.is_current(&item_id) => {
                 let me = self.member(id).and_then(|m| m.profile.as_ref()).map(|p| p.id.clone());
@@ -460,7 +474,8 @@ impl RoomInner {
                     keep,
                 }));
             }
-            // 沒有上場的人不能送分數。音高只有旁觀的人看得到，不必送給正在唱的人。
+            // People not taking part cannot send scores. Pitch is visible only to watchers and need
+            // not be sent to those singing.
             M::Live { mut score } => {
                 let Some(part) = self.slot_of(id) else { return Ok(None) };
                 score.part = part;
@@ -483,7 +498,8 @@ impl RoomInner {
         }
         Ok(None)
     }
-    /// 換成一起唱，或換回其他玩法。唱到一半不能換，分數會對不起來。
+    /// Switch to singing together, or back to another mode. It cannot be switched midway, or scores
+    /// would not match.
     pub(super) fn switch_together(&mut self, mode: RoomMode, ctx: &Ctx) -> Res<()> {
         let old = self.room.mode;
         if old == mode || (old != RoomMode::Together && mode != RoomMode::Together) {

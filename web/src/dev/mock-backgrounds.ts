@@ -1,4 +1,8 @@
-/** 輪播背景的示範資料：在瀏覽器內畫出的圖片與一段短片。網址加 ?nobg（清單是空的）、?bgbroken（第一個檔案壞掉）。上傳的檔名含「損壞」會被拒絕，含「空間」會回報空間不足。 */
+/**
+ * Demo data for slideshow backgrounds: images drawn in the browser and a short clip. Add ?nobg
+ * (empty list) or ?bgbroken (the first file is broken) to the URL. Uploading a file whose name
+ * contains 「損壞」 is rejected; one containing "空間" reports not enough space.
+ */
 import { ApiFail } from '@/lib/api/client';
 import type { BackgroundItem, Backgrounds, ErrorCode } from '@/lib/api/types';
 import { socket } from '@/lib/state/socket';
@@ -6,7 +10,7 @@ import { UNHANDLED } from './mock-profile';
 
 const Q = new URLSearchParams(location.search);
 export const backgrounds: BackgroundItem[] = [];
-/** 與 `AppSettings.backgrounds` 相同；mock-system 改設定時一起更新。 */
+/** Same as `AppSettings.backgrounds`; mock-system updates it when settings change. */
 export const backgroundState: { settings: Backgrounds['settings'] } = {
   settings: { enabled: true, when: 'no_artwork', seconds: 20, shuffle: true },
 };
@@ -14,7 +18,7 @@ export const allBackgrounds = (): Backgrounds =>
   JSON.parse(
     JSON.stringify({ settings: backgroundState.settings, items: backgrounds }),
   ) as Backgrounds;
-/** 像伺服器一樣，把改變通知所有畫面。 */
+/** Notify every screen of the change, like the server does. */
 export function announceBackgrounds() {
   for (const f of (
     socket as unknown as { handlers: Map<string, Set<(m: unknown) => void>> }
@@ -28,7 +32,10 @@ const SCENES: [string, number, number, string, string, string][] = [
   ['夜晚的城市.png', 2560, 1080, '#1c2350', '#0a0c18', '#ffd98a'],
   ['直式照片.jpg', 1080, 1920, '#7fc9a8', '#1f5a52', '#f7ffe0'],
 ];
-/** 圓形不能變形、四邊有框線，用來檢查裁切與比例。 */
+/**
+ * Circles that must not be distorted and a border on all four sides, to check cropping and aspect
+ * ratio.
+ */
 function draw(g: CanvasRenderingContext2D, w: number, h: number, [a, b, c]: string[], t = 0) {
   const sky = g.createLinearGradient(0, 0, 0, h),
     r = Math.min(w, h) * 0.13;
@@ -55,7 +62,10 @@ function draw(g: CanvasRenderingContext2D, w: number, h: number, [a, b, c]: stri
   }
   g.globalAlpha = 1;
 }
-/** 錄下畫布三秒。瀏覽器不支援或逾時就沒有影片。 */
+/**
+ * Record the canvas for three seconds. There is no video if the browser does not support it or it
+ * times out.
+ */
 function clip(): Promise<string | null> {
   return new Promise((done) => {
     try {
@@ -133,7 +143,7 @@ const make = () =>
       });
   })());
 
-/** `/backgrounds` 開頭的要求都到這裡；其他路徑回傳 UNHANDLED。 */
+/** Requests starting with `/backgrounds` come here; other paths return UNHANDLED. */
 export async function mockBackgrounds(
   method: string,
   path: string,

@@ -25,11 +25,11 @@ SPOTS = 12
 HOP_MS = 50
 
 ALONE_DB, EQUAL_DB = 10.0, 6.0
-# Shares of the sung time. The model also hears a man in low harmonies and in some notes of a woman, and splits a
-# tenor by register; the real sign of two people is that they sing different notes at once, or take turns for long.
-# In the only real duet at hand the rarer voice is alone for 12 %, both are there for 53 % and with different notes
-# for 47 %. The nearest of twelve songs with one lead singer: 7, 12, 11 and 1, 20, 40.
-# A man recorded twice, made from one take: 20, 55, 4.
+# Shares of the sung time. The model also hears a man in low harmonies and in some notes of a woman,
+# and splits a tenor by register; the real sign of two people is that they sing different notes at
+# once, or take turns for long. In the only real duet at hand the rarer voice is alone for 12 %,
+# both are there for 53 % and with different notes for 47 %. The nearest of twelve songs with one
+# lead singer: 7, 12, 11 and 1, 20, 40. A man recorded twice, made from one take: 20, 55, 4.
 ALONE, PRESENT, APART, TURNS = 0.08, 0.40, 0.10, 0.26
 
 

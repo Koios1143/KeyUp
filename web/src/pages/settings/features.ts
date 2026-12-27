@@ -14,5 +14,5 @@ export const FEATURES: (keyof Features)[] = [
   'recording',
   'public_api',
 ];
-/** 畫面上是「單房間模式」，和存檔的 `online_rooms` 相反。 */
+/** The screen shows this as "single room mode", the opposite of the stored `online_rooms`. */
 export const flipped = (f: keyof Features) => f === 'online_rooms';

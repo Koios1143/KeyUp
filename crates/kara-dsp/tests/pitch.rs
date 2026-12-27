@@ -190,8 +190,8 @@ fn expected_pitch_is_found_among_other_voices() {
     assert!(hits(&right, &[72.0], 60.0) > 0.95 && hits(&right, &[48.0], 60.0) > 0.95);
 }
 
-/// Mains hum or a bass from the speakers makes two, three and four periods look as good as one. The pitch must not leap
-/// between them.
+/// Mains hum or a bass from the speakers makes two, three and four periods look as good as one. The
+/// pitch must not leap between them.
 #[test]
 fn hum_does_not_make_the_pitch_leap() {
     let mut leaps = 0;

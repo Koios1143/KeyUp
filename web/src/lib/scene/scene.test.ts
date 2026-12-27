@@ -32,7 +32,7 @@ const friends = side(false, {
 it('lists only what really differs', () => {
   expect(diff(side(true), side(true, { engine: 'native', max_per_person: null }))).toEqual([]);
   expect(diff(side(true), friends)).toEqual(['play', 'start', 'monitor', 'online_rooms']);
-  // 本來就在瀏覽器播放時，換地方播這件事沒有發生。
+  // When it was already playing in the browser, no change of playback location happens.
   expect(diff(side(false), friends)).not.toContain('play');
 });
 it('leaves out monitoring when it has no effect', () => {

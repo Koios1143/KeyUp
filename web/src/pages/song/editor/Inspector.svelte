@@ -9,7 +9,7 @@
   import type { Editor } from './store.svelte';
   import { stamp } from './time';
 
-  /** 時間軸下方：目前選取的字、音符或句子可以做的事。 */
+  /** Below the timeline: what can be done with the selected words, notes or lines. */
   let { ed, run, caret = $bindable(0) }: { ed: Editor; run: Do; caret?: number } = $props();
   const line = $derived(ed.current),
     tok = $derived(ed.token),

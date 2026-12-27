@@ -1,4 +1,5 @@
-//! 伺服器與其他模組的邊界。真正的實作在 `adapters`，示範與測試用的在 `demo`。
+//! The boundary between the server and other modules. The real implementations are in `adapters`,
+//! those for demo and tests in `demo`.
 use async_trait::async_trait;
 use kara_core::*;
 use std::{path::PathBuf, sync::Arc};
@@ -12,21 +13,22 @@ pub enum LyricChoice {
     Candidate { origin: LyricOrigin, external_id: String },
     Text(String),
 }
-/// 工作還沒結束（排隊、下載模型、等 GPU 都算）。
+/// The job has not finished (queued, downloading models and waiting for the GPU all count).
 pub fn active(j: &ImportJob) -> bool {
     !matches!(j.state, JobState::Done | JobState::Failed | JobState::Cancelled)
 }
-/// 重試的方式。`mode` 有值時改用該模式，已完成的工作也可以；`local` 代表不交給運算主機。
+/// How to retry. A value in `mode` switches to that mode, also for finished jobs; `local` means not
+/// handing it to a compute host.
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct RetryAs {
     pub mode: Option<ImportMode>,
     pub local: bool,
-    /** 重試的人的長度上限，由伺服器填寫 */
+    /** The length limit of the person retrying, filled in by the server */
     #[serde(skip)]
     pub max_minutes: Option<u32>,
 }
-/// 使用者補上的歌曲資訊。
+/// Song information added by the user.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SongInfo {
     pub title: String,
@@ -38,38 +40,42 @@ pub type SongEdit = Box<dyn FnOnce(&mut Song) + Send>;
 #[derive(Debug, Clone)]
 pub enum ImportEvent {
     Job(Box<ImportJob>),
-    /// 歌曲包內容有變（新增或更新），伺服器會重新讀取 song.json。
+    /// The song package changed (added or updated); the server rereads song.json.
     SongChanged(Id),
-    /// 同步在本機建立或更新了歌單。
+    /// Sync created or updated a playlist on this machine.
     PlaylistChanged(Id),
 }
 
 #[async_trait]
 pub trait ImportService: Send + Sync {
-    /// `req.enqueue_room` 由伺服器自行處理，傳進來時一定是 None；上傳檔已轉成 File 路徑。
+    /// The server handles `req.enqueue_room` itself, so it is always None when passed in; uploads
+    /// are already converted to File paths.
     async fn submit(&self, req: ImportRequest, by: Option<Id>) -> SvcResult<ImportJob>;
     async fn jobs(&self) -> Vec<ImportJob>;
     async fn cancel(&self, id: &str) -> SvcResult<()>;
     async fn retry(&self, id: &str, how: RetryAs) -> SvcResult<ImportJob>;
-    /// 補上歌曲資訊後重新找歌詞；None 代表維持現狀。
+    /// Search for lyrics again after adding song information; None keeps things as they are.
     async fn set_info(&self, id: &str, info: Option<SongInfo>) -> SvcResult<ImportJob>;
-    /// 匯入的人核對過了。沒有欄位代表照畫面上的內容；只重做受影響的步驟。`id` 是工作。
+    /// The importer has reviewed it. A missing field means keep what is on screen; only the
+    /// affected steps are redone. `id` is the job.
     async fn confirm(&self, _id: &str, _c: ConfirmRequest) -> SvcResult<ImportJob> {
         no("import confirmation")
     }
-    /// 在別處核對並處理好的歌，只記下歌名與歌手。回傳 None 代表由伺服器自己寫。
+    /// A song reviewed and processed elsewhere: just record the title and artist. Returning None
+    /// means the server writes them itself.
     async fn accept_song(&self, _song: &str, _title: &str, _artist: &str) -> Option<SvcResult<()>> {
         None
     }
-    /// 手動找歌詞，只回傳結果。`id` 是工作或歌曲。
+    /// Manual lyrics search that only returns results. `id` is a job or a song.
     async fn search_lyrics(&self, _id: &str, _s: LyricSearch) -> SvcResult<LyricSearchResult> {
         no("lyrics search")
     }
-    /// 曲庫裡的歌目前的歌名、歌手與歌詞。
+    /// The current title, artist and lyrics of a song in the library.
     async fn review_song(&self, _song: &str) -> SvcResult<SongFix> {
         no("song correction")
     }
-    /// 修正曲庫裡的歌。新的歌詞完成前維持原本的；有人正在唱時，等唱完才換上。
+    /// Fix a song in the library. The old lyrics stay until the new ones are done; if someone is
+    /// singing it, swap them in after the song.
     async fn fix_song(
         &self,
         _song: &str,
@@ -81,21 +87,23 @@ pub trait ImportService: Send + Sync {
     async fn undo_fix(&self, _song: &str, _discard_edits: bool) -> SvcResult<FixResult> {
         no("song correction")
     }
-    /// 告訴匯入程式哪些歌正在唱。
+    /// Tell the importer which songs are being sung.
     fn watch_songs(&self, _on_air: Arc<dyn Fn(&str) -> bool + Send + Sync>) {}
-    /// 不要這首還沒核對的歌：停止工作並刪除。歌已經在曲庫，或別人也匯入了同一首時，和 `cancel` 相同。
+    /// Reject this unreviewed song: stop the job and delete it. Same as `cancel` when the song is
+    /// already in the library or someone else also imported it.
     async fn discard(&self, id: &str) -> SvcResult<()> {
         self.cancel(id).await
     }
-    /// 工作目前要核對的內容，替別台電腦處理的工作也有。
+    /// What a job currently needs reviewed; jobs processed for another computer have it too.
     async fn review(&self, id: &str) -> Option<SongReview> {
         self.jobs().await.into_iter().find(|j| j.id == id)?.review
     }
-    /// 替別台電腦處理：由那台的使用者核對，這台不詢問。
+    /// Process for another computer: its user reviews the result, and this computer does not ask.
     async fn submit_for_client(&self, req: ImportRequest) -> SvcResult<ImportJob> {
         self.submit(req, None).await
     }
-    /// 回答工作的 `needs_models`。`all` 套用到其他可以同樣處理的工作；下載只包含這個工作列出的項目。
+    /// Answer a job's `needs_models`. `all` applies it to other jobs that can be handled the same
+    /// way; only the items this job lists are downloaded.
     async fn answer_models(&self, id: &str, answer: ModelAnswer, all: bool)
     -> SvcResult<ImportJob>;
     async fn reprocess(
@@ -105,7 +113,8 @@ pub trait ImportService: Send + Sync {
         by: Option<Id>,
     ) -> SvcResult<ImportJob>;
     async fn lyric_candidates(&self, song_id: &str) -> SvcResult<Vec<LyricCandidate>>;
-    /// `expected` 與歌詞目前的版本不同時回 conflict，不建立工作。
+    /// Returns conflict without creating a job when `expected` differs from the current lyrics
+    /// version.
     async fn apply_lyrics(
         &self,
         song_id: &str,
@@ -115,11 +124,13 @@ pub trait ImportService: Send + Sync {
     ) -> SvcResult<ImportJob>;
     fn subscribe(&self) -> broadcast::Receiver<ImportEvent>;
     fn settings_changed(&self, _s: &AppSettings) {}
-    /// 修改 song.json。匯入程式可能同時在寫同一個檔案，所以由它依序處理；回傳 None 代表由伺服器自己寫。
+    /// Edit song.json. The importer may be writing the same file, so it handles edits in order;
+    /// returning None means the server writes it itself.
     async fn update_song(&self, _id: &str, _edit: SongEdit) -> Option<SvcResult<()>> {
         None
     }
-    /// 存入編輯後的譜面並更新 song.json，回傳新版本；None 的意思同上。`expected` 與目前版本不同時回 conflict。
+    /// Save an edited chart, update song.json and return the new version; None means the same as
+    /// above. Returns conflict when `expected` differs from the current version.
     async fn save_chart(
         &self,
         _chart: &Chart,
@@ -127,7 +138,7 @@ pub trait ImportService: Send + Sync {
     ) -> Option<SvcResult<String>> {
         None
     }
-    /// 決定一處歌詞衝突，回傳全部衝突。
+    /// Decide one lyrics conflict and return all conflicts.
     async fn resolve_conflict(
         &self,
         _song: &str,
@@ -137,19 +148,20 @@ pub trait ImportService: Send + Sync {
     ) -> Option<SvcResult<(Vec<LyricConflict>, String)>> {
         None
     }
-    /// 把一次性點歌改為保留；None 的意思同上。
+    /// Turn a one-off request into a kept song; None means the same as above.
     async fn keep_song(&self, _id: &str) -> Option<SvcResult<()>> {
         None
     }
-    /// 停止相關工作並刪除歌曲包；回傳 None 代表由伺服器自己刪。
+    /// Stop related jobs and delete the song package; returning None means the server deletes it
+    /// itself.
     async fn delete_song(&self, _id: &str) -> Option<SvcResult<()>> {
         None
     }
-    /// 使用者手動放進或改過曲庫資料夾的檔案後，重新讀取。
+    /// Reread the library folder after the user has added or changed files in it by hand.
     async fn rescan(&self) -> SvcResult<()> {
         Ok(())
     }
-    /// 伺服器每小時呼叫一次，清理可重新下載的暫存。
+    /// Called by the server every hour to clear caches that can be downloaded again.
     async fn housekeeping(&self) {}
     async fn shutdown(&self) {}
 }
@@ -162,28 +174,28 @@ pub trait MediaSearch: Send + Sync {
         platform: Option<Platform>,
         limit: usize,
     ) -> SvcResult<Vec<SearchHit>>;
-    /// 展開文字裡的影片與播放清單連結。
+    /// Expand the video and playlist links in the text.
     async fn resolve(&self, text: &str) -> SvcResult<Resolved>;
 }
-/// 連結展開的結果。
+/// The result of expanding links.
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Resolved {
     pub hits: Vec<SearchHit>,
-    /// 每個連結的處理結果，欄位見 `kara_media::sources::LinkReport`。
+    /// The result for each link; see `kara_media::sources::LinkReport` for the fields.
     pub links: Vec<kara_media::sources::LinkReport>,
     pub unavailable: usize,
     pub truncated: bool,
 }
 
 pub type ByteStream = futures_util::stream::BoxStream<'static, std::io::Result<Vec<u8>>>;
-/// 準備好的 `.kara`：長度已知，可以從任何位置開始讀。
+/// A prepared `.kara`: its length is known and it can be read from any position.
 #[derive(Clone)]
 pub struct Download {
     pub name: String,
     pub bytes: u64,
-    /// 沒有放進檔案的歌與原因。
+    /// Songs not put into the file, and why.
     pub skipped: Vec<(Id, ApiError)>,
-    /// 參數是起點與終點（不含）。
+    /// The arguments are the start and end (exclusive).
     pub open: Arc<dyn Fn(u64, u64) -> ByteStream + Send + Sync>,
 }
 #[derive(Debug, Default)]
@@ -191,12 +203,12 @@ pub struct Unpacked {
     pub songs: Vec<Id>,
     pub failed: Vec<(u32, ApiError)>,
 }
-/// `.kara` 歌曲檔。
+/// `.kara` song files.
 #[async_trait]
 pub trait Archives: Send + Sync {
     async fn export(&self, opts: ExportOptions, playlist: Option<String>) -> SvcResult<Download>;
     async fn inspect(&self, path: PathBuf, upload_id: Id) -> SvcResult<ArchiveInfo>;
-    /// `indexes` 空白代表全部。
+    /// An empty `indexes` means all.
     async fn import(
         &self,
         path: PathBuf,
@@ -210,34 +222,39 @@ pub trait Archives: Send + Sync {
 pub trait ModelService: Send + Sync {
     async fn hardware(&self) -> SvcResult<HardwareInfo>;
     async fn list(&self) -> SvcResult<Vec<ModelInfo>>;
-    /// 立即返回，下載在背景進行；進度從 `list` 取得。
+    /// Returns immediately and downloads in the background; get progress from `list`.
     async fn download(&self, id: &str) -> SvcResult<ModelInfo>;
     async fn remove(&self, id: &str) -> SvcResult<()>;
-    /// 停止下載；已下載的部分保留，下次接續。
+    /// Stop downloading; what has been downloaded is kept and resumed next time.
     async fn cancel_download(&self, id: &str) -> SvcResult<()>;
-    /// 每個等級會用到哪些模型。
+    /// Which models each tier uses.
     async fn tiers(&self) -> SvcResult<Vec<TierInfo>>;
-    /// 這台能選的處理方式。
+    /// The processing options available on this computer.
     async fn options(&self) -> SvcResult<ModelOptions>;
-    /// 這些設定在這台能不能執行。錯誤是 `InvalidInput`。
+    /// Whether these settings can run on this computer. The error is `InvalidInput`.
     async fn check(&self, s: &ModelSettings) -> SvcResult<()>;
-    /// 某個等級與語言需要的全部檔案，下載前先給使用者看。
+    /// All the files a tier and language need, shown to the user before downloading.
     async fn plan(&self, req: PlanRequest) -> SvcResult<DownloadPlan>;
-    /// 立即返回，在背景下載。id 來自 `plan`，只下載列出的項目；進度從 `plan` 取得。
+    /// Returns immediately and downloads in the background. The ids come from `plan`, and only the
+    /// listed items are downloaded; get progress from `plan`.
     async fn install(&self, ids: Vec<String>) -> SvcResult<()>;
-    /// 刪除並重新安裝 Python 環境。立即返回，進度從 `plan` 的 `python-env` 取得。正在處理歌曲或安裝時是 `Conflict`。
+    /// Delete and reinstall the Python environment. Returns immediately; get progress from
+    /// `python-env` in `plan`. `Conflict` while songs are being processed or something is
+    /// installing.
     async fn repair_python(&self) -> SvcResult<()>;
-    /// 獨立執行的工具。`check` 時上網查有沒有新版。
+    /// Standalone tools. With `check`, look online for new versions.
     async fn tools(&self, check: bool) -> SvcResult<Vec<ToolInfo>>;
-    /// 工具清單存在同一個檔案，其他地方要用工具時從這裡拿，不能另外開一份。
+    /// The tool list is stored in a single file; other places needing a tool get it from here and
+    /// must not open another copy.
     fn tool_box(&self) -> Option<kara_media::Tools> {
         None
     }
-    /// 立即返回，進度從 `tools` 取得。
+    /// Returns immediately; get progress from `tools`.
     async fn update_tool(&self, id: &str) -> SvcResult<()>;
-    /// 換回上一個版本。
+    /// Switch back to the previous version.
     async fn rollback_tool(&self, id: &str) -> SvcResult<()>;
-    /// 把任何影片轉成瀏覽器都能播的無聲 MP4，可能要好幾分鐘。沒有 FFmpeg 時是 `ToolsMissing`，不會自動下載。
+    /// Convert any video to a silent MP4 that every browser can play, which may take several
+    /// minutes. `ToolsMissing` without FFmpeg; it is not downloaded automatically.
     async fn background_video(
         &self,
         _src: &std::path::Path,
@@ -256,9 +273,9 @@ pub struct TaskModel {
 pub struct TierInfo {
     pub tier: ModelTier,
     pub models: Vec<TaskModel>,
-    /** 不重複計算 */
+    /** Not counted twice */
     pub bytes: f64,
-    /** 最大的一個模型 */
+    /** The largest single model */
     pub vram_mb: u32,
 }
 #[derive(Debug, Clone, serde::Serialize)]
@@ -267,12 +284,12 @@ pub struct ToolInfo {
     /// ready、outdated、missing、broken
     pub state: String,
     pub version: Option<String>,
-    /// managed（由這個程式下載與更新）、system、custom
+    /// managed (downloaded and updated by this program), system, custom
     pub origin: Option<String>,
     pub path: Option<String>,
-    /// 可以換回的上一個版本。
+    /// The previous version that can be switched back to.
     pub previous: Option<String>,
-    /// 查到的新版本；沒有查或已是最新時為 null。
+    /// The new version found; null if not checked or already up to date.
     pub latest: Option<String>,
     pub updating: Option<ToolUpdate>,
     pub error: Option<ApiError>,
@@ -285,7 +302,7 @@ pub struct ToolUpdate {
     pub bytes_total: Option<f64>,
 }
 
-/// 載入一首歌所需的全部資料。
+/// All the data needed to load a song.
 #[derive(Debug, Clone)]
 pub struct StageLoad {
     pub item_id: Id,
@@ -293,13 +310,14 @@ pub struct StageLoad {
     pub dir: PathBuf,
     pub chart: Option<Chart>,
     pub singers: Vec<SingerSlot>,
-    /// 接力：譜面已經依每個人分好，共用麥克風也照句子各自評分。
+    /// Relay: the chart is already divided per person, and shared microphones are also scored line
+    /// by line for each.
     pub relay: bool,
     pub difficulty: Difficulty,
     pub f0: Option<F0Track>,
     pub scoring: bool,
 }
-/// 每支麥克風一個檔案，沒有伴奏與效果。
+/// One file per microphone, without backing track or effects.
 #[derive(Debug, Clone, Default)]
 pub struct NativeRecording {
     pub voices: Vec<NativeVoice>,
@@ -310,10 +328,11 @@ pub struct NativeRecording {
 pub struct NativeVoice {
     pub mic_id: Id,
     pub path: PathBuf,
-    /** 有聲音的時間 */
+    /** Time with sound */
     pub heard_ms: f64,
 }
-/// 錄音的位置、檔名開頭與要錄的麥克風，`None` 是全部。不再列出的麥克風，已經錄到的也丟掉。
+/// Where to record, the file name prefix and which microphones to record; `None` means all. What
+/// was already recorded from a microphone no longer listed is discarded too.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RecordPlan {
     pub dir: PathBuf,
@@ -331,25 +350,26 @@ pub enum AudioEvent {
         position_ms: f64,
         playing: bool,
     },
-    /// 每位歌手一筆；一起唱而共用麥克風的人分數相同。
+    /// One entry per singer; people singing together on a shared microphone get the same score.
     Ended {
         scores: Vec<SingerScore>,
         recording: Option<NativeRecording>,
     },
-    /// 不影響播放，但使用者應該知道，例如某一軌檔案損壞。
+    /// Does not affect playback, but the user should know, for example that one stem file is
+    /// damaged.
     Warning {
         message: String,
     },
-    /// 設定的裝置回來了，引擎已自行切換。
+    /// The configured device is back and the engine has switched to it by itself.
     DeviceRestored {
         message: String,
     },
     DeviceLost {
         message: String,
-        /** 沒有替代裝置，必須暫停 */
+        /** No replacement device, so playback must pause */
         pause: bool,
     },
-    /// 開始或停止壓制某支麥克風的嘯叫。只在改變時送出。
+    /// Started or stopped suppressing howling on a microphone. Sent only on change.
     Feedback {
         mic_id: String,
         active: bool,
@@ -357,14 +377,15 @@ pub enum AudioEvent {
         reduced_db: f32,
     },
 }
-/// `singer` 是點歌項目裡第幾位歌手，不知道時由聲部判斷。
+/// `singer` is the singer's position in the queue item; when unknown, it is determined by part.
 #[derive(Debug, Clone)]
 pub struct SingerScore {
     pub singer: Option<usize>,
     pub part: Part,
     pub score: ScoreResult,
 }
-/// 指定 `mic_id` 時用已經連上的麥克風（可以是手機），忽略 `input_device`。都沒指定時用第一支。
+/// With `mic_id`, use an already connected microphone (which can be a phone) and ignore
+/// `input_device`. With neither specified, use the first one.
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default)]
 pub struct CalibrateRequest {
@@ -383,20 +404,22 @@ pub struct Calibration {
 pub struct AudioStatus {
     pub output: Option<String>,
     pub inputs: Vec<String>,
-    /// 設定了但目前找不到的裝置。
+    /// Devices that are configured but currently not found.
     pub missing: Vec<String>,
     pub output_latency_ms: f32,
     pub mic_latency_ms: f32,
     pub round_trip_ms: f32,
     pub calibrated: bool,
-    /// 修音與變聲現場聽不聽得到；使用硬體監聽時只會出現在錄音裡。
+    /// Whether pitch correction and voice changing can be heard live; with hardware monitoring they
+    /// appear only in recordings.
     pub voice_change_audible: bool,
-    /// 修音與變聲讓監聽多出的延遲。
+    /// The extra monitoring latency added by pitch correction and voice changing.
     pub voice_change_latency_ms: f32,
-    /// 實際使用的監聽方式，依擴大機接法可能與設定不同。
+    /// The monitoring mode actually used, which may differ from the setting depending on how the
+    /// amplifier is connected.
     pub monitor: MonitorMode,
     pub underruns: f64,
-    /// 每支麥克風目前的音量，沒有在唱歌時也有。
+    /// The current level of each microphone, available even when no song is being sung.
     pub levels: Vec<MicLevel>,
 }
 #[derive(Debug, Clone, serde::Serialize)]
@@ -406,22 +429,23 @@ pub struct MicLevel {
     pub peak_db: f32,
     pub midi: Option<f32>,
 }
-/// 手機麥克風的聲音入口。丟掉它就會從引擎移除。
+/// The audio entry point of a phone microphone. Dropping it removes it from the engine.
 pub trait PhoneMicFeed: Send {
-    /// 封包時間用的時鐘。
+    /// The clock used for packet times.
     fn clock_ms(&self) -> f64;
-    /// `index` 是第一個樣本的編號，`at_ms` 是它被收進麥克風的時間。不會等待。
+    /// `index` is the number of the first sample and `at_ms` the time the microphone captured it.
+    /// Does not block.
     fn push(&mut self, samples: &[f32], rate: u32, index: u64, at_ms: Option<f64>);
     fn quality(&self) -> PhoneMicQuality;
-    /// 引擎重開後要重新加入。
+    /// Must be added again after the engine restarts.
     fn attached(&self) -> bool;
 }
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PhoneMicQuality {
-    /** 從收音到混音器 */
+    /** From capture to the mixer */
     pub latency_ms: f32,
     pub jitter_ms: f32,
-    /** 到目前為止補出來的聲音 */
+    /** Audio filled in so far */
     pub concealed_ms: f64,
 }
 
@@ -429,44 +453,47 @@ pub struct PhoneMicQuality {
 pub trait NativeAudio: Send + Sync {
     fn available(&self) -> bool;
     async fn devices(&self) -> SvcResult<Vec<AudioDevice>>;
-    /// `settings` 是要量測的裝置組合，不會存檔。
+    /// `settings` is the device combination to measure and is not saved.
     async fn calibrate(
         &self,
         settings: AudioSettings,
         mic: Option<String>,
     ) -> SvcResult<Calibration>;
-    /// 目前的裝置與延遲；引擎沒有執行時是 None。
+    /// The current devices and latency; None when the engine is not running.
     fn status(&self) -> Option<AudioStatus> {
         None
     }
     async fn configure(&self, audio: &AudioSettings) -> SvcResult<()>;
     async fn load(&self, song: StageLoad) -> SvcResult<()>;
-    /// 正在播放的歌有了新的譜面。播放不中斷，分數從現在開始算。
+    /// The song being played has a new chart. Playback is not interrupted, and scoring starts from
+    /// now.
     fn set_chart(&self, _song: StageLoad) {}
     fn set_transport(&self, t: &Transport);
-    /// 換麥克風或裝置。
+    /// Change microphones or devices.
     fn set_mics(&self, mics: &[MicConfig]);
-    /// 只改效果或音量，立即生效，不重開裝置。
+    /// Change only effects or volume, effective immediately without reopening the device.
     fn set_mic_fx(&self, _mic: &str, _fx: &VoiceFx) {}
     fn set_mic_gain(&self, _mic: &str, _gain_db: f32) {}
-    /// 手機麥克風的聲音要不要也從喇叭播出。
+    /// Whether the phone microphone's audio also plays through the speakers.
     fn set_mic_speaker(&self, _mic: &str, _on: bool) -> SvcResult<()> {
         Err(ApiError::new(
             ErrorCode::FeatureDisabled,
             "phone microphones need the native audio engine",
         ))
     }
-    /// 加入一支手機麥克風；同一個 id 會取代舊的並延續分數。可能要等裝置開啟。
+    /// Add a phone microphone; the same id replaces the old one and continues its score. May have
+    /// to wait for a device to open.
     fn add_phone_mic(&self, _mic: &str, _label: &str) -> SvcResult<Box<dyn PhoneMicFeed>> {
         Err(ApiError::new(ErrorCode::AudioDeviceUnavailable, "phone microphones are not supported"))
     }
-    /// 唱到一半換麥克風。
+    /// Change microphones midway through a song.
     fn set_singers(&self, _singers: &[SingerSlot], _difficulty: Difficulty) {}
-    /// 停止目前的歌曲。
-    /// 錄這首歌，或在歌手改變後更新要錄的麥克風。`None` 停止並刪除已經錄的部分。`load` 會先停掉上一首的。
+    /// Record this song, or update which microphones to record after the singers change. `None`
+    /// stops and deletes what has been recorded. `load` stops the previous song's first.
     fn set_recording(&self, _plan: Option<RecordPlan>) {}
+    /// Stop the current song.
     fn stop(&self);
-    /// 停止並釋放裝置。
+    /// Stop and release the devices.
     fn close(&self) {
         self.stop();
     }
@@ -474,33 +501,34 @@ pub trait NativeAudio: Send + Sync {
 }
 
 pub trait Lyrics: Send + Sync {
-    /// 回傳 (MIME, 內容)。
+    /// Returns (MIME, content).
     fn export(&self, song: &Song, chart: &Chart, format: &str) -> SvcResult<(String, Vec<u8>)>;
-    /// 把一句改成新的文字，時間在原句範圍內重新分配，並補上注音。
+    /// Change a line to new text, redistributing timing within the original line's range and adding
+    /// readings.
     fn rewrite_line(&self, line: &mut Line, text: &str, lang: Lang);
 }
 
-/// 邀請連結的工具說了什麼。
+/// What the invite link tool said.
 #[derive(Debug)]
 pub enum LinkEvent {
     Url(String),
-    /** 已經接上，網址可以用了 */
+    /** Connected; the URL is ready to use */
     Joined,
     Trouble(LinkProblem, String),
 }
-/// 替主機建立外面連得到的網址。
+/// Create a URL through which the host can be reached from outside.
 #[async_trait]
 pub trait LinkService: Send + Sync {
-    /// 已經有的程式。不會下載。
+    /// A program that already exists. Nothing is downloaded.
     async fn program(&self) -> Option<PathBuf>;
-    /// 要下載什麼，給房主看。
+    /// What would be downloaded, shown to the room owner.
     fn tool(&self) -> PlanItem;
     async fn download(
         &self,
         progress: &(dyn Fn(f32) + Send + Sync),
         cancel: &CancellationToken,
     ) -> SvcResult<PathBuf>;
-    /// 把外面的要求轉到 127.0.0.1 的 `port`，直到 `cancel` 或程式自己結束。
+    /// Forward outside requests to `port` on 127.0.0.1 until `cancel` or until the program exits.
     async fn run(
         &self,
         program: &std::path::Path,
@@ -508,7 +536,7 @@ pub trait LinkService: Send + Sync {
         cancel: &CancellationToken,
         say: &(dyn Fn(LinkEvent) + Send + Sync),
     ) -> SvcResult<()>;
-    /// 連到 `url` 的 `/ping`，回傳它的答案。`quick` 是剛建立的臨時網址。
+    /// Connect to `/ping` on `url` and return its answer. `quick` is a newly created temporary URL.
     async fn ask(&self, url: &str, nonce: &str, quick: bool) -> Result<String, LinkProblem>;
     fn pace(&self) -> crate::tunnel::Pace {
         Default::default()
@@ -526,17 +554,20 @@ pub struct Services {
     pub archives: Arc<dyn Archives>,
     pub takes: Arc<dyn Takes>,
 }
-/// 混音裡的一個人。
+/// One person in the mix.
 #[derive(Debug, Clone)]
 pub struct VoicePart {
-    /** 錄音檔 */
+    /** Recording file */
     pub raw: PathBuf,
     pub fx: VoiceFx,
     pub gain: f32,
     pub delay_ms: f32,
-    /** 只在這些時間出聲（歌曲毫秒）；空的是整首 */
+    /** Sound only during these times (song milliseconds); empty means the whole song */
     pub windows: Vec<(f64, f64)>,
-    /** 他唱的時候的 Key，和伴奏不同時移到伴奏的 Key */
+    /**
+     * The keys they sang in; where one differs from the backing track, it is shifted to the backing
+     * track's key
+     */
     pub keys: Vec<KeyMark>,
 }
 #[derive(Debug, Clone)]
@@ -544,13 +575,14 @@ pub struct MixPlan {
     pub instrumental: f32,
     pub backing: f32,
     pub lead: f32,
-    /** 用原唱補上的時間 */
+    /** Times filled in with the original vocals */
     pub fill: Vec<(f64, f64)>,
     pub voices: Vec<VoicePart>,
     pub format: TakeFormat,
     pub cut: Option<MixCut>,
 }
-/// 只要歌曲的一段。`from`、`to` 是歌曲毫秒，淡入淡出是成品的毫秒。
+/// Only one section of the song. `from` and `to` are song milliseconds; the fades are milliseconds
+/// of the output.
 #[derive(Debug, Clone, Copy)]
 pub struct MixCut {
     pub from: f64,
@@ -558,7 +590,8 @@ pub struct MixCut {
     pub fade_in: f32,
     pub fade_out: f32,
 }
-/// 錄音當時的歌曲。`chart` 已經套用接力，供修音與和聲參考。
+/// The song as it was at recording time. `chart` already has the relay applied, for pitch
+/// correction and harmony to refer to.
 #[derive(Debug, Clone)]
 pub struct TakeSong {
     pub dir: PathBuf,
@@ -566,10 +599,11 @@ pub struct TakeSong {
     pub chart: Option<Chart>,
     pub meta: VoiceMeta,
 }
-/// 唱完之後的回放與匯出。輸出一律從歌曲開頭開始。
+/// Playback and export after singing. Output always starts from the beginning of the song.
 #[async_trait]
 pub trait Takes: Send + Sync {
-    /// 加上效果的歌聲，寫成 FLAC。`sung` 是他唱的時候的 Key，和 `t.meta` 不同時移過去。
+    /// The singing voice with effects, written as FLAC. `sung` is the key they sang in, shifted
+    /// over when it differs from `t.meta`.
     #[allow(clippy::too_many_arguments)]
     async fn voice(
         &self,
@@ -581,7 +615,7 @@ pub trait Takes: Send + Sync {
         out: PathBuf,
         cancel: CancellationToken,
     ) -> SvcResult<()>;
-    /// 那一軌不存在時回傳 false。
+    /// Returns false if that stem does not exist.
     async fn stem(
         &self,
         t: TakeSong,
@@ -596,7 +630,7 @@ pub trait Takes: Send + Sync {
         out: PathBuf,
         cancel: CancellationToken,
     ) -> SvcResult<()>;
-    /// 錄音和歌曲差多少。
+    /// How far the recording is offset from the song.
     async fn delay(
         &self,
         _t: TakeSong,
@@ -605,7 +639,7 @@ pub trait Takes: Send + Sync {
     ) -> SvcResult<TakeDelay> {
         no("alignment")
     }
-    /// 每個檔案的建議音量，順序相同。
+    /// The suggested volume of each file, in the same order.
     async fn gains(
         &self,
         dir: PathBuf,
@@ -614,7 +648,8 @@ pub trait Takes: Send + Sync {
     ) -> SvcResult<Vec<f32>>;
 }
 
-/// 模組不可用時的實作：每個動作都回傳明確錯誤，不假裝成功。
+/// Implementation for when a module is unavailable: every action returns a clear error instead of
+/// pretending to succeed.
 pub struct Unavailable(broadcast::Sender<ImportEvent>, broadcast::Sender<AudioEvent>);
 impl Default for Unavailable {
     fn default() -> Self {
@@ -805,7 +840,8 @@ impl NativeAudio for Unavailable {
     }
 }
 
-/// 不依賴 kara-lyrics 的最小實作：LRC、SRT 匯出與平均分配時間。
+/// A minimal implementation that does not depend on kara-lyrics: LRC and SRT export and even time
+/// distribution.
 pub struct BasicLyrics;
 impl Lyrics for BasicLyrics {
     fn export(&self, song: &Song, chart: &Chart, format: &str) -> SvcResult<(String, Vec<u8>)> {

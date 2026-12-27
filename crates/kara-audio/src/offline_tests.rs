@@ -347,7 +347,8 @@ fn loop_repeats_exactly() {
     e.set_transport(&Transport { position_ms: p, ..transport() });
     quiet(&mut e, 1500.0);
     assert!((e.position_ms() - (p + 1500.0)).abs() < 100.0, "{} from {p}", e.position_ms());
-    // Looping slowly keeps the loop length in song time: the burst at 1000 ms comes back every 800 ms.
+    // Looping slowly keeps the loop length in song time: the burst at 1000 ms comes back every 800
+    // ms.
     let a = bursts(48000 * 10);
     let mut e = engine([Some(&a), None, None]);
     e.set_transport(&Transport {
@@ -670,7 +671,8 @@ fn calibration_through_the_engine_matches_the_applied_latency() {
     }
     let _ = base;
     let c = crate::measure_round_trip(&seen).unwrap();
-    // The offline loop itself adds one quantum (output of a step is recorded in the next) and the limiter.
+    // The offline loop itself adds one quantum (output of a step is recorded in the next) and the
+    // limiter.
     let expect = 45.0 + 1.0 + e.shared.mic_latency_ms.get();
     assert!((c.round_trip_ms - expect).abs() < 1.5, "{c:?}, expected {expect}");
     assert!(c.confidence > 0.8, "{c:?}");
@@ -1285,7 +1287,8 @@ fn recordings_have_no_effects_and_gain_changes_at_once() {
     std::fs::remove_dir_all(dir).unwrap();
 
     let mut e = with_fx(MonitorMode::Software, kara_core::FxPreset::Off.fx(), None, &[]);
-    // This voice is as steady as a machine, so the feedback guard would try a notch on it for a moment.
+    // This voice is as steady as a machine, so the feedback guard would try a notch on it for a
+    // moment.
     e.set_feedback_guard(Some(false));
     let a = rms(&e.render(24000, |_, f| v(f as usize)).unwrap()[24000..]);
     e.set_mic_gain("m1", -12.0).unwrap();

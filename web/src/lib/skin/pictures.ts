@@ -1,6 +1,9 @@
-/** 畫布用的 skin 圖片。第一次用到時載入，載入前先畫內建的樣子，所以演唱中不會等圖片。 */
+/**
+ * Skin images for the canvas. Loaded on first use, with the built-in look drawn until then, so
+ * singing never waits for an image.
+ */
 const pics = new Map<string, HTMLImageElement>();
-/** 載入好的圖；還沒好或讀不到時是 null。 */
+/** The loaded image; null while not ready or if it cannot be read. */
 export function picture(url: string | null | undefined): HTMLImageElement | null {
   if (!url) return null;
   let i = pics.get(url);
@@ -12,7 +15,7 @@ export function picture(url: string | null | undefined): HTMLImageElement | null
   }
   return i.complete && i.naturalWidth > 0 ? i : null;
 }
-/** 先載入，演唱時才不會第一次出現就來不及。 */
+/** Load in advance, so the first appearance during singing is not too late. */
 export const preload = (urls: Iterable<string | undefined>) =>
   Promise.all(
     [...urls].map((u) => {
@@ -24,7 +27,7 @@ export const preload = (urls: Iterable<string | undefined>) =>
         .catch(() => {});
     }),
   );
-/** 放進一個方框裡的大小，維持比例。 */
+/** Size when fitted into a box, keeping the aspect ratio. */
 export function within(i: { naturalWidth: number; naturalHeight: number }, w: number, h: number) {
   const k = Math.min(w / i.naturalWidth, h / i.naturalHeight);
   return { w: i.naturalWidth * k, h: i.naturalHeight * k };

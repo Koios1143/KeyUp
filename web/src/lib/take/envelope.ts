@@ -1,9 +1,9 @@
-/** 歌聲什麼時候出聲。時間都是歌曲毫秒。 */
+/** When the voice sounds. All times are song milliseconds. */
 export type Span = [from: number, to: number];
-/** 進出時的淡入淡出，和伺服器混音相同。 */
+/** Fade in and out at entry and exit, same as the server mix. */
 export const FADE_MS = 60;
 
-/** 依時間排列，合併重疊或相接的時間。 */
+/** Sort by time and merge overlapping or touching spans. */
 export function merge(list: Span[], gap = 0): Span[] {
   const out: Span[] = [];
   for (const [a, b] of [...list].filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0])) {
@@ -13,7 +13,7 @@ export function merge(list: Span[], gap = 0): Span[] {
   }
   return out;
 }
-/** t 時刻的音量 0–1。沒有任何時間表示整首都出聲。 */
+/** Volume 0 to 1 at time t. No spans at all means it sounds for the whole song. */
 export function gainAt(spans: Span[], t: number, fade = FADE_MS): number {
   if (!spans.length) return 1;
   let g = 0;
@@ -23,7 +23,10 @@ export function gainAt(spans: Span[], t: number, fade = FADE_MS): number {
   }
   return Math.max(0, g);
 }
-/** 從 `from` 起的折線，第一點就在 `from`。依序交給 `linearRampToValueAtTime` 就是 `gainAt` 的形狀。`spans` 要先合併過。 */
+/**
+ * A polyline starting at `from`, with the first point exactly at `from`. Feeding the points in
+ * order to `linearRampToValueAtTime` gives the shape of `gainAt`. `spans` must already be merged.
+ */
 export function ramps(spans: Span[], from: number, fade = FADE_MS): { t: number; v: number }[] {
   const out = [{ t: from, v: gainAt(spans, from, fade) }];
   for (const [a, b] of spans) {

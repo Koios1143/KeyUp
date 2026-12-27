@@ -1,4 +1,4 @@
-//! 新歌加入曲庫前的核對：docs/CONTRACTS.md「Confirming imports」。
+//! The review before a new song joins the library: "Confirming imports" in docs/CONTRACTS.md.
 mod common;
 use common::*;
 use kara_core::Role;
@@ -62,7 +62,7 @@ async fn new_songs_stay_out_of_the_library_until_somebody_has_checked_them() {
     poll("song", &s, &format!("/songs/{id}"), &o, |v| v["confirmed"] == false).await;
     assert_eq!(listed(&s, &o, "").await, before);
     assert!(listed(&s, &o, "&q=confirm").await.is_empty());
-    // 核對時可以改歌名；同一件事做兩次沒有關係
+    // The title can be changed during review; doing the same thing twice is fine
     for _ in 0..2 {
         let (st, v) = s
             .post(
@@ -79,10 +79,10 @@ async fn new_songs_stay_out_of_the_library_until_somebody_has_checked_them() {
     }
     poll("in the library", &s, "/songs?limit=200", &o, |v| v["total"] == before.len() + 1).await;
     assert_eq!(listed(&s, &o, "&q=新的歌名").await, [id]);
-    // 沒有欄位，也沒有內容
+    // No fields and no content
     let k = import(&s, &o, url("confirm-2")).await;
     assert_eq!(s.post(&format!("{}/confirm", path(&k)), Some(&o), json!({})).await.0, 202);
-    // 不完整或矛盾的回答
+    // Incomplete or contradictory answers
     let k = import(&s, &o, url("confirm-3")).await;
     for bad in [
         json!({"title": " "}),
@@ -117,12 +117,12 @@ async fn songs_added_from_a_room_are_sung_without_a_question() {
         })
         .await;
     assert!(!r.to_string().contains("doubts"));
-    // 等待核對，但是有人要唱，所以不能刪
+    // Awaiting review, but someone wants to sing it, so it cannot be deleted
     assert!(s.get(&path(&j), Some(&o)).await.1["review"].is_object());
     let (st, v) = s.call(Method::DELETE, &path(&j), Some(&o), Value::Null).await;
     assert_eq!((st.as_u16(), &v["code"]), (409, &json!("conflict")));
     assert_eq!(s.get(&format!("/songs/{id}"), Some(&o)).await.0, 200);
-    // 核對後清單裡的也更新
+    // The one in the queue is updated after review too
     s.post(&format!("{}/confirm", path(&j)), Some(&o), json!({"title": "改好了"})).await;
     w.room("renamed", |r| {
         r["queue"]
@@ -133,7 +133,7 @@ async fn songs_added_from_a_room_are_sung_without_a_question() {
             .any(|i| i["song"]["title"] == "改好了")
     })
     .await;
-    // 一次性點歌完全不問
+    // One-off requests are never asked about
     let mut once = url("confirm-once");
     once["temporary"] = json!(true);
     let j = import(&s, &o, once).await;
@@ -153,7 +153,7 @@ async fn only_the_importer_and_the_owner_check_a_song() {
     let mut mine = s.ws(json!({"room": "local", "token": g, "kind": "remote"})).await;
     let j = import(&s, &g, url("confirm")).await;
     assert!(j["review"].is_object());
-    // 另一位訪客看得到工作，但看不到核對的內容
+    // Another guest can see the job but not the content under review
     let seen = |v: Value| {
         v.as_array().unwrap().iter().find(|x| x["id"] == j["id"]).unwrap()["review"].clone()
     };
@@ -178,7 +178,7 @@ async fn only_the_importer_and_the_owner_check_a_song() {
             }
         }
     }
-    // 其他人不能代為回答、搜尋或刪除
+    // Others cannot answer, search or delete on their behalf
     for t in [&h, &m] {
         assert_eq!(s.post(&format!("{}/confirm", path(&j)), Some(t), json!({})).await.0, 403);
         assert_eq!(
@@ -189,7 +189,7 @@ async fn only_the_importer_and_the_owner_check_a_song() {
     }
     let k = import(&s, &g, url("confirm-2")).await;
     let q = import(&s, &m, url("confirm-3")).await;
-    // 一次多首：每首分開回報
+    // Several songs at once: report each separately
     let (st, v) =
         s.post("/imports/confirm", Some(&g), json!({"ids": [j["id"], q["id"], "nope"]})).await;
     assert_eq!(st, 200);
@@ -232,7 +232,7 @@ async fn lyrics_can_be_searched_for_by_hand() {
         (&json!("我的 關鍵字"), &json!("confirm")),
         "a keyword is not a name"
     );
-    // 太頻繁時請人等一下
+    // Ask to wait when it is too frequent
     let mut last = 200;
     for _ in 0..40 {
         last = s.post(&p, Some(&o), json!({})).await.0.as_u16();
@@ -254,7 +254,7 @@ async fn songs_in_the_library_can_be_corrected() {
     let j = import(&s, &o, url("a-song")).await;
     let song = format!("/songs/{}", j["song_id"].as_str().unwrap());
     poll("song", &s, &song, &o, |v| v["readiness"]["lyrics"] == true).await;
-    // 訪客只能回報
+    // Guests can only report
     let p = |x: &str| format!("{song}{x}");
     assert_eq!(s.get(&p("/review"), Some(&g)).await.0, 403);
     for x in ["/fix", "/fix/undo", "/lyrics/search"] {
@@ -276,7 +276,7 @@ async fn songs_in_the_library_can_be_corrected() {
     assert!(v["review"]["lyrics"]["preview"].as_str().is_some_and(|p| !p.is_empty()));
     let (st, v) = s.post(&p("/lyrics/search"), Some(&m), json!({"query": "關鍵字"})).await;
     assert_eq!((st.as_u16(), v["candidates"].as_array().unwrap().len()), (200, 3), "{v}");
-    // 只改名稱：立刻完成，沒有工作
+    // Only the name changed: done at once, with no job
     let (st, v) = s.post(&p("/fix"), Some(&m), json!({"title": " 正確的歌名 "})).await;
     assert_eq!(
         (st.as_u16(), &v["song"]["title"], &v["job"], &v["song"]["quality"]["needs_review"]),
@@ -288,7 +288,7 @@ async fn songs_in_the_library_can_be_corrected() {
     assert_eq!((st.as_u16(), &v["job"]["song_id"]), (202, &j["song_id"]), "{v}");
     let job = path(&v["job"]);
     poll("fixed", &s, &job, &m, |v| v["state"] == "done").await;
-    // 內容可以省略
+    // The body can be omitted
     let r = send(s.req(Method::POST, &p("/fix/undo")).bearer_auth(&m)).await;
     assert_eq!((r.0.as_u16(), &r.1["job"]), (200, &Value::Null), "{}", r.1);
     assert_eq!(s.post(&p("/fix/undo"), Some(&m), json!({"discard_edits": true})).await.0, 409);
@@ -322,7 +322,7 @@ async fn unwanted_songs_are_removed_with_their_import() {
         s.get(&format!("/playlists/{}", l["id"].as_str().unwrap()), Some(&o)).await.1["items"],
         json!([])
     );
-    // 核對過的歌不會跟著工作消失
+    // A reviewed song does not disappear with the job
     let j = import(&s, &o, url("confirm")).await;
     s.post(&format!("{}/confirm", path(&j)), Some(&o), json!({})).await;
     let song = format!("/songs/{}", j["song_id"].as_str().unwrap());

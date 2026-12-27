@@ -1,6 +1,9 @@
 import { rounded } from '@/lib/songs/plate';
 
-/** 左邊斜一刀、四角圓的底。`cut` 是斜邊佔高度的比例。寬高由版面決定，改變時重畫。 */
+/**
+ * A background with a slant cut on the left and four rounded corners. `cut` is the slant as a
+ * fraction of the height. Width and height come from the layout and it redraws when they change.
+ */
 export const slab =
   (cut = 0.196) =>
   (el: HTMLElement) => {

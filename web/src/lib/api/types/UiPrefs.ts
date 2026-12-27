@@ -8,14 +8,16 @@ import type { UiLanguage } from "./UiLanguage";
 
 export type UiPrefs = { theme: ThemePrefs, pitch: PitchPrefs, lyrics: LyricPrefs, stage: StagePrefs, 
 /**
- * 點歌與插播前先確認並選演唱者。預設直接點，點完的面板可以取消。
+ * Confirm and choose the singer before requesting a song or playing it next. By default a
+ * tap requests it directly, and the panel shown afterwards can cancel it.
  */
 confirm_first: boolean, 
 /**
- * 介面語言。沒有選過時依裝置的語言。
+ * UI language. When none has been chosen, follows the device language.
  */
 language?: UiLanguage | null, 
 /**
- * 只用在這個帳號的 skin。null 是跟著主機；`id` 是 null 時一律用自己的外觀。
+ * The skin used only for this account. null follows the host; when `id` is null, one's own
+ * appearance is always used.
  */
 skin?: SkinChoice | null, };

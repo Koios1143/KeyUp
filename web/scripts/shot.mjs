@@ -1,5 +1,7 @@
-// 用系統的 Edge/Chrome 截圖：node scripts/shot.mjs <網址> <輸出.png> [寬x高] [動作JSON]
-// 動作：[["press","ArrowDown",3],["click","text=點歌"],["fill","input","abc"],["wait",500],["shot","other.png"],["eval","document.title"]]
+// Take screenshots with the system's Edge/Chrome: node scripts/shot.mjs <URL> <output.png>
+// [WIDTHxHEIGHT] [actions JSON]
+// Actions:
+// [["press","ArrowDown",3],["click","text=點歌"],["fill","input","abc"],["wait",500],["shot","other.png"],["eval","document.title"]]
 import { chromium } from 'playwright-core';
 const [url, out, size = '1600x900', acts = '[]'] = process.argv.slice(2);
 const [width, height] = size.split('x').map(Number);

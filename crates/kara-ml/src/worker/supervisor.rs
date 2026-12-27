@@ -1,4 +1,5 @@
-//! Keeps one worker process alive while there is work: lazy start, restart with backoff, idle shutdown.
+//! Keeps one worker process alive while there is work: lazy start, restart with backoff, idle
+//! shutdown.
 
 use super::client::{CallError, Connection, Timeouts};
 use crate::{MlError, Result, TaskCtx};
@@ -113,7 +114,8 @@ impl Supervisor {
     async fn reap_idle(&self) {
         let mut st = self.state.lock().await;
         let idle = self.last_used.lock().unwrap_or_else(|e| e.into_inner()).elapsed();
-        // `users` rises before the state lock is taken in `call`, so no request can slip in between.
+        // `users` rises before the state lock is taken in `call`, so no request can slip in
+        // between.
         if idle < self.cfg.idle || self.users.load(std::sync::atomic::Ordering::SeqCst) > 0 {
             return;
         }
@@ -178,7 +180,8 @@ impl Supervisor {
                         process.stop(Duration::ZERO).await;
                         let tail = process.stderr_tail();
                         Err(match e {
-                            // It ended by itself instead of starting: Python or a package is damaged.
+                            // It ended by itself instead of starting: Python or a package is
+                            // damaged.
                             MlError::Environment(m) => MlError::Environment(format!("{m}\n{tail}")),
                             e if tail.is_empty() => e,
                             e => MlError::Worker(format!("{e}\n{tail}")),

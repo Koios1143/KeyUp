@@ -18,7 +18,10 @@ body {
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
-/* skin 的 CSS 碰不到對話框裡面，但會從外層繼承的這幾項要先還原 */
+/*
+ * A skin's CSS cannot reach inside dialogs, but these properties inherited from outside must be
+ * reset first.
+ */
 :where(dialog, [popover], [data-safe]) {
   color: var(--ink);
   font: 500 var(--t)/1.5 var(--font);
@@ -77,7 +80,10 @@ option {
 option:disabled {
   color: #777;
 }
-/* 展開的下拉選單和右鍵選單同一個樣子。觸控裝置用系統自己的選單；瀏覽器不支援時退回內建清單。 */
+/*
+ * The open dropdown looks the same as the context menu. Touch devices use the system menu;
+ * unsupported browsers fall back to the built-in list.
+ */
 @supports (appearance: base-select) {
   @media (pointer: fine) {
     select,
@@ -162,11 +168,14 @@ a {
   color: inherit;
   text-decoration: none;
 }
-/* 連點按鈕時不要放大畫面；兩指縮放照常。用 :where 讓自己處理手勢的元件可以蓋過 */
+/*
+ * Do not zoom when a button is tapped repeatedly; pinch zoom still works. :where lets components
+ * that handle gestures themselves override this.
+ */
 :where(html, body, a, button, label, input, select, dialog, [role]) {
   touch-action: manipulation;
 }
-/* 手機上開著對話框時，手指滑動不會捲到後面的頁面 */
+/* With a dialog open on a phone, swiping does not scroll the page behind. */
 @media (max-width: 759px) {
   html:has(dialog[open]) {
     overflow: hidden;
@@ -237,7 +246,11 @@ canvas {
     padding-bottom: calc(var(--bar-h) + 120px + env(safe-area-inset-bottom));
   }
 }
-/* 換頁：舊頁面很快淡出，新頁面從前進的方向滑進來。進出舞台則是放大淡入。方向由 lib/ui/motion.ts 的 turn 設定 */
+/*
+ * Page transition: the old page fades out quickly and the new one slides in from the direction of
+ * travel. Entering and leaving the stage is a zoom and fade. The direction is set by turn in
+ * lib/ui/motion.ts.
+ */
 ::view-transition {
   pointer-events: none;
 }
@@ -254,7 +267,7 @@ canvas {
 ::view-transition-new(root) {
   mix-blend-mode: normal;
 }
-/* 正在等待時的轉圈，用在 LoaderCircle 上。 */
+/* Spinner shown while waiting, used on LoaderCircle. */
 .spin {
   animation: spin 1s linear infinite;
 }

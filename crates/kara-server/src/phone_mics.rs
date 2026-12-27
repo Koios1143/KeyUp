@@ -1,6 +1,7 @@
-//! 手機當麥克風（主機使用原生音訊時）：手機把未壓縮的聲音直接送到這裡，再交給音訊引擎。
-//!
-//! 只服務本機房間裡、在區域網路上的成員，而且只能送自己的麥克風。訊息格式見 docs/CONTRACTS.md。
+//! Phone as microphone (when the host uses native audio): the phone sends uncompressed audio
+//! straight here, and it is then handed to the audio engine.
+//! Serves only members of the local room who are on the local network, and each may send only their
+//! own microphone. See docs/CONTRACTS.md for the message format.
 use crate::{api::Q, error::AppError, security::Auth, services::PhoneMicFeed, state::AppState};
 use axum::{
     extract::{
@@ -21,15 +22,16 @@ use std::{
 use tokio_util::sync::CancellationToken;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
-/// 手機每秒至少送一次 ping；鎖定螢幕或走出範圍後很快就讓出麥克風。
+/// The phone sends a ping at least every second; after the screen locks or it goes out of range,
+/// the microphone is released quickly.
 const IDLE_TIMEOUT: Duration = Duration::from_secs(4);
-/// 主連線短暫中斷時，不必跟著中斷聲音。
+/// A brief drop of the main connection does not have to interrupt the audio too.
 const MEMBER_GRACE: Duration = Duration::from_secs(10);
 const WRITE_TIMEOUT: Duration = Duration::from_secs(3);
 const HEADER: usize = 24;
 const MAX_SAMPLES: usize = 4800;
 const MAX_MESSAGE: usize = HEADER + MAX_SAMPLES * 2;
-/// 引擎最多接受 8 支；多留一些給正在重連的。
+/// The engine accepts at most 8; leave some extra for those reconnecting.
 const MAX_SOCKETS: usize = 16;
 
 #[derive(serde::Deserialize, Default)]
@@ -48,7 +50,8 @@ pub async fn upgrade(
     Ok(ws.max_message_size(MAX_MESSAGE).max_frame_size(MAX_MESSAGE).on_upgrade(
         move |mut s| async move {
             let why = run(&app, &auth, p, &mut s).await;
-            // 瀏覽器看不到升級失敗的原因，所以一律在連線裡說明。
+            // The browser cannot see why an upgrade failed, so the reason is always explained
+            // inside the connection.
             if let Some(code) = why {
                 let _ = send(&mut s, serde_json::json!({ "type": "error", "code": code })).await;
                 let _ = s
@@ -59,7 +62,8 @@ pub async fn upgrade(
     ))
 }
 
-/// 每個成員目前的連線。新的連線會取代舊的，因為手機斷線時舊連線可能還沒發現。
+/// Each member's current connection. A new connection replaces the old one, because when a phone
+/// drops, the old connection may not have noticed yet.
 static OPEN: LazyLock<Mutex<HashMap<Id, (u64, CancellationToken)>>> = LazyLock::new(Mutex::default);
 struct Seat {
     member: Id,
@@ -79,7 +83,7 @@ impl Seat {
         }
         Some(Self { member: member.into(), serial, replaced })
     }
-    /// 是最後一個離開的人才需要收走麥克風。
+    /// Only the last one to leave needs to take the microphone away.
     fn leave(&self) -> bool {
         let mut g = OPEN.lock().unwrap_or_else(|e| e.into_inner());
         let mine = g.get(&self.member).is_some_and(|x| x.0 == self.serial);
@@ -107,12 +111,13 @@ async fn send(s: &mut WebSocket, v: serde_json::Value) -> bool {
 pub struct Packet<'a> {
     pub rate: u32,
     pub index: u64,
-    /** 收音時間，以伺服器時鐘的毫秒計 */
+    /** Capture time, in milliseconds of the server clock */
     pub at_ms: Option<f64>,
     samples: &'a [u8],
 }
 impl<'a> Packet<'a> {
-    /// 小端：u16 版本（1）、u16 樣本數、u32 取樣率、f64 第一個樣本的編號、f64 收音時間（未知為 NaN）、i16 樣本。
+    /// Little-endian: u16 version (1), u16 sample count, u32 sample rate, f64 index of the first
+    /// sample, f64 capture time (NaN if unknown), i16 samples.
     pub fn parse(b: &'a [u8]) -> Option<Self> {
         let (h, samples) = b.split_at_checked(HEADER)?;
         let u16_at = |i: usize| u16::from_le_bytes([h[i], h[i + 1]]);
@@ -138,7 +143,8 @@ impl<'a> Packet<'a> {
     }
 }
 
-/// 連線夠不夠好：看最近五秒有多少聲音是補出來的。
+/// Whether the connection is good enough: how much audio had to be filled in over the last five
+/// seconds.
 #[derive(Default)]
 struct Quality {
     seen: VecDeque<(Instant, f64)>,
@@ -180,7 +186,7 @@ async fn run(app: &AppState, auth: &Auth, p: Params, s: &mut WebSocket) -> Optio
     if !matches!(serde_json::from_str(&hello), Ok(FromPhone::Hello { version: 1 })) {
         return Some("invalid");
     }
-    // 未壓縮的聲音只走區域網路。
+    // Uncompressed audio only travels over the local network.
     if !auth.peer.lan && !auth.peer.local {
         return Some("not_local");
     }
@@ -195,7 +201,8 @@ async fn run(app: &AppState, auth: &Auth, p: Params, s: &mut WebSocket) -> Optio
     let why = match app.attach_phone_mic(&me.member_id) {
         Ok(mic) => {
             let (audio, id, name) = (app.services.audio.clone(), mic.id.clone(), me.name.clone());
-            // 以房間的狀態為準：引擎可能還記得同一支手機上次的設定。
+            // The room state is authoritative: the engine may still remember the previous setting
+            // for the same phone.
             let speaker = app
                 .rooms
                 .local()
@@ -207,7 +214,7 @@ async fn run(app: &AppState, auth: &Auth, p: Params, s: &mut WebSocket) -> Optio
             if let Err(e) = audio.set_mic_speaker(&id, speaker) {
                 tracing::warn!("phone microphone: {e}");
             }
-            // 引擎可能要先開裝置。
+            // The engine may need to open a device first.
             match tokio::task::spawn_blocking(move || audio.add_phone_mic(&id, &name)).await {
                 Ok(Ok(feed)) => serve(app, &client, &seat, &mic.id, feed, s).await,
                 Ok(Err(e)) => {
@@ -249,7 +256,8 @@ async fn serve(
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let (mut present, mut heard) = (Instant::now(), Instant::now());
     let (mut quality, mut reported) = (Quality::default(), None);
-    // 樣本以實際時間計，可以補送一秒的停頓；訊息數另外限制。
+    // Samples are metered in real time and can make up a one-second stall; the message count is
+    // limited separately.
     let (mut samples, mut messages) = (Bucket::new(1.05, 1.5), Bucket::new(400.0, 800.0));
     let mut buf = Vec::with_capacity(MAX_SAMPLES);
     loop {
@@ -265,7 +273,7 @@ async fn serve(
                 if !app.phone_mics_on(true) { return Some("feature_disabled"); }
                 if !app.native_active() { return Some("audio_device_unavailable"); }
                 if !feed.attached() { return Some("restart"); }
-                // 離開房間時房間會收走麥克風。
+                // The room takes the microphone away when its owner leaves the room.
                 let Some(state) = app.rooms.local().lock().room.phone_mics.iter().find(|p| p.mic_id == mic).cloned() else { return Some("unauthorized") };
                 let q = feed.quality();
                 quality.update(now, q.concealed_ms, q.latency_ms);
@@ -286,7 +294,7 @@ async fn serve(
             Message::Binary(b) => {
                 let Some(p) = Packet::parse(&b) else { return Some("invalid") };
                 heard = Instant::now();
-                // 比實際時間還快的聲音不是麥克風收的。
+                // Audio arriving faster than real time was not captured by a microphone.
                 if !samples.take(p.samples.len() as f64 / 2.0 / p.rate as f64) {
                     continue;
                 }

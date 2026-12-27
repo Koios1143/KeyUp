@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
   import Segmented from './Segmented.svelte';
-  /** 防嘯叫的選擇，遙控與音訊設定共用。null 為自動。 */
+  /** The howling suppression choice, shared by the remote and audio settings. null is automatic. */
   type V = 'auto' | 'on' | 'off';
   let {
     value,

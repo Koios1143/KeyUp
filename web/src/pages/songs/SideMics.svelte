@@ -26,13 +26,17 @@
   import { WEB_FX } from '@/stage/engine/voice';
   import MicRow from '@/stage/ui/MicRow.svelte';
 
-  /** 開唱前設定這台裝置的麥克風。存在本機，舞台開啟時沿用；和主機共用的麥克風同時更新主機的設定。 */
+  /**
+   * Set up this device's microphones before singing. Stored locally and reused when the stage
+   * opens; for microphones shared with the host, the host settings are updated too.
+   */
   const served = (room.room?.mics ?? []).filter((m) => m.enabled).slice(0, MAX_MICS),
     mine = session.me?.singer.fx ?? null;
   const start = savedMics()
     ? loadMics()
     : { ...structuredClone(DEFAULT_MICS), ...(served.length ? { mics: serverMics(served) } : {}) };
-  // 和舞台相同的順序：主機的設定、登入者自己的效果、這台裝置的設定
+  // Same order as the stage: host settings, the signed-in user's own effects, this device's
+  // settings.
   start.mics = start.mics.map((m, i) =>
     served[i]
       ? { ...m, gainDb: served[i].gain_db, fx: fullFx(served[i].fx) }
@@ -71,7 +75,7 @@
       room.send({ type: 'set_mic_fx', mic_id: served[i].id, fx: v });
       return;
     }
-    // 帳號有自己的效果時，舞台會用帳號的，所以一起更新
+    // When the account has its own effects the stage uses the account's, so update them too.
     if (i === 0 && mine) {
       clearTimeout(late);
       own = () => {

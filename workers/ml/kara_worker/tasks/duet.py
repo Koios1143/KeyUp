@@ -24,16 +24,18 @@ from .voices import HOP_MS, _level, _pitch, _spots, _sung
 log = logging.getLogger("kara.duet")
 FPS = 1000 // HOP_MS
 
-# Share of the sung time of an excerpt of the lead (without harmonies) with two different notes. Two women: 0.23, 0.12, 0.08 in
-# the best three of twelve excerpts; a man and a woman 0.69, 0.61, 0.59. Of eleven other songs one had 0.34 and then 0.05,
-# one 0.15 and 0.05, the rest at most 0.07. With all vocals instead of the lead, harmonies look the same as a second singer.
+# Share of the sung time of an excerpt of the lead (without harmonies) with two different notes. Two
+# women: 0.23, 0.12, 0.08 in the best three of twelve excerpts; a man and a woman 0.69, 0.61, 0.59.
+# Of eleven other songs one had 0.34 and then 0.05, one 0.15 and 0.05, the rest at most 0.07. With
+# all vocals instead of the lead, harmonies look the same as a second singer.
 PAIR, PAIR_TWICE = 0.18, 0.10
 # Where two lines of the lyrics are sung at the same time, a single excerpt is enough.
 PAIR_TOLD = 0.08
 
 SILENT_S = 6.0  # a voice that pauses for longer is not heard twice within one chunk
 FIT = 0.25  # the other order must be worse by this part of the energy
-# Of blocks of 8 s of two women, 54 % were nearer to the right voice, 2 % clearly so; of a man and a woman all, 71 % clearly.
+# Of blocks of 8 s of two women, 54 % were nearer to the right voice, 2 % clearly so; of a man and a
+# woman all, 71 % clearly.
 ALIKE = 0.4
 
 

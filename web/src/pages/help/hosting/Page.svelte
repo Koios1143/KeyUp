@@ -9,7 +9,10 @@
 
   const asked = $derived(router.query.get('way') as Way),
     way = $derived<Way>(WAYS.includes(asked) ? asked : 'link');
-  /** 通道要指向這台主機平常的埠；在主機上看時就是目前的埠。 */
+  /**
+   * The tunnel has to point at the port this host usually uses; when viewed on the host, that is
+   * the current port.
+   */
   const local = $derived(
     session.info?.urls.find((u) => u.includes('//localhost')) ??
       `http://localhost:${/^\d+$/.test(location.port) ? location.port : 7800}`,

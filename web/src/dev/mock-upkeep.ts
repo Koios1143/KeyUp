@@ -1,4 +1,8 @@
-/** 維護端點的示範資料。網址可加 ?toolfail（更新失敗）、?tooluser（自行指定的 yt-dlp）、?busy（Python 環境正在使用）、?hardware、?software、?silent（主機的監聽方式）、?nocopies、?same、?noyou、?badfile、?newer（備份）。 */
+/**
+ * Demo data for the maintenance endpoints. URL options: ?toolfail (update fails), ?tooluser
+ * (user-specified yt-dlp), ?busy (the Python environment is in use), ?hardware, ?software, ?silent
+ * (the host's monitoring method), ?nocopies, ?same, ?noyou, ?badfile, ?newer (backup).
+ */
 import {
   ApiFail,
   type ApiToken,

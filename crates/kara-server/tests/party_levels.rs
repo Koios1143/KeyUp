@@ -1,4 +1,5 @@
-//! 派對規則：每種權限、每種身分，以及開始倒數、主機名稱、新使用者的初始值。
+//! Party rules: every permission and identity, plus the start countdown, host name and initial
+//! values for new users.
 mod common;
 use common::*;
 use kara_core::*;
@@ -12,7 +13,8 @@ async fn party(s: &Server, owner: &str, v: Value) -> Value {
     assert_eq!(r.0, 200, "{}", r.1);
     r.1["party"].clone()
 }
-/// 直接在房間裡執行，回傳有沒有權限。其他錯誤代表測試寫錯。
+/// Run directly in the room and return whether there was permission. Any other error means the test
+/// is written wrong.
 fn may(s: &Server, room: &Arc<RoomCell>, id: &str, m: Value) -> bool {
     let what = m.to_string();
     match s.app().with_room(room, |r, ctx, _| r.apply(id, serde_json::from_value(m).unwrap(), ctx))
@@ -29,7 +31,8 @@ struct Cast {
     ids: Vec<(&'static str, String)>,
     _open: Vec<Ws>,
 }
-/// 房主點了三首，第一首正在唱。`online` 時房主不在，房間由另一個成員建立。
+/// The room owner requested three songs and the first is being sung. With `online`, the room owner
+/// is absent and another member created the room.
 async fn cast(s: &Server) -> Cast {
     let (owner, _) = s.owner().await;
     let (member, _) = s.account("M", Role::Member).await;
@@ -44,7 +47,7 @@ async fn cast(s: &Server) -> Cast {
         ids.push((n, w.id.clone()));
         open.push(w);
     }
-    // 成員用自己的裝置打開舞台，不會因此變成主機
+    // A member opening a stage on their own device does not become the host
     let w = s.ws_as(json!({"kind": "stage", "token": member}), None, &[LAN]).await;
     ids.push(("member's stage", w.id.clone()));
     open.push(w);
@@ -92,7 +95,8 @@ async fn every_permission_for_every_role() {
             "can_lock",
             "can_insert",
         ] {
-            // 其他權限設成相反的極端，確定每個動作只看自己的規則
+            // Set the other permissions to the opposite extreme, so each action is confirmed to
+            // look only at its own rule
             let rest = if level == "everyone" { "owner" } else { "everyone" };
             let mut v = json!({"can_skip": rest, "can_reorder": rest, "can_control": rest, "can_sing": rest, "can_clear": rest, "can_lock": rest, "can_insert": rest, "can_import": rest});
             v[rule] = json!(level);
@@ -126,12 +130,12 @@ async fn every_permission_for_every_role() {
                     ],
                     _ => vec![],
                 };
-                // 沒有人登入的主機畫面沒有可以上場的人
+                // A host screen with nobody signed in has no one who can sing
                 if rule == "can_sing" && *who == "screen" {
                     continue;
                 }
                 for a in actions {
-                    // 正在播放時按播放不改變什麼，不需要權限
+                    // Pressing play while playing changes nothing and needs no permission
                     if a["type"] == "play" {
                         c.room.lock().room.transport.playing = false;
                     }
@@ -148,7 +152,7 @@ async fn every_permission_for_every_role() {
                 }
             }
         }
-        // 匯入是網址，不經過房間
+        // Import is by URL and does not go through the room
         for (rule, patch) in [
             ("can_import", json!({"can_once": "owner", "can_import": level})),
             ("can_once", json!({"can_once": level, "can_import": "owner"})),
@@ -163,7 +167,8 @@ async fn every_permission_for_every_role() {
                     post("/import/resolve", json!({"text": "https://www.youtube.com/watch?v=abc"}))
                         .await;
                 assert_eq!(r.0 != 403, expected(level, who), "{rule}={level}, {who}: {}", r.1);
-                // 可以匯入的人也可以點一次；只能點一次的人不能留在曲庫
+                // Someone who can import can also request one-off songs; someone who can only
+                // request one-off songs cannot keep them in the library
                 assert_eq!(
                     post("/imports", add(true)).await.0 == 202,
                     expected(level, who),
@@ -184,7 +189,7 @@ async fn every_permission_for_every_role() {
     }
     s.stop().await;
 }
-/// 插播一首，成功時再拿掉。
+/// Insert a song, and remove it again on success.
 async fn insert(s: &Server, c: &Cast, id: &str) -> Result<(), ErrorCode> {
     let profile = c.room.lock().member(id).unwrap().profile.clone();
     let song = s.app().db.read(|c| kara_server::library::need(c, "song-1")).await.unwrap();
@@ -208,7 +213,7 @@ async fn skipping_and_playing_now_follow_their_rules() {
     let c = cast(&s).await;
     let id = |n: &str| c.ids.iter().find(|i| i.0 == n).unwrap().1.clone();
     let next = c.room.lock().room.queue[0].id.clone();
-    // 立即播放會切掉正在唱的人，兩種權限都要有
+    // Play now cuts off the person singing, so both permissions are required
     party(&s, &c.owner, json!({"can_insert": "everyone", "can_skip": "owner"})).await;
     assert!(!may(&s, &c.room, &id("member"), json!({"type": "play_now", "item_id": next})));
     party(&s, &c.owner, json!({"can_insert": "owner", "can_skip": "everyone"})).await;
@@ -310,7 +315,7 @@ async fn a_locked_queue_stops_members_only_when_the_owner_says_so() {
     s.stop().await;
 }
 
-// ---- 舊的設定與訊息 ----
+// ---- Old settings and messages ----
 #[tokio::test]
 async fn old_names_are_still_understood() {
     let dir = temp();
@@ -326,7 +331,8 @@ async fn old_names_are_still_understood() {
         (p.can_clear, p.can_lock, p.start_countdown_s, p.host_name.as_str(), p.max_per_person),
         (Members, Members, 4, PRODUCT_NAME, Some(4))
     );
-    // 點一次以前算在匯入裡。「所有人」是當時的預設值：點一次照舊，匯入改用現在的預設值；選過的限制不變
+    // One-off requests used to count as import. "Everyone" was the default at the time: one-off
+    // stays as before and import uses the current default; a chosen restriction is unchanged
     for (old, once, keep) in
         [("everyone", Everyone, Members), ("members", Members, Members), ("owner", Owner, Owner)]
     {
@@ -343,12 +349,12 @@ async fn old_names_are_still_understood() {
     std::fs::write(dir.join("settings.json"), now.to_string()).unwrap();
     let p = settings::load(&kara_server::ServerConfig::new(&dir)).unwrap().party;
     assert_eq!((p.can_once, p.can_import), (Owner, Everyone));
-    // 新舊名稱同時存在：以新的為準，不會讀不進來
+    // Both old and new names present: the new one wins, and loading does not fail
     let both = json!({"scenario": "console", "setup_done": true, "party": {"guests_can_insert": true, "can_insert": "owner", "guests_can_skip": true}});
     std::fs::write(dir.join("settings.json"), both.to_string()).unwrap();
     let p = settings::load(&kara_server::ServerConfig::new(&dir)).unwrap().party;
     assert_eq!((p.can_insert, p.can_skip), (Owner, Everyone));
-    // 舊版的房間狀態
+    // Old room state
     let p: PartySettings = serde_json::from_value(
         json!({"guests_can_skip": true, "guests_can_import": false, "autoplay": false}),
     )
@@ -357,7 +363,7 @@ async fn old_names_are_still_understood() {
         (p.can_skip, p.can_import, p.can_reorder, p.autoplay),
         (Everyone, Members, Members, false)
     );
-    // 舊版網頁送來的設定
+    // Settings sent by an old web page
     let s = start(Opts::default()).await;
     let (o, _) = s.owner().await;
     let p = party(&s, &o, json!({"guests_can_reorder": true, "guests_can_import": false})).await;
@@ -381,7 +387,7 @@ async fn old_names_are_still_understood() {
     s.stop().await;
 }
 
-// ---- 開始倒數、主機名稱、初始值 ----
+// ---- Start countdown, host name, initial values ----
 #[tokio::test]
 async fn the_countdown_can_be_changed_or_switched_off() {
     let s = start(Opts { patch: json!({"party": {"start_countdown_s": 0}}), ..Default::default() })
@@ -396,10 +402,11 @@ async fn the_countdown_can_be_changed_or_switched_off() {
         "ready",
         "waits for someone to press start"
     );
-    // 倒數中改設定：照新的秒數重新倒數
+    // Settings changed during the countdown: count down again with the new number of seconds
     let t = tokio::time::Instant::now();
     party(&s, &o, json!({"start_countdown_s": 2})).await;
-    // 電腦忙的時候儲存設定本身就要一會兒，不算在上限裡
+    // Saving settings itself takes a moment when the computer is busy, and does not count against
+    // the limit
     let saved = tokio::time::Instant::now();
     w.room("started", |r| r["phase"] == "singing").await;
     assert!(
@@ -408,7 +415,7 @@ async fn the_countdown_can_be_changed_or_switched_off() {
         t.elapsed(),
         saved.elapsed()
     );
-    // 不倒數時按開始
+    // Press start when there is no countdown
     party(&s, &o, json!({"start_countdown_s": 0, "autoplay": false})).await;
     w.send(Ws::enqueue("song-1")).await;
     w.send(json!({"type": "skip"})).await;
@@ -459,7 +466,7 @@ async fn new_people_start_with_the_settings_of_the_host() {
     assert_eq!(singer(t).await, want);
     let (a, b) = singer(&old).await;
     assert!((a.as_f64().unwrap() - 0.15).abs() < 1e-6 && b == false, "existing people keep theirs");
-    // 訪客轉成成員時保留自己的設定
+    // A guest turned member keeps their own settings
     let (st, v) =
         s.post("/profiles", Some(&old), json!({"name": "Kept", "pin": null, "avatar": null})).await;
     assert_eq!(st, 201, "{v}");
@@ -467,8 +474,8 @@ async fn new_people_start_with_the_settings_of_the_host() {
     s.stop().await;
 }
 
-// ---- 手機反應 ----
-/// 送出一串反應，回傳舞台實際收到的。
+// ---- Phone reactions ----
+/// Send a burst of reactions and return what the stage actually received.
 async fn react(
     s: &Server,
     room: &Arc<RoomCell>,
@@ -508,18 +515,18 @@ async fn reactions_follow_the_host_and_the_singer() {
     let (mid, gid) = (m.id.clone(), g.id.clone());
     assert_eq!(m.room["party"]["reactions"], "full");
     assert_eq!(react(&s, &room, &gid, &mut stage, &["fire", "star"]).await, ["fire", "star"]);
-    // 不能把文字送上舞台
+    // No text can be put on the stage
     for bad in ["", "hello", "🔥", "Fire", " fire"] {
         g.send(json!({"type": "reaction", "emoji": bad})).await;
         assert_eq!(g.error().await, "invalid_input", "{bad}");
     }
-    // 房主改了，每個人馬上知道
+    // The room owner changed it, and everyone knows at once
     party(&s, &owner, json!({"reactions": "off"})).await;
     g.room("off", |r| r["party"]["reactions"] == "off").await;
     assert!(react(&s, &room, &gid, &mut stage, &["fire"]).await.is_empty());
     party(&s, &owner, json!({"reactions": "float"})).await;
     assert_eq!(react(&s, &room, &gid, &mut stage, &["heart"]).await, ["heart"]);
-    // 點歌時就說不要
+    // Say no at request time
     let mut quiet = Ws::enqueue("song-0");
     quiet["reactions"] = json!(false);
     m.send(quiet).await;
@@ -531,17 +538,17 @@ async fn reactions_follow_the_host_and_the_singer() {
     );
     let item = r["queue"][0]["id"].clone();
     let set = |on: bool| json!({"type": "update_item", "item_id": item, "key": null, "rate": null, "scoring": null, "singers": null, "reactions": on});
-    // 還沒輪到這首，不影響
+    // This song is not up yet, so there is no effect
     assert_eq!(react(&s, &room, &gid, &mut stage, &["clap"]).await, ["clap"]);
     m.send(json!({"type": "play"})).await;
     m.room("singing", |r| r["phase"] == "singing").await;
     assert!(react(&s, &room, &gid, &mut stage, &["clap"]).await.is_empty());
-    // 別人不能替他打開，本人唱到一半也能改
+    // Others cannot turn it on for them; the singer can change it even midway
     assert!(!may(&s, &room, &gid, set(true)));
     assert!(may(&s, &room, &mid, set(true)));
     assert_eq!(react(&s, &room, &gid, &mut stage, &["clap"]).await, ["clap"]);
     assert!(may(&s, &room, &mid, set(false)));
-    // 其他設定不會動到它
+    // Other settings do not touch it
     assert!(may(
         &s,
         &room,
@@ -549,7 +556,7 @@ async fn reactions_follow_the_host_and_the_singer() {
         json!({"type": "update_item", "item_id": item, "key": 1, "rate": null, "scoring": null, "singers": null})
     ));
     assert!(!room.lock().room.current.as_ref().unwrap().reactions);
-    // 唱完就能拍手
+    // Clapping works once the song ends
     m.send(json!({"type": "skip"})).await;
     m.room("next", |r| r["current"]["id"] != item).await;
     assert_eq!(react(&s, &room, &gid, &mut stage, &["clap"]).await, ["clap"]);
@@ -563,7 +570,7 @@ async fn too_many_reactions_are_dropped() {
     let room = s.app().rooms.local().clone();
     let n = react(&s, &room, &a.id, &mut stage, &["fire"; 60]).await.len();
     assert!((12..=16).contains(&n), "{n}");
-    // 每個人分開計算，過一會兒又能送
+    // Counted per person, and more can be sent after a while
     assert_eq!(react(&s, &room, &b.id, &mut stage, &["heart"; 3]).await.len(), 3);
     tokio::time::sleep(Duration::from_millis(600)).await;
     let n = react(&s, &room, &a.id, &mut stage, &["fire"; 30]).await.len();
@@ -571,7 +578,7 @@ async fn too_many_reactions_are_dropped() {
     s.stop().await;
 }
 
-// ---- 歌曲長度上限 ----
+// ---- Song length limit ----
 async fn ended(s: &Server, t: &str, id: &Value) -> Value {
     for _ in 0..400 {
         let j = s.get(&format!("/imports/{}", id.as_str().unwrap()), Some(t)).await.1;
@@ -610,7 +617,7 @@ async fn long_songs_are_refused_except_for_the_owner() {
     party(&s, &o, json!({"max_song_minutes": 10})).await;
     w.room("the new limit", |r| r["party"]["max_song_minutes"] == 10).await;
 
-    // 用戶端自己寫的上限不算
+    // A limit written by the client does not count
     let long = json!({"source": {"type": "url", "url": "https://www.youtube.com/watch?v=long"}, "temporary": true, "max_minutes": 30});
     let (st, j) = s.post("/imports", Some(&g), long.clone()).await;
     assert_eq!(st, 202, "{j}");
@@ -624,7 +631,7 @@ async fn long_songs_are_refused_except_for_the_owner() {
     assert_eq!(ended(&s, &g, &b[1]["id"]).await["state"], "done");
     let mine = s.post("/imports", Some(&o), long).await.1;
     assert_eq!(ended(&s, &o, &mine["id"]).await["state"], "done");
-    // 放寬之後再試，用新的上限
+    // Retry after relaxing it; the new limit applies
     party(&s, &o, json!({"max_song_minutes": 25})).await;
     assert_eq!(
         s.post(&format!("/imports/{}/retry", j["id"].as_str().unwrap()), Some(&g), json!({}))
@@ -635,7 +642,7 @@ async fn long_songs_are_refused_except_for_the_owner() {
     assert_eq!(ended(&s, &g, &j["id"]).await["state"], "done");
     party(&s, &o, json!({"max_song_minutes": 10})).await;
 
-    // 曲庫裡的歌
+    // A song in the library
     s.app()
         .db
         .write(|c| {

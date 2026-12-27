@@ -8,7 +8,10 @@ const some = (names: string[]) =>
         n: names.length,
       })
     : names.join(t('common.sep.and'));
-/** 還原會造成的改變，一行一件；`bad` 是會失去資料或需要處理的。沒有改變時為空陣列。 */
+/**
+ * Changes the restore will make, one per line; `bad` marks those that lose data or need attention.
+ * An empty array when nothing changes.
+ */
 export function lines(e: BackupEffect): { text: string; bad: boolean }[] {
   const out: { text: string; bad: boolean }[] = [],
     add = (yes: unknown, text: string, bad = false) => {
@@ -57,7 +60,10 @@ export const counts = (performances: number, favorites: number, playlists: numbe
   ]
     .filter(Boolean)
     .join(t('common.sep.and'));
-/** 換成備份的內容會動到現有資料，預設只在這台還沒有別的帳號與成績時選它。 */
+/**
+ * Replacing with the backup's content touches existing data, so it is the default only when this
+ * computer has no other accounts or scores yet.
+ */
 export const suggest = (e: BackupEffect): BackupMode =>
   e.accounts_removed.length || e.performances_removed || e.playlists_removed || e.favorites_removed
     ? 'merge'

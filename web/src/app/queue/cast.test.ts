@@ -61,5 +61,6 @@ it('lets anybody opt out, but only the person themselves opt back in', () => {
   expect(mayRecord(room, 'ph', item, 'y', 'x', false, true)).toBe(false);
   expect(mayRecord(room, 'ph', item, 'y', 'x', true, false)).toBe(false);
   expect(mayRecord(room, 'tv', item, 'y', undefined, true, false)).toBe(true);
-  expect(mayRecord(room, 'tv', item, 'x', undefined, true, false)).toBe(false); // x 自己拿著手機
+  // x has their own phone
+  expect(mayRecord(room, 'tv', item, 'x', undefined, true, false)).toBe(false);
 });

@@ -5,29 +5,28 @@ import type { Singer } from './engine/types';
 
 export type Cast = Singer & { micId?: string | null };
 
-/** 一起唱：名單由伺服器決定，每個人都唱整首歌。 */
+/** Singing together: the server decides the list, and everyone sings the whole song. */
 const everyone = (item: QueueItem): Cast[] =>
-  item.singers
-    .slice(0, ORDER.length)
-    .map((s) => ({
-      part: s.part,
-      scorePart: 'all',
-      profile: s.profile ?? null,
-      source: 'none',
-      memberId: s.member_id ?? null,
-      micId: null,
-    }));
-/** 依歌曲、房間模式與指定的演唱者決定每個人的顏色（part）與要唱的句子（scorePart）。`relay`：接力，每個人唱分配給他的句子。 */
+  item.singers.slice(0, ORDER.length).map((s) => ({
+    part: s.part,
+    scorePart: 'all',
+    profile: s.profile ?? null,
+    source: 'none',
+    memberId: s.member_id ?? null,
+    micId: null,
+  }));
+/**
+ * Decide each person's color (part) and lines to sing (scorePart) from the song, the room mode and
+ * the chosen singers. `relay`: each person sings the lines assigned to them.
+ */
 export function assignParts(item: QueueItem, room: Room, relay = false): Cast[] {
   if (room.mode === 'together') return everyone(item);
-  let slots = item.singers
-    .slice(0, ORDER.length)
-    .map((s) => ({
-      part: s.part,
-      profile: s.profile ?? null,
-      memberId: s.member_id ?? null,
-      micId: s.mic_id ?? null,
-    }));
+  let slots = item.singers.slice(0, ORDER.length).map((s) => ({
+    part: s.part,
+    profile: s.profile ?? null,
+    memberId: s.member_id ?? null,
+    micId: s.mic_id ?? null,
+  }));
   if (
     !relay &&
     room.mode !== 'local' &&
@@ -72,7 +71,10 @@ export type MicSlot = {
   profileId: string | null;
   memberId?: string;
 };
-/** 決定誰用哪支麥克風。手機麥克風優先給本人，其次是指定的麥克風，最後依序分配。 */
+/**
+ * Decide who uses which microphone. A phone microphone goes to its own user first, then the
+ * specified microphone, and the rest are assigned in order.
+ */
 export function giveMics(
   cast: Cast[],
   opts: { online: boolean; me: string | null; mics: MicSlot[]; phones: MicSlot[] },
@@ -87,7 +89,8 @@ export function giveMics(
       }
     },
     clean = ({ micId: _, ...s }: Cast): Singer => s;
-  // 線上房間只唱自己的部分。接進來的手機一定是同一個帳號的（`micTarget`），拿著手機就是要用它唱。
+  // In an online room you sing only your own part. A connected phone always belongs to the same
+  // account (`micTarget`); holding the phone means wanting to sing with it.
   if (online) {
     const own = phones[0] ?? mics[0];
     return cast.map((s) =>
@@ -124,8 +127,11 @@ export function giveMics(
       [...free].find((m) => !m.profileId || !cast.some((c) => c.profile?.id === m.profileId)),
     );
   return cast.map((s) => {
-    let m = got.get(s); // 只有一支麥克風的合唱：輪流拿著唱，各自只算自己的句子
-    // 指定了哪一支就用那支；手機是本人的，沒有別支才借
+    // Singing together with only one microphone: take turns holding it, and each counts only their
+    // own lines.
+    let m = got.get(s);
+    // Use the specified one if there is one; the phone belongs to its user, and is lent only when
+    // there is no other.
     if (!m && s.scorePart !== 'all') {
       const l = [...got]
         .filter(([o]) => o.scorePart !== 'all' && o.scorePart !== s.scorePart)
@@ -135,7 +141,11 @@ export function giveMics(
     return clean(m ? { ...s, source: 'local', mic: m.index } : s);
   });
 }
-/** 一支麥克風聽得到所有人：分不出是誰，所以每個人都用同一支，唱全部的句子，得到同一個分數。接力時照句子分得出來，各算各的。 */
+/**
+ * One microphone hears everyone: it cannot tell who is who, so everyone uses the same one, sings
+ * all lines and gets the same score. In a relay the lines tell them apart, so each is counted
+ * separately.
+ */
 export function shareMic(
   cast: Cast[],
   opts: { mics: MicSlot[]; phones: MicSlot[] },

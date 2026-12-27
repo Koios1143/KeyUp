@@ -794,7 +794,8 @@ fn said_lines_count_the_time() {
 
 // ---- one voice for a song with parts ----
 
-/// Adds a line of part B over each of these lines: other words in another rhythm, a fourth or so apart.
+/// Adds a line of part B over each of these lines: other words in another rhythm, a fourth or so
+/// apart.
 fn with_b(c: &Chart, over: &[usize]) -> Chart {
     let mut c = c.clone();
     for &l in over {

@@ -315,8 +315,9 @@ fn delay_stays_while_somebody_sings_over_it() {
     );
 }
 
-/// With headphones almost nothing leaks, but the canceller still finds a loose match between the singer and the guide they follow.
-/// The guard must not take that for leakage: this once cut most of the line.
+/// With headphones almost nothing leaks, but the canceller still finds a loose match between the
+/// singer and the guide they follow. The guard must not take that for leakage: this once cut most
+/// of the line.
 #[test]
 fn headphones_keep_a_singer_who_follows_the_guide() {
     let tune = |t: f32| 60.0 + [0.0, 3.0, 5.0, 7.0, 5.0, 2.0][(t / 0.45) as usize % 6];

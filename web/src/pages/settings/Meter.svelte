@@ -1,7 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { t } from '@/lib/i18n';
-  /** 麥克風即時音量，範圍 −60 到 0 dB。只在這個元件存在時開啟麥克風。 */
+  /**
+   * Live microphone level, from −60 to 0 dB. The microphone is opened only while this component
+   * exists.
+   */
   let {
     device,
     gain = 0,
@@ -9,7 +12,8 @@
   }: {
     device: string;
     gain?: number;
-    /** 麥克風開啟後，瀏覽器才提供裝置名稱 */ onready?: () => void;
+    /** Browsers provide device names only after the microphone is open */
+    onready?: () => void;
   } = $props();
   let bar = $state<HTMLElement>(),
     peak = $state<HTMLElement>(),

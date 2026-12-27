@@ -6,70 +6,79 @@ import type { StageTuning } from "./StageTuning";
 
 export type PartySettings = { fair_queue: boolean, 
 /**
- * 切掉別人的歌、跳轉、重唱、循環。
+ * Skip, seek, restart and loop other people's songs.
  */
 can_skip: PartyLevel, 
 /**
- * 點一次：從網路或手機加歌，唱完後刪除。
+ * One-time requests: add a song from the internet or a phone, deleted after it is sung.
  */
 can_once: PartyLevel, 
 /**
- * 匯入到曲庫，以及把點一次的歌留下來。可以匯入的人也可以點一次。
+ * Import into the library, and keep one-time songs. Those who can import can also make
+ * one-time requests.
  */
 can_import: PartyLevel, 
 /**
- * 插播、立即播放。
+ * Play next and play now.
  */
 can_insert: PartyLevel, 
 /**
- * 拖曳排序、洗牌。
+ * Drag to reorder and shuffle.
  */
 can_reorder: PartyLevel, 
 /**
- * 調整別人的歌：暫停、升降調、速度、音量、補唱，以及待唱歌曲的歌手與 Key。
+ * Adjust other people's songs: pause, key change, speed, volume, vocal fill-in, and the
+ * singer and Key of queued songs.
  */
 can_control: PartyLevel, 
 /**
- * 換我唱：接手別人正在唱的歌。
+ * My turn: take over a song someone else is singing.
  */
 can_sing: PartyLevel, 
 /**
- * 清空待唱清單、刪除別人點的歌。
+ * Clear the queue and remove songs requested by others.
  */
 can_clear: PartyLevel, 
 /**
- * 暫停點歌。暫停時仍能點歌的也是這些人，訪客除外。
+ * Pause requests. These are also the people who can still request while paused, except
+ * guests.
  */
 can_lock: PartyLevel, 
 /**
- * 載入後倒數幾秒開始，0–15。0 是不倒數，等人按開始。
+ * Seconds of countdown after loading before starting, 0-15. 0 means no countdown; wait for
+ * someone to press start.
  */
 start_countdown_s: number, 
 /**
- * 加入時、QR 旁與房間裡顯示的主機名稱，最多 40 個字。
+ * Host name shown when joining, next to the QR code and in the room, at most 40
+ * characters.
  */
 host_name: string, singer_defaults: SingerDefaults, stage_tuning: StageTuning, 
 /**
- * 同一首歌可以重複排在待唱清單。
+ * The same song can appear more than once in the queue.
  */
 allow_duplicates: boolean, max_per_person?: number | null, 
 /**
- * 待唱清單最多幾首，1–200；null 是不限。擁有者不受限制。
+ * Maximum number of songs in the queue, 1-200; null is unlimited. The owner is not
+ * limited.
  */
 max_queue?: number | null, 
 /**
- * 一次貼上或加入整份歌單時最多幾首，1–50；null 是不限。擁有者不受限制。
+ * Maximum number of songs when pasting or adding a whole playlist at once, 1-50; null is
+ * unlimited. The owner is not limited.
  */
 max_list_songs?: number | null, 
 /**
- * 點歌與加入新歌的長度上限，5–30 分鐘。擁有者不受限制。
+ * Maximum length for requesting and adding new songs, 5-30 minutes. The owner is not
+ * limited.
  */
 max_song_minutes: number, 
 /**
- * 點一次的歌唱完後留在曲庫，成績也留紀錄。
+ * One-time songs stay in the library after being sung, and their scores are recorded.
  */
 keep_requests: boolean, autoplay: boolean, show_result_ms: number, 
 /**
- * 手機反應。演唱的人可以用 `QueueItem.reactions` 關掉自己那首歌的。
+ * Phone reactions. Singers can turn them off for their own song with
+ * `QueueItem.reactions`.
  */
 reactions: ReactionLevel, };

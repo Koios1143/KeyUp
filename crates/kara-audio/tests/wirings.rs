@@ -305,7 +305,8 @@ impl<'a> Stage<'a> {
         };
         [hear(&one, &two), hear(&two, &one)]
     }
-    /// The device on the table: everything through speakers and air, voice `ratio` dB over the music.
+    /// The device on the table: everything through speakers and air, voice `ratio` dB over the
+    /// music.
     fn table(&self, voice: Option<&[f32]>, ratio: f32, seed: u64) -> Vec<f32> {
         let mut mix = in_room(&self.heard, seed);
         if let Some(v) = voice {
@@ -493,7 +494,8 @@ fn rec_out_of_an_amplifier() {
     assert!(right > 65.0 && both > 65.0);
     assert!(wrong < 30.0 && nobody < 15.0);
 }
-/// C: a device on the table hears the speakers, never plays anything and still tells right from wrong.
+/// C: a device on the table hears the speakers, never plays anything and still tells right from
+/// wrong.
 #[test]
 fn device_in_the_room() {
     let (t, other) = (synthetic(1), synthetic(2));

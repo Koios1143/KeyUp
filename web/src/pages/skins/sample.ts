@@ -1,4 +1,6 @@
-/** 預覽的歌詞與旋律，和外觀設定的預覽是同一段自製短句。 */
+/**
+ * Preview lyrics and melody, the same original short phrase as in the appearance settings preview.
+ */
 import type { Chart, Line, Note } from '@/lib/api/types';
 import { LINES, LOOP, voice } from '../settings/sample';
 
@@ -46,7 +48,7 @@ export function sampleChart(): Chart {
   };
 }
 export const sung = (t: number) => voice(t / 1000);
-/** 什麼時候出現哪個判定。 */
+/** Which judgement appears when. */
 export const MARKS = [
   { at: 2500, judge: 'good' },
   { at: 4900, judge: 'perfect' },

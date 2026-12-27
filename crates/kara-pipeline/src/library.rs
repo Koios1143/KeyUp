@@ -26,8 +26,9 @@ pub(crate) const WORK: &str = "work";
 pub(crate) const STAGING: &str = ".import-";
 /// A song that is being replaced; needed again only if that fails half-way.
 const OLD: &str = ".old-";
-/// New lyrics for a song in the library are prepared in `<root>/.drafts/<id>`, a copy without the media files, so
-/// that the song can be sung as it was until they are finished. The copy is a song with the id `<id>~fix`.
+/// New lyrics for a song in the library are prepared in `<root>/.drafts/<id>`, a copy without the
+/// media files, so that the song can be sung as it was until they are finished. The copy is a song
+/// with the id `<id>~fix`.
 const DRAFTS: &str = ".drafts";
 pub(crate) const DRAFT: &str = "~fix";
 pub(crate) fn draft_of(id: &str) -> String {
@@ -47,8 +48,8 @@ struct SongFile<'a> {
 
 /// Changes a package's JSON from version `n` to `n + 1`; index `n - 1` in the table.
 type Migration = fn(file: &str, value: &mut Value);
-/// Version 1 is the first format, so there is nothing to migrate yet. When the format changes, raise
-/// `PACKAGE_VERSION` and append a function here.
+/// Version 1 is the first format, so there is nothing to migrate yet. When the format changes,
+/// raise `PACKAGE_VERSION` and append a function here.
 const MIGRATIONS: &[Migration] = &[];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -207,7 +208,8 @@ impl Library {
         Ok(song)
     }
 
-    /// Upgrades every JSON file of a package. song.json goes last, so an interrupted run starts again.
+    /// Upgrades every JSON file of a package. song.json goes last, so an interrupted run starts
+    /// again.
     fn migrate(&self, id: &str, from: u32) -> Result<()> {
         upgrade(&self.root.join(id), from)
     }
@@ -257,7 +259,8 @@ impl Library {
             _ => Err(PipelineError::invalid("invalid song id")),
         }
     }
-    /// A file in the package, for serving. `name` must be a plain file name that belongs to the package.
+    /// A file in the package, for serving. `name` must be a plain file name that belongs to the
+    /// package.
     pub fn file(&self, id: &str, name: &str) -> Result<PathBuf> {
         if !valid_file(name) {
             return Err(PipelineError::not_found("file"));
@@ -288,13 +291,13 @@ impl Library {
         Ok(self.read_part(id, CANDIDATES)?.unwrap_or_default())
     }
 
-    /// Validates and stores a chart, e.g. from the editor. Use [`crate::Pipeline::save_chart`] to update
-    /// everything derived from it as well.
+    /// Validates and stores a chart, e.g. from the editor. Use [`crate::Pipeline::save_chart`] to
+    /// update everything derived from it as well.
     pub fn save_chart(&self, chart: &Chart) -> Result<()> {
         self.save_chart_if(chart, None).map(drop)
     }
-    /// Stores a chart only if the stored one is still `expected`, a revision from [`Self::chart_revision`].
-    /// Returns the new revision.
+    /// Stores a chart only if the stored one is still `expected`, a revision from
+    /// [`Self::chart_revision`]. Returns the new revision.
     pub fn save_chart_if(&self, chart: &Chart, expected: Option<&str>) -> Result<String> {
         validate_chart(chart)?;
         // Every writer comes through here, so nothing changes between the comparison and the write.
@@ -304,7 +307,8 @@ impl Library {
         self.write_part(&chart.song_id, CHART, chart)?;
         Ok(self.chart_revision(&chart.song_id)?.1)
     }
-    /// Fails with `conflict` if the stored chart is not `expected`. A song without a chart has the revision "".
+    /// Fails with `conflict` if the stored chart is not `expected`. A song without a chart has the
+    /// revision "".
     pub fn check_revision(&self, id: &str, expected: Option<&str>) -> Result<()> {
         let Some(e) = expected else { return Ok(()) };
         let now = match self.chart_revision(id) {
@@ -408,7 +412,8 @@ impl Library {
                 Err(PipelineError::not_found(format_args!("song {id}")))
             };
         }
-        // song.json first: if a player still holds an audio file open, the song is gone from the list anyway.
+        // song.json first: if a player still holds an audio file open, the song is gone from the
+        // list anyway.
         match fs::remove_file(dir.join(SONG)) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
                 if let Some(s) = known {
@@ -435,7 +440,8 @@ impl Library {
     pub(crate) fn is_free(&self, id: &str) -> bool {
         valid_id(id) && self.get(id).is_none() && !self.root.join(id).exists()
     }
-    /// Moves a complete, checked folder in as `song.id`. `replace` allows that id to be taken already.
+    /// Moves a complete, checked folder in as `song.id`. `replace` allows that id to be taken
+    /// already.
     pub(crate) fn adopt(&self, from: &Path, song: Song, replace: bool) -> Result<Arc<Song>> {
         let (dir, old) = (self.dir(&song.id)?, self.root.join(format!("{OLD}{}", song.id)));
         write_json(&from.join(SONG), &SongFile { version: PACKAGE_VERSION, song: &song })?;
@@ -473,7 +479,8 @@ impl Library {
         Ok(song)
     }
 
-    /// Copies a package folder from elsewhere, e.g. a backup. Keeps its id if free, otherwise assigns a new one.
+    /// Copies a package folder from elsewhere, e.g. a backup. Keeps its id if free, otherwise
+    /// assigns a new one.
     pub fn import_folder(&self, from: &Path) -> Result<Arc<Song>> {
         let text = fs::read(from.join(SONG))
             .map_err(|_| PipelineError::invalid("the folder has no song.json"))?;
@@ -621,7 +628,8 @@ pub fn validate_chart(c: &Chart) -> Result<()> {
             return bad(format!("line {i}: words are out of order"));
         }
     }
-    // Lines without a time yet may stand anywhere: someone is still tapping them. Such a chart does not count as timed.
+    // Lines without a time yet may stand anywhere: someone is still tapping them. Such a chart does
+    // not count as timed.
     let timed: Vec<u32> = c.lines.iter().filter(|l| l.end_ms > 0).map(|l| l.start_ms).collect();
     if timed.windows(2).any(|w| w[1] < w[0]) {
         return bad("lines are out of order".into());

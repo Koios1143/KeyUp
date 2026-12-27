@@ -12,7 +12,7 @@
   import Pick from '../../settings/Pick.svelte';
   import Align from './Align.svelte';
   import Group from './Group.svelte';
-  /** 音量、每個人的時間與效果。 */
+  /** Volume, and each person's timing and effects. */
   let { session: s }: { session: TakeSession } = $props();
   const take = untrack(() => s.take),
     levels = $derived(s.choices.levels),
@@ -27,9 +27,8 @@
         name: profile?.name ?? t('profile.guest'),
       };
     });
-  /** 展開的歌手。改了數值也不會自己收起來。 */ const shown = $state(
-    Object.fromEntries(singers.map((x) => [x.id, x.more])),
-  );
+  /** Expanded singers. Changing a value does not collapse them. */
+  const shown = $state(Object.fromEntries(singers.map((x) => [x.id, x.more])));
   const percent = (v: number) => `${Math.round(v * 100)}%`,
     ms = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v)} ms`;
   const effects = $derived([

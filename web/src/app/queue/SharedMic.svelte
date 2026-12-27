@@ -4,7 +4,9 @@
   import { room } from '@/lib/state/room.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   import { shareMic, sharesMic } from './queue';
-  /** 「共用一支麥克風」。兩位以上演唱、而且主機有麥克風時才需要。 */
+  /**
+   * "Share one microphone". Needed only with two or more singers and when the host has microphones.
+   */
   let {
     singers,
     relay = false,
@@ -12,7 +14,8 @@
     onchange,
   }: {
     singers: SingerSlot[];
-    /** 接力時照句子分開計分 */ relay?: boolean;
+    /** In a relay, lines are scored separately */
+    relay?: boolean;
     disabled?: boolean;
     onchange: (s: SingerSlot[]) => void;
   } = $props();

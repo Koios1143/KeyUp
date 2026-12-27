@@ -7,7 +7,10 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { MARKS, markOf, saidOf, type DuetMark } from './duet';
 
-  /** 使用者自己決定這首是不是對唱。改了之後要重新對時和產生音高譜。 */
+  /**
+   * The user decides whether this song is a duet. After a change, alignment and the pitch guide
+   * must be regenerated.
+   */
   let {
     open = $bindable(false),
     song,

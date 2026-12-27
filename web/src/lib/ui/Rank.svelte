@@ -13,11 +13,14 @@
           ? '#a9d4ff'
           : '#c9c9d0',
   );
-  /** 讀不到圖時改用內建的字。 */
+  /** Use the built-in letters when the image cannot be read. */
   let bad = $state<string | null>(null);
 </script>
 
-<!-- 圖的高度比照字的高度，上下多出來的部分用負的外距收掉，換成圖時版面不會移動 -->
+<!--
+  The image height follows the letter height, and the excess above and below is taken back with
+  negative margins, so the layout does not shift when an image is used
+-->
 <b data-skin="rank" data-rank={rank} style:font-size={size ? `${size}px` : null} style:color>
   {#if url && bad !== url}<img src={url} alt={text} onerror={() => (bad = url)} />{:else}{text}{/if}
 </b>

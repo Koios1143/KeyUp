@@ -4,7 +4,10 @@
   import Button from '@/lib/ui/Button.svelte';
   import { errorText, store } from './store.svelte';
 
-  /** 確認自己的網址連到這台。網址改過後，之前的結果就不算數。 */
+  /**
+   * Check that the custom URL reaches this computer. Once the URL is changed, the earlier result no
+   * longer counts.
+   */
   const url = $derived(store.s!.network.public_url);
   let r = $state.raw<AddressCheck | null>(null),
     error = $state<string | null>(null),

@@ -1,4 +1,7 @@
-<!-- 線上房間的等待室：這首歌是什麼、誰要唱、每個人準備好了沒。都準備好就倒數開始。 -->
+<!--
+  Waiting room of an online room: what the song is, who will sing, and whether each person is ready.
+  The countdown starts when everyone is.
+-->
 <script lang="ts">
   import {
     ArrowLeft,
@@ -38,7 +41,10 @@
   import Plank from './Plank.svelte';
   import './together.css';
 
-  /** `early`：自己先從成績畫面回來，其他人還在看，下一首還不能準備。 */
+  /**
+   * `early`: you came back from the result screen first while others are still looking, so the next
+   * song cannot be prepared yet.
+   */
   let {
     stage,
     colors,
@@ -100,7 +106,7 @@
         .then((s) => (range = s?.range ?? null))
         .catch(() => {});
   });
-  // 從歌曲頁帶過來的封面與歌名在這裡落下
+  // The cover and title carried over from the song page land here.
   $effect(() => {
     const id = song?.id;
     if (id) dispatchEvent(new CustomEvent('kara:ready-shown', { detail: { song_id: id } }));
@@ -109,9 +115,8 @@
       r.starts_at == null ? null : Math.max(1, Math.ceil((r.starts_at - now) / 1000)),
     ),
     tip = $derived(stage.watching ? null : suggestKey(song?.range, range));
-  /** 最後三秒每秒一聲（skin 的音效）。 */ const beep = $derived(
-    count !== null && count <= 3 ? count : 0,
-  );
+  /** One sound per second for the last three seconds (the skin's sound effect). */
+  const beep = $derived(count !== null && count <= 3 ? count : 0);
   $effect(() => {
     if (beep) untrack(() => sound.play('countdown'));
   });
@@ -136,7 +141,7 @@
     await stage.unlock();
     tell({ ready: true });
   }
-  /** 旁觀也要先按過一次，瀏覽器才肯出聲。 */
+  /** Watchers must press once too before the browser will produce sound. */
   function watch(on: boolean) {
     void stage.allowSound();
     tell({ watching: on });
@@ -150,7 +155,10 @@
         (!song?.temporary || r.party.keep_requests),
     ),
     recorded = $derived(!!item?.record && !item.unrecorded.includes(me?.profile?.id ?? ''));
-  /** 主持人可能是拿著手機遙控的那個人，皇冠標在他唱歌的那台 */
+  /**
+   * The room host may be the person holding a phone as remote, so the crown goes on the device they
+   * sing on
+   */
   const boss = $derived(r.members.find((m) => m.id === r.host)?.profile?.id);
   const keyOf = (k: number) => (k ? t('together.key', { key: keyText(k) }) : keyText(0));
   const name = (m: Member | null | undefined) => m?.profile?.name ?? t('room.kind.singer'),
@@ -762,7 +770,7 @@
       display: none;
     }
   }
-  /* 手機：封面在上面，成員接著排，準備按鈕固定在底部 */
+  /* Phone: cover on top, members below, and the ready button fixed at the bottom. */
   @media (max-width: 899px), (orientation: portrait) {
     .bg {
       height: calc(330 * var(--u)) !important;

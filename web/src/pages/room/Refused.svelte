@@ -4,7 +4,10 @@
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
   import EnterCode from './EnterCode.svelte';
-  /** 沒有加入任何房間時的畫面。被請離或房間關閉會說明原因，由使用者決定下一步。 */
+  /**
+   * Screen shown when not in any room. Being asked to leave or the room closing is explained, and
+   * the user decides what to do next.
+   */
   const why = $derived(
       room.refused === 'removed_from_room' || room.refused === 'room_closed' ? room.refused : null,
     ),

@@ -1,4 +1,7 @@
-<!-- 網路上的歌的資訊。還沒處理過，沒有難度、音域與試聽，只有影片本身的資料。 -->
+<!--
+  Information of a song from the web. Not processed yet, so there is no difficulty, vocal range or
+  preview, only the video's own data.
+-->
 <script lang="ts">
   import { ExternalLink } from '@lucide/svelte';
   import type { SearchHit } from '@/lib/api';
@@ -17,7 +20,8 @@
   }: {
     hit: SearchHit;
     onadd: () => void;
-    /** 這裡放主要動作；桌機的在右下角 */ main?: boolean;
+    /** The main action goes here; on desktop it is at the bottom right */
+    main?: boolean;
     title?: HTMLElement;
   } = $props();
   const spot = $derived(online.spot(h)),

@@ -1,4 +1,7 @@
-<!-- 編輯一個 skin。每一項改了就存，左邊的預覽馬上跟著變。 -->
+<!--
+  Edit one skin. Each item is saved as soon as it changes, and the preview on the left follows
+  immediately.
+-->
 <script lang="ts">
   import { Copy, Download, Play, Plus, X } from '@lucide/svelte';
   import { onDestroy } from 'svelte';
@@ -25,7 +28,8 @@
     FONT = '.woff2,.ttf,.otf',
     SOUND = '.flac,.wav,.mp3,.m4a,.ogg,audio/*',
     RANK_TEXT = (r: string) => (r === 'sss_plus' ? 'SSS+' : r.toUpperCase());
-  // 編輯時的內容留在這裡；伺服器回來的 theme 可能比畫面上的舊
+  // The content being edited stays here; the theme returned by the server may be older than what is
+  // on screen.
   // svelte-ignore state_referenced_locally
   const id = s.id,
     first = { name: s.name, author: s.author, version: s.version, theme: s.theme };
@@ -45,7 +49,7 @@
     () => (css ??= ''),
   );
 
-  // ---- 存檔。一次只送一個，順序才不會亂 ----
+  // ---- Saving. Send one at a time so the order stays correct ----
   let chain: Promise<unknown> = Promise.resolve();
   function send(
     job: () => Promise<Skin>,
@@ -66,7 +70,10 @@
     return p;
   }
   const later = new Map<string, { id: ReturnType<typeof setTimeout>; run: () => void }>();
-  /** 連續修改時等一下再送；離開這一頁時還沒送的馬上送。 */
+  /**
+   * Wait a moment before sending during continuous edits; send anything pending immediately on
+   * leaving this page.
+   */
   function soon(key: string, run: () => void, ms = 500) {
     const old = later.get(key);
     if (old) clearTimeout(old.id);
@@ -131,7 +138,7 @@
     );
   }
 
-  // ---- 檔案 ----
+  // ---- Files ----
   const has = $derived(new Set(s.files.map((f) => stem(f.path)))),
     at = (place: string) => {
       const f = fileAt(s, place);
@@ -183,7 +190,7 @@
       await navigator.clipboard.writeText(`url(${path})`);
       toast(t('skin.ed.copied', { name: path }));
     } catch {
-      /* 沒有權限時，檔名就在畫面上 */
+      /* Without permission, the file name is on the screen. */
     }
   }
   let fontIn = $state<HTMLInputElement>(),
@@ -206,7 +213,8 @@
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
-  /** Tab 用來縮排。按過 Esc 之後 Tab 照常移到下一個欄位。 */ let free = false;
+  /** Tab indents. After pressing Esc, Tab moves to the next field as usual. */
+  let free = false;
   function keys(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       free = true;

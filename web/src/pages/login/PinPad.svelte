@@ -4,7 +4,10 @@
   import { t } from '@/lib/i18n';
   import Button from '@/lib/ui/Button.svelte';
   import Field from '@/lib/ui/Field.svelte';
-  /** 數字鍵盤。滑鼠、觸控、實體鍵盤、方向鍵都能用；方向鍵在格子間移動。 */
+  /**
+   * Numeric keypad. Works with mouse, touch, a physical keyboard and arrow keys; arrow keys move
+   * between cells.
+   */
   let {
     busy,
     error,
@@ -12,7 +15,7 @@
     onback,
   }: { busy: boolean; error: string | null; onsubmit: (pin: string) => void; onback: () => void } =
     $props();
-  /** 舊的 PIN 可能有英文字母，改用文字欄位就能叫出手機的一般鍵盤。 */
+  /** Older PINs may contain letters; a text field brings up the regular phone keyboard. */
   let pin = $state(''),
     el = $state<HTMLElement>(),
     letters = $state(false),
@@ -63,7 +66,7 @@
       e.preventDefault();
       onback();
     } else if (e.key === 'Backspace') press('del');
-    // 打完數字直接按 Enter 就送出，不必移到登入鍵。
+    // Pressing Enter right after typing the digits submits, without moving to the sign-in key.
     else if (e.key === 'Enter' && typed) {
       e.preventDefault();
       press('ok');

@@ -7,12 +7,17 @@ import tapUrl from './tap.worklet?worker&url';
 export type { PhoneMicError, PhoneMicPhase, PhoneMicState } from './link';
 export type PhoneMicLink = { close(): void };
 export type PhoneMicOptions = {
-  /** 由呼叫者開啟與停止 */ stream: MediaStream;
-  /** `/ws?client=` 使用的重連碼，主機以它認出是誰 */ client: string;
+  /** Opened and stopped by the caller */
+  stream: MediaStream;
+  /** Reconnect code used in `/ws?client=`, by which the host recognizes who it is */
+  client: string;
   onstate: (s: PhoneMicState) => void;
 };
 
-/** 手機回報的收音延遲。多數瀏覽器只回報緩衝長度，所以至少算 10 ms。 */
+/**
+ * Capture latency reported by the phone. Most browsers report only the buffer length, so count at
+ * least 10 ms.
+ */
 const captureMs = (s: MediaStream) => {
   const l = (s.getAudioTracks()[0]?.getSettings() as { latency?: number } | undefined)?.latency;
   return Math.min(300, Math.max(10, (l ?? 0.01) * 1000));
@@ -27,7 +32,7 @@ function source(stream: MediaStream): [AudioContext, MediaStreamAudioSourceNode]
       throw e;
     }
   };
-  // Firefox 不接受與麥克風不同的取樣率。
+  // Firefox does not accept a sample rate different from the microphone's.
   try {
     return make({ latencyHint: 'interactive', sampleRate: 48_000 });
   } catch {
@@ -35,7 +40,10 @@ function source(stream: MediaStream): [AudioContext, MediaStreamAudioSourceNode]
   }
 }
 
-/** 把麥克風聲音直接送到使用原生音訊的主機。只能用在本機房間；瀏覽器播放與線上房間走 WebRTC。 */
+/**
+ * Send microphone audio straight to a host that uses native audio. Only usable in a local room;
+ * browser playback and online rooms use WebRTC.
+ */
 export function openPhoneMic({ stream, client, onstate }: PhoneMicOptions): PhoneMicLink {
   let last = INITIAL,
     done = false,
@@ -106,7 +114,8 @@ export function openPhoneMic({ stream, client, onstate }: PhoneMicOptions): Phon
         } satisfies ToWorker,
         [pipe.port2],
       );
-      // 輸出保持無聲；接到輸出端是為了讓所有瀏覽器都持續執行它。
+      // The output stays silent; it is connected to the destination so that every browser keeps
+      // running it.
       tap = new AudioWorkletNode(c, 'phone-mic-tap');
       tap.port.postMessage(pipe.port1, [pipe.port1]);
       src.connect(tap).connect(c.destination);

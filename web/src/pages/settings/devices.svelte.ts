@@ -18,7 +18,7 @@ const simplify = (s: string) =>
     .replace(/\([0-9a-f]{4}:[0-9a-f]{4}\)/g, '')
     .replace(/[^\p{L}\p{N}]+/gu, '');
 
-/** 主機（原生）或這個瀏覽器的音訊裝置。 */
+/** Audio devices of the host (native) or of this browser. */
 class Devices {
   list = $state.raw<Dev[]>([]);
   native = $state(false);
@@ -78,7 +78,10 @@ class Devices {
           rates: [],
         }));
   }
-  /** 換了音訊引擎後，用名稱找回同一個裝置；找不到就用預設的。 */
+  /**
+   * After switching audio engines, find the same device again by name; if not found, use the
+   * default.
+   */
   match(name: string, input: boolean): Dev | undefined {
     const l = this.list.filter((d) => d.input === input),
       n = simplify(name);
@@ -91,7 +94,7 @@ class Devices {
       l[0]
     );
   }
-  /** 請瀏覽器授權麥克風，成功後重新列出裝置。 */
+  /** Ask the browser for microphone permission, and relist the devices on success. */
   async allow() {
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -103,7 +106,10 @@ class Devices {
       if (this.access !== 'denied') this.failed = !this.native;
     }
   }
-  /** 這支麥克風在瀏覽器裡的裝置 id，用來顯示音量。原生裝置只有在主機上開啟網頁時才對得到。 */
+  /**
+   * This microphone's device id in the browser, used to show the level. A native device can only be
+   * matched when the page is opened on the host.
+   */
   webId(id: string | null | undefined): string | null {
     if (!this.native) return id && this.list.some((d) => d.id === id) ? id : null;
     if (!this.onHost) return null;

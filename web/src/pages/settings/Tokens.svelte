@@ -15,7 +15,10 @@
   import Row from './Row.svelte';
   import { errorText } from './store.svelte';
 
-  /** 目前帳號的 API 憑證。`on` 是公開 API 是否開啟：關閉時不能新增，但仍可撤銷。 */
+  /**
+   * API tokens of the current account. `on` is whether the public API is enabled: when off, none
+   * can be added but they can still be revoked.
+   */
   let { on }: { on: boolean } = $props();
   const DAYS = ['30', '90', '365', '0'] as const;
   let list = $state.raw<ApiToken[] | null>(null),
@@ -85,7 +88,7 @@
           ? t('settings.api.ended')
           : t('settings.api.until', { date: new Date(x.expires_at).toLocaleDateString(lang()) }),
     ].join(t('common.sep.comma'));
-  // 關閉後不留下憑證內容。
+  // Do not keep the token value after closing.
   $effect(() => {
     if (!open) made = null;
   });

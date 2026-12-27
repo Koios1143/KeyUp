@@ -1,5 +1,6 @@
-//! The Visual C++ runtime. ONNX Runtime, llama.cpp and PyTorch need it, and not every PC has it. It comes with the program, next to the
-//! executable: ONNX Runtime, loaded into this process, finds it there by itself; child processes are told where it is.
+//! The Visual C++ runtime. ONNX Runtime, llama.cpp and PyTorch need it, and not every PC has it. It
+//! comes with the program, next to the executable: ONNX Runtime, loaded into this process, finds it
+//! there by itself; child processes are told where it is.
 
 use std::path::{Path, PathBuf};
 use tokio::process::Command;
@@ -29,7 +30,8 @@ pub(crate) fn share(cmd: &mut Command) -> &mut Command {
     }
     cmd
 }
-/// `PATH` for programs; the Python worker reads `KARAOKE_DLLS`, because Python does not search `PATH` for libraries.
+/// `PATH` for programs; the Python worker reads `KARAOKE_DLLS`, because Python does not search
+/// `PATH` for libraries.
 fn add(cmd: &mut Command, dir: &Path) {
     let old = std::env::var_os("PATH").unwrap_or_default();
     if let Ok(p) =

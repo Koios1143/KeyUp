@@ -1,6 +1,7 @@
-//! Duets: who sings which line, and the notes of each. For a man and a woman the voices model has a stem for both, and
-//! how loud they are in a line tells who sings it. Two of the same sex can be separated as well, but nothing says who
-//! is who, so only lines with different words at the same time get a part each.
+//! Duets: who sings which line, and the notes of each. For a man and a woman the voices model has a
+//! stem for both, and how loud they are in a line tells who sings it. Two of the same sex can be
+//! separated as well, but nothing says who is who, so only lines with different words at the same
+//! time get a part each.
 
 use crate::post;
 use kara_core::{Line, Note, Part};
@@ -46,7 +47,8 @@ pub(crate) struct Duo {
     pub breaks: Vec<u32>,
 }
 
-/// Something says that two people sing, though not who. Too weak to decide anything, enough to offer the model.
+/// Something says that two people sing, though not who. Too weak to decide anything, enough to
+/// offer the model.
 pub(crate) fn hinted(artist: &str, lines: &[Line]) -> bool {
     let a = artist.to_lowercase();
     // "CHAGE and ASKA" and "Earth, Wind & Fire" cost no more than an offer.
@@ -69,17 +71,20 @@ pub(crate) struct Singers {
     pub given: BTreeMap<String, Part>,
     /// For the voices of a [`Duo`].
     pub own: Option<Owners>,
-    /// Lines at once in the lyrics as they came, by id. As long as one singer is assumed, a line ends where the next begins.
+    /// Lines at once in the lyrics as they came, by id. As long as one singer is assumed, a line
+    /// ends where the next begins.
     pub at_once: Option<Vec<(String, String)>>,
 }
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Owners {
-    /// Which of the two voices sings a line, by id. Without the lines for which that is not certain.
+    /// Which of the two voices sings a line, by id. Without the lines for which that is not
+    /// certain.
     pub lines: BTreeMap<String, usize>,
     /// The part of the first voice from a time on.
     pub turns: Vec<(u32, Part)>,
-    /// Lines in which both are about equally loud. A quieter second voice is a harmony, and nobody's melody.
+    /// Lines in which both are about equally loud. A quieter second voice is a harmony, and
+    /// nobody's melody.
     pub equal: BTreeSet<String>,
 }
 impl Owners {
@@ -178,8 +183,8 @@ impl Levels {
             .map(|l| l.id.clone())
             .collect()
     }
-    /// Gives every line a part: `A` is whoever sings first. Returns the part of the man, or nothing and no changes if
-    /// no line belongs to one of them.
+    /// Gives every line a part: `A` is whoever sings first. Returns the part of the man, or nothing
+    /// and no changes if no line belongs to one of them.
     pub fn assign(&self, lines: &mut [Line]) -> Option<Part> {
         let who: Vec<_> = lines.iter().map(|l| self.count(l).who()).collect();
         let first = lines
@@ -241,8 +246,8 @@ pub(crate) fn placed(lines: &[Line], found: &[AlignedLine]) -> Vec<Line> {
     out
 }
 
-/// Notes of both singers on the lines they sing. In a line for everybody each has their own. `lead` is the melody of
-/// the whole voice and fills lines in which neither was heard.
+/// Notes of both singers on the lines they sing. In a line for everybody each has their own. `lead`
+/// is the melody of the whole voice and fills lines in which neither was heard.
 pub(crate) fn notes(lines: &[Line], man: Part, sung: Sung, lead: Vec<Note>) -> Vec<Note> {
     let main = |l: &Line| !l.background && !l.tokens.is_empty();
     let len = |n: &Note| n.end_ms.saturating_sub(n.start_ms);
@@ -364,8 +369,9 @@ pub(crate) fn part_overlaps(lines: &mut [Line], pairs: &[(String, String)]) {
 
 /// How much better a line must fit one of the voices.
 const SURE: f32 = 0.1;
-/// Finds out which voice sings which line from how well each line fits both. Parts that were `given` here follow the
-/// voice, so that it keeps its part for as long as it is certainly the same one.
+/// Finds out which voice sings which line from how well each line fits both. Parts that were
+/// `given` here follow the voice, so that it keeps its part for as long as it is certainly the same
+/// one.
 pub(crate) fn follow(
     lines: &mut [Line],
     fits: &BTreeMap<String, [f32; 2]>,
@@ -381,8 +387,9 @@ pub(crate) fn follow(
         let f = fits[&lines[i].id];
         f[0] - f[1]
     };
-    // Whoever sings at the same time has the other voice, so that line counts as well. The voices may change places
-    // in the middle of a passage, hence no more than the lines next to each other.
+    // Whoever sings at the same time has the other voice, so that line counts as well. The voices
+    // may change places in the middle of a passage, hence no more than the lines next to each
+    // other.
     let voice: BTreeMap<usize, usize> = order
         .iter()
         .filter_map(|&i| {
@@ -433,8 +440,9 @@ pub(crate) fn follow(
     out
 }
 
-/// Notes with the two voices of a [`Duo`] where they are needed: in a line of which it is known who sings it, and in
-/// lines for everybody that have two melodies. Everything else is as in any other song.
+/// Notes with the two voices of a [`Duo`] where they are needed: in a line of which it is known who
+/// sings it, and in lines for everybody that have two melodies. Everything else is as in any other
+/// song.
 pub(crate) fn pair_notes(lines: &[Line], own: &Owners, sung: &Sung, lead: Vec<Note>) -> Vec<Note> {
     let within =
         |n: &Note, l: &Line| n.end_ms.min(l.end_ms).saturating_sub(n.start_ms.max(l.start_ms));

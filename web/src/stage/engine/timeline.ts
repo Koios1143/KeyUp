@@ -1,6 +1,9 @@
-/** 虛擬串流 → 歌曲取樣點，循環的跳接在這裡接好並交叉淡化。與 kara-audio/timeline.rs 相同規則，兩個引擎行為一致。 */
+/**
+ * Virtual stream → song samples; loop jumps are joined and cross-faded here. Same rules as
+ * kara-audio/timeline.rs, so both engines behave the same.
+ */
 export type Range = [number, number];
-/** 循環的範圍；null 為從頭唱到尾。 */
+/** Loop range; null means sing from start to end. */
 export type Loop = Range | null;
 type Seg = { v: number; s: number; fade: number };
 export const SR = 48000;
@@ -19,7 +22,7 @@ export class Splice {
     this.segs = [{ v: 0, s: start, fade: 0 }];
     this.plan();
   }
-  /** 要求從 s 播放時，實際應該開始的位置。 */
+  /** Where playback should actually start when asked to play from s. */
   static entry(loop: Loop, s: number): number {
     return loop && (s < loop[0] || s >= loop[1]) ? loop[0] : s;
   }
@@ -35,7 +38,7 @@ export class Splice {
         fade: Math.max(0, Math.min(LOOP_FADE, (b - a) >> 2, (b - last.s) >> 1)),
       };
   }
-  /** 讀到 vEnd 之前會碰到的跳接全部確定下來。 */
+  /** Fix all jumps that would be met before reading up to vEnd. */
   private commit(vEnd: number) {
     while (this.next && vEnd > this.next.v - this.next.fade) {
       this.segs.push(this.next);
@@ -43,7 +46,10 @@ export class Splice {
     }
     this.high = Math.max(this.high, vEnd);
   }
-  /** 播放中改變循環。回傳 false 表示已經讀過頭，呼叫端要從目前位置重新開始。 */
+  /**
+   * Change the loop during playback. Returns false when reading has already passed it, and the
+   * caller must restart from the current position.
+   */
   setLoop(loop: Loop, head: number): boolean {
     if (same(loop, this.loop)) return true;
     const here = Math.floor(this.frame(head)),
@@ -59,23 +65,26 @@ export class Splice {
     }
     return true;
   }
-  /** 虛擬位置 v 聽到的歌曲取樣點（可為小數）。 */
+  /** The song sample heard at virtual position v (may be fractional). */
   frame(v: number): number {
     let s = this.segs[0];
     for (const x of this.segs) if (x.v <= v) s = x;
     return s.s + v - s.v;
   }
-  /** v 之後第一個跳接（含尚未確定的）。 */
+  /** The first jump after v (including ones not yet fixed). */
   nextJump(v: number): Seg | null {
     return this.segs.find((s) => s.v > v) ?? (this.next && this.next.v > v ? this.next : null);
   }
-  /** 之後只剩無聲的虛擬位置；會一直循環時為 null。 */
+  /** The virtual position after which only silence remains; null when it loops forever. */
   end(total: number): number | null {
     if (this.next) return null;
     const l = this.segs[this.segs.length - 1];
     return l.v + total - l.s;
   }
-  /** 把 [v, v+n) 拆成連續片段。`g0`→`g1` 為片段頭尾音量；交叉淡化時同一段會呼叫兩次，內容相加。 */
+  /**
+   * Split [v, v+n) into contiguous segments. `g0`→`g1` is the volume at the start and end of a
+   * segment; during a cross-fade the same stretch is called twice and the content is added.
+   */
   read(
     v: number,
     n: number,
@@ -88,7 +97,7 @@ export class Splice {
       const from = Math.max(v, a.v),
         to = Math.min(v + n, b ? b.v : Infinity);
       if (from >= to && !(a.fade && v < a.v && v + n > a.v - a.fade)) continue;
-      // 淡入：跳接點前 fade 個取樣就開始播目的地
+      // Fade in: start playing the destination fade samples before the jump point.
       if (a.fade) {
         const f0 = Math.max(v, a.v - a.fade),
           f1 = Math.min(v + n, a.v);
@@ -107,7 +116,7 @@ export class Splice {
       if (b && to > cut)
         emit(cut - v, a.s + cut - a.v, to - cut, (b.v - cut) / b.fade, (b.v - to) / b.fade);
     }
-    // 早於播放位置且不再需要的片段
+    // Segments that are behind the playback position and no longer needed.
     while (this.segs.length > 2 && this.segs[1].v < v - SR * 2) this.segs.shift();
   }
 }

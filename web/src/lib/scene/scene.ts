@@ -11,11 +11,14 @@ export const ICON: Record<Scenario, typeof Sofa> = {
   server: Server,
 };
 
-/** 切換前後的其中一邊。`native` 是由主機播放。 */
+/** One side of a switch, before or after. `native` means played by the host. */
 export type Side = { native: boolean; settings: SceneSettings };
-/** 畫面上的一列。播放引擎換成「從哪裡播放」，其餘與 `SceneSettings` 同名。 */
+/**
+ * One row on screen. The playback engine becomes "where it plays"; the rest have the same names as
+ * in `SceneSettings`.
+ */
 export type Item = 'play' | Exclude<keyof SceneSettings, 'engine'>;
-/** 依畫面順序，影響最大的在前面。 */
+/** In screen order, most impactful first. */
 const ITEMS: Item[] = [
   'play',
   'start',
@@ -33,7 +36,7 @@ const ITEMS: Item[] = [
   'microphone',
   'public_api',
 ];
-/** 目前情境沒有改過時，列出這幾項目前的樣子。 */
+/** When the current scenario has not been changed, list how these items currently are. */
 export const MAIN: Item[] = [
   'play',
   'start',
@@ -55,16 +58,19 @@ type Flag =
   | 'microphone'
   | 'public_api';
 
-/** 只列出真的不同的項目。`noMonitor`：聲音由擴大機處理，監聽設定不會有作用。 */
+/**
+ * List only items that really differ. `noMonitor`: the amplifier handles the sound, so monitor
+ * settings have no effect.
+ */
 export function diff(a: Side, b: Side, noMonitor = false): Item[] {
   return ITEMS.filter((x) => {
     if (x === 'play') return a.native !== b.native;
-    // 不用這台的麥克風時沒有東西可以監聽。
+    // With this computer's microphone unused there is nothing to monitor.
     if (x === 'monitor' && (noMonitor || !b.settings.microphone)) return false;
     return (a.settings[x] ?? null) !== (b.settings[x] ?? null);
   });
 }
-/** 換成使用者看得懂的說法。 */
+/** Turn into wording users understand. */
 export function word(x: Item, v: Side): string {
   const s = v.settings;
   switch (x) {
@@ -87,7 +93,7 @@ export function word(x: Item, v: Side): string {
 export const flag = (x: Flag, on: boolean) => t(`scene.${on ? 'on' : 'off'}.${x}`);
 export const isFlag = (x: Item): x is Flag =>
   !['play', 'start', 'monitor', 'https', 'max_per_person', 'show_result_ms'].includes(x);
-/** 套用調整後的樣子。 */
+/** How it looks after applying the adjustments. */
 export const adjusted = (v: Side, e: Partial<SceneSettings>): Side => ({
   native: e.engine ? e.engine === 'native' : v.native,
   settings: { ...v.settings, ...e },

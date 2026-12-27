@@ -6,16 +6,20 @@ use kara_dsp::{Leak, PitchDetector, sung_lag};
 
 /// What [`Voice::delay_ms`] accepts.
 const MOST_MS: f64 = 500.0;
-/// Singers are early or late by themselves. Only from here on it is certain that the devices have a part in it.
+/// Singers are early or late by themselves. Only from here on it is certain that the devices have a
+/// part in it.
 const HABIT_MS: f64 = 60.0;
-/// When the voice is this far from the music that the same microphone picked up, one of the two is something else.
+/// When the voice is this far from the music that the same microphone picked up, one of the two is
+/// something else.
 const ODD_MS: f64 = 150.0;
 
-/// Music in another key or at another speed takes much longer to make than to compare, so then this much has to do, in frames.
+/// Music in another key or at another speed takes much longer to make than to compare, so then this
+/// much has to do, in frames.
 const ENOUGH: i64 = 72 * SAMPLE_RATE as i64;
 const PIECE: usize = BLOCK * 16;
 
-/// Finds the `delay_ms` that puts a voice in its place. Takes one to two seconds for a song of 4 minutes.
+/// Finds the `delay_ms` that puts a voice in its place. Takes one to two seconds for a song of 4
+/// minutes.
 pub fn delay(
     paths: &SongPaths,
     raw: &Path,

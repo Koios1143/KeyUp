@@ -1,4 +1,4 @@
-//! 選歌畫面用的旋律輪廓與拍點。
+//! Melody contour and beats for the song selection screen.
 mod common;
 use common::*;
 use reqwest::{Method, header};
@@ -11,7 +11,8 @@ fn edit(p: &std::path::Path, f: impl FnOnce(&mut Value)) {
     std::fs::write(p, v.to_string()).unwrap();
 }
 
-/// 較早匯入的歌在啟動時補上輪廓；手動改過的難度不變，也不給原因。
+/// Songs imported earlier get contours filled in at startup; a hand-set difficulty is unchanged and
+/// gets no reasons.
 #[tokio::test]
 async fn old_songs_get_a_contour_once() {
     let dir = temp();
@@ -52,7 +53,7 @@ async fn old_songs_get_a_contour_once() {
         "a difficulty set by hand has no reasons"
     );
     assert_eq!(c["contour"], Value::Null);
-    // 寫進歌曲包，下次啟動不用再算
+    // Written into the song package, so the next startup need not compute it again
     let on_disk: Value =
         serde_json::from_slice(&std::fs::read(s.dir.join("library/song-0/song.json")).unwrap())
             .unwrap();
@@ -80,20 +81,21 @@ async fn beats_are_served_without_the_offset() {
     assert!(beats.len() > 8 && down.iter().eq(beats.iter().step_by(4)), "{v}");
     assert_eq!(v.as_object().unwrap().len(), 2);
     assert_eq!(get(Some(&tag)).await.status(), 304);
-    // 編輯器不認得小節線，存檔後仍然保留；位移不影響拍點
+    // The editor does not know about bar lines, but they are kept after saving; an offset does not
+    // affect beats
     let mut ch = s.get("/songs/song-0/chart", Some(&o)).await.1;
     ch.as_object_mut().unwrap().remove("downbeats_ms");
     ch["offset_ms"] = json!(250);
     assert_eq!(s.call(Method::PUT, "/songs/song-0/chart", Some(&o), ch.clone()).await.0, 200);
     assert_eq!(get(Some(&tag)).await.json::<Value>().await.unwrap(), v);
-    // 拍點改了，舊的小節線就不能用
+    // The beats changed, so the old bar lines cannot be used
     ch["beats_ms"] = json!([0, 500]);
     assert_eq!(s.call(Method::PUT, "/songs/song-0/chart", Some(&o), ch).await.0, 200);
     assert_eq!(
         get(None).await.json::<Value>().await.unwrap(),
         json!({"beats_ms": [0, 500], "downbeats_ms": []})
     );
-    // 較早匯入的歌沒有小節線，沒有譜面的歌是空的
+    // Songs imported earlier have no bar lines, and songs without a chart are empty
     edit(&s.dir.join("library/song-1/chart.json"), |v| {
         v.as_object_mut().unwrap().remove("downbeats_ms");
     });

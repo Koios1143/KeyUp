@@ -80,8 +80,12 @@
     drag = $state<number | null>(null),
     box = $state<HTMLElement>(),
     lock = $state(readFlag('kara_lockscreen')),
-    /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
-  /** 接力時每個人連續的句子；分配和歌詞對不上時沒有。 */
+    /** Whether this phone shows the reaction buttons */
+    emoji = $state(readFlag('kara_reactions'));
+  /**
+   * The consecutive lines of each person in a relay; empty when the assignment does not match the
+   * lyrics.
+   */
   const turns = $derived.by(() => {
     const c = chart && applyPlan(chart, cur?.relay?.plan);
     return c && c !== chart ? turnsOf(c) : [];
@@ -140,7 +144,8 @@
       mediaStop();
     };
   });
-  // 每次操作都會收到整個房間，歌曲資料也是新的物件；真的換歌才清掉歌詞，不然畫面會閃一下。
+  // Every operation delivers the whole room, so the song data is a new object each time; clear the
+  // lyrics only when the song really changes, otherwise the screen flickers.
   const songId = $derived(song?.id),
     hasLyrics = $derived(!!song?.readiness.lyrics);
   $effect(() => {
@@ -153,7 +158,9 @@
     chartState = 'loading';
     let on = true,
       again: ReturnType<typeof setTimeout> | undefined;
-    // 沒有登入也能留在房間裡，但讀不到歌詞（訪客的登入一天沒用就會過期），再試也一樣。其他原因過一會兒再試。
+    // Without being signed in it is possible to stay in the room but not to read the lyrics (a
+    // guest sign-in expires after a day of disuse), and retrying gives the same result. For other
+    // causes, retry after a while.
     const get = () => {
       clearTimeout(again);
       void api.chart(id).then(
@@ -196,7 +203,7 @@
     untrack(media);
   });
 
-  /** 可能被伺服器拒絕的動作：先檢查，再送出。 */
+  /** An action the server may refuse: check first, then send. */
   function cut(m: ClientMessage) {
     if (whyCut) {
       toast(whyCut, 'bad');
@@ -250,7 +257,7 @@
     try {
       localStorage.setItem('kara_reactions', on ? '1' : '0');
     } catch {
-      /* 略 */
+      /* Ignore */
     }
   }
   function setLock(on: boolean) {
@@ -258,7 +265,7 @@
     try {
       localStorage.setItem('kara_lockscreen', on ? '1' : '0');
     } catch {
-      /* 略 */
+      /* Ignore */
     }
     if (on) void mediaStart().then(media);
     else mediaStop();
@@ -686,7 +693,10 @@
     color: var(--warn);
     font-size: var(--t-sm);
   }
-  /* 歌詞長短不同時，這一塊的高度與目前這句的位置都不能變，否則下面的按鈕會跟著上下跳。 */
+  /*
+   * This block's height and the position of the current line must not change with lyric length,
+   * otherwise the buttons below jump up and down.
+   */
   .ly {
     --tall: 216px;
     position: relative;
@@ -716,7 +726,10 @@
     justify-items: start;
     gap: 12px;
   }
-  /* 疊在歌詞區的右下角，不佔高度，出現時其他按鈕才不會移動 */
+  /*
+   * Overlaid on the bottom right of the lyrics area and takes no height, so other buttons do not
+   * move when it appears.
+   */
   .jump {
     position: relative;
     z-index: 1;
@@ -955,7 +968,7 @@
     position: relative;
     flex: 1;
   }
-  /* 手機的分頁就有待唱清單 */
+  /* On phones, the tabs already include the queue */
   @media (max-width: 759px) {
     .qbox,
     .react .q {
@@ -1042,7 +1055,7 @@
       max-width: 420px;
     }
   }
-  /* 手機橫放 */
+  /* Phone held in landscape */
   @media (min-width: 560px) and (max-height: 520px) {
     .jump {
       grid-area: 3 / 1;

@@ -3,6 +3,6 @@ import type { ApiError } from "./ApiError";
 import type { SyncState } from "./SyncState";
 
 /**
- * 從運算主機把歌單下載到本機的進度。
+ * Progress of downloading playlists from the compute host to this computer.
  */
 export type ComputeSync = { state: SyncState, playlist_ids: Array<string>, done: number, total: number, bytes_done: number, bytes_total: number, eta_ms?: number | null, error?: ApiError | null, };

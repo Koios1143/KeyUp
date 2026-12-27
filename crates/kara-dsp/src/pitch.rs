@@ -1,5 +1,5 @@
-//! Streaming monophonic pitch detection (McLeod pitch method, NSDF via FFT), for microphones together with a small
-//! network that knows voices.
+//! Streaming monophonic pitch detection (McLeod pitch method, NSDF via FFT), for microphones
+//! together with a small network that knows voices.
 
 use crate::ear::{Ear, Heard};
 use crate::fft::{C32, RealFft};
@@ -16,15 +16,15 @@ const VOICE_ON: f32 = 0.78;
 const VOICE_OFF: f32 = 0.62;
 /// Cost per octave of lag: a peak at twice the period must be clearly better to win.
 const OCTAVE_COST: f32 = 0.05;
-/// Noise, hum and music in the microphone lower all peaks and make their heights random, so then a longer lag has to be
-/// better by more.
+/// Noise, hum and music in the microphone lower all peaks and make their heights random, so then a
+/// longer lag has to be better by more.
 const DOUBT_COST: f32 = 0.5;
-/// A voice does not leap an octave and back within 10 ms, but its period also shows at two, three and four times its
-/// length, and noise or music in the microphone lets one or the other win. So every peak carries what speaks for the
-/// line that leads to it, and a leap costs this much.
+/// A voice does not leap an octave and back within 10 ms, but its period also shows at two, three
+/// and four times its length, and noise or music in the microphone lets one or the other win. So
+/// every peak carries what speaks for the line that leads to it, and a leap costs this much.
 ///
-/// In a clean voice the peaks can be trusted at once, so there a leap costs only the first part of it. The full cost
-/// is reached when the best peak is this much lower than a perfect one.
+/// In a clean voice the peaks can be trusted at once, so there a leap costs only the first part of
+/// it. The full cost is reached when the best peak is this much lower than a perfect one.
 const LEAP: f32 = 0.4;
 const LEAP_CLEAN: f32 = 0.0;
 const LEAP_DOUBT: f32 = 0.08;
@@ -38,17 +38,20 @@ const EAR_EVERY: u32 = 2;
 /// How sure the ear has to be to start and to keep a voiced run.
 const EAR_ON: f32 = 0.5;
 const EAR_OFF: f32 = 0.4;
-/// It also hears notes in wind and rumble. So there has to be some period, or the ear has to be very sure.
+/// It also hears notes in wind and rumble. So there has to be some period, or the ear has to be
+/// very sure.
 const EAR_PERIOD: f32 = 0.3;
 const EAR_CERTAIN: f32 = 0.8;
-/// The ear is overruled when some period is at least this clear, and that of its own note is worse by this much.
+/// The ear is overruled when some period is at least this clear, and that of its own note is worse
+/// by this much.
 const PERFECT: f32 = 0.97;
 const LACKING: f32 = 0.1;
-/// Without it, the period must be this clear: nearly perfect, and less so the more the ear believes in a voice. Clear
-/// periods alone are often an instrument from the loudspeaker.
+/// Without it, the period must be this clear: nearly perfect, and less so the more the ear believes
+/// in a voice. Clear periods alone are often an instrument from the loudspeaker.
 const ALONE: f32 = 0.97;
 const ALONE_BELIEF: f32 = 0.5;
-/// The period closest to what the ear hears gives the exact pitch. Others cost this much, in full from `EAR_FAR` on.
+/// The period closest to what the ear hears gives the exact pitch. Others cost this much, in full
+/// from `EAR_FAR` on.
 const EAR_PULL: f32 = 1.0;
 const EAR_NEAR: f32 = 0.5;
 const EAR_FAR: f32 = 2.5;
@@ -130,7 +133,8 @@ impl PitchDetector {
             if sample_rate.is_finite() { (sample_rate as f64).max(8000.0) } else { 48000.0 };
         let decim = ((in_rate / 16000.0).round() as usize).max(1);
         let rate = in_rate / decim as f64;
-        // Blackman low-pass, 3 kHz transition around 4 kHz: sung fundamentals plus enough harmonics.
+        // Blackman low-pass, 3 kHz transition around 4 kHz: sung fundamentals plus enough
+        // harmonics.
         let taps = ((5.5 * in_rate / 3000.0) as usize) | 1;
         let cutoff = (4000.0 / in_rate).min(0.45);
         let mid = (taps / 2) as f64;
@@ -187,17 +191,18 @@ impl PitchDetector {
         }
     }
 
-    /// With a small network that knows voices. It finds the right octave, and the singer below music or noise, for
-    /// about 5 % of one processor core. For microphones; a clean guide track does not need it.
+    /// With a small network that knows voices. It finds the right octave, and the singer below
+    /// music or noise, for about 5 % of one processor core. For microphones; a clean guide track
+    /// does not need it.
     pub fn listening(sample_rate: f32) -> Self {
         let mut d = Self::new(sample_rate);
         d.ear = Some(Box::new(Ear::new(d.in_rate)));
         d
     }
 
-    /// For a microphone with several voices or an echo in it: pitches to look for from now on, up to
-    /// four. If one of them is among the sounds (in any octave) it is reported, even when something
-    /// else is clearer. Pass nothing to go back to the clearest sound.
+    /// For a microphone with several voices or an echo in it: pitches to look for from now on, up
+    /// to four. If one of them is among the sounds (in any octave) it is reported, even when
+    /// something else is clearer. Pass nothing to go back to the clearest sound.
     pub fn set_expected(&mut self, midi: &[f32]) {
         self.expected = std::array::from_fn(|i| midi.get(i).copied().unwrap_or(f32::NAN));
     }
@@ -313,8 +318,8 @@ impl PitchDetector {
             let k = if rms_db < self.floor_db { 0.2 } else { 0.01 };
             self.floor_db += k * (rms_db - self.floor_db);
         }
-        // A window that only touches a note must not report it: the 16 ms around the reported instant
-        // need sound of their own. Keeps onsets and releases within a few ms of the truth.
+        // A window that only touches a note must not report it: the 16 ms around the reported
+        // instant need sound of their own. Keeps onsets and releases within a few ms of the truth.
         let edge = w * 3 / 10;
         let core = &self.buf[self.fill - w + edge..self.fill - edge];
         let core_db = power_db(core.iter().map(|v| v * v).sum::<f32>() / core.len() as f32);
@@ -380,7 +385,8 @@ impl PitchDetector {
             .map(|i| n[i])
             .fold(0.0f32, f32::max);
         let doubt = (1.0 - top).max(0.0);
-        // A nearly perfect period that the ear's note does not have: a low voice with a weak fundamental, heard an octave up.
+        // A nearly perfect period that the ear's note does not have: a low voice with a weak
+        // fundamental, heard an octave up.
         let heard = heard.filter(|h| {
             let at = self.rate as f32 / midi_to_hz(h.midi);
             let own = (at * 0.965) as usize..=((at * 1.035) as usize + 1).min(self.max_lag);
@@ -399,7 +405,8 @@ impl PitchDetector {
             if height >= EXPECTED_ON
                 && self.is_expected(hz_to_midi(self.rate as f32 / i as f32))
                 && wanted.is_none_or(|b| height - OCTAVE_COST * (i as f32 / b.0 as f32).log2() > b.1)
-                // A sound also repeats after two or three of its periods, which would be another note.
+                // A sound also repeats after two or three of its periods, which would be another
+                // note.
                 && !(2..=6).any(|k| {
                     let at = i as f32 / k as f32;
                     at >= self.min_lag as f32 && ((at - 1.0) as usize..=(at + 1.0) as usize + 1).any(|j| n[j] > height * MULTIPLE)
@@ -443,7 +450,8 @@ impl PitchDetector {
         }
         let Some((lag, _)) = wanted.or(best) else { return heard.map(|h| given(self, h)) };
         let mut pos = lag as f32;
-        // Wide steps: the peak is symmetric, and dividing by a small step amplifies interpolation error.
+        // Wide steps: the peak is symmetric, and dividing by a small step amplifies interpolation
+        // error.
         for step in [1.0f32, 0.8, 0.8] {
             let (a, b, c) = (self.interp(pos - step), self.interp(pos), self.interp(pos + step));
             let curve = a - 2.0 * b + c;

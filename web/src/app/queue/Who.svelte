@@ -9,7 +9,10 @@
   import GuestTools from './GuestTools.svelte';
   import { peopleOf, toggleSinger } from './queue';
 
-  /** 選擇誰要唱。點名字加入，再點一次移除，至少保留一位。`max` 是人數上限；多人時名字前面是舞台上的顏色。 */
+  /**
+   * Choose who sings. Tap a name to add, tap again to remove, keeping at least one. `max` is the
+   * limit; with several people, the color before each name is theirs on the stage.
+   */
   let {
     singers,
     max,
@@ -20,7 +23,8 @@
     singers: SingerSlot[];
     max: number;
     disabled?: boolean;
-    /** 接力時移除一個人，其他人的句子不變 */ keep?: boolean;
+    /** Removing someone from a relay leaves the others' lines unchanged */
+    keep?: boolean;
     onchange: (s: SingerSlot[]) => void;
   } = $props();
   let editing = $state<Profile | null>(null);

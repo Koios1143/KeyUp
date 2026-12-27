@@ -547,8 +547,8 @@ fn says_something(word: &str) -> bool {
         && !MASH.is_match(word)
 }
 
-/// Whether a file name says anything about the song. `audio.mp3`, `Track 01`, `錄音 (3)`,
-/// numbers, dates, ids and keyboard mash do not.
+/// Whether a file name says anything about the song. `audio.mp3`, `Track 01`, `錄音 (3)`, numbers,
+/// dates, ids and keyboard mash do not.
 pub fn is_meaningful_name(name: &str) -> bool {
     useful_name(name).is_some_and(|s| !looks_like_id(&s))
 }

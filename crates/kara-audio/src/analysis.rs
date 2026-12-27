@@ -403,7 +403,8 @@ impl Analysis {
                             out: vec![],
                         };
                         m.guard.set_latency_ms(m.canceller.latency_ms());
-                        // Neither a change of device nor a lost connection may cost the score so far.
+                        // Neither a change of device nor a lost connection may cost the score so
+                        // far.
                         if let Some(b) = before {
                             (m.seats, m.sang, m.howling) = (b.seats, b.sang, b.howling);
                         }

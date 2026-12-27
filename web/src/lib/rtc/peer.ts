@@ -20,8 +20,9 @@ const HELLO_MS = [1500, 3000, 5000, 10_000],
   RESET_MS = 12_000;
 
 /**
- * 一條點對點連線。採用標準的 perfect negotiation；
- * 為了避免兩邊同時加軌造成重複的 m-line，一律由 impolite 方發出第一個 offer。
+ * One peer-to-peer connection. Uses standard perfect negotiation;
+ * to avoid duplicate m-lines from both sides adding tracks at once, the impolite side always makes
+ * the first offer.
  */
 export class Peer {
   pc: RTCPeerConnection | null = null;
@@ -56,11 +57,11 @@ export class Peer {
     this.greet();
   }
 
-  // ---- 建立 ----
+  // ---- Setup ----
   private post(m: Body) {
     this.on.send({ ...m, s: this.sid, r: this.remote } as Signal);
   }
-  /** 對方可能還沒開啟，所以持續打招呼直到連上。 */
+  /** The other side may not be open yet, so keep greeting until connected. */
   private greet() {
     clearTimeout(this.hiTimer);
     if (this.state === 'closed') return;
@@ -126,7 +127,7 @@ export class Peer {
           d: { type: pc.localDescription.type, sdp: pc.localDescription.sdp },
         });
     } catch {
-      /* 狀態已改變，下一次協商會重來 */
+      /* The state has changed; the next negotiation starts over */
     } finally {
       this.makingOffer = false;
     }
@@ -157,12 +158,12 @@ export class Peer {
       );
     }
   }
-  /** 換網路時重新找路，不中斷既有連線。 */
+  /** Find a new route after switching networks without dropping the existing connection. */
   restart() {
     if (this.pc && this.pc.signalingState !== 'closed') this.pc.restartIce();
     else this.greet();
   }
-  /** 整條重來。對方看到新的代號也會重來。 */
+  /** Restart the whole connection. The other side restarts too when it sees a new id. */
   reset() {
     this.drop();
     this.sid = newSid();
@@ -195,7 +196,7 @@ export class Peer {
     this.set('closed');
   }
 
-  // ---- 交涉 ----
+  // ---- Negotiation ----
   receive(m: Signal) {
     this.queue = this.queue
       .then(() => this.handle(m))
@@ -266,7 +267,7 @@ export class Peer {
         }
     }
   }
-  /** 對方是新的一次連線（第一次見面，或重新整理過）。 */
+  /** The other side is a new connection (first meeting, or it was reloaded). */
   private meet(sid: string) {
     if (this.pc && this.remote) {
       this.drop();
@@ -276,7 +277,7 @@ export class Peer {
     this.post({ t: 'hi' });
   }
 
-  // ---- 傳送 ----
+  // ---- Sending ----
   async setTrack(track: MediaStreamTrack | null) {
     if (track === this.track) return;
     this.track = track;
@@ -304,7 +305,7 @@ export class Peer {
     this.send(packPitch(part, frames));
   }
 
-  /** 每秒一次：讀統計並調整位元率。 */
+  /** Once a second: read the stats and adjust the bitrate. */
   async poll(): Promise<Sample | null> {
     const pc = this.pc;
     if (!pc || pc.connectionState !== 'connected') return (this.sample = null);

@@ -1,5 +1,6 @@
-//! Live, remix, cover, TV size and the like, from `examples/versions.json`: names made up for these tests. The title
-//! model reads the same titles with `cargo run -p kara-pipeline --example titles -- examples/versions.json`.
+//! Live, remix, cover, TV size and the like, from `examples/versions.json`: names made up for these
+//! tests. The title model reads the same titles with
+//! `cargo run -p kara-pipeline --example titles -- examples/versions.json`.
 
 use crate::{
     adapters,

@@ -1,4 +1,5 @@
-//! Songs that somebody asks for at a party: the name is asked during the download, and nothing waits for anybody.
+//! Songs that somebody asks for at a party: the name is asked during the download, and nothing
+//! waits for anybody.
 use crate::testing::*;
 use kara_core::*;
 use kara_ml::{TitleAnswer, Work};
@@ -45,7 +46,8 @@ async fn the_name_is_asked_while_the_song_is_downloaded() {
         "a phrase to search for: {:?}",
         q.guesses
     );
-    // Right as it is: the title is not read again, the lyrics are searched once, and there is nothing left to ask.
+    // Right as it is: the title is not read again, the lyrics are searched once, and there is
+    // nothing left to ask.
     let j = r.p.answer_info(&id, "Song", "Singer", None, None).unwrap();
     assert!(j.id == id && j.asks_name.is_none());
     r.script.release();
@@ -131,7 +133,8 @@ async fn nobody_has_to_answer() {
 
 #[tokio::test]
 async fn who_is_asked() {
-    // Not when it was switched off, not when the name was typed in, and not about songs that are only imported.
+    // Not when it was switched off, not when the name was typed in, and not about songs that are
+    // only imported.
     for (mode, typed, room) in [
         (ConfirmMode::Never, false, true),
         (ConfirmMode::Unsure, false, true),

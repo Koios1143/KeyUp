@@ -8,7 +8,10 @@ const CACHE = 'kara_skins',
   OFF = 'kara_skin_off',
   SPREAD_MS = 800;
 const EMPTY: Skins = { active: { id: null, off: [] }, items: [] };
-/** 上次的清單，開頁時先用，才不會先閃過內建的外觀。只留用得到的。 */
+/**
+ * The last list, used first when the page opens so the built-in look does not flash. Keeps only
+ * what is needed.
+ */
 function cached(): Skins {
   try {
     return { ...EMPTY, ...JSON.parse(localStorage.getItem(CACHE) ?? '{}') };
@@ -16,7 +19,10 @@ function cached(): Skins {
     return EMPTY;
   }
 }
-/** `?skin=off` 在這個分頁關掉 skin，換頁與重新整理後仍然關著；`?skin=on` 打開。 */
+/**
+ * `?skin=off` turns the skin off in this tab, and it stays off across page changes and reloads;
+ * `?skin=on` turns it on.
+ */
 function turnedOff(): boolean {
   try {
     const q = new URLSearchParams(location.search).get('skin');
@@ -29,14 +35,18 @@ function turnedOff(): boolean {
 }
 
 /**
- * 目前的 skin。所有畫面都從 `skin.look` 讀外觀；`prefs.ui` 是使用者自己的設定，只有設定頁與舞台的外觀面板會讀寫它。
- * 帳號自己選的優先，沒選過就跟著主機。
+ * The current skin. Every screen reads its appearance from `skin.look`; `prefs.ui` is the user's
+ * own setting, read and written only by the settings page and the appearance panel on the stage.
+ * The account's own choice takes precedence; if none was made, follow the host.
  */
 class SkinState {
   list = $state.raw<Skins>(cached());
-  /** 讀過一次清單 */ loaded = $state(false);
-  /** 這個分頁關掉 skin */ off = $state(turnedOff());
-  /** 管理頁的預覽：只用在預覽的框架裡 */ forced = $state.raw<{
+  /** The list has been read once */
+  loaded = $state(false);
+  /** This tab turned the skin off */
+  off = $state(turnedOff());
+  /** Preview from the management page: used only inside the preview frame */
+  forced = $state.raw<{
     skin: Skin | null;
     off: SkinPart[];
   } | null>(null);
@@ -51,12 +61,12 @@ class SkinState {
   readonly disabled = $derived<SkinPart[]>(this.forced?.off ?? this.choice.off);
   readonly look = $derived(overlay(prefs.ui, this.current, this.disabled));
   private parts = $derived(this.current ? partsOf(this.current) : null);
-  /** 這個部分正由 skin 決定，自己的設定暫時沒有作用。 */
+  /** This part is decided by the skin, so your own setting has no effect for now. */
   rules(p: SkinPart): boolean {
     return !!this.parts?.has(p) && !this.disabled.includes(p);
   }
 
-  /** 這一個設定由 skin 決定，改自己的也看不出差別。 */
+  /** This setting is decided by the skin, so changing your own makes no visible difference. */
   controls(p: 'lyrics' | 'pitch', key: string): boolean {
     return (
       this.rules(p) &&
@@ -71,7 +81,7 @@ class SkinState {
       const l = await api.skins();
       if (n === this.turn) this.put(l);
     } catch {
-      /* 還沒登入，或連線中斷；重新連線後再讀一次 */
+      /* Not signed in yet or disconnected; read again after reconnecting */
     }
   }
   put(l: Skins) {
@@ -85,10 +95,10 @@ class SkinState {
         JSON.stringify({ active: l.active, items: l.items.filter((s) => ids.includes(s.id)) }),
       );
     } catch {
-      /* 略 */
+      /* Ignore */
     }
   }
-  /** 清單裡的一個換成新的內容。 */
+  /** Replace one entry of the list with new content. */
   swap(s: Skin) {
     const has = this.list.items.some((x) => x.id === s.id);
     this.put({
@@ -110,17 +120,17 @@ class SkinState {
     socket.on('skins_changed', soon);
     socket.on('welcome', soon);
   }
-  /** 整台主機的舞台用哪個 skin。只有擁有者可以改。 */
+  /** Which skin the stages of the whole host use. Only the owner can change it. */
   async forHost(c: SkinChoice) {
     await api.patchSettings({ skin: c } as never);
     this.put({ ...this.list, active: c });
   }
-  /** 只改自己的畫面；null 是跟著主機。沒有登入時存在這台裝置。 */
+  /** Change only your own screens; null follows the host. Stored on this device when signed out. */
   forMe(c: SkinChoice | null) {
     prefs.ui.skin = c;
     prefs.save();
   }
-  /** 這幾個部分改用自己的設定。 */
+  /** Use your own settings for these parts. */
   useOwn(parts: SkinPart[]) {
     this.forMe({
       id: this.choice.id,
@@ -133,14 +143,14 @@ class SkinState {
       if (this.off) sessionStorage.setItem(OFF, '1');
       else sessionStorage.removeItem(OFF);
     } catch {
-      /* 略 */
+      /* Ignore */
     }
   }
 
-  // ---- 掛到頁面上 ----
+  // ---- Attaching to the page ----
   private face: FontFace | null = null;
   private link: HTMLLinkElement | null = null;
-  /** 歌詞字型。載入前先用內建的黑體。 */
+  /** Lyric font. The built-in sans-serif is used until it loads. */
   loadFont() {
     const s = this.current,
       f =
@@ -152,7 +162,7 @@ class SkinState {
     if (this.face) document.fonts.delete(this.face);
     this.face = null;
     if (!name) return;
-    // 粗細寫成範圍，瀏覽器才不會把單一粗細的字型再加粗一次
+    // The weight is written as a range so the browser does not embolden a single-weight font again
     const face = new FontFace(name, `url("${fileOf(s!, f!.path)}")`, {
       weight: '100 900',
       display: 'swap',
@@ -162,8 +172,9 @@ class SkinState {
     void face.load().catch(() => {});
   }
   /**
-   * `style.css`。不套用的頁面上整個拿掉，不能只是停用：還在載入的樣式設成 `disabled` 之後，Chrome 有時仍會套用。
-   * 內容一直留在瀏覽器的快取裡，回來時不必重新下載。
+   * `style.css`. Removed entirely on pages that do not apply it, not just disabled: after a
+   * still-loading stylesheet is set to `disabled`, Chrome sometimes applies it anyway.
+   * The content stays in the browser cache, so it need not be downloaded again on return.
    */
   style(path: string) {
     const s = this.current,
@@ -175,7 +186,8 @@ class SkinState {
       return;
     }
     if (this.link?.getAttribute('href') === url) return;
-    // 舊的留到新的載入完成，換版本時才不會閃過沒有樣式的畫面
+    // Keep the old one until the new one has loaded, so switching versions does not flash an
+    // unstyled screen
     const l = document.createElement('link');
     l.rel = 'stylesheet';
     l.href = url;

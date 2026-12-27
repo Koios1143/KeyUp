@@ -16,9 +16,12 @@
   const link = $derived(inviteUrl(room, session.info, location)),
     code = $derived(qrPath(link.url)),
     short = $derived(link.url.replace(/^https?:\/\//, ''));
-  /** 線上房間才邀請外面的人；已經有自己的網址就不需要另外建立連結。 */
+  /**
+   * Only online rooms invite outside people; with a custom URL already set up there is no need to
+   * create a link.
+   */
   const outside = $derived(isOnline(room) && !session.info?.own_url);
-  /** 沒有 HTTPS 時瀏覽器不提供剪貼簿 API，改用選取複製。 */
+  /** Without HTTPS the browser provides no clipboard API, so copy by selecting the text. */
   async function copy() {
     let ok = false;
     try {

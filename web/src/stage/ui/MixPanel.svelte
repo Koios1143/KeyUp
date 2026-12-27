@@ -17,7 +17,8 @@
     can,
     loops = true,
   }: {
-    /** 能不能設定循環，會影響全場 */ loops?: boolean;
+    /** Whether a loop can be set, which affects everyone */
+    loops?: boolean;
     can: boolean;
     simple: boolean;
     onmic: () => void;

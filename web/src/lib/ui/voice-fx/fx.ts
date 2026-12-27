@@ -1,6 +1,6 @@
 import type { FxPreset, HarmonyKind, ReverbKind, VoiceFx } from '@/lib/api/types';
 
-/** 可調整的效果。介面依播放環境隱藏做不到的項目。 */
+/** Adjustable effects. The interface hides what the playback environment cannot do. */
 export type FxFeature =
   'reverb' | 'echo' | 'eq' | 'compressor' | 'deesser' | 'tune' | 'harmony' | 'voice';
 export const FX_FEATURES: readonly FxFeature[] = [
@@ -28,7 +28,7 @@ export const PRESETS: readonly BuiltIn[] = [
   'tune',
   'robot',
 ];
-/** 以音準修正或變聲為主的組合，做不到時不提供。 */
+/** Presets built mainly on pitch correction or voice changing, not offered when unavailable. */
 export const NEEDS: Partial<Record<BuiltIn, FxFeature>> = { tune: 'tune', robot: 'tune' };
 
 const BASE: Omit<VoiceFx, 'preset'> = {
@@ -49,7 +49,10 @@ const BASE: Omit<VoiceFx, 'preset'> = {
   voice_shift: 0,
   voice_formant: 0,
 };
-/** 數值與 crates/kara-core/src/fx.rs 相同，fx.test.ts 會直接比對原始碼。 */
+/**
+ * Values are the same as crates/kara-core/src/fx.rs; fx.test.ts compares against the source
+ * directly.
+ */
 const DIFF: Record<BuiltIn, Partial<VoiceFx>> = {
   off: { compressor: 0, deesser: 0 },
   karaoke: {
@@ -99,7 +102,7 @@ export const presetFx = (p: FxPreset): VoiceFx => ({
   preset: p,
 });
 export const DEFAULT_FX: VoiceFx = presetFx('karaoke');
-/** 補上缺少的欄位（舊資料或其他版本存的設定）。 */
+/** Fill in missing fields (old data or settings saved by another version). */
 export const fullFx = (v: Partial<VoiceFx> | null | undefined): VoiceFx => ({
   ...DEFAULT_FX,
   ...v,

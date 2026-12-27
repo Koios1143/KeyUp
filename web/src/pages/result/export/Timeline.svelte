@@ -14,7 +14,10 @@
     type Room,
   } from '@/lib/take/range';
   import { stamp } from '@/lib/take/timing';
-  /** 整首歌的時間軸：拖兩端改範圍，拖中間移動整段，點一下跳到那裡。時間是歌曲毫秒，顯示的是成品的時間。 */
+  /**
+   * Timeline of the whole song: drag either end to change the range, drag the middle to move it,
+   * click to jump there. Times are song milliseconds; the times displayed are those of the output.
+   */
   let {
     range,
     end,
@@ -29,16 +32,19 @@
     ondrag,
     onseek,
   }: {
-    /** null 是整首 */ range: Range | null;
+    /** null means the whole song */
+    range: Range | null;
     end: number;
     rate: number;
     marks: Marks;
     lines: { start_ms: number; end_ms: number }[];
     sections: Section[];
     pos: number;
-    /** 還沒選過範圍時從哪裡開始 */ best: number;
+    /** Where to start when no range has been chosen yet */
+    best: number;
     onrange: (r: Range | null) => void;
-    /** 剛改過的那一端，讓預覽跟著看 */ onedge: (ms: number) => void;
+    /** The end just changed, so the preview can follow it */
+    onedge: (ms: number) => void;
     ondrag: (on: boolean, side: 'a' | 'b') => void;
     onseek: (ms: number) => void;
   } = $props();
@@ -64,10 +70,13 @@
         g === 'b' ? 'b' : 'a',
       );
 
-  // ── 滑鼠與觸控 ──
+  // ── Mouse and touch ──
   let start: { id: number; x: number; from: Range; grip: Grip | null; moved: boolean } | null =
     null;
-  /** 範圍很窄時，把手往外側延伸，中間留給移動。 */
+  /**
+   * When the range is very narrow, the handles extend outward so that the middle is left for
+   * moving.
+   */
   function grip(x: number): Grip | null {
     const a = px(r[0]),
       b = px(r[1]),
@@ -138,7 +147,7 @@
     if (g !== 'all' || range) change(g, r, to, 240);
   }
 
-  // ── 常用的範圍 ──
+  // ── Common ranges ──
   const chorus = $derived(chorusOf(sections, marks, end, 0, null)),
     anchor = $derived(range ? range[0] : pos > 1000 ? pos : best),
     quick = $derived(

@@ -4,7 +4,7 @@
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { ICON } from './scene';
-  /** 目前的使用情境，按下去可以更換。只有擁有者看得到。 */
+  /** The current scenario; press to change it. Visible only to the owner. */
   const now = $derived(session.isOwner ? session.info?.scenario : null),
     Icon = $derived(now ? ICON[now] : null);
 </script>

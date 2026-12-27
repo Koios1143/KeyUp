@@ -3,7 +3,10 @@
   import { desktop, updates } from '@/lib/state/updates.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
-  /** 有新版本時詢問擁有者要不要更新。什麼時候出現由 updates.watch 決定。 */
+  /**
+   * Ask the owner whether to update when a new version is available. updates.watch decides when it
+   * appears.
+   */
   const u = $derived(updates.now),
     working = $derived(u?.state === 'downloading' || u?.state === 'installing');
   const part = $derived(
@@ -15,7 +18,7 @@
       : (updates.refused ?? (u?.state === 'failed' ? (u.offline ? 'offline' : 'failed') : null)),
   );
   const page = () => void desktop!.update!.page();
-  /** 剛出現時的點擊不算。 */
+  /** Clicks right after it appears do not count. */
   const act = (f: () => void) => () => {
     if (updates.settled) f();
   };

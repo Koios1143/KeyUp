@@ -1,6 +1,9 @@
-/** 與主機 `/api/v1/mic` 的封包格式與時鐘換算。見 docs/CONTRACTS.md。 */
+/** Packet format and clock conversion for the host's `/api/v1/mic`. See docs/CONTRACTS.md. */
 export const HEADER = 24;
-/** 小端：u16 版本、u16 樣本數、u32 取樣率、f64 第一個樣本的編號、f64 收音時間（主機毫秒，未知為 NaN）、i16 樣本。 */
+/**
+ * Little-endian: u16 version, u16 sample count, u32 sample rate, f64 number of the first sample,
+ * f64 capture time (host milliseconds, NaN if unknown), i16 samples.
+ */
 export function pack(
   x: Float32Array,
   rate: number,
@@ -24,11 +27,15 @@ export const db = (x: Float32Array) => {
   return Math.max(-120, 10 * Math.log10(s / Math.max(1, x.length) + 1e-12));
 };
 
-/** 音訊時鐘與電腦時鐘速度不同。取最近十秒內最早送達的一包推算每個樣本的時間，主執行緒忙碌造成的延遲就不會算進去。 */
+/**
+ * The audio clock and the computer clock run at different speeds. The time of each sample is
+ * estimated from the earliest arriving packet in the last ten seconds, so delays caused by a busy
+ * main thread are not counted.
+ */
 export class FrameClock {
   private slots: { at: number; min: number }[] = [];
   constructor(private rate: number) {}
-  /** `end` 是這包最後一個樣本之後的編號。 */
+  /** `end` is the number just after the last sample of this packet. */
   push(end: number, now: number) {
     const v = now - (end * 1000) / this.rate,
       s = this.slots.at(-1);
@@ -42,7 +49,7 @@ export class FrameClock {
     return Math.min(...this.slots.map((s) => s.min)) + (index * 1000) / this.rate;
   }
 }
-/** 主機時鐘減去本機時鐘，取往返最快的一次。 */
+/** Host clock minus local clock, taken from the fastest round trip. */
 export class HostClock {
   private seen: { rtt: number; offset: number }[] = [];
   push(sent: number, host: number, now: number) {

@@ -123,7 +123,8 @@ class Separator:
                 except Exception as e:
                     ladder.shrink(e)
                     Runtime.trim()
-                    # Finished audio reaches pos + half of the old size; restart with overlap over it.
+                    # Finished audio reaches pos + half of the old size; restart with overlap over
+                    # it.
                     pos = max(pos + half - ladder.size // 2, -(ladder.size // 2))
                     continue
                 win = np.sin(np.pi * (np.arange(c, dtype=np.float32) + 0.5) / c) ** 2 + 1e-6

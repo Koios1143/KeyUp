@@ -1,5 +1,6 @@
-//! From the text around a recording to the name of a song: what the title model read, the lyrics found with it, and
-//! the names to offer or to use once something confirms the song. Public for `examples/titles.rs`, which measures it.
+//! From the text around a recording to the name of a song: what the title model read, the lyrics
+//! found with it, and the names to offer or to use once something confirms the song. Public for
+//! `examples/titles.rs`, which measures it.
 
 use crate::{
     Result, names,
@@ -29,11 +30,13 @@ pub fn reading(answer: &TitleAnswer, about: &TitleQuestion) -> Option<Reading> {
     let artist = answer.artist.clone().filter(|a| names::is_artist(a)).unwrap_or_default();
     let title = answer.title.clone().filter(|t| names::known(t, &artist))?;
     let mut aliases = vec![];
-    // "Tin Harbor - Under Cover" read as "Tin Harbor" by "Tin Harbor": the rules know better which part is which.
+    // "Tin Harbor - Under Cover" read as "Tin Harbor" by "Tin Harbor": the rules know better which
+    // part is which.
     if names::same(&title, &artist) {
         return None;
     }
-    // The channel may be the singer or anybody else, so it helps to search but is not a name to show.
+    // The channel may be the singer or anybody else, so it helps to search but is not a name to
+    // show.
     let artist = if artist.is_empty() || in_text(about, &artist) {
         artist
     } else {
@@ -49,7 +52,8 @@ pub fn reading(answer: &TitleAnswer, about: &TitleQuestion) -> Option<Reading> {
     }
     Some(Reading { title, artist, aliases })
 }
-/// The title to show: with the version that the text names, which the title model and the databases leave out.
+/// The title to show: with the version that the text names, which the title model and the databases
+/// leave out.
 pub fn titled(about: Option<&TitleQuestion>, title: &str) -> String {
     about
         .into_iter()
@@ -59,8 +63,9 @@ pub fn titled(about: Option<&TitleQuestion>, title: &str) -> String {
         .find(|t| t != title.trim())
         .unwrap_or_else(|| title.trim().into())
 }
-/// The singer to offer for a song of `artist`; if it is another one, nothing has confirmed it. The text of a cover often names the original singer, and the databases
-/// know no other one, but it is somebody else who sings here: the one the text says, or nobody.
+/// The singer to offer for a song of `artist`; if it is another one, nothing has confirmed it. The
+/// text of a cover often names the original singer, and the databases know no other one, but it is
+/// somebody else who sings here: the one the text says, or nobody.
 pub fn performer(port: &dyn LyricsPort, about: Option<&TitleQuestion>, artist: &str) -> String {
     let Some(q) = about else { return artist.into() };
     let Some(g) = [Some(&q.title), q.file_name.as_ref()]
@@ -76,8 +81,9 @@ pub fn performer(port: &dyn LyricsPort, about: Option<&TitleQuestion>, artist: &
     }
     g.performer.unwrap_or_default()
 }
-/// Whether the text of the video or file names the artist of a database entry, or one of several, like the voice actor
-/// behind a character: "Character(CV:Singer)". The name of the channel does not count.
+/// Whether the text of the video or file names the artist of a database entry, or one of several,
+/// like the voice actor behind a character: "Character(CV:Singer)". The name of the channel does
+/// not count.
 pub fn names_artist(about: Option<&TitleQuestion>, artist: &str) -> bool {
     about.is_some_and(|q| {
         artist
@@ -90,7 +96,8 @@ fn in_text(about: &TitleQuestion, artist: &str) -> bool {
     ground(&TitleQuestion { uploader: None, ..about.clone() }.texts(), artist).is_some()
 }
 
-/// Searches for lyrics by name. Only if nothing usable turns up, the title goes in as it was written.
+/// Searches for lyrics by name. Only if nothing usable turns up, the title goes in as it was
+/// written.
 pub async fn look_up(
     port: &dyn LyricsPort,
     q: &LyricQuery,
@@ -125,7 +132,8 @@ pub async fn look_up(
         Err(e) if e.is_cancelled() => return Err(e),
         Err(_) => return Ok(first),
     };
-    // The text holds more than the title, so a song of which it names both comes before others that sound alike.
+    // The text holds more than the title, so a song of which it names both comes before others that
+    // sound alike.
     let texts = about.texts();
     let rest = second.candidates.split_off(second.promising.min(second.candidates.len()));
     second.candidates.sort_by_key(|c| {
@@ -140,8 +148,9 @@ pub async fn look_up(
     Ok(second)
 }
 
-/// The spelling to use for a name from a lyrics database that also occurs in the text. Capitals and punctuation come
-/// from the database, Chinese characters stay as they are in the text (traditional or simplified).
+/// The spelling to use for a name from a lyrics database that also occurs in the text. Capitals and
+/// punctuation come from the database, Chinese characters stay as they are in the text (traditional
+/// or simplified).
 fn canonical(texts: &[&str], name: &str) -> Option<String> {
     let name = name.trim();
     ground(texts, name).map(|g| if g.chars().any(is_han) { g } else { name.to_string() })
@@ -174,8 +183,8 @@ pub struct Suggestion {
     pub origin: Option<LyricOrigin>,
 }
 
-/// The names worth offering, best first: songs that were found under the name that was read, that name itself, then
-/// whatever else was found.
+/// The names worth offering, best first: songs that were found under the name that was read, that
+/// name itself, then whatever else was found.
 pub fn suggest(
     port: &dyn LyricsPort,
     about: Option<&TitleQuestion>,
@@ -228,7 +237,8 @@ pub fn suggest(
     all
 }
 
-/// The other way round, if a file is called just "A - B": nothing tells which of the two is the title.
+/// The other way round, if a file is called just "A - B": nothing tells which of the two is the
+/// title.
 pub fn turned(port: &dyn LyricsPort, about: &TitleQuestion, read: &Reading) -> Option<Reading> {
     // An artist from a tag is one.
     if read.artist.is_empty()
@@ -252,7 +262,8 @@ pub fn turned(port: &dyn LyricsPort, about: &TitleQuestion, read: &Reading) -> O
     [Some(&about.title), about.file_name.as_ref()].into_iter().flatten().find_map(two)?;
     Some(Reading { title: read.artist.clone(), artist: read.title.clone(), aliases: vec![] })
 }
-/// [`confirmed`] for the names of a file in either order. `None` as well if there are songs for both.
+/// [`confirmed`] for the names of a file in either order. `None` as well if there are songs for
+/// both.
 pub fn confirmed_either<'a>(
     port: &dyn LyricsPort,
     about: &TitleQuestion,
@@ -266,9 +277,10 @@ pub fn confirmed_either<'a>(
     if this.is_some() && other.is_some() { None } else { this.or(other) }
 }
 
-/// The name of a song that nothing has listened to, with the database entry that confirms it: title and artist must
-/// both be those that were read, the artist must occur in the text, and the length be that of the recording. `None` if
-/// nothing does, or if another entry for this title names someone else who is in the text as well.
+/// The name of a song that nothing has listened to, with the database entry that confirms it: title
+/// and artist must both be those that were read, the artist must occur in the text, and the length
+/// be that of the recording. `None` if nothing does, or if another entry for this title names
+/// someone else who is in the text as well.
 pub fn confirmed<'a>(
     port: &dyn LyricsPort,
     about: &TitleQuestion,
@@ -292,8 +304,8 @@ pub fn confirmed<'a>(
                 && port.same_artist(&read.artist, &c.artist)
         })
         .find_map(|c| Some((c, singer(c)?)))?;
-    // The name of a series or a composer may stand next to that of the singer, and databases have songs under both.
-    // Side by side in the text they are one person: "米津玄師 Kenshi Yonezu".
+    // The name of a series or a composer may stand next to that of the singer, and databases have
+    // songs under both. Side by side in the text they are one person: "米津玄師 Kenshi Yonezu".
     let one = |a: &str, b: &str| {
         port.same_artist(a, b)
             || port.same_artist(b, a)
@@ -393,8 +405,8 @@ mod tests {
         assert_eq!(canonical_artist(&t, "The Killers、Someone").as_deref(), Some("The Killers"));
     }
 
-    /// Every recorded title, for a recording as long as any of the entries found: as the model read it, and with each
-    /// word of the text taken for the artist.
+    /// Every recorded title, for a recording as long as any of the entries found: as the model read
+    /// it, and with each word of the text taken for the artist.
     #[test]
     fn no_wrong_artist_is_confirmed() {
         let all = crate::testing::Recorded::all();

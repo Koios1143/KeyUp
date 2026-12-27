@@ -11,7 +11,7 @@ pub const SR: f32 = 44100.0;
 
 pub fn assets() -> PathBuf {
     std::env::var_os("KARA_TEST_ASSETS").map_or_else(
-        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../KaraokeDev-env/assets"),
+        || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.cache/assets"),
         PathBuf::from,
     )
 }

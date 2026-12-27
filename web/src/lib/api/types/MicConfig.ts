@@ -3,10 +3,10 @@ import type { VoiceFx } from "./VoiceFx";
 
 export type MicConfig = { id: string, device_id: string, 
 /**
- * 多聲道介面的聲道，從 0 起。
+ * Channel of a multichannel interface, starting from 0.
  */
 channel: number, label: string, gain_db: number, fx: VoiceFx, enabled: boolean, 
 /**
- * 固定使用者；null 則每首指定。
+ * Fixed user; null means assigned per song.
  */
 profile_id?: string | null, };

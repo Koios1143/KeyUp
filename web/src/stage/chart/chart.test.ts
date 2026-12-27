@@ -375,7 +375,8 @@ describe('one voice for two parts', () => {
           0,
         ),
       );
-  // 兩句同時：A 是 60、62，B 是 50、53、51，節奏不同；第三句單獨一人
+  // Two simultaneous lines: A sings 60, 62 and B sings 50, 53, 51 with a different rhythm; the
+  // third line is solo.
   const p = prepare(
       chart(
         [line('A', 0, 2000), line('B', 100, 1900, 'b'), line('C', 2000, 3000)],

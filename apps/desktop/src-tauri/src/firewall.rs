@@ -1,21 +1,25 @@
-//! 只讀取 Windows 防火牆的規則來說明狀況，不新增或修改規則。允許與否由使用者在 Windows 自己的視窗決定。
+//! Only reads the Windows firewall rules to describe the situation; never adds or changes rules.
+//! The user decides whether to allow access in the dialog that Windows shows.
 use serde::Serialize;
 #[cfg(any(windows, target_os = "linux", test))]
 use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[cfg_attr(not(windows), allow(dead_code))]
+#[allow(dead_code)] // Every system uses only some of them.
 pub enum Firewall {
     Allowed,
     Blocked,
-    /** 還沒決定，Windows 會詢問 */
+    /** Not decided yet, Windows will ask. */
     Undecided,
-    /** Linux 的 ufw 開著；讀取規則需要管理員權限，所以只能說明 */
+    /**
+     * ufw on Linux is on; reading its rules needs administrator rights, so this can only be
+     * explained.
+     */
     Ufw,
-    /** 同上，firewalld */
+    /** Same as above, for firewalld. */
     Firewalld,
-    /** 這個系統沒有檢查 */
+    /** Not checked on this system. */
     Unknown,
 }
 
@@ -30,7 +34,8 @@ pub fn status() -> Firewall {
         Err(_) => Firewall::Unknown,
     }
 }
-/// 手機連進來的網卡，現在套用哪一組防火牆設定。規則可能只允許其中一種網路。
+/// Which firewall profiles currently apply to the network adapters that phones connect through. A
+/// rule may allow only one kind of network.
 #[cfg(all(windows, feature = "embedded"))]
 fn profile() -> Option<&'static str> {
     use ::windows::Win32::{
@@ -43,7 +48,8 @@ fn profile() -> Option<&'static str> {
         },
     };
     let lan = kara_server::net::lan::adapter()?;
-    // SAFETY: 介面只在這個函式裡使用，先釋放才呼叫 CoUninitialize；執行緒已經用別的方式初始化時沿用。
+    // SAFETY: the interfaces are used only inside this function and are released before calling
+    // CoUninitialize; if the thread was already initialized another way, that is reused.
     unsafe {
         let ours = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let find = || {
@@ -94,8 +100,9 @@ fn ufw_enabled(conf: &str) -> bool {
     conf.lines().any(|l| l.trim().eq_ignore_ascii_case("ENABLED=yes"))
 }
 
-/// 規則是 `v2.31|Action=Allow|Active=TRUE|Dir=In|…|App=C:\…\karaoke.exe|…`。封鎖優先於允許。
-/// 沒有 `Profile=` 的規則適用於所有網路；`profile` 不明時每條規則都算。
+/// A rule looks like `v2.31|Action=Allow|Active=TRUE|Dir=In|…|App=C:\…\karaoke.exe|…`. Block takes
+/// precedence over allow. A rule without `Profile=` applies to all networks; when `profile` is
+/// unknown, every rule counts.
 #[cfg(any(windows, test))]
 fn judge(rules: impl Iterator<Item = String>, exe: &Path, profile: Option<&str>) -> Firewall {
     let exe = exe.to_string_lossy().to_lowercase();
@@ -160,7 +167,8 @@ mod tests {
             Firewall::Undecided
         );
     }
-    /// 使用者在 Windows 的詢問裡只勾選私人網路時，系統留下這兩條規則。
+    /// These are the two rules the system keeps when the user ticks only private networks in the
+    /// Windows prompt.
     #[test]
     fn a_rule_counts_only_for_its_networks() {
         let rule = |a: &str, p: &str| {

@@ -3,7 +3,8 @@ import { meterLevel } from './voices';
 export type MicError = 'insecure' | 'denied' | 'missing' | 'busy' | 'unsupported';
 export type MicOptions = {
   deviceId?: string | null;
-  /** 用喇叭播放時開啟回音消除，會影響音質 */ speakers?: boolean;
+  /** Turn on echo cancelling when playing through speakers; it affects sound quality */
+  speakers?: boolean;
 };
 export function micError(e: unknown): MicError {
   if (!isSecureContext) return 'insecure';
@@ -16,7 +17,7 @@ export function micError(e: unknown): MicError {
         ? 'busy'
         : 'unsupported';
 }
-/** 唱歌用收音：關閉所有語音處理，單聲道，盡量低延遲。 */
+/** Capture for singing: all voice processing off, mono, lowest possible latency. */
 export const constraints = ({
   deviceId,
   speakers = false,
@@ -32,7 +33,7 @@ export const constraints = ({
   } as MediaTrackConstraints,
 });
 
-/** 本機麥克風。裝置拔除時自動改用預設裝置。 */
+/** Local microphone. Switches to the default device automatically when the device is unplugged. */
 export class Mic {
   stream: MediaStream | null = null;
   private meter: AnalyserNode | null = null;
@@ -41,9 +42,13 @@ export class Mic {
   private opts: MicOptions = {};
   private owned = false;
   private job = 0;
-  /** 正在等授權：這時不自動換裝置 */ private asking = 0;
+  /** Waiting for permission: do not switch devices automatically now */
+  private asking = 0;
   private timer?: ReturnType<typeof setTimeout>;
-  /** 音軌換了（開啟、裝置變更）；null 代表麥克風沒了。新的音軌一律是開的，需要靜音就在這裡關掉。 */
+  /**
+   * The track changed (opened or device change); null means the microphone is gone. A new track is
+   * always enabled, so mute it here if needed.
+   */
   onchange: (t: MediaStreamTrack | null, error?: MicError) => void = () => {};
   ondevices: () => void = () => {};
   get track() {
@@ -55,7 +60,10 @@ export class Mic {
   get label() {
     return this.track?.label ?? '';
   }
-  /** 裝置回報的收音延遲；多數瀏覽器只回報緩衝長度，所以至少算 10 ms。 */
+  /**
+   * Capture latency reported by the device; most browsers report only the buffer length, so count
+   * at least 10 ms.
+   */
   get captureMs() {
     const s = this.track?.getSettings() as { latency?: number } | undefined;
     return Math.min(300, Math.max(10, (s?.latency ?? 0.01) * 1000));
@@ -64,7 +72,10 @@ export class Mic {
     return this.meter && this.track?.enabled ? meterLevel(this.meter) : 0;
   }
 
-  /** 開啟麥克風。等待授權時已經關閉、或又開了另一支：停掉晚到的這支並回傳 false。 */
+  /**
+   * Open the microphone. If it was closed, or another was opened, while waiting for permission:
+   * stop this late one and return false.
+   */
   async open(o: MicOptions = this.opts): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia)
       throw Object.assign(new Error('getUserMedia'), {
@@ -91,7 +102,10 @@ export class Mic {
     navigator.mediaDevices.addEventListener('devicechange', this.devices);
     return true;
   }
-  /** 使用別處已開啟的麥克風串流（例如舞台引擎）。關閉時不會停止它。 */
+  /**
+   * Use a microphone stream opened elsewhere (for example by the stage engine). Closing does not
+   * stop it.
+   */
   adopt(s: MediaStream, owned = false) {
     this.job++;
     this.release();
@@ -133,7 +147,8 @@ export class Mic {
         has = (id: string | null | undefined) =>
           !!id && list.some((d) => d.kind === 'audioinput' && d.deviceId === id);
       if (!this.stream || this.asking) return;
-      // 指定的裝置接回來就切回去；目前的裝置不見了就換。
+      // Switch back when the chosen device is reconnected; switch when the current device
+      // disappears.
       if ((want && want !== now && has(want)) || (now && !has(now)))
         await this.open(has(want) ? this.opts : { ...this.opts, deviceId: null }).catch((e) => {
           this.release();

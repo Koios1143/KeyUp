@@ -1,76 +1,78 @@
-//! Skin：疊在使用者自己的外觀設定上面的一層。關掉以後，原本的設定完全不變。
+//! Skin: a layer on top of the user's own appearance settings. Turning it off leaves the original
+//! settings completely unchanged.
 use crate::{Id, LyricLayout, PitchStyle, SongRow, UnixMs};
 
 model! {
-    /// skin 裡可以分別關掉的部分。關掉的部分用使用者自己的設定。
+    /// The parts of a skin that can be turned off separately. A part turned off uses the user's own
+    /// settings.
     pub enum SkinPart {
-        /// 評級圖。
+        /// Rank images.
         Ranks,
-        /// PERFECT、GREAT、GOOD 的圖。
+        /// The PERFECT, GREAT and GOOD images.
         Judges,
-        /// 舞台的背景圖。
+        /// Stage background images.
         StageBackgrounds,
-        /// 歌曲列表的背景圖。
+        /// Background image of the song list.
         ListBackground,
         LyricFont,
         Sounds,
-        /// 主題色、圓角與玻璃。
+        /// Theme colors, corner radius and glass.
         Colors,
         SongRow,
-        /// 歌詞的排版與顏色。
+        /// Lyric layout and colors.
         Lyrics,
-        /// 音高線的樣式與顏色。
+        /// Style and colors of the pitch guide.
         Pitch,
         Css,
     }
 }
 model! {
-    /// 選用哪個 skin。`id` 是 null 時用內建的外觀。
+    /// Which skin is selected. When `id` is null, the built-in appearance is used.
     #[derive(Default)]
     #[serde(default)]
     pub struct SkinChoice {
         pub id: Option<Id>,
-        /** 關掉的部分 */
+        /** The parts turned off. */
         pub off: Vec<SkinPart>,
     }
 }
 model! {
-    /// 歌詞。沒寫的欄位用使用者自己的設定。
+    /// Lyrics. Fields not written use the user's own settings.
     #[derive(Default)]
     #[serde(default)]
     pub struct SkinLyrics {
         pub layout: Option<LyricLayout>,
         pub scale: Option<f32>,
-        /// 外框粗細，0–20。
+        /// Outline thickness, 0-20.
         pub outline: Option<f32>,
         pub outline_color: Option<String>,
-        /// 還沒唱的字。
+        /// Characters not sung yet.
         pub unsung: Option<String>,
-        /// 還沒唱的字的不透明度，0–1。
+        /// Opacity of characters not sung yet, 0-1.
         pub idle_opacity: Option<f32>,
-        /// 唱過的字。沒寫時是演唱者的顏色。
+        /// Characters already sung. When not written, the singer's color.
         pub sung: Option<String>,
-        /// 字後面的陰影。
+        /// Shadow behind the characters.
         pub shadow: Option<bool>,
     }
 }
 model! {
-    /// 音高線。沒寫的欄位用使用者自己的設定。
+    /// Pitch guide. Fields not written use the user's own settings.
     #[derive(Default)]
     #[serde(default)]
     pub struct SkinPitch {
         pub style: Option<PitchStyle>,
-        /// 還沒唱到的音符。
+        /// Notes not reached yet.
         pub note: Option<String>,
-        /// 音符粗細的倍數，0.4–2.5。
+        /// Multiplier of note thickness, 0.4-2.5.
         pub note_width: Option<f32>,
-        /// 歌聲的線。沒寫時是演唱者的顏色。
+        /// The voice line. When not written, the singer's color.
         pub trail: Option<String>,
-        /// 歌聲的線粗細的倍數，0.4–2.5。
+        /// Multiplier of voice line thickness, 0.4-2.5.
         pub trail_width: Option<f32>,
-        /// 唱對時的光點。
+        /// The light dot when singing on pitch.
         pub glow: Option<bool>,
-        /// 判定文字的顏色。有判定圖時用圖。
+        /// Color of the judgement text. The judgement image is used when there is one.
         pub perfect: Option<String>,
         pub great: Option<String>,
         pub good: Option<String>,
@@ -80,12 +82,12 @@ model! {
     #[derive(Default)]
     #[serde(default)]
     pub struct SkinTheme {
-        /// 各分部顏色 [A, B, C, D, 齊唱]，和 `ThemePrefs.colors` 相同。
+        /// Colors of the parts [A, B, C, D, unison], same as `ThemePrefs.colors`.
         pub colors: Option<Vec<String>>,
         pub radius_px: Option<f32>,
         pub glass_opacity: Option<f32>,
         pub glass_blur_px: Option<f32>,
-        /// 內建的歌詞字型。skin 有自己的字型檔時用檔案。
+        /// Built-in lyric font. When the skin has its own font file, the file is used.
         pub font: Option<String>,
         pub song_row: Option<SongRow>,
         pub lyrics: SkinLyrics,
@@ -94,13 +96,13 @@ model! {
 }
 model! {
     pub struct SkinFile {
-        /// 資料夾與檔名，例如 `ranks/s.png`。
+        /// Folder and file name, e.g. `ranks/s.png`.
         pub path: String,
         pub bytes: f64,
-        /// 圖片的大小。
+        /// Image size.
         pub width: Option<u32>,
         pub height: Option<u32>,
-        /// 音效的長度。
+        /// Length of the sound effect.
         pub duration_ms: Option<f64>,
     }
 }
@@ -109,44 +111,45 @@ model! {
         pub id: Id,
         pub name: String,
         pub author: String,
-        /// 作者自己寫的版本。
+        /// Version written by the author.
         pub version: String,
         pub theme: SkinTheme,
         pub files: Vec<SkinFile>,
-        /// 有沒有 `style.css`。
+        /// Whether there is a `style.css`.
         pub css: bool,
-        /// 所有檔案合計。
+        /// Total of all files.
         pub bytes: f64,
-        /// 每次修改都會變，是檔案網址的一部分：`/api/v1/skins/{id}/at/{rev}/{path}`。
+        /// Changes on every modification and is part of the file URL:
+        /// `/api/v1/skins/{id}/at/{rev}/{path}`.
         pub rev: String,
         pub updated_at: UnixMs,
     }
 }
 model! {
     pub struct Skins {
-        /** 這台主機的舞台用哪個 */
+        /** Which one the stage of this host uses. */
         pub active: SkinChoice,
         pub items: Vec<Skin>,
     }
 }
 model! {
-    /// `style.css` 不接受的寫法。
+    /// Constructs not accepted in `style.css`.
     pub enum CssRule {
-        /// 括號、引號或註解沒有結束。
+        /// A bracket, quote or comment is not closed.
         Unbalanced,
-        /// 不支援的 @ 規則。
+        /// Unsupported @ rule.
         AtRule,
-        /// 不支援的函式。
+        /// Unsupported function.
         Function,
-        /// 網址只能是 skin 裡的檔案。
+        /// URLs may only point to files in the skin.
         Url,
-        /// skin 裡沒有這個檔案。
+        /// The skin does not contain this file.
         Missing,
-        /// 字型名稱要以 `skin-` 開頭。
+        /// Font names must start with `skin-`.
         FontName,
-        /// 對話框與通知用的變數，不能改。
+        /// Variables used by dialogs and notifications, which cannot be changed.
         Reserved,
-        /// 檔案太大。
+        /// The file is too large.
         TooLarge,
     }
 }
@@ -155,7 +158,7 @@ model! {
         pub line: u32,
         pub column: u32,
         pub rule: CssRule,
-        /** 有問題的那一小段 */
+        /** The small piece that has the problem. */
         pub text: String,
     }
 }

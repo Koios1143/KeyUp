@@ -1,4 +1,4 @@
-<!-- 待唱的歌現在的狀態：可以唱、準備中，或歌詞要再選。 -->
+<!-- A queued song's current state: ready, preparing, or lyrics need choosing again. -->
 <script lang="ts">
   import type { ImportJob, QueueItem } from '@/lib/api/types';
   import { t } from '@/lib/i18n';

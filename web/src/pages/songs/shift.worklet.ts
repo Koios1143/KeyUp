@@ -1,4 +1,7 @@
-/** 試聽用的升降調：聲音即時流過，速度不變。和舞台用同一個 signalsmith-stretch。 */
+/**
+ * Key change for previews: audio streams through in real time at unchanged speed. Uses the same
+ * signalsmith-stretch as the stage.
+ */
 import { release, type AudioWorkletProcessorLike } from '@/stage/engine/capture.worklet';
 import 'signalsmith-stretch';
 
@@ -28,8 +31,8 @@ const { base, register } = release();
 const Base = base as unknown as new (o?: unknown) => StretchBase;
 
 class Shift extends Base {
-  /** 上層類別會占用 port；給它一個空的，真正的留給自己。 */
-  // @ts-expect-error 覆寫成存取器
+  /** The parent class takes over port; give it an empty one and keep the real one for ourselves. */
+  // @ts-expect-error override as an accessor
   get port(): MessagePort {
     const s = this as unknown as { _p?: object };
     return (s._p ??= { postMessage() {}, onmessage: null }) as MessagePort;
@@ -58,7 +61,7 @@ class Shift extends Base {
         latency: this.inputLatencySeconds + this.outputLatencySeconds,
       } satisfies FromShift);
     }
-    if (!x?.length) return true; // 沒有接上任何歌：不計算
+    if (!x?.length) return true; // No song connected: nothing to compute.
     const w = this.wasmModule,
       n = o[0].length,
       mem = () => (w.exports ? w.exports.memory.buffer : w.HEAP8.buffer) as ArrayBuffer;

@@ -2,14 +2,14 @@
 import type { Profile } from "./Profile";
 
 /**
- * 今晚的總分：在這個房間唱過的每一首加起來。
+ * Tonight's total score: every song sung in this room added together.
  */
 export type Standing = { profile: Profile, total: number, songs: number, 
 /**
- * 名次，從 1 開始，同分同名次 
+ * Position, starting from 1; equal scores share a position. 
  */
 rank: number, 
 /**
- * 上一首結束時的名次。null 是第一次上榜 
+ * Position at the end of the previous song. null means first time on the board. 
  */
 was?: number | null, };

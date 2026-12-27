@@ -1,4 +1,5 @@
-//! 線上房間的「一起唱」：等待室、準備與倒數、各自的 Key、旁觀、成績與今晚總分。
+//! "Sing together" in an online room: waiting room, ready and countdown, individual keys, watching,
+//! scores and tonight's totals.
 mod common;
 use common::*;
 use kara_core::*;
@@ -37,7 +38,7 @@ struct Party {
     t: Vec<String>,
     p: Vec<String>,
 }
-/// 房間與 n 個帳號，第一個人是主持人。
+/// A room and n accounts; the first person is the host.
 async fn party(n: usize) -> Party {
     let s = start(Opts::default()).await;
     let owner = s.owner().await.0;
@@ -66,12 +67,12 @@ impl Party {
 async fn everyone_ready_starts_the_countdown() {
     let p = party(3).await;
     let (mut a, mut b) = (p.join(0, "singer").await, p.join(1, "singer").await);
-    // 自動播放關著也會進到等待室
+    // Goes to the waiting room even with autoplay off
     p.set(json!({"party": {"autoplay": false, "start_countdown_s": 1}})).await;
     b.send(json!({"type": "enqueue", "song_id": "song-0", "key": 3, "next": false, "singers": []}))
         .await;
     let r = a.room("waiting room", |r| r["phase"] == "ready").await;
-    // 兩個人都在名單上，各有一個聲部；點歌的人選的 Key 只用在他自己
+    // Both are on the list with one part each; the key chosen by the requester applies only to them
     assert_eq!(
         (
             singers(&r).len(),
@@ -83,7 +84,8 @@ async fn everyone_ready_starts_the_countdown() {
         (2, Some(1), &json!(0), &json!(3), &Value::Null)
     );
     assert_ne!(r["current"]["singers"][0]["part"], r["current"]["singers"][1]["part"]);
-    // 原本的倒數不會自己開始；只按準備、歌還沒載好也不行
+    // The earlier countdown does not start by itself; pressing ready before the song has loaded is
+    // not enough either
     a.send(go()).await;
     b.send(me(json!({"ready": true, "loaded": 60}))).await;
     a.room("b ready", |r| who(r, &b.id)["ready"] == true && who(r, &b.id)["loaded"] == 60).await;
@@ -94,21 +96,21 @@ async fn everyone_ready_starts_the_countdown() {
     let r = a.room("counting", |r| r["starts_at"].is_number()).await;
     let left = r["starts_at"].as_f64().unwrap() - now_ms();
     assert!((2500.0..=4100.0).contains(&left), "{left}");
-    // 有人反悔就停
+    // Stop if someone changes their mind
     b.send(me(json!({"ready": false}))).await;
     a.room("stopped", |r| r["starts_at"].is_null() && r["phase"] == "ready").await;
-    // 倒數中有人進來：等他
+    // Someone arrives during the countdown: wait for them
     b.send(me(json!({"ready": true}))).await;
     a.room("counting again", |r| r["starts_at"].is_number()).await;
     let mut c = p.join(2, "singer").await;
     a.room("third", |r| r["starts_at"].is_null() && sings(r, &c.id)).await;
-    // 還沒打開舞台的手機不能按準備
+    // A phone without the stage open cannot press ready
     let mut phone = p.join(2, "remote").await;
     phone.send(go()).await;
     assert_eq!(phone.error().await, "conflict");
     c.send(go()).await;
     let r = c.room("singing", |r| r["phase"] == "singing").await;
-    // 同一個人的手機不另外算一個
+    // The same person's phone does not count separately
     assert_eq!(
         (singers(&r).len(), &r["starts_at"], &r["transport"]["playing"]),
         (3, &Value::Null, &json!(true))
@@ -123,7 +125,7 @@ async fn singers_cannot_disturb_each_other() {
         (p.join(0, "singer").await, p.join(1, "singer").await, p.join(2, "singer").await);
     b.send(Ws::enqueue("song-0")).await;
     a.room("ready", |r| r["phase"] == "ready").await;
-    // 別人不能替他準備；主持人可以請人旁觀，但不能替人加入
+    // Others cannot press ready for them; the host can set someone to watch but cannot add someone
     a.send(me(json!({"member_id": b.id, "ready": true}))).await;
     assert_eq!(a.error().await, "forbidden");
     b.send(me(json!({"member_id": a.id, "watching": true}))).await;
@@ -132,11 +134,11 @@ async fn singers_cannot_disturb_each_other() {
     a.room("c watches", |r| who(r, &c.id)["watching"] == true && !sings(r, &c.id)).await;
     a.send(me(json!({"member_id": c.id, "watching": false}))).await;
     assert_eq!(a.error().await, "forbidden");
-    // 各自的 Key，舊的指令也一樣
+    // Individual keys, also with the old command
     b.send(json!({"type": "set_key", "key": -4})).await;
     let r = a.room("own key", |r| who(r, &b.id)["key"] == -4).await;
     assert_eq!((&r["transport"]["key"], &who(&r, &a.id)["key"]), (&json!(0), &Value::Null));
-    // 手機遙控改的是同一個人正在用的那台
+    // A phone remote changes the device the same person is using
     let mut phone = p.join(1, "remote").await;
     phone.send(json!({"type": "set_key", "key": 5})).await;
     a.room("key from the phone", |r| who(r, &b.id)["key"] == 5).await;
@@ -144,7 +146,7 @@ async fn singers_cannot_disturb_each_other() {
     b.send(go()).await;
     let r = a.room("singing", |r| r["phase"] == "singing").await;
     assert_eq!(singers(&r).len(), 2);
-    // 唱的人不能暫停、跳段、切歌；混音不影響別人
+    // Singers cannot pause, skip sections or switch songs; mixing does not affect others
     for m in [
         json!({"type": "pause"}),
         json!({"type": "seek", "position_ms": 9000.0}),
@@ -156,7 +158,7 @@ async fn singers_cannot_disturb_each_other() {
         assert_eq!(b.error().await, "forbidden", "{m}");
     }
     b.send(json!({"type": "set_mix", "mix": {"instrumental": 0.1, "lead": 1.0, "backing": 0.0, "mic": 0.0}})).await;
-    // 分數每個人都看得到，聲部以伺服器為準；音高只給旁觀的人
+    // Everyone sees the scores, with parts decided by the server; pitch goes only to watchers
     let part = r["current"]["singers"]
         .as_array()
         .unwrap()
@@ -172,13 +174,13 @@ async fn singers_cannot_disturb_each_other() {
     let m =
         a.until("live, no pitch before it", |m| m["type"] == "live" || m["type"] == "pitch").await;
     assert_eq!((&m["type"], &m["score"]["part"]), (&json!("live"), &part));
-    // 旁觀的人送的分數與成績不算
+    // Scores and results sent by a watcher do not count
     c.send(json!({"type": "live", "score": {"part": "a", "total": 99.0, "combo": 1, "last_line": null, "techniques": []}})).await;
     c.send(json!({"type": "finished", "result": [result("song-0", "a", 99.0)]})).await;
     assert_eq!(c.error().await, "forbidden");
     let t = p.s.get(&format!("/rooms/{}", p.code), Some(&p.t[0])).await.1["transport"].clone();
     assert!(t["playing"] == true && t["mix"]["lead"].as_f64().unwrap() < 0.9 && t["rate"] == 1.0);
-    // 唱到一半離開：這首不再等他，其他人繼續
+    // Leaving midway: this song no longer waits for them, and the others continue
     b.send(me(json!({"watching": true}))).await;
     a.room("b left", |r| !sings(r, &b.id) && r["phase"] == "singing").await;
     a.send(json!({"type": "finished", "result": [result("song-0", "a", 80.0)]})).await;
@@ -199,7 +201,7 @@ async fn results_add_up_and_the_next_song_waits() {
     a.send(go()).await;
     b.send(go()).await;
     a.room("singing", |r| r["phase"] == "singing").await;
-    // 唱到一半進來的人看這首，下一首再唱
+    // Someone arriving midway watches this song and sings the next
     let mut c = p.join(2, "singer").await;
     assert!(!sings(&c.room, &c.id));
     a.send(json!({"type": "finished", "result": [result("song-0", "a", 90.0)]})).await;
@@ -220,7 +222,7 @@ async fn results_add_up_and_the_next_song_waits() {
             .unwrap()
             .clone()
     };
-    // 每筆成績記自己的 Key，都屬於同一次演唱
+    // Each score records its own key, and all belong to the same performance
     assert_eq!(
         (&of(&p.p[0])["key"], &of(&p.p[1])["key"], &of(&p.p[0])["take"]),
         (&json!(0), &json!(2), &of(&p.p[1])["take"])
@@ -231,7 +233,8 @@ async fn results_add_up_and_the_next_song_waits() {
         (&t[0]["profile"]["id"], &t[0]["rank"], &t[0]["was"], &t[1]["total"]),
         (&json!(p.p[1]), &json!(1), &Value::Null, &json!(90.0))
     );
-    // 自己先回等待室不影響別人；都回去了就換下一首，每個人重新準備
+    // Returning to the waiting room first does not affect others; once everyone has, move to the
+    // next song and everyone gets ready again
     a.send(json!({"type": "dismiss_result"})).await;
     b.send(json!({"type": "dismiss_result"})).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -247,7 +250,7 @@ async fn results_add_up_and_the_next_song_waits() {
             .iter()
             .all(|m| m["ready"] == false && m["loaded"].is_null() && m["key"].is_null())
     );
-    // 主持人不等了：沒準備好的人這首旁觀。一個人都沒準備時不能開始
+    // The host stops waiting: those not ready watch this song. It cannot start when nobody is ready
     a.send(json!({"type": "play"})).await;
     assert_eq!(a.error().await, "conflict");
     b.send(json!({"type": "play"})).await;
@@ -264,7 +267,7 @@ async fn results_add_up_and_the_next_song_waits() {
         (&t[0]["profile"]["id"], &t[0]["total"], &t[0]["was"], &t[1]["was"]),
         (&json!(p.p[0]), &json!(160.0), &json!(2), &json!(1))
     );
-    // 點歌的人可以換掉還沒開始的歌；沒唱的歌不算一首
+    // The requester can replace a song that has not started; an unsung song does not count
     a.send(json!({"type": "skip"})).await;
     let r = a.room("third", |r| r["phase"] == "ready").await;
     assert_eq!(r["round"].as_u64(), Some(3));
@@ -288,11 +291,11 @@ async fn a_lost_connection_neither_blocks_nor_loses_the_song() {
     a.send(Ws::enqueue("song-0")).await;
     a.room("ready", |r| r["phase"] == "ready" && singers(r).len() == 2).await;
     a.send(go()).await;
-    // 還沒準備的人斷線了，不用等他
+    // Someone not yet ready disconnected, so do not wait for them
     let bid = b.id.clone();
     drop(b);
     a.room("counting", |r| r["starts_at"].is_number()).await;
-    // 接回來就又要等
+    // Wait again once they reconnect
     let mut b =
         p.s.ws_as(
             json!({"kind": "singer", "room": p.code, "token": p.t[1]}),
@@ -304,7 +307,7 @@ async fn a_lost_connection_neither_blocks_nor_loses_the_song() {
     a.room("waits", |r| r["starts_at"].is_null() && sings(r, &bid)).await;
     b.send(go()).await;
     a.room("singing", |r| r["phase"] == "singing").await;
-    // 唱到一半斷線再回來，還是同一個聲部
+    // Dropping and returning midway keeps the same part
     drop(b);
     a.room("gone", |r| who(r, &bid)["connected"] == false).await;
     let mut b =
@@ -345,7 +348,7 @@ async fn eight_sing_and_the_rest_watch() {
     assert_eq!(parts.len(), 8);
     all[8].send(me(json!({"watching": false}))).await;
     assert_eq!(all[8].error().await, "room_full");
-    // 有人讓出位置
+    // Someone gives up their place
     all[3].send(me(json!({"watching": true}))).await;
     all[8].room("free", |r| singers(r).len() == 7).await;
     all[8].send(me(json!({"watching": false}))).await;
@@ -366,7 +369,7 @@ async fn everyone_decides_about_their_own_recording() {
         r["current"]["record"] == true && r["current"]["unrecorded"] == json!([p.p[0]])
     })
     .await;
-    // 不能替別人打開
+    // Cannot turn it on for someone else
     a.send(json!({"type": "set_record", "item_id": item, "on": true, "profile_id": p.p[1]})).await;
     assert_eq!(a.error().await, "forbidden");
     a.send(json!({"type": "set_record", "item_id": item, "on": true, "profile_id": null})).await;
@@ -404,7 +407,8 @@ async fn the_way_of_singing_changes_between_songs_only() {
     p.s.stop().await;
 }
 
-/// 主持人切歌或改播別首：大家先看到這裡為止的成績，再回等待室。
+/// The host skips or switches songs: everyone first sees the score up to that point, then returns
+/// to the waiting room.
 #[tokio::test]
 async fn a_song_that_is_cut_short_still_shows_the_ranking() {
     let p = party(2).await;
@@ -448,7 +452,7 @@ async fn a_song_that_is_cut_short_still_shows_the_ranking() {
             w.send(json!({"type": "dismiss_result"})).await;
         }
     }
-    // 選的歌插到前面，但一樣要等大家準備
+    // The chosen song is moved to the front, but still waits for everyone to get ready
     let r = a
         .room("the last one", |r| r["phase"] == "ready" && r["current"]["song"]["id"] == "song-1")
         .await;

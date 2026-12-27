@@ -1,4 +1,7 @@
-<!-- 這首歌要不要錄音。每個人都看得到，不想被錄的人按一下自己的名字就好。 -->
+<!--
+  Whether to record this song. Everyone can see it; anyone who does not want to be recorded just
+  taps their own name.
+-->
 <script lang="ts">
   import { Mic, MicOff } from '@lucide/svelte';
   import { api, type QueueItem } from '@/lib/api';

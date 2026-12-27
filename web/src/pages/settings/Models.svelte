@@ -78,7 +78,7 @@
       : []),
     { value: 'off' as Way, label: t('settings.models.off.l'), hint: t('settings.models.off.h') },
   ]);
-  /** 換預設會取代個別指定的模型。 */
+  /** Choosing a preset replaces individually specified models. */
   function choose(v: Way) {
     if (v === 'custom') return;
     if (v === 'off') {
@@ -96,7 +96,10 @@
     ask = $state(false);
   const first = (x: ModelInfo) => x.tasks.toSorted(byTask)[0],
     sorted = $derived(list.toSorted((a, b) => byTask(first(a), first(b))));
-  /** 清單分成四組：還沒好的、對唱用的（選用）、已下載的、目前設定用不到的。 */
+  /**
+   * The list is split into four groups: not ready, for duet songs (optional), downloaded, and
+   * unused by the current settings.
+   */
   const pair = $derived(sorted.filter(forDuets)),
     rest = $derived(sorted.filter((x) => !forDuets(x))),
     pending = $derived(
@@ -107,7 +110,10 @@
   const idle = $derived(got.filter((x) => !want.has(x.id))),
     tools = $derived(items.filter((x) => x.kind !== 'model' && x.state !== 'ready'));
   const tasks = (x: ModelInfo) => purpose(items.find((i) => i.id === x.id) ?? fromModel(x));
-  /** 有兩個以上的模型可選、而且目前的語言用得到的工作。不能在這台執行的列出原因，不能選。 */
+  /**
+   * Tasks with two or more models to choose from that the current languages use. Those that cannot
+   * run on this computer list the reason and cannot be selected.
+   */
   const choices = $derived(
     m.tier === 'off'
       ? []
@@ -118,7 +124,7 @@
     JSON.stringify([m.tier, m.languages, m.overrides, m.split_backing, m.read_titles]),
   );
 
-  // 下載前的清單。`apply` 是同意之後才儲存的設定。
+  // The list shown before downloading. `apply` is the settings saved only after agreeing.
   let sheet = $state(false),
     rows = $state.raw<PlanItem[]>([]),
     langs = $state.raw<Lang[]>([]),
@@ -148,7 +154,10 @@
     }
     busy = false;
   }
-  /** 變更會用到其他模型的設定：需要下載時先列出內容，取消就維持原樣。`whole` 列出全部，否則只列多出來的。 */
+  /**
+   * Change a setting that uses other models: when downloads are needed, list them first; canceling
+   * leaves things as they were. `whole` lists everything, otherwise only the additions.
+   */
   async function change(req: PlanRequest, patch: SettingsPatch['models'], whole = false) {
     if (busy) return;
     busy = true;
@@ -190,7 +199,10 @@
       toast(errorText(e), 'bad');
     }
   }
-  /** 目前的設定需要、而且已經安裝過的 Python 環境才能修復；還沒安裝時由上方的清單下載。 */
+  /**
+   * Only a Python environment that the current settings need and that was installed before can be
+   * repaired; one not installed yet is downloaded from the list above.
+   */
   const python = $derived(items.find((x) => x.id === 'python-env'));
   let redo = $state(false),
     fixing = $state(false);
@@ -205,12 +217,12 @@
     await models.refresh();
     fixing = false;
   }
-  // 先顯示新的設定，伺服器存好之後才重新計算。
+  // Show the new setting first, and recompute only after the server has saved it.
   $effect(() => {
     void wanted;
     untrack(() => store.settled().then(() => models.refresh(true)));
   });
-  /** 顯示卡的總量，捨去到 500 MB。 */
+  /** Total GPU memory, rounded down to 500 MB. */
   const card = $derived(
     Math.floor(
       (Math.max(0, ...(models.hw?.gpus ?? []).filter((g) => g.cuda).map((g) => g.vram_total_mb)) ||

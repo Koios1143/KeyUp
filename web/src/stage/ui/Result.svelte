@@ -58,7 +58,8 @@
       clearInterval(id);
     };
   });
-  // 成績出來時一聲；刷新紀錄時，等分數跑完、評級出現再一聲。存好之後成績會換一次編號，不能再響一次
+  // One sound when the score appears; on a new record, another once the score has counted up and
+  // the rank appears. The score id changes once after saving, and the sound must not play again.
   const some = $derived(all.length > 0),
     record = $derived(all.some((x) => x.personal_best));
   $effect(() => {
@@ -78,7 +79,7 @@
         .filter((x) => x.profile === p?.profile_id)
         .map((x) => ({ id: x.badge.id, ...badgeText(x.badge) })),
     );
-  // 與之前的成績比較；查不到就不顯示
+  // Compare with earlier scores; show nothing if they cannot be found.
   $effect(() => {
     const x = p;
     before = null;
@@ -109,9 +110,12 @@
         })
         .catch(() => {});
   });
-  /** 有錄音的那一份成績。成績頁會顯示同一次演唱的所有人，可以聽錄音和匯出影片。 */
+  /**
+   * The score that has a recording. The score page shows everyone in the same performance, and
+   * allows listening to the recording and exporting video.
+   */
   const taped = $derived(p && mayHear(p) ? p : all.find(mayHear));
-  /** 接力時全隊的平均分數。 */
+  /** The whole team's average score in a relay. */
   const team = $derived(
     all.length > 1 && all.some((x) => x.relay)
       ? all.reduce((n, x) => n + x.score!.total, 0) / all.length
@@ -137,7 +141,7 @@
         ? t('profile.result.tip_said')
         : t(`profile.result.tip.${l.tip}`),
     index = (l: LineScore) => stage.prep?.lines.findIndex((x) => x.id === l.line_id) ?? -1;
-  // 不評分的歌沒有成績可看，短暫顯示下一首就繼續
+  // Unscored songs have no score to look at; show the next song briefly and continue.
   $effect(() => {
     if (
       stage.scored ||
@@ -159,7 +163,7 @@
       stay = true;
       room.send({ type: 'pause' });
     };
-  /** 先停住倒數，離開後才不會跳到下一首。 */
+  /** Stop the countdown first, so it does not jump to the next song after leaving. */
   const film = (id: string, what: 'listen' | 'export') => {
     if (counting && stage.adjust) hold();
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -167,7 +171,10 @@
   };
 </script>
 
-<!-- 直向畫面的底部列放不下，改放在內容最後；匯出影片在聽錄音的頁面也有 -->
+<!--
+  It does not fit in the bottom row on portrait screens, so it goes at the end of the content; video
+  export is also on the recording page
+-->
 {#snippet wrong()}{#if room.current && !room.current.song.temporary}<WrongLyrics
       song={room.current.song}
       mark
@@ -366,7 +373,7 @@
   .team b {
     color: var(--ink);
   }
-  /* 名字很長時每排兩個，放不下的截斷 */
+  /* With long names use two per row, truncating what does not fit. */
   .tabs {
     display: flex;
     gap: 4px;

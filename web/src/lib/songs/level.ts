@@ -1,5 +1,8 @@
 import type { Song } from '@/lib/api';
-/** 難度的顏色：越難越深也越紅。明度一路遞減，分不出色相的人仍然看得出順序；數字永遠寫在旁邊。 */
+/**
+ * Difficulty colors: harder is darker and redder. Lightness decreases steadily, so people who
+ * cannot tell hues apart still see the order; the number is always written alongside.
+ */
 const STOPS: [number, number, number, number][] = [
   [1, 190, 245, 208],
   [3, 118, 222, 212],
@@ -12,7 +15,9 @@ const lin = (c: number) => ((c /= 255) <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1
 export const luminance = ([r, g, b]: number[]) =>
   0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
 export const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-/** 直接寫在深色底上的數字：順序相同，但最難的也夠亮。 */
+/**
+ * Numbers written directly on a dark background: same order, but even the hardest is bright enough.
+ */
 const TEXT: typeof STOPS = [
   [1, 190, 245, 208],
   [3, 118, 222, 212],
@@ -35,7 +40,7 @@ export function levelRgb(d: number, stops = STOPS): number[] {
     k = (x - a[0]) / (b[0] - a[0]);
   return [1, 2, 3].map((n) => Math.round(a[n] + (b[n] - a[n]) * k));
 }
-/** 底色與看得清楚的數字顏色。 */
+/** Background color and a legible number color. */
 export function levelColor(d: number) {
   const c = levelRgb(d),
     l = luminance(c),
@@ -47,14 +52,17 @@ export function levelColor(d: number) {
     ratio: Math.max(dark, light),
   };
 }
-/** 染在封面上的顏色：壓到白色數字放在哪裡都看得清楚，比它暗的顏色不變。 */
+/**
+ * Color tinted onto the cover: darkened until white numbers are legible anywhere on it; colors
+ * darker than that are unchanged.
+ */
 export function levelTint(d: number): string {
   const c = levelRgb(d, TEXT);
   let k = 1;
   while (contrast(luminance(c.map((v) => v * k)), 1) < 4.6) k -= 0.01;
   return `rgb(${c.map((v) => Math.floor(v * k)).join(' ')})`;
 }
-/** 難度的文字；旋律辨識把握低時取整數。 */
+/** Difficulty text; rounded to an integer when melody recognition confidence is low. */
 export const difficulty = (s: Song) =>
   !s.difficulty
     ? null

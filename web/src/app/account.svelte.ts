@@ -6,7 +6,10 @@ import { session } from '@/lib/state/session.svelte';
 import { toast } from '@/lib/state/toast.svelte';
 import { go, router } from './router.svelte';
 
-/** 擁有者核准新帳號。成功後房間狀態會廣播，對方的畫面自己更新。 */
+/**
+ * The owner approves a new account. On success the room state is broadcast and their screen updates
+ * itself.
+ */
 export async function approve(p: Pick<Profile, 'id' | 'name'>): Promise<Profile | null> {
   try {
     const x = await patch<Profile>(`/profiles/${p.id}`, { approve: true });
@@ -19,9 +22,9 @@ export async function approve(p: Pick<Profile, 'id' | 'name'>): Promise<Profile 
 }
 const quiet = () => /^\/(stage|setup|login)/.test(router.path);
 
-/** 帳號狀態的通知，由 App 啟動一次。舞台上不顯示。 */
+/** Account status notices, started once by App. Not shown on the stage. */
 export function watchAccount() {
-  // 自己的帳號被核准，或權限改變：重新讀取。
+  // Your own account was approved or its permissions changed: reread it.
   $effect(() => {
     const me = session.me?.profile,
       now = room.room?.members.find((m) => m.profile && m.profile.id === me?.id)?.profile;
@@ -34,7 +37,7 @@ export function watchAccount() {
       () => {},
     );
   });
-  // 沒有加入房間時收不到廣播：回到這個分頁再查一次。
+  // Broadcasts are not received outside a room: check again when returning to this tab.
   $effect(() => {
     if (!session.isPending) return;
     const f = () => {
@@ -43,7 +46,7 @@ export function watchAccount() {
     document.addEventListener('visibilitychange', f);
     return () => document.removeEventListener('visibilitychange', f);
   });
-  // 擁有者：房間裡有人在等核准，每人只提醒一次。
+  // Owner: someone in the room is waiting for approval; remind only once per person.
   const told = new Set<string>();
   $effect(() => {
     if (!session.isOwner || quiet() || /^\/(settings\/users|room)/.test(router.path)) return;
@@ -57,7 +60,8 @@ export function watchAccount() {
       });
     }
   });
-  // 有人輸入錯誤的 PIN，或擁有者的 PIN 太短：登入後提醒一次，詳情在「我的」。
+  // Someone entered a wrong PIN, or the owner's PIN is too short: remind once after sign-in, with
+  // details on the "Me" page.
   let last = '';
   $effect(() => {
     const me = session.me;

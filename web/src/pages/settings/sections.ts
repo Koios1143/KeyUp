@@ -22,16 +22,21 @@ export type SectionId = keyof (typeof zh)['settings']['section'];
 type Section = {
   id: SectionId;
   icon: typeof Info;
-  /** 所有人都能看 */ open?: boolean;
-  /** 有帳號的人也能看 */ member?: boolean;
+  /** Visible to everyone */
+  open?: boolean;
+  /** Also visible to people with an account */
+  member?: boolean;
   items: ItemId[];
-  /** 額外搜尋詞 */ words?: string;
-  /** 內容在別的頁面：左側清單直接連過去 */ href?: string;
-  /** 那個頁面上的項目 */ links?: { id: string; l: Key; h?: Key }[];
+  /** Extra search terms */
+  words?: string;
+  /** Content is on another page: the left list links straight to it */
+  href?: string;
+  /** Items on that page */
+  links?: { id: string; l: Key; h?: Key }[];
 };
 const own = (id: string, l: Key, h?: Key) => ({ id, l, h });
 
-/** 左側清單與搜尋索引。新增設定時同時加到這裡，搜尋才找得到。 */
+/** The left list and the search index. Add new settings here too, so that search finds them. */
 export const SECTIONS: Section[] = [
   {
     id: 'scenario',
@@ -275,7 +280,7 @@ export const SECTIONS: Section[] = [
     words: 'update 更新 新版 升級 升级 アップデート',
   },
 ];
-/** 個別項目的搜尋詞，例如以前的名稱。 */
+/** Search terms for individual items, such as former names. */
 const WORDS: Partial<Record<ItemId, string>> = {
   skin: 'skin スキン 皮膚 皮肤 佈景 主題 kuskin css',
   skin_volume: 'skin 音效 效果音 sound effect volume 音量',
@@ -307,11 +312,11 @@ const WORDS: Partial<Record<ItemId, string>> = {
 export const label = (id: ItemId) => t(`settings.items.${id}.l` as Key);
 export const hint = (id: ItemId) => t(`settings.items.${id}.h` as Key);
 
-/** `member` 是有帳號、而且公開 API 已開啟的人。 */
+/** `member` is someone who has an account while the public API is enabled. */
 export const canOpen = (s: Section, owner: boolean, member: boolean) =>
   owner || !!s.open || (!!s.member && member);
 
-/** 其他人也能看的分類裡，只給擁有者的項目。 */
+/** Owner-only items within categories that others can also see. */
 const OWNER: ItemId[] = [
   'f_public_api',
   'auto_update',
@@ -325,12 +330,13 @@ const OWNER: ItemId[] = [
 const norm = (s: string) => s.normalize('NFKC').toLowerCase();
 export type Found = {
   section: SectionId;
-  /** 內容在別的頁面時的網址 */ href?: string;
+  /** URL when the content is on another page */
+  href?: string;
   id: string;
   label: string;
   hint: string;
 };
-/** 每個詞都要出現在名稱、說明或分類中；名稱符合的排前面。 */
+/** Every word must appear in the name, description or category; name matches rank first. */
 export function find(q: string, owner: boolean, member = false): Found[] {
   const words = norm(q).split(/\s+/).filter(Boolean);
   if (!words.length) return [];

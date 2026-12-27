@@ -1,4 +1,5 @@
-//! 把使用者點兩下的 `.kara` 交給匯入頁，和拖進那一頁的結果相同：不必先複製，內容由網頁分段讀取。
+//! Hands a double-clicked `.kara` to the import page, with the same result as dragging it onto that
+//! page: no copy is needed first, and the page reads the content in chunks.
 use std::path::PathBuf;
 use tauri::WebviewWindow;
 
@@ -14,7 +15,7 @@ pub fn give(w: &WebviewWindow, files: Vec<PathBuf>, failed: impl FnOnce() + Send
         tracing::error!("hand over files: {e}");
     }
 }
-/// 每個檔案變成網頁裡唯讀的 FileSystemFileHandle，由 bridge.js 接收。
+/// Each file becomes a read-only FileSystemFileHandle in the page, received by bridge.js.
 #[cfg(windows)]
 unsafe fn post(v: &tauri::webview::PlatformWebview, files: &[PathBuf]) -> windows_core::Result<()> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -45,14 +46,15 @@ unsafe fn post(v: &tauri::webview::PlatformWebview, files: &[PathBuf]) -> window
         )
     }
 }
-/// 網頁要求選擇檔案時，直接回答這些檔案，不顯示選擇視窗。網頁只拿得到這幾個檔案的內容。
+/// When the page asks to choose a file, answers with these files directly without showing a file
+/// dialog. The page only gets the content of these files.
 #[cfg(target_os = "linux")]
 pub fn give(w: &WebviewWindow, files: Vec<PathBuf>, failed: impl FnOnce() + Send + 'static) {
     use std::{cell::Cell, rc::Rc, time::Duration};
     use webkit2gtk::{FileChooserRequestExt, WebViewExt, glib::object::ObjectExt};
     let page = w.clone();
     let r = w.with_webview(move |v| {
-        // GTK 的字串必須是 UTF-8。
+        // GTK strings must be UTF-8.
         let Some(paths) =
             files.iter().map(|f| f.to_str().map(str::to_owned)).collect::<Option<Vec<_>>>()
         else {
@@ -62,7 +64,7 @@ pub fn give(w: &WebviewWindow, files: Vec<PathBuf>, failed: impl FnOnce() + Send
         let answer = {
             let asked = asked.clone();
             move |_: &webkit2gtk::WebView, r: &webkit2gtk::FileChooserRequest| {
-                // 只回答第一次，之後由使用者自己選。
+                // Answer only the first time; after that the user chooses.
                 if asked.replace(true) {
                     return false;
                 }
@@ -86,7 +88,8 @@ pub fn give(w: &WebviewWindow, files: Vec<PathBuf>, failed: impl FnOnce() + Send
         tracing::error!("hand over files: {e}");
     }
 }
-/// 其他系統的網頁元件沒有對應的功能，改請使用者把檔案拖進匯入頁。
+/// The web view on other systems has no equivalent feature, so ask the user to drag the file onto
+/// the import page instead.
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn give(_: &WebviewWindow, _: Vec<PathBuf>, failed: impl FnOnce() + Send + 'static) {
     failed();

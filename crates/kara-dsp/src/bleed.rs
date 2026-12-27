@@ -1,8 +1,9 @@
-//! Removes known playback (backing track, guide vocal) that leaks from the speakers into a microphone.
+//! Removes known playback (backing track, guide vocal) that leaks from the speakers into a
+//! microphone.
 //!
-//! Linear two-channel partitioned-block frequency-domain Kalman filter. The Kalman gain shrinks when
-//! the residual contains something the reference cannot explain, which is what protects the filter
-//! while somebody sings (double talk).
+//! Linear two-channel partitioned-block frequency-domain Kalman filter. The Kalman gain shrinks
+//! when the residual contains something the reference cannot explain, which is what protects the
+//! filter while somebody sings (double talk).
 
 use crate::fft::{C32, RealFft};
 use crate::pitch::RawPitch;
@@ -40,9 +41,10 @@ pub struct BleedState {
     pub delay_ms: Option<f32>,
 }
 
-/// How loud the playback arrives in the microphone at most. The canceller explains part of any voice
-/// with the reference, most of it when guide and singer sing in unison. Its estimate alone cannot
-/// tell headphones from speakers; the level the microphone falls back to while music plays can.
+/// How loud the playback arrives in the microphone at most. The canceller explains part of any
+/// voice with the reference, most of it when guide and singer sing in unison. Its estimate alone
+/// cannot tell headphones from speakers; the level the microphone falls back to while music plays
+/// can.
 struct Reach {
     /// Loudest and quietest playback, in dB, in steps of 50 ms. Covers any playback delay.
     recent: [(f32, f32); 8],

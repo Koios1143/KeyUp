@@ -8,14 +8,17 @@ import { session, single } from '@/lib/state/session.svelte';
 import { socket } from '@/lib/state/socket';
 import { soundElsewhere } from '@/lib/state/where.svelte';
 
-/** 要唱的歌。登入後要接著做，所以只放能存起來的資料。`to` 是準備好之後要開的頁面，預設為舞台。 */
+/**
+ * The song to sing. It must be resumed after signing in, so only storable data goes in. `to` is the
+ * page to open once ready, the stage by default.
+ */
 export type Want = {
   song?: Pick<Song, 'id' | 'title'> & { away?: boolean };
   key?: number | null;
   playlist?: { id: string; shuffle: boolean };
   to?: string;
 };
-type Ask = { want: Want; /** 選了主機之後要做的事 */ host: () => void };
+type Ask = { want: Want; /** What to do after choosing the host */ host: () => void };
 const CHOICE = 'kara_sound',
   ROOM = 'kara_sound_room',
   RESUME = 'kara_sound_resume',
@@ -32,24 +35,30 @@ const put = (k: string, v: string | null) => {
     if (v === null) sessionStorage.removeItem(k);
     else sessionStorage.setItem(k, v);
   } catch {
-    /* 私密瀏覽 */
+    /* Private browsing */
   }
 };
 const CANCELLED = Symbol('cancelled'),
   SLOW = Symbol('slow');
 
 /**
- * 主機用自己的喇叭播放時，從別處連進來的人聽不到。第一次點歌時問聲音要從哪裡出來；
- * 選「這台裝置」就開一間線上房間，把歌點到那裡，由這台裝置播放。同一個網路裡的手機只是遙控，不問。
+ * When the host plays through its own speakers, someone connecting from elsewhere cannot hear it.
+ * On the first request, ask where the sound should come out;
+ * choosing "this device" opens an online room, adds the song there and plays it on this device.
+ * Phones on the same network are just remotes and are not asked.
  */
 class Listen {
-  /** 畫面上的詢問；null 為沒有在問。 */
+  /** The question on screen; null when not asking. */
   now = $state.raw<Ask | null>(null);
   busy = $state(false);
   error = $state<string | null>(null);
-  /** 舞台正要換到新的房間，先收起來，換好再用新的身分開啟。 */
+  /**
+   * The stage is moving to a new room: put it away first and reopen it with the new identity once
+   * moved.
+   */
   moving = $state(false);
-  /** 換頁，由 WhereSound 接上。 */ go: (to: string) => void = () => {};
+  /** Change pages, wired up by WhereSound. */
+  go: (to: string) => void = () => {};
   private choice = $state(get(CHOICE));
   private run = 0;
   private get applies() {
@@ -60,11 +69,11 @@ class Listen {
       (innerWidth >= 760 || !!session.info?.outside)
     );
   }
-  /** 還沒選過。 */
+  /** Not chosen yet. */
   get unasked() {
     return this.applies && !this.choice;
   }
-  /** 不能在這台裝置播放的原因。 */
+  /** Why playback on this device is not possible. */
   get why(): 'off' | 'pending' | 'sign_in' | null {
     return session.info?.features.online_rooms === false
       ? 'off'
@@ -78,11 +87,14 @@ class Listen {
     this.choice = v;
     put(CHOICE, v);
   }
-  /** 主動離開線上房間，就是不一定要在這台裝置播放了，下次再問。 */
+  /**
+   * Leaving an online room on purpose means playback on this device is no longer necessarily
+   * wanted, so ask again next time.
+   */
   forget() {
     this.keep(null);
   }
-  /** 點歌前呼叫。聲音留在主機時執行 `host`。 */
+  /** Call before requesting a song. Runs `host` when the sound stays on the host. */
   gate(want: Want, host: () => void) {
     if (!this.applies || this.choice === 'host') host();
     else if (this.choice) void this.here(want, host);
@@ -92,7 +104,7 @@ class Listen {
     this.error = null;
     this.now = { want, host };
   }
-  /** 選擇主機的喇叭。 */
+  /** Choose the host's speakers. */
   there() {
     const a = this.now;
     if (!a || this.busy) return;
@@ -100,12 +112,12 @@ class Listen {
     this.now = null;
     a.host();
   }
-  /** 關掉詢問。正在準備時會回到原本的房間。 */
+  /** Close the question. If preparing, return to the previous room. */
   close() {
     this.run++;
     this.now = null;
   }
-  /** 登入後回到這一頁，接著做完。 */
+  /** Return to this page after signing in and finish. */
   signIn() {
     const a = this.now;
     if (!a) return;
@@ -117,12 +129,12 @@ class Listen {
     const x = get(RESUME);
     if (!x) return;
     put(RESUME, null);
-    if (this.why === 'sign_in') return; // 沒有登入就回來了
+    if (this.why === 'sign_in') return; // Came back without signing in
     try {
       const w = JSON.parse(x) as Want;
       void this.here(w, () => this.send(w));
     } catch {
-      /* 略 */
+      /* Ignore */
     }
   }
   private send(w: Want) {
@@ -134,7 +146,10 @@ class Listen {
         shuffle: w.playlist.shuffle,
       });
   }
-  /** 在這台裝置播放：開線上房間、點歌、進舞台。失敗時留在原本的房間並說明。 */
+  /**
+   * Play on this device: open an online room, add the song and enter the stage. On failure, stay in
+   * the previous room and explain.
+   */
   async here(want: Want, host: () => void = () => {}) {
     if (this.busy) return;
     this.ask(want, host);
@@ -168,7 +183,7 @@ class Listen {
       this.moving = false;
     }
   }
-  /** 這個分頁開過的房間還在就用同一間，不會越開越多。 */
+  /** If the room this tab opened still exists, reuse it, so rooms do not keep piling up. */
   private async open() {
     const old = get(ROOM);
     if (old) {

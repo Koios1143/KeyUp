@@ -4,34 +4,36 @@ import type { ComputeHop } from "./ComputeHop";
 import type { ModelTier } from "./ModelTier";
 
 /**
- * 本機看到的運算主機狀態。
+ * The compute host status as seen from this computer.
  */
 export type ComputeStatus = { online: boolean, name: string, version: string, gpu?: string | null, queued: number, error?: ApiError | null, 
 /**
- * 是否替其他電腦處理新歌。
+ * Whether it processes new songs for other computers.
  */
 process: boolean, 
 /**
- * 開放整個曲庫時的歌曲數。
+ * Number of songs when the whole library is shared.
  */
 songs?: number | null, 
 /**
- * 新歌經過哪些主機，第一個是那台自己，最後一個負責處理。
+ * The hosts a new song passes through; the first is that machine itself and the last one
+ * does the processing.
  */
 path: Array<ComputeHop>, 
 /**
- * 那台再把新歌分給哪些主機，包含更後面的。
+ * The hosts that machine passes new songs on to, including those further down.
  */
 hosts: Array<ComputeHop>, 
 /**
- * 正在處理或排隊的工作，不含等使用者決定的。舊版沒有這一項。
+ * Jobs being processed or queued, not counting those waiting for a user decision. Older
+ * versions lack this field.
  */
 busy?: number | null, 
 /**
- * 同時處理幾首；0 是舊版，不知道。
+ * How many songs are processed at once; 0 means an older version, unknown.
  */
 parallel: number, 
 /**
- * 實際使用的等級，不會是 auto。
+ * The level actually used, never auto.
  */
 tier?: ModelTier | null, };

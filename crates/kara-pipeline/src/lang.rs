@@ -1,5 +1,6 @@
-//! Which language a song is sung in. A wrong answer sends the whole song to the wrong recogniser, so signals that
-//! are written down come first and the detection model, which is large, only settles what they leave open.
+//! Which language a song is sung in. A wrong answer sends the whole song to the wrong recogniser,
+//! so signals that are written down come first and the detection model, which is large, only
+//! settles what they leave open.
 
 use kara_core::Lang::{self, En, Ja, Ko, Nan, Unknown, Yue, Zh};
 use kara_lyrics::text::{Class, class};
@@ -40,7 +41,8 @@ pub struct SongLanguage {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Signals {
     pub user: Option<Lang>,
-    /// Language of the lyrics, and whether title, artist and length say that they belong to this recording.
+    /// Language of the lyrics, and whether title, artist and length say that they belong to this
+    /// recording.
     pub lyrics: Option<(Lang, bool)>,
     /// From the script of the title, see [`script`].
     pub title: Option<Lang>,
@@ -105,8 +107,9 @@ impl Signals {
         }
     }
 
-    /// The answer when the model was needed. `heard` is its result; `reliable` is false if a speech recogniser had to
-    /// stand in for the detection model. A language that is not among the `chosen` ones takes more to believe.
+    /// The answer when the model was needed. `heard` is its result; `reliable` is false if a speech
+    /// recogniser had to stand in for the detection model. A language that is not among the
+    /// `chosen` ones takes more to believe.
     pub fn settle(
         &self,
         heard: Option<(Lang, f32)>,
@@ -169,8 +172,8 @@ impl Signals {
     }
 }
 
-/// The language that the words themselves prove, if it is not the one the recogniser was told. It writes kana for
-/// Japanese even when it expects Chinese.
+/// The language that the words themselves prove, if it is not the one the recogniser was told. It
+/// writes kana for Japanese even when it expects Chinese.
 pub(crate) fn heard_as(text: &str, told: Lang) -> Option<Lang> {
     let n = |k: Class| text.chars().filter(|c| class(*c) == k && *c != 'ー').count();
     let (kana, hangul, han, latin) =
@@ -207,7 +210,8 @@ pub(crate) fn script(text: &str) -> Option<Lang> {
     }
 }
 
-/// Uploaders often note which Chinese language it is. `None` if nothing or more than one is mentioned.
+/// Uploaders often note which Chinese language it is. `None` if nothing or more than one is
+/// mentioned.
 pub(crate) fn chinese_hint<'a>(texts: impl IntoIterator<Item = &'a str>) -> Option<Lang> {
     const WORDS: [(Lang, &[&str]); 3] = [
         (
@@ -256,7 +260,8 @@ mod tests {
             (s(Some((En, true)), None, None), Some((En, Lyrics, true))),
             (s(None, Some(Ko), None), Some((Ko, Title, true))),
             (s(Some((Zh, true)), None, Some(Yue)), Some((Yue, Lyrics, true))),
-            // Open: disagreement, characters alone, lyrics that may belong to another song, nothing.
+            // Open: disagreement, characters alone, lyrics that may belong to another song,
+            // nothing.
             (s(Some((Ja, true)), Some(Ko), None), None),
             (s(Some((Zh, true)), Some(Ja), Some(Zh)), None),
             (s(Some((Zh, true)), None, None), None),

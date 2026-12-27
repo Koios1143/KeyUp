@@ -35,7 +35,10 @@
     phone(m)
       ? !phone(m)!.muted
       : m.mic && !(m.id === joined.memberId ? rtc.use.call && rtc.muted : peer(m)?.muted);
-  /** 靜音由伺服器執行。開啟麥克風只能請對方自己來。 */
+  /**
+   * Muting is enforced by the server. Turning a microphone on can only be requested; the person has
+   * to do it.
+   */
   function mic(m: Member) {
     const ph = phone(m),
       on = live(m);

@@ -1,4 +1,5 @@
-//! The three ONNX models of the native engine. Everything here blocks; call it on a blocking thread.
+//! The three ONNX models of the native engine. Everything here blocks; call it on a blocking
+//! thread.
 
 use super::{ctc::Emissions, graph, stft::Stft};
 use crate::{MlError, Result};
@@ -43,8 +44,9 @@ fn environment(dylib: &Path) -> Result<&'static Environment> {
     Ok(ENV.get_or_init(|| env))
 }
 
-/// Where sessions get their memory from. The arena that ONNX Runtime uses by default doubles whenever it is too
-/// small; this one grows by what is needed. Everything goes back when it and its session are dropped.
+/// Where sessions get their memory from. The arena that ONNX Runtime uses by default doubles
+/// whenever it is too small; this one grows by what is needed. Everything goes back when it and its
+/// session are dropped.
 struct Arena {
     env: &'static Environment,
     info: MemoryInfo<'static>,
@@ -56,11 +58,13 @@ impl Arena {
                 .map_err(failed)?;
         let (keys, values, mut cfg) =
             ([c"arena_extend_strategy".as_ptr()], [1usize], std::ptr::null_mut());
-        // SAFETY: one key and one value, which live until the call returns; `cfg` is written on success only.
+        // SAFETY: one key and one value, which live until the call returns; `cfg` is written on
+        // success only.
         checked(unsafe {
             (ort::api().CreateArenaCfgV2)(keys.as_ptr(), values.as_ptr(), keys.len(), &mut cfg)
         })?;
-        // SAFETY: all three pointers are valid. The environment copies both descriptions and has a lock of its own.
+        // SAFETY: all three pointers are valid. The environment copies both descriptions and has a
+        // lock of its own.
         let r = checked(unsafe {
             (ort::api().CreateAndRegisterAllocator)(env.ptr().cast_mut(), info.ptr(), cfg)
         });
@@ -71,7 +75,8 @@ impl Arena {
 }
 impl Drop for Arena {
     fn drop(&mut self) {
-        // SAFETY: the environment lives as long as the process. A session that still uses the arena shares it.
+        // SAFETY: the environment lives as long as the process. A session that still uses the arena
+        // shares it.
         if let Err(e) = checked(unsafe {
             (ort::api().UnregisterAllocator)(self.env.ptr().cast_mut(), self.info.ptr())
         }) {
@@ -83,7 +88,8 @@ fn checked(status: ort::sys::OrtStatusPtr) -> Result<()> {
     if status.0.is_null() {
         return Ok(());
     }
-    // SAFETY: a status that is not null is a valid one; its text is copied before it is released, once.
+    // SAFETY: a status that is not null is a valid one; its text is copied before it is released,
+    // once.
     unsafe {
         let text = std::ffi::CStr::from_ptr((ort::api().GetErrorMessage)(status.0))
             .to_string_lossy()
@@ -123,9 +129,10 @@ pub(super) fn load(dylib: &Path, model: &Path, threads: usize, from: From) -> Re
             .map_err(failed)?
             .with_inter_op_spinning(false)
             .map_err(failed)?
-            // The plan for sequential execution reserves a buffer from its first use to its last, often from the first
-            // layer to the last: 4.5 GB for separation, of which 0.7 GB are in use. There is no switch for that, but the
-            // plan for parallel execution has no such buffers. With one thread it would fall back to the other.
+            // The plan for sequential execution reserves a buffer from its first use to its last,
+            // often from the first layer to the last: 4.5 GB for separation, of which 0.7 GB are in
+            // use. There is no switch for that, but the plan for parallel execution has no such
+            // buffers. With one thread it would fall back to the other.
             .with_parallel_execution(true)
             .map_err(failed)?
             .with_inter_threads(2)
@@ -198,8 +205,8 @@ const SEGMENT: usize = 352_800;
 const FRAMES: usize = 801;
 const BINS: usize = 1025;
 
-/// Adds overlapping segments of one stereo signal. Raised cosine at both ends; the first and last segment keep their
-/// outer edge.
+/// Adds overlapping segments of one stereo signal. Raised cosine at both ends; the first and last
+/// segment keep their outer edge.
 struct Joined {
     out: Vec<f32>,
     weight: Vec<f32>,
@@ -249,7 +256,8 @@ impl Joined {
 
 /// HT-Demucs takes the waveform: 7.8 s of both channels, one after the other.
 const DEMUCS: usize = 343_980;
-/// Vocals of an interleaved stereo mix by HT-Demucs, about three times as fast as [`separate`] and less clean.
+/// Vocals of an interleaved stereo mix by HT-Demucs, about three times as fast as [`separate`] and
+/// less clean.
 pub(super) fn separate_fast(
     s: &mut Session,
     mix: &[f32],
@@ -290,7 +298,8 @@ pub(super) fn separate_fast(
     all.finish()
 }
 
-/// Vocals of an interleaved stereo mix. `overlap` is the shared part of neighbouring segments, 0–0.5.
+/// Vocals of an interleaved stereo mix. `overlap` is the shared part of neighbouring segments,
+/// 0–0.5.
 pub(super) fn separate(
     s: &mut Session,
     mix: &[f32],
@@ -338,11 +347,12 @@ pub(super) fn separate(
     all.finish()
 }
 
-/// The lead voice out of all vocals, by the network of `karaoke_split.onnx`: per frame and bin left and right, each as
-/// a complex number, to a mask of the same shape.
+/// The lead voice out of all vocals, by the network of `karaoke_split.onnx`: per frame and bin left
+/// and right, each as a complex number, to a mask of the same shape.
 ///
-/// `rest` is the instruments, for rough vocals: with those alone it takes parts of the lead for backing. Half of the
-/// instruments in the input prevents that, and the lead is then at most what the vocals have.
+/// `rest` is the instruments, for rough vocals: with those alone it takes parts of the lead for
+/// backing. Half of the instruments in the input prevents that, and the lead is then at most what
+/// the vocals have.
 pub(super) fn lead(
     s: &mut Session,
     vocals: &[f32],
@@ -435,7 +445,8 @@ fn floats(v: &ort::value::DynValue) -> Result<Vec<f32>> {
     Ok(d.iter().map(|v| *v as f32).collect())
 }
 
-/// SwiftF0 on 16 kHz mono: per 16 ms frame `(Hz, confidence)`. Windows as in the reference implementation.
+/// SwiftF0 on 16 kHz mono: per 16 ms frame `(Hz, confidence)`. Windows as in the reference
+/// implementation.
 pub(super) fn swift_f0(
     s: &mut Session,
     x: &[f32],
@@ -572,7 +583,8 @@ pub(super) fn emissions(
                 let row = &logits[i * size..(i + 1) * size];
                 let max = row.iter().copied().fold(f32::MIN, f32::max);
                 let norm = max + row.iter().map(|v| (v - max).exp()).sum::<f32>().ln();
-                // Ids 0–3 are special symbols. A space separates words, which is silence for alignment.
+                // Ids 0–3 are special symbols. A space separates words, which is silence for
+                // alignment.
                 let quiet = row[..4]
                     .iter()
                     .copied()

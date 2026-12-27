@@ -8,7 +8,11 @@
   import { readings } from '@/lib/ui/reading';
   import { currentLine, untimed } from './lines';
 
-  /** `full` 為完整歌詞，可捲動並點選句子跳段；否則只顯示目前與接下來幾句，放不下的由外層裁掉。沒有時間的歌詞只能捲動，不標示目前句。 */
+  /**
+   * `full` shows the whole lyrics, scrollable, with tappable lines to jump between sections;
+   * otherwise only the current line and the next few are shown, and whatever does not fit is
+   * clipped by the parent. Untimed lyrics can only be scrolled and the current line is not marked.
+   */
   let {
     lines,
     ms,
@@ -18,7 +22,8 @@
   }: {
     lines: Line[];
     ms: number;
-    /** 歌曲的語言，決定讀音顯示方式 */ lang?: Lang;
+    /** Language of the song, which determines how readings are displayed */
+    lang?: Lang;
     full?: boolean;
     onseek?: (ms: number) => void;
   } = $props();
@@ -29,7 +34,7 @@
   let box = $state<HTMLElement>(),
     follow = $state(true),
     first = true;
-  // 對話框要先開啟才量得到高度，所以延到下一個畫面。
+  // The dialog must be open before heights can be measured, so this is deferred to the next frame.
   $effect(() => {
     const i = Math.max(0, at);
     if (!full || !follow || plain) return;
@@ -44,7 +49,7 @@
     });
     return () => cancelAnimationFrame(id);
   });
-  /** 手機上會超過兩列的句子，字小一點才放得下。 */
+  /** Lines that would exceed two rows on a phone need a smaller font to fit. */
   const long = (l: Line) =>
     l.tokens.reduce(
       (a, k) => a + [...k.text].reduce((n, c) => n + (c > '\u2e80' ? 1 : 0.56), 0),

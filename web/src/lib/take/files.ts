@@ -1,7 +1,10 @@
 import { ApiFail, extraHeaders, getToken } from '@/lib/api/client';
 
 export const aborted = (e: unknown) => (e as Error | null)?.name === 'AbortError';
-/** 帶登入資訊下載檔案；`onprogress` 是 0–1，伺服器沒有說長度時停在 0。 */
+/**
+ * Download a file with the sign-in information; `onprogress` is 0 to 1 and stays at 0 when the
+ * server does not state the length.
+ */
 export async function getFile(
   url: string,
   signal?: AbortSignal,
@@ -53,7 +56,7 @@ export async function getFile(
     at += value.length;
     onprogress(Math.min(1, at / size));
   }
-  // 內容經過壓縮傳送時會比標頭說的長
+  // Content sent compressed can be longer than the header says
   if (!more.length) return at === size ? out.buffer : out.slice(0, at).buffer;
   const n = more.reduce((a, x) => a + x.length, 0),
     kept = at - n,
@@ -66,7 +69,10 @@ export async function getFile(
   }
   return all.buffer;
 }
-/** 一直拿著同名的鎖，同一個瀏覽器的其他分頁也看得到；分頁關掉就自動放開。 */
+/**
+ * Keep holding a lock of the same name, which other tabs of the same browser can also see; it is
+ * released automatically when the tab closes.
+ */
 export const hold = (name: string) => {
   let free = () => {};
   const until = new Promise<void>((ok) => {
@@ -77,7 +83,7 @@ export const hold = (name: string) => {
 };
 export const held = async (name: string) =>
   !!(await navigator.locks?.query().catch(() => null))?.held?.some((x) => x.name === name);
-/** 把檔案存到下載資料夾。 */
+/** Save the file to the downloads folder. */
 export function saveFile(f: File) {
   const u = URL.createObjectURL(f),
     a = document.createElement('a');

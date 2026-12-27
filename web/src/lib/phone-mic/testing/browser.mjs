@@ -1,5 +1,6 @@
-// 真正的瀏覽器加模擬麥克風（每秒一聲），送到 kara-server 測試 host_for_a_browser。
-// node src/lib/phone-mic/testing/browser.mjs <vite 網址> [chrome 路徑]
+// A real browser with a fake microphone (one beep per second), sending to the kara-server test
+// host_for_a_browser.
+// node src/lib/phone-mic/testing/browser.mjs <vite URL> [chrome path]
 import { chromium } from 'playwright-core';
 const [base, executablePath] = process.argv.slice(2);
 const b = await chromium.launch({
@@ -54,7 +55,7 @@ try {
         }
       },
     });
-    // 主執行緒故意卡住，聲音不能中斷。
+    // The main thread is blocked on purpose; the audio must not be interrupted.
     await wait(6000);
     for (let i = 0; i < 6; i++) {
       const end = performance.now() + 400;

@@ -1,4 +1,4 @@
-/** 點歌、待唱狀態、選歌詞與整份歌單。 */
+/** Requests, queue status, lyrics choice and whole playlists. */
 export default {
   title: '點歌',
   link_failed: '讀不到這個連結。{why}',

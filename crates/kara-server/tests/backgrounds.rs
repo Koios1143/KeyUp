@@ -1,4 +1,4 @@
-//! 輪播背景與第三輪安全性修正。
+//! Slideshow backgrounds and the third round of security fixes.
 mod common;
 use common::*;
 use kara_core::*;
@@ -29,7 +29,7 @@ fn picture(w: u32, h: u32, f: image::ImageFormat) -> Vec<u8> {
     .unwrap();
     out.into_inner()
 }
-/// 加上 EXIF：方向 6（順時針轉 90 度）。
+/// Add EXIF: orientation 6 (rotate 90 degrees clockwise).
 fn turned(jpeg: Vec<u8>) -> Vec<u8> {
     let tiff = [
         &b"Exif\0\0MM\0\x2A\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0"[..],
@@ -85,11 +85,11 @@ async fn only_the_owner_changes_backgrounds() {
         );
     }
     assert_eq!(put(&s, None, "a.png", png).await.0, 401);
-    // 沒登入的人讀不到，和歌曲檔案一樣
+    // Not readable without signing in, same as song files
     for p in ["/backgrounds".to_string(), format!("/backgrounds/{id}/file")] {
         assert_eq!(send(s.req(Method::GET, &p).header(LAN.0, LAN.1)).await.0, 401, "{p}");
     }
-    // 分段讀取
+    // Range reads
     let r = s
         .http
         .get(format!("http://localhost:{}{}", s.port, item["url"].as_str().unwrap()))
@@ -132,18 +132,18 @@ async fn the_content_decides_the_format() {
         let (st, v) = put(&s, Some(&o), name, b).await;
         assert_eq!((st, &v["code"]), (400, &json!("unsupported_format")), "{name}: {v}");
     }
-    // 需要轉檔的格式：沒有 FFmpeg 時說明原因
+    // Formats that need conversion: explain why when FFmpeg is missing
     assert_eq!(
         put(&s, Some(&o), "a.mkv", samples::webm(b"matroska", 640, 360, None)).await.1["code"],
         "tools_missing"
     );
-    // 8192 以內但解開後太大
+    // Within 8192 but too large when decoded
     assert_eq!(
         put(&s, Some(&o), "huge.png", picture(8192, 8192, image::ImageFormat::Png)).await.0,
         400
     );
     assert!(files(&s).is_empty(), "{:?}", files(&s));
-    // 副檔名不對也沒關係
+    // A wrong extension does not matter
     let (st, v) = put(&s, Some(&o), "wrong.txt", mp4).await;
     assert_eq!(
         (st, &v["kind"], &v["width"], &v["duration_ms"]),
@@ -156,7 +156,7 @@ async fn the_content_decides_the_format() {
         (201, &json!("video"), &json!(720), &Value::Null),
         "{v}"
     );
-    // 縮小、轉正、去掉 EXIF
+    // Shrink, rotate upright, strip EXIF
     let (st, v) =
         put(&s, Some(&o), "phone.jpg", turned(picture(4000, 1000, image::ImageFormat::Jpeg))).await;
     assert_eq!((st, &v["width"], &v["height"]), (201, &json!(960), &json!(3840)), "{v}");
@@ -167,7 +167,7 @@ async fn the_content_decides_the_format() {
         !kept.windows(12).any(|w| w == b"SECRET-PLACE") && !kept.windows(4).any(|w| w == b"Exif")
     );
     assert_eq!(put(&s, Some(&o), "a.webp", picture(40, 40, image::ImageFormat::WebP)).await.0, 201);
-    // 用過的暫存檔不留下
+    // Used temporary files are not left behind
     let mut left = 1;
     for _ in 0..40 {
         left = std::fs::read_dir(s.dir.join("uploads")).unwrap().count();
@@ -220,7 +220,7 @@ async fn order_delete_and_notify() {
         (st.as_u16(), list(&v)),
         (200, vec![ids[2].clone(), ids[0].clone(), ids[1].clone()])
     );
-    // 少一個、重複、不認得：清單不變
+    // One missing, duplicated or unknown: the list stays unchanged
     for l in [
         vec![&ids[0]],
         vec![&ids[0], &ids[0], &ids[1]],
@@ -241,7 +241,7 @@ async fn order_delete_and_notify() {
             && m["backgrounds"]["items"].as_array().unwrap().len() == 2
     })
     .await;
-    // 設定
+    // Settings
     assert_eq!(
         s.call(Method::PATCH, "/settings", Some(&g), json!({"backgrounds": {"seconds": 30}}))
             .await
@@ -280,7 +280,8 @@ async fn order_delete_and_notify() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     assert_eq!(files(&s).len(), 2);
-    // 重新啟動：順序還在，清單外的檔案清掉，沒有檔案的項目不列
+    // Restart: the order is kept, files not in the list are removed, and entries without a file are
+    // not listed
     let dir = s.pause().await;
     std::fs::write(dir.join("backgrounds/left-over.mp4"), b"x").unwrap();
     std::fs::remove_file(dir.join(format!("backgrounds/{}.jpg", ids[1]))).unwrap();
@@ -303,12 +304,12 @@ async fn limits_and_old_settings() {
     let (st, v) = put(&s, Some(&o), "a.mp4", samples::mp4(640, 360, 1000, false)).await;
     assert_eq!((st, &v["code"]), (507, &json!("disk_full")));
     let dir = s.pause().await;
-    // 舊的設定檔沒有這個欄位
+    // Old settings files lack this field
     let f = dir.join("settings.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();
     v.as_object_mut().unwrap().remove("backgrounds").unwrap();
     std::fs::write(&f, v.to_string()).unwrap();
-    // 200 個之後不再接受
+    // No more are accepted after 200
     let item = |i: usize| json!({"file": format!("{i}.jpg"), "id": format!("{i}"), "kind": "image", "name": "x", "url": "", "width": 1, "height": 1, "duration_ms": null, "bytes": 1});
     std::fs::create_dir_all(dir.join("backgrounds")).unwrap();
     for i in 0..200 {
@@ -323,7 +324,7 @@ async fn limits_and_old_settings() {
     assert_eq!(s.app().settings().backgrounds, BackgroundSettings::default());
     let (st, v) = put(&s, Some(&o), "a.png", picture(8, 8, image::ImageFormat::Png)).await;
     assert_eq!((st, &v["code"]), (409, &json!("background_limit")));
-    // 長度在標頭就知道太大：不必等傳完
+    // Too large is known from the header's length: no need to wait for the upload to finish
     let r = s.req(Method::DELETE, "/backgrounds/0").bearer_auth(&o);
     assert_eq!(send(r).await.0, 204);
     let r = tokio::time::timeout(std::time::Duration::from_secs(5), async {
@@ -338,7 +339,7 @@ async fn limits_and_old_settings() {
     s.stop().await;
 }
 
-// ---- 安全性：立即播放不能跳過別人的成績 ----
+// ---- Security: play now cannot skip someone else's score ----
 #[tokio::test]
 async fn play_now_does_not_skip_a_result() {
     let s = start(Opts {

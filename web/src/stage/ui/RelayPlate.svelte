@@ -1,4 +1,7 @@
-<!-- 接力時的演唱者名片：現在是誰、下一位是誰、還有幾秒，以及全隊總分。 -->
+<!--
+  Singer card in a relay: who is singing now, who is next, how many seconds are left, and the team
+  total score.
+-->
 <script lang="ts">
   import type { Part } from '@/lib/api/types';
   import { t } from '@/lib/i18n';

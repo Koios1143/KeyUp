@@ -13,7 +13,7 @@
   let { job }: { job: ImportJob } = $props();
   let bad = $state(false),
     busy = $state(false);
-  /** 記在頁面狀態裡，換組時不會自己收起來。 */
+  /** Kept in page state, so it does not collapse by itself when moving between groups. */
   const open = $derived(imports.opened.has(job.id));
   const on = $derived(isLive(job)),
     idle = $derived(on && !begun(job)),

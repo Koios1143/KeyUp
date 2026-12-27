@@ -9,7 +9,7 @@
       }
     })(),
   );
-  /** 要不要在舞台上說明聲音不在這台裝置。 */
+  /** Whether to explain on the stage that the sound is not on this device. */
   export const tells = () => !hidden && room.online && !!room.room && soundElsewhere();
 </script>
 
@@ -40,7 +40,7 @@
     try {
       sessionStorage.setItem(HIDE, '1');
     } catch {
-      /* 私密瀏覽 */
+      /* Private browsing */
     }
   }
 </script>

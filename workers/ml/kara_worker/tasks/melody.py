@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import audio
 from ..context import Ctx
-from ..dsp import mel_filterbank, resample, rms_db, runs
+from ..dsp import mel_filterbank, resample, runs
 from ..errors import GpuOutOfMemory, InvalidInput, ModelFailed, is_oom
 from ..manifest import installed, require, resolve
 from ..runtime import Adaptive, Runtime, apply_weights, load_checkpoint, torch

@@ -19,7 +19,7 @@ const mem = (id: string, more: Partial<Member> = {}) =>
     profile: { id: `p-${id}`, role: 'member' },
     ...more,
   }) as unknown as Member;
-/** s1、s2 在唱，其他人旁觀。 */
+/** s1 and s2 are singing, everyone else is watching. */
 const mk = (members: Member[], singers: string[], o: Partial<Room> = {}) =>
   ({
     code: '482715',

@@ -1,4 +1,4 @@
-<!-- 這首歌到目前為止，每種技巧用了幾次。 -->
+<!-- How many times each technique has been used so far in this song. -->
 <script lang="ts">
   import type { TechniqueStyle } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
@@ -6,7 +6,8 @@
   import { SHOWN, type Shown } from '../chart/hits';
   export type Tally = {
     id: string;
-    /** 多人時用歌手的顏色分辨 */ color: string | null;
+    /** With several people, told apart by singer color */
+    color: string | null;
     n: Record<Shown, number>;
   };
   let {

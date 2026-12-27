@@ -38,7 +38,7 @@ let now: Update,
   path: string,
   on: Map<string, () => void>,
   off: (() => void) | undefined;
-/** 重新載入模組，等於重新開啟頁面。 */
+/** Reload the module, which amounts to reopening the page. */
 async function start() {
   off?.();
   vi.resetModules();

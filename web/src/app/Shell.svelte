@@ -33,7 +33,7 @@
   import { stageBack } from './stage-back.svelte';
 
   let { bare = false, children }: { bare?: boolean; children: Snippet } = $props();
-  /** 等這個人核對的匯入。 */
+  /** Imports waiting for this person to review. */
   const ask = $derived(reviews.mine.length);
   $effect(() => reviews.watch({ path: () => router.path, go }));
   $effect(() => updates.watch(() => router.path));
@@ -46,12 +46,13 @@
     icon: typeof Music2;
     on: boolean;
     n?: number;
-    /** 朗讀 n 時的說法，預設是待確認的匯入 */ say?: string;
-    /** 有新版本 */ dot?: boolean;
+    /** How n is read aloud; by default, imports to confirm */
+    say?: string;
+    /** A new version is available */
+    dot?: boolean;
   };
-  /** 單房間模式只剩邀請人加入，不叫房間。 */ const roomName = $derived(
-    t(single() ? 'room.nav_single' : 'common.room'),
-  );
+  /** Single-room mode only has inviting people to join, not called a room. */
+  const roomName = $derived(t(single() ? 'room.nav_single' : 'common.room'));
   const links = $derived<Link[]>([
     {
       href: '/',
@@ -76,7 +77,7 @@
           },
         ]
       : []),
-    // 有歌在播放或排隊時才需要遙控。
+    // The remote is needed only while a song is playing or queued.
     ...(room.current || room.queue.length || router.path === '/remote'
       ? [
           {
@@ -100,7 +101,9 @@
         ]
       : []),
   ]);
-  /** 手機只放唱歌時常用的，歌單從歌曲頁進入。 */
+  /**
+   * Phones show only what is used often while singing; playlists are reached from the songs page.
+   */
   const tabs = $derived<Link[]>([
     {
       href: '/',
@@ -187,7 +190,7 @@
 {#if desktop?.update && desktop.window === 'main'}<UpdateSheet />{/if}
 
 <style>
-  /* 進出舞台時導覽列往上收、播放列往下收 */
+  /* The navigation bar slides up and the player bar down when entering and leaving the stage */
   header,
   .tabs {
     transition:
@@ -225,7 +228,7 @@
     padding: 0 var(--gut);
     background: linear-gradient(rgb(6 6 7 / 0.82), transparent);
   }
-  /* 內容捲到導覽列下面時才鋪玻璃，文字才不會疊在一起。 */
+  /* Add the glass only when content scrolls under the navigation bar, so text does not pile up. */
   header::before {
     content: '';
     position: absolute;
@@ -300,7 +303,7 @@
     font-weight: 700;
     max-width: 200px;
   }
-  /* 導覽列不夠寬時只留圖示，名稱仍會朗讀。 */
+  /* Show only icons when the navigation bar is not wide enough; names are still read aloud. */
   @media (min-width: 760px) and (max-width: 1119px) {
     .right :global(.nm) {
       display: none;

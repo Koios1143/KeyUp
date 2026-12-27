@@ -1,8 +1,10 @@
-//! "The lyrics are wrong", noticed later: the same answers as for a new song, for one that is in the library.
+//! "The lyrics are wrong", noticed later: the same answers as for a new song, for one that is in
+//! the library.
 //!
-//! The song stays as it is until the new lyrics are finished. The job works on a draft, a copy of the package without
-//! the media files (see `library::draft_of`), and puts the result in place at the end, when nobody sings the song.
-//! What was there before stays in `work/former` for one step back. A new title or artist counts at once.
+//! The song stays as it is until the new lyrics are finished. The job works on a draft, a copy of
+//! the package without the media files (see `library::draft_of`), and puts the result in place at
+//! the end, when nobody sings the song. What was there before stays in `work/former` for one step
+//! back. A new title or artist counts at once.
 
 use super::*;
 use crate::library::{
@@ -133,7 +135,8 @@ impl Library {
 }
 
 impl Pipeline {
-    /// The present title, artist and lyrics of a song in the library, in the form of the question about a new one.
+    /// The present title, artist and lyrics of a song in the library, in the form of the question
+    /// about a new one.
     pub fn review_song(self: &Arc<Self>, song_id: &str) -> Result<SongFix> {
         let lib = &self.library;
         let song = lib.require(song_id)?;
@@ -219,9 +222,10 @@ impl Pipeline {
         Ok(())
     }
 
-    /// Corrects a song in the library: name, language or lyrics, as in [`Pipeline::confirm`]. The song can be sung with
-    /// the old lyrics until the new ones are finished; then, and when nobody sings it, they take their place.
-    /// Lyrics that somebody has corrected by hand are only given up with `discard_edits`.
+    /// Corrects a song in the library: name, language or lyrics, as in [`Pipeline::confirm`]. The
+    /// song can be sung with the old lyrics until the new ones are finished; then, and when nobody
+    /// sings it, they take their place. Lyrics that somebody has corrected by hand are only given
+    /// up with `discard_edits`.
     pub async fn fix_song(
         self: &Arc<Self>,
         song_id: &str,
@@ -384,7 +388,8 @@ impl Pipeline {
         Ok(FixResult { song: (*new).clone(), job: Some(self.enqueue(r)?) })
     }
 
-    /// The last step of a correction. Without lyrics that can be used, the song keeps the ones it has.
+    /// The last step of a correction. Without lyrics that can be used, the song keeps the ones it
+    /// has.
     pub(crate) async fn put_in_place(self: &Arc<Self>, j: &Arc<Job>) -> Result<()> {
         if let Some(e) = lock(&j.rec).job.error.clone() {
             return Err(e.into());
@@ -424,8 +429,8 @@ impl Pipeline {
         Ok(())
     }
 
-    /// Takes back the last correction: title, artist, language and lyrics are as before, with what had been changed by
-    /// hand. A correction that is not finished is stopped.
+    /// Takes back the last correction: title, artist, language and lyrics are as before, with what
+    /// had been changed by hand. A correction that is not finished is stopped.
     pub async fn undo_fix(
         self: &Arc<Self>,
         song_id: &str,

@@ -1,4 +1,5 @@
-//! 邀請連結：從通道進來的人一律是外面的人，連結跟著房間開關。
+//! Invite link: everyone coming through the tunnel is an outsider, and the link opens and closes
+//! with the rooms.
 mod common;
 use async_trait::async_trait;
 use common::*;
@@ -19,14 +20,15 @@ use std::{
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_util::sync::CancellationToken;
 
-/// 假的通道程式。`ask` 真的連到通道的監聽埠，所以主機名稱、答案都要對。
+/// A fake tunnel program. `ask` really connects to the tunnel listener, so the host name and answer
+/// must both be right.
 #[derive(Default)]
 struct Fake {
     installed: AtomicBool,
     port: AtomicU16,
     runs: AtomicU32,
     running: AtomicU32,
-    /** 每次啟動時要發生什麼，沒有了就正常運作 */
+    /** What happens on each start; once exhausted it works normally */
     script: Mutex<VecDeque<(LinkProblem, &'static str)>>,
     kill: Mutex<Option<CancellationToken>>,
     silent: AtomicBool,
@@ -152,7 +154,7 @@ fn ready() -> Arc<Fake> {
     f.installed.store(true, SeqCst);
     f
 }
-/// 從通道進來的要求。
+/// A request coming in through the tunnel.
 fn via(s: &Server, f: &Fake, m: Method, path: &str, from: &str) -> reqwest::RequestBuilder {
     s.http
         .request(m, format!("http://127.0.0.1:{}{path}", f.port.load(SeqCst)))
@@ -188,10 +190,10 @@ async fn a_link_needs_a_room_and_consent() {
     let v = wait(&s, &owner, "ready").await;
     assert_eq!(v["url"], "https://test-1.trycloudflare.com");
     assert_eq!(s.get("/info", None).await.1["link"], v["url"]);
-    // 再按一次不會多開一條。
+    // Pressing again does not open another one.
     s.post("/link", Some(&owner), Value::Null).await;
     assert_eq!(f.runs.load(SeqCst), 1);
-    // 最後一個房間關閉，連結跟著關。
+    // Closing the last room closes the link too.
     assert_eq!(
         s.call(Method::DELETE, &format!("/rooms/{code}"), Some(&owner), Value::Null).await.0,
         204
@@ -224,7 +226,7 @@ async fn turning_it_off_closes_the_door() {
     }
     assert!(!up);
     assert_eq!(f.running.load(SeqCst), 0);
-    // 關掉「線上房間」也一樣。
+    // Turning off "online rooms" does the same.
     s.post("/link", Some(&owner), Value::Null).await;
     wait(&s, &owner, "ready").await;
     assert_eq!(
@@ -240,7 +242,7 @@ async fn turning_it_off_closes_the_door() {
     );
     wait(&s, &owner, "off").await;
     s.stop().await;
-    // 程式結束時也不會留下來。
+    // Nothing is left behind when the program exits either.
     let f = ready();
     let (s, owner, _) = open(&f, json!({})).await;
     s.post("/link", Some(&owner), Value::Null).await;
@@ -255,7 +257,7 @@ async fn people_from_the_link_are_always_outside() {
     let (s, owner, code) = open(&f, json!({"network": {"lan": true}})).await;
     s.post("/link", Some(&owner), Value::Null).await;
     wait(&s, &owner, "ready").await;
-    // 假裝是家裡、主機或代理都沒有用。
+    // Pretending to be home, the host or a proxy does not work.
     for from in ["203.0.113.9", "192.168.1.5", "127.0.0.1", "::1", "not an address"] {
         let r = via(&s, &f, Method::GET, "/api/v1/info", from)
             .header("x-real-ip", "127.0.0.1")
@@ -319,7 +321,8 @@ async fn people_from_the_link_are_always_outside() {
             .headers()
             .contains_key("strict-transport-security")
     );
-    // 只有目前的名稱進得來；連到這個埠的其他程式假裝成本機也不行。
+    // Only the current name can get in; another program connecting to this port cannot pose as this
+    // machine either.
     for h in [
         "localhost",
         "127.0.0.1",
@@ -335,7 +338,7 @@ async fn people_from_the_link_are_always_outside() {
             .unwrap();
         assert_eq!(r.status(), 403, "{h}");
     }
-    // 平常的埠也不會因為連結開著就接受那個名稱。
+    // The normal ports do not accept that name just because the link is open.
     assert_eq!(
         s.req(Method::GET, "/info")
             .header("host", "test-1.trycloudflare.com")
@@ -371,7 +374,7 @@ async fn people_from_the_link_are_always_outside() {
             .status(),
         200
     );
-    // 訪客看不到設定，也不能開關連結。
+    // Guests cannot see the settings or open and close the link.
     for (m, p) in [
         (Method::GET, "/api/v1/settings"),
         (Method::DELETE, "/api/v1/link"),
@@ -383,7 +386,7 @@ async fn people_from_the_link_are_always_outside() {
             "{p}"
         );
     }
-    // 沒有 PIN 的擁有者不能從外面登入。
+    // An owner without a PIN cannot sign in from outside.
     let id = s.get("/me", Some(&owner)).await.1["profile"]["id"].clone();
     assert_eq!(
         via(&s, &f, Method::POST, "/api/v1/auth/login", "203.0.113.9")
@@ -450,7 +453,7 @@ async fn sockets_check_the_page_and_the_address() {
     let m =
         tokio::time::timeout(Duration::from_secs(5), ws.next()).await.unwrap().unwrap().unwrap();
     assert!(m.to_text().unwrap().contains("\"welcome\""), "{m}");
-    // 手機麥克風只給同一個網路用，看起來像區網的位址也不行。
+    // Phone microphones are only for the same network, even for an address that looks like the LAN.
     let (mut mic, _) = connect("/mic?client=x", "https://test-1.trycloudflare.com").await.unwrap();
     futures_util::SinkExt::send(
         &mut mic,
@@ -485,7 +488,8 @@ async fn limits_count_the_real_address() {
     }
     assert_eq!(speed("203.0.113.1").await, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(speed("203.0.113.2").await, 200, "another visitor has an own limit");
-    // 直接連到平常的埠時，自己填的位址不算數，換幾個都是同一個人。
+    // When connecting directly to the normal port, a self-supplied address does not count, however
+    // many are tried it is the same person.
     let mut last = StatusCode::OK;
     for i in 0..11 {
         last = s
@@ -519,7 +523,7 @@ async fn a_lost_tunnel_comes_back_with_a_new_address() {
         (v["url"].as_str(), v["changed"].as_bool()),
         (Some("https://test-2.trycloudflare.com"), Some(true))
     );
-    // 舊的名稱不再有效。
+    // The old name is no longer valid.
     assert_eq!(
         s.http
             .get(format!("http://127.0.0.1:{}/api/v1/info", f.port.load(SeqCst)))
@@ -530,7 +534,7 @@ async fn a_lost_tunnel_comes_back_with_a_new_address() {
             .status(),
         403
     );
-    // 暫時沒有回應：說明原因但留著網址，恢復後繼續用。
+    // Temporarily unresponsive: explain why but keep the URL, and keep using it once it recovers.
     f.silent.store(true, SeqCst);
     let v = wait(&s, &owner, "failed").await;
     assert_eq!(
@@ -549,7 +553,7 @@ async fn failures_say_why() {
         (vec![(LinkProblem::Busy, "429")], false, false, "busy", 1),
         (vec![(LinkProblem::NoInternet, "no such host"); 4], false, false, "no_internet", 4),
         (vec![], true, false, "not_answering", 1),
-        // 名稱連到別人的伺服器時不能說成功。
+        // It cannot report success when the name leads to someone else's server.
         (vec![], false, true, "not_answering", 1),
     ] {
         let f = ready();

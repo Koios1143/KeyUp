@@ -37,8 +37,9 @@ enum Step {
     Fatal(MlError),
 }
 
-/// Downloads `url` to `dest`. A partial `dest.part` is continued. `dest` appears only when complete and verified.
-/// `on_bytes` gets the number of bytes present so far, `on_held` hears when a virus scanner keeps the finished file.
+/// Downloads `url` to `dest`. A partial `dest.part` is continued. `dest` appears only when complete
+/// and verified. `on_bytes` gets the number of bytes present so far, `on_held` hears when a virus
+/// scanner keeps the finished file.
 #[allow(clippy::too_many_arguments)]
 pub async fn fetch(
     client: &Client,
@@ -72,7 +73,8 @@ pub async fn fetch(
                 if ok {
                     break;
                 }
-                // A stale partial file from an older version is the usual cause, so start over once.
+                // A stale partial file from an older version is the usual cause, so start over
+                // once.
                 tokio::fs::remove_file(&part).await?;
                 if restarted {
                     return Err(MlError::ModelFailed(format!("checksum mismatch: {}", name(dest))));
@@ -96,7 +98,8 @@ pub async fn fetch(
             }
         }
     }
-    // Replaces an old file. If it stays held, the finished part is still there and the next attempt goes on from here.
+    // Replaces an old file. If it stays held, the finished part is still there and the next attempt
+    // goes on from here.
     Ok(held::retry(cancel, held::SCAN, on_held, || tokio::fs::rename(&part, dest)).await?)
 }
 
@@ -237,7 +240,8 @@ pub(crate) mod tests {
     };
     use tokio::net::TcpListener;
 
-    /// Tiny HTTP server with Range support. `cut` closes the first connection after that many body bytes.
+    /// Tiny HTTP server with Range support. `cut` closes the first connection after that many body
+    /// bytes.
     pub(crate) async fn serve(
         body: Vec<u8>,
         cut: Option<usize>,
@@ -346,7 +350,8 @@ pub(crate) mod tests {
         ));
         assert!(!bad.exists());
     }
-    /// The first attempt is stopped while a scanner holds the file; the second one needs no download.
+    /// The first attempt is stopped while a scanner holds the file; the second one needs no
+    /// download.
     #[cfg(windows)]
     #[tokio::test]
     async fn a_held_file_is_kept_and_used_later() {

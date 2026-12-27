@@ -9,7 +9,10 @@
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
 
-  /** 從曲庫加歌。已在歌單的歌會標示，需要時仍可再加一次。 */
+  /**
+   * Add songs from the library. Songs already in the playlist are marked and can still be added
+   * again if needed.
+   */
   let {
     open = $bindable(false),
     list,

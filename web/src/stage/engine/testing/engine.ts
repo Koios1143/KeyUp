@@ -10,7 +10,10 @@ import type {
   Tune,
 } from '../types';
 
-/** 代替 `../browser` 的引擎：不出聲，記錄舞台對它做了什麼，由測試決定位置與狀態。 */
+/**
+ * Stands in for the engine in `../browser`: produces no sound, records what the stage did to it,
+ * and lets the test decide position and state.
+ */
 export class FakeEngine {
   static all: FakeEngine[] = [];
   static get last() {
@@ -58,7 +61,10 @@ export class FakeEngine {
   position() {
     return this.pos;
   }
-  /** 和 BrowserEngine 相同：載入前先清掉上一首，包含錄音設定。 */
+  /**
+   * Same as BrowserEngine: clear the previous song, including the recording settings, before
+   * loading.
+   */
   async load(src: SongSource, opts: LoadOptions) {
     this.unload();
     this.loads.push({ src, opts });
@@ -115,7 +121,7 @@ export class FakeEngine {
   }
 }
 export const asEngine = (e: FakeEngine) => e as unknown as StageEngine;
-/** 代替 `@/lib/rtc`：沒有通話，也沒有手機麥克風。 */
+/** Stands in for `@/lib/rtc`: no call and no phone microphone. */
 export const fakeRtc = () => ({
   stageKind: () => 'stage',
   rtc: {

@@ -1,4 +1,4 @@
-//! 程式狀態與生命週期：啟動伺服器、交給視窗、收尾。
+//! App state and lifecycle: start the server, hand over to the window, clean up.
 use crate::{
     backend::{self, Running, StartOptions},
     firewall::{self, Firewall},
@@ -25,7 +25,7 @@ use url::Url;
 pub enum Boot {
     Starting,
     Ready,
-    /// 使用者選的資料夾不在，例如硬碟沒接上。
+    /// The folder chosen by the user is missing, e.g. the drive is not connected.
     DataMissing {
         path: PathBuf,
     },
@@ -47,16 +47,16 @@ pub struct Shell {
     pub boot: Mutex<Boot>,
     pub origin: Mutex<Option<Url>>,
     pub pending: Mutex<Pending>,
-    /// 每個視窗目前在哪一頁，由介面回報。
+    /// Which page each window is currently on, as reported by the UI.
     pub routes: Mutex<HashMap<String, String>>,
     pub quitting: AtomicBool,
     prefs: Mutex<Prefs>,
-    /// 最近一次有匯入或演唱的時間。
+    /// The last time there was an import or singing.
     active: Mutex<Option<Instant>>,
     awake: Mutex<Option<KeepAwake>>,
     running: tokio::sync::Mutex<Option<Box<dyn Running>>>,
 }
-/// 有執行緒在持有鎖時出錯，不應讓整個程式跟著停擺。
+/// A thread failing while holding the lock should not bring the whole app to a halt.
 pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -103,7 +103,8 @@ pub fn get(app: &AppHandle) -> tauri::State<'_, Shell> {
     app.state::<Shell>()
 }
 
-/// 啟動伺服器並把主視窗帶過去。失敗時停在啟動畫面並說明原因。
+/// Starts the server and takes the main window to it. On failure, stays on the startup screen and
+/// explains why.
 pub async fn boot(app: AppHandle) {
     let s = get(&app);
     if s.data.missing {
@@ -157,7 +158,7 @@ fn fail(app: &AppHandle, detail: String) {
     windows::show_main(app);
 }
 
-/// 正在匯入、同步或演唱。
+/// Importing, syncing or singing right now.
 pub async fn busy(app: &AppHandle) -> bool {
     match get(app).running.lock().await.as_ref() {
         Some(r) => r.busy().await,
@@ -165,7 +166,7 @@ pub async fn busy(app: &AppHandle) -> bool {
     }
 }
 
-/// 埠號或螢幕改變時跟著調整。
+/// Adjusts when the port or the displays change.
 async fn watch(app: AppHandle) {
     let mut displays = windows::displays(&app);
     loop {
@@ -174,7 +175,8 @@ async fn watch(app: AppHandle) {
         if s.quitting.load(Ordering::Relaxed) {
             return;
         }
-        // 重新套用網路設定的瞬間沒有位址，等下一次。
+        // There is no address at the moment the network settings are reapplied; wait for the next
+        // round.
         let now = s.running.lock().await.as_ref().and_then(|r| r.origin());
         if let Some(o) = now
             && lock(&s.origin).as_ref() != Some(&o)
@@ -195,7 +197,8 @@ async fn watch(app: AppHandle) {
     }
 }
 
-/// 開放區域網路時 Windows 會跳出防火牆詢問。先說明，選擇權在使用者。
+/// Windows shows a firewall prompt when the app is opened to the local network. Explain first; the
+/// choice is the user's.
 async fn explain_firewall(app: &AppHandle, peek: &ServerPeek) {
     let s = get(app);
     if !peek.lan
@@ -219,14 +222,15 @@ async fn explain_firewall(app: &AppHandle, peek: &ServerPeek) {
     s.update(|p| p.firewall_explained = true);
 }
 
-/// 兩首歌之間不會立刻睡著；匯入完成後也留一點時間。
+/// Do not fall asleep right away between two songs; also leave some time after an import finishes.
 const LINGER: Duration = Duration::from_secs(5 * 60);
 fn want_awake(on: bool, active: Option<Duration>) -> bool {
     on && active.is_some_and(|d| d < LINGER)
 }
 
-/// 匯入或演唱時不讓電腦睡眠。螢幕何時關閉仍照系統設定；舞台播放時由網頁自己向系統要求保持開啟。
-/// Windows 的狀態跟著執行緒，所以固定在主執行緒設定。
+/// Keeps the computer from sleeping while importing or singing. When the screen turns off still
+/// follows the system settings; during stage playback the page itself asks the system to keep it
+/// on. The Windows state is tied to the thread, so it is always set on the main thread.
 pub fn sync_awake(app: &AppHandle) {
     let wanted = |s: &Shell| want_awake(s.prefs().keep_awake, lock(&s.active).map(|t| t.elapsed()));
     let s = get(app);
@@ -258,7 +262,7 @@ pub fn sync_awake(app: &AppHandle) {
     });
 }
 
-/// 關閉伺服器後才結束程式。只會執行一次。
+/// Shuts down the server before exiting. Runs only once.
 pub fn quit(app: &AppHandle) {
     finish(app, false)
 }
@@ -273,7 +277,7 @@ fn finish(app: &AppHandle, again: bool) {
         }
     });
 }
-/// 收起視窗並關閉伺服器。已經在關閉時回 false。
+/// Hides the windows and shuts down the server. Returns false if already shutting down.
 pub async fn close(app: &AppHandle) -> bool {
     let s = get(app);
     if s.quitting.swap(true, Ordering::SeqCst) {

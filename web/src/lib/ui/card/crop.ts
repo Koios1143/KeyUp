@@ -1,17 +1,20 @@
-/** 裁切計算。`x`、`y` 是圖片中心相對畫面中心的位移，以畫面寬度為 1，所以預覽和輸出可用不同解析度。 */
+/**
+ * Crop calculation. `x` and `y` are the offset of the image center from the frame center, with the
+ * frame width as 1, so preview and output can use different resolutions.
+ */
 export type Crop = { zoom: number; x: number; y: number; turns: number };
 export type Size = { w: number; h: number };
 export const MAX_ZOOM = 5;
 export const START: Crop = { zoom: 1, x: 0, y: 0, turns: 0 };
 const mod4 = (n: number) => ((n % 4) + 4) % 4;
-/** 旋轉後的外框大小。 */
+/** Bounding box size after rotation. */
 export const turned = (i: Size, turns: number): Size => (mod4(turns) % 2 ? { w: i.h, h: i.w } : i);
-/** 圖片剛好蓋滿畫面時的縮放（畫面寬度為 1、高度為 1/aspect）。 */
+/** Scale at which the image exactly covers the frame (frame width 1, height 1/aspect). */
 export const coverScale = (i: Size, turns: number, aspect: number) => {
   const t = turned(i, turns);
   return Math.max(1 / t.w, 1 / aspect / t.h);
 };
-/** 限制縮放與位移，畫面內不會露出空白。 */
+/** Limit zoom and offset so no blank area shows inside the frame. */
 export function clampCrop(c: Crop, i: Size, aspect: number): Crop {
   const zoom = Math.min(MAX_ZOOM, Math.max(1, c.zoom)),
     t = turned(i, c.turns),
@@ -27,7 +30,10 @@ export function clampCrop(c: Crop, i: Size, aspect: number): Crop {
 }
 export const pan = (c: Crop, dx: number, dy: number, i: Size, aspect: number) =>
   clampCrop({ ...c, x: c.x + dx, y: c.y + dy }, i, aspect);
-/** 以 (px, py) 為不動點縮放；座標以畫面中心為原點、寬度為 1。 */
+/**
+ * Zoom with (px, py) as the fixed point; coordinates have the frame center as origin and the width
+ * as 1.
+ */
 export function zoomAt(
   c: Crop,
   zoom: number,
@@ -40,7 +46,7 @@ export function zoomAt(
     k = z / c.zoom;
   return clampCrop({ ...c, zoom: z, x: px - (px - c.x) * k, y: py - (py - c.y) * k }, i, aspect);
 }
-/** 轉 90 度，畫面中心看到的位置不變。 */
+/** Rotate 90 degrees, keeping the same spot at the frame center. */
 export function rotate(c: Crop, dir: 1 | -1, i: Size, aspect: number): Crop {
   const before = coverScale(i, c.turns, aspect) * c.zoom,
     turns = mod4(c.turns + dir),
@@ -51,7 +57,7 @@ export function rotate(c: Crop, dir: 1 | -1, i: Size, aspect: number): Crop {
     aspect,
   );
 }
-/** 預覽和輸出共用同一段繪圖。 */
+/** Preview and output share the same drawing code. */
 export function paint(
   g: CanvasRenderingContext2D,
   img: CanvasImageSource,

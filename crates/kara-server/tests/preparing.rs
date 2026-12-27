@@ -1,4 +1,5 @@
-//! 還要準備的歌：點下去就排進待唱清單，準備好之前先唱後面的。
+//! Songs that still need preparing: they enter the queue as soon as they are requested, and the
+//! ones behind are sung first until they are ready.
 mod common;
 use common::*;
 use kara_core::Role;
@@ -27,7 +28,7 @@ fn queue(r: &Value) -> Vec<String> {
 async fn local(s: &Server, t: &str) -> Value {
     s.get("/rooms/local", Some(t)).await.1
 }
-/// 每一步很慢，測試期間不會做完。
+/// Each step is slow and does not finish during the test.
 async fn slow(p: Value) -> Server {
     let s = start(Opts { patch: p, step: 60_000, ..Default::default() }).await;
     s.template();
@@ -56,12 +57,12 @@ async fn a_song_takes_its_place_at_once_and_later_ones_are_sung_first() {
         ),
         (&j["id"], &json!("新歌"), &json!(200_000), &json!("G"), &json!(false))
     );
-    // 全部都還沒好時說明原因。
+    // Explain why when none are ready.
     host.send(json!({"type": "play"})).await;
     assert_eq!(host.error().await, "song_not_ready");
     host.send(json!({"type": "play_now", "item_id": q[0]["id"]})).await;
     assert_eq!(host.error().await, "song_not_ready");
-    // 後面有可以唱的就先唱，沒好的留在原位。
+    // If one further back can be sung, sing it first and leave the unready one in place.
     w.send(Ws::enqueue("song-0")).await;
     w.room("both", |r| queue(r).len() == 2).await;
     host.send(json!({"type": "play"})).await;
@@ -112,13 +113,13 @@ async fn a_removed_song_can_come_back_for_a_while() {
     assert_ne!(state(&s, &g, &j).await, "cancelled");
     w.send(json!({"type": "undo_queue"})).await;
     w.room("back", |r| queue(r).len() == 1 && r["queue"][0]["job_id"] == j["id"]).await;
-    // 不要了：過一會兒停止準備。
+    // No longer wanted: stop preparing after a while.
     w.send(json!({"type": "dequeue", "item_id": item})).await;
     w.room("removed again", |r| queue(r).is_empty()).await;
     kara_server::events::tidy_preparing(&app, kara_server::util::now_ms() + 61_000.0).await;
     assert_eq!(state(&s, &g, &j).await, "cancelled");
     assert!(app.waiting().is_empty());
-    // 直接取消工作，位置也一起拿掉。
+    // Cancelling the job directly removes the place too.
     let j = s.post("/imports", Some(&g), body("二")).await.1;
     w.room("queued", |r| queue(r).len() == 1).await;
     s.call(
@@ -148,7 +149,7 @@ async fn places_come_back_after_a_restart() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     drop(w);
-    // 示範的工作不會保留，所以位置沒有登記的工作可以等。
+    // Demo jobs are not kept, so the place has no registered job to wait for.
     let s = start(Opts { dir: Some(s.pause().await), ..Default::default() }).await;
     let q = local(&s, &g).await["queue"].clone();
     assert_eq!(q[0]["song"]["title"], "一", "{q}");
@@ -174,7 +175,7 @@ async fn the_queue_has_a_length_limit() {
     assert_eq!(w.error().await, "queue_full");
     let (st, v) = ask("二", &g).await;
     assert_eq!((st.as_u16(), &v["code"]), (409, &json!("queue_full")), "{v}");
-    // 擁有者不受限。
+    // The owner is not limited.
     let mut me = s.ws(json!({"room": "local", "token": o, "kind": "remote"})).await;
     me.send(Ws::enqueue("song-2")).await;
     me.room("the owner may", |r| queue(r).len() == 4).await;
@@ -186,7 +187,7 @@ async fn the_queue_has_a_length_limit() {
             400
         );
     }
-    // null 是不限，之後改別的設定也不會變回預設值。
+    // null means unlimited, and changing other settings later does not revert it to the default.
     let (st, v) = s
         .call(
             Method::PATCH,
@@ -221,13 +222,13 @@ async fn only_a_few_songs_of_a_list_are_added_at_once() {
     let (st, v) = s.post("/imports/batch", Some(&t), items(3, json!("local"))).await;
     assert_eq!((st.as_u16(), &v["code"]), (400, &json!("invalid_input")), "{v}");
     assert_eq!(queue(&local(&s, &t).await).len(), 0);
-    // 只加入曲庫的不算；擁有者不受限。
+    // Ones only added to the library do not count; the owner is not limited.
     assert!(s.post("/imports/batch", Some(&t), items(3, Value::Null)).await.0.is_success());
     assert!(s.post("/imports/batch", Some(&t), items(2, json!("local"))).await.0.is_success());
     w.room("two of them", |r| queue(r).len() == 2).await;
     assert!(s.post("/imports/batch", Some(&o), items(3, json!("local"))).await.0.is_success());
     w.room("all of the owner's", |r| queue(r).len() == 5).await;
-    // 曲庫的歌單也一樣。
+    // The same for library playlists.
     let l = s.post("/playlists", Some(&t), json!({"name": "單"})).await.1["id"]
         .as_str()
         .unwrap()
@@ -273,7 +274,7 @@ async fn guests_correct_the_lyrics_of_their_own_requests() {
         (403, 403)
     );
     assert_eq!(s.post(&at("fix"), Some(&h), json!({"hide_lyrics": true})).await.0, 403);
-    // 不顯示歌詞，再打開。
+    // Hide the lyrics, then show them again.
     let (st, v) = s.post(&at("fix"), Some(&g), json!({"hide_lyrics": true})).await;
     assert_eq!(
         (st.as_u16(), &v["song"]["hide_lyrics"], &v["job"]),
@@ -281,7 +282,7 @@ async fn guests_correct_the_lyrics_of_their_own_requests() {
         "{v}"
     );
     w.room("the queue knows", |r| r["queue"][0]["song"]["hide_lyrics"] == true).await;
-    // 換一份歌詞會再顯示出來。
+    // Changing to different lyrics shows them again.
     let (st, v) = s
         .post(
             &at("fix"),
@@ -293,7 +294,8 @@ async fn guests_correct_the_lyrics_of_their_own_requests() {
     s.stop().await;
 }
 
-/// 點歌的人隨時可以決定唱完要不要留在曲庫；不能匯入到曲庫的人不能留。
+/// The requester can decide at any time whether to keep the song in the library after singing;
+/// someone who cannot import into the library cannot keep it.
 #[tokio::test]
 async fn a_request_can_be_kept_after_singing() {
     let s = start(Opts {
@@ -340,13 +342,14 @@ async fn a_request_can_be_kept_after_singing() {
     w.send(json!({"type": "finished", "result": [result(&song, "a", 90.0)]})).await;
     w.room("results", |r| r["phase"] != "singing").await;
     assert_eq!(s.get(&format!("/songs/{song}"), Some(&t)).await.1["temporary"], false);
-    // 歌還在處理時就唱完了，處理完也要留著。
+    // Sung while still processing, so it must still be kept when processing finishes.
     tokio::time::sleep(Duration::from_millis(1200)).await;
     assert_eq!(s.get(&format!("/songs/{song}"), Some(&t)).await.1["temporary"], false);
     s.stop().await;
 }
 
-/// 還沒讀到影片資料之前，工作的名稱只是連結，清單要一直顯示點歌時看到的標題。
+/// Before the video information has been read, the job's name is just the link; the queue must keep
+/// showing the title seen at request time.
 #[tokio::test]
 async fn the_title_seen_when_asking_stays_until_the_video_is_read() {
     let s = slow(party(json!({}))).await;

@@ -1,8 +1,10 @@
-//! 資料放在哪裡。順序：`--data-dir` → `KARAOKE_DATA` → 免安裝模式 → 使用者改過的位置 → 系統預設。
+//! Where the data lives. Order of precedence: `--data-dir` → `KARAOKE_DATA` → portable mode → the
+//! location chosen by the user → the system default.
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
-/// 執行檔旁有這個檔案就是免安裝模式，資料放在同一個資料夾的 `data`。
+/// A file with this name next to the executable means portable mode, with the data in `data` in the
+/// same folder.
 pub const PORTABLE_MARKER: &str = "portable";
 const POINTER: &str = "location.json";
 
@@ -10,9 +12,10 @@ const POINTER: &str = "location.json";
 pub struct DataDir {
     pub path: PathBuf,
     pub portable: bool,
-    /// 由參數、環境變數或免安裝模式決定時，介面不能更改。
+    /// The UI cannot change it when it is set by an argument, an environment variable or portable
+    /// mode.
     pub fixed: bool,
-    /// 使用者選過的資料夾目前不存在，例如外接硬碟沒接上。
+    /// The folder the user chose does not currently exist, e.g. an external drive is not connected.
     pub missing: bool,
 }
 
@@ -44,7 +47,7 @@ fn read_pointer(default: &Path) -> Option<PathBuf> {
     let b = std::fs::read(default.join(POINTER)).ok()?;
     serde_json::from_slice::<Pointer>(&b).ok().map(|p| p.data_dir).filter(|p| p.is_absolute())
 }
-/// 記住新的資料夾，下次啟動生效。不搬移舊資料。
+/// Remembers the new folder; takes effect on the next start. Old data is not moved.
 pub fn set_pointer(default: &Path, to: &Path) -> anyhow::Result<()> {
     anyhow::ensure!(to.is_absolute(), "path must be absolute");
     std::fs::create_dir_all(to)?;
@@ -68,7 +71,8 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// 與 kara-server 的 `ServerConfig::from_env` 相同的預設位置，桌面版與伺服器版才會看到同一個曲庫。
+/// The same default location as `ServerConfig::from_env` in kara-server, so that the desktop app
+/// and the server edition see the same library.
 pub fn default_dir() -> PathBuf {
     let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
     let home = || var("HOME").or_else(|| var("USERPROFILE")).unwrap_or_else(|| PathBuf::from("."));

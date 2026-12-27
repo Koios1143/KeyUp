@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-//! 以真正的 HTTP 與 WebSocket 測試。每個測試有自己的資料夾與埠號。
+//! Tests over real HTTP and WebSocket. Each test has its own folder and ports.
 use futures_util::{SinkExt, StreamExt};
 use kara_core::*;
 use kara_server::{
@@ -35,7 +35,7 @@ pub struct Opts {
     pub https: bool,
     pub tunnel: bool,
     pub disk_free: Option<fn(&std::path::Path) -> Option<u64>>,
-    /** 示範匯入每一小步的毫秒數 */
+    /** Milliseconds per small step of the demo import */
     pub step: u64,
 }
 impl Default for Opts {
@@ -61,7 +61,8 @@ pub fn temp() -> PathBuf {
     std::fs::create_dir_all(&d).unwrap();
     d
 }
-/// 三首很短的歌，音檔是任意位元組；只測傳輸，不播放。
+/// Three very short songs whose audio files are arbitrary bytes; only transfer is tested, not
+/// playback.
 pub fn fixtures(lib: &std::path::Path) {
     for i in 0..3 {
         let id = format!("song-{i}");
@@ -135,7 +136,7 @@ pub async fn start(o: Opts) -> Server {
         dir,
         http: reqwest::Client::builder().no_proxy().build().unwrap(),
     };
-    // 等背景掃描把測試歌曲放進索引
+    // Wait for the background scan to index the test songs
     if !o.setup {
         for _ in 0..200 {
             if s.app().db.read(|c| Ok(library::get(c, "song-2")?.is_some())).await.unwrap() {
@@ -175,7 +176,7 @@ impl Server {
     pub async fn post(&self, path: &str, token: Option<&str>, body: Value) -> (StatusCode, Value) {
         self.call(Method::POST, path, token, body).await
     }
-    /// 直接在資料庫建立擁有者並登入。
+    /// Create an owner directly in the database and sign in.
     pub async fn owner(&self) -> (String, String) {
         self.account("Owner", Role::Owner).await
     }
@@ -190,7 +191,7 @@ impl Server {
             .await
             .unwrap()
     }
-    /// 模擬匯入需要一首已合成的範本。
+    /// Simulated imports need a synthesized template.
     pub fn template(&self) {
         let lib = self.dir.join("library");
         let d = lib.join("demo-01");
@@ -202,7 +203,7 @@ impl Server {
             std::fs::write(d.join(f), b"x").unwrap();
         }
     }
-    /// 本人開啟「保存錄音」。
+    /// The person themselves turns on "Save recordings".
     pub async fn agree(&self, token: &str) {
         assert_eq!(
             self.call(
@@ -254,7 +255,8 @@ impl Server {
         }
         w
     }
-    /// 停止並刪除資料夾；測試失敗時不會走到這裡，資料留著查看。
+    /// Stop and delete the folder; a failed test never gets here, so the data is left for
+    /// inspection.
     pub async fn stop(self) {
         let d = self.pause().await;
         for _ in 0..100 {
@@ -265,14 +267,15 @@ impl Server {
         }
         panic!("{} is still in use after shutdown", d.display())
     }
-    /// 停止但保留資料，用來測試重新啟動。
+    /// Stop but keep the data, for testing restarts.
     pub async fn pause(mut self) -> PathBuf {
         self.handle.take().unwrap().shutdown().await;
         self.dir.clone()
     }
 }
 pub async fn send(mut r: RequestBuilder) -> (StatusCode, Value) {
-    // 改了網路設定後監聽埠會重新開啟，中間有一小段時間連不上。
+    // Changing network settings reopens the listener, and it is unreachable for a short while in
+    // between.
     let mut left = 40;
     let r = loop {
         let again = r.try_clone();
@@ -298,7 +301,7 @@ impl Ws {
     pub async fn send(&mut self, v: Value) {
         self.s.send(Message::text(v.to_string())).await.unwrap();
     }
-    /// 下一則 JSON 訊息；連線關閉時回傳 null。
+    /// The next JSON message; returns null when the connection closes.
     pub async fn next(&mut self) -> Value {
         loop {
             match tokio::time::timeout(Duration::from_secs(10), self.s.next())
@@ -311,7 +314,7 @@ impl Ws {
             }
         }
     }
-    /// 等到符合條件的訊息。
+    /// Wait for a message that matches.
     pub async fn until(&mut self, what: &str, f: impl Fn(&Value) -> bool) -> Value {
         let end = tokio::time::Instant::now() + Duration::from_secs(12);
         loop {
@@ -339,7 +342,8 @@ impl Ws {
 pub const LAN: (&str, &str) = ("x-forwarded-for", "192.168.1.50");
 pub const WAN: (&str, &str) = ("x-forwarded-for", "203.0.113.9");
 
-/// 待唱清單有 `n` 首，而且都可以唱了；還在準備的歌也會先出現在清單裡。
+/// The queue has `n` songs and all are ready to sing; songs still being prepared also appear in the
+/// queue first.
 pub fn ready(n: usize) -> impl Fn(&Value) -> bool {
     move |r| {
         let q = r["queue"].as_array().unwrap();

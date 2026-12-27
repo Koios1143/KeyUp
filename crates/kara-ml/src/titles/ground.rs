@@ -1,6 +1,7 @@
 use kara_lyrics::text::fold;
 
-/// Letters and digits as they compare (compatibility forms, case, simplified and traditional, kana), with their place.
+/// Letters and digits as they compare (compatibility forms, case, simplified and traditional,
+/// kana), with their place.
 fn letters(s: &str) -> Vec<(char, usize, usize)> {
     let mut v = vec![];
     for (i, c) in s.char_indices().filter(|(_, c)| c.is_alphanumeric()) {
@@ -43,7 +44,8 @@ pub fn ground(texts: &[&str], name: &str) -> Option<String> {
         .into_iter()
         .rev()
         .collect();
-    // And so do marks before the first one: "$・¥・€ 〜Remix〜". A quote or bracket around the whole name does not.
+    // And so do marks before the first one: "$・¥・€ 〜Remix〜". A quote or bracket around the whole
+    // name does not.
     let lead: Vec<char> = name
         .chars()
         .take_while(|c| !c.is_alphanumeric())

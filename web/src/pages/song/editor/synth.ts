@@ -1,15 +1,21 @@
 import { firstVisible, longest } from './time';
 import type { ENote } from './model';
 
-/** 簡單的提示音：點選音符時試聽，或播放時跟著音高譜發聲。 */
+/**
+ * Simple guide tones: preview a note when it is clicked, or sound along with the pitch guide during
+ * playback.
+ */
 export class Synth {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
   private timer = 0;
   private upto = 0;
   private voice: { osc: OscillatorNode; gain: GainNode } | null = null;
-  /** 這一次播放的總音量；停下或跳到別處時淡出，長音才不會繼續響 */ private bus: GainNode | null =
-    null;
+  /**
+   * Overall volume of this playback; fades out on stop or seek so that long notes do not keep
+   * sounding
+   */
+  private bus: GainNode | null = null;
   private open() {
     if (!this.ctx) {
       this.ctx = new AudioContext();
@@ -35,14 +41,17 @@ export class Synth {
     osc.stop(at + Math.max(0.05, sec) + 0.02);
     return { osc, gain };
   }
-  /** 等音訊裝置開始運作；第一次要一點時間，先開始的話第一個音會慢掉。 */
+  /**
+   * Wait for the audio device to start running; the first time takes a moment, and starting early
+   * would delay the first note.
+   */
   async wake() {
     const c = this.open();
     await Promise.race([c.resume().catch(() => {}), new Promise((r) => setTimeout(r, 1000))]);
     const t = c.currentTime;
     for (let i = 0; i < 25 && c.currentTime === t; i++) await new Promise((r) => setTimeout(r, 10));
   }
-  /** 試聽一個音；前一個立刻停止。 */
+  /** Preview one note; the previous one stops immediately. */
   blip(midi: number, ms = 260) {
     const c = this.open();
     this.cut();
@@ -73,7 +82,7 @@ export class Synth {
     }
     return this.bus;
   }
-  /** 播放期間排定接下來的音符。`now` 回傳原曲時間。 */
+  /** Schedule upcoming notes during playback. `now` returns original song time. */
   start(
     notes: () => { list: readonly ENote[]; offset: number },
     now: () => number,

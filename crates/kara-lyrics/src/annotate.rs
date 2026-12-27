@@ -51,8 +51,8 @@ pub fn annotate_with(lines: &mut [Line], opt: &AnnotateOptions) {
     }
 }
 
-/// Changes the readings of Japanese words, given as line, first character, length and hiragana. All other readings
-/// stay as they are, and so do the times.
+/// Changes the readings of Japanese words, given as line, first character, length and hiragana. All
+/// other readings stay as they are, and so do the times.
 pub(crate) fn set_readings(
     lines: &mut [Line],
     lang: Lang,

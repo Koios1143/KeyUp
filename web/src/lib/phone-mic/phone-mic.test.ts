@@ -21,7 +21,7 @@ describe('wire', () => {
     expect(db(new Float32Array(8))).toBe(-120);
   });
   it('dates samples in spite of delays and a drifting clock', () => {
-    // 音訊時鐘快 200 ppm，送達時間最多晚 30 ms。
+    // The audio clock runs 200 ppm fast, and arrival is at most 30 ms late.
     const c = new FrameClock(48_000);
     let worst = 0;
     for (let k = 0; k < 60_000 / 8; k++) {
@@ -112,7 +112,8 @@ describe('link', () => {
     w.say({ type: 'pong', t: Date.now() - 2, server_ms: 5000 });
     link.audio(x, 48_000, 768);
     const v = new DataView(w.packets[1]);
-    // 最早的一包在 1000 ms 時送達第 384 個樣本，所以第 768 個是 1008 ms；減去收音 10 ms，加上時差 3993 ms。
+    // The earliest packet delivers sample 384 at 1000 ms, so sample 768 is at 1008 ms; subtract the
+    // 10 ms capture latency and add the 3993 ms time offset.
     expect(v.getFloat64(8, true)).toBe(768);
     expect(v.getFloat64(16, true)).toBeCloseTo(1008 - 8 - 10 + 3993, 5);
     w.bufferedAmount = 20_000;

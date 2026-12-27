@@ -1,4 +1,7 @@
-/** 示範歌曲：旋律與歌詞皆為本專案原創的佔位內容。只在 mock 模式使用。 */
+/**
+ * Demo song: melody and lyrics are both original placeholder content of this project. Used only in
+ * mock mode.
+ */
 import type { Chart, Line, Note, Part, Song } from '@/lib/api/types';
 
 const B = 60000 / 84;
@@ -328,7 +331,10 @@ const CHORDS = [
   ],
   hz = (m: number) => 440 * 2 ** ((m - 69) / 12),
   SR = 48000;
-/** 一個週期的波形，泛音越高越弱。直接算波形比 OfflineAudioContext 排程上千個音源快得多。 */
+/**
+ * One period of a waveform, with higher harmonics weaker. Computing the waveform directly is much
+ * faster than scheduling thousands of sources in an OfflineAudioContext.
+ */
 const wave = (harmonics: number[]) =>
   Float32Array.from({ length: 2048 }, (_, i) =>
     harmonics.reduce((x, a, k) => x + a * Math.sin((2 * Math.PI * (k + 1) * i) / 2048), 0),
@@ -384,7 +390,10 @@ export function wav(x: Float32Array): Blob {
   for (let i = 0; i < x.length; i++) d[i] = Math.max(-1, Math.min(1, x[i])) * 32767;
   return new Blob([b], { type: 'audio/wav' });
 }
-/** 合成伴奏、主唱（以波形代替人聲）與和聲。 */
+/**
+ * Synthesize the backing track, lead vocals (a waveform stands in for the voice) and backing
+ * vocals.
+ */
 export async function demoStems(
   chart: Chart,
 ): Promise<Record<'instrumental' | 'lead' | 'backing', Blob>> {

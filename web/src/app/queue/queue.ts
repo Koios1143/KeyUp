@@ -14,16 +14,23 @@ import { t } from '@/lib/i18n';
 import { EACH as PARTS } from '@/lib/take/plan';
 import { levelOf, permissions, type PartyRule } from '@/pages/remote/permissions';
 
-/** 兩首歌之間：倒數（派對規則的 start_countdown_s）加上成績畫面（show_result_ms）。 */
+/**
+ * Between two songs: the countdown (the party rule start_countdown_s) plus the score screen
+ * (show_result_ms).
+ */
 const READY_MS = 4000,
   RESULT_MS = 12000;
 
-/** 這首歌實際會播多久，已計入速度。 */
+/** How long this song will actually play, with speed taken into account. */
 export function playMs(q: Pick<QueueItem, 'song' | 'rate'>) {
   return q.song.duration_ms / (q.rate || 1);
 }
 export type Plan = { starts: Record<string, number>; end: number; total: number };
-/** 每首預計開始的時間。`left` 是目前這首剩下的毫秒數，沒有在播就是 0。還在準備的歌會被跳過，不知道何時開始，只算進總長度。 */
+/**
+ * The expected start time of each song. `left` is the milliseconds remaining in the current one, 0
+ * if nothing is playing. Songs still being prepared are skipped and have no known start; they only
+ * count toward the total length.
+ */
 export function schedule(
   queue: QueueItem[],
   now: number,
@@ -45,7 +52,7 @@ export function schedule(
   }
   return { starts, end: t, total };
 }
-/** 目前這首剩下多久。成績畫面視為已結束。 */
+/** How much of the current song remains. The score screen counts as ended. */
 export function leftMs(room: Room | null, position: number) {
   const c = room?.current;
   if (!c || room.phase === 'result' || room.phase === 'idle') return 0;
@@ -59,9 +66,11 @@ export const singerNames = (q: QueueItem) =>
   q.requested_by?.name ||
   '';
 
-/** 一起唱最多四位，接力最多八位。 */
+/** At most four singing together, eight in a relay. */
 export const maxSingers = (relay: boolean) => (relay ? 8 : 4);
-/** 加入或移除一位演唱者；至少保留一位，最多 `max` 位。沒有變化時回傳 null。 */
+/**
+ * Add or remove one singer; keep at least one and at most `max`. Returns null when nothing changes.
+ */
 export function toggleSinger(
   list: SingerSlot[],
   p: Profile,
@@ -71,7 +80,8 @@ export function toggleSinger(
 ): SingerSlot[] | null {
   const now = list.filter((s) => s.profile),
     has = now.some((s) => s.profile?.id === p.id);
-  // 移除後往前遞補，否則會空著 A 部沒有人唱。接力（`keep`）時每個人保留原本的，自己分配的句子才不會換人
+  // After a removal, shift the others forward, or part A would be left with no singer. In a relay
+  // (`keep`), everyone keeps their own, so manually assigned lines do not change singers
   if (has) {
     const left = now.filter((s) => s.profile?.id !== p.id),
       order = left.map((s) => s.part).sort();
@@ -92,7 +102,11 @@ export function toggleSinger(
     },
   ];
 }
-/** 第 `at` 位換成另一個人，分部與麥克風不變；`at` 等於人數時是加一個人。對方已經在唱就兩人對調。沒有變化時回傳 null。 */
+/**
+ * Replace position `at` with another person, keeping part and microphone; `at` equal to the number
+ * of singers adds one. If that person is already singing, the two swap. Returns null when nothing
+ * changes.
+ */
 export function putSinger(
   list: SingerSlot[],
   at: number,
@@ -122,7 +136,8 @@ export function putSinger(
           ? { ...s, profile: now[at].profile, member_id: now[at].member_id }
           : s,
     );
-  // 手機只屬於本人；換上來的人自己有麥克風時用他的，由伺服器分配
+  // A phone belongs only to its owner; if the newcomer has their own microphone use it, assigned by
+  // the server
   const keep =
     sharesMic(now) ||
     (!phone(now[at].mic_id) && !mics.some((m) => m.enabled && m.profile_id === p.id));
@@ -130,7 +145,10 @@ export function putSinger(
     i === at ? { ...s, profile: p, member_id: member, mic_id: keep ? s.mic_id : null } : s,
   );
 }
-/** 兩個人各拿一支時對調麥克風。手機是本人的，不能對調。 */
+/**
+ * Swap microphones when two people each hold one. Phones belong to their owners and cannot be
+ * swapped.
+ */
 export function swapMics(l: SingerSlot[], mics: MicConfig[]): SingerSlot[] | null {
   const [a, b] = l;
   if (
@@ -146,10 +164,17 @@ export function swapMics(l: SingerSlot[], mics: MicConfig[]): SingerSlot[] | nul
     { ...b, mic_id: a.mic_id },
   ];
 }
-/** 兩位以上的演唱者指定同一支麥克風：只收一份歌聲，所有人得到同一個分數。條件與舞台相同。 */
+/**
+ * Two or more singers assigned the same microphone: only one voice is captured and all get the same
+ * score. The condition is the same as on the stage.
+ */
 export const sharesMic = (l: SingerSlot[]) =>
   l.length > 1 && !!l[0].mic_id && l.every((s) => s.mic_id === l[0].mic_id);
-/** 開啟時全部用同一支：先用已經指定的，再用綁定給其中一人的，最後用第一支。關閉時只留第一位的，其他人由伺服器重新分配。沒有麥克風時回傳 null。 */
+/**
+ * When on, all use one: first one already assigned, then one bound to one of them, finally the
+ * first. When off, only the first person keeps theirs and the server reassigns the others. Returns
+ * null when there is no microphone.
+ */
 export function shareMic(l: SingerSlot[], on: boolean, mics: MicConfig[]): SingerSlot[] | null {
   if (!on) return l.map((s, i) => (i ? { ...s, mic_id: null } : s));
   const list = mics.filter((m) => m.enabled),
@@ -159,7 +184,10 @@ export function shareMic(l: SingerSlot[], on: boolean, mics: MicConfig[]): Singe
       list[0];
   return one ? l.map((s) => ({ ...s, mic_id: one.id })) : null;
 }
-/** 可以選的人：房間裡連線中的、已經選的，以及在主機上加入的訪客。 */
+/**
+ * People who can be chosen: those connected to the room, those already chosen, and guests added on
+ * the host.
+ */
 export function peopleOf(
   room: Room | null,
   singers: readonly SingerSlot[],
@@ -175,14 +203,17 @@ export function peopleOf(
   for (const p of guests) if (!m.has(p.id)) m.set(p.id, { p, member: null });
   return [...m.values()];
 }
-/** 每句輪流，伺服器回傳分配之前先這樣顯示。 */
+/** Lines take turns; shown this way until the server returns an assignment. */
 export function alternate(lines: readonly Pick<Line, 'background'>[], parts: readonly Part[]) {
   let n = -1;
   return lines
     .map((l) => (l.background ? parts[Math.max(0, n) % parts.length] : parts[++n % parts.length]))
     .join('');
 }
-/** 把選取的句子分給 `who`（聲部的字母，或 `*` 一起唱）。背景和聲跟著前一句的人。 */
+/**
+ * Give the selected lines to `who` (a part letter, or `*` for together). Background harmonies
+ * follow the singer of the previous line.
+ */
 export function assign(
   plan: string,
   lines: readonly Pick<Line, 'background'>[],
@@ -196,7 +227,11 @@ export function assign(
   });
   return out.join('');
 }
-/** 能不能改這個人要不要錄音，規則和伺服器相同：誰都能替別人退出，改回要錄只有本人可以；沒有拿著手機的人用主機的畫面。 */
+/**
+ * Whether this person's recording choice can be changed, by the same rules as the server: anyone
+ * can opt others out, only the person themselves can turn it back on; people without a phone use
+ * the host's screen.
+ */
 export function mayRecord(
   room: Room | null,
   member: string | null,
@@ -214,7 +249,9 @@ export function mayRecord(
     !room.members.some((m) => m.connected && m.id !== member && m.profile?.id === who)
   );
 }
-/** 再次點歌：同一個人沿用上次的 Key，換人就重新建議。 */
+/**
+ * Requesting again: the same person keeps the last key, a different person gets a new suggestion.
+ */
 export const againKey = (h: HistoryItem, me: string | undefined) =>
   me && h.item.singers.length === 1 && h.item.singers[0].profile?.id === me ? h.item.key : null;
 
@@ -232,18 +269,21 @@ export type Why =
   | 'lock'
   | 'save';
 export type QueueCan = {
-  /** 只能看，或沒有連線 */ view: Why | null;
-  /** 排序與洗牌 */ reorder: Why | null;
+  /** Watch only, or not connected */
+  view: Why | null;
+  /** Reorder and shuffle */
+  reorder: Why | null;
   clear: Why | null;
   lock: Why | null;
   insert: Why | null;
   playNow: Why | null;
   save: Why | null;
-  /** 點歌；'locked' 為暫停點歌中 */ add: Why | 'locked' | null;
+  /** Request songs; 'locked' means requests are paused */
+  add: Why | 'locked' | null;
   edit: (q: QueueItem) => Why | null;
   remove: (q: QueueItem) => Why | null;
 };
-/** 與 kara-server rooms/state.rs 相同的規則。null 代表可以，否則為原因。 */
+/** The same rules as kara-server rooms/state.rs. null means allowed, otherwise the reason. */
 export function queueCan(room: Room | null, me: string | null, online: boolean): QueueCan {
   const c = permissions(room, me),
     self = room?.members.find((m) => m.id === me),
@@ -257,11 +297,11 @@ export function queueCan(room: Room | null, me: string | null, online: boolean):
     reorder: need('can_reorder', 'reorder'),
     clear: need('can_clear', 'clear'),
     lock: need('can_lock', 'lock'),
-    // 會切掉正在唱的歌或成績畫面時，還要能切歌。
+    // When it would cut off the song being sung or the score screen, skip permission is needed too.
     insert,
     playNow: insert ?? (room?.phase !== 'idle' && !c.disrupt ? 'skip' : null),
     save: view ?? (role && role !== 'guest' ? null : 'save'),
-    // 暫停時訪客一律要等，即使規則開放所有人暫停點歌。
+    // While paused, guests always have to wait, even if the rule lets everyone pause requests.
     add: view ?? (room?.queue_locked && !(c.manage && c.may('can_lock')) ? 'locked' : null),
     edit: (q) => view ?? (c.edit(q) ? null : 'item'),
     remove: (q) => view ?? (c.remove(q) ? null : 'remove'),
@@ -276,7 +316,7 @@ const RULE: Partial<Record<Why | 'locked', PartyRule>> = {
   clear: 'can_clear',
   lock: 'can_lock',
 };
-/** 不能操作的原因，寫出目前開放給誰。 */
+/** Why an action is unavailable, stating who it is currently open to. */
 export const whyText = (w: Why | 'locked', room: Room | null) =>
   w === 'locked'
     ? t('queue.locked_guest')
@@ -286,10 +326,13 @@ export const whyText = (w: Why | 'locked', room: Room | null) =>
 
 export const working = (j: ImportJob) =>
   j.state !== 'done' && j.state !== 'failed' && j.state !== 'cancelled';
-/** 送出一批點歌後，實際多了幾首（已經開始播的也算）。 */
+/**
+ * How many songs were actually added after sending a batch of requests (ones already playing count
+ * too).
+ */
 export function countAdded(before: Set<string>, room: Room | null) {
   return [room?.current, ...(room?.queue ?? [])].filter((q) => q && !before.has(q.id)).length;
 }
-/** 自己是演唱者之一。 */
+/** You are one of the singers. */
 export const isMine = (q: Pick<QueueItem, 'singers'>, me: string | undefined) =>
   !!me && q.singers.some((s) => s.profile?.id === me);

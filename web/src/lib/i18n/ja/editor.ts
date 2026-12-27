@@ -1,6 +1,6 @@
 import type zh from '../zh-Hant/editor';
 import type { Same } from '../index';
-/** 歌曲資料頁與編輯器。 */
+/** Song info page and editor. */
 export default {
   title: '編集',
   timeline: 'タイムライン',
@@ -294,7 +294,7 @@ export default {
     free: '文字に対応していない音符',
     conflict: '歌詞の相違',
   },
-  /** 歌曲庫裡的歌歌詞不對。 */
+  /** A library song has the wrong lyrics. */
   wrong: {
     title: '歌詞が違う',
     add: '歌詞を追加',

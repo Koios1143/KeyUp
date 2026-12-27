@@ -6,7 +6,7 @@ const b = (left: number, top: number, w = 40, h = 40): Box => ({
   right: left + w,
   bottom: top + h,
 });
-// 兩列：寬的項目加上右側兩個按鈕。
+// Two rows: a wide item plus two buttons to its right.
 const rows = [b(0, 0, 300), b(310, 0), b(360, 0), b(0, 60, 300), b(310, 60), b(360, 60)];
 const go = (i: number, d: Parameters<typeof nearest>[2]) => {
   const l = rows.filter((_, k) => k !== i),

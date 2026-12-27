@@ -21,7 +21,7 @@ const VIEW: Record<string, string[]> = {
   api: ['ApiInfo', 'Tokens'],
   about: ['About'],
 };
-/** 元件裡寫明的項目 id。 */
+/** Item ids written explicitly in the components. */
 const used = (name: string) =>
   [
     ...files[`./${name}.svelte`].matchAll(

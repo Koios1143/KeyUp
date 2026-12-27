@@ -48,21 +48,21 @@ export const taskName = (k: string) =>
 export const langNames = (l: Lang[]) =>
   l.map((x) => t(`common.lang.${x}`)).join(t('common.sep.and'));
 
-/** 只有對唱歌用得到，可以不裝。 */
+/** Only used by duet songs; installing it is optional. */
 export const forDuets = (x: { tasks: string[] }) =>
   x.tasks.some((k) => k === 'separation.voices' || k === 'separation.duet');
 
-/** 還要下載的項目。 */
+/** Items still to be downloaded. */
 export const toGet = (items: PlanItem[]) =>
   items.filter((i) => i.state === 'missing' || i.state === 'failed');
 export const sum = (items: { bytes: number }[]) => items.reduce((n, i) => n + i.bytes, 0);
-/** 換成 `next` 之後才多出來、而且還沒安裝的項目。 */
+/** Items that `next` adds and that are not installed yet. */
 export const added = (next: PlanItem[], now: PlanItem[]) =>
   toGet(next).filter((i) => !now.some((x) => x.id === i.id));
-/** 原本需要、換成 `next` 之後用不到的已安裝模型。 */
+/** Installed models that were needed before but are unused after switching to `next`. */
 export const removable = (next: DownloadPlan, now: PlanItem[]) =>
   now.filter((i) => next.unused.includes(i.id));
-/** 用途。相同種類的工作合併，語言另外列出。 */
+/** Purpose. Tasks of the same kind are merged, with languages listed separately. */
 export function purpose(i: PlanItem): string {
   if (i.kind !== 'model') return t(`settings.dl.use.${i.id.replaceAll('-', '_')}` as Key);
   const seen = i.tasks
@@ -72,11 +72,13 @@ export function purpose(i: PlanItem): string {
     );
   return [...new Set(seen)].join(t('common.sep.and'));
 }
-/** 不在清單裡的模型（從「顯示全部模型」下載）。 */
-/** 作者沒有寫授權：不能說「不可商用」，也不能當成可以。 */
+/** Models not in the list (downloaded from "Show all models"). */
+/**
+ * The author states no license: it cannot be called "non-commercial", nor be treated as allowed.
+ */
 export const unlicensed = (x: { license: string; commercial_use: boolean }) =>
   !x.commercial_use && x.license === 'unspecified';
-/** 授權明文禁止商業使用。 */
+/** The license explicitly forbids commercial use. */
 export const noncommercial = (x: { license: string; commercial_use: boolean }) =>
   !x.commercial_use && !unlicensed(x);
 export const fromModel = (m: ModelInfo): PlanItem => ({
@@ -94,7 +96,10 @@ export const fromModel = (m: ModelInfo): PlanItem => ({
   progress: m.progress,
   error: m.error,
 });
-/** 補上名稱以外的資料，供下載清單顯示。`lang` 是這首歌的語言，可能不在設定裡。 */
+/**
+ * Fill in data beyond the name, for display in the download list. `lang` is the language of this
+ * song, which may not be in the settings.
+ */
 export async function expand(
   need: NeededItem[],
   lang?: Lang | null,
@@ -129,7 +134,7 @@ export async function expand(
   });
   return { items, free: plan.free_bytes };
 }
-/** 「下載 N 個模型」；只有工具時改稱項目。 */
+/** "Download N models"; called items when there are only tools. */
 export const action = (items: PlanItem[]) => {
   const n = items.filter((i) => i.kind === 'model').length;
   return n ? t('settings.dl.go', { n }) : t('settings.dl.go_tools', { n: items.length });

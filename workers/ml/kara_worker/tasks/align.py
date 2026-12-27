@@ -27,7 +27,8 @@ STYLE = {
     "hubert-en": "upper",
     "w2v-bert-lyrics": "lyrics",
 }
-# CTC models answer a little late. Median lateness on two English songs with hand-made word times (BENCHMARK.md).
+# CTC models answer a little late. Median lateness on two English songs with hand-made word times
+# (BENCHMARK.md).
 SHIFT_MS = {"mms-fa": -15, "wav2vec2-ja": -15, "hubert-en": -25, "w2v-bert-lyrics": -40}
 
 
@@ -135,7 +136,8 @@ class Heard:
     logp: np.ndarray
 
 
-# The same recording is often asked about two or three times in a row, and listening is what takes the time.
+# The same recording is often asked about two or three times in a row, and listening is what takes
+# the time.
 KEEP_BYTES = 512 << 20
 _kept: dict[tuple, Heard] = {}
 
@@ -322,8 +324,10 @@ def _take_better(
             out[i] = new
 
 
-# Nats per symbol by which a longer reading fits worse although it is the right one: singers swallow sounds, and
-# the Japanese model would rather write kanji. Measured on eight songs. Models that are not here cannot judge readings.
+# Nats per symbol by which a longer reading fits worse although it is the right one: singers swallow
+# sounds, and
+# the Japanese model would rather write kanji. Measured on eight songs. Models that are not here
+# cannot judge readings.
 LENGTH = {"mms-fa": 0.3, "wav2vec2-ja": 3.0}
 CONTEXT = 3  # tokens on each side that are scored along with a word
 PAD_MS = 600  # a wrong reading often starts or ends in the wrong place

@@ -5,9 +5,13 @@ export type Holder = {
   mic: MicConfig;
   who: Profile | null;
   mine: boolean;
-  /** 可以調整音量與效果 */ can: boolean;
+  /** Volume and effects can be adjusted */
+  can: boolean;
 };
-/** 每支麥克風目前給誰用，自己的排最前面。規則與 kara-server 的 need_mic 相同；訪客看不到別人正在用的。 */
+/**
+ * Who each microphone is currently assigned to, with your own first. Same rules as need_mic in
+ * kara-server; guests cannot see the ones others are using.
+ */
 export function holders(
   room: Room | null,
   me: Member | null,

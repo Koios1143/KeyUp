@@ -1,5 +1,9 @@
-/** 波形：每格存最小與最大值（−127..127），並做成多層縮圖，縮放時只讀需要的格數。 */
-export type Peaks = { rate: number; levels: Int8Array[] }; // levels[k]：每格 2^k 個基本格，內容為 [min, max, …]
+/**
+ * Waveform: each bucket stores the minimum and maximum (−127..127), built into multiple levels so
+ * that zooming reads only the buckets needed.
+ */
+// levels[k]: each bucket covers 2^k base buckets, stored as [min, max, …]
+export type Peaks = { rate: number; levels: Int8Array[] };
 export const PEAK_RATE = 250;
 export function compute(
   channels: readonly Float32Array[],
@@ -48,7 +52,7 @@ export function pyramid(base: Int8Array): Int8Array[] {
   }
   return out;
 }
-/** 沒有音軌可以解碼時，用 f0.json 的音量代替。 */
+/** When there is no track to decode, use the volume in f0.json instead. */
 export function fromRms(rms: readonly number[], hop: number): Peaks {
   const b = new Int8Array(rms.length * 2);
   rms.forEach((d, i) => {
@@ -58,7 +62,7 @@ export function fromRms(rms: readonly number[], hop: number): Peaks {
   });
   return { rate: 1000 / hop, levels: pyramid(b) };
 }
-/** 每個像素的 [min, max]（−1..1），從 t0 毫秒開始。 */
+/** [min, max] (−1..1) for each pixel, starting at t0 milliseconds. */
 export function columns(
   p: Peaks,
   t0: number,

@@ -4,7 +4,10 @@
   import { t } from '@/lib/i18n';
   import { bytes, clock } from '@/lib/ui/format';
   import { at, shown, step, target, type Cell } from './grid';
-  /** 縮圖格。`sortable` 時可以拖曳，或在把手上用方向鍵移動。 */
+  /**
+   * Thumbnail grid. With `sortable`, items can be dragged, or moved with the arrow keys on the
+   * handle.
+   */
   let {
     items,
     sortable,
@@ -63,7 +66,7 @@
       on = true;
       drag = { from: i, to: target(i, dx, dy, items.length, c), dx, dy, c };
     };
-    // 靠近畫面上下緣時捲動，距離越近越快
+    // Scroll when near the top or bottom edge of the screen, faster the closer it gets.
     const loop = () => {
       raf = requestAnimationFrame(loop);
       if (!on) return;
@@ -108,7 +111,7 @@
       g?.closest('li')?.scrollIntoView({ block: 'nearest' });
     });
   }
-  /** 影片進入畫面後才讀取第一格。 */
+  /** Load a video's first frame only once it enters the screen. */
   const lazy = (src: string) => (v: HTMLVideoElement) => {
     const o = new IntersectionObserver(
       (s) => {
@@ -126,7 +129,10 @@
       v.load();
     };
   };
-  /** 這個瀏覽器讀不出來的檔案，例如 HEVC 影片。伺服器只檢查格式，不檢查能不能播放。 */
+  /**
+   * Files this browser cannot decode, such as HEVC video. The server only checks the format, not
+   * whether it can be played.
+   */
   let broken = $state.raw<string[]>([]);
   const lost = (id: string) => {
     if (!broken.includes(id)) broken = [...broken, id];

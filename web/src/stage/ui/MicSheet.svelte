@@ -28,7 +28,8 @@
     ms = (v: number) => `${Math.round(v)} ms`,
     db = (v: number) => `${v > 0 ? '+' : ''}${v} dB`;
   const served = $derived((room.room?.mics ?? []).filter((m) => m.enabled)),
-    /** 本機房間的第二個舞台可以接手播放 */ takeable = $derived(
+    /** A second stage of a local room can take over playback */
+    takeable = $derived(
       stage.role === 'mirror' &&
         room.room?.mode === 'local' &&
         room.room.members.some((m) => m.id === room.memberId && m.kind === 'stage'),
@@ -43,7 +44,7 @@
     },
     edit = (i: number, p: Partial<MicSetup>, later = false) =>
       save({ mics: o.mics.map((m, k) => (k === i ? { ...m, ...p } : m)) }, later);
-  // 授權後才拿得到裝置名稱，所以狀態改變時重讀
+  // Device names are available only after permission is granted, so reread when the status changes.
   $effect(() => {
     if (!open) return;
     void stage.st.mics.map((m) => m.status).join();

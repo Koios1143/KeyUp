@@ -1,4 +1,7 @@
-/** 私人網段、Tailscale 與本機名稱。這些位址不經過公開網路，可以用 http。 */
+/**
+ * Private network ranges, Tailscale and local names. These addresses do not cross the public
+ * network, so http is acceptable.
+ */
 export function isPrivate(h: string): boolean {
   if (
     h === 'localhost' ||
@@ -16,7 +19,10 @@ export function isPrivate(h: string): boolean {
     (p[0] === 100 && p[1] >= 64 && p[1] <= 127)
   );
 }
-/** 整理使用者輸入的主機網址。沒寫 http 時：私人位址用 http，其他用 https。公開網址一定要 https。 */
+/**
+ * Normalize the host URL typed by the user. Without http: private addresses use http, others use
+ * https. Public URLs must use https.
+ */
 export function hostUrl(text: string): { url: string } | { error: 'bad' | 'insecure' } {
   const v = text.trim(),
     full = /^[a-z]+:\/\//i.test(v) ? v : `http://${v}`;

@@ -25,7 +25,8 @@ pub async fn create(
     auth: Auth,
     Body(mut p): Body<Performance>,
 ) -> ApiResult<(StatusCode, Json<Performance>)> {
-    // 主機上的舞台可以替目前歌曲的歌手記錄；其他人只能記在自己名下。
+    // The stage on the host can record for the singers of the current song; others can only record
+    // under their own name.
     let me = auth.id().map(str::to_string);
     let singer = |id: &str| {
         let g = app.rooms.local().lock();
@@ -50,7 +51,7 @@ pub async fn create(
         p.sung_at = now;
     }
     p.partners.retain(|x| Some(x) != p.profile_id.as_ref());
-    // 只有房間知道誰和誰一起唱。
+    // Only the room knows who sang with whom.
     (p.take, p.relay, p.voice) = (None, None, None);
     if !app.settings().features.scoring {
         p.score = None;
@@ -58,7 +59,7 @@ pub async fn create(
     let (id, song, solo) = (p.id.clone(), p.song_id.clone(), p.room_id.is_none());
     let new = app.db.read(move |c| performances::get(c, &id)).await?.is_none();
     let p = app.record(p, None).await?;
-    // 經由房間唱的歌，次數由房間流程計算。
+    // For songs sung through a room, the count is kept by the room flow.
     if solo
         && new
         && let Some(s) = app
@@ -146,7 +147,7 @@ pub async fn delete(
     }
     Ok(StatusCode::NO_CONTENT)
 }
-/// 只刪除錄音，成績留著。
+/// Deletes only the recording; the score stays.
 pub async fn delete_recording(
     State(app): State<AppState>,
     auth: Auth,
@@ -163,7 +164,8 @@ pub async fn delete_recording(
     super::takes::forget(&app, &super::takes::key(&p)).await;
     Ok(StatusCode::NO_CONTENT)
 }
-/// 舞台剛唱完時，由開著舞台的人替歌手上傳錄音。
+/// Right after the stage finishes a song, the person who has the stage open uploads the recordings
+/// for the singers.
 fn from_stage(app: &AppState, auth: &Auth, p: &Performance) -> bool {
     if p.recording.is_some() || now_ms() - p.sung_at > UPLOAD_MS {
         return false;
@@ -177,7 +179,8 @@ fn from_stage(app: &AppState, auth: &Auth, p: &Performance) -> bool {
         m.connected && m.kind == ClientKind::Stage && m.profile.as_ref().is_some_and(|x| x.id == me)
     })
 }
-/// `also`：共用同一支麥克風的其他成績，以逗號分隔，使用同一個檔案。`meta`：沒有伴奏的原聲怎麼和歌曲對齊（VoiceMeta）。
+/// `also`: other scores that shared the same microphone, comma-separated, using the same file.
+/// `meta`: how to align the dry voice, without backing track, with the song (VoiceMeta).
 #[derive(serde::Deserialize)]
 pub struct Also {
     #[serde(default)]
@@ -185,7 +188,7 @@ pub struct Also {
     #[serde(default)]
     meta: Option<String>,
 }
-/// 檢查用戶端送來的對齊資料。
+/// Checks the alignment data sent by the client.
 fn meta_of(s: &str) -> ApiResult<VoiceMeta> {
     let bad = || AppError::invalid("bad recording details");
     let mut m: VoiceMeta = serde_json::from_str(s).map_err(|_| bad())?;
@@ -206,7 +209,8 @@ fn meta_of(s: &str) -> ApiResult<VoiceMeta> {
     m.fx = m.fx.map(|f| f.clamped());
     Ok(m)
 }
-/// 在房間裡唱的歌看那首歌的錄音開關，自己練唱看演唱設定。
+/// For songs sung in a room, the recording switch of that song applies; for solo practice, the
+/// singing settings.
 async fn need_consent(
     app: &AppState,
     p: &Performance,
@@ -246,7 +250,8 @@ pub async fn put_recording(
         return Err(AppError::forbidden("not your performance"));
     }
     let meta = q.meta.as_deref().map(meta_of).transpose()?;
-    // 主機開啟錄音不代表本人同意。共用麥克風時，檔案裡有每個人的聲音，所以每個人都要同意。
+    // The host turning recording on does not mean the person consented. With a shared microphone,
+    // the file contains everyone's voice, so everyone must consent.
     let mut people = std::collections::HashSet::from([p.profile_id.clone()]);
     let mut also = vec![];
     for id in q.also.split(',').filter(|i| !i.is_empty() && *i != p.id).take(8) {
@@ -299,7 +304,8 @@ pub async fn put_recording(
     let name = format!("{}.{ext}", p.id);
     let tmp =
         dir.join(format!("{}.{}.part", p.id, crate::util::hex(&crate::util::random_bytes::<4>())));
-    // 主機本人與擁有者不限個人總量。以訪客登入的，在主機上也照訪客的上限，和上傳一致。
+    // The host itself and the owner have no personal total limit. Someone signed in as a guest gets
+    // the guest limit even on the host, consistent with uploads.
     let limited = match auth.role() {
         Some(Role::Owner) => None,
         Some(Role::Guest) => auth.profile.clone(),
@@ -339,7 +345,8 @@ pub async fn put_recording(
     }
     .await;
     written?;
-    // 上傳要好幾分鐘，這段時間裡可能有人退出。沒有存下來的檔案由 `hold` 刪除。
+    // Uploading takes several minutes, during which someone may opt out. A file that was not saved
+    // is deleted by `hold`.
     need_consent(&app, &p, &people).await?;
     tokio::fs::rename(&tmp, dir.join(&name)).await?;
     let id = p.id.clone();
@@ -353,7 +360,7 @@ pub async fn put_recording(
                 })
                 .optional()?
             else {
-                // 上傳途中成績被刪除：檔案沒有人會用到。
+                // The score was deleted during the upload: nobody will use the file.
                 let _ = std::fs::remove_file(dir.join(&name));
                 return Err(AppError::not_found("performance"));
             };
@@ -367,12 +374,12 @@ pub async fn put_recording(
             performances::get(c, &id)?.ok_or_else(|| AppError::not_found("performance"))
         })
         .await?;
-    // 資料庫寫完才放掉預留的空間。
+    // Release the reserved space only after the database has been written.
     drop(hold);
     super::takes::forget(&app, &super::takes::key(&saved)).await;
     Ok(Json(saved))
 }
-/// 錄音只有本人、合唱者與擁有者能聽。
+/// Only the person, those who sang along and the owner can listen to a recording.
 pub(super) async fn listenable(app: &AppState, auth: &Auth, id: String) -> ApiResult<Performance> {
     let me = auth.login()?.id.clone();
     let p = load(app, id).await?;

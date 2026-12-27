@@ -97,7 +97,8 @@ fn only_the_sung_lines_remain() {
         }
     }
     println!("lowest score of a right cut: {low:.2}; {} of {} bad", bad.len(), 5 * 5 * 3 * 3 * 2);
-    // With four of ten words misheard, two lines of a chorus can be too garbled to tell that they were sung.
+    // With four of ten words misheard, two lines of a chorus can be too garbled to tell that they
+    // were sung.
     assert!(bad.len() <= 3 && bad.iter().all(|b| b.contains("noise 0.4")), "{bad:#?}");
 }
 
@@ -134,7 +135,8 @@ fn a_part_of_another_song_is_rejected() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// A choir over the lead: a few lines are not understood, and the words of the first turn up much later, all at once.
+/// A choir over the lead: a few lines are not understood, and the words of the first turn up much
+/// later, all at once.
 #[test]
 fn a_line_heard_in_the_wrong_place_stays_where_the_source_has_it() {
     for lang in [Lang::Ja, Lang::En, Lang::Zh] {

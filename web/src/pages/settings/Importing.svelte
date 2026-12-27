@@ -22,7 +22,8 @@
     away = $derived(s.models.compute_hosts.length > 0),
     tier = $derived(models.plan?.tier ?? s.models.tier),
     lack = $derived(models.plan && models.list ? lacking(models.plan, models.list) : null);
-  // 聽寫需要模型，選了才查詢是否已安裝；由另一台電腦處理時以那台為準。
+  // Transcription needs a model, so check whether it is installed only when selected; when another
+  // computer does the processing, that one decides.
   $effect(() => {
     if (mode === 'listen' && !away)
       return untrack(() => {

@@ -2,7 +2,10 @@ import type { Component } from 'svelte';
 
 type Loader = () => Promise<{ default: Component<never> }>;
 export type Chrome = 'full' | 'bare';
-/** 路徑 → 頁面。每頁在 src/pages/<名稱>/Page.svelte，參數以 `params` prop 傳入。 */
+/**
+ * Path → page. Each page is at src/pages/<name>/Page.svelte, and parameters are passed in the
+ * `params` prop.
+ */
 const ROUTES: [string, Loader, Chrome][] = [
   ['/', () => import('@/pages/songs/Page.svelte') as never, 'full'],
   ['/songs/:id', () => import('@/pages/song/Page.svelte') as never, 'full'],
@@ -50,13 +53,17 @@ class Router {
     }
     return null;
   });
-  /** 每筆瀏覽紀錄離開時的捲動位置。頁面內容是載入後才長出來的，瀏覽器自己還原不了。 */
+  /**
+   * The scroll position when each history entry was left. Page content grows after loading, so the
+   * browser cannot restore it itself.
+   */
   private spots = new Map<string, number>();
   private stop?: () => void;
-  /** 清單離開時的位置。從導覽列回來也接著看，和「上一頁」一樣。 */ private lists = new Map<
-    string,
-    number
-  >([
+  /**
+   * The position when leaving a list. Coming back from the navigation bar resumes there too, like
+   * "Back".
+   */
+  private lists = new Map<string, number>([
     ['/', 0],
     ['/playlists', 0],
   ]);
@@ -99,7 +106,10 @@ class Router {
     this.path = location.pathname;
     this.query = new URLSearchParams(location.search);
   }
-  /** 等內容夠長再捲到原本的位置；使用者自己開始捲動，或超過 2 秒就放棄。 */
+  /**
+   * Scroll to the previous position once the content is long enough; give up if the user starts
+   * scrolling or after 2 seconds.
+   */
   private restore(y: number) {
     this.stop?.();
     const end = performance.now() + 2000;
@@ -128,13 +138,16 @@ class Router {
     this.top = true;
     this.read();
   }
-  /** 換好頁面後才捲到最上面，舊頁面淡出時不會先跳一下。 */ private top = false;
+  /**
+   * Scroll to the top only after the page is swapped, so the old page does not jump first while
+   * fading out.
+   */
+  private top = false;
   settle() {
     if (!this.top) return;
     this.top = false;
-    /* 帶著搜尋字詞進來的是另一份清單，從頭看 */ const y = location.search
-      ? 0
-      : (this.lists.get(this.path) ?? 0);
+    /* Arriving with a search query means a different list, so start from the top */
+    const y = location.search ? 0 : (this.lists.get(this.path) ?? 0);
     if (y) this.restore(y);
     else scrollTo(0, 0);
   }

@@ -1,4 +1,8 @@
-/** 匯出 MP4：解出歌曲影片的每一格、畫上歌詞與名片、編成 H.264，再放進伺服器混好的聲音。全部在這台裝置上完成，不靠畫面更新或計時器，分頁在背景也會繼續。 */
+/**
+ * Export MP4: decode every frame of the song video, draw lyrics and singer cards, encode to H.264,
+ * and add the audio mixed by the server. All done on this device without relying on screen refresh
+ * or timers, so it continues even in a background tab.
+ */
 import {
   ALL_FORMATS,
   BlobSource,
@@ -30,11 +34,14 @@ import { bitrate, frameAt, frameCount, frameLength, remaining, sizeOf } from './
 import { Yuv, frameFrom } from './yuv';
 
 export type Blocked =
-  | /** 不是安全連線，瀏覽器不提供編碼功能 */ 'insecure'
-  | /** 瀏覽器沒有 WebCodecs */ 'browser'
-  | /** 有 WebCodecs，但編不出 H.264 */ 'h264';
+  | /** Not a secure context, so the browser offers no encoding */ 'insecure'
+  | /** The browser has no WebCodecs */ 'browser'
+  | /** Has WebCodecs but cannot encode H.264 */ 'h264';
 export type FailCode =
-  Blocked | /** 聲音檔不能用 */ 'sound' | /** 空間不足 */ 'space' | /** 編碼途中失敗 */ 'encode';
+  | Blocked
+  | /** The audio file cannot be used */ 'sound'
+  | /** Not enough space */ 'space'
+  | /** Failed during encoding */ 'encode';
 export class ExportFail extends Error {
   constructor(
     public code: FailCode,
@@ -46,23 +53,31 @@ export class ExportFail extends Error {
 export type Stage = 'mix' | 'video' | 'finish';
 export type Progress = {
   stage: Stage;
-  /** 0–1 */ ratio: number;
-  /** 剩餘秒數 */ left: number | null;
+  /** 0–1 */
+  ratio: number;
+  /** Seconds remaining */
+  left: number | null;
 };
 export type Result = {
   file: File;
   seconds: number;
   frames: number;
-  /** 平均每秒畫幾格 */ speed: number;
-  /** 歌曲的影片不能解碼，改用封面 */ noVideo: boolean;
-  /** 不再需要時刪除暫存檔 */ dispose(): void;
+  /** Average frames drawn per second */
+  speed: number;
+  /** The song's video cannot be decoded; the cover is used instead */
+  noVideo: boolean;
+  /** Delete the temporary file when it is no longer needed */
+  dispose(): void;
 };
 
 const abort = () => new DOMException('aborted', 'AbortError'),
   check = (s: AbortSignal) => {
     if (s.aborted) throw abort();
   };
-/** 讓畫面更新、按鈕能按。用 MessageChannel，背景分頁不會像 setTimeout 一樣被放慢。 */
+/**
+ * Let the screen update and buttons respond. Uses MessageChannel, which is not slowed down in
+ * background tabs as setTimeout is.
+ */
 const breathe = () =>
   new Promise<void>((ok) => {
     const c = new MessageChannel();
@@ -73,7 +88,9 @@ const breathe = () =>
     c.port2.postMessage(0);
   });
 const PROFILES = ['6400', '4d00', '42e0'];
-/** 等級要夠大才放得下畫面與格率：1080p30 是 4.0，1080p60 是 4.2。 */
+/**
+ * The level must be high enough for the picture and frame rate: 4.0 for 1080p30, 4.2 for 1080p60.
+ */
 const level = (w: number, h: number, fps: number) => {
   const mb = Math.ceil(w / 16) * Math.ceil(h / 16),
     rate = mb * fps;
@@ -87,7 +104,10 @@ const level = (w: number, h: number, fps: number) => {
 };
 type Encoder = { codec: string; hardware: HardwareAcceleration; bits: number };
 const known = new Map<string, Promise<Encoder | null>>();
-/** 真的編幾格看看：有些裝置說支援，開始後才失敗。回傳檔案裡實際寫的等級，0 是不能用。 */
+/**
+ * Actually encode a few frames: some devices claim support and fail after starting. Returns the
+ * level really written in the file; 0 means unusable.
+ */
 async function works(e: Encoder, w: number, h: number, fps: number): Promise<number> {
   const config: VideoEncoderConfig = {
     codec: e.codec,
@@ -144,11 +164,15 @@ async function works(e: Encoder, w: number, h: number, fps: number): Promise<num
     try {
       (enc as VideoEncoder | null)?.close();
     } catch {
-      /* 已經關閉 */
+      /* Already closed */
     }
   }
 }
-/** 能用的編碼器；先試顯示卡。有些編碼器會依位元率把等級寫得比需要的高（10 Mbps 寫成 5.0，7 Mbps 是 4.1），較舊的手機就不播，所以先找不超過 4.2 的。 */
+/**
+ * A usable encoder; try the graphics card first. Some encoders write a higher level than needed
+ * based on bitrate (5.0 at 10 Mbps, 4.1 at 7 Mbps), which older phones will not play, so look first
+ * for one no higher than 4.2.
+ */
 async function find(w: number, h: number, fps: number): Promise<Encoder | null> {
   const want = bitrate(w, h, fps);
   for (const hardware of ['prefer-hardware', 'no-preference', 'prefer-software'] as const) {
@@ -178,7 +202,7 @@ function encoder(w: number, h: number, fps: number): Promise<Encoder | null> {
   }
   return p;
 }
-/** 這台裝置能不能匯出；能的話回傳 null。 */
+/** Whether this device can export; returns null if it can. */
 export async function blocked(look: Pick<Look, 'shape' | 'res' | 'fps'>): Promise<Blocked | null> {
   if (!window.isSecureContext) return 'insecure';
   if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return 'browser';
@@ -186,7 +210,7 @@ export async function blocked(look: Pick<Look, 'shape' | 'res' | 'fps'>): Promis
   return (await encoder(w, h, look.fps)) ? null : 'h264';
 }
 
-/** 依序取得歌曲影片在各個時間的畫面。 */
+/** Gets the song video's frames at successive times. */
 export class Clip {
   private constructor(
     private input: Input,
@@ -194,7 +218,7 @@ export class Clip {
     readonly ratio: number,
     private first: number,
   ) {}
-  /** 沒有影片或這台裝置不能解碼時回傳 null。 */
+  /** Returns null when there is no video or this device cannot decode it. */
   static async open(song: Song | null): Promise<Clip | null> {
     if (!song?.video) return null;
     const url = fileUrl(song.id, song.video.path),
@@ -233,7 +257,7 @@ export class Clip {
       return null;
     }
   }
-  /** 影片開始前用第一格，結束後停在最後一格。 */
+  /** Uses the first frame before the video starts and stays on the last frame after it ends. */
   frames(times: Iterable<number>) {
     const { sink, first } = this;
     return sink.samplesAtTimestamps(
@@ -252,7 +276,7 @@ export const frameOf = (s: VideoSample): Frame => ({
   draw: (g, ...a) => s.draw(g, ...a),
 });
 
-// ── 寫入的地方 ──────────────────────────────
+// ── Where to write ──────────────────────────────
 const DIR = 'export',
   OLD = 6 * 36e5,
   LOCK = 'keyup-export:';
@@ -261,7 +285,7 @@ type Sink = {
   file(name: string): Promise<File>;
   dispose(): Promise<void>;
 };
-/** 清掉以前留下的檔案，例如匯出後直接關掉分頁。 */
+/** Remove files left behind earlier, for example when the tab was closed right after exporting. */
 export async function tidy() {
   try {
     const d = await (await navigator.storage.getDirectory()).getDirectoryHandle(DIR),
@@ -274,10 +298,13 @@ export async function tidy() {
       if (used ? !used.has(LOCK + name) : Date.now() - Number(name.split('-')[0]) > OLD)
         await d.removeEntry(name).catch(() => {});
   } catch {
-    /* 沒有這個資料夾或不支援 */
+    /* The folder does not exist or is not supported */
   }
 }
-/** 優先寫到硬碟上的私有空間，長的歌不必整份放在記憶體。不支援時（較舊的 Safari、私密瀏覽）才放在記憶體。 */
+/**
+ * Prefer writing to private space on disk, so a long song need not be held in memory. Held in
+ * memory only when unsupported (older Safari, private browsing).
+ */
 async function open(bytes: number): Promise<Sink> {
   try {
     await tidy();
@@ -319,7 +346,7 @@ async function open(bytes: number): Promise<Sink> {
   }
 }
 
-// ── 匯出 ──────────────────────────────
+// ── Export ──────────────────────────────
 export type Job = {
   id: string;
   song: Song | null;
@@ -329,13 +356,16 @@ export type Job = {
   title: string;
   artist: string;
   rate: number;
-  /** 只要歌曲的一段；`mix` 要是同一段 */ cut: Cut | null;
+  /** Only a segment of the song; `mix` must cover the same segment */
+  cut: Cut | null;
   painter: () => Painter;
   signal: AbortSignal;
   onprogress: (p: Progress) => void;
-  /** 有人在唱歌時先等著，不搶效能；沒有要等時回傳 null。給了 `ms` 時最多等這麼久 */ wait?: (
-    ms?: number,
-  ) => Promise<void> | null;
+  /**
+   * Wait while someone is singing so as not to compete for performance; returns null when there is
+   * nothing to wait for. With `ms`, wait at most that long
+   */
+  wait?: (ms?: number) => Promise<void> | null;
 };
 export async function exportVideo(job: Job): Promise<Result> {
   const { look, signal } = job,
@@ -348,7 +378,7 @@ export async function exportVideo(job: Job): Promise<Result> {
   await job.wait?.();
   check(signal);
   let wake: WakeLockSentinel | null = null;
-  // 拿著鎖的分頁不會被瀏覽器凍結；螢幕也不要自己關掉
+  // A tab holding a lock is not frozen by the browser; also keep the screen from turning off
   const release = hold('keyup-export'),
     awake = async () => {
       if (document.visibilityState === 'visible')
@@ -427,7 +457,8 @@ export async function exportVideo(job: Job): Promise<Result> {
     };
     try {
       for (let i = 0; i < total; i++) {
-        // 有人在唱時每幾秒只做一格：完全停下來，瀏覽器會收回背景分頁的編碼器
+        // While someone is singing, do one frame every few seconds: stopping entirely would let the
+        // browser reclaim a background tab's encoder
         const w = job.wait?.(6000);
         if (w) {
           const t = performance.now();
@@ -446,7 +477,8 @@ export async function exportVideo(job: Job): Promise<Result> {
             }
           } catch (e) {
             check(signal);
-            /* 影片中途壞掉：停在最後的畫面，其餘照常 */ console.warn('export: video', e);
+            /* The video broke partway: stay on the last picture and carry on with the rest */
+            console.warn('export: video', e);
             samples = null;
             lost = true;
           }
@@ -517,7 +549,10 @@ export async function exportVideo(job: Job): Promise<Result> {
     release();
   }
 }
-/** 伺服器混好的聲音。AAC 的封包原封不動放進影片，不再壓縮一次。 */
+/**
+ * The audio mixed by the server. AAC packets go into the video unchanged, without compressing
+ * again.
+ */
 async function soundOf(
   job: Job,
   hold: (i: Input) => void,
@@ -536,7 +571,11 @@ async function soundOf(
     const list: EncodedPacket[] = [];
     for await (const p of new EncodedPacketSink(track).packets()) list.push(p);
     if (!list.length) throw new Error('empty');
-    /* 剪掉結尾時照範圍的長度，壓縮時補上的空白不算 */ const { cut } = job,
+    /*
+     * When the end is trimmed, use the length of the range; padding added by compression does not
+     * count
+     */
+    const { cut } = job,
       all = Math.max(...list.slice(-2).map((p) => p.timestamp + p.duration));
     return {
       list,
@@ -548,7 +587,7 @@ async function soundOf(
     throw new ExportFail('sound', e);
   }
 }
-/** 只要聲音：伺服器混好的檔案直接下載。 */
+/** Audio only: download the file mixed by the server directly. */
 export async function exportSound(
   job: Pick<Job, 'id' | 'mix' | 'name' | 'signal' | 'onprogress' | 'wait'> & { seconds: number },
 ): Promise<Result> {
@@ -573,7 +612,7 @@ export async function exportSound(
     dispose: () => {},
   };
 }
-/** 影片其中一格，和影片同樣大小的圖片。`at` 是歌曲毫秒。 */
+/** One frame of the video as an image of the same size. `at` is in song milliseconds. */
 export async function exportStill(o: {
   song: Song | null;
   painter: Painter;

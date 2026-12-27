@@ -16,7 +16,10 @@
   import Slider from '@/lib/ui/Slider.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
 
-  /** 不必加入通話也能檢查麥克風與喇叭。通話中則直接用通話的麥克風。 */
+  /**
+   * Check the microphone and speakers without joining the call. During a call, the call's
+   * microphone is used directly.
+   */
   const own = new MicInput();
   let on = $state(false),
     busy = $state(false),

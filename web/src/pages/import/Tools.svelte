@@ -9,7 +9,7 @@
   import { expand, sum } from '../settings/downloads';
   import Downloads from '../settings/Downloads.svelte';
   import { codeText, imports as im } from './store.svelte';
-  /** 線上搜尋需要、但還沒下載的工具。 */
+  /** Tools needed for online search that have not been downloaded. */
   onMount(() => void im.follow());
   let busy = $state(false),
     sheet = $state(false),

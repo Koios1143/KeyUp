@@ -80,8 +80,10 @@ const PHONE = 8,
     JSON.stringify([a?.lines, a?.notes]) === JSON.stringify([b?.lines, b?.notes]);
 
 /**
- * 舞台的中樞：把房間狀態交給引擎，把引擎的結果交給畫面與伺服器。
- * 伺服器決定流程（準備、開始、下一首），引擎決定聲音播到哪裡。
+ * The hub of the stage: hands the room state to the engine, and the engine's results to the UI and
+ * the server.
+ * The server decides the flow (preparing, starting, next song), and the engine decides where the
+ * audio is.
  */
 export class Stage {
   engine = $state.raw<StageEngine | null>(null);
@@ -95,13 +97,18 @@ export class Stage {
   badges = $state.raw<{ profile: string; badge: Badge }[]>([]);
   levels = $state<Record<number, { db: number; midi: number | null }>>({});
   problem = $state<'audio' | null>(null);
-  /** 這首歌是否評分。簡易模式的歌，或點歌時選擇不評分的，只有音樂、影片與歌詞。 */
+  /**
+   * Whether this song is scored. Simple mode songs, and songs requested with scoring off, have only
+   * music, video and lyrics.
+   */
   scored = $state(true);
-  /** 主機允許使用麥克風。演唱中改變時，下一首才套用。 */ micAllowed = $state(session.microphone);
+  /** The host allows microphones. A change during a song applies from the next one. */
+  micAllowed = $state(session.microphone);
   simple = $state(false);
   offset = $state(0);
   noChart = $state(false);
-  /** 接力：每個人只唱分配給自己的句子 */ relay = $state(false);
+  /** Relay: each person sings only their assigned lines */
+  relay = $state(false);
   pos = $state(0);
   notices = $state.raw<Notice[]>([]);
   readonly reactions = new Reactions();
@@ -110,13 +117,21 @@ export class Stage {
   autoplay = $state(true);
   resultMs = $state(12000);
   videoOffset = $state(0);
-  /** 收現場聲音的麥克風，永遠不播放。 */ roomMic = $state(false);
-  /** 畫面比聲音晚出現多少毫秒；歌詞、音高與影片提前這麼多。 */ screenDelay = $state(0);
+  /** A microphone capturing room sound; it is never played. */
+  roomMic = $state(false);
+  /**
+   * How many milliseconds the picture appears after the sound; lyrics, pitch and video are advanced
+   * by this much.
+   */
+  screenDelay = $state(0);
   nativeMonitor = $state<MonitorMode | undefined>(undefined);
   readyAt = $state(0);
   held = $state(false);
   resultAt = $state(0);
-  /** 練習：循環中的句子索引、目前是示範還是演唱、上一遍的結果。 */
+  /**
+   * Practice: the indexes of the looped lines, whether it is now the demo or your turn, and the
+   * result of the previous pass.
+   */
   practice = $state.raw<{
     line: number;
     guided: boolean;
@@ -124,11 +139,12 @@ export class Stage {
     take: Take | null;
     rounds: number;
   } | null>(null);
-  /** 每句判定，畫面用來顯示文字。 */
+  /** The judgement of each line, used by the UI to show text. */
   onjudge: ((part: Part, judge: Judge) => void) | null = null;
   private off: (() => void)[] = [];
   private item: QueueItem | null = null;
-  /** 這首歌開始時決定要不要評分。重試或換引擎時沿用。 */ private judged: {
+  /** Whether to score is decided when the song starts. Kept on retry or engine change. */
+  private judged: {
     id: string;
     on: boolean;
   } | null = null;
@@ -149,21 +165,30 @@ export class Stage {
   private wake: WakeLockSentinel | null = null;
   private kind = socket.hello.kind;
   private tookSlots = '';
-  /** 引擎手上那份譜面的位移 */ private sent = 0;
-  /** 目前這份譜面套用位移之前的樣子 */ private raw: Chart | null = null;
-  /** 引擎手上那份譜面 */ private given: { raw: Chart | null; chart: Chart | null } = {
+  /** The offset of the chart the engine holds */
+  private sent = 0;
+  /** The current chart as it was before the offset was applied */
+  private raw: Chart | null = null;
+  /** The chart the engine holds */
+  private given: { raw: Chart | null; chart: Chart | null } = {
     raw: null,
     chart: null,
   };
-  /** 連線中斷時唱到哪裡 */ private lostAt: number | null = null;
+  /** How far the song had been sung when the connection dropped */
+  private lostAt: number | null = null;
   private saveLater?: ReturnType<typeof setTimeout>;
   private startAt = 0;
-  /** 這首歌會錄音的歌手 */ private agreed = new Set<string>();
-  /** 目前譜面的接力分配 */ private plan = '';
+  /** The singers being recorded for this song */
+  private agreed = new Set<string>();
+  /** The relay assignment of the current chart */
+  private plan = '';
   private fxAt = -1e4;
   private pullLater?: ReturnType<typeof setTimeout>;
 
-  /** `mics: false` 時不開麥克風，只用外部送來的音高（示範模式）。 */
+  /**
+   * With `mics: false` no microphone is opened and only externally supplied pitch is used (demo
+   * mode).
+   */
   constructor(private readonly opts: { mics: boolean } = { mics: true }) {
     const kind = stageKind();
     if (socket.hello.kind !== kind) {
@@ -211,7 +236,8 @@ export class Stage {
     this.off.push(() => document.removeEventListener('visibilitychange', vis));
   }
   private async settings() {
-    // 主機實際採用的監聽方式（已考慮接線），所有人都讀得到；沒有原生引擎時是 null
+    // The monitoring method the host actually uses (wiring taken into account), readable by
+    // everyone; null without the native engine.
     void upkeep.audioStatus().then(
       (a) => {
         this.nativeMonitor = a?.monitor ?? this.nativeMonitor;
@@ -241,20 +267,25 @@ export class Stage {
         this.roomMic = a.mic_wiring === 'room';
         if (this.roomMic && this.micOpts.monitor !== 'off')
           this.micOpts = { ...this.micOpts, monitor: 'off' };
-        // 設定可能比麥克風晚到。還沒開麥克風時只給延遲，不觸發授權提示
+        // The settings may arrive after the microphone. While the microphone is not open, pass only
+        // the latency, without triggering the permission prompt.
         const e = this.engine;
         if (e instanceof BrowserEngine)
           void e.setMics(e.micOptions.mics.length ? this.micOpts : { ...this.micOpts, mics: [] });
       }
     } catch {
-      /* 只有擁有者讀得到，其他人用預設值 */
+      /* Only the owner can read it; others use the default. */
     }
   }
-  /** 所有人共用一路收音，分不出誰在唱：只算一次，每個人得到同一個分數。 */
-  /** 這首歌把兩支麥克風對調，只用在這個瀏覽器自己的麥克風。 */ swappedFor = $state<string | null>(
-    null,
-  );
-  /** 兩個人拿反了麥克風時對調；null 為不需要或不能。 */
+  /**
+   * Everyone shares one capture, so it cannot tell who is singing: it is counted once and everyone
+   * gets the same score.
+   */
+  /** Swaps the two microphones for this song; applies only to this browser's own microphones. */
+  swappedFor = $state<string | null>(null);
+  /**
+   * Swap when two people picked up each other's microphone; null means not needed or not possible.
+   */
   readonly swap = $derived.by(() => {
     const i = room.current;
     if (!i || this.shared || room.room?.mode !== 'local' || i.singers.length !== 2) return null;
@@ -280,8 +311,11 @@ export class Stage {
         }
       : null;
   });
-  /** 可以在這個畫面換演唱者。線上房間裡每個人各自演唱，不從這裡換。 */
-  /** 這首歌正在錄誰的聲音。 */
+  /**
+   * Whether singers can be changed on this screen. In an online room each person sings for
+   * themselves, so they are not changed here.
+   */
+  /** Whose voice is being recorded for this song. */
   taping = $derived(
     recorded(room.room, room.current, {
       host: session.info?.features.recording !== false,
@@ -301,36 +335,48 @@ export class Stage {
         (this.sharedFor !== null && this.sharedFor === r.current?.id))
     );
   }
-  /** 主機沒有設定麥克風、只用這個瀏覽器的麥克風時，在這裡決定這首歌要不要共用；值是待唱項目的 id。 */
+  /**
+   * When the host has no microphones configured and only this browser's microphone is used, decide
+   * here whether this song shares it; the value is the queue item id.
+   */
   sharedFor = $state<string | null>(null);
-  /** 分不出誰在唱，所有人同一個分數。接力照句子分得出來。 */
+  /**
+   * Cannot tell who is singing, so everyone gets the same score. In a relay the lines tell them
+   * apart.
+   */
   get joined() {
     return this.shared && !this.relay && this.singers.length > 1;
   }
-  /** 交給引擎評分的人。 */
+  /** The people handed to the engine for scoring. */
   private get voices() {
     return this.joined ? this.singers.slice(0, 1) : this.singers;
   }
-  /** 每個人同時唱同一首歌的線上房間。 */
+  /** An online room where everyone sings the same song at the same time. */
   readonly together = $derived(room.room?.mode === 'together');
-  /** 這首歌我不唱，只看和聽。 */
+  /** I am not singing this song, only watching and listening. */
   readonly watching = $derived(
     this.together &&
       !!room.current &&
       !room.current.singers.some((s) => s.member_id === room.memberId),
   );
-  /** 旁觀時伴奏的 Key：照聽得到的人唱的 Key，大家不同時用最多人的。 */
+  /**
+   * The backing track key while watching: follows the key sung by the people being heard; when they
+   * differ, the one used by most.
+   */
   readonly watchKey = $derived(this.watching ? heardKey(room.room!, rtc.hearing) : null);
-  /** 這位歌手聽到的伴奏是什麼 Key。 */
+  /** Which key the backing track this singer hears is in. */
   private keyOf(part: Part) {
     const id = this.singers.find((s) => s.part === part)?.memberId;
     return this.together && id && id !== room.memberId
       ? (room.room?.members.find((m) => m.id === id)?.key ?? 0)
       : (room.transport?.key ?? 0);
   }
-  /** 一起唱時自己最後用的 Key。換歌後房間就不記得了。 */ private sungKey = 0;
+  /**
+   * The key you last used when singing together. The room does not remember it after a song change.
+   */
+  private sungKey = 0;
   readonly turns = $derived(this.relay && this.prep ? turnsOf(this.prep.chart) : []);
-  /** 接力時輪到誰、下一位是誰、還有幾秒。 */
+  /** In a relay, whose turn it is, who is next and how many seconds are left. */
   readonly turn = $derived.by(() => {
     const x = nowAndNext(this.turns, this.pos),
       of = (p: Part) =>
@@ -345,7 +391,7 @@ export class Stage {
       }
     );
   });
-  /** 全隊總分，依每個人唱的長度加權。 */
+  /** Team total score, weighted by how long each person sings. */
   readonly team = $derived(
     this.relay && this.prep
       ? teamScore(
@@ -360,10 +406,10 @@ export class Stage {
     return (from && this.singers.find((s) => s.memberId === from)?.part) || part;
   }
 
-  // ---- 反應式接線 ----
+  // ---- Reactive wiring ----
   private effects() {
-    // 沒有權限當主畫面時改為觀看
-    // 之前離開過本機房間：開啟舞台就是要回來用它
+    // Without permission to be the main screen, switch to watching.
+    // Left the local room earlier: opening the stage means coming back to use it.
     $effect(() => {
       if (room.refused === 'left') untrack(() => room.comeBack());
     });
@@ -437,7 +483,8 @@ export class Stage {
         if (!up) this.cut();
       });
     });
-    // 主機關閉或開啟麥克風：不在演唱中才套用。關閉錄音則立即停止，已經錄下的也不上傳
+    // The host turned microphones off or on: apply only when not singing. Turning recording off
+    // stops it immediately, and what was already recorded is not uploaded.
     const mics = $derived(session.microphone),
       keeps = $derived(session.info?.features.recording !== false);
     $effect(() => {
@@ -458,7 +505,7 @@ export class Stage {
       void kept;
       untrack(() => this.consent());
     });
-    // 演唱者或麥克風改變
+    // Singers or microphones changed.
     const cast = $derived(
       JSON.stringify([
         room.current?.singers.map((s) => [s.part, s.profile?.id, s.mic_id, s.member_id]),
@@ -487,7 +534,8 @@ export class Stage {
       void micKey;
       if (this.role === 'host' && this.engine) untrack(() => this.pullMics());
     });
-    // 一起唱：旁觀時不開麥克風，別人的歌聲移到我聽到的 Key；等待室要告訴大家這裡載入了多少
+    // Singing together: while watching, do not open the microphone, and shift others' singing to
+    // the key I hear; the waiting room must tell everyone how much has loaded here.
     const watch = $derived(this.watching);
     let was = watch;
     $effect(() => {
@@ -513,7 +561,8 @@ export class Stage {
       void phase;
       untrack(() => this.tellLoaded());
     });
-    // 防嘯叫：房間的設定交給引擎，每次偵測到時通知一次
+    // Howling prevention: hand the room setting to the engine, and notify once each time it is
+    // detected.
     const guard = $derived(room.room?.feedback?.setting ?? null),
       howl = $derived(!!room.room?.feedback?.active.length || this.st.mics.some((m) => m.feedback));
     $effect(() => {
@@ -523,7 +572,7 @@ export class Stage {
     $effect(() => {
       if (howl) untrack(() => this.notice('guard', t('stage.howl'), null));
     });
-    // 點歌通知
+    // Song request notifications.
     let known: Set<string> | null = null;
     $effect(() => {
       const q = room.queue.map((x) => ({
@@ -626,7 +675,10 @@ export class Stage {
       this.rtcOff = rtc.openStage(e);
     }
   }
-  /** 音檔中途讀取失敗或音訊引擎停止：畫面提供重試與切歌，房間停在原地。 */
+  /**
+   * An audio file failed to read midway or the audio engine stopped: the screen offers retry and
+   * skip, and the room stays where it is.
+   */
   private fail() {
     this.problem = 'audio';
     if (this.role !== 'host' || room.room?.phase !== 'singing' || !this.engine || this.done) return;
@@ -643,8 +695,8 @@ export class Stage {
     this.st = EMPTY;
   }
 
-  // ---- 歌曲 ----
-  /** 目前歌曲改變：先交出上一首的成績，再載入新的。 */
+  // ---- Songs ----
+  /** The current song changed: hand over the previous song's score first, then load the new one. */
   private async open(item: QueueItem | null, resume = 0) {
     const e = this.engine;
     if (!e || (item && item.id === this.item?.id && this.st.status !== 'failed')) {
@@ -657,7 +709,7 @@ export class Stage {
     const run = ++this.run;
     if (this.item && !this.done) await this.submit(this.item, true);
     if (run !== this.run) return;
-    // 切歌時先淡出
+    // Fade out first when skipping.
     if (e.playing && e.hush) {
       await e.hush(200);
       if (run !== this.run) return;
@@ -694,7 +746,8 @@ export class Stage {
       this.problem = 'audio';
       return;
     }
-    // 中途加入時從房間目前的位置開始。先記下來，載入期間回報的就是這個位置
+    // When joining midway, start from the room's current position. Record it first, because this is
+    // the position reported while loading.
     const now = room.transport,
       at = now && room.room?.phase === 'singing' ? Math.max(0, wirePosition(now, socket.now())) : 0;
     this.startAt = resume || (at > 1500 ? at : 0);
@@ -723,7 +776,8 @@ export class Stage {
         },
       );
       this.record();
-      /* 載入時引擎會先清掉上一首的錄音設定 */ await up;
+      /* On load the engine first clears the previous song's recording settings. */
+      await up;
       this.consent();
     } catch (err) {
       if (run === this.run) {
@@ -732,7 +786,10 @@ export class Stage {
       }
     }
   }
-  /** 微調歌詞時間（正值較晚）。立即生效；有權限的人稍後存進歌曲。 */
+  /**
+   * Nudge lyric timing (positive is later). Takes effect immediately; someone with permission saves
+   * it to the song later.
+   */
   nudge(d: number) {
     if (!this.chart || !this.prep) return;
     const v = Math.max(-10000, Math.min(10000, Math.round((this.offset + d) / 10) * 10));
@@ -757,7 +814,10 @@ export class Stage {
     this.recast(true);
     this.engine?.setOffset(v - this.sent);
   }
-  /** 歌詞或音符在演唱中更新（例如背景處理完成、別人存檔）。只改位移時評分不中斷。 */
+  /**
+   * Lyrics or notes were updated during the song (for example background processing finished or
+   * someone saved). When only the offset changes, scoring is not interrupted.
+   */
   private async refresh(id: string) {
     const item = this.item;
     if (!item || item.song.id !== id || !this.engine || (!this.chart && !this.noChart)) return;
@@ -776,11 +836,15 @@ export class Stage {
     this.recast(true);
     this.sing();
   }
-  /** 把目前的演唱者與譜面交給引擎，評分重新開始。`keep`：換人或換麥克風，沒有變動的人成績不中斷。 */
+  /**
+   * Hand the current singers and chart to the engine and restart scoring. `keep`: on a change of
+   * person or microphone, those unchanged keep their score uninterrupted.
+   */
   private sing(keep = false) {
     const chart = this.shownChart(),
       opts = { scoring: this.scored, shared: this.shared };
-    // 只微調過時間的譜面算同一份：引擎繼續用原本那份加上位移
+    // A chart that differs only by a timing nudge counts as the same: the engine keeps the original
+    // and adds the offset.
     if (keep && same(this.raw, this.given.raw)) {
       this.engine?.setSingers(this.voices, this.given.chart, { ...opts, keep: true });
       return;
@@ -789,7 +853,7 @@ export class Stage {
     this.given = { raw: this.raw, chart };
     this.engine?.setSingers(this.voices, chart, opts);
   }
-  /** 這首歌要不要評分。 */
+  /** Whether this song is to be scored. */
   private scores(item: QueueItem | null) {
     return (
       item?.song.mode !== 'simple' &&
@@ -797,7 +861,7 @@ export class Stage {
       session.info?.features.scoring !== false
     );
   }
-  /** 開始前改了要不要評分。唱到一半才改的，下一首才算。 */
+  /** Scoring was toggled before the start. A change made midway counts from the next song. */
   private rescore(item: QueueItem) {
     const on = this.scores(item);
     if (on === this.scored || room.room?.phase !== 'ready') return;
@@ -821,12 +885,13 @@ export class Stage {
   private shownChart(): Chart | null {
     return this.prep?.chart ?? null;
   }
-  /** 重新決定誰唱什麼、用哪支麥克風。 */
+  /** Decide again who sings what with which microphone. */
   private recast(force = false) {
     const r = room.room,
       item = room.current;
     if (!r || !item || item.id !== this.item?.id || (!this.chart && !force)) return;
-    // 譜面與接力的分配在這裡合在一起；句數對不上時當作沒有接力
+    // The chart and the relay assignment are combined here; when the line counts do not match,
+    // treat it as no relay.
     const plan = item.relay?.plan ?? '',
       chart = this.chart && applyPlan(this.chart, plan),
       relay = !!chart && chart !== this.chart,
@@ -882,7 +947,9 @@ export class Stage {
     if (!force) this.sing(true);
     this.record();
   }
-  /** 畫誰的音高線。一起唱時只畫自己的；旁觀才看得到每個人。 */
+  /**
+   * Whose pitch lines to draw. When singing together, only your own; only watchers see everyone's.
+   */
   private shownVoices() {
     return this.together && !this.watching
       ? this.voices.filter((s) => s.memberId === room.memberId)
@@ -906,7 +973,7 @@ export class Stage {
       this.practice = null;
     }
     if (p === 'singing' && this.done && this.item) {
-      // 從成績畫面重唱同一首
+      // Sing the same song again from the result screen.
       this.done = false;
       this.results = null;
       this.live = {};
@@ -918,7 +985,10 @@ export class Stage {
     void this.awake();
     if (p === 'singing' && (this.role === 'host' || this.role === 'singer')) this.report();
   }
-  /** 這首歌播不出來：提早結束時沒有成績可以等，直接回報。 */
+  /**
+   * This song cannot be played: when ending early there is no score to wait for, so report right
+   * away.
+   */
   private giveUp() {
     const tr = room.transport;
     if (
@@ -940,12 +1010,14 @@ export class Stage {
     this.done = true;
     const e = this.engine;
     if (!e || (this.role !== 'host' && this.role !== 'singer')) return;
-    if (this.together && !item.singers.some((s) => s.member_id === room.memberId)) return; // 旁觀的人沒有成績要交
+    // Watchers have no score to hand in.
+    if (this.together && !item.singers.some((s) => s.member_id === room.memberId)) return;
     const got: { singer: Singer; score: ScoreResult | null }[] = this.scored
         ? (await e.finish()).filter((x) => x.score.coverage > 0)
         : [],
       list = partial ? got.filter((x) => x.score!.coverage >= 0.5) : got;
-    if (partial && !list.length) return; // 不評分的歌送出空的結果，伺服器直接進下一首
+    // Unscored songs send an empty result, and the server goes straight to the next song.
+    if (partial && !list.length) return;
     const all = this.joined
       ? list.flatMap(({ score }) => this.singers.map((singer) => ({ singer, score })))
       : list;
@@ -953,7 +1025,8 @@ export class Stage {
     if (!this.scored)
       for (const singer of this.singers)
         if (takes.some((x) => x.people.includes(singer.profile?.id ?? '')))
-          all.push({ singer, score: null }); // 沒有分數也要有紀錄，錄音才有地方放
+          // A record is needed even without a score, so the recording has somewhere to go.
+          all.push({ singer, score: null });
     const result = all.map(({ singer, score }): Performance => ({
       id: newId(),
       song_id: item.song.id,
@@ -974,11 +1047,15 @@ export class Stage {
     void this.upload(result, takes);
   }
 
-  // ---- 錄音 ----
-  /** 這首歌的錄音開關與退出的人，和伺服器的規則相同。沒有登入的人沒有成績可以放錄音，所以不錄。 */
+  // ---- Recordings ----
+  /**
+   * This song's recording switch and who opted out, with the same rules as the server. People not
+   * signed in have no score to attach a recording to, so they are not recorded.
+   */
   private consent() {
     const i = room.current;
-    if (!this.item || i?.id !== this.item.id) return; // 已經換到下一首，上一首的成績可能還沒交
+    // Already on the next song; the previous score may not have been submitted yet.
+    if (!this.item || i?.id !== this.item.id) return;
     const on =
         i.record &&
         session.info?.features.recording !== false &&
@@ -1000,7 +1077,11 @@ export class Stage {
     );
     this.engine?.setRecorded?.(this.agreed.size ? recordable(this.singers, this.agreed) : [], here);
   }
-  /** 每份錄音上傳一次；共用麥克風的人用同一份。成績由伺服器寫入後才收得到，先問到了再傳：傳到一半被拒絕時，瀏覽器常常看不到原因。 */
+  /**
+   * Each recording is uploaded once; people sharing a microphone use the same one. The server
+   * accepts it only after the score is written, so ask first and then send: when rejected midway
+   * through an upload, the browser often cannot see why.
+   */
   private async upload(list: Performance[], takes: Voiced[]) {
     const jobs = new Map<Voiced, string[]>();
     for (const p of list) {
@@ -1018,7 +1099,8 @@ export class Stage {
             keys: take.keys,
             fx: take.mic < PHONE ? this.fxOf(take.mic) : null,
           });
-          // 成績畫面收到時錄音還沒傳完，傳完才有得聽
+          // The recording has not finished uploading when the result screen receives this; it can
+          // be played once the upload completes.
           this.results =
             this.results?.map((x) =>
               x.id === id || others.includes(x.id)
@@ -1040,7 +1122,7 @@ export class Stage {
       }
   }
 
-  // ---- 播放狀態 ----
+  // ---- Playback state ----
   get rate() {
     return room.transport?.rate ?? 1;
   }
@@ -1058,12 +1140,18 @@ export class Stage {
       voice: tr.guide_voice ?? null,
     };
   }
-  /** 連線中斷。歌曲在這裡繼續播，記下位置，重新連上時才分得出「停在那裡的舊位置」與「有人跳段」。 */
+  /**
+   * Connection lost. The song keeps playing here; record the position, so that on reconnecting "the
+   * old position where it stopped" can be told apart from "someone jumped".
+   */
   private cut() {
     if (this.role === 'host' && this.engine?.playing && !this.done)
       this.lostAt ??= this.engine.position();
   }
-  /** 重新連上後收到的第一個位置是不是伺服器停住的舊位置。是的話以這裡為準，不往回跳。 */
+  /**
+   * Whether the first position received after reconnecting is the old one where the server stopped.
+   * If so, this side is authoritative and does not jump back.
+   */
   private ahead(w: Wire): boolean {
     const from = this.lostAt;
     this.lostAt = null;
@@ -1105,7 +1193,10 @@ export class Stage {
   private loadFrom: { at: number; loaded: number } | null = null;
   private loadSaid: { item: string; n: number; at: number } | null = null;
   private loadAgain?: ReturnType<typeof setTimeout>;
-  /** 等待室：每載入一成說一次。剩下的一定來得及時就算準備好了，不必等整首下載完。 */
+  /**
+   * Waiting room: report every ten percent loaded. Count as ready once the rest is sure to arrive
+   * in time, without waiting for the whole song to download.
+   */
   private tellLoaded() {
     const i = this.item,
       r = room.room,
@@ -1156,7 +1247,10 @@ export class Stage {
       position_ms = ready ? Math.max(0, e.position()) : this.startAt;
     this.tell(playing, position_ms);
   }
-  /** 主動離開舞台：先淡出，再告訴房間已經暫停在這裡。重新整理頁面不算離開，會自己接著播。 */
+  /**
+   * Leaving the stage deliberately: fade out first, then tell the room it is paused here. Reloading
+   * the page does not count as leaving; playback resumes on its own.
+   */
   async rest(ms: number) {
     const e = this.engine;
     if (e?.playing) await e.hush?.(ms);
@@ -1176,7 +1270,10 @@ export class Stage {
     for (const [part, frames] of this.outbox)
       if (frames.length) rtc.sendPitch(part, frames.splice(0, 100));
   }
-  /** 每個畫面呼叫一次，回傳喇叭此刻的位置。開唱前的空檔是負的。 */
+  /**
+   * Call once per frame; returns the position the speakers are at right now. The gap before singing
+   * starts is negative.
+   */
   tick(): number {
     const p =
       (this.engine?.position() ?? 0) + (this.engine?.playing ? this.screenDelay * this.rate : 0);
@@ -1184,12 +1281,12 @@ export class Stage {
     if (Math.abs(shown - this.pos) > 160) this.pos = shown;
     return p;
   }
-  /** 待機畫面的「再唱一次」：一小時內最後播完或切掉的歌。 */
+  /** "Sing again" on the idle screen: the last song finished or skipped within an hour. */
   get lastSung(): QueueItem | null {
     const h = room.room?.history?.[0];
     return h && socket.now() - h.finished_at < 3_600_000 ? h.item : null;
   }
-  /** 用同樣的歌手與 Key 重新開始。 */
+  /** Start over with the same singers and key. */
   again(x: QueueItem) {
     void this.unlock();
     room.send({
@@ -1202,26 +1299,35 @@ export class Stage {
     });
     room.send({ type: 'play' });
   }
-  /** 能不能播放、暫停、變調、變速、混音、補原唱。線上房間的來賓只能調自己點或正在唱的歌。 */
+  /**
+   * Whether play, pause, key change, speed, mix and restoring the original vocals are allowed.
+   * Guests of an online room can adjust only songs they requested or are singing.
+   */
   get adjust() {
     return party.can.adjust;
   }
-  /** 變調、混音、補原唱。一起唱時只影響自己，所以每個人都能調；旁觀的人聽的是歌手的 Key。 */
+  /**
+   * Key change, mix, restoring the original vocals. When singing together they affect only
+   * yourself, so everyone can adjust them; watchers hear the singer's key.
+   */
   get tunable() {
     return party.can.tune;
   }
-  /** 播放的限制看階段：成績畫面等同切歌。 */
+  /** The limit on playing depends on the phase: the result screen counts the same as skipping. */
   get play() {
     return party.can.play;
   }
-  /** 切歌、重唱、跳段、循環。成員在自己裝置上的舞台也要照派對規則。 */
+  /**
+   * Skip, restart, jump between sections, loop. A member's stage on their own device follows the
+   * party rules too.
+   */
   get disrupt() {
     return party.can.disrupt;
   }
   seek(ms: number) {
     if (this.disrupt) room.send({ type: 'seek', position_ms: Math.max(0, ms) });
   }
-  /** 讓瀏覽器准許出聲，不碰麥克風。 */
+  /** Get the browser to allow sound, without touching the microphone. */
   async allowSound() {
     this.asked = true;
     await this.engine?.unlock();
@@ -1241,8 +1347,11 @@ export class Stage {
     return ok;
   }
 
-  // ---- 麥克風 ----
-  /** 主機的麥克風開關。`fresh`：剛換到新的歌；否則演唱中與上一首還沒交出成績時先不動。 */
+  // ---- Microphone ----
+  /**
+   * The host's microphone switch. `fresh`: just switched to a new song; otherwise leave it alone
+   * while singing and while the previous score has not been handed in.
+   */
   private allowMics(fresh = false) {
     const on = session.microphone;
     if (
@@ -1254,7 +1363,9 @@ export class Stage {
     this.micAllowed = on;
     if (this.engine instanceof BrowserEngine) void this.initMics(this.engine);
   }
-  /** 使用者在瀏覽器改成允許時會通知，要留著才收得到。 */
+  /**
+   * It notifies when the user changes to "allow" in the browser; it must be kept to receive that.
+   */
   private micRight: PermissionStatus | null | undefined;
   private async initMics(e: BrowserEngine) {
     if (!this.opts.mics || !this.micAllowed || this.watching) {
@@ -1283,9 +1394,14 @@ export class Stage {
           void e.setMics(this.micOpts);
       };
     if ((p?.state === 'granted' || rtc.mic === 'on') && this.engine === e)
-      await e.setMics(this.micOpts); // 有些瀏覽器每次都回答「要詢問」，但通話已經開著麥克風就是允許了
+      // Some browsers answer "prompt" every time, but a call with the microphone already open means
+      // it is allowed.
+      await e.setMics(this.micOpts);
   }
-  /** 線上房間輪到自己唱，麥克風卻沒有開。開唱後也要看得到按鈕，否則整首歌都沒有分數。 */
+  /**
+   * It is your turn in an online room but the microphone is not open. The button must be visible
+   * after the song starts too, otherwise the whole song gets no score.
+   */
   get mute() {
     return (
       this.role === 'singer' &&
@@ -1297,7 +1413,10 @@ export class Stage {
   get micDenied() {
     return this.st.mics.some((m) => m.status === 'denied');
   }
-  /** 這台裝置自己存的設定優先，其次是系統設定裡的麥克風，最後是預設麥克風。 */
+  /**
+   * This device's own saved settings come first, then the microphones in the system settings, and
+   * finally the default microphone.
+   */
   private setMicSource() {
     const own = savedMics(),
       list = (room.room?.mics ?? []).filter((m) => m.enabled).slice(0, 4);
@@ -1313,12 +1432,18 @@ export class Stage {
     this.micOpts = { ...this.micOpts, mics: serverMics(list) };
     this.micSlots = list.map((m, index) => ({ index, id: m.id, profileId: m.profile_id ?? null }));
   }
-  /** 這支麥克風在伺服器的設定，手機遙控也看得到；沒有就是只屬於這台裝置。 */
+  /**
+   * This microphone's settings on the server, also visible to the phone remote; without one it
+   * belongs only to this device.
+   */
   serverMic(i: number) {
     const id = this.role === 'host' ? this.micSlots[i]?.id : null;
     return id ? (room.room?.mics.find((m) => m.id === id) ?? null) : null;
   }
-  /** 目前套用的效果：伺服器的設定、登入者自己的偏好、這台裝置的設定。 */
+  /**
+   * Effects currently applied: server settings, the signed-in user's own preferences, this device's
+   * settings.
+   */
   fxOf(i: number): VoiceFx {
     const s = this.serverMic(i);
     return fullFx(s?.fx ?? this.micOpts.mics[i]?.fx);
@@ -1334,7 +1459,10 @@ export class Stage {
     const s = this.serverMic(i);
     if (s) room.send({ type: 'set_mic_fx', mic_id: s.id, fx });
   }
-  /** 手機或其他裝置改了麥克風，或伺服器套用歌手自己的效果時跟著更新。不寫回本機設定。 */
+  /**
+   * Follow when a phone or another device changes a microphone, or when the server applies a
+   * singer's own effects. Not written back to local settings.
+   */
   private pullMics() {
     const e = this.engine;
     if (!(e instanceof BrowserEngine)) return;
@@ -1343,7 +1471,7 @@ export class Stage {
     if (wait > 0) {
       this.pullLater = setTimeout(() => this.pullMics(), wait);
       return;
-    } // 正在拖曳時不要被伺服器回傳的舊值拉回去
+    } // Do not get pulled back by stale values from the server while dragging.
     let gain = false;
     const mics = this.micOpts.mics.map((m, i) => {
       const s = this.serverMic(i);
@@ -1396,8 +1524,11 @@ export class Stage {
     this.recast();
   }
 
-  // ---- 練習 ----
-  /** 練習一句：循環、可放慢，奇數遍示範、偶數遍自己唱。 */
+  // ---- Practice ----
+  /**
+   * Practice one line: looped, optionally slowed down, with the demo on odd passes and your own
+   * singing on even ones.
+   */
   practise(line: PLine | number, fromResult = false) {
     const l = typeof line === 'number' ? this.prep?.lines[line] : line;
     if (!l || !this.disrupt) return;
@@ -1450,7 +1581,7 @@ export class Stage {
     };
   }
 
-  // ---- 雜項 ----
+  // ---- Miscellaneous ----
   notice(kind: Notice['kind'], text: string, who: Profile | null = null) {
     const id = ++this.n;
     this.notices = [
@@ -1470,7 +1601,7 @@ export class Stage {
       try {
         this.wake = (await navigator.wakeLock?.request('screen')) ?? null;
       } catch {
-        /* 省電模式或非安全連線 */
+        /* Power saving mode or insecure connection. */
       }
     }
   }

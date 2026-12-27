@@ -6,7 +6,7 @@
   import { RATES } from './player.svelte';
   import type { Editor } from './store.svelte';
 
-  /** 敲拍對時：每唱到一個字按一下。 */
+  /** Tap timing: press once at each word as it is sung. */
   let { ed }: { ed: Editor } = $props();
   const s = $derived(ed.tap),
     n = $derived(ed.tapCount),

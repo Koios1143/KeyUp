@@ -43,7 +43,8 @@ pub struct ModelStore {
 }
 
 impl ModelStore {
-    /// `root` is usually `KARAOKE_MODELS`. `<root>/models.json`, if present, adds to or replaces embedded entries.
+    /// `root` is usually `KARAOKE_MODELS`. `<root>/models.json`, if present, adds to or replaces
+    /// embedded entries.
     pub fn open(root: impl Into<PathBuf>) -> Result<Arc<Self>> {
         let root = root.into();
         let mut manifest = Manifest::embedded();
@@ -104,7 +105,8 @@ impl ModelStore {
         if p.is_file() { Ok(p) } else { Err(MlError::ModelMissing(id.into())) }
     }
 
-    /// Remembers that the user agreed to download these; also ids that are not models, such as "python-env".
+    /// Remembers that the user agreed to download these; also ids that are not models, such as
+    /// "python-env".
     pub fn permit(&self, ids: &[String]) {
         let mut p = lock(&self.permits);
         let new = p.len();
@@ -144,7 +146,8 @@ impl ModelStore {
         NeededItem { id: m.id.clone(), name: m.name.clone(), bytes: m.bytes() as f64 }
     }
 
-    /// Files are renamed into place only after verification, so presence with the right size is enough.
+    /// Files are renamed into place only after verification, so presence with the right size is
+    /// enough.
     pub fn is_ready(&self, id: &str) -> bool {
         let Some(spec) = self.manifest.get(id) else { return false };
         let dir = spec.dir(&self.root);
@@ -188,8 +191,8 @@ impl ModelStore {
         lock(&self.activity).get(id)?.failed.clone()
     }
 
-    /// The user wants this model: starts a download in the background; progress shows in [`Self::list`]. A recogniser brings the models
-    /// that time its words.
+    /// The user wants this model: starts a download in the background; progress shows in
+    /// [`Self::list`]. A recogniser brings the models that time its words.
     pub fn start_download(self: &Arc<Self>, id: &str) -> Result<()> {
         self.spec(id)?;
         let ids = std::iter::once(id.to_string()).chain(self.manifest.companions(id));
@@ -307,7 +310,8 @@ impl ModelStore {
                 }
             };
             let dest = dir.join(&f.path);
-            // An archive that is still there was checked before, but could not be unpacked completely.
+            // An archive that is still there was checked before, but could not be unpacked
+            // completely.
             let kept = f.extract != Extract::No
                 && f.bytes.is_some()
                 && tokio::fs::metadata(&dest).await.ok().map(|m| m.len()) == f.bytes;
@@ -375,7 +379,8 @@ fn remove_empty_dirs(dir: &Path) {
     let _ = std::fs::remove_dir(dir); // fails when not empty, as intended
 }
 
-/// Unpacks next to the final names first. Programs are ready to start afterwards: a virus scanner is done with them.
+/// Unpacks next to the final names first. Programs are ready to start afterwards: a virus scanner
+/// is done with them.
 async fn extract(
     archive: &Path,
     dir: &Path,

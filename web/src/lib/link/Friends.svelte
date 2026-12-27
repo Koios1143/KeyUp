@@ -7,7 +7,10 @@
   import PinSheet from '@/pages/settings/PinSheet.svelte';
   import { invite } from './link.svelte';
 
-  /** 邀請外面的朋友：一個按鈕，之後說明進度與原因。只給擁有者看。`quiet` 時不是這一頁的主要動作。 */
+  /**
+   * Invite friends outside the network: one button, followed by progress and reasons. Shown only to
+   * the owner. With `quiet`, it is not the page's main action.
+   */
   let { quiet = false }: { quiet?: boolean } = $props();
   const s = $derived(invite.s),
     tool = $derived(s?.tool),

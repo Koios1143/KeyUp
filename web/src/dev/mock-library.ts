@@ -1,7 +1,11 @@
 /**
- * 歌曲頁的示範資料：旋律輪廓、拍點、聽得到的試聽聲音。
- * 網址可加 ?songs=N（曲庫有 N 首）、?long（很長的歌名）、?plain（沒有封面）、?noartist（歌手未填）、?old（沒有拍點的舊歌）、?silent（沒有試聽聲音）。
- * ?real=<資料夾網址>（截圖用，和舞台的 ?real 相同）：第 0 首換成那首真歌，其餘依上一層的 library.json 換成真的畫面。檔案都在 .cache/shot-songs，要由測試用的伺服器提供；讀不到時維持示範資料。
+ * Demo data for the song pages: melody contour, beats, and audible previews.
+ * URL options: ?songs=N (the library has N songs), ?long (very long titles), ?plain (no cover),
+ * ?noartist (artist not filled in), ?old (old songs without beats), ?silent (no preview audio).
+ * ?real=<folder URL> (for screenshots, same as ?real on the stage): song 0 becomes that real song,
+ * and the rest get real artwork according to library.json one level up. The files are in
+ * .cache/shot-songs and must be served by the test server; if they cannot be read, the demo data
+ * stays.
  */
 import type { Profile, Song } from '@/lib/api';
 import type { Beats } from '@/lib/api/types/Beats';
@@ -11,7 +15,7 @@ import { mockChart } from './mock-profile';
 const flags = new URLSearchParams(location.search),
   D36 = '0123456789abcdefghijklmnopqrstuvwxyz';
 const seed = (s: Song) => Number(s.id.replace(/\D/g, '')) || 1;
-/** 清單顯示的首數；少於 20 時其他示範資料仍然需要原本的歌。 */
+/** Number of songs the list shows; below 20, other demo data still needs the original songs. */
 export const SHOWN = Number(flags.get('songs')) || Infinity;
 export function mockContour(s: Song): string | null {
   const { notes } = mockChart(s);
@@ -30,7 +34,8 @@ export function mockContour(s: Song): string | null {
   return out;
 }
 type Shot = {
-  /** 第一個示範帳號改成這個人 */ me?: {
+  /** The first demo account becomes this person */
+  me?: {
     name?: string;
     avatar?: string;
     banner?: string;
@@ -61,7 +66,7 @@ export const real = ((): Shot | null => {
     return null;
   }
 })();
-/** 示範帳號換成 library.json 的 `me`。 */
+/** The demo account is replaced by `me` from library.json. */
 export const realMe = (p: Profile): Profile => {
   const m = real?.me;
   return m
@@ -74,7 +79,7 @@ export const realMe = (p: Profile): Profile => {
       }
     : p;
 };
-/** 在建立清單時同步換好，畫面第一次出現就是真的歌。 */
+/** Swap them in while the list is built, so the real songs are there from the first render. */
 function useReal(base: Song[]) {
   if (!real) return;
   const now = Date.now();
@@ -93,7 +98,7 @@ function useReal(base: Song[]) {
     }
   });
 }
-/** 速度會微微變化，和真人演奏一樣，不能只靠 BPM 推算。 */
+/** The tempo drifts slightly, like a human performance, so it cannot be derived from BPM alone. */
 export function mockBeats(s: Song): Beats {
   const own = realBeats.get(s.id);
   if (own) return own;
@@ -108,7 +113,10 @@ export function mockBeats(s: Song): Beats {
   return { beats_ms: beats, downbeats_ms: beats.filter((_, i) => i % 4 === 0) };
 }
 const sounds = new Map<string, string>();
-/** 每一拍一個短音（第一拍較高），加上旋律；用來對照畫面上的脈動。 */
+/**
+ * A short tone on every beat (higher on the first) plus the melody, for comparing with the pulsing
+ * on screen.
+ */
 function sound(s: Song) {
   const old = sounds.get(s.id);
   if (old) return old;
@@ -155,7 +163,10 @@ function sound(s: Song) {
   }
   return url;
 }
-/** 補上欄位並依網址調整數量；聲音與輪廓用到時才產生。 */
+/**
+ * Fill in fields and adjust the count from the URL; audio and contour are generated only when
+ * needed.
+ */
 export function mockLibrary(base: Song[]) {
   useReal(base);
   const want = Number(flags.get('songs')) || base.length;

@@ -1,9 +1,16 @@
 import type { KeyMark } from '@/lib/api/types';
 import type { Singer } from './types';
 
-/** 要錄的麥克風。`key` 是使用它的人；換人時重新開始，前一個人的聲音不會掛到別人的成績上。 */
+/**
+ * Microphones to record. `key` is whoever is using it; a change of person starts over, so the
+ * previous person's voice is not attached to someone else's score.
+ */
 export type Recorded = { mic: number; key: string };
-/** 同一支麥克風的每個人都同意才錄。有不同意的人沒有麥克風時全部不錄，因為他可能和別人共用。`agreed` 是同意的 profile id。 */
+/**
+ * Record only when everyone on the same microphone agrees. If anyone who disagreed has no
+ * microphone, record nothing, because they may be sharing one. `agreed` is the profile ids of those
+ * who agreed.
+ */
 export function recordable(
   singers: Pick<Singer, 'source' | 'mic' | 'profile'>[],
   agreed: ReadonlySet<string>,
@@ -24,7 +31,10 @@ export function recordable(
     }));
 }
 
-/** 錄好的一份原聲。`people` 是用這支麥克風的人，`heard` 是有聲音的秒數；第 t 秒是歌曲的 `t * 1000 * rate` 毫秒。 */
+/**
+ * One finished raw voice recording. `people` are those who used this microphone, `heard` is the
+ * seconds with sound; second t corresponds to song millisecond `t * 1000 * rate`.
+ */
 export type Voiced = {
   people: string[];
   mic: number;
@@ -33,10 +43,13 @@ export type Voiced = {
   rate: number;
   keys: KeyMark[];
 };
-/** 比這個小聲不算有人在唱（−45 dBFS）。 */
+/** Anything quieter does not count as someone singing (−45 dBFS). */
 const QUIET = 10 ** (-45 / 20);
 
-/** 每一段最後一次是用哪個 Key 唱的：回頭重唱會蓋掉原本的。沒有唱到的地方不算。 */
+/**
+ * The key each section was last sung in: singing it again overwrites the earlier one. Places not
+ * sung do not count.
+ */
 export class Keys {
   private list: { at: number; key: number | null }[] = [];
   sung(from: number, to: number, key: number) {
@@ -71,20 +84,25 @@ export class Keys {
 }
 
 /**
- * 一支麥克風的原聲，依播放時間排好：跳段、循環與暫停都不會讓錄音和歌曲錯開，沒唱到的部分是無聲。
- * 以一秒為單位配置記憶體，5 分鐘的歌約 29 MB。
+ * The raw voice of one microphone, laid out by playback time: jumps, loops and pauses do not put
+ * the recording out of step with the song, and unsung parts are silent.
+ * Memory is allocated in one-second units; a 5 minute song takes about 29 MB.
  */
 export class Take {
   private seconds = new Map<number, Int16Array<ArrayBuffer>>();
   private next = NaN;
   private end = 0;
   private loud = 0;
-  /** 最後使用的麥克風 */ mic = 0;
+  /** The microphone used last */
+  mic = 0;
   constructor(
     readonly key: string,
     private readonly sr: number,
   ) {}
-  /** `at` 是這段開頭的播放時間（秒）。與上一段相差不到 12 毫秒時直接接上，速度微調才不會留下空隙。 */
+  /**
+   * `at` is the playback time (seconds) at the start of this block. When it is within 12 ms of the
+   * previous block they are joined directly, so speed nudging leaves no gaps.
+   */
   push(at: number, data: Float32Array) {
     const { sr } = this;
     let p = Math.round(at * sr);
@@ -105,7 +123,7 @@ export class Take {
   get heard() {
     return this.loud / this.sr;
   }
-  /** 單聲道 16 位元 WAV；沒有聲音時是 null。 */
+  /** Mono 16-bit WAV; null when there is no sound. */
   wav(): Blob | null {
     if (this.end <= 0) return null;
     const { sr, end } = this,

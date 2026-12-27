@@ -1,4 +1,12 @@
-/** 設定、模型、裝置、匯入、首次設定的示範資料。網址可加 ?setup（首次設定）、?code（需要設定碼，正確值 ABCD2345）、?native（原生音訊）、?nogpu、?sysfail（設定讀取失敗）、?many（56 個匯入工作）、?confirm（等待核對的歌，見 mock-confirm）、?host（已連接運算主機；配對碼正確值 123456）、?tools（搜尋前要先下載工具）、?need（3 首缺少模型的歌）、?hostdown（運算主機連不上）、?hosts（三台處理主機，其中一台連不上）、?library（已連接歌曲庫；加 =on_demand 為點歌時才下載）。 */
+/**
+ * Demo data for settings, models, devices, import and first-time setup. URL options: ?setup
+ * (first-time setup), ?code (setup code required, the correct value is ABCD2345), ?native (native
+ * audio), ?nogpu, ?sysfail (settings fail to load), ?many (56 import jobs), ?confirm (songs waiting
+ * for review, see mock-confirm), ?host (compute host connected; the correct pairing code is
+ * 123456), ?tools (tools must be downloaded before searching), ?need (3 songs with a missing
+ * model), ?hostdown (compute host unreachable), ?hosts (three processing hosts, one unreachable),
+ * ?library (song library connected; add =on_demand to download only when a song is requested).
+ */
 import {
   ApiFail,
   type AppSettings,
@@ -208,7 +216,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
   info.start = s.start;
   let cur = s,
     invite: LinkStatus = { state: 'off', changed: false };
-  // ?link：邀請連結已建立；?linkfail：建立失敗；?own：設定了自己的網址
+  // ?link: the invite link is already created; ?linkfail: creation fails; ?own: a custom URL is set
   if (flag('link')) {
     invite = {
       state: 'ready',
@@ -222,7 +230,10 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
     cur.network.public_url = 'https://sing.example.com';
     if (!flag('ownwait')) info.own_url = cur.network.public_url;
   }
-  /** 像伺服器一樣把設定的改變通知每個開著的頁面，其他分頁也收得到。?far：這個分頁當作手機，主機關閉遙控時會被請出。 */
+  /**
+   * Notify every open page of a settings change, like the server does; other tabs receive it too.
+   * ?far: this tab acts as a phone and is removed when the host turns the remote off.
+   */
   const spread = () => {
     info.features = cur.features;
     info.scenario = cur.scenario;
@@ -328,7 +339,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
       },
     ],
   };
-  /** 第二台分給另一台做，第三台連不上。 */
+  /** The second job is handed to the other computer; the third cannot connect. */
   const hostStatus = (n = 0): ComputeStatus => {
     const name = cur.models.compute_hosts[n]?.name ?? '家裡的電腦',
       gpu = ['NVIDIA GeForce RTX 4070 SUPER', 'NVIDIA GeForce RTX 3060', null][n] ?? null;
@@ -539,7 +550,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
   const extra = mockExtra(setup);
   if (flag('tools'))
     for (const x of extra) if (x.id === 'yt-dlp' || x.id === 'js-runtime') x.state = 'missing';
-  /** 線上搜尋與讀取連結要先有工具。 */
+  /** Online search and reading links need the tools first. */
   const needTools = () => {
     const items = extra
       .filter((x) => x.state !== 'ready' && (x.id === 'yt-dlp' || x.id === 'js-runtime'))
@@ -634,7 +645,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
     ],
   });
 
-  // ---- 匯入 ----
+  // ---- Import ----
   const ORDER: Stage[] = [
       'fetch',
       'separate',
@@ -693,7 +704,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
       j.eta_ms = null;
     }
   };
-  // ?nohear：沒有安裝任何能聽寫的模型。
+  // ?nohear: no installed model can transcribe.
   if (flag('nohear'))
     for (const m of models)
       if (m.tasks.some((k) => k.startsWith('asr') || k === 'vad')) m.state = 'missing';
@@ -789,7 +800,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
     const done = jobs.find((j) => j.id === 'j4')!;
     step(done, 1);
     done.song_id = 'song2';
-    // 等待確認的歌不重複出現在進度清單。
+    // Songs waiting for review do not appear again in the progress list.
     {
       const asked = new Set(jobs.filter((j) => j.review).map((j) => j.title));
       jobs.splice(0, jobs.length, ...jobs.filter((j) => j.review || !asked.has(j.title)));
@@ -829,7 +840,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
       }),
     );
   }
-  // ---- 歌單、批次、歌曲檔 ----
+  // ---- Playlists, batches, song files ----
   const entry = (x: Song, i: number): PlaylistItem => ({
     id: `pi${Math.random()}`,
     song: x,
@@ -891,18 +902,16 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
     });
   };
   const packed = (id: string): ArchiveInfo => {
-    const l = songs
-      .slice(0, 7)
-      .map((x, index) => ({
-        index,
-        title: x.title,
-        artist: x.artist,
-        duration_ms: x.duration_ms,
-        bytes: 6e7 + index * 2.4e7,
-        has_video: index % 3 !== 1,
-        duplicate_of: index === 1 || index === 4 ? x.id : null,
-        problem: index === 5 ? '檔案損壞：伴奏的檢查碼不符' : null,
-      }));
+    const l = songs.slice(0, 7).map((x, index) => ({
+      index,
+      title: x.title,
+      artist: x.artist,
+      duration_ms: x.duration_ms,
+      bytes: 6e7 + index * 2.4e7,
+      has_video: index % 3 !== 1,
+      duplicate_of: index === 1 || index === 4 ? x.id : null,
+      problem: index === 5 ? '檔案損壞：伴奏的檢查碼不符' : null,
+    }));
     return {
       upload_id: id,
       playlist_name: '明天聚會',
@@ -910,7 +919,10 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
       bytes: l.reduce((n, x) => n + x.bytes, 0),
     };
   };
-  /** 這個示範裡由使用者匯入、會留在歌曲庫的歌：找到歌詞後請他核對。 */
+  /**
+   * In this demo, songs the user imported that stay in the library: once lyrics are found, ask the
+   * user to check them.
+   */
   const mine = new Set<string>(),
     added = (j: ImportJob, b: ImportRequest) => {
       j.requested_by = me.profile.id;
@@ -928,7 +940,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
       f({ type: 'job', job: j });
   };
   const find = (j: ImportJob) => songs.find((x) => x.id === j.song_id) ?? songs[0];
-  /** 替房間點的歌：下載到一半就先問是哪一首。 */
+  /** A song requested for the room: halfway through the download, first ask which song it is. */
   const naming = new Set<string>();
   setInterval(
     () =>

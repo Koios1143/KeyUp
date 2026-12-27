@@ -29,7 +29,10 @@
     listen.forget();
     room.enter(null, { kind: 'remote' });
   }
-  /** 用手機或別台裝置加入現場的房間。擁有者與舞台一直在這個房間裡，不提供離開。 */
+  /**
+   * Joined an in-person room from a phone or another device. The owner and the stage always stay in
+   * this room, so no leave option is offered.
+   */
   const visitor = $derived(
     !session.isOwner && r?.members.find((m) => m.id === room.memberId)?.kind !== 'stage',
   );

@@ -2,11 +2,17 @@ import type { F0Track, Part } from '@/lib/api/types';
 import { trimMoved } from './lyrics';
 import { clamp, MIN_NOTE, nextId, sorted, type Doc, type ENote } from './model';
 
-/** 音符的所有編輯操作。純函式；同聲部的音符永遠不重疊，移動的音符會蓋過沒動的。 */
+/**
+ * All note editing operations. Pure functions; notes of the same part never overlap, and moved
+ * notes cover unmoved ones.
+ */
 
 const LO = 12,
   HI = 120;
-/** 要演奏哪些音符：選取的優先，否則是這段時間（原曲時間）裡的。 */
+/**
+ * Which notes to play: the selected ones first, otherwise those within this time range (original
+ * song time).
+ */
 export const heard = (
   doc: Doc,
   ids: ReadonlySet<number>,
@@ -36,7 +42,7 @@ const withMidi = (n: ENote, midi: number): ENote => {
   return m === n.midi ? n : { ...n, midi: m, confidence: 1 };
 };
 
-/** 音符正中央落在哪個字裡。 */
+/** Which word the exact middle of a note falls in. */
 export function tokenAt(doc: Doc, ms: number, part?: Part): { line: string; tok: number } | null {
   for (const l of doc.lines) {
     if (l.start_ms > ms) break;
@@ -107,7 +113,10 @@ export function moveNotes(doc: Doc, ids: Iterable<number>, dt: number, dm: numbe
     ),
   );
 }
-/** 拖曳邊界。只選一個音符時，緊鄰的音符跟著伸縮；`push` 為 false 時改為蓋過。 */
+/**
+ * Drag an edge. When only one note is selected, the adjacent note stretches or shrinks with it;
+ * with `push` false it is covered instead.
+ */
 export function resizeNote(doc: Doc, id: number, edge: 'start' | 'end', to: number): Doc {
   const n = doc.notes.find((x) => x.id === id);
   if (!n) return doc;
@@ -154,7 +163,10 @@ export function splitNotes(doc: Doc, ids: Iterable<number>, at: number): Doc {
   });
   return hit ? { ...doc, notes: sorted(notes) } : doc;
 }
-/** 合併同聲部的音符：範圍取頭尾，音高依長度取中位數；夾在中間的音符一併併入。 */
+/**
+ * Merge notes of the same part: the range spans the first to the last, the pitch is the
+ * length-weighted median; notes in between are merged too.
+ */
 export function mergeNotes(doc: Doc, ids: Iterable<number>): Doc {
   const s = setOf(ids),
     first = doc.notes.find((n) => s.has(n.id));
@@ -204,7 +216,7 @@ export const setPart = (doc: Doc, ids: Iterable<number>, part: Part): Doc => {
     : doc;
 };
 
-/** 依時間重疊最多的字，自動對應。 */
+/** Assign automatically to the word with the most time overlap. */
 export function autoAssign(doc: Doc, ids: Iterable<number>): Doc {
   return each(doc, ids, (n) => {
     let best = 0,
@@ -231,7 +243,10 @@ export function autoAssign(doc: Doc, ids: Iterable<number>): Doc {
   });
 }
 
-/** [a, b) 內有聲音的音高中位數（MIDI）；沒有人聲時為 null。`f0` 用原曲時間，音符加上整體位移後才對得上。 */
+/**
+ * Median pitch (MIDI) of the voiced frames in [a, b); null when there are no vocals. `f0` uses
+ * original song time, so notes match only after adding the global offset.
+ */
 export function f0Median(f0: F0Track | null, a: number, b: number): number | null {
   if (!f0 || !(f0.hop_ms > 0)) return null;
   const i = Math.max(0, Math.ceil(a / f0.hop_ms)),
@@ -242,7 +257,10 @@ export function f0Median(f0: F0Track | null, a: number, b: number): number | nul
   v.sort((x, y) => x - y);
   return v[v.length >> 1] / 100;
 }
-/** 去掉頭尾的滑音再取中位數，比較接近唱準的音高。 */
+/**
+ * Trim the slides at both ends before taking the median, which is closer to the pitch actually
+ * intended.
+ */
 const settled = (f0: F0Track | null, n: ENote, off: number) => {
   const a = n.start_ms + off,
     b = n.end_ms + off,
@@ -254,7 +272,10 @@ export const snapToF0 = (doc: Doc, ids: Iterable<number>, f0: F0Track | null): D
     const m = settled(f0, n, doc.offset_ms);
     return m === null ? n : withMidi(n, m);
   });
-/** 八度錯誤：把音符移到最接近原唱音高的八度；沒有音高資料時以前後音符為準。 */
+/**
+ * Octave errors: move the note to the octave nearest the original singer's pitch; without pitch
+ * data, go by the neighboring notes.
+ */
 export function fixOctave(doc: Doc, ids: Iterable<number>, f0: F0Track | null): Doc {
   const s = setOf(ids);
   return each(doc, s, (n) => {
@@ -273,7 +294,7 @@ export function fixOctave(doc: Doc, ids: Iterable<number>, f0: F0Track | null): 
     return k ? withMidi(n, n.midi + 12 * k) : n;
   });
 }
-/** 與前後差一個八度以上、可能是八度錯誤的音符。 */
+/** Notes an octave or more away from their neighbors, possibly octave errors. */
 export function suspects(notes: readonly ENote[]): number[] {
   return notes.flatMap((n, i) => {
     const near = notes

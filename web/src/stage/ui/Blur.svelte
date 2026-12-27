@@ -1,5 +1,9 @@
 <script lang="ts">
-  /** 模糊的封面，或（`media`）已經載入的圖片與影片目前的畫面。只在載入時縮小、平滑放大一次，之後是一張靜態小圖，不使用每個畫面都要重算的 CSS filter。 */
+  /**
+   * A blurred cover, or (`media`) the current frame of an already loaded image or video. Downscaled
+   * and smoothly upscaled only once on load, after which it is a static small image, without a CSS
+   * filter that must be recomputed every frame.
+   */
   let {
     src = '',
     media = null,
@@ -19,7 +23,10 @@
     c.height = Math.max(1, Math.round(h));
     return c;
   };
-  /** 縮到 128 格寬，做三次方框模糊（接近高斯），由 GPU 放大到整個畫面。 */
+  /**
+   * Shrink to 128 cells wide, apply three box blurs (close to Gaussian), and let the GPU scale it
+   * to the whole screen.
+   */
   function paint(img: HTMLImageElement | HTMLVideoElement, out: HTMLCanvasElement) {
     const [iw, ih] =
         img instanceof HTMLVideoElement
@@ -43,7 +50,7 @@
     }
     g.putImageData(px, 0, 0);
   }
-  /** 沿一個方向的方框模糊；邊緣重複最外面的顏色。 */
+  /** Box blur along one direction; edges repeat the outermost color. */
   function box(
     d: Uint8ClampedArray,
     n: number,
@@ -113,7 +120,7 @@
   .ready {
     opacity: 1;
   }
-  /* 影片完全蓋住之後才拿掉 */
+  /* Removed only after the video fully covers it. */
   .hidden {
     visibility: hidden;
     transition: visibility 0s 0.7s;

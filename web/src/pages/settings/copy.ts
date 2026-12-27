@@ -1,6 +1,6 @@
 import { t } from '@/lib/i18n';
 import { toast } from '@/lib/state/toast.svelte';
-/** 區網的 http 網址沒有 Clipboard API，改用舊方法。 */
+/** LAN http URLs have no Clipboard API, so use the old method. */
 export async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);

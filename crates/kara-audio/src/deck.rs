@@ -92,8 +92,9 @@ impl Stretched {
         vocal.set_pitch(key, true, sr);
         let has_vocal = song.slots[1].is_some() || song.slots[2].is_some();
         let (delay, lead) = (inst.output_latency(), inst.input_latency() as i64);
-        // Output sample `k` after `seek` is centred on `c0 + (k - delay) * rate`. Dropping the first
-        // `2 * delay` leaves only samples with complete overlap, the first of them centred on `v0`.
+        // Output sample `k` after `seek` is centred on `c0 + (k - delay) * rate`. Dropping the
+        // first `2 * delay` leaves only samples with complete overlap, the first of them centred on
+        // `v0`.
         let c0 = (v0 - delay as f64 * rate).round();
         let history = inst.history();
         let fed = c0 as i64 + lead;

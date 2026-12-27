@@ -16,7 +16,10 @@
     type Preset,
     type Shape,
   } from './layout';
-  /** 直接在舞台上拖曳元件。`layout` 由上層套用到真正的畫面，所以調整時看到的就是結果。 */
+  /**
+   * Drag elements directly on the stage. The parent applies `layout` to the real screen, so what
+   * you see while adjusting is the result.
+   */
   let {
     layout = $bindable(),
     shape,

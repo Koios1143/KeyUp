@@ -1,4 +1,5 @@
-//! Which names say something about a song. Searching for lyrics with `audio` or `錄音 3` finds other people's songs.
+//! Which names say something about a song. Searching for lyrics with `audio` or `錄音 3` finds other
+//! people's songs.
 
 use kara_core::Lang;
 
@@ -54,7 +55,8 @@ fn is_site(word: &str) -> bool {
             && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
     })
 }
-/// `text` without the websites in it, together with their brackets: `Song [www.example.com]`. May be empty.
+/// `text` without the websites in it, together with their brackets: `Song [www.example.com]`. May
+/// be empty.
 pub fn without_site(text: &str) -> String {
     if !text.contains('.') {
         return text.trim().into();
@@ -91,14 +93,16 @@ pub fn without_site(text: &str) -> String {
     words.join(" ").trim_matches(|c: char| c.is_whitespace() || "-_|–—·:@~/".contains(c)).into()
 }
 
-/// Whether title and artist together name a song. With an artist, "Music" and "22" are songs, but "Track 01" is not.
+/// Whether title and artist together name a song. With an artist, "Music" and "22" are songs, but
+/// "Track 01" is not.
 pub fn known(title: &str, artist: &str) -> bool {
     let numbered =
         || title.contains(|c: char| c.is_ascii_digit()) && title.contains(char::is_alphabetic);
     meaningful(title) || !artist.is_empty() && !title.trim().is_empty() && !numbered()
 }
 
-/// Chinese sites add a translation to foreign titles: `夜に駆ける (向夜晚奔去)`. Versions such as `(Live)` stay.
+/// Chinese sites add a translation to foreign titles: `夜に駆ける (向夜晚奔去)`. Versions such as `(Live)`
+/// stay.
 pub fn without_translation(title: &str, lang: Lang) -> &str {
     let title = title.trim();
     if matches!(lang, Lang::Zh | Lang::Yue | Lang::Nan | Lang::Unknown) {

@@ -1,4 +1,5 @@
-//! 匯入事件 → 索引與廣播；匯入完成自動點歌；原生音訊 ↔ 本機房間。
+//! Import events → index and broadcast; automatic queuing when an import finishes; native audio ↔
+//! local room.
 use crate::{
     library, playlists,
     recording::Recording,
@@ -10,7 +11,8 @@ use kara_core::*;
 use std::sync::Arc;
 use tokio::sync::broadcast::error::RecvError;
 
-/// 把匯入工作的重要變化寫進歌單。進度更新很頻繁，只有得到歌曲或狀態改變時才寫。
+/// Writes the important changes of an import job into playlists. Progress updates are very
+/// frequent, so write only when a song is obtained or the state changes.
 pub async fn update_lists(app: &Arc<App>, j: &ImportJob) {
     {
         let mut g = app.list_jobs.lock().unwrap_or_else(|e| e.into_inner());
@@ -46,16 +48,17 @@ async fn enqueue_ready(app: &Arc<App>) {
         try_enqueue(app, &j).await;
     }
 }
-/// 失敗的匯入隔這麼久才重試的話，不再自動點歌：當時的人多半已經離開。
+/// A failed import retried after this long is no longer queued automatically: the people from then
+/// have mostly left.
 const KEEP_FAILED_MS: f64 = 43_200_000.0;
-/// 拿掉不會再完成的登記。
+/// Removes registrations that will never complete.
 pub async fn prune_waiting(app: &Arc<App>, now: f64) {
     let before: Vec<Id> = app.waiting().keys().cloned().collect();
     if before.is_empty() {
         return;
     }
     let jobs = app.services.imports.jobs().await;
-    // 匯入程式沒有啟動時看不到任何工作。
+    // No jobs are visible when the import program has not started.
     if jobs.is_empty() {
         return;
     }
@@ -63,7 +66,7 @@ pub async fn prune_waiting(app: &Arc<App>, now: f64) {
         let mut w = app.waiting();
         for id in before {
             let state = jobs.iter().find(|j| j.id == id).map(|j| j.state);
-            // 位置由 `tidy_preparing` 拿掉。
+            // The place is removed by `tidy_preparing`.
             if state.is_none() {
                 w.remove(&id);
             } else if state == Some(JobState::Failed)
@@ -79,7 +82,7 @@ pub async fn prune_waiting(app: &Arc<App>, now: f64) {
 
 pub async fn imports(app: AppState) {
     let mut rx = app.services.imports.subscribe();
-    // 上次關閉前還沒處理完的項目
+    // Items not finished before the last shutdown
     match app.db.read(playlists::open_jobs).await {
         Ok(v) => app
             .list_jobs
@@ -109,7 +112,7 @@ pub async fn imports(app: AppState) {
                 if j.state == JobState::Done {
                     crate::api::uploads::used(&app, &id).await;
                 }
-                // 新歌盡快送到歌曲庫。
+                // Send new songs to the song library as soon as possible.
                 if j.state == JobState::Done && app.remote.library_host().is_some() {
                     app.remote.library.poke.notify_one();
                 }
@@ -125,7 +128,8 @@ pub async fn imports(app: AppState) {
                 enqueue_ready(&app).await;
             }
             Ok(ImportEvent::PlaylistChanged(id)) => app.playlist_changed(&id),
-            // 落後時漏掉的進度沒關係，但歌曲可能已完成，重新掃描一次。
+            // Progress missed while lagging does not matter, but songs may have finished, so scan
+            // once again.
             Err(RecvError::Lagged(n)) => {
                 tracing::warn!("missed {n} import events");
                 if let Err(e) = app.scan_library(false).await {
@@ -137,9 +141,12 @@ pub async fn imports(app: AppState) {
         }
     }
 }
-/// 等這麼久還沒做到能唱（例如別的程式占著顯示卡），就先用原曲排進去，歌才不會一直不出現。
+/// If it still cannot be sung after waiting this long (e.g. another program occupies the graphics
+/// card), queue it with the original song first, so that the song does not stay missing.
 const PATIENCE_MS: f64 = 600_000.0;
-/// 現在排進去唱起來是對的：完整模式要等伴奏分離好、有歌詞可看，簡易模式要等歌詞找過。做不到的那一步不等。
+/// Whether queuing it now will sing correctly: full mode needs the backing track separated and
+/// lyrics to show, and simple mode needs the lyrics search to have run. Steps that cannot be done
+/// are not waited for.
 fn singable(j: &ImportJob, s: &Song) -> bool {
     let over = |x: Stage| {
         j.stages
@@ -157,7 +164,7 @@ fn singable(j: &ImportJob, s: &Song) -> bool {
                 ImportMode::Simple => s.readiness.lyrics || over(Stage::Lyrics),
             })
 }
-/// 歌曲一可以唱就加入當初指定的房間。
+/// Adds the song to the originally specified room as soon as it can be sung.
 pub async fn try_enqueue(app: &Arc<App>, job: &str) {
     if !app.waiting().contains_key(job) {
         return;
@@ -165,7 +172,7 @@ pub async fn try_enqueue(app: &Arc<App>, job: &str) {
     let Some(j) = app.services.imports.jobs().await.into_iter().find(|j| j.id == job) else {
         return;
     };
-    // 失敗的可以重試，登記和位置都要留著。
+    // Failed ones can be retried, so both the registration and the place must be kept.
     if j.state == JobState::Cancelled {
         app.waiting().remove(job);
         app.save_waiting().await;
@@ -180,7 +187,8 @@ pub async fn try_enqueue(app: &Arc<App>, job: &str) {
         || Some(unknown_song(&j)).filter(|_| j.library_song.is_none()),
         |s| Some(s.clone()),
     );
-    // 還沒讀到影片資料時，工作的名稱只是連結。留空表示沿用點歌當下寫的。
+    // When the video information has not been read yet, the job name is just the link. Leaving it
+    // empty means keeping what was written at the time of the request.
     if j.song_id.is_none()
         && let Some(k) = &mut known
     {
@@ -208,7 +216,7 @@ pub async fn try_enqueue(app: &Arc<App>, job: &str) {
 }
 async fn enqueue_for(app: &Arc<App>, mut w: crate::state::Waiting, song: &str) {
     let Some(room) = app.rooms.by_id(&w.room) else { return };
-    // 匯入期間角色可能變了，以現在的為準。
+    // The role may have changed during the import; use the current one.
     let id = w.who().cloned();
     let by = match id {
         Some(id) => {
@@ -228,7 +236,8 @@ async fn enqueue_for(app: &Arc<App>, mut w: crate::state::Waiting, song: &str) {
         }
         return;
     }
-    // 下載期間離開的人不能再演唱，沒有人時改由點歌的人唱。
+    // People who left during the download can no longer sing; when nobody remains, the person who
+    // requested it sings instead.
     {
         let g = room.lock();
         w.wish.singers.retain(|s| s.member_id.as_ref().is_none_or(|m| g.member(m).is_some()));
@@ -245,7 +254,7 @@ fn refused(room: &crate::rooms::RoomCell, by: Option<&Profile>, e: crate::error:
         g.send_to(&m.id, &ServerMessage::Error { error: e.0 });
     }
 }
-/// 還沒下載完的歌先用工作知道的內容顯示。
+/// A song that has not finished downloading is first shown with what the job knows.
 pub fn unknown_song(j: &ImportJob) -> Song {
     Song {
         id: j.id.clone(),
@@ -292,13 +301,15 @@ pub fn unknown_song(j: &ImportJob) -> Song {
         hide_lyrics: false,
     }
 }
-/// 工作取消了，所有房間裡等它的位置一起拿掉。
+/// The job was cancelled, so remove the places waiting for it in all rooms together.
 pub fn drop_places(app: &Arc<App>, job: &str) {
     for r in app.rooms.all() {
         app.with_room(&r, |r, _, _| r.drop_preparing(|i| i.job_id.as_deref() == Some(job)));
     }
 }
-/// 位置被拿掉的歌停止準備（剛登記的可能還沒放進清單，先不管）；沒有登記的位置（工作已經不在）也拿掉。
+/// Stops preparing songs whose place was removed (ones just registered may not be in the queue yet,
+/// so leave them for now); places without a registration (the job no longer exists) are removed
+/// too.
 pub async fn tidy_preparing(app: &Arc<App>, now: f64) {
     let all: Vec<(Id, Id, Id)> = app
         .waiting()
@@ -326,7 +337,7 @@ pub async fn tidy_preparing(app: &Arc<App>, now: f64) {
             gone.iter().map(|g| g.0.clone()).filter(|j| !w.contains_key(j)).collect()
         };
         app.save_waiting().await;
-        // 要留在曲庫的歌照樣做完。
+        // Songs to be kept in the library are finished anyway.
         for j in app
             .services
             .imports
@@ -344,26 +355,29 @@ pub async fn tidy_preparing(app: &Arc<App>, now: f64) {
         app.waiting().values().flatten().filter_map(|w| w.item.clone()).collect();
     for r in app.rooms.all() {
         let lost = r.lock().preparing().iter().any(|(i, _)| !known.contains(i));
-        // 剛放進清單、登記還沒看到的不會有：一律先登記。
+        // Something just put into the queue whose registration is not yet seen cannot exist:
+        // registration always comes first.
         if lost {
             app.with_room(&r, |r, _, _| r.drop_preparing(|i| !known.contains(&i.id)));
         }
     }
 }
 
-/// 主機以原生引擎播放時，伺服器本身就是舞台：讓引擎跟上房間狀態，並把引擎事件送回房間。
+/// When the host plays with the native engine, the server itself is the stage: keep the engine in
+/// step with the room state, and send engine events back to the room.
 pub async fn native_audio(app: AppState) {
     let room = app.rooms.local().clone();
     let mut rx = app.services.audio.subscribe();
     let mut loaded: Option<Id> = None;
-    // 載入失敗的項目，等使用者按播放才再試一次。
+    // An item that failed to load; try again only when the user presses play.
     let mut failed: Option<Id> = None;
     let (mut sent, mut mics): (Option<Transport>, Vec<MicConfig>) = (None, vec![]);
     let (mut slots, mut plan): (Vec<SingerSlot>, Option<String>) = (vec![], None);
     let mut take = Recording::default();
-    // 開唱前的空檔結束、該出聲的時刻。
+    // The moment when the gap before singing ends and sound should start.
     let mut begin: Option<tokio::time::Instant> = None;
-    // 引擎正在用的譜面，以及那時的歌曲資料。歌可以先唱、音高晚一點才算好，好了要換上去。
+    // The chart the engine is using, and the song data at that time. A song can be sung first with
+    // the pitch computed a little later; swap it in once ready.
     let (mut charted, mut song): (Option<Chart>, Option<Song>) = (None, None);
     if app.native_active() {
         let a = app.live_audio();
@@ -386,7 +400,7 @@ pub async fn native_audio(app: AppState) {
                     sent = None;
                     continue;
                 };
-                // 開唱前改了接力的分配，譜面要重新載入。
+                // The relay assignment was changed before singing, so the chart has to be reloaded.
                 let divided = item.plan().map(str::to_string);
                 if loaded.as_ref() != Some(&item.id) || (divided != plan && phase == RoomPhase::Ready) {
                     if failed.as_ref() == Some(&item.id) && !transport.playing { continue; }
@@ -402,7 +416,8 @@ pub async fn native_audio(app: AppState) {
                     };
                     if let Err(e) = r {
                         tracing::error!("load {}: {e}", item.song.id);
-                        // 引擎裡還是上一首，不拿掉的話會以這首的名義播放。
+                        // The engine still holds the previous song; if not removed, it would play
+                        // under the name of this one.
                         app.services.audio.stop();
                         loaded = None;
                         app.with_room(&room, |r, ctx, _| r.hold_for_load(&item.id, ctx.now));
@@ -413,7 +428,8 @@ pub async fn native_audio(app: AppState) {
                 }
                 if song.as_ref() != Some(&item.song) {
                     song = Some(item.song.clone());
-                    // 已經有音高的歌唱到一半不換，分數才不會重來。
+                    // A song that already has pitch is not swapped midway, so the score does not
+                    // restart.
                     if phase == RoomPhase::Ready || charted.as_ref().is_none_or(|c| c.notes.is_empty()) {
                         match stage_load(&app, &item).await {
                             Ok(l) if l.chart.is_some() && l.chart != charted => { charted = l.chart.clone(); room.lock().set_sings_at(&item.id, charted.as_ref()); app.services.audio.set_chart(l); }
@@ -424,7 +440,8 @@ pub async fn native_audio(app: AppState) {
                 }
                 if item.singers != slots { app.services.audio.set_singers(&item.singers, app.settings().difficulty); slots = item.singers.clone(); }
                 take.update(&app, &item);
-                // 開唱前的空檔：引擎停在開頭，時間到再播放。
+                // Gap before singing: the engine stays at the beginning and plays when the time
+                // comes.
                 let ahead = -transport.position_at(now_ms());
                 if ahead > 0.0 {
                     if transport.playing { begin = Some(tokio::time::Instant::now() + std::time::Duration::from_secs_f64(ahead / transport.rate as f64 / 1000.0)); }
@@ -441,14 +458,16 @@ pub async fn native_audio(app: AppState) {
                     AudioEvent::Position { position_ms, playing } => {
                         let mut g = room.lock();
                         g.report_position(None, position_ms, playing, now_ms());
-                        // 引擎自己回報的位置不需要再送回去給它。
+                        // The position reported by the engine itself does not need to be sent back
+                        // to it.
                         if let Some(s) = &mut sent { (s.position_ms, s.at) = (g.room.transport.position_ms, g.room.transport.at); }
                     }
                     AudioEvent::Ended { scores, recording } => {
                         let (item, mics) = { let g = room.lock(); (g.room.current.clone().filter(|c| loaded.as_ref() == Some(&c.id)), g.room.mics.clone()) };
                         let takes = take.finish(&app, item.as_ref(), recording, &mics).await;
                         let list: Option<Vec<_>> = item.as_ref().map(|c| {
-                            // 不評分的歌也要有紀錄，錄音才有地方掛。
+                            // Songs without scoring also need a record, so that recordings have
+                            // somewhere to attach.
                             if scores.is_empty() && !takes.is_empty() { return c.singers.iter().map(|s| Performance { profile_id: s.profile.as_ref().map(|p| p.id.clone()), ..performance(&c.song, s.part, None) }).collect(); }
                             scores.into_iter().map(|s| Performance { profile_id: s.singer.and_then(|i| c.singers.get(i)?.profile.as_ref()).map(|p| p.id.clone()), ..performance(&c.song, s.part, Some(s.score)) }).collect()
                         });
@@ -463,7 +482,8 @@ pub async fn native_audio(app: AppState) {
                         if active { tracing::info!("feedback on {mic_id}: {hz:.0} Hz, reduced {reduced_db:.0} dB"); }
                         room.lock().feedback(&mic_id, active);
                     }
-                    // 暫停的歌不自動繼續，免得喇叭突然出聲；由使用者按播放。
+                    // A paused song does not resume automatically, so the speakers do not suddenly
+                    // make sound; the user presses play.
                     AudioEvent::DeviceRestored { message } => { tracing::info!("{message}"); room.poke.notify_one(); }
                     AudioEvent::DeviceLost { message, pause } => {
                         tracing::error!("audio device lost: {message}");
@@ -478,7 +498,7 @@ pub async fn native_audio(app: AppState) {
 async fn stage_load(app: &AppState, item: &QueueItem) -> Result<StageLoad, ApiError> {
     let dir = library::dir(&app.library(), &item.song.id).map_err(|e| e.0)?;
     let d = dir.clone();
-    // 原唱音高只影響抑揚分數，讀不到就不用。
+    // The original vocal pitch only affects the expression score; skip it if unreadable.
     let (chart, f0) = tokio::task::spawn_blocking(move || {
         (
             library::read_json::<Chart>(&d.join("chart.json")),
@@ -504,7 +524,8 @@ async fn stage_load(app: &AppState, item: &QueueItem) -> Result<StageLoad, ApiEr
         scoring: s.features.scoring && item.scoring && item.song.mode == ImportMode::Full,
     })
 }
-/// 只有效果或音量不同時不重開裝置，拉滑桿時聲音才不會中斷。
+/// Do not reopen the device when only effects or volume differ, so that sound is not interrupted
+/// while dragging sliders.
 fn update_mics(audio: &dyn crate::services::NativeAudio, old: &[MicConfig], new: &[MicConfig]) {
     let device = |v: &[MicConfig]| {
         v.iter()
@@ -545,7 +566,9 @@ pub fn performance(song: &Song, part: Part, score: Option<ScoreResult>) -> Perfo
     }
 }
 
-/// 其他頁面用得到的設定改變時，通知每個連線再讀一次。訊息不含內容，私人設定改變時不送；連續的修改合成一則，改了又改回來也不送。
+/// When settings used by other pages change, notify every connection to read again. The message
+/// carries no content and is not sent for private settings; consecutive changes are merged into
+/// one, and nothing is sent if a change is reverted.
 pub async fn info(app: AppState) {
     let shown = |app: &App| {
         let s = app.settings();

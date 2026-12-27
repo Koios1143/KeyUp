@@ -1,4 +1,4 @@
-<!-- 接力時手機上的提示：現在輪到誰、多久之後換自己。 -->
+<!-- Relay prompt on the phone: whose turn it is now and how long until yours. -->
 <script lang="ts">
   import type { QueueItem } from '@/lib/api/types';
   import { t } from '@/lib/i18n';

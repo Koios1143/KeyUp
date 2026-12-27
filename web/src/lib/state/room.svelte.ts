@@ -15,7 +15,7 @@ import { t } from '../i18n';
 import { toast } from './toast.svelte';
 import { socket } from './socket';
 
-/** 上次加入的房間，重新整理後回到同一間。null 為本機房間。 */
+/** The room last joined, to return to it after a reload. null is the local room. */
 const SAVED = 'kara_room';
 type Saved = { code: string; name: string | null; local?: boolean };
 const load = (): Saved | null => {
@@ -32,7 +32,9 @@ const load = (): Saved | null => {
     return null;
   }
 };
-/** 這個分頁主動離開了本機房間，重新整理後也不自動加入。 */
+/**
+ * This tab left the local room on purpose and does not rejoin automatically, even after a reload.
+ */
 const LEFT = 'kara_left';
 const hasLeft = () => {
   try {
@@ -46,58 +48,77 @@ const markLeft = (on: boolean) => {
     if (on) sessionStorage.setItem(LEFT, '1');
     else sessionStorage.removeItem(LEFT);
   } catch {
-    /* 私密瀏覽 */
+    /* Private browsing */
   }
 };
-/** 點歌後最多等這麼久；更晚才出現的不再說明。 */
+/** Wait at most this long after a request; if it appears later than that, no longer announce it. */
 const CONFIRM_MS = 10_000;
 const save = (x: Saved | null) => {
   try {
     if (x) localStorage.setItem(SAVED, JSON.stringify(x));
     else localStorage.removeItem(SAVED);
   } catch {
-    /* 私密瀏覽 */
+    /* Private browsing */
   }
 };
 
-/** 目前房間。唯一來源是伺服器；操作只送訊息，等廣播回來才更新。 */
+/**
+ * The current room. The server is the only source of truth; actions only send messages and state
+ * updates when the broadcast comes back.
+ */
 class RoomState {
   room = $state<Room | null>(null);
   memberId = $state<string | null>(null);
   online = $state(false);
-  /** 目前或剛離開的房間是不是這台主機的本機房間；null 代表伺服器還沒回覆。 */
+  /**
+   * Whether the current or just-left room is this host's local room; null means the server has not
+   * replied yet.
+   */
   local = $state<boolean | null>(true);
-  /** 伺服器拒絕加入時的錯誤代碼。 */
+  /** Error code when the server refuses the join. */
   refused = $state<string | null>(null);
-  /** 這個房間的連線伺服器，由伺服器在加入時提供；登入的人才有 TURN 帳號密碼。 */
+  /**
+   * Connection servers for this room, provided by the server on joining; only signed-in people get
+   * TURN credentials.
+   */
   ice = $state.raw<IceServer[] | null>(null);
-  /** 被請離或房間關閉時呼叫，讓通話與麥克風停止。 */
+  /** Called on removal or room closure, to stop the call and microphone. */
   ondropped: () => void = () => {};
-  /** 點的歌出現在清單上時先問這裡；回傳 true 代表已經用別的方式說明，不再顯示提示。 */
+  /**
+   * Asked first when a requested song appears in the queue; returning true means it was already
+   * announced another way, so no notice is shown.
+   */
   onqueued: (item: QueueItem) => boolean = () => false;
   private closing = false;
-  /** 已開始連線。示範網站沒有伺服器，一直是 false。 */ private live = false;
+  /** Connecting has started. The demo site has no server, so it stays false. */
+  private live = false;
   get queue(): QueueItem[] {
     return this.room?.queue ?? [];
   }
   get current(): QueueItem | null {
     return this.room?.current ?? null;
   }
-  /** 接下來會唱的歌。還在準備的會先跳過。 */
+  /** The song that will be sung next. Ones still preparing are skipped. */
   get next(): QueueItem | null {
     return this.queue.find((q) => !q.job_id) ?? null;
   }
   get transport(): Transport | null {
     return this.heard;
   }
-  /** 一起唱時每個人只改自己聽到的音量、補唱與導唱，不經過伺服器。換歌後只留下音量。 */
+  /**
+   * When singing together, each person changes only the volume, fill-in and guide vocals they hear,
+   * without going through the server. After a song change only the volume is kept.
+   */
   private own = $state.raw<{
     item: string | null;
     mix: Partial<Transport['mix']>;
     fill_in?: boolean;
     guide_voice?: Transport['guide_voice'];
   }>({ item: null, mix: {} });
-  /** 這台裝置實際播放的方式。一起唱時 Key 與混音每個人自己決定，其他照房間。 */
+  /**
+   * How this device actually plays. When singing together everyone decides key and mix for
+   * themselves; the rest follows the room.
+   */
   private readonly heard = $derived.by<Transport | null>(() => {
     const r = this.room,
       tr = r?.transport;
@@ -118,9 +139,12 @@ class RoomState {
       guide_voice: same && o.guide_voice !== undefined ? o.guide_voice : tr.guide_voice,
     };
   });
-  /** 自己在這個房間裡的資料。 */
+  /** Your own data in this room. */
   readonly self = $derived(this.room?.members.find((m) => m.id === this.memberId) ?? null);
-  /** 我是用哪一台唱：手機只是遙控時，是同一個帳號開著舞台的那台。 */
+  /**
+   * Which device this user sings on: when the phone is only a remote, it is the one with a stage
+   * open under the same account.
+   */
   private readonly singer = $derived.by(() => {
     const me = this.self;
     return me?.kind !== 'remote' || !me.profile
@@ -132,7 +156,7 @@ class RoomState {
             m.profile?.id === me.profile!.id,
         ) ?? me);
   });
-  /** 只跟這台裝置有關的指令，在這裡處理掉。回傳有沒有處理。 */
+  /** Handle here the commands that concern only this device. Returns whether it was handled. */
   private keep(m: ClientMessage): boolean {
     if (this.room?.mode !== 'together') return false;
     const item = this.room.current?.id ?? null,
@@ -146,23 +170,27 @@ class RoomState {
     else return false;
     return true;
   }
-  /** 開唱前的空檔算在開頭。 */
+  /** The gap before singing starts counts as the beginning. */
   position() {
     const x = this.transport;
     if (!x) return 0;
     return Math.max(0, x.playing ? x.position_ms + (socket.now() - x.at) * x.rate : x.position_ms);
   }
-  /** 沒有加入任何房間。這時的操作不會送出，也不會留到加入下一個房間才送。 */
+  /**
+   * Not in any room. Actions at this time are not sent, nor kept to send after joining the next
+   * room.
+   */
   private get outside() {
     return !!this.refused && !this.room;
   }
-  /** 沒有加入房間的原因。 */
+  /** Why no room is joined. */
   get why() {
     return t(this.refused === 'feature_disabled' ? 'remote.off_by_host' : 'remote.not_joined');
   }
   send(m: ClientMessage) {
     if (this.keep(m)) return;
-    // 準備與載入進度過了時機就不對，不留到重新連上才送；載入進度連上後會再回報一次。
+    // Ready and loading progress are wrong once their moment has passed, so they are not kept for
+    // sending after reconnecting; loading progress is reported again after connecting.
     if (
       m.type === 'set_member' &&
       !this.online &&
@@ -174,7 +202,7 @@ class RoomState {
     if (!this.outside) socket.send(m);
     else if (m.type.startsWith('enqueue')) toast(this.why, 'bad');
   }
-  /** 監聽伺服器回傳的錯誤代碼。 */
+  /** Listen for error codes returned by the server. */
   onerror(f: (code: string) => void) {
     this.watchers.add(f);
     return () => {
@@ -182,7 +210,7 @@ class RoomState {
     };
   }
   private watchers = new Set<(code: string) => void>();
-  /** 回傳有沒有送出。 */
+  /** Returns whether it was sent. */
   enqueue(
     song: Pick<Song, 'id' | 'title'> & { away?: boolean },
     opts: {
@@ -198,7 +226,8 @@ class RoomState {
       toast(t('queue.reason.viewer'), 'bad');
       return false;
     }
-    if (this.refused === 'left') this.comeBack(); // 離開後又點歌，就是要回來
+    // Requesting a song after leaving means wanting to come back
+    if (this.refused === 'left') this.comeBack();
     if (this.outside) {
       toast(this.why, 'bad');
       return false;
@@ -217,13 +246,17 @@ class RoomState {
     queueMicrotask(() => this.settle());
     return true;
   }
-  /** 送出但還沒在清單裡看到的點歌。伺服器可能拒絕（已達上限、清單鎖定），看到了才說「已點」。 */
+  /**
+   * Requests sent but not yet seen in the queue. The server may refuse (limit reached, queue
+   * locked), so "Added" is said only once it is seen.
+   */
   private awaited: {
     song: string;
     title: string;
     key: 'songs.queued' | 'songs.queued_next';
     until: number;
-    /** 點的時候沒有歌在播放或排隊，會馬上開始 */ first: boolean;
+    /** Nothing was playing or queued at the time of the request, so it starts right away */
+    first: boolean;
   }[] = [];
   private known = new Set<string>();
   private get items() {
@@ -258,26 +291,36 @@ class RoomState {
               document.documentElement?.classList?.contains('no-chrome'))
           )
             continue;
-          /* 已在舞台或正要進去，會直接顯示這首歌 */ if (n && this.onqueued(x)) continue;
+          /* Already on the stage or about to be, which shows this song directly */
+          if (n && this.onqueued(x)) continue;
           toast(t(n ? a.key : 'songs.queued_now', { title: a.title, n }));
         }
       }
   }
-  /** 剛連上：斷線期間別人點的歌不算，補送的點歌從現在開始等。 */
+  /**
+   * Just connected: songs requested by others during the disconnection do not count, and resent
+   * requests start waiting now.
+   */
   private rejoined() {
     this.known = new Set(this.items.map((x) => x.id));
     const until = performance.now() + CONFIRM_MS;
     for (const a of this.awaited) a.until = until;
   }
   private blockedAt = -Infinity;
-  /** 斷線時按的播放控制不會補送，說明一次就好（拖曳滑桿會連續觸發）。 */
+  /**
+   * Playback controls pressed while disconnected are not resent; say so once (dragging a slider
+   * fires repeatedly).
+   */
   private blocked() {
     const now = performance.now();
     if (now - this.blockedAt < 4000) return;
     this.blockedAt = now;
     toast(t('common.not_sent'), 'bad');
   }
-  /** 加入指定房號；null 為本機房間。name 只供沒有登入的訪客使用。 */
+  /**
+   * Join the given room code; null is the local room. name is only for guests who are not signed
+   * in.
+   */
   enter(code: string | null, opts: { name?: string | null; kind?: ClientKind } = {}) {
     save(code ? { code, name: opts.name ?? null } : null);
     this.awaited = [];
@@ -293,7 +336,10 @@ class RoomState {
       ...(opts.kind ? { kind: opts.kind } : {}),
     });
   }
-  /** 登出或換帳號：立刻結束原本身分的連線、通話與麥克風。 */
+  /**
+   * Signing out or switching accounts: end the connection, call and microphone of the old identity
+   * at once.
+   */
   hangUp() {
     if (!this.live) return;
     this.ondropped();
@@ -303,7 +349,10 @@ class RoomState {
     this.memberId = null;
     this.ice = null;
   }
-  /** 用現在的登入狀態回到同一個房間，權限才會跟著改變。被請離、房間已關閉或自己離開時留在原地。 */
+  /**
+   * Return to the same room with the current sign-in state so permissions change with it. Stay put
+   * if removed, the room is closed or you left yourself.
+   */
   rejoin() {
     if (
       this.live &&
@@ -313,7 +362,9 @@ class RoomState {
     )
       socket.reconnect({ room: socket.hello.room });
   }
-  /** 離開本機房間。留在原地，按「重新加入」或加入其他房間才會再連線。 */
+  /**
+   * Leave the local room. Stay put; reconnect only on pressing "Rejoin" or joining another room.
+   */
   leave() {
     this.hangUp();
     this.room = null;
@@ -322,13 +373,13 @@ class RoomState {
     socket.bar();
     markLeft(true);
   }
-  /** 回到剛離開的本機房間。 */
+  /** Return to the local room just left. */
   comeBack() {
     markLeft(false);
     this.refused = null;
     this.rejoin();
   }
-  /** 房號換新後，重新連線與重新整理都用新的房號。 */
+  /** After the room code is renewed, reconnecting and reloading use the new code. */
   private follow(r: Room) {
     const h = socket.hello;
     if (h.room && h.room !== r.code && /^\d+$/.test(h.room)) {
@@ -336,12 +387,15 @@ class RoomState {
       save({ code: r.code, name: h.name, local: r.is_local });
     }
   }
-  /** 關閉目前的線上房間。伺服器會通知所有人。 */
+  /** Close the current online room. The server notifies everyone. */
   close() {
     this.closing = true;
     this.send({ type: 'close_room' });
   }
-  /** 被主持人請離，或房間關閉。留在原地說明原因，不自動加入其他房間。 */
+  /**
+   * Removed by the room host, or the room closed. Stay put and explain why, without joining another
+   * room automatically.
+   */
   dropped(code: 'removed_from_room' | 'room_closed') {
     const mine = this.closing && code === 'room_closed';
     this.ondropped();
@@ -359,7 +413,10 @@ class RoomState {
     this.refused = code;
     if (!/^\/(room|remote|stage)/.test(location.pathname)) toast(t(`error.${code}`), 'bad');
   }
-  /** 主機關閉了手機遙控。伺服器不再接受這台裝置，直到使用者重試或主機重新開啟。 */
+  /**
+   * The host turned off the phone remote. The server no longer accepts this device until the user
+   * retries or the host turns it back on.
+   */
   shutOut() {
     this.ondropped();
     this.online = false;
@@ -393,7 +450,7 @@ class RoomState {
       }
       this.online = false;
       this.refused = code;
-      // 上次的線上房間已關閉：回到本機房間。
+      // The last online room has closed: return to the local room.
       if (code === 'not_found' && socket.hello.room) {
         const gone = socket.hello.room;
         this.enter(null);
@@ -422,14 +479,15 @@ class RoomState {
     socket.on('error', (m) => {
       for (const f of this.watchers) f(m.error.code);
       this.awaited.shift();
-      // 接著就會收到關閉代碼，由 dropped 說明。
+      // A close code follows right after, and dropped explains it.
       if (m.error.code === 'removed_from_room' || m.error.code === 'room_closed') return;
       if (m.error.code === 'not_found' && !this.memberId) return;
-      // 還沒輸入房號的外部訪客：頁面會請他輸入，不是錯誤。
+      // An outside guest who has not entered the room code yet: the page asks for it, so this is
+      // not an error.
       if (m.error.code === 'room_code_required' && !this.memberId && !socket.hello.room) return;
-      // 還沒登入或剛登出：不是錯誤，頁面會請他登入。
+      // Not signed in yet or just signed out: not an error; the page asks them to sign in.
       if (m.error.code === 'unauthorized' && !this.memberId && !getToken()) return;
-      // 功能停用後可能緊接著關閉連線，由 shutOut 說明。
+      // The connection may close right after a feature is disabled, and shutOut explains it.
       if (m.error.code === 'feature_disabled') {
         setTimeout(() => {
           if (this.refused !== 'feature_disabled') toast(t('error.feature_disabled'), 'bad');

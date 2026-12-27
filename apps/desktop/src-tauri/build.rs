@@ -1,4 +1,5 @@
-/// 列出所有命令後，Tauri 會為每個命令產生 `allow-…` 權限；沒有被授權的網頁無法呼叫。
+/// Listing every command makes Tauri generate an `allow-…` permission for each one; a page that was
+/// not granted them cannot call them.
 const COMMANDS: &[&str] = &[
     "desktop_state",
     "desktop_set",

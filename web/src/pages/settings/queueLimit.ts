@@ -2,11 +2,13 @@ import type { Profile } from '@/lib/api';
 import { t } from '@/lib/i18n';
 
 const songs = (n: number) => t('settings.party.songs', { n });
-/** 帳號自己的待唱上限：沒有值時跟隨 `party.max_per_person`，0 為不限。 */
+/**
+ * An account's own queue limit: without a value it follows `party.max_per_person`; 0 is unlimited.
+ */
 export const limitValue = (p: Pick<Profile, 'queue_limit'>) =>
   p.queue_limit == null ? 'rule' : String(p.queue_limit);
 export const limitFrom = (v: string) => (v === 'rule' ? null : Number(v));
-/** 選單內容。`rule` 是一般設定目前的上限，null 為不限。 */
+/** Menu options. `rule` is the current limit in the general settings, null for unlimited. */
 export function limitOptions(rule: number | null | undefined, now: string) {
   const n = Array.from({ length: 20 }, (_, i) => i + 1),
     own = Number(now);

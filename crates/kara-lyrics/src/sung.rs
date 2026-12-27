@@ -1,6 +1,7 @@
-//! Which of several possible readings is sung. A dictionary only knows what is usual: to it 春風 is しゅんぷう, while
-//! most songs have はるかぜ. [`choices`] lists how a word can be read, an acoustic model tells how well each reading
-//! fits the recording, and [`decide`] takes another one only when there is no doubt.
+//! Which of several possible readings is sung. A dictionary only knows what is usual: to it 春風 is
+//! しゅんぷう, while most songs have はるかぜ. [`choices`] lists how a word can be read, an acoustic model
+//! tells how well each reading fits the recording, and [`decide`] takes another one only when there
+//! is no doubt.
 
 use crate::{
     annotate::{AnnotateOptions, annotate_with, set_readings},
@@ -15,8 +16,8 @@ use kara_core::{Lang, Line, Token};
 pub struct Reading {
     /// Hiragana.
     pub kana: String,
-    /// How much better than the present reading it has to fit by each model, besides the usual margin. In nats, like
-    /// the scores.
+    /// How much better than the present reading it has to fit by each model, besides the usual
+    /// margin. In nats, like the scores.
     pub doubt: f32,
 }
 
@@ -42,7 +43,8 @@ pub struct Judged {
     pub scores: Vec<f32>,
     /// Distance per symbol from the best that the model could have written.
     pub fit: Vec<f32>,
-    /// The model writes sounds, so that `fit` tells whether a reading is there at all. Others prefer kanji.
+    /// The model writes sounds, so that `fit` tells whether a reading is there at all. Others
+    /// prefer kanji.
     pub exact: bool,
 }
 
@@ -59,15 +61,15 @@ const VOICED: f32 = 3.0;
 const CUT: f32 = 4.0;
 const MAX_READINGS: usize = 400;
 
-/// How much better another reading must fit, for each model and for both together. Of 292 words in eight songs, all
-/// 15 readings that pass are right; the best wrong one gets half of `BOTH`.
+/// How much better another reading must fit, for each model and for both together. Of 292 words in
+/// eight songs, all 15 readings that pass are right; the best wrong one gets half of `BOTH`.
 const EACH: f32 = 2.0;
 const BOTH: f32 = 10.0;
 /// With a single model.
 const ALONE: f32 = 14.0;
 const ALONE_INEXACT: f32 = 28.0;
-/// A word that the dictionary knows is hardly ever sung in a way it does not list: of eleven such answers in thirty
-/// songs, eight were wrong. They take this many times as much.
+/// A word that the dictionary knows is hardly ever sung in a way it does not list: of eleven such
+/// answers in thirty songs, eight were wrong. They take this many times as much.
 const UNLISTED: f32 = 3.0;
 /// Below this nothing fits, for example because two people sing or the words are not these.
 const FLOOR: f32 = -1.5;
@@ -145,7 +147,8 @@ pub fn given(raw: &RawLyrics, lines: &[Line]) -> Vec<(usize, usize, usize)> {
         .collect()
 }
 
-/// The kana of a line if something in it is not read as the dictionary says. An aligner has to be told then.
+/// The kana of a line if something in it is not read as the dictionary says. An aligner has to be
+/// told then.
 pub fn unusual(l: &Line, lang: Lang) -> Option<Vec<Option<String>>> {
     let text: String = l.tokens.iter().map(|t| t.text.as_str()).collect();
     if line_language(&text, lang) != Lang::Ja || !text.chars().any(is_han) {
@@ -309,8 +312,8 @@ fn tidy(r: &mut Vec<Reading>) {
     r.truncate(MAX_READINGS);
 }
 
-/// Words with more than one possible reading. `kept` are the readings that came with the lyrics or that a person
-/// typed, as line, first character and length; they stay out of it.
+/// Words with more than one possible reading. `kept` are the readings that came with the lyrics or
+/// that a person typed, as line, first character and length; they stay out of it.
 pub fn choices(lines: &[Line], lang: Lang, kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> {
     let mut out = vec![];
     for (li, l) in lines.iter().enumerate() {

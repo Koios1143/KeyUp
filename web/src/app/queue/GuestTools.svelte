@@ -7,7 +7,10 @@
   import Field from '@/lib/ui/Field.svelte';
   import { guests } from './guests.svelte';
 
-  /** 演唱者清單下方的「加入訪客」與改名。`editing` 是正在改名的訪客，由清單上的筆形按鈕指定。 */
+  /**
+   * "Add guest" and renaming below the singer list. `editing` is the guest being renamed, chosen
+   * with the pencil button on the list.
+   */
   let {
     editing = $bindable(null),
     full,

@@ -84,7 +84,7 @@ test('what a song in the queue is waiting for', () => {
   expect(s(item('a', { job_id: 'j' }), job())).toBe('preparing 1');
   expect(s(item('a', { job_id: 'j' }))).toBe('preparing');
   expect(s(item('a', { job_id: 'j' }), job({ state: 'failed' }))).toBe('failed');
-  // 分離好就能唱，歌詞還在核對
+  // Ready to sing once separated; lyrics still being checked
   expect(
     s(item('a'), job({ song_id: 's-a', stages: [{ stage: 'separate', state: 'done' }] as never })),
   ).toBe('checking');
@@ -111,7 +111,8 @@ test('how many more songs someone can add', () => {
   expect(leftFor(r(30, 20, 5), me(), false)).toBe(0);
   expect(leftFor(r(4, 20, 1), me({ role: 'owner' }), false)).toBeNull();
   expect(leftFor(r(4, 20, 1), null, true)).toBeNull();
-  // 個人的上限取代一般規則；0 是不限，但整張清單的上限仍然有效
+  // The personal limit replaces the general rule; 0 means unlimited, but the whole queue limit
+  // still applies
   expect(leftFor(r(4, 20, 2), me({ queue_limit: 6 }), false)).toBe(4);
   expect(leftFor(r(4, 20, 2), me({ queue_limit: 0 }), false)).toBe(16);
   expect(leftFor(r(4, 20, 2), me({ role: 'guest', queue_limit: 6 }), false)).toBe(0);

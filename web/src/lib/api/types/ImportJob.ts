@@ -11,36 +11,43 @@ import type { StageStatus } from "./StageStatus";
 
 export type ImportJob = { id: string, song_id?: string | null, title: string, artist: string, thumbnail?: string | null, state: JobState, mode: ImportMode, temporary: boolean, 
 /**
- * 可以唱時會自動加入點歌的房間。
+ * Automatically added to the room where it was requested once it can be sung.
  */
 for_room: boolean, 
 /**
- * 替房間點的歌，一讀到影片資訊就請點歌的人確認是哪首歌，這時還在下載。第一個是目前採用的。
- * 不回答也會照常處理與排歌；以 POST /imports/{id}/info 回答，工作結束後為 null。
+ * For a song requested for a room, the requester is asked to confirm which song it is as
+ * soon as the video information is read, while it is still downloading. The first entry is
+ * the one currently in use. Without an answer it is processed and queued as usual; answer
+ * with POST /imports/{id}/info. null after the job ends.
  */
 asks_name?: InfoRequest | null, 
 /**
- * 負責處理的運算主機名稱；本機處理時為 None。
+ * Name of the compute host processing it; None when processed locally.
  */
 host?: string | null, 
 /**
- * 從歌曲庫下載時，是曲庫裡的哪一首；一般匯入為 None。
+ * When downloading from the song library, which library song this is; None for a normal
+ * import.
  */
 library_song?: string | null, 
 /**
- * 認不出是哪首歌時，請使用者確認或補上歌曲資訊。工作不會因此停下。
+ * When the song cannot be identified, ask the user to confirm or fill in the song
+ * information. The job does not stop for this.
  */
 needs_info?: InfoRequest | null, 
 /**
- * 請匯入的人大致核對歌名、歌手與歌詞。歌詞來源一選定就出現，確認後為 null。工作不會因此停下。
- * 只有新加入曲庫的歌才有；一次性點歌與曲庫裡已有的歌都沒有。
+ * Asks the person importing to roughly check the title, artist and lyrics. Appears as soon
+ * as a lyrics source is chosen and is null after confirmation. The job does not stop for
+ * this. Only songs newly added to the library have it; one-time requests and songs already
+ * in the library do not.
  */
 review?: SongReview | null, 
 /**
- * 需要尚未安裝的模型。工作停在這裡等使用者決定，其他歌曲照常進行。
+ * Needs models that are not installed yet. The job stops here to wait for the user's
+ * decision, and other songs carry on.
  */
 needs_models?: ModelRequest | null, 
 /**
- * `waiting_for_gpu` 時還差多少記憶體，其他狀態為 null。
+ * How much more memory is needed in `waiting_for_gpu`; null in other states.
  */
 gpu?: GpuWait | null, notes: Array<JobNote>, stages: Array<StageStatus>, progress: number, eta_ms?: number | null, error?: ApiError | null, requested_by?: string | null, created_at: number, finished_at?: number | null, };

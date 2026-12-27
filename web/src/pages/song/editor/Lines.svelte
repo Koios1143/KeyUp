@@ -13,7 +13,12 @@
     ed,
     input = $bindable(),
     onwrong,
-  }: { ed: Editor; input?: HTMLInputElement; /** 整份歌詞不對 */ onwrong: () => void } = $props();
+  }: {
+    ed: Editor;
+    input?: HTMLInputElement;
+    /** The whole lyrics are wrong */
+    onwrong: () => void;
+  } = $props();
   let list = $state<HTMLOListElement>(),
     adding = $state<number | null>(null),
     draft = $state('');
@@ -28,7 +33,7 @@
         list?.querySelector(`[data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' }),
       );
   });
-  // 播放中跟著捲到正在唱的那一句（不改變選取）。
+  // During playback, scroll along to the line being sung (without changing the selection).
   const live = $derived(
     playing && !ed.untimed
       ? (ed.doc.lines.find((l) => !l.background && l.start_ms <= at && at < l.end_ms)?.id ?? null)
@@ -51,7 +56,7 @@
       });
     }
   }
-  /** 在指定時間開始輸入新的一句。 */
+  /** Start typing a new line at the given time. */
   export function add(ms: number) {
     adding = ms;
     draft = '';

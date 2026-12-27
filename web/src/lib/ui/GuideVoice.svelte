@@ -4,7 +4,10 @@
   import { room } from '@/lib/state/room.svelte';
   import Segmented from './Segmented.svelte';
 
-  /** 男女分得開的對唱歌：原唱只播其中一人，另一個人的句子自己唱。 */
+  /**
+   * For duets where male and female can be separated: the original vocals play only one of them,
+   * and you sing the other's lines yourself.
+   */
   let { disabled = false }: { disabled?: boolean } = $props();
   const stems = $derived(room.current?.song.stems),
     can = $derived(!!(stems?.instrumental && stems.male && stems.female)),

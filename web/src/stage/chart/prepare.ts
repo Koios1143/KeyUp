@@ -2,10 +2,13 @@ import type { Chart, Line, Note, Part, Token } from '@/lib/api/types';
 
 export type PLine = Line & {
   index: number;
-  /** 兩行版面的上（0）或下（1、2…） */ slot: number;
+  /** Top (0) or lower (1, 2…) in the two-line layout */
+  slot: number;
   paragraph: number;
-  /** 同時出現的背景和聲 */ under: Line[];
-  /** 連同和聲一起唱完的時間 */ until: number;
+  /** Backing vocals that appear at the same time */
+  under: Line[];
+  /** The time it finishes being sung, including backing vocals */
+  until: number;
   lastNote: number;
 };
 export type Paragraph = {
@@ -22,22 +25,31 @@ export type Prepared = {
   notes: Note[];
   paragraphs: Paragraph[];
   parts: Part[];
-  /** 各分部是否有同時但不同音高的段落 */ overlapping: boolean;
-  /** 一個人唱全部時，和別的分部同時但不同音的音 */ rivals: Map<Note, Rival>;
-  /** 用說的句子的時間：沒有要唱準的音，只看節奏 */ said: [number, number][];
-  /** 沒有時間的歌詞，整份列出讓人自己捲動；這時 lines 是空的 */ text: Line[] | null;
+  /** Whether each part has passages that are simultaneous but at different pitches */
+  overlapping: boolean;
+  /**
+   * When one person sings everything, the notes that are simultaneous with another part but differ
+   */
+  rivals: Map<Note, Rival>;
+  /** Times of spoken lines: there is no pitch to hit, only rhythm */
+  said: [number, number][];
+  /** Untimed lyrics, listed in full to be scrolled by hand; lines is empty in this case */
+  text: Line[] | null;
   end: number;
   ends: Float64Array;
 };
 
-/** 只能擇一的音：`own` 是同一句（或只有這個音），`others` 是同時的別句。 */
+/**
+ * Notes where only one can be chosen: `own` are those of the same line (or just this note),
+ * `others` are of the other simultaneous lines.
+ */
 export type Rival = { own: Note[]; others: Note[][] };
 
-/** 間隔超過這個長度就算間奏，歌詞先收起來。 */
+/** A gap longer than this counts as a break, and the lyrics are hidden for the time being. */
 export const GAP_MS = 5000;
 const MIN_SPAN = 14;
 
-/** 套用整體位移，之後所有模組都不必再管 offset_ms。 */
+/** Apply the global offset, so no later module has to deal with offset_ms. */
 export function shifted(c: Chart): Chart {
   const o = c.offset_ms;
   if (!o) return c;
@@ -54,7 +66,7 @@ export function shifted(c: Chart): Chart {
     beats_ms: c.beats_ms.map((b) => Math.max(0, b + o)),
   };
 }
-/** 純文字歌詞：所有句子的開始時間都一樣。 */
+/** Plain-text lyrics: all lines have the same start time. */
 export const isUntimed = (c: Chart) => {
   const l = c.lines;
   return (
@@ -68,7 +80,7 @@ const CJK = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/,
     s.match(
       /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]|[^\s\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+\s*|\s+/g,
     ) ?? [];
-/** 只有整句時間：一整句是一個 token，或每個字的時間都相同、都沒有長度。 */
+/** Line timing only: the whole line is one token, or every word has the same time and no length. */
 export function lineTimed(l: Line): boolean {
   const k = l.tokens;
   if (!k.length) return false;
@@ -81,7 +93,10 @@ export function lineTimed(l: Line): boolean {
     k.every((x) => x.start_ms === k[0].start_ms && x.end_ms === k[0].end_ms)
   );
 }
-/** 只有整句時間的句子：拆成可以換行的單位，開始時整句一起亮；沒有結束時間就接到下一句。 */
+/**
+ * Lines with line timing only: split into units that can wrap, all lighting up together at the
+ * start; without an end time it runs to the next line.
+ */
 function whole(lines: Line[]): Line[] {
   return lines.map((l, i) => {
     if (!lineTimed(l)) return l;
@@ -180,7 +195,8 @@ export function prepare(raw: Chart): Prepared {
     p.end = end;
     p.last = l.index;
     l.paragraph = paragraphs.length - 1;
-    // 上下交替；重疊的句子（兩人同唱不同詞）不可共用同一列
+    // Alternate between top and bottom; overlapping lines (two people singing different words at
+    // once) must not share a slot.
     let s = prev === 0 ? 1 : 0;
     if ((busy[s] ?? -1) > l.start_ms)
       s = [0, 1, 2, 3].find((k) => (busy[k] ?? -1) <= l.start_ms) ?? 3;
@@ -237,7 +253,12 @@ export function prepare(raw: Chart): Prepared {
   };
 }
 
-/** 這個音有沒有歌詞可唱，規則和 kara-core 的 `Chart::has_words` 相同：沒有歌詞的段落常是切碎當樂器用的人聲，不顯示也不評分。整首沒有歌詞或還沒對時就全部算有。 */
+/**
+ * Whether this note has words to sing, with the same rules as `Chart::has_words` in kara-core:
+ * passages without lyrics are often chopped vocals used as an instrument, and are neither shown nor
+ * scored. When the whole song has no lyrics or is not yet aligned, every note counts as having
+ * them.
+ */
 export function hasWords(c: Pick<Chart, 'lines'>): (n: Note) => boolean {
   const main = c.lines.filter((l) => !l.background),
     known = main.length > 0 && main.every((l) => l.end_ms > l.start_ms);
@@ -245,12 +266,18 @@ export function hasWords(c: Pick<Chart, 'lines'>): (n: Note) => boolean {
     !known || n.line != null || c.lines.some((l) => n.start_ms < l.end_ms && l.start_ms < n.end_ms);
 }
 
-/** 兩個音高差幾個半音，不管八度。 */
+/** How many semitones apart two pitches are, ignoring octaves. */
 const apart = (a: number, b: number) => {
   const d = Math.abs(a - b) % 12;
   return Math.min(d, 12 - d);
 };
-/** 不同分部同時唱不同的音，一個人只能唱其中一句。條件和評分（kara-dsp 的 `find_rivals`）相同：重疊超過短句的 35%，而且這段時間有 25% 以上唱得不一樣；重疊較少時只看碰到的那幾個音。一起唱的句子裡，兩個人各有各的旋律時也算成兩句。 */
+/**
+ * When different parts sing different notes at once, one person can sing only one of the lines.
+ * Same conditions as scoring (`find_rivals` in kara-dsp): the overlap exceeds 35% of the shorter
+ * line and they differ for at least 25% of that time; with less overlap only the notes that touch
+ * are considered. In a line sung together, two people with their own melodies also count as two
+ * lines.
+ */
 function rivalsOf(c: Chart, notes: Note[]): Map<Note, Rival> {
   type Voice = object;
   const out = new Map<Note, Rival>(),
@@ -339,7 +366,7 @@ function rivalsOf(c: Chart, notes: Note[]): Map<Note, Rival> {
   return out;
 }
 
-/** 第一個 `a[i] > v` 的索引；a 必須遞增。 */
+/** The index of the first `a[i] > v`; a must be increasing. */
 export function above(a: ArrayLike<number>, v: number): number {
   let lo = 0,
     hi = a.length;
@@ -350,7 +377,10 @@ export function above(a: ArrayLike<number>, v: number): number {
   }
   return lo;
 }
-/** 與 [from, to] 相交的音符範圍 [i, j)。範圍內可能夾雜幾個已結束的短音，繪圖時再略過。 */
+/**
+ * The range of notes [i, j) intersecting [from, to]. The range may include a few short notes that
+ * already ended; skip them when drawing.
+ */
 export function visibleNotes(p: Prepared, from: number, to: number): [number, number] {
   const i = above(p.ends, from);
   let lo = i,
@@ -362,7 +392,10 @@ export function visibleNotes(p: Prepared, from: number, to: number): [number, nu
   }
   return [i, lo];
 }
-/** t 時刻（或下一個即將到來）的音符，用來決定歌聲要折到哪個八度。同時有好幾個音時，取最接近 `midi` 的。 */
+/**
+ * The note at time t (or the next upcoming one), used to decide which octave to fold the singing
+ * into. With several notes at once, take the one closest to `midi`.
+ */
 export function noteNear(p: Prepared, t: number, part: Part, reach = 400, midi = NaN): Note | null {
   const [a, b] = visibleNotes(p, t - reach, t + reach);
   let best: Note | null = null,
@@ -371,8 +404,8 @@ export function noteNear(p: Prepared, t: number, part: Part, reach = 400, midi =
     const n = p.notes[i];
     if (part !== 'all' && n.part !== 'all' && n.part !== part) continue;
     let g = t < n.start_ms ? n.start_ms - t : t >= n.end_ms ? t - n.end_ms + 1 : 0;
-    /* 唱著其中一句時，句中的短停頓不改看另一句 */ if (part === 'all' && p.rivals.has(n))
-      g = Math.max(0, g - 200);
+    /* While singing one of the lines, a short pause within it does not switch to the other line. */
+    if (part === 'all' && p.rivals.has(n)) g = Math.max(0, g - 200);
     if (g < d || (g === 0 && best && apart(n.midi, midi) < apart(best.midi, midi))) {
       d = g;
       best = n;
@@ -384,14 +417,14 @@ export function paragraphAt(p: Prepared, t: number): Paragraph | null {
   for (const x of p.paragraphs) if (t < x.end + 600) return x;
   return p.paragraphs[p.paragraphs.length - 1] ?? null;
 }
-/** 正在唱的句子；沒有的話是下一句。都唱完回傳 −1。 */
+/** The line being sung; otherwise the next one. Returns −1 when all have been sung. */
 export function lineAt(p: Prepared, t: number, tail = 0): number {
   for (const l of p.lines) if (t < l.end_ms + tail) return l.index;
   return -1;
 }
 
 export type Interlude = { start: number; end: number; intro: boolean };
-/** 目前是否在前奏或間奏。 */
+/** Whether this is currently an intro or a break. */
 export function interlude(p: Prepared, t: number): Interlude | null {
   let end = 0;
   for (let i = 0; i < p.paragraphs.length; i++) {
@@ -406,14 +439,23 @@ export function interlude(p: Prepared, t: number): Interlude | null {
   return null;
 }
 
-/** 跳過後，離下一句還有多少時間準備（實際時間，不是歌曲時間）。 */
+/**
+ * After skipping, how much time is left to get ready before the next line (real time, not song
+ * time).
+ */
 const READY_MS = 4000;
-/** 唱完後等一下才能跳，尾音才評得到分。 */
+/**
+ * Wait a moment after singing before a skip is allowed, so that the tail of the note can still be
+ * scored.
+ */
 const TAIL_MS = 1000;
-/** 省不到這麼久就不用跳。 */
+/** No need to skip if it saves less than this. */
 const WORTH_MS = 3000;
-export type Rest = { kind: 'intro' | 'interlude' | 'outro'; /** 跳到哪裡 */ to: number };
-/** 現在沒有人要唱，而且值得跳過的一段。沒有時間的歌詞分不出來，一律不跳。 */
+export type Rest = { kind: 'intro' | 'interlude' | 'outro'; /** Where to skip to */ to: number };
+/**
+ * A stretch where nobody has to sing and that is worth skipping. Untimed lyrics cannot tell, so
+ * never skip.
+ */
 export function skippable(p: Prepared, t: number, rate: number, duration: number): Rest | null {
   if (!p.paragraphs.length) return null;
   const i = p.paragraphs.findIndex((q) => t < q.end + TAIL_MS * rate),

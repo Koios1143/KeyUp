@@ -68,9 +68,9 @@
     if (phone && ed?.panel === 'lyrics' && ed.tap) ed.endTap(false);
     if (ed?.panel === 'offset' && (!phone || ed.untimed)) ed.panel = 'lyrics';
   });
-  /** 簡易模式沒有音符，這些操作不適用。 */
+  /** Simple mode has no notes, so these actions do not apply. */
   const NOTE_ONLY = ['draw_tool', 'play_notes', 'snap_f0', 'octave', 'assign'];
-  // 播放時依音高譜發出提示音。
+  // Sound guide tones from the pitch guide during playback.
   $effect(() => {
     const e = ed;
     if (!e || !e.guide || !e.player.playing) return;
@@ -83,7 +83,7 @@
   });
   const back = $derived(`/songs/${params.id}`);
   const run: Do = (a, o) => !!ed && perform(ed, a, { caret, ...o });
-  /** 整份歌詞不對時離開編輯器，到「歌詞不對」。 */
+  /** When the whole lyrics are wrong, leave the editor and go to "Wrong lyrics". */
   const wrong = $derived(`${back}/lyrics`);
   let dest = $state<string | null>(null);
   function leave(to = back) {

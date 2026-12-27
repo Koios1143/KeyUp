@@ -1,4 +1,5 @@
-//! Howling in simulated rooms, and singing that must be left alone. The recordings are listed in ASSETS.md.
+//! Howling in simulated rooms, and singing that must be left alone. The recordings are listed in
+//! ASSETS.md.
 mod common;
 #[path = "common/real.rs"]
 mod real;
@@ -370,7 +371,8 @@ fn hold(seconds: f32) {
             r.state.tried, r.state.confirmed, r.state.cuts
         );
         // A tone without any overtones that happens to end just after it got a notch cannot be told
-        // from a howl that dies. No voice is that pure; it costs one narrow notch for a few seconds.
+        // from a howl that dies. No voice is that pure; it costs one narrow notch for a few
+        // seconds.
         assert!(r.state.confirmed <= pure as u32 && r.state.cuts == 0, "{name}");
     }
     println!("{all:.0} s of held notes");

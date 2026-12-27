@@ -8,8 +8,13 @@ export type Shape = {
   portrait: boolean;
   layout: LyricLayout;
   laneHeight: number;
-  /** 影片下方有字幕：歌詞上移，避開最下面約五分之一 */ raise?: boolean;
-  /** 左邊有即時排名：音高區變矮，歌詞往下收，中間留給它 */ board?: boolean;
+  /** Subtitles at the bottom of the video: move the lyrics up to avoid roughly the lowest fifth */
+  raise?: boolean;
+  /**
+   * Live ranking on the left: the pitch area is shorter and the lyrics move down, leaving the
+   * middle for it
+   */
+  board?: boolean;
 };
 const BOTTOM = 0.79;
 const b = (x: number, y: number, w: number, h: number, visible = true): Box => ({
@@ -20,7 +25,10 @@ const b = (x: number, y: number, w: number, h: number, visible = true): Box => (
   visible,
 });
 
-/** 沒有自訂時的位置，依直橫向與歌詞版面而不同。單位為畫面比例。 */
+/**
+ * Positions without customization, which differ by orientation and lyric layout. Units are
+ * fractions of the screen.
+ */
 export function defaults(s: Shape): Layout {
   const d = usual(s),
     { lyrics: l, lane } = d;
@@ -39,7 +47,8 @@ function usual(s: Shape): Layout {
   if (!s.raise) return d;
   const { lyrics: l, lane } = d;
   if (l.y + l.h <= BOTTOM) return d;
-  // 音高區太高時一起縮短，歌詞至少保留約三分之一的高度
+  // When the pitch area is too high, shorten it too, so the lyrics keep at least about a third of
+  // the height.
   const top = Math.min(l.y, BOTTOM - (s.layout === 'on_pitch' ? 0.3 : 0.34)),
     room =
       lane.visible && lane.y + lane.h > top - 0.02
@@ -93,7 +102,7 @@ export const prefix = (s: Shape) =>
   (s.portrait ? 'p:' : '') + (s.layout === 'karaoke' ? '' : `${s.layout}:`);
 const clamp = (x: number, a: number, z: number) => Math.min(z, Math.max(a, x));
 export const MIN = { w: 0.08, h: 0.004 };
-/** 不讓元件跑出畫面或縮到看不見。 */
+/** Keep elements from leaving the screen or shrinking out of sight. */
 export const fit = (v: Box): Box => {
   const w = clamp(v.w, MIN.w, 1),
     h = clamp(v.h, MIN.h, 1);
@@ -112,7 +121,10 @@ export function resolve(items: StageItem[], shape: Shape): Layout {
 const near = (a: Box, z: Box) =>
   a.visible === z.visible &&
   (['x', 'y', 'w', 'h'] as const).every((k) => Math.abs(a[k] - z[k]) < 0.001);
-/** 只存和預設不同的元件；其他方向與版面的設定原樣保留。 */
+/**
+ * Store only elements that differ from the default; settings for other orientations and layouts are
+ * kept as is.
+ */
 export function store(items: StageItem[], shape: Shape, next: Layout): StageItem[] {
   const base = defaults(shape),
     p = prefix(shape),
@@ -143,7 +155,10 @@ export function preset(name: Preset, shape: Shape): Layout {
   };
 }
 
-/** 靠近畫面中線、邊界或其他元件的邊緣時對齊。回傳對齊後的位置與要畫的輔助線。 */
+/**
+ * Snap when near the center lines, the borders or another element's edge. Returns the snapped
+ * position and the guides to draw.
+ */
 export function snap(
   v: Box,
   others: Box[],
@@ -177,7 +192,7 @@ export function snap(
     );
   return { box: fit({ ...v, x: v.x + x.d, y: v.y + y.d }), gx: x.line, gy: y.line };
 }
-/** 依位置決定文字靠左、置中或靠右。 */
+/** Decide from the position whether text is aligned left, center or right. */
 export const alignOf = (v: Box): 'left' | 'center' | 'right' => {
   const c = v.x + v.w / 2;
   return v.w > 0.85 ? 'left' : c < 0.42 ? 'left' : c > 0.58 ? 'right' : 'center';

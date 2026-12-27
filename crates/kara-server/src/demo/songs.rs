@@ -1,5 +1,6 @@
-//! 示範歌曲的歌詞。全部是為這個專案新寫的占位文字，不是任何既有歌曲。
-//! 格式：`漢{かな}` 標讀音；行首 `B:`、`=:` 指定分部；`|` 後面是中文翻譯。
+//! Lyrics of the demo songs. All are placeholder text written for this project, not any existing
+//! song. Format: `漢{かな}` marks a reading; `B:` or `=:` at the start of a line assigns a part; the
+//! Chinese translation follows `|`.
 use kara_core::Lang;
 
 pub struct DemoSong {

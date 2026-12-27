@@ -802,7 +802,10 @@ export default {
       no_cert: '尚未指定证书',
       tailscale_not_ready: 'Tailscale 没有登录，或尚未在管理后台启用 HTTPS 证书',
     },
-    /** 每个步骤一行。引号内是系统画面上的名称，请用该语言的系统实际显示的文字。 */
+    /**
+     * One line per step. The quoted names are those on system screens; use the text the system
+     * actually shows in that language.
+     */
     steps: {
       ios: '用 Safari 打开下载链接，允许下载描述文件\n打开“设置”→“已下载描述文件”→“安装”\n到“设置”→“通用”→“关于本机”→“证书信任设置”，打开这个证书的开关\n重新打开 https 网址',
       android:

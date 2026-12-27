@@ -30,7 +30,8 @@ unsafe impl Sync for Tree {}
 impl Tree {
     fn attach(child: &Child, memory: Option<u64>) -> std::io::Result<Self> {
         use windows_sys::Win32::System::JobObjects::*;
-        // SAFETY: plain Win32 calls; every handle and pointer is valid for the duration of the call.
+        // SAFETY: plain Win32 calls; every handle and pointer is valid for the duration of the
+        // call.
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
@@ -132,10 +133,12 @@ pub struct RunOptions<'a> {
     pub idle_timeout: Option<Duration>,
     /// Runs below normal priority so that playback on the same machine is not disturbed.
     pub background: bool,
-    /// Bytes that the child and everything it starts may use together. Beyond that it gets no more memory, and
-    /// programs then usually give up. Windows and Linux; on Linux it holds for each process.
+    /// Bytes that the child and everything it starts may use together. Beyond that it gets no more
+    /// memory, and programs then usually give up. Windows and Linux; on Linux it holds for each
+    /// process.
     pub memory: Option<u64>,
-    /// Fails at once when the program cannot be started because another one, usually a virus scanner, holds it.
+    /// Fails at once when the program cannot be started because another one, usually a virus
+    /// scanner, holds it.
     pub impatient: bool,
     /// Hears `true` when that takes longer than a moment, `false` when it is over.
     pub waiting: Option<&'a (dyn Fn(bool) + Send + Sync)>,
@@ -223,7 +226,8 @@ pub async fn run_with(
     }
     #[cfg(target_os = "linux")]
     if let Some(m) = opts.memory {
-        // RLIMIT_DATA counts what is really writable, unlike RLIMIT_AS, but also 8 MB for the stack of every thread.
+        // RLIMIT_DATA counts what is really writable, unlike RLIMIT_AS, but also 8 MB for the stack
+        // of every thread.
         let m = (m + (512 << 20)) as libc::rlim_t;
         // SAFETY: `setrlimit` is async-signal-safe and touches only the new process.
         unsafe {
@@ -308,8 +312,8 @@ pub async fn run_with(
     Ok(Output { success: status.success(), code: status.code(), stdout: Vec::new(), stderr })
 }
 
-/// Runs a program that stays open until `cancel` and calls `on_line` for each line of its log (stderr). Returns when it
-/// ends; dropping the future or this process ends it too.
+/// Runs a program that stays open until `cancel` and calls `on_line` for each line of its log
+/// (stderr). Returns when it ends; dropping the future or this process ends it too.
 pub async fn run_service(
     mut cmd: Command,
     cancel: &CancellationToken,

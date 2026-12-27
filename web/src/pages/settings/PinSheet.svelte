@@ -8,7 +8,7 @@
   import { PIN_MIN, pinOk } from '@/lib/ui/pin';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { errorText } from './store.svelte';
-  /** 設定自己的 PIN，或由 `save` 替別人設定。成功後呼叫 `ondone`。 */
+  /** Set your own PIN, or set someone else's through `save`. Calls `ondone` on success. */
   let {
     open = $bindable(false),
     title,

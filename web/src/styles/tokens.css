@@ -1,5 +1,9 @@
-/* 對話框、通知與 [data-safe] 自己再寫一次全部的變數，skin 改了 :root 也影響不到它們。
-   由 lib/state/prefs 依使用者設定覆寫 --a … --all、--glass-*、--radius、--scale */
+/*
+ * Dialogs, notifications and [data-safe] declare all the variables again themselves, so a skin
+ * changing :root cannot affect them.
+ * lib/state/prefs overrides --a … --all, --glass-*, --radius and --scale according to user
+ * settings.
+ */
 :root {
   --scale: 1;
   --safe-scale: 1;
@@ -47,13 +51,13 @@ dialog,
   --gut: clamp(16px, 3.2vw, 56px);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --nav-h: calc(64px * var(--scale));
-  /* --job-h：匯出進度那幾列的高度，由 ExportRow 設定 */
+  /* --job-h: height of the export progress rows, set by ExportRow. */
   --bar-h: calc(72px * var(--scale) + var(--job-h, 0px));
   --font:
     'Noto Sans TC Variable', 'Noto Sans SC Variable', 'Noto Sans JP Variable',
     'Noto Sans KR Variable', 'Microsoft JhengHei UI', 'PingFang TC', system-ui, sans-serif;
 }
-/* 手機橫放：導覽列變矮，把高度留給內容 */
+/* Phone held in landscape: the navigation bar gets shorter to leave the height to content. */
 @media (max-height: 520px) {
   :root,
   dialog,
@@ -63,7 +67,7 @@ dialog,
     --bar-h: calc(56px + var(--job-h, 0px));
   }
 }
-/* 頁面自己留白時用 --top：手機直放沒有上方導覽列 */
+/* Pages that pad themselves use --top: a phone in portrait has no top navigation bar. */
 :root,
 dialog,
 [popover],
@@ -78,7 +82,10 @@ dialog,
     --top: env(safe-area-inset-top, 0px);
   }
 }
-/* 同一個漢字在各地寫法不同，依介面語言決定先用哪套字型。 */
+/*
+ * The same Han character is written differently in different regions; the interface language
+ * decides which font comes first.
+ */
 :root:lang(zh-Hans),
 :root:lang(zh-Hans) :is(dialog, [popover], [data-safe]) {
   --font:
@@ -91,7 +98,10 @@ dialog,
     'Noto Sans JP Variable', 'Noto Sans TC Variable', 'Noto Sans SC Variable',
     'Noto Sans KR Variable', 'Yu Gothic UI', 'Hiragino Sans', system-ui, sans-serif;
 }
-/* 中文與日文字型把彎引號畫成全形，英文的 ’ 會多出一格空白。這幾個字改用韓文字型裡的半形版本。 */
+/*
+ * Chinese and Japanese fonts draw curly quotes full width, which adds extra space around the
+ * English ’. These characters use the half-width versions from a Korean font instead.
+ */
 @font-face {
   font-family: 'Latin Quotes';
   font-weight: 100 900;
@@ -106,7 +116,7 @@ dialog,
     'Latin Quotes', 'Noto Sans TC Variable', 'Noto Sans SC Variable', 'Noto Sans JP Variable',
     'Noto Sans KR Variable', 'Segoe UI', system-ui, sans-serif;
 }
-/* 日文在詞組之間換行，不留下只有一兩個字的最後一行。 */
+/* Japanese breaks between phrases and leaves no last line with only one or two characters. */
 :root:lang(ja) :is(p, small, h1, h2, h3, li) {
   word-break: auto-phrase;
 }

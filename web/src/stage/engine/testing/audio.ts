@@ -2,7 +2,10 @@ import { vi } from 'vitest';
 import type { FromWorker, ToWorker } from '../analysis.worker';
 import { FX_FEATURES } from '@/lib/ui/voice-fx/fx';
 
-/** 測試用的音訊節點與麥克風。沒有聲音，只記錄開了什麼、關了什麼。 */
+/**
+ * Audio nodes and microphones for tests. There is no sound; only what was opened and closed is
+ * recorded.
+ */
 const param = () => ({
   value: 0,
   setTargetAtTime() {},
@@ -29,7 +32,7 @@ export class FakeTrack {
     return {};
   }
 }
-/** 每次 getUserMedia 都等測試呼叫 grant 或 deny 才有結果。 */
+/** Each getUserMedia call resolves only when the test calls grant or deny. */
 export function fakeMicrophones() {
   const asked: { grant: () => FakeTrack; deny: (name?: string) => void }[] = [],
     tracks: FakeTrack[] = [],
@@ -72,7 +75,7 @@ export function fakeMicrophones() {
     },
   };
 }
-/** 代替 `../voice`：完整處理器與簡單處理器各一種，用 kind 分辨。 */
+/** Stands in for `../voice`: one full processor and one simple processor, told apart by kind. */
 export function fakeVoice() {
   class Fake {
     kind = 'basic';
@@ -101,7 +104,7 @@ export function fakeVoice() {
 export const settle = async () => {
   for (let i = 0; i < 12; i++) await Promise.resolve();
 };
-/** 代替評分 Worker：記錄收到的訊息，回答由測試送出。 */
+/** Stands in for the scoring Worker: records received messages, and the test sends the replies. */
 export class FakeWorker {
   static last: FakeWorker;
   got: ToWorker[] = [];

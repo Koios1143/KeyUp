@@ -5,7 +5,7 @@
   import * as L from './lyrics';
   import type { Editor } from './store.svelte';
 
-  /** 整首歌詞提早或延後，邊聽邊調。 */
+  /** Move the whole lyrics earlier or later, adjusting while listening. */
   let { ed }: { ed: Editor } = $props();
   const o = $derived(ed.doc.offset_ms),
     at = $derived(ed.player.at - o),

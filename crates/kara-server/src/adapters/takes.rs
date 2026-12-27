@@ -1,4 +1,5 @@
-//! 唱完之後的回放與混音：kara-audio 算聲音，要放進影片的再由 ffmpeg 轉成 AAC。
+//! Playback and mixing after singing: kara-audio computes the sound, and what goes into a video is
+//! then converted to AAC by ffmpeg.
 use crate::services::*;
 use async_trait::async_trait;
 use kara_audio::{
@@ -15,7 +16,7 @@ use std::{
 };
 use tokio_util::sync::CancellationToken;
 
-/// 檔案的音量；檔案改過就重算。
+/// Loudness of files; recomputed when a file changes.
 type Levels = HashMap<(PathBuf, u64, Option<SystemTime>, String), Option<f32>>;
 pub struct Studio {
     tools: PathBuf,
@@ -135,7 +136,7 @@ impl Takes for Studio {
                 .collect(),
         };
         let (aac, stop) = (m.format == TakeFormat::M4a, cancel.clone());
-        // 結尾仍是 .part，中斷時會跟著暫存一起清掉。
+        // The ending is still .part, so an interrupted file is cleaned up with the temporary files.
         let flac = if aac { out.with_extension("flac.part") } else { out.clone() };
         let to = flac.clone();
         work(move || take::mix(&job, &to, &mut |_| !stop.is_cancelled())).await?;

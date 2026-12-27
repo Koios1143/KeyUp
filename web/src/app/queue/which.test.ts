@@ -55,7 +55,7 @@ test('一次只問一首，先點的先問', async () => {
   which.later();
   expect(name).toHaveBeenLastCalledWith(a.id, { dismiss: true });
   expect(which.now).toBeNull();
-  // 回答過的不再出現，即使舊的進度晚到。
+  // Answered ones do not appear again, even if old progress arrives late.
   which.take(asked(b));
   expect(which.now).toBeNull();
 });

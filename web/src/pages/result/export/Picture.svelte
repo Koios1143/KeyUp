@@ -13,7 +13,11 @@
   import Slider from '@/lib/ui/Slider.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
   import Group from './Group.svelte';
-  /** 影片的外觀：形狀、歌詞、背景。歌詞沒有改過時和舞台相同。`stuck` 是這台裝置編不出目前的大小，直接打開解析度。 */
+  /**
+   * The video's appearance: shape, lyrics, background. Same as the stage when lyrics are unchanged.
+   * `stuck` means this device cannot encode the current size, so open the resolution setting
+   * directly.
+   */
   let {
     session: s,
     lines,
@@ -30,7 +34,7 @@
         ] as const
       ).map(([value, label]) => ({ value, label })),
     );
-  // 韓文的讀音就是羅馬字，已經顯示時不會再標一次
+  // The reading for Korean is the romanization, so it is not added again when already shown.
   const tokens = $derived(
       lines.flatMap((l) => {
         const up = readings(l, lang, skin.look.lyrics);

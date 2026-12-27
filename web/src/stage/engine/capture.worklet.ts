@@ -1,4 +1,7 @@
-/** 必須第一個載入：攔下 signalsmith-stretch 註冊的處理器類別，讓播放器沿用它的 WASM，自己提供輸入。 */
+/**
+ * Must be loaded first: intercept the processor class registered by signalsmith-stretch, so the
+ * player reuses its WASM and supplies the input itself.
+ */
 type Ctor = new (options?: unknown) => AudioWorkletProcessorLike;
 export type AudioWorkletProcessorLike = { readonly port: MessagePort };
 type Scope = { registerProcessor(name: string, ctor: unknown): void };

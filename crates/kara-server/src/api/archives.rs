@@ -1,4 +1,4 @@
-//! `.kara` 歌曲檔：匯出下載與匯入。
+//! `.kara` song files: export downloads and imports.
 use super::{Body, imports::can_keep, uploads};
 use crate::{
     error::{ApiResult, AppError},
@@ -22,7 +22,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// 準備好的下載保留多久沒人使用就丟掉。只佔記憶體，內容直接從曲庫讀。
+/// How long a prepared download is kept without use before being discarded. It only takes memory;
+/// the content is read directly from the library.
 const KEEP: Duration = Duration::from_secs(24 * 3600);
 const MAX_READY: usize = 50;
 pub struct Ready {
@@ -72,7 +73,7 @@ pub async fn export(
         return Err(AppError::invalid("choose at least one song"));
     }
     let ids = o.song_ids.clone();
-    // 只接受曲庫索引裡有的編號。
+    // Only ids in the library index are accepted.
     app.db
         .read(move |c| {
             for i in &ids {
@@ -81,7 +82,7 @@ pub async fn export(
             Ok(())
         })
         .await?;
-    // 準備時要讀完所有檔案計算校驗值，一次只做一份。
+    // Preparing reads every file to compute checksums, so only one at a time.
     let _one = app.exporting.acquire().await.map_err(AppError::internal)?;
     let file = app.services.archives.export(o, name).await?;
     let id = hex(&random_bytes::<16>());
@@ -123,7 +124,7 @@ pub async fn download(
         r.used = Instant::now();
         r.file.clone()
     };
-    // iOS 會自動解壓 application/zip，所以用一般二進位型別。
+    // iOS automatically unzips application/zip, so use the generic binary type.
     let c = Content {
         len: f.bytes,
         etag: format!("\"{id}\""),
@@ -146,7 +147,7 @@ pub async fn info(
     Path(id): Path<String>,
 ) -> ApiResult<Json<ArchiveInfo>> {
     let me = can_keep(&app, &auth)?;
-    // 每次都要從磁碟讀完目錄。
+    // The directory has to be read from disk every time.
     super::imports::limit(&app, me, "archive", 60)?;
     Ok(Json(app.services.archives.inspect(uploads::own(&app, &me.id, &id, true)?, id).await?))
 }
@@ -165,7 +166,8 @@ pub async fn import(
     Body(b): Body<Import>,
 ) -> ApiResult<Json<Vec<Song>>> {
     let me = can_keep(&app, &auth)?.clone();
-    // 失敗時檔案留著，可以一直重試；一次只處理一份，其他人都要等。
+    // The file is kept on failure and can be retried repeatedly; only one is processed at a time,
+    // and everyone else has to wait.
     super::imports::limit(&app, &me, "archive-import", 30)?;
     if b.playlist_name.is_some() || b.on_duplicate == OnDuplicate::Replace {
         auth.member()?;
@@ -175,7 +177,7 @@ pub async fn import(
     }
     let path = uploads::own(&app, &me.id, &id, true)?;
     let (a, folder) = (app.clone(), uploads::dir(&app, &id)?);
-    // 中途關掉網頁也會做完；大檔要好幾分鐘。
+    // It finishes even if the page is closed midway; large files take several minutes.
     let work = tokio::spawn(async move {
         let r = a
             .services
@@ -204,7 +206,7 @@ pub async fn import(
                 a.make_playlist(&me, &n, out.iter().map(|s| (s.id.clone(), 0)).collect()).await?;
             a.playlist_changed(&l);
         }
-        // 有歌曲失敗時留著上傳檔，可以再試。
+        // When some songs fail, keep the uploaded file so it can be retried.
         if r.failed.is_empty() {
             let _ = tokio::fs::remove_dir_all(folder).await;
         }

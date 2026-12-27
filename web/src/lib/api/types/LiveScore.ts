@@ -4,6 +4,6 @@ import type { Part } from "./Part";
 import type { TechniqueHit } from "./TechniqueHit";
 
 /**
- * 演唱中持續更新。
+ * Updated continuously while singing.
  */
 export type LiveScore = { part: Part, total: number, combo: number, last_line?: LineScore | null, techniques: Array<TechniqueHit>, };

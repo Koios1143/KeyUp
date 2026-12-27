@@ -75,7 +75,8 @@ pub enum Act {
     Panic,
     /// Reports that it waits for a GPU until `Script::release` is called.
     WaitGpu,
-    /// Waits for the GPU for good, with these amounts of free memory one after another. Smaller models would help.
+    /// Waits for the GPU for good, with these amounts of free memory one after another. Smaller
+    /// models would help.
     FullGpu(&'static [u32]),
     /// Reports a half-finished model download until `Script::release` is called.
     Download,
@@ -294,7 +295,8 @@ impl MediaPort for FakeMedia {
     }
 }
 
-/// What the lyrics sources answered for the titles in `examples/titles.json`: names and lengths, no lyrics.
+/// What the lyrics sources answered for the titles in `examples/titles.json`: names and lengths, no
+/// lyrics.
 #[derive(serde::Deserialize)]
 pub struct Recorded {
     pub title: String,

@@ -1,7 +1,13 @@
-/** 斜切的歌曲列用的圓角外框。圓角跟著外觀設定，0 就是尖角。 */
+/**
+ * Rounded outline for slanted song rows. The corner radius follows the appearance settings; 0 is
+ * sharp.
+ */
 type Point = [number, number];
 const n = (v: number) => String(Math.round(v * 100) / 100);
-/** 把凸多邊形的每個角換成半徑 r 的圓弧，順時針給點。角越尖，圓弧離角越遠，所以不會留下尖刺。 */
+/**
+ * Replace each corner of a convex polygon with an arc of radius r; points are given clockwise. The
+ * sharper the corner, the farther the arc is from it, so no spikes remain.
+ */
 export function rounded(points: Point[], r: number): string {
   if (r <= 0) return `M${points.map((p) => p.map(n).join(' ')).join('L')}Z`;
   const out = points.map((p, i) => {
@@ -22,9 +28,12 @@ function unit(from: Point, to: Point) {
     len = Math.hypot(x, y) || 1;
   return { x: x / len, y: y / len, len };
 }
-/** 圓角再大也要看得出是斜切的板子，所以不超過高度的五分之一。 */
+/**
+ * However large the radius, it must still read as a slanted plate, so it is at most one fifth of
+ * the height.
+ */
 export const corner = (h: number, r: number) => Math.min(Math.max(0, r), h / 5);
-/** 左邊斜切、右邊是直的。右邊會超出畫面。 */
+/** Slanted on the left, straight on the right. The right side extends off screen. */
 export const strip = (w: number, h: number, slant: number, r: number) =>
   rounded(
     [

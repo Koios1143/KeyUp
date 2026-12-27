@@ -1,4 +1,5 @@
-//! 頭像與橫幅：一律重新編碼，順便去除 EXIF（可能含拍攝地點）。
+//! Avatars and banners: always re-encoded, which also removes EXIF (may include the shooting
+//! location).
 use crate::error::{ApiResult, AppError};
 use base64::Engine;
 use image::{
@@ -12,7 +13,7 @@ pub enum Avatar {
     Preset(String),
     Image(Vec<u8>),
 }
-/// 建立帳號時的頭像：內建代號（例如 "preset:3"）或 data URL。
+/// The avatar given when an account is created: a built-in code (such as "preset:3") or a data URL.
 pub async fn avatar_input(s: String) -> ApiResult<Avatar> {
     if let Some(rest) = s.strip_prefix("data:image/") {
         let (_, b64) =
@@ -28,7 +29,7 @@ pub async fn avatar_input(s: String) -> ApiResult<Avatar> {
         Err(AppError::invalid("avatar must be preset:<id> or a data URL"))
     }
 }
-/// 內建頭像的代號。
+/// A built-in avatar code.
 pub fn preset_ok(s: &str) -> bool {
     s.strip_prefix("preset:").is_some_and(|r| {
         !r.is_empty()
@@ -36,13 +37,13 @@ pub fn preset_ok(s: &str) -> bool {
             && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
     })
 }
-/// 解開後的像素最多佔多少記憶體。
+/// The most memory the decoded pixels may take.
 const MAX_PIXELS: u64 = 160 << 20;
-/// 同時最多處理兩張，免得很多人一起上傳時吃光記憶體。
+/// At most two images are processed at once, so many simultaneous uploads do not exhaust memory.
 static JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 pub async fn process(bytes: Vec<u8>, w: u32, h: u32) -> ApiResult<Vec<u8>> {
     let one = JOBS.acquire().await.map_err(AppError::internal)?;
-    // 用戶端中途離開時工作仍會做完，所以名額跟著工作走。
+    // The work still finishes if the client leaves midway, so the permit goes with the work.
     tokio::task::spawn_blocking(move || {
         let _one = one;
         reencode(&bytes, w, h)
@@ -50,7 +51,8 @@ pub async fn process(bytes: Vec<u8>, w: u32, h: u32) -> ApiResult<Vec<u8>> {
     .await
     .map_err(AppError::internal)?
 }
-/// 目標比例在原圖裡置中的範圍 (x, y, 寬, 高)，至少 1 像素。
+/// The centered region of the source with the target aspect ratio (x, y, width, height), at least 1
+/// pixel.
 fn crop(w: u32, h: u32, tw: u32, th: u32) -> (u32, u32, u32, u32) {
     let (w64, h64, tw, th) = (w as u64, h as u64, tw as u64, th as u64);
     let (cw, ch) = if w64 * th > h64 * tw {
@@ -60,19 +62,19 @@ fn crop(w: u32, h: u32, tw: u32, th: u32) -> (u32, u32, u32, u32) {
     };
     ((w - cw) / 2, (h - ch) / 2, cw, ch)
 }
-/// 讀出圖片並套用 EXIF 的方向。
+/// Read an image and apply its EXIF orientation.
 fn decode(from: impl BufRead + Seek) -> ApiResult<DynamicImage> {
     let bad = |e: image::ImageError| {
         AppError::new(ErrorCode::UnsupportedFormat, format!("cannot read image: {e}"))
     };
     let mut r = ImageReader::new(from).with_guessed_format()?;
     let mut limits = Limits::default();
-    // 擋掉解壓縮炸彈。手機的 4800 萬像素照片（8064×6048）仍然讀得進來。
+    // Block decompression bombs. A 48-megapixel phone photo (8064×6048) can still be read.
     (limits.max_image_width, limits.max_image_height, limits.max_alloc) =
         (Some(8_192), Some(8_192), Some(MAX_PIXELS));
     r.limits(limits);
     let mut d = r.into_decoder().map_err(bad)?;
-    // max_alloc 只管解碼過程，不管整張圖的大小。
+    // max_alloc only limits the decoding process, not the size of the whole image.
     if d.total_bytes() > MAX_PIXELS {
         return Err(AppError::invalid("image is too large"));
     }
@@ -81,7 +83,7 @@ fn decode(from: impl BufRead + Seek) -> ApiResult<DynamicImage> {
     img.apply_orientation(turn);
     Ok(img)
 }
-/// 透明處疊在深色底上，存成 JPEG。
+/// Composite transparent areas over a dark background and save as JPEG.
 fn jpeg(img: &image::RgbaImage, quality: u8) -> ApiResult<Vec<u8>> {
     let rgb = image::RgbImage::from_fn(img.width(), img.height(), |x, y| {
         let p = img.get_pixel(x, y);
@@ -94,14 +96,16 @@ fn jpeg(img: &image::RgbaImage, quality: u8) -> ApiResult<Vec<u8>> {
         .map_err(AppError::internal)?;
     Ok(out)
 }
-/// 置中裁切並縮放成固定大小的 JPEG。
+/// Center-crop and scale to a fixed-size JPEG.
 pub fn reencode(bytes: &[u8], w: u32, h: u32) -> ApiResult<Vec<u8>> {
     let img = decode(Cursor::new(bytes))?;
-    // 先裁切再縮放：反過來的話，細長的圖會先放大成好幾 GB。
+    // Crop first, then scale: the other way around, a very thin image would first be enlarged to
+    // several GB.
     let (x, y, cw, ch) = crop(img.width(), img.height(), w, h);
     jpeg(&img.crop_imm(x, y, cw, ch).resize_exact(w, h, FilterType::Lanczos3).to_rgba8(), 88)
 }
-/// 整張保留，長邊縮到 `side` 以內，不放大。回傳 JPEG 與大小。
+/// Keep the whole image and shrink the long side to within `side`, without enlarging. Returns the
+/// JPEG and its size.
 pub async fn fit(path: std::path::PathBuf, side: u32) -> ApiResult<(Vec<u8>, u32, u32)> {
     let one = JOBS.acquire().await.map_err(AppError::internal)?;
     tokio::task::spawn_blocking(move || {
@@ -117,8 +121,10 @@ pub async fn fit(path: std::path::PathBuf, side: u32) -> ApiResult<(Vec<u8>, u32
     .map_err(AppError::internal)?
 }
 
-/// skin 的圖：整張保留，長邊縮到 `side` 以內。`photo` 是背景，一律存成 JPEG；其他的圖有透明或原本是 PNG 時存成 PNG，邊緣才不會糊。
-/// 動畫只留第一格。回傳內容、副檔名與大小。
+/// A skin image: keep the whole image and shrink the long side to within `side`. `photo` is the
+/// background and is always saved as JPEG; other images are saved as PNG if they have transparency
+/// or were PNG to begin with, so edges do not blur.
+/// An animation keeps only its first frame. Returns the content, file extension and size.
 pub fn redraw(
     bytes: &[u8],
     side: u32,
@@ -153,7 +159,8 @@ mod tests {
     }
     #[test]
     fn crops_before_scaling() {
-        // 縮放的來源永遠不比目標比例更細長，中間結果也就不會變大。
+        // The source region being scaled is never thinner than the target ratio, so the
+        // intermediate result never grows large.
         assert_eq!(crop(8000, 1, 1500, 500), (3998, 0, 3, 1));
         assert_eq!(crop(1, 8000, 512, 512), (0, 3999, 1, 1));
         assert_eq!(crop(3000, 1000, 1500, 500), (0, 0, 3000, 1000));

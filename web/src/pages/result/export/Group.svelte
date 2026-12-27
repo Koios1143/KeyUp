@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ChevronDown } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
-  /** 可以收合的一組設定；收著時右邊寫目前的選擇。 */
+  /** A collapsible group of settings; when collapsed, the current choice is shown on the right. */
   let {
     title,
     note = '',

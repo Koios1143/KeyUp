@@ -2,17 +2,17 @@ import type { CssProblem, Skin, SkinTheme } from '@/lib/api/types';
 import { t } from '@/lib/i18n';
 import { stem } from '@/lib/skin/overlay';
 
-/** 一處 CSS 問題：第幾行、為什麼不行。 */
+/** One CSS problem: the line number and why it is not allowed. */
 export const cssText = (p: CssProblem) =>
   `${t('skin.ed.css_line', { n: p.line })}${t('common.sep.colon')}${t(`skin.ed.rule.${p.rule}`, { x: p.text })}`;
-/** 第 n 行在文字裡的範圍，按下問題時選起來。 */
+/** The range of line n within the text, selected when the problem is clicked. */
 export function lineRange(text: string, line: number): [number, number] {
   const l = text.split('\n'),
     a = l.slice(0, line - 1).reduce((n, x) => n + x.length + 1, 0);
   return [a, a + (l[line - 1]?.length ?? 0)];
 }
 export const fileAt = (s: Skin, place: string) => s.files.find((f) => stem(f.path) === place);
-/** 改一個欄位；undefined 是拿掉，讓每個人用自己的設定。 */
+/** Change one field; undefined removes it, so everyone uses their own setting. */
 export function withField(
   th: SkinTheme,
   group: 'theme' | 'lyrics' | 'pitch',
@@ -26,7 +26,10 @@ export function withField(
   };
   return group === 'theme' ? set(th) : { ...th, [group]: set(th[group]) };
 }
-/** 給 CSS 用的檔名：保留原本的英文名稱，其他字換成連字號。 */
+/**
+ * File name for use in CSS: keep the original Latin letters and replace other characters with
+ * hyphens.
+ */
 export function plainName(name: string, taken: string[]): string {
   const base =
     name

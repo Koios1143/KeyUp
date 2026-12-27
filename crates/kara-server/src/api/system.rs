@@ -50,7 +50,7 @@ pub fn server_info(app: &App) -> ServerInfo {
 }
 pub async fn info(State(app): State<AppState>, auth: Auth) -> Json<ServerInfo> {
     let mut i = ServerInfo { outside: auth.peer.outside(), ..server_info(&app) };
-    // 猜到邀請連結的人不需要知道家裡的位址。
+    // Someone who guessed the invitation link does not need to know the addresses at home.
     if auth.peer.tunnel && auth.profile.is_none() {
         (i.urls, i.secure_urls, i.own_url) = (vec![], vec![], None);
     }
@@ -64,9 +64,9 @@ pub async fn info(State(app): State<AppState>, auth: Auth) -> Json<ServerInfo> {
 #[derive(serde::Serialize)]
 pub struct SetupStatus {
     setup_done: bool,
-    /** 這個裝置可以直接設定，不需要設定碼 */
+    /** This device can set up directly, without a setup code. */
     allowed: bool,
-    /** 只有在主機上才看得到，用來顯示在畫面上 */
+    /** Visible only on the host, to be shown on screen. */
     code: Option<String>,
     scenario: Scenario,
     library_path: Option<String>,
@@ -120,7 +120,7 @@ pub async fn setup(
     app.save_mics();
     let mut s = AppSettings::for_scenario(b.scenario, path);
     let old = app.settings();
-    // 設定流程中已選好的麥克風與網路埠要保留。
+    // Keep the microphones and network port already chosen during setup.
     s.audio.mics = old.audio.mics.clone();
     (s.network.port, s.network.https_port) = (old.network.port, old.network.https_port);
     s.models.tier = b.tier;
@@ -140,7 +140,8 @@ pub async fn setup(
     if !auth.peer.local && b.owner.pin.as_deref().is_none_or(str::is_empty) {
         return Err(AppError::invalid("a PIN is required when setting up from another device"));
     }
-    // 完成設定後其他裝置就連得到的話，現在就要夠長。
+    // If other devices will be able to connect once setup is complete, it has to be long enough
+    // now.
     if b.owner.pin.as_deref().is_some_and(|p| !p.is_empty() && !profiles::is_long(p))
         && (!auth.peer.local || app.reachable(&s.network))
     {
@@ -159,7 +160,7 @@ pub async fn setup(
     let made = app
         .db
         .write(move |c| {
-            // 上次設定中斷時可能留下沒用過的擁有者。
+            // An interrupted earlier setup may have left an unused owner.
             c.execute("DELETE FROM profiles WHERE role='owner'", [])?;
             let p = profiles::create(c, &name, Role::Owner, pin)?;
             profiles::first_prefs(c, &p.id, &first)?;
@@ -214,7 +215,7 @@ pub async fn patch_settings(
     let mut new: AppSettings = settings::patch(&*old, &p, &["models.overrides", "library_host"])?;
     settings::keep_pairing(&old, &mut new)?;
     settings::validate(&mut new)?;
-    // 只檢查有更動的時候，換了硬體的主機仍然可以改其他設定。
+    // Check only when changed, so a host with swapped hardware can still change other settings.
     let picks =
         |s: &AppSettings| (s.models.tier, s.models.overrides.clone(), s.models.split_backing);
     if picks(&new) != picks(&old) {
@@ -223,7 +224,8 @@ pub async fn patch_settings(
     let r = change(&app, &auth, &old, new).await?;
     Ok(Json(r))
 }
-/// 換上新的設定並存檔。會讓別人連得到這台時，擁有者的 PIN 要夠長。
+/// Applies and saves new settings. When this would let others connect to this machine, the owner's
+/// PIN must be long enough.
 async fn change(
     app: &AppState,
     auth: &Auth,
@@ -266,14 +268,14 @@ pub async fn scenes(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<S
 #[serde(deny_unknown_fields)]
 pub struct Switch {
     scenario: Scenario,
-    /** 切換時順便改的項目 */
+    /** Items to change along with the switch. */
     #[serde(default)]
     adjust: Option<Value>,
-    /** 回到預設值，不用上次的 */
+    /** Return to the defaults instead of using the last ones. */
     #[serde(default)]
     reset: bool,
 }
-/// 一次換完並只存檔一次，中斷時不會只換一半。
+/// Changes everything at once and saves only once, so an interruption cannot leave it half changed.
 pub async fn switch_scene(
     State(app): State<AppState>,
     auth: Auth,
@@ -318,7 +320,7 @@ pub async fn cancel_model(
     app.services.models.cancel_download(&id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-/// 各等級會用到的模型。
+/// The models each tier uses.
 pub async fn tiers(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<TierInfo>>> {
     if app.settings().setup_done {
         auth.member()?;
@@ -327,7 +329,7 @@ pub async fn tiers(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Ve
     }
     Ok(Json(app.services.models.tiers().await?))
 }
-/// 這台能選的處理方式，不能選的附上原因。
+/// The processing options this machine can choose; unavailable ones come with the reason.
 pub async fn model_options(
     State(app): State<AppState>,
     auth: Auth,
@@ -339,7 +341,7 @@ pub async fn model_options(
     }
     Ok(Json(app.services.models.options().await?))
 }
-/// 下載前給使用者看的清單。
+/// The list shown to the user before downloading.
 pub async fn plan_models(
     State(app): State<AppState>,
     auth: Auth,
@@ -354,7 +356,7 @@ pub async fn plan_models(
     fill(&app, &mut p);
     Ok(Json(app.services.models.plan(p).await?))
 }
-/// 沒給的欄位用目前的設定。
+/// Fields not given use the current settings.
 fn fill(app: &App, p: &mut PlanRequest) {
     let m = app.settings().models.clone();
     p.tier.get_or_insert(m.tier);
@@ -385,13 +387,14 @@ async fn current_plan(app: &AppState) -> ApiResult<(StatusCode, Json<DownloadPla
     fill(app, &mut p);
     Ok((StatusCode::ACCEPTED, Json(app.services.models.plan(p).await?)))
 }
-/// 重新安裝 Python 環境。進度和下載模型一樣，在清單的 `python-env`。
+/// Reinstalls the Python environment. Progress is the same as for model downloads, under
+/// `python-env` in the list.
 pub async fn repair_python(
     State(app): State<AppState>,
     auth: Auth,
 ) -> ApiResult<(StatusCode, Json<DownloadPlan>)> {
     auth.owner()?;
-    // 交給運算主機的歌不用這台的 Python。
+    // Songs handed to a compute host do not use this machine's Python.
     if app
         .services
         .imports
@@ -421,7 +424,7 @@ pub async fn audio_devices(
     auth.owner_or_setup(&app)?;
     Ok(Json(app.services.audio.devices().await?))
 }
-/// 引擎沒有執行時回傳 null。
+/// Returns null when the engine is not running.
 pub async fn audio_status(
     State(app): State<AppState>,
     auth: Auth,
@@ -439,7 +442,7 @@ pub async fn calibrate(
         return Err(AppError::conflict("stop the current song first"));
     }
     let mut r = body.map(|b| b.0).unwrap_or_default();
-    // 已經連上的麥克風：這台主機的，或本機房間裡的手機。
+    // Microphones already connected: those of this host, or phones in the local room.
     if let Some(id) = &r.mic_id {
         if !app.rooms.local().lock().room.mics.iter().any(|m| m.enabled && &m.id == id) {
             return Err(AppError::not_found("microphone"));
@@ -447,7 +450,8 @@ pub async fn calibrate(
         r.input_device = None;
     }
     let mut a = app.settings().audio.clone();
-    // 量的是別組裝置時只回傳結果，不覆蓋目前裝置的延遲。
+    // When measuring a different set of devices, only return the result without overwriting the
+    // latency of the current devices.
     let current = r.output_device.as_ref().is_none_or(|d| Some(d) == a.output_device.as_ref())
         && r.input_device.as_ref().is_none_or(|d| {
             a.mics
@@ -458,7 +462,7 @@ pub async fn calibrate(
     if r.output_device.is_some() {
         a.output_device = r.output_device;
     }
-    // 沒指定麥克風就量目前設定的第一支。
+    // Without a specified microphone, measure the first one currently configured.
     let mic = r.mic_id.or_else(|| {
         r.input_device.map(|device_id| {
             a.mics = vec![MicConfig {
@@ -475,7 +479,8 @@ pub async fn calibrate(
         })
     });
     let c = app.services.audio.calibrate(a, mic).await?;
-    // 信心夠高才寫入設定，否則交給使用者重試。
+    // Written into the settings only when the confidence is high enough; otherwise the user can
+    // retry.
     if current && c.confidence >= 0.5 {
         let _guard = app.settings_lock.lock().await;
         app.save_mics();
@@ -508,7 +513,7 @@ pub async fn qr(Q(q): Q<QrText>) -> ApiResult<Response> {
         .into_response())
 }
 
-/// HTTPS 狀態與安裝憑證的步驟。
+/// HTTPS status and the steps to install the certificate.
 pub async fn tls(State(app): State<AppState>, auth: Auth) -> Json<Value> {
     let n = app.settings().network.clone();
     let ca = tls::Paths::new(&app.cfg.data_dir).ca();
@@ -519,11 +524,11 @@ pub async fn tls(State(app): State<AppState>, auth: Auth) -> Json<Value> {
         json!([])
     } else {
         json!([
-            { "platform": "ios", "steps": steps(&["用 Safari 開啟下載連結，允許下載描述檔", "開啟「設定」→「已下載描述檔」→ 安裝", "到「設定」→「一般」→「關於本機」→「憑證信任設定」，開啟這張憑證", "重新開啟 https 網址"]) },
-            { "platform": "android", "steps": steps(&["下載憑證檔", "開啟「設定」，搜尋「CA 憑證」並選擇安裝", "選取剛才下載的檔案", "重新開啟 https 網址"]) },
-            { "platform": "windows", "steps": steps(&["下載並開啟憑證檔，選「安裝憑證」", "選「目前使用者」→「將所有憑證放入以下的存放區」→「受信任的根憑證授權單位」", "重新開啟瀏覽器"]) },
-            { "platform": "macos", "steps": steps(&["下載並開啟憑證檔，加入「登入」鑰匙圈", "在「鑰匙圈存取」找到這張憑證，把「信任」改為「永遠信任」", "重新開啟瀏覽器"]) },
-            { "platform": "linux", "steps": steps(&["下載憑證檔", "在瀏覽器設定的「憑證」→「授權單位」匯入，並勾選信任用於識別網站"]) },
+            { "platform": "ios", "steps": steps(&["Open the download link in Safari and allow the profile", "Open Settings, then Profile Downloaded, and install it", "In Settings, General, About, Certificate Trust Settings, turn the certificate on", "Open the https address again"]) },
+            { "platform": "android", "steps": steps(&["Download the certificate", "Open Settings, search for \"CA certificate\" and install it", "Choose the file you downloaded", "Open the https address again"]) },
+            { "platform": "windows", "steps": steps(&["Download and open the certificate, then choose Install Certificate", "Choose Current User, then Place all certificates in the following store, then Trusted Root Certification Authorities", "Restart the browser"]) },
+            { "platform": "macos", "steps": steps(&["Download and open the certificate, and add it to the login keychain", "Find it in Keychain Access and set Trust to Always Trust", "Restart the browser"]) },
+            { "platform": "linux", "steps": steps(&["Download the certificate", "In the certificate settings of the browser, import it under Authorities and trust it for identifying websites"]) },
         ])
     };
     Json(json!({
@@ -534,7 +539,7 @@ pub async fn tls(State(app): State<AppState>, auth: Auth) -> Json<Value> {
         "connected_securely": auth.peer.secure,
     }))
 }
-/// 只提供公開憑證；私鑰永遠不會經由網路送出。
+/// Only serves the public certificate; the private key is never sent over the network.
 pub async fn ca(State(app): State<AppState>) -> ApiResult<Response> {
     if app.settings().network.https != HttpsMode::SelfSigned {
         return Err(AppError::not_found("certificate"));

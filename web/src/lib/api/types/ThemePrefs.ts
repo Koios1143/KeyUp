@@ -5,18 +5,19 @@ import type { SongRow } from "./SongRow";
 
 export type ThemePrefs = { 
 /**
- * 內建主題 id，或 "custom"。
+ * Built-in theme id, or "custom".
  */
 preset: string, 
 /**
- * 各分部顏色 [A, B, C, D, 齊唱]。
+ * Colors of the parts [A, B, C, D, unison].
  */
 colors: Array<string>, glass_opacity: number, glass_blur_px: number, radius_px: number, font: string, density: Density, reduce_motion: boolean, 
 /**
- * 介面的動態效果。null 是舊資料：`reduce_motion` 為 true 時等於 `off`，否則等於 `full`。
+ * UI motion effects. null is old data: equals `off` when `reduce_motion` is true,
+ * otherwise `full`.
  */
 motion?: Motion | null, 
 /**
- * 電腦與電視選歌清單的歌曲列。
+ * The song row of the song list on computer and TV.
  */
 song_row: SongRow, };

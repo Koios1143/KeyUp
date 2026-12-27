@@ -32,7 +32,8 @@
       (m) => m.connected && m.profile && !seen.has(m.profile.id) && seen.add(m.profile.id),
     );
   });
-  // 名稱由 # 帶入（從 http 換到 https 時），不會送到伺服器記錄。
+  // The name is passed in the # part (when switching from http to https), so it does not reach
+  // server logs.
   function remembered() {
     const h = new URLSearchParams(location.hash.slice(1)).get('n');
     if (h) return h.slice(0, 24);
@@ -43,7 +44,7 @@
     }
   }
 
-  // 沒有登入時伺服器不會透露房間內容，先問名稱。
+  // Without signing in the server does not reveal the room's contents, so ask for a name first.
   const known = $derived(!!me);
   async function load(c: string) {
     r = null;
@@ -61,7 +62,7 @@
     const c = code;
     if (!untrack(() => busy)) void load(c);
   });
-  // 名稱留空時會得到的名稱。讀不到時欄位只是沒有提示。
+  // The name given when left blank. If it cannot be read, the field just has no placeholder.
   $effect(() => {
     const c = code;
     if ((!known || other) && guests)
@@ -84,13 +85,14 @@
           if (n) localStorage.setItem(NAME, n);
           else localStorage.removeItem(NAME);
         } catch {
-          /* 私密瀏覽 */
+          /* Private browsing */
         }
       }
       const at = r ?? (await api.room(code));
       if (import.meta.env.MODE !== 'mock')
         room.enter(at.code, { name: n || (session.me?.profile.name ?? null), kind: 'remote' });
-      // 線上房間先到房間頁加入通話；在現場的人直接選歌。
+      // In an online room, go to the room page first to join the call; people on site go straight
+      // to picking songs.
       const mic = router.query.get('mic') === '1';
       go(
         mic ? '/remote?mic=1' : at.mode === 'together' ? '/stage' : isOnline(at) ? '/room' : '/',

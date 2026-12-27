@@ -1,6 +1,6 @@
 import type { LiveScore, Part, Performance } from '@/lib/api/types';
 
-/** 名次：分數高的在前，同分同名次。沒有分數的排最後。 */
+/** Places: higher scores first, equal scores share a place. Those without a score come last. */
 export function ranked<T>(
   list: T[],
   score: (x: T) => number | null | undefined,
@@ -14,7 +14,10 @@ export function ranked<T>(
     return { ...e, rank: last };
   });
 }
-/** 自己目前第幾名，和前一名差多少；第一名時是領先第二名多少。只有一個人時沒有名次。 */
+/**
+ * Your current place and the gap to the one ahead; in first place, the lead over second. No place
+ * when there is only one person.
+ */
 export function standing(
   live: Partial<Record<Part, LiveScore>>,
   parts: Part[],
@@ -28,7 +31,7 @@ export function standing(
     mine.rank === 1 ? l[i === 0 ? 1 : 0] : [...l].reverse().find((e) => e.rank < mine.rank);
   return { rank: mine.rank, gap: Math.abs((other?.score ?? mine.score!) - mine.score!) };
 }
-/** 這首的成績，一個人一筆。 */
+/** Scores for this song, one per person. */
 export const board = (list: Performance[]) =>
   ranked(
     list.filter((p) => p.score),

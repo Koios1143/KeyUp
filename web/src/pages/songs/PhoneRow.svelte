@@ -1,4 +1,7 @@
-<!-- 手機清單的一列：封面、歌名、歌手與長度。按這裡看歌曲資訊，點歌的按鈕在右邊。 -->
+<!--
+  One row of the phone list: cover, title, artist and length. Pressing here shows song information;
+  the request button is on the right.
+-->
 <script lang="ts">
   import { Check } from '@lucide/svelte';
   import StatusLine from '@/app/queue/StatusLine.svelte';

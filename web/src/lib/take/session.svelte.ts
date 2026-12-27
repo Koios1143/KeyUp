@@ -1,4 +1,7 @@
-/** 成績頁與匯出畫面共用的一次演唱：同一份設定、同一個播放器。 */
+/**
+ * One performance shared by the result page and the export screen: the same settings and the same
+ * player.
+ */
 import { api } from '@/lib/api';
 import type { Take } from '@/lib/api/types/Take';
 import type { Performance } from '@/lib/api/types';
@@ -30,10 +33,10 @@ export class TakeSession {
     waiting: false,
     error: null,
   });
-  /** 每個人含音高軌跡的成績；打開匯出畫面時才取得 */ traces = $state.raw<Performance[] | null>(
-    null,
-  );
-  /** 音樂多長，秒；還沒載入時是 0 */ seconds = $state(0);
+  /** Each person's results with pitch traces; fetched only when the export screen is opened */
+  traces = $state.raw<Performance[] | null>(null);
+  /** Length of the music in seconds; 0 before loading */
+  seconds = $state(0);
   readonly player: TakePlayer;
   readonly rate: number;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +52,7 @@ export class TakeSession {
     });
     this.rate = this.player.rate;
   }
-  /** 沒有錄音、歌曲已經刪除時不能用，回傳 null。 */
+  /** Unusable without a recording or when the song has been deleted; returns null. */
   static async open(p: Performance): Promise<{ take: Take; session: TakeSession | null }> {
     const take = await api.take(p.id);
     return { take, session: take.song && take.voices.length ? new TakeSession(take, p.id) : null };
@@ -60,7 +63,7 @@ export class TakeSession {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => remember(this.take, this.choices), 300);
   }
-  /** 換成品：形狀、結尾、歌詞位置與範圍各自記得。 */
+  /** Change the output kind: shape, ending, lyrics position and range are each remembered. */
   kind(kind: Kind) {
     const c = this.choices;
     this.set({ ...c, kind, look: { ...c.look, ...formOf(kind, c.forms) } });
@@ -75,7 +78,7 @@ export class TakeSession {
       forms: { ...c.forms, [c.kind === 'clip' ? 'clip' : 'song']: { shape, end, place } },
     });
   }
-  /** null 是整首。 */
+  /** null is the whole song. */
   range(r: Range | null) {
     this.set({ ...this.choices, ranges: { ...this.choices.ranges, [this.choices.kind]: r } });
   }
@@ -94,7 +97,7 @@ export class TakeSession {
       voices: { ...this.choices.voices, [id]: { ...this.voice(id), ...x } },
     });
   }
-  /** 重設外觀與聲音；選好的成品與範圍留著。 */
+  /** Reset look and sound; the chosen output and range are kept. */
   private get plain(): Choices {
     const { kind, ranges } = this.choices;
     return { ...defaults(this.take, kind), ranges };
@@ -105,7 +108,9 @@ export class TakeSession {
   get changed() {
     return JSON.stringify(sorted(this.choices)) !== JSON.stringify(sorted(this.plain));
   }
-  /** 音高線需要的軌跡。拿不到時只畫目標音高。 */
+  /**
+   * Traces needed for the pitch guide. If they cannot be fetched, only the target pitch is drawn.
+   */
   async loadTraces() {
     if (this.asked) return;
     this.asked = true;

@@ -1,9 +1,10 @@
-//! `.kara`: one or more finished songs in a single file. The format is described in docs/CONTRACTS.md.
+//! `.kara`: one or more finished songs in a single file. The format is described in
+//! docs/CONTRACTS.md.
 //!
-//! Writing: [`export`] reads every file once for its checksums and then knows each byte of the archive, so
-//! [`Export::reader`] can serve any part of it without a temporary copy. Reading: nothing in an archive is
-//! trusted. Names come from a fixed list, sizes are limited before and while unpacking, and a song enters
-//! the library only as a whole.
+//! Writing: [`export`] reads every file once for its checksums and then knows each byte of the
+//! archive, so [`Export::reader`] can serve any part of it without a temporary copy. Reading:
+//! nothing in an archive is trusted. Names come from a fixed list, sizes are limited before and
+//! while unpacking, and a song enters the library only as a whole.
 
 use crate::{
     Library, Pipeline, PipelineError, PipelineEvent, Result,
@@ -149,8 +150,8 @@ pub struct Export {
     pub skipped: Vec<(String, PipelineError)>,
 }
 
-/// Prepares an archive of `opts.song_ids`; a playlist has to be resolved to its songs by the caller.
-/// Reads all files once. Blocking.
+/// Prepares an archive of `opts.song_ids`; a playlist has to be resolved to its songs by the
+/// caller. Reads all files once. Blocking.
 pub fn export(
     lib: &Library,
     opts: &ExportOptions,
@@ -394,7 +395,8 @@ impl Entry {
             body => Self { name, crc, size, packed: size, method: 0, body },
         })
     }
-    /// The fields that the local and the central header share, and the ZIP64 field if one is needed.
+    /// The fields that the local and the central header share, and the ZIP64 field if one is
+    /// needed.
     fn common(&self, offset: Option<u64>) -> (Vec<u8>, Vec<u8>) {
         const BIG: u64 = u32::MAX as u64;
         let big_size = self.size >= BIG || self.packed >= BIG;
@@ -412,7 +414,8 @@ impl Entry {
         }
         let need = if extra.is_empty() { 20u16 } else { 45 };
         let mut h = vec![];
-        // Flag 11: names are UTF-8. The date is the earliest possible one; when a song was added is private.
+        // Flag 11: names are UTF-8. The date is the earliest possible one; when a song was added is
+        // private.
         for v in [need, 1 << 11, self.method, 0, 0x21] {
             h.extend(v.to_le_bytes())
         }
@@ -677,12 +680,13 @@ fn limit_of(k: FileKind) -> u64 {
     }
 }
 
-/// Looks at the end record before the whole table of contents is read into memory: the zip library keeps a few
-/// hundred bytes for each of the files, and a gigabyte has room for twenty million of them.
+/// Looks at the end record before the whole table of contents is read into memory: the zip library
+/// keeps a few hundred bytes for each of the files, and a gigabyte has room for twenty million of
+/// them.
 ///
-/// Stricter than the format. The record has to be the last thing in the file, and the table of contents has to
-/// end right before it. The library then accepts or refuses exactly this record. Otherwise it would search for
-/// another one further ahead, which nobody has checked.
+/// Stricter than the format. The record has to be the last thing in the file, and the table of
+/// contents has to end right before it. The library then accepts or refuses exactly this record.
+/// Otherwise it would search for another one further ahead, which nobody has checked.
 fn check_end(r: &mut (impl Read + Seek)) -> Result<()> {
     const END: usize = 22;
     const LOCATOR: usize = 20;
@@ -716,7 +720,8 @@ fn check_end(r: &mut (impl Read + Seek)) -> Result<()> {
             .ok_or_else(|| damaged("no end record"))?;
         let (e, l) = (&b[..END64], &b[END64..]);
         end = len - b.len() as u64;
-        // The position and length of the record, the number of disks, and nothing after the fixed part.
+        // The position and length of the record, the number of disks, and nothing after the fixed
+        // part.
         if !e.starts_with(b"PK\x06\x06")
             || !l.starts_with(b"PK\x06\x07")
             || u64_at(e, 4) != END64 as u64 - 12
@@ -953,8 +958,8 @@ fn part<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<Option<T>> {
 }
 
 /// What an archive contains, before importing it. Checksums of large files are left for the import.
-/// One archive at a time, together with imports; [`ErrorCode::RateLimited`] if another one takes too long.
-/// Waiting does not occupy a thread.
+/// One archive at a time, together with imports; [`ErrorCode::RateLimited`] if another one takes
+/// too long. Waiting does not occupy a thread.
 pub async fn inspect(lib: &Arc<Library>, path: &Path, upload_id: &str) -> Result<ArchiveInfo> {
     let one = tokio::time::timeout(WAIT, lib.archives.clone().acquire_owned())
         .await
@@ -1294,7 +1299,8 @@ impl Pipeline {
         })
         .await?;
 
-        // With the media tools, look inside as well: a matching checksum only proves that nothing got lost.
+        // With the media tools, look inside as well: a matching checksum only proves that nothing
+        // got lost.
         for (n, (i, s)) in std::mem::take(&mut staged).into_iter().enumerate() {
             let dir = staging.root.join(i.to_string());
             let mut files: Vec<(&str, FileKind)> = s
@@ -1441,7 +1447,8 @@ impl Pipeline {
                     .filter(|id| lib.is_free(id))
                     .unwrap_or_else(new_id),
             };
-            // The newest song comes first in the library, so the first of the archive gets the latest time.
+            // The newest song comes first in the library, so the first of the archive gets the
+            // latest time.
             (s.added_at, s.added_by, s.play_count, s.last_played_at) =
                 old.as_ref().map_or((start - n as f64, by.clone(), 0, None), |o| {
                     (o.added_at, o.added_by.clone(), o.play_count, o.last_played_at)

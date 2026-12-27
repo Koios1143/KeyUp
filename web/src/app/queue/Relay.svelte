@@ -1,4 +1,4 @@
-<!-- 兩個人以上怎麼唱：一起唱或接力，以及接力的分句方式。 -->
+<!-- How two or more people sing: together or relay, and how a relay divides the lines. -->
 <script lang="ts">
   import { ListChecks } from '@lucide/svelte';
   import type { Relay, RelayOrder, SingerSlot, Song } from '@/lib/api/types';
@@ -13,7 +13,8 @@
     singers: SingerSlot[];
     relay: Relay | null;
     disabled?: boolean;
-    /** 開始唱之後不能重新分配 */ locked?: boolean;
+    /** Cannot be reassigned after singing starts */
+    locked?: boolean;
     note?: string;
     onchange: (r: Relay | null) => void;
   };
@@ -27,7 +28,8 @@
     if ((v === 'relay') === !!relay) return;
     onchange(v === 'relay' ? { order: lastCast().order ?? 'line', plan: '' } : null);
   };
-  // 選「自己選」時直接打開句子清單，沒有歌詞可以看時就先照每句換人
+  // Choosing "custom" opens the line list directly; without lyrics to show, start by switching
+  // singer every line
   const order = (v: RelayOrder) => {
     onchange({ order: v, plan: '' });
     if (v === 'custom' && song.readiness?.lyrics) assigning = true;

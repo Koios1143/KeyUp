@@ -71,7 +71,8 @@ re!(
     r"\b(19|20)\d{2}\s*(ver\b|version|重?制?版)|\p{L}['’ ]?s ver(sion)?\b|\bre-?recorded\b"
 );
 re!(BRACKET, r"[\(（\[［【〔<＜]([^\)）\]］】〕>＞]*)[\)）\]］】〕>＞]");
-// These words are a remark only at the end, or before one of `VERSION_NOTE`: "Live Forever" and "Cover Me" are names.
+// These words are a remark only at the end, or before one of `VERSION_NOTE`: "Live Forever" and
+// "Cover Me" are names.
 re!(
     VERSION_WORD,
     r"^(live|concert|tour|remix|mix|dj|edm|bootleg|mashup|covered|cover|inst|instrumental|karaoke|bgm|acoustic|unplugged|nightcore|slowed|daycore|demo|らいぶ|かばー|からおけ|あこーすてぃっく|라이브|커버|반주)$"
@@ -89,8 +90,8 @@ re!(
     ARTIST_FEAT,
     r"(?i)\s*[\(（\[]?\s*\b(?:feat\.?|ft\.?|featuring|with)\s+([^\)）\]\-–|]+)[\)）\]]?"
 );
-// A name with its translation behind it, often without a space: "楓Maple Leaf", "夜曲Nocturne". One Latin word must look
-// like one, or "LOVEマシーン" would be a translation as well.
+// A name with its translation behind it, often without a space: "楓Maple Leaf", "夜曲Nocturne". One
+// Latin word must look like one, or "LOVEマシーン" would be a translation as well.
 re!(
     TRANSLATED,
     r"^\s*([\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}ー]+)\s*([A-Za-z][A-Za-z'’.]*(?:\s+[A-Za-z'’.]+)+)\s*$|^\s*(\p{Han}+)\s*([A-Z][a-z]{5,})\s*$"
@@ -138,7 +139,8 @@ fn cut(s: &str, re: &Regex) -> Option<String> {
         format!("{}{}{}", &s[..m.start()], c.name("cjk").map_or("", |x| x.as_str()), &s[m.end()..]);
     has_word(&rest).then_some(rest)
 }
-/// Removes what is certainly not part of a name. Remarks stand at the ends; anywhere else, the words belong to it.
+/// Removes what is certainly not part of a name. Remarks stand at the ends; anywhere else, the
+/// words belong to it.
 fn cut_noise(s: &str) -> String {
     let mut s = s.trim().to_string();
     while let Some(t) = [&*TAIL, &*TAIL_CJK, &*HEAD].iter().find_map(|r| cut(&s, r)) {
@@ -147,7 +149,8 @@ fn cut_noise(s: &str) -> String {
     s.trim().to_string()
 }
 
-/// Puts a space between Latin and other letters, which regular expressions take for one word: "live版".
+/// Puts a space between Latin and other letters, which regular expressions take for one word:
+/// "live版".
 fn spaced(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 4);
     let mut last: Option<char> = None;
@@ -451,8 +454,8 @@ fn duration_score(a: u32, b: u32) -> f32 {
     }
 }
 
-/// How well a recording of length `a` fits the song `b`. A shorter one may be a TV size or another edit; which lines
-/// it has is found by listening, so its length says little against the song.
+/// How well a recording of length `a` fits the song `b`. A shorter one may be a TV size or another
+/// edit; which lines it has is found by listening, so its length says little against the song.
 fn length_score(a: u32, b: u32, short: bool) -> f32 {
     let cut = if a >= b {
         0.0
@@ -511,7 +514,8 @@ impl Ranker {
         let mut s = sum / weight;
         for v in self.versions.symmetric_difference(&key.versions) {
             s -= match v {
-                // The full song has all lines of its TV size, but not the other way round, unless it is as long.
+                // The full song has all lines of its TV size, but not the other way round, unless
+                // it is as long.
                 Version::TvSize
                     if self.versions.contains(v)
                         || self
@@ -723,7 +727,8 @@ mod tests {
         );
     }
 
-    /// Databases have the full song only. That a recording is shorter, or says so, is no reason against it.
+    /// Databases have the full song only. That a recording is shorter, or says so, is no reason
+    /// against it.
     #[test]
     fn a_short_version_is_the_same_song() {
         for title in [

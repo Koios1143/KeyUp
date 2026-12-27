@@ -1,4 +1,5 @@
-//! 歌單的資料存取。項目可以先指向還在處理的匯入工作，完成後自動變成可以點的歌。
+//! Data access for playlists. An item may first point to an import job still in progress, and
+//! automatically becomes a playable song when it finishes.
 use crate::{
     error::{ApiResult, AppError},
     profiles,
@@ -21,16 +22,17 @@ fn owns(l: &Playlist, me: Option<&Profile>) -> bool {
 pub fn can_view(l: &Playlist, me: Option<&Profile>) -> bool {
     l.shared || owns(l, me)
 }
-/// 改名、分享、刪除。伺服器擁有者也能管理共享的歌單。
+/// Rename, share, delete. The server owner can also manage shared playlists.
 pub fn can_manage(l: &Playlist, me: Option<&Profile>) -> bool {
     owns(l, me) || (l.shared && me.is_some_and(|m| m.role == Role::Owner))
 }
-/// 增減與排序歌曲。
+/// Add, remove and reorder songs.
 pub fn can_edit(l: &Playlist, me: Option<&Profile>) -> bool {
     can_manage(l, me) || (l.shared && l.collaborative && me.is_some_and(|m| m.role != Role::Guest))
 }
 
-// 歌曲已不在曲庫、也沒有工作在處理的項目不顯示；曲庫資料夾接回來時會再出現。
+// Items whose song is no longer in the library and has no job processing it are hidden; they
+// reappear when the library folder is reconnected.
 const HEAD: &str = "SELECT p.id,p.name,p.owner,p.shared,p.collaborative,p.created_at,p.updated_at,
     COUNT(i.id) FILTER (WHERE s.id IS NOT NULL OR i.job IS NOT NULL), COALESCE(SUM(json_extract(s.json,'$.readiness.playable')),0), COALESCE(SUM(json_extract(s.json,'$.duration_ms')),0.0),
     (SELECT json_group_array(json_object('song_id',id,'path',path,'color',color)) FROM (SELECT x.id,json_extract(x.json,'$.cover.path') path,json_extract(x.json,'$.color') color FROM playlist_items y JOIN songs x ON x.id=y.song_id WHERE y.playlist_id=p.id ORDER BY y.pos,y.id LIMIT 4))
@@ -62,7 +64,7 @@ fn with_owner(c: &Connection, (mut l, owner): Head) -> ApiResult<Playlist> {
     Ok(l)
 }
 
-/// 看得到的歌單，最近更新的在前，不含內容。
+/// The visible playlists, most recently updated first, without contents.
 pub fn list(c: &Connection, me: Option<&str>) -> ApiResult<Vec<Playlist>> {
     let heads = c
         .prepare_cached(&format!(
@@ -95,7 +97,7 @@ fn item(r: &Row) -> rusqlite::Result<PlaylistItem> {
         song,
     })
 }
-/// 含全部內容。
+/// Includes all contents.
 pub fn get(c: &Connection, id: &str) -> ApiResult<Playlist> {
     let mut l = get_head(c, id)?;
     l.items = c.prepare_cached("SELECT i.id,i.key,i.added_by,i.added_at,i.job,s.json,s.play_count,s.last_played_at FROM playlist_items i LEFT JOIN songs s ON s.id=i.song_id
@@ -158,7 +160,8 @@ pub fn add_song(
 pub fn add_job(c: &Connection, list: &str, job: &ImportJob, by: &str) -> ApiResult<Id> {
     insert(c, list, job.song_id.as_deref(), Some(job), None, by)
 }
-/// 依 `order` 排列；沒列到的維持原順序接在後面（可能是別人剛加入的）。
+/// Arrange according to `order`; items not listed keep their original order and go after (someone
+/// may have just added them).
 pub fn reorder(c: &Connection, list: &str, order: &[Id]) -> ApiResult<()> {
     let have: Vec<Id> = c
         .prepare_cached("SELECT id FROM playlist_items WHERE playlist_id=?1 ORDER BY pos,id")?
@@ -176,7 +179,7 @@ pub fn reorder(c: &Connection, list: &str, order: &[Id]) -> ApiResult<()> {
     touch(c, list)
 }
 
-/// 還沒處理完的項目所屬的工作。
+/// The jobs behind items that are not finished yet.
 pub fn open_jobs(c: &Connection) -> ApiResult<Vec<ImportJob>> {
     let v = c
         .prepare("SELECT DISTINCT job FROM playlist_items WHERE job IS NOT NULL")?
@@ -184,14 +187,14 @@ pub fn open_jobs(c: &Connection) -> ApiResult<Vec<ImportJob>> {
         .collect::<Result<Vec<_>, _>>()?;
     Ok(v.iter().filter_map(|j| serde_json::from_str(j).ok()).collect())
 }
-/// 把工作的新狀態寫進歌單項目，回傳有變動的歌單。
+/// Write a job's new state into playlist items and return the playlists that changed.
 pub fn job_changed(c: &Connection, j: &ImportJob) -> ApiResult<Vec<Id>> {
     let lists: Vec<Id> = c
         .prepare_cached("SELECT DISTINCT playlist_id FROM playlist_items WHERE job_id=?1")?
         .query_map([&j.id], |r| r.get(0))?
         .collect::<Result<_, _>>()?;
     match j.state {
-        // 取消而且沒有產生歌曲：項目沒有東西可唱，直接移除。
+        // Cancelled without producing a song: the item has nothing to sing, so remove it.
         JobState::Cancelled => {
             c.execute("DELETE FROM playlist_items WHERE job_id=?1 AND (song_id IS NULL OR song_id NOT IN (SELECT id FROM songs))", [&j.id])?;
             c.execute("UPDATE playlist_items SET job_id=NULL,job=NULL WHERE job_id=?1", [&j.id])?;

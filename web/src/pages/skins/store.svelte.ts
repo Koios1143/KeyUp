@@ -8,7 +8,7 @@ import { cssText } from './css';
 
 export const MAX_BYTES = 100 * 1024 * 1024,
   ACCEPT = '.kuskin,application/zip';
-/** 錯誤的說明。匯入時一併指出是哪個檔案、CSS 的第幾行。 */
+/** Explanation of an error. On import it also names the file and the line of CSS. */
 export function why(e: unknown): string {
   if (!(e instanceof ApiFail)) return t('error.internal');
   const css = e.css[0];
@@ -19,11 +19,11 @@ export function why(e: unknown): string {
     .filter(Boolean)
     .join(' ');
 }
-/** 匯入中的檔案。放在模組裡，離開這一頁後仍會繼續。 */
+/** Files being imported. Kept in a module so that it continues after leaving this page. */
 class Imports {
   now = $state<{ name: string; p: number } | null>(null);
   error = $state<string | null>(null);
-  /** 回傳匯入的 skin；失敗時說明留在畫面上。 */
+  /** Returns the imported skin; on failure the explanation stays on screen. */
   async add(files: File[]): Promise<Skin | null> {
     if (this.now) return null;
     this.error = null;
@@ -60,7 +60,7 @@ class Imports {
 export const imports = new Imports();
 
 export const EMPTY: SkinTheme = { lyrics: {}, pitch: {} };
-/** 把目前看到的樣子寫進新的 skin。 */
+/** Write the currently visible look into a new skin. */
 export function themeNow(): SkinTheme {
   const { theme: th, lyrics: l, pitch: p } = $state.snapshot(skin.look) as typeof skin.look;
   return {

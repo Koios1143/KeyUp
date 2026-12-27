@@ -1,4 +1,5 @@
-//! 房間規則。這裡沒有 I/O：輸入動作與現在時間，改變狀態並把訊息放進各連線的佇列。
+//! Room rules. There is no I/O here: given an action and the current time, change the state and put
+//! messages into each connection's queue.
 mod together;
 use super::outbox::{Outbox, encode};
 use crate::util::{new_id, random_below};
@@ -9,13 +10,14 @@ use std::{
 };
 
 pub const MAX_QUEUE: usize = 500;
-/// 手機麥克風的裝置代號。
+/// The device id of a phone microphone.
 pub const PHONE: &str = "external";
 const MAX_HISTORY: usize = 200;
-/// 房間狀態每次變更都會廣播，只帶最近幾首；完整的從 `GET /rooms/{code}` 取得。
+/// Room state is broadcast on every change and carries only the most recent songs; get the full
+/// history from `GET /rooms/{code}`.
 const HISTORY_SENT: usize = 30;
 const UNDO_STEPS: usize = 20;
-/// 復原用：操作前的順序，與這次操作拿掉的項目。
+/// For undo: the order before the operation, and the items this operation removed.
 struct Undo {
     by: Id,
     at: f64,
@@ -23,43 +25,51 @@ struct Undo {
     removed: Vec<QueueItem>,
     pinned: HashSet<Id>,
 }
-/// 每個人每秒最多送幾個反應，與一次可以連送幾個。
+/// How many reactions each person may send per second at most, and how many in one burst.
 const REACTIONS_PER_S: f64 = 8.0;
 const REACTION_BURST: f64 = 12.0;
 pub const MAX_MEMBERS: usize = 200;
-/// 其中訪客最多這麼多人，成員一定還有位置。
+/// At most this many of them may be guests, so members always have a place.
 const MAX_GUESTS: usize = 160;
-/// 指令下達後，舞台回報的舊位置在這段時間內不採用。
+/// For this long after a command, old positions reported by the stage are not used.
 const SETTLE_MS: f64 = 1500.0;
-/// 開始播放到第一句至少隔這麼久。前奏太短的歌先等一下再出聲，讓人來得及準備。
+/// At least this long passes between starting playback and the first line. A song with a very short
+/// intro waits a moment before making sound, so there is time to get ready.
 const LEAD_MS: f64 = 4000.0;
-/// 線上模式等其他人交成績的時間。
+/// How long online mode waits for others to submit their scores.
 const GRACE_MS: f64 = 6000.0;
-/// 提早結束的歌等成績多久。引擎沒有回應時才會等到這麼久。
+/// How long a song ended early waits for its score. It only takes this long when the engine does
+/// not respond.
 const CUT_MS: f64 = 10_000.0;
-/// 唱到第一句之後這麼久，提早結束也算唱過。不知道第一句在哪裡時，從頭算起。
+/// Once this long past the first line, a song ended early still counts as sung. When the first
+/// line's position is unknown, count from the start.
 const SUNG_MS: f64 = 2000.0;
 const REMOVE_MEMBER_MS: f64 = 120_000.0;
 const HOST_HANDOVER_MS: f64 = 15_000.0;
-/// 被移出的人多久不能再加入。
+/// How long a removed person cannot rejoin.
 const BLOCK_MS: f64 = 300_000.0;
 const STAGE_LOST_MS: f64 = 60_000.0;
-/// 定時器停了這麼久，就是電腦睡眠過：醒來不能把這段時間當成唱過了。
+/// A timer stalled this long means the computer was asleep: on waking, that time must not count as
+/// sung.
 const SLEPT_MS: f64 = 20_000.0;
-/// 系統時間與實際經過的時間差這麼多，就是時鐘被校正過。
+/// A difference this large between system time and actual elapsed time means the clock was
+/// adjusted.
 const CLOCK_STEP_MS: f64 = 2000.0;
-/// 沒有回報延遲時，合唱接力每一棒的預設延遲。
+/// The default delay of each leg in a chained relay when no latency is reported.
 pub const DEFAULT_CHAIN_MS: f64 = 120.0;
 
 const SUNG: &str = "the song has started, lines can be divided again before the next one";
-/// 每個人的聲部。
+/// Each person's part.
 fn parts(l: &[SingerSlot]) -> Vec<Part> {
     let mut v: Vec<Part> = l.iter().map(|s| s.part).collect();
     v.sort();
     v
 }
-/// 演唱者、接力或歌詞改變後，讓分配與錄音跟著一致。`may_divide` 是還沒開始唱：開始之後句子維持原樣。
-/// 線上房間的每個人都用自己的裝置播放。`Local` 只有主持人那台會播放伴奏，其他人都聽不到，所以改成一起唱；`Together` 反過來只用在線上。
+/// Keep assignments and recording consistent after singers, relay or lyrics change. `may_divide`
+/// means singing has not started: once started, lines stay as they are.
+/// In an online room everyone plays on their own device. With `Local`, only the host's plays the
+/// backing track and nobody else can hear it, so it becomes singing together; `Together`,
+/// conversely, is only used online.
 fn mode_for(mode: RoomMode, is_local: bool) -> RoomMode {
     match (mode, is_local) {
         (RoomMode::Local, false) => RoomMode::Together,
@@ -80,7 +90,7 @@ fn divide(i: &mut QueueItem, mode: RoomMode, ctx: &Ctx) {
         i.relay = Some(Relay::default());
     }
     if let Some(r) = &mut i.relay {
-        // 每個人要有自己的聲部。
+        // Each person needs their own part.
         let mut used: Vec<Part> = vec![];
         for s in &mut i.singers {
             if s.part == Part::All || used.contains(&s.part) {
@@ -114,7 +124,9 @@ fn divide(i: &mut QueueItem, mode: RoomMode, ctx: &Ctx) {
         }
     }
 }
-/// 誰會被錄音。接力一開始就看得到，所以預設錄每個人；一起唱時只錄自己同意的人。退出的人換下來再換回去還是不錄。
+/// Who gets recorded. A relay is visible to all from the start, so everyone is recorded by default;
+/// when singing together, only those who agreed. Someone who opted out stays unrecorded even after
+/// being swapped out and back in.
 fn agree(i: &mut QueueItem, p: &ItemPrefs, ctx: &Ctx) {
     let ids: Vec<Id> =
         i.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
@@ -133,7 +145,8 @@ fn agree(i: &mut QueueItem, p: &ItemPrefs, ctx: &Ctx) {
     (i.record, i.unrecorded) = (record, out);
 }
 
-/// 點一次的歌不留紀錄，也就沒有地方放錄音；除非要留在曲庫。
+/// One-off songs keep no record, so there is nowhere to put a recording, unless they are to be kept
+/// in the library.
 fn keeps(i: &QueueItem, party: &PartySettings) -> bool {
     !i.song.temporary || i.keep || party.keep_requests
 }
@@ -143,38 +156,44 @@ fn err<T>(code: ErrorCode, m: &str) -> Res<T> {
     Err(ApiError::new(code, m))
 }
 
-/// 規則需要、但要先從資料庫或歌曲包讀的資料。沒有列出的就是不需要或讀不到。
+/// Data the rules need that must first be read from the database or song package. Anything not
+/// listed is either not needed or could not be read.
 #[derive(Debug, Clone, Default)]
 pub struct Notes {
-    /** 以歌曲編號查詢，用來分配接力 */
+    /** Looked up by song id, used to assign relays */
     pub outlines: HashMap<Id, Outline>,
-    /** 演唱設定裡開著「儲存錄音」的人 */
+    /** People with "Save recordings" on in their singing settings */
     pub agreed: HashSet<Id>,
-    /** 不在資料庫裡的人：沒有登入的臨時訪客，或已刪除的帳號。沒有人能管理他的錄音，所以不錄 */
+    /**
+     * People not in the database: temporary guests who are not signed in, or deleted accounts.
+     * Nobody can manage their recordings, so they are not recorded
+     */
     pub unknown: HashSet<Id>,
 }
-/// 規則需要的設定與環境，每次呼叫時傳入，設定改了立即生效。
+/// Settings and environment the rules need, passed in on every call, so settings changes take
+/// effect immediately.
 #[derive(Clone)]
 pub struct Ctx {
     pub now: f64,
     pub party: PartySettings,
     pub native: bool,
-    /** 主機開啟評分 */
+    /** The host has scoring on */
     pub scoring: bool,
-    /** 主機開啟錄音 */
+    /** The host has recording on */
     pub recording: bool,
     pub notes: Arc<Notes>,
     pub voices: Arc<Voices>,
-    /** 本機房間的防嘯叫設定 */
+    /** The local room's howl suppression setting */
     pub feedback_guard: Option<bool>,
-    /** 本機房間所有人共用一支麥克風 */
+    /** Everyone in the local room shares one microphone */
     pub shared_mic: bool,
 }
-/// 每個人自己的麥克風效果（`SingerPrefs.fx`）與待唱上限，所有房間共用。`dirty` 是還沒寫進資料庫的人。
+/// Each person's own microphone effects (`SingerPrefs.fx`) and queue limit, shared by all rooms.
+/// `dirty` is those not yet written to the database.
 #[derive(Default)]
 pub struct Voices(Mutex<(HashMap<Id, VoiceFx>, HashSet<Id>)>, Mutex<HashMap<Id, u32>>);
 impl Voices {
-    /// 房主替這個帳號設定的待唱上限，0 是不限。
+    /// The queue limit the room owner set for this account; 0 means unlimited.
     pub fn limit(&self, id: &str) -> Option<u32> {
         self.1.lock().unwrap_or_else(|e| e.into_inner()).get(id).copied()
     }
@@ -187,7 +206,7 @@ impl Voices {
     pub fn get(&self, id: &str) -> Option<VoiceFx> {
         self.lock().0.get(id).cloned()
     }
-    /// 與資料庫一致的值。
+    /// A value that matches the database.
     pub fn set(&self, id: &str, fx: Option<VoiceFx>) {
         let mut g = self.lock();
         match fx {
@@ -199,7 +218,7 @@ impl Voices {
             }
         }
     }
-    /// 唱歌時調整的值，稍後存檔。
+    /// A value adjusted while singing, saved later.
     fn edit(&self, id: &str, fx: VoiceFx) {
         let mut g = self.lock();
         g.0.insert(id.into(), fx);
@@ -211,7 +230,7 @@ impl Voices {
         d.into_iter().filter_map(|i| g.0.get(&i).cloned().map(|f| (i, f))).collect()
     }
 }
-/// 某支麥克風正套用歌手自己的效果；唱完還原成 `base`。
+/// A microphone currently using the singer's own effects; restored to `base` after the song.
 struct Borrowed {
     by: Id,
     applied: VoiceFx,
@@ -220,46 +239,51 @@ struct Borrowed {
 
 pub struct Conn {
     pub out: Arc<Outbox>,
-    /// 每次重連加 1，舊連線結束時不會誤把新連線標成離線。
+    /// Incremented on each reconnect, so an old connection ending does not mark the new one offline
+    /// by mistake.
     pub epoch: u64,
-    /// 用戶端自選重連碼的雜湊。
+    /// Hash of the reconnect key chosen by the client.
     pub resume: Option<String>,
     pub role: Role,
-    /// 以 API 憑證連線：權限不會超過成員。
+    /// Connected with an API token: permissions never exceed a member's.
     api: bool,
-    /// 沒有登入時的來源位址，用來計算點歌數量。
+    /// Source address when not signed in, used to count song requests.
     from: Option<String>,
-    /// 從別的裝置遙控；主機關閉手機遙控時斷線。
+    /// Remote control from another device; disconnected when the host turns phone remotes off.
     phone: bool,
     joined: u64,
     lost_at: Option<f64>,
-    /// 還能送幾個反應，與上次計算的時間。
+    /// How many reactions can still be sent, and when this was last computed.
     reactions: (f64, f64),
 }
-/// 個人偏好，換歌時套用。
+/// Personal preferences, applied on song change.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct ItemPrefs {
     pub guide: Option<f32>,
     pub fill_in: Option<bool>,
-    /// 有人自己決定過要不要錄音，之後換人也不改回預設。
+    /// Someone has decided about recording themselves, so changing singers later does not revert to
+    /// the default.
     pub record_set: bool,
-    /// 這首歌裡退出錄音的人，換下來再換回去也一樣。
+    /// People who opted out of recording for this song; being swapped out and back in does not
+    /// change that.
     pub refused: HashSet<Id>,
-    /// 這首歌裡同意錄音的人，不論個人設定。
+    /// People who agreed to be recorded for this song, regardless of their personal settings.
     pub accepted: HashSet<Id>,
 }
-/// 在舞台上親手調過的導唱音量與補唱。`was` 是當時的個人設定，之後改了個人設定就以設定為準。
+/// Guide vocal volume and vocal assist adjusted by hand on the stage. `was` is the personal setting
+/// at the time; if the personal setting is changed later, it takes precedence.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Tuned {
     was: (Option<f32>, Option<bool>),
     now: (f32, bool),
 }
-/// 最多記住幾組歌手的調整。
+/// How many singer adjustments are remembered at most.
 const MAX_TUNED: usize = 200;
-/// 拿掉還在準備的歌之後，這段時間內可以復原；過了就停止準備。
+/// After removing a song still being prepared, it can be undone within this time; after that,
+/// preparation stops.
 const UNDO_PREPARING_MS: f64 = 60_000.0;
-/// 這首歌是誰在唱；沒有登入的人不分。
+/// Who is singing this song; people who are not signed in are not told apart.
 fn who(i: &QueueItem) -> String {
     i.singers
         .iter()
@@ -283,79 +307,91 @@ pub struct RoomInner {
     pub dirty: bool,
     pub empty_since: Option<f64>,
     pub prefs: HashMap<Id, ItemPrefs>,
-    /// 最後一次親手調的導唱音量與補唱。`StageTuning::Stage` 時所有人都用這個值。
+    /// The last guide vocal volume and vocal assist adjusted by hand. With `StageTuning::Stage`,
+    /// everyone uses this value.
     pub tuned: Option<(f32, bool)>,
-    /// 每個人（或每組人）唱歌時調過的值。`StageTuning::Person` 時只用在他們自己的歌。
+    /// Values each person (or group) adjusted while singing. With `StageTuning::Person`, they apply
+    /// only to their own songs.
     pub tuned_by: HashMap<String, Tuned>,
-    /// 有人親手排過位置的歌（插播、拖曳）。切換點歌順序時留在原位。
+    /// Songs someone has positioned by hand (play next, drag). They stay in place when the queue
+    /// order mode is switched.
     pub pinned: HashSet<Id>,
-    /// 目前清單採用的規則；剛啟動時還不知道。
+    /// The rule the current queue uses; not yet known right after startup.
     fair: Option<bool>,
     counter: u64,
     timer: Option<(Timer, f64)>,
-    /// 使用者在準備階段按了暫停，等他按播放。
+    /// The user paused during the ready phase; wait for them to press play.
     hold: bool,
     command_at: f64,
-    /// 目前這首歌第一句的時間；引擎載入譜面後才知道。
+    /// Time of the current song's first line; known only after the engine loads the chart.
     sings_at: Option<(Id, f64)>,
     finished: HashSet<Id>,
     pub results: Vec<Performance>,
     last: Option<QueueItem>,
-    /// 目前與上一首的這一次演唱。重唱是新的一次，錄音才不會疊在一起。
+    /// The take ids of the current and previous songs. Singing again is a new take, so recordings
+    /// do not pile onto each other.
     takes: HashMap<Id, Id>,
     last_broadcast: f64,
     borrowed: HashMap<String, Borrowed>,
-    /// 麥克風本身的效果或音量改過，還沒寫進設定檔。
+    /// A microphone's own effects or volume changed and are not yet written to the settings file.
     pub mics_dirty: bool,
     pub history: Vec<HistoryItem>,
     undo: Vec<Undo>,
-    /// 目前這首唱到最後，不是被切掉。
+    /// The current song was sung to the end, not cut off.
     sung: bool,
-    /// 提早結束，正在等引擎交出成績和錄音。
+    /// Ended early, waiting for the engine to hand over scores and recordings.
     cut: bool,
-    /// 引擎載入失敗，不會有成績。
+    /// The engine failed to load it, so there will be no score.
     broken: bool,
-    /// 按了立即播放的歌：前一首的成績看完就開始，不倒數。
+    /// A song for which play now was pressed: it starts once the previous song's score has been
+    /// viewed, without a countdown.
     rush: Option<Id>,
-    /// 被移出的人：帳號編號或重連碼雜湊，與到期時間。
+    /// Removed people: profile id or reconnect key hash, and expiry time.
     blocked: Vec<(String, f64)>,
-    /// 沒有登入的人點的歌：成員編號與來源位址。
+    /// Songs requested by people who are not signed in: member id and source address.
     origins: HashMap<Id, (Id, String)>,
-    /// 準備失敗的匯入工作。位置還留著，但是不占點歌的人的名額。
+    /// Import jobs that failed to prepare. Their places are kept but do not use up the requester's
+    /// quota.
     stuck: HashSet<Id>,
-    /// 換掉的房號。原本就在裡面的人斷線後，仍能以舊房號接回來。
+    /// Replaced room codes. People who were already inside can still reconnect with an old code
+    /// after dropping.
     pub old_codes: Vec<String>,
-    /// 每個人的手機麥克風設定 (喇叭, 靜音)，手機重新接上時沿用。
+    /// Each person's phone microphone settings (speaker, mute), reused when the phone reconnects.
     phones: HashMap<Id, (bool, bool)>,
-    /// 主畫面離線當時的連線序號：之後才加入的舞台可以立刻接手，原本就在的要等一下。
+    /// The connection sequence number when the main screen went offline: stages that join later can
+    /// take over at once, while ones already there have to wait a while.
     main_left: u64,
-    /// 主畫面重新連上的時間。聲音可能一直沒停，所以它回報的第一個位置優先。
+    /// When the main screen reconnected. Its audio may never have stopped, so the first position it
+    /// reports takes precedence.
     main_back: Option<f64>,
-    /// `Together`：這首歌以前的總分，還沒加上這一首。
+    /// `Together`: the totals so far for this song, not yet including this performance.
     pub before: Vec<Standing>,
-    /// `Together`：已經查過誰同意錄音的那份名單：項目編號與每個人。
+    /// `Together`: the list whose recording consent has already been looked up: item id and each
+    /// person.
     asked: Option<(Id, Vec<Id>)>,
-    /// `Together`：看完成績、回到等待室的人。
+    /// `Together`: people who have seen the score and returned to the waiting room.
     back: HashSet<Id>,
 }
-/// 兩次定時器之間的時鐘異常：系統時間多走或少走了多少，與電腦是不是睡過。
+/// A clock anomaly between two timer ticks: how much the system time ran ahead or behind, and
+/// whether the computer slept.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Gap {
     pub shift: f64,
     pub slept: bool,
 }
-/// `wall` 是系統時間的差，`real` 是單調時鐘的差；有的平台睡眠時單調時鐘不走，所以兩個都看。
+/// `wall` is the difference in system time and `real` in the monotonic clock; on some platforms the
+/// monotonic clock stops during sleep, so both are checked.
 pub fn clock_gap(wall: f64, real: f64) -> Option<Gap> {
     if wall.max(real) > SLEPT_MS {
         return Some(Gap { shift: wall, slept: true });
     }
     ((wall - real).abs() > CLOCK_STEP_MS).then_some(Gap { shift: wall - real, slept: false })
 }
-/// 需要在鎖外執行的事。
+/// Things that must be done outside the lock.
 #[derive(Debug, PartialEq)]
 pub enum Effect {
     Played(Id),
-    /** 一起唱的名單變了，要查誰同意錄音 */
+    /** The list of people singing together changed; look up who consents to recording */
     Cast,
 }
 
@@ -365,7 +401,7 @@ pub struct Join {
     pub role: Role,
     pub api: bool,
     pub from: Option<String>,
-    /** 從別的裝置遙控 */
+    /** Remote control from another device */
     pub phone: bool,
     pub resume: Option<String>,
     pub out: Arc<Outbox>,
@@ -466,8 +502,9 @@ impl RoomInner {
         }
     }
 
-    // ---- 送訊息 ----
-    /// 派對規則與防嘯叫跟著設定更新，讓畫面知道哪些操作可用。
+    // ---- Sending messages ----
+    /// Party rules and howl suppression are updated along with the settings, so the screen knows
+    /// which operations are available.
     pub fn sync_settings(&mut self, ctx: &Ctx) {
         let guard = if self.is_local { ctx.feedback_guard } else { self.room.feedback.setting };
         let shared = self.is_local && ctx.shared_mic;
@@ -509,7 +546,7 @@ impl RoomInner {
             self.room.feedback.active.clear();
         }
     }
-    /// 引擎開始或停止壓制某支麥克風的嘯叫。
+    /// The engine started or stopped suppressing howling on a microphone.
     pub fn feedback(&mut self, mic: &str, active: bool) {
         let a = &mut self.room.feedback.active;
         if a.iter().any(|m| m == mic) == active
@@ -525,7 +562,7 @@ impl RoomInner {
         self.changed();
     }
     pub fn changed(&mut self) {
-        // 麥克風拿掉後，壓制嘯叫的標示也跟著消失。
+        // When a microphone is removed, its howl suppression indicator goes away too.
         let r = &mut self.room;
         r.feedback.active.retain(|a| r.mics.iter().any(|m| &m.id == a));
         self.room.revision += 1.0;
@@ -539,7 +576,7 @@ impl RoomInner {
         self.conns.values().filter(|c| c.lost_at.is_none())
     }
     fn transport_changed(&mut self, except: Option<&str>) {
-        // 舞台回報位置（except 有值）不需要存檔
+        // A stage reporting its position (except has a value) does not need saving
         if except.is_none() {
             self.dirty = true;
         }
@@ -582,7 +619,7 @@ impl RoomInner {
         }
     }
 
-    // ---- 成員 ----
+    // ---- Members ----
     pub fn member(&self, id: &str) -> Option<&Member> {
         self.room.members.iter().find(|m| m.id == id)
     }
@@ -593,7 +630,7 @@ impl RoomInner {
         self.live().count()
     }
 
-    /// 加入或重連。回傳 (成員 id, 連線序號)。
+    /// Join or reconnect. Returns (member id, connection sequence number).
     pub fn join(&mut self, j: Join, now: f64) -> Res<(Id, u64)> {
         self.blocked.retain(|b| b.1 > now);
         let keys = [j.resume.as_ref(), j.profile.as_ref().map(|p| &p.id)];
@@ -605,7 +642,8 @@ impl RoomInner {
         let by_key = j.resume.as_ref().and_then(|k| {
             self.conns.iter().find(|(_, c)| c.resume.as_ref() == Some(k)).map(|(id, _)| id.clone())
         });
-        // 同一個重連碼換了帳號或登出：當成另一個人，舊的身分、主持權與麥克風都不沿用。
+        // The same reconnect key switched accounts or signed out: treat it as another person,
+        // without carrying over the old identity, host role or microphone.
         let by_key = by_key.filter(|id| {
             let old = self
                 .member(id)
@@ -621,7 +659,8 @@ impl RoomInner {
             }
             same
         });
-        // 沒有重連碼時，同一帳號、同類型且已離線的成員視為同一人。
+        // Without a reconnect key, an offline member with the same account and client kind is
+        // treated as the same person.
         let found = by_key.or_else(|| {
             let pid = j.profile.as_ref().map(|p| &p.id)?;
             self.room
@@ -650,7 +689,8 @@ impl RoomInner {
                     && self.room.host.as_ref() == Some(&id)
                     && let Some(lost) = self.conns.get(&id).and_then(|c| c.lost_at)
                 {
-                    // 離開期間有人跳轉或暫停時以指令為準，剛回來時回報的舊位置不採用。
+                    // If someone seeked or paused while it was away, the command wins and the old
+                    // position reported on return is not used.
                     if self.command_at > lost {
                         self.command_at = now;
                     } else {
@@ -722,7 +762,8 @@ impl RoomInner {
         self.changed();
         Ok((id, epoch))
     }
-    /// 舞台與擁有者一定進得來；成員不會被訪客擠掉。額滿時先讓出已經離線的訪客的位置。
+    /// Stages and the owner can always get in; members are not crowded out by guests. When full,
+    /// first free the places of guests who are already offline.
     fn make_room(&mut self, kind: ClientKind, role: Role) -> Res<()> {
         if kind == ClientKind::Stage || role == Role::Owner {
             return Ok(());
@@ -753,7 +794,8 @@ impl RoomInner {
         };
         c.lost_at = Some(now);
         if self.is_authority(id) {
-            // 舞台重新整理網頁時，歌曲停在原處等它回來。
+            // While the stage reloads its page, the song stays where it was and waits for it to
+            // return.
             let p = self.position(now);
             self.anchor(p, now);
         }
@@ -777,12 +819,15 @@ impl RoomInner {
         self.room.members.retain(|m| m.id != id);
         self.normalize_order();
     }
-    /// 本機房間的 host 就是負責播放聲音的舞台；線上房間的 host 是主持人。
+    /// The host of the local room is the stage that plays the audio; the host of an online room is
+    /// the person running it.
     fn elect_host(&mut self, now: f64) {
         let ok = |s: &Self, id: &str| {
             s.conns.get(id).is_some_and(|c| c.lost_at.is_none_or(|t| now - t < HOST_HANDOVER_MS))
         };
-        // 主畫面重新整理時等它回來，聲音才不會跑到別的畫面。這時才打開的舞台例外：多半就是換一個分頁重開。
+        // While the main screen reloads, wait for it so the audio does not jump to another screen.
+        // A stage opened at this time is the exception: it is most likely the same one reopened in
+        // another tab.
         if self.is_local
             && let Some(h) = &self.room.host
             && self.conns.get(h).is_some_and(|c| c.lost_at.is_some())
@@ -806,7 +851,7 @@ impl RoomInner {
             && ok(self, h)
             && (!self.is_local || self.member(h).is_some_and(|m| m.kind == ClientKind::Stage))
         {
-            // 房主本人連進來時把主持權還給他。
+            // When the room owner connects, give the host role back to them.
             let creator_here = |s: &Self| {
                 s.room
                     .members
@@ -855,7 +900,8 @@ impl RoomInner {
             self.room.members[i].order = n.min(255) as u8;
         }
     }
-    /// Chain 模式每人伴奏要晚多少：前面每一棒延遲的總和。
+    /// How late each person's backing track is in Chain mode: the sum of the delays of all earlier
+    /// legs.
     pub fn chain(&self) -> Vec<(Id, u8, f64)> {
         let mut v: Vec<&Member> = self
             .room
@@ -876,11 +922,11 @@ impl RoomInner {
             .collect()
     }
 
-    // ---- 權限 ----
+    // ---- Permissions ----
     fn role(&self, id: &str) -> Role {
         self.conns.get(id).map_or(Role::Guest, |c| c.role)
     }
-    /// 成員以上、舞台、線上房間的主持人。
+    /// Members and above, the stage, and the host of an online room.
     pub fn can_manage(&self, id: &str) -> bool {
         self.role(id) != Role::Guest
             || self.member(id).is_some_and(|m| m.kind == ClientKind::Stage)
@@ -913,8 +959,10 @@ impl RoomInner {
             err(ErrorCode::Forbidden, "only members can do this")
         }
     }
-    /// 不受派對規則限制的人：房主、主機上沒有登入的畫面、線上房間的主持人。
-    /// 成員也能在自己的裝置打開舞台，所以登入成員的舞台照成員的權限。
+    /// People not bound by party rules: the room owner, a screen on the host with no sign-in, and
+    /// the host of an online room.
+    /// Members can also open a stage on their own device, so a signed-in member's stage follows the
+    /// member's permissions.
     fn is_host(&self, id: &str) -> bool {
         self.role(id) == Role::Owner
             || (self.role(id) == Role::Guest
@@ -932,11 +980,12 @@ impl RoomInner {
     fn need(&self, id: &str, level: PartyLevel, what: &str) -> Res<()> {
         if self.allowed(id, level) { Ok(()) } else { err(ErrorCode::Forbidden, what) }
     }
-    /// 別人的歌依派對規則；自己點的或自己唱的一律可以。
+    /// Other people's songs follow the party rules; songs you requested or are singing are always
+    /// allowed.
     fn need_item(&self, id: &str, item: &QueueItem, level: PartyLevel) -> Res<()> {
         if self.involved(id, item) { Ok(()) } else { self.need(id, level, "not your item") }
     }
-    /// 改變正在唱的歌聽起來的樣子。
+    /// Changing how the song being sung sounds.
     fn need_control(&self, id: &str, ctx: &Ctx) -> Res<()> {
         if self.room.current.as_ref().is_some_and(|i| self.involved(id, i)) {
             Ok(())
@@ -961,7 +1010,9 @@ impl RoomInner {
             _ => {}
         }
     }
-    /// 不在這個房間裡的人請它暫停，例如自己進了線上房間而主機還在播歌。規則和在房間裡一樣；`here` 是主機上的畫面。
+    /// Someone not in this room asks it to pause, for example after entering an online room while
+    /// the host is still playing. The rules are the same as inside the room; `here` means a screen
+    /// on the host.
     pub fn pause_from_away(&mut self, who: Option<&Profile>, here: bool, ctx: &Ctx) -> Res<()> {
         let mine = who.is_some_and(|p| {
             self.room.current.as_ref().is_some_and(|c| {
@@ -982,7 +1033,7 @@ impl RoomInner {
         self.pause(ctx.now);
         Ok(())
     }
-    /// 會打斷正在唱的人的動作。
+    /// Actions that interrupt the person singing.
     fn need_disrupt(&self, id: &str, ctx: &Ctx) -> Res<()> {
         if self.room.current.as_ref().is_some_and(|i| self.involved(id, i)) {
             Ok(())
@@ -991,7 +1042,7 @@ impl RoomInner {
         }
     }
 
-    // ---- 時鐘 ----
+    // ---- Clock ----
     pub fn position(&self, now: f64) -> f64 {
         self.room.transport.position_at(now)
     }
@@ -1001,7 +1052,7 @@ impl RoomInner {
             position.clamp(-LEAD_MS * self.room.transport.rate as f64, max);
         self.room.transport.at = now;
     }
-    /// 引擎載入了譜面。沒有歌詞也沒有音的歌不用等。
+    /// The engine has loaded the chart. A song with neither lyrics nor notes does not need to wait.
     pub fn set_sings_at(&mut self, item: &str, chart: Option<&Chart>) {
         let first = chart.and_then(|c| {
             c.lines
@@ -1013,12 +1064,14 @@ impl RoomInner {
         });
         self.sings_at = first.map(|t| (item.into(), t));
     }
-    /// 從頭開始時要先等多久，以歌曲的毫秒計。這段時間位置是負的，歌詞和音高照樣前進，到 0 才出聲。
+    /// How long to wait when starting from the beginning, in song milliseconds. The position is
+    /// negative during this time, lyrics and pitch advance as usual, and sound starts at 0.
     fn lead(&self) -> f64 {
         let first = self.sings_at.as_ref().filter(|(i, _)| self.is_current(i)).map(|x| x.1);
         first.map_or(0.0, |t| (LEAD_MS * self.room.transport.rate as f64 - t.max(0.0)).max(0.0))
     }
-    /// 聲音由誰播放：本機模式是 host 舞台；線上模式各播各的，以伺服器時鐘為準。
+    /// Who plays the audio: in local mode, the host stage; in online mode, each plays its own,
+    /// following the server clock.
     fn authority(&self) -> Option<&str> {
         if self.room.mode != RoomMode::Local {
             return None;
@@ -1038,9 +1091,9 @@ impl RoomInner {
                 .any(|m| m.connected && matches!(m.kind, ClientKind::Stage | ClientKind::Singer))
     }
 
-    // ---- 流程 Idle → Ready → Singing → Result → 下一首 ----
+    // ---- Flow Idle → Ready → Singing → Result → next song ----
     fn arm_start(&mut self, now: f64) {
-        // 一起唱要等每個人按準備，見 `together`。
+        // Singing together waits for everyone to press ready; see `together`.
         if self.together() {
             return;
         }
@@ -1049,10 +1102,10 @@ impl RoomInner {
             self.timer = Some((Timer::Start, now + s as f64 * 1000.0));
         }
     }
-    /// 換到下一首。沒有歌時回到 Idle。
+    /// Move to the next song. Return to Idle when there are none.
     fn advance(&mut self, ctx: &Ctx, force: bool) {
         if let Some(c) = &self.room.current {
-            // 一次性點歌的成績不存檔，所以沒有編號可查。
+            // Scores of one-off requests are not saved, so there is no id to look up.
             let performances = if c.song.temporary {
                 vec![]
             } else {
@@ -1098,14 +1151,15 @@ impl RoomInner {
         if !(self.flows(ctx) || force || rush) {
             return;
         }
-        // 還在準備的歌留在原來的位置，先唱後面的。
+        // Songs still being prepared stay where they are; sing the ones behind them first.
         let Some(at) = self.room.queue.iter().position(|i| i.job_id.is_none()) else { return };
         let mut item = self.room.queue.remove(at);
         item.scoring &= ctx.scoring;
         for u in &mut self.undo {
             u.order.retain(|x| *x != item.id);
         }
-        // 導唱音量與補唱：整個舞台共用時沿用最後調的值；否則用這個人自己的，不沿用上一位的。
+        // Guide vocal volume and vocal assist: when the whole stage shares them, keep the last
+        // adjusted values; otherwise use this person's own, not the previous singer's.
         let d = &ctx.party.singer_defaults;
         let mut v = (d.guide_level, d.fill_in);
         match ctx.party.stage_tuning {
@@ -1141,11 +1195,12 @@ impl RoomInner {
         self.room.current = Some(item);
         self.room.phase = RoomPhase::Ready;
     }
-    /// 點歌的人在個人設定裡的導唱音量與補唱。
+    /// The requester's guide vocal volume and vocal assist from their personal settings.
     fn wishes(&self, item: &str) -> (Option<f32>, Option<bool>) {
         self.prefs.get(item).map_or((None, None), |p| (p.guide, p.fill_in))
     }
-    /// 有人親手調了導唱音量或補唱：下次輪到同樣的人，或整個舞台共用時的下一首，都照這樣。
+    /// Someone adjusted the guide vocal volume or vocal assist by hand: apply it the next time the
+    /// same people are up, or to the next song when the whole stage shares it.
     fn keep_tuning(&mut self, how: StageTuning) {
         let now = (self.room.transport.mix.lead, self.room.transport.fill_in);
         match (how, &self.room.current) {
@@ -1161,7 +1216,8 @@ impl RoomInner {
         }
         self.dirty = true;
     }
-    /// 伺服器重新啟動：目前歌曲從頭開始，等使用者按播放。
+    /// Server restart: the current song starts from the beginning and waits for someone to press
+    /// play.
     pub fn restore(
         &mut self,
         queue: Vec<QueueItem>,
@@ -1181,7 +1237,8 @@ impl RoomInner {
     fn show_history(&mut self) {
         self.room.history = self.history.iter().take(HISTORY_SENT).cloned().collect();
     }
-    /// 這首歌最後一次在這個房間出現的時間；還在清單上或能復原時是現在。
+    /// When this song was last in this room; now, if it is still in the queue or can be restored by
+    /// undo.
     pub fn last_seen(&self, song: &str, now: f64) -> Option<f64> {
         let busy = self
             .room
@@ -1202,7 +1259,7 @@ impl RoomInner {
     pub fn sings(&self, song: &str) -> bool {
         self.room.current.as_ref().is_some_and(|i| i.song.id == song)
     }
-    /// 這個人點了這首，而且正在唱或在清單裡。
+    /// This person requested the song, and it is being sung or is in the queue.
     pub fn requested(&self, song: &str, who: &str) -> bool {
         self.room
             .queue
@@ -1210,15 +1267,16 @@ impl RoomInner {
             .chain(&self.room.current)
             .any(|i| i.song.id == song && i.requested_by.as_ref().is_some_and(|p| p.id == who))
     }
-    /// 正在播放，或在待唱清單裡。
+    /// Being played, or in the queue.
     pub fn uses(&self, song: &str) -> bool {
         self.room.queue.iter().chain(&self.room.current).any(|i| i.song.id == song)
     }
-    /// 包含完整演唱紀錄的房間狀態。
+    /// Room state including the full performance history.
     pub fn full(&self) -> Room {
         Room { history: self.history.clone(), ..self.room.clone() }
     }
-    /// 沒指定麥克風的歌手：先用綁定給他的，再依序分配空的。共用一支時所有人都用同一支。
+    /// Singers with no assigned microphone: first use the one bound to them, then hand out free
+    /// ones in order. With a single shared one, everyone uses it.
     fn assign_mics(&self, item: &mut QueueItem) {
         let mut used: HashSet<String> =
             item.singers.iter().filter_map(|s| s.mic_id.clone()).collect();
@@ -1241,7 +1299,8 @@ impl RoomInner {
             item.singers.iter_mut().for_each(|s| s.mic_id = one.clone());
             return;
         }
-        // 麥克風傳來傳去時，固定給某人的那支在他沒唱的歌也要能用；手機只屬於本人。
+        // When microphones are passed around, one fixed to a person must still be usable for songs
+        // they are not singing; a phone belongs only to its owner.
         let here: HashSet<String> =
             item.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
         let idle = |m: &MicConfig| {
@@ -1262,7 +1321,8 @@ impl RoomInner {
                 s.mic_id = Some(m.id.clone());
             }
         }
-        // 接力時麥克風不夠就傳著唱，照句子分得出是誰。手機只給本人。
+        // In a relay without enough microphones they are passed around, and the lines show who is
+        // who. Phones are given only to their owners.
         if item.relay.is_some() && item.singers.iter().any(|s| s.mic_id.is_none()) {
             let pass: Vec<&&MicConfig> = mics.iter().filter(|m| m.device_id != PHONE).collect();
             for (n, s) in item.singers.iter_mut().filter(|s| s.mic_id.is_none()).enumerate() {
@@ -1295,8 +1355,10 @@ impl RoomInner {
         self.room.starts_at = None;
         self.tally();
     }
-    /// 提早結束：跳到歌曲結尾，之後和唱完一樣，由引擎交出到這裡為止的成績和錄音。
-    /// 還沒開始唱、沒有人能交成績，或已經在等的時候再按一次，傳回 false，直接換下一首。
+    /// End early: jump to the end of the song, after which, as with a finished song, the engine
+    /// hands over scores and recordings up to that point.
+    /// Returns false if singing has not started, nobody can submit a score, or it is pressed again
+    /// while already waiting, and the next song starts right away.
     fn cut_short(&mut self, ctx: &Ctx) -> bool {
         let Some(c) = self
             .room
@@ -1325,7 +1387,7 @@ impl RoomInner {
         self.timer = Some((Timer::Collect, now + CUT_MS));
         true
     }
-    /// 演唱結束。沒有成績就直接換下一首。
+    /// The performance has ended. With no score, move straight to the next song.
     fn finish(&mut self, ctx: &Ctx, fx: &mut Vec<Effect>) {
         let Some(cur) = &self.room.current else { return };
         if !self.cut {
@@ -1335,7 +1397,7 @@ impl RoomInner {
         let p = self.position(ctx.now);
         self.anchor(p, ctx.now);
         self.room.transport.playing = false;
-        // 不評分的歌沒有成績畫面。
+        // Unscored songs have no score screen.
         let none = self.results.iter().all(|p| p.score.is_none());
         if none || self.result_ms(ctx) == 0.0 {
             if !none {
@@ -1360,8 +1422,8 @@ impl RoomInner {
         self.changed();
     }
 
-    // ---- 點歌 ----
-    /// 公平輪替：每人的第 n 首排在所有人的第 n 首之後、第 n+1 首之前。
+    // ---- Song requests ----
+    /// Fair rotation: each person's nth song goes after everyone's nth song and before the (n+1)th.
     fn fair_index(&self, who: &str) -> usize {
         let key = |i: &QueueItem| i.requested_by.as_ref().map(|p| p.id.clone()).unwrap_or_default();
         let mut count: HashMap<String, usize> = HashMap::new();
@@ -1378,8 +1440,11 @@ impl RoomInner {
         let mine = count.get(who).copied().unwrap_or(0);
         rounds.iter().position(|r| *r > mine).unwrap_or(rounds.len())
     }
-    /// 切換「輪流」與「照點歌順序」時，把等待中的歌重新排好。親手排過位置的留在原來的第幾首，其他的依規則填滿空位：
-    /// 輪流時每次取目前輪到最少次的人最早點的一首，和 `fair_index` 逐首加入的結果相同；否則依點歌時間。
+    /// Reorder waiting songs when switching between "take turns" and "request order".
+    /// Hand-positioned songs keep their place number, and the rest fill the gaps by rule:
+    /// when taking turns, pick each time the earliest song of whoever has had the fewest turns so
+    /// far, which matches adding songs one by one with `fair_index`; otherwise order by request
+    /// time.
     fn rearrange(&mut self, fair: bool) {
         let mut order: Vec<usize> = (0..self.room.queue.len())
             .filter(|i| !self.pinned.contains(&self.room.queue[*i].id))
@@ -1420,7 +1485,8 @@ impl RoomInner {
             std::mem::take(&mut self.room.queue).into_iter().map(Some).collect();
         self.room.queue = to.into_iter().filter_map(|i| old[i].take()).collect();
     }
-    /// `by` 是點歌的成員。匯入完成時他可能已經離開，這時由 `trusted` 決定是否受訪客的限制。
+    /// `by` is the requesting member. They may have left by the time an import finishes, in which
+    /// case `trusted` decides whether guest restrictions apply.
     pub fn enqueue(
         &mut self,
         by: Option<&str>,
@@ -1437,7 +1503,8 @@ impl RoomInner {
         self.changed();
         Ok(())
     }
-    /// 整張歌單，一次更新。能加幾首就加幾首；一首都加不進去才算錯誤。
+    /// A whole playlist in one update. Add as many as possible; it is an error only if none can be
+    /// added.
     pub fn enqueue_all(
         &mut self,
         by: &str,
@@ -1462,8 +1529,10 @@ impl RoomInner {
         self.changed();
         Ok(n)
     }
-    /// 這個人現在能不能再點一首。`waiting` 是他還在匯入、之後會自動點的歌。
-    /// 上限對成員與訪客都有效；房主、主機的畫面、線上房間的主持人不受限。
+    /// Whether this person can request another song now. `waiting` is their songs still importing
+    /// that will be queued automatically.
+    /// The limit applies to members and guests; the room owner, screens on the host and the host of
+    /// an online room are exempt.
     pub fn may_queue(
         &self,
         by: Option<&str>,
@@ -1485,7 +1554,8 @@ impl RoomInner {
         if ctx.party.max_queue.is_some_and(|n| self.room.queue.len() + waiting >= n as usize) {
             return err(ErrorCode::QueueFull, "queue is full");
         }
-        // 能暫停點歌的人自己不受影響，但是訪客一律要等，否則開放給所有人時等於沒有作用。
+        // Someone who can pause requests is not affected, but guests always have to wait; otherwise
+        // it would have no effect when open to everyone.
         if self.room.queue_locked
             && (ctx.party.can_lock == PartyLevel::Owner
                 || !(account || by.is_some_and(|b| self.can_manage(b))))
@@ -1493,7 +1563,8 @@ impl RoomInner {
             return err(ErrorCode::QueueLocked, "queue is locked");
         }
         let who = profile.map_or("", |p| p.id.as_str());
-        // 沒有登入的人可以隨意換名字，所以同一條連線、同一個位址點的都算。
+        // People who are not signed in can change names at will, so everything requested from the
+        // same connection or address counts.
         let origin = by.and_then(|b| Some((b, self.conns.get(b)?.from.as_ref()?)));
         let mine = self
             .room
@@ -1528,7 +1599,8 @@ impl RoomInner {
         }
         Ok(())
     }
-    /// 能不能把唱過的歌留在曲庫：主機的畫面，或能匯入到曲庫的人。
+    /// Whether sung songs may be kept in the library: a screen on the host, or someone who can
+    /// import into the library.
     fn may_keep(&self, id: &str, ctx: &Ctx) -> bool {
         let me = self.member(id).and_then(|m| m.profile.as_ref());
         match me.map(|p| p.role) {
@@ -1540,7 +1612,7 @@ impl RoomInner {
             }
         }
     }
-    /// 目前在房間裡、而且能點歌的某個人。
+    /// A given person who is in the room now and can request songs.
     pub fn present(&self, profile: &str) -> Option<&Member> {
         self.room.members.iter().find(|m| {
             m.connected
@@ -1570,10 +1642,11 @@ impl RoomInner {
             self.need(by, ctx.party.can_insert, "you cannot put songs first")?;
         }
         let mut item = item;
-        // 點歌時已經選好幾個人：沒有接力就是要一起唱，不套用房間的預設。
+        // Several people were already chosen at request time: no relay means they mean to sing
+        // together, so the room default does not apply.
         let mode = if item.singers.len() > 1 { RoomMode::Local } else { self.room.mode };
         let mut prefs = prefs;
-        // 點歌時就打開錄音，和之後才打開是同一件事。
+        // Turning recording on at request time is the same as turning it on later.
         if prefs.record_set && item.record {
             for s in item.singers.iter().filter_map(|s| s.profile.as_ref()) {
                 if s.id == who || by.is_some_and(|b| self.speaks_for(b, &s.id)) {
@@ -1601,8 +1674,9 @@ impl RoomInner {
         self.room.queue.insert(at, item);
         Ok(())
     }
-    // ---- 還在準備的歌 ----
-    /// 這個位置還要不要：在清單裡，或剛拿掉、還能復原。
+    // ---- Songs still being prepared ----
+    /// Whether this place is still wanted: it is in the queue, or was just removed and can still be
+    /// restored.
     pub fn wants(&self, item: &str, now: f64) -> bool {
         self.queued(item)
             || self
@@ -1613,7 +1687,7 @@ impl RoomInner {
     pub fn queued(&self, item: &str) -> bool {
         self.room.queue.iter().any(|i| i.id == item)
     }
-    /// 佔著位置的歌：(清單項目, 匯入工作)。
+    /// Songs holding a place: (queue item, import job).
     pub fn preparing(&self) -> Vec<(Id, Id)> {
         self.room
             .queue
@@ -1622,7 +1696,7 @@ impl RoomInner {
             .filter_map(|i| Some((i.id.clone(), i.job_id.clone()?)))
             .collect()
     }
-    /// 沒有要準備了：位置一起拿掉，也不能復原。
+    /// No longer to be prepared: remove the places too, with no undo.
     pub fn drop_preparing(&mut self, gone: impl Fn(&QueueItem) -> bool) {
         let n = self.room.queue.len();
         let keep = |i: &QueueItem| i.job_id.is_none() || !gone(i);
@@ -1634,7 +1708,8 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 準備到一半知道了更多（歌名、長度、封面），或失敗、重試。
+    /// More is known midway through preparation (title, duration, cover), or it failed or is
+    /// retrying.
     pub fn prepared(&mut self, job: &str, song: &Song, failed: bool) {
         if failed {
             self.stuck.insert(job.into());
@@ -1649,7 +1724,8 @@ impl RoomInner {
             .chain(self.undo.iter_mut().flat_map(|u| &mut u.removed))
             .filter(|i| i.job_id.as_deref() == Some(job))
         {
-            // 工作不知道長度與來源時，保留點歌當下寫的。
+            // When the job does not know the duration or source, keep what was written at request
+            // time.
             let source = if song.source.url.is_none() { &i.song.source } else { &song.source };
             let (title, artist) = if song.title.is_empty() {
                 (&i.song.title, &i.song.artist)
@@ -1676,7 +1752,8 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 可以唱了：歌放進原本的位置。點歌之後改過的調、歌手等都留著。位置已經不在時回 false。
+    /// Ready to sing: put the song in its original place. Key, singers and other changes made after
+    /// the request are all kept. Returns false if the place is gone.
     pub fn fill(&mut self, item: &str, song: Song, ctx: &Ctx) -> Res<bool> {
         let at = self.room.queue.iter().position(|i| i.id == item);
         let Some(i) = at
@@ -1715,7 +1792,7 @@ impl RoomInner {
         self.changed();
         Ok(true)
     }
-    /// 記下目前的清單，之後可以復原。
+    /// Remember the current queue so it can be restored later.
     fn remember(&mut self, by: &str, removed: Vec<QueueItem>) {
         if self.undo.len() >= UNDO_STEPS {
             self.undo.remove(0);
@@ -1730,7 +1807,7 @@ impl RoomInner {
         self.room.can_undo = true;
         self.prune_prefs();
     }
-    /// 個人偏好留到不可能再復原為止。
+    /// Personal preferences are kept until undo is no longer possible.
     fn prune_prefs(&mut self) {
         let keep: HashSet<&Id> = self
             .room
@@ -1755,7 +1832,7 @@ impl RoomInner {
         let Some(u) = self.undo.pop() else { return Ok(()) };
         self.pinned.retain(|p| !u.order.contains(p));
         self.pinned.extend(u.pinned);
-        // 之後才點的歌接在後面；已經唱掉的不會回來。
+        // Songs requested afterwards are appended; ones already sung do not come back.
         let mut have = std::mem::take(&mut self.room.queue);
         have.extend(u.removed);
         for x in &u.order {
@@ -1768,8 +1845,9 @@ impl RoomInner {
         Ok(())
     }
 
-    // ---- 指令 ----
-    /// 只觀看的人（包含唯讀憑證）能做的事。所有指令執行前都要先經過這裡。
+    // ---- Commands ----
+    /// What watchers (including read-only tokens) may do. Every command passes through here before
+    /// running.
     pub fn may_send(&self, id: &str, m: &ClientMessage) -> Res<()> {
         use ClientMessage as M;
         let Some(who) = self.member(id) else {
@@ -1787,11 +1865,12 @@ impl RoomInner {
             };
         if ok { Ok(()) } else { err(ErrorCode::Forbidden, "viewers cannot change anything") }
     }
-    /// 剛被請出去的人，還在匯入的歌不要再加進來。
+    /// Songs still importing for someone who was just removed must not be added.
     pub fn is_blocked(&self, profile: &str, now: f64) -> bool {
         self.blocked.iter().any(|b| b.0 == profile && b.1 > now)
     }
-    /// 換房號。裡面的人不受影響，會從房間狀態得到新的房號。
+    /// Change the room code. People inside are not affected and get the new code from the room
+    /// state.
     pub fn set_code(&mut self, code: String) {
         self.old_codes.push(std::mem::replace(&mut self.room.code, code));
         if self.old_codes.len() > 5 {
@@ -1799,7 +1878,8 @@ impl RoomInner {
         }
         self.changed();
     }
-    /// 剛才還在這裡的人帶著現在或以前的房號接回來：要有同一個重連碼與同一個帳號。
+    /// Someone who was just here reconnects with the current or a previous room code: the reconnect
+    /// key and account must both match.
     pub fn returning(&self, code: &str, resume: &str, profile: &str) -> bool {
         (self.room.code == code || self.old_codes.iter().any(|c| c == code))
             && self.conns.iter().any(|(i, c)| {
@@ -1810,8 +1890,9 @@ impl RoomInner {
                         .is_some_and(|p| p.id == profile)
             })
     }
-    /// 關閉以 API 憑證連線的人。
-    /// 主機關閉手機遙控。正在唱的歌不受影響，唱完才斷線。
+    /// Close connections made with API tokens.
+    /// The host turned phone remotes off. A song being sung is not affected, and they are
+    /// disconnected after it ends.
     pub fn close_phones(&self) {
         if self.room.phase == RoomPhase::Singing {
             return;
@@ -1832,7 +1913,7 @@ impl RoomInner {
             c.out.close();
         }
     }
-    /// 處理不需要資料庫的訊息。
+    /// Handle messages that do not need the database.
     pub fn apply(&mut self, id: &str, m: ClientMessage, ctx: &Ctx) -> Res<()> {
         use ClientMessage as M;
         let now = ctx.now;
@@ -1858,7 +1939,7 @@ impl RoomInner {
             | M::SetPhoneMic { .. }
             | M::Finished { .. } => return err(ErrorCode::InvalidInput, "unexpected message"),
             M::Play => {
-                // 按播放可能是跳過別人的成績，或替別人開始。
+                // Pressing play may skip someone's score or start someone else's song.
                 match self.room.phase {
                     RoomPhase::Idle | RoomPhase::Singing => {}
                     RoomPhase::Ready => self.need_control(id, ctx)?,
@@ -1904,7 +1985,8 @@ impl RoomInner {
                 if self.room.current.is_none() {
                     return err(ErrorCode::NotFound, "nothing is playing");
                 }
-                // 唱的時候歌詞改過，再唱一次才照新的句子分配。
+                // The lyrics were edited while singing; only singing again assigns by the new
+                // lines.
                 if self.room.phase == RoomPhase::Result
                     && let Some(c) = &mut self.room.current
                     && c.relay.is_some()
@@ -2029,7 +2111,7 @@ impl RoomInner {
                 if self.room.queue[i].job_id.is_some() {
                     return err(ErrorCode::SongNotReady, "song is still being prepared");
                 }
-                // 會切掉別人正在唱的歌或成績畫面，要有切歌權限。
+                // This would cut off someone's song or score screen, so it needs skip permission.
                 if self.room.phase != RoomPhase::Idle {
                     self.need_disrupt(id, ctx)?;
                 }
@@ -2089,7 +2171,8 @@ impl RoomInner {
                         return err(ErrorCode::InvalidInput, "the plan does not match the lyrics");
                     }
                 }
-                // 其他分法一律重新算，隨機每次都不同；改成自己分配時從現在的分法開始。
+                // Other division methods are always recomputed, and random differs every time;
+                // switching to manual assignment starts from the current division.
                 let old = item.relay.take().map(|r| r.plan).unwrap_or_default();
                 item.relay = relay.map(|r| Relay {
                     plan: match r.order {
@@ -2099,7 +2182,7 @@ impl RoomInner {
                     },
                     order: r.order,
                 });
-                // 這裡的 null 是真的要一起唱，不套用房間的預設。
+                // A null here really means singing together; the room default does not apply.
                 settle(
                     item,
                     &prefs,
@@ -2128,7 +2211,8 @@ impl RoomInner {
                             "recording is disabled in settings",
                         );
                     }
-                    // 打開的人同意錄自己，也能替他可以決定的人同意。接力裡退出的人不受影響。
+                    // The person turning it on agrees to be recorded, and may also agree for those
+                    // they can decide for. People who opted out of the relay are not affected.
                     let me = self
                         .member(id)
                         .and_then(|m| m.profile.as_ref())
@@ -2159,7 +2243,7 @@ impl RoomInner {
                 }
                 let mine =
                     self.member(id).and_then(|m| m.profile.as_ref()).is_some_and(|p| p.id == who);
-                // 任何人都能替別人退出，改回要錄只有本人可以。
+                // Anyone can opt others out; only the person themselves can turn recording back on.
                 if on && !self.speaks_for(id, &who) {
                     return err(ErrorCode::Forbidden, "only the singer can agree to be recorded");
                 }
@@ -2253,14 +2337,14 @@ impl RoomInner {
                     self.room.transport.key = k;
                     self.room.transport.rate = r;
                 }
-                // 唱到一半加入的人也要有麥克風，否則沒有音高與成績。
+                // People joining midway also need a microphone, or they get no pitch or score.
                 if recast && let Some(mut c) = self.room.current.take() {
                     self.assign_mics(&mut c);
                     self.room.current = Some(c);
                 }
                 self.changed();
             }
-            // 本機房間由 `handle_command` 寫進設定，再同步回來。
+            // In the local room, `handle_command` writes this to the settings, which sync back.
             M::SetFeedbackGuard { on } => {
                 self.need_admin(id)?;
                 if !self.is_local {
@@ -2278,7 +2362,8 @@ impl RoomInner {
                 if self.room.host.as_deref() == Some(id) {
                     return Ok(());
                 }
-                // 從現在的位置接著唱；原本的主畫面不在時，歌曲停在它離開的地方。
+                // Continue from the current position; if the original main screen is gone, the song
+                // stays where it left off.
                 let p = if self.authority().is_some() {
                     self.position(now)
                 } else {
@@ -2332,7 +2417,8 @@ impl RoomInner {
                         return err(ErrorCode::Forbidden, "latency is measured by the member");
                     }
                 }
-                // 順序決定誰在通話裡、接力排第幾：演唱者只能在沒有歌的時候改自己的，快開始時也不行。
+                // Order decides who is in the call and the relay turn: singers may only change
+                // their own when there is no song, and not when one is about to start.
                 let own = matches!(kind, ClientKind::Stage | ClientKind::Singer)
                     && matches!(self.room.phase, RoomPhase::Idle | RoomPhase::Result);
                 if order.is_some() && !own && !self.can_admin(id) {
@@ -2343,7 +2429,8 @@ impl RoomInner {
                     return err(ErrorCode::InvalidInput, "latency must be 0-5000 ms");
                 }
                 if let Some(to) = order {
-                    // 排到指定位置，其他人依序遞補，順序永遠連續不重複。
+                    // Move to the given position, with the others shifting in turn, so the order is
+                    // always consecutive without duplicates.
                     let mut ids: Vec<(u8, Id)> = self
                         .room
                         .members
@@ -2371,7 +2458,7 @@ impl RoomInner {
                 self.changed();
             }
             M::RemoveMember { member_id } => {
-                // 本機房間只有這台的舞台或擁有者能請人離開。
+                // In the local room, only this computer's stage or the owner may remove people.
                 let ok = self.role(id) == Role::Owner || self.room.host.as_deref() == Some(id);
                 if !ok {
                     return err(ErrorCode::Forbidden, "only the host can remove members");
@@ -2402,7 +2489,7 @@ impl RoomInner {
                 let Some(holder) = holder else {
                     return err(ErrorCode::NotFound, "microphone not found");
                 };
-                // 訪客只能拿空的麥克風給自己，或放掉自己的。
+                // A guest may only take a free microphone for themselves or release their own.
                 let own = (holder.is_none() && profile_id.is_some() && profile_id == me)
                     || (holder.is_some() && holder == me && profile_id.is_none());
                 if !own {
@@ -2458,7 +2545,8 @@ impl RoomInner {
                         let Some(s) = c.singers.iter_mut().find(|s| only || s.part == part) else {
                             return err(ErrorCode::NotFound, "nobody sings this part");
                         };
-                        // 手機只屬於本人；自己有麥克風時用自己的，由下面重新分配。
+                        // Phones belong only to their owners; someone with their own microphone
+                        // uses it, and the rest is reassigned below.
                         let keep = one.is_some()
                             || (!self
                                 .room
@@ -2503,7 +2591,8 @@ impl RoomInner {
                 let fx = fx.clamped();
                 let me = self.member(id).and_then(|m| m.profile.as_ref()).map(|p| p.id.clone());
                 match self.borrowed.get_mut(&mic_id) {
-                    // 歌手調的是自己的效果，記在個人設定；別人幫忙調的只到這首歌結束。
+                    // A singer adjusting their own effects is saved to their personal settings;
+                    // adjustments by others last only until this song ends.
                     Some(b) if me.as_ref() == Some(&b.by) => {
                         b.applied = fx.clone();
                         ctx.voices.edit(&b.by, fx.clone());
@@ -2528,7 +2617,7 @@ impl RoomInner {
                 self.changed();
             }
             M::Reaction { emoji } => {
-                // 只收代號，不能把文字送上舞台。
+                // Only codes are accepted, so no text can be put on the stage.
                 if !REACTIONS.contains(&emoji.as_str()) {
                     return err(ErrorCode::InvalidInput, "unknown reaction");
                 }
@@ -2586,7 +2675,7 @@ impl RoomInner {
         }
         Ok(())
     }
-    /// 麥克風目前的使用者，或能管理房間的人。
+    /// The microphone's current user, or someone who can manage the room.
     fn need_mic(&self, id: &str, mic: &str) -> Res<()> {
         let Some(m) = self.room.mics.iter().find(|m| m.id == mic) else {
             return err(ErrorCode::NotFound, "microphone not found");
@@ -2604,7 +2693,8 @@ impl RoomInner {
             err(ErrorCode::Forbidden, "not your microphone")
         }
     }
-    /// 讓麥克風效果符合目前的歌手：準備與演唱中用歌手自己的，唱完還原。每次動作後呼叫。
+    /// Make microphone effects match the current singers: use the singer's own while ready and
+    /// singing, and restore afterwards. Call after every action.
     pub fn sync_fx(&mut self, ctx: &Ctx) {
         let on = matches!(self.room.phase, RoomPhase::Ready | RoomPhase::Singing);
         let want: HashMap<String, (Id, VoiceFx)> = self
@@ -2645,7 +2735,7 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 麥克風本身的設定，不含歌手暫時套用的效果。
+    /// The microphones' own settings, without the effects singers temporarily apply.
     pub fn base_mics(&self) -> Vec<MicConfig> {
         self.room
             .mics
@@ -2676,7 +2766,8 @@ impl RoomInner {
     fn is_current(&self, id: &str) -> bool {
         self.room.current.as_ref().is_some_and(|c| c.id == id)
     }
-    /// 成績的 `take` 是哪個項目，包含剛唱完的。`take` 是項目編號加上這一次的編號；舊的成績只有項目編號。
+    /// Which item a score's `take` refers to, including the one just sung. `take` is the item id
+    /// plus an id for this run; older scores have only the item id.
     pub fn sung_item(&self, take: &str) -> Option<&QueueItem> {
         self.room.current.iter().chain(&self.last).chain(self.history.iter().map(|h| &h.item)).find(
             |i| {
@@ -2684,13 +2775,13 @@ impl RoomInner {
             },
         )
     }
-    /// 房主允許，而且正在準備或演唱的人沒有關掉。
+    /// The room owner allows it, and nobody preparing or singing has turned it off.
     fn takes_reactions(&self, ctx: &Ctx) -> bool {
         let sung = matches!(self.room.phase, RoomPhase::Ready | RoomPhase::Singing);
         ctx.party.reactions != ReactionLevel::Off
             && !(sung && self.room.current.as_ref().is_some_and(|c| !c.reactions))
     }
-    /// 送得太快的反應不採用。
+    /// Reactions sent too fast are ignored.
     fn may_react(&mut self, id: &str, now: f64) -> bool {
         let Some(c) = self.conns.get_mut(id) else { return false };
         let (left, at) = c.reactions;
@@ -2702,7 +2793,9 @@ impl RoomInner {
     fn prefs_of(&self, item: &str) -> ItemPrefs {
         self.prefs.get(item).cloned().unwrap_or_default()
     }
-    /// 能不能替這個人同意錄音：只有本人可以。沒有拿著手機的人用主機的畫面。`web/src/app/queue/queue.ts` 的 `mayRecord` 是同一套規則。
+    /// Whether this member may consent to recording on behalf of this person: only the person
+    /// themselves can. People without a phone use the host's screen. `mayRecord` in
+    /// `web/src/app/queue/queue.ts` is the same rule.
     fn speaks_for(&self, member: &str, who: &str) -> bool {
         let Some(m) = self.member(member) else { return false };
         let is = |m: &Member| m.profile.as_ref().is_some_and(|p| p.id == who);
@@ -2711,7 +2804,8 @@ impl RoomInner {
                 && m.kind == ClientKind::Stage
                 && !self.room.members.iter().any(|x| x.connected && x.id != member && is(x)))
     }
-    /// 這個人關掉「儲存錄音」：已經點的歌也不再錄他，正在唱的連同已經錄到的一起丟掉。
+    /// This person turned off "Save recordings": songs already requested no longer record them, and
+    /// for the one being sung, what has been recorded is discarded too.
     pub fn stop_recording(&mut self, who: &str) {
         let mut hit = false;
         for i in self
@@ -2740,7 +2834,8 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 開始唱以後不能重新分配句子，否則已經算過的分數對不起來。
+    /// Lines cannot be reassigned after singing starts, or scores already computed would no longer
+    /// match.
     fn may_divide(&self, item: &str) -> Res<()> {
         if self.is_current(item) && !matches!(self.room.phase, RoomPhase::Ready) {
             err(ErrorCode::Conflict, SUNG)
@@ -2748,7 +2843,7 @@ impl RoomInner {
             Ok(())
         }
     }
-    /// 有接力、而且可能要重新分配的歌。
+    /// Songs that have a relay and may need reassigning.
     pub fn relays(&self, song: &str) -> bool {
         self.room
             .current
@@ -2756,7 +2851,8 @@ impl RoomInner {
             .chain(&self.room.queue)
             .any(|i| i.song.id == song && i.relay.is_some())
     }
-    /// 歌詞改了。句數相同時沿用原本的分配；正在唱的歌維持原樣。
+    /// The lyrics changed. Keep the existing assignment when the line count is the same; the song
+    /// being sung stays as it is.
     pub fn lyrics_changed(&mut self, song: &str, ctx: &Ctx) {
         let Some(lines) = ctx.notes.outlines.get(song).map(Outline::len) else { return };
         let ids: Vec<Id> = self
@@ -2789,7 +2885,8 @@ impl RoomInner {
             .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "queue item not found"))
     }
 
-    /// 舞台回報真實位置。`playing=false` 代表還在載入或緩衝：只修正位置，不改變使用者的播放意圖。
+    /// The stage reports the real position. `playing=false` means it is still loading or buffering:
+    /// only correct the position, without changing the user's intent to play.
     pub fn report_position(
         &mut self,
         from: Option<&str>,
@@ -2800,7 +2897,7 @@ impl RoomInner {
         if self.room.phase != RoomPhase::Singing || !position_ms.is_finite() {
             return;
         }
-        // 還沒出聲，引擎停在開頭等。
+        // No sound yet; the engine is waiting at the start.
         if self.position(now) < 0.0 {
             return;
         }
@@ -2822,7 +2919,7 @@ impl RoomInner {
         }
     }
 
-    /// 音訊裝置拔掉時暫停在原處。
+    /// Pause in place when the audio device is unplugged.
     pub fn pause_for_device(&mut self, now: f64) {
         if self.room.phase != RoomPhase::Singing || !self.room.transport.playing {
             return;
@@ -2832,7 +2929,8 @@ impl RoomInner {
         self.room.transport.playing = false;
         self.transport_changed(None);
     }
-    /// 這首歌載入失敗：停在原處等人處理，不自動開始也不自動跳過，免得整個清單被跑完。按播放會再試一次。
+    /// This song failed to load: stop in place for someone to handle it, without auto-starting or
+    /// auto-skipping, so the whole queue is not run through. Pressing play tries again.
     pub fn hold_for_load(&mut self, item: &str, now: f64) {
         if self.room.current.as_ref().is_none_or(|c| c.id != item) {
             return;
@@ -2844,10 +2942,11 @@ impl RoomInner {
         self.broken = true;
         self.pause_for_device(now);
     }
-    /// 睡眠或校正時間之後：歌曲留在原來的位置，各種期限跟著平移。睡過的話先暫停，喇叭才不會突然出聲。
+    /// After sleep or a clock adjustment: the song stays where it was and all deadlines shift with
+    /// it. After sleep, pause first so the speakers do not suddenly play.
     pub fn resync(&mut self, last: f64, now: f64, gap: Gap) {
         let t = &self.room.transport;
-        // 醒來後舞台可能已經先回報過位置。
+        // The stage may have already reported a position after waking.
         let p = if t.playing && t.at < last { t.position_at(last) } else { t.position_ms };
         if self.room.phase == RoomPhase::Singing && t.playing {
             self.anchor(p, now);
@@ -2879,7 +2978,7 @@ impl RoomInner {
         }
         self.transport_changed(None);
     }
-    /// 有人回頭再唱或暫停：不再等著收成績結束這首歌。
+    /// Someone went back to sing again or paused: stop waiting to collect scores and end this song.
     fn stop_collecting(&mut self) {
         if matches!(self.timer, Some((Timer::Collect, _))) {
             self.timer = None;
@@ -2887,8 +2986,9 @@ impl RoomInner {
         (self.cut, self.rush) = (false, None);
     }
 
-    // ---- 成績 ----
-    /// 檢查並補齊用戶端送來的成績。回傳所屬的歌曲項目與整理後的成績。
+    // ---- Scores ----
+    /// Check and complete scores sent by a client. Returns the queue item they belong to and the
+    /// cleaned-up scores.
     pub fn prepare_results(
         &self,
         id: Option<&str>,
@@ -2911,7 +3011,7 @@ impl RoomInner {
             .current
             .as_ref()
             .filter(|_| matches!(self.room.phase, RoomPhase::Singing | RoomPhase::Result));
-        // 換歌後才送到的成績，歸給上一首。
+        // Scores arriving after the song has changed are attributed to the previous song.
         let belongs = |i: &QueueItem| list.iter().all(|p| p.song_id == i.song.id);
         let Some(item) = live
             .filter(|i| belongs(i))
@@ -2923,7 +3023,8 @@ impl RoomInner {
             self.is_authority(i) || self.member(i).is_some_and(|m| m.kind == ClientKind::Stage)
         });
         let same = live.is_some_and(|l| l.id == item.id);
-        // 一起唱時每個人有自己的 Key，沒有上場的人不能交成績。
+        // When singing together, everyone has their own key, and people who did not take part
+        // cannot submit scores.
         if self.together()
             && !list.is_empty()
             && !id.is_some_and(|i| item.singers.iter().any(|s| s.member_id.as_deref() == Some(i)))
@@ -2944,7 +3045,8 @@ impl RoomInner {
                     })
                     .or_else(|| item.singers.iter().find(|s| s.part == p.part))
                     .or(item.singers.first());
-                // 舞台只能記在這首歌的歌手名下，其他人只能記在自己名下。
+                // A stage may only record under this song's singers; anyone else only under
+                // themselves.
                 let who = if stage { slot.and_then(|s| s.profile.clone()) } else { own.clone() };
                 p.profile_id = who.map(|w| w.id);
                 p.partners = item
@@ -2975,7 +3077,7 @@ impl RoomInner {
             .collect();
         Ok((item.clone(), out))
     }
-    /// 成績已寫入資料庫，更新房間。
+    /// Scores have been written to the database; update the room.
     pub fn commit_results(
         &mut self,
         id: Option<&str>,
@@ -3026,7 +3128,7 @@ impl RoomInner {
             _ => {}
         }
     }
-    /// 線上模式要等誰的成績。
+    /// Whose scores online mode should wait for.
     fn expected(&self) -> Vec<Id> {
         let Some(cur) = &self.room.current else { return vec![] };
         if self.together() {
@@ -3048,10 +3150,10 @@ impl RoomInner {
             .collect()
     }
 
-    /// 每 100 ms 呼叫一次。
+    /// Called every 100 ms.
     pub fn tick(&mut self, ctx: &Ctx, fx: &mut Vec<Effect>) {
         let now = ctx.now;
-        // 離線成員
+        // Offline members
         let gone: Vec<Id> = self
             .conns
             .iter()
@@ -3066,7 +3168,8 @@ impl RoomInner {
         if !gone.is_empty() || host != self.room.host {
             self.changed();
         }
-        // 播放聲音的舞台不在時，歌曲停在原處；太久就暫停。
+        // When the stage playing the audio is gone, the song stays where it is; pause if it takes
+        // too long.
         let native = self.is_local && ctx.native;
         if self.room.phase == RoomPhase::Singing
             && self.room.transport.playing
@@ -3109,7 +3212,7 @@ impl RoomInner {
             },
             Some(_) => {}
             None => {
-                // 保險：舞台沒有回報結束時也要能往下走。
+                // Safeguard: move on even if the stage never reports the end.
                 if self.room.phase == RoomPhase::Singing
                     && self.room.transport.playing
                     && self.room.transport.loop_ms.is_none()
@@ -3128,7 +3231,7 @@ impl RoomInner {
         }
     }
 
-    // ---- 外部變更 ----
+    // ---- External changes ----
     pub fn song_updated(&mut self, s: &Song) {
         let mut hit = false;
         for i in self
@@ -3200,7 +3303,7 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 手機當麥克風。只存在於房間，不寫進設定。
+    /// Phone as microphone. Exists only in the room and is not written to the settings.
     pub fn attach_phone(&mut self, member: &str) -> Res<MicConfig> {
         let Some(m) = self.member(member).filter(|m| m.connected) else {
             return err(ErrorCode::NotFound, "member is not connected");
@@ -3214,7 +3317,7 @@ impl RoomInner {
             return Ok(x.clone());
         }
         let (speaker, muted) = self.phones.get(member).copied().unwrap_or_default();
-        // 這個人原本綁定的麥克風留給別人。
+        // The microphone previously bound to this person is left for others.
         for x in &mut self.room.mics {
             if x.profile_id.is_some() && x.profile_id == profile {
                 x.profile_id = None;
@@ -3239,7 +3342,7 @@ impl RoomInner {
             latency_ms: None,
             weak: false,
         });
-        // 正在唱的話立刻改用手機。
+        // If they are singing, switch to the phone immediately.
         if let Some(mut c) = self.room.current.take() {
             if self.room.shared_mic
                 && c.singers.iter().any(|s| {
@@ -3256,7 +3359,7 @@ impl RoomInner {
             }) {
                 s.mic_id = Some(id.clone());
             }
-            // 共用一支而且原本沒有麥克風時，誰的手機都可以。
+            // With a single shared microphone and none assigned before, anyone's phone will do.
             if self.room.shared_mic {
                 self.assign_mics(&mut c);
             }
@@ -3274,7 +3377,7 @@ impl RoomInner {
         }
         self.room.phone_mics.retain(|p| p.mic_id != id);
         self.borrowed.remove(&id);
-        // 改回空的實體麥克風，沒有就先空著。
+        // Change back to a free physical microphone; if there is none, leave it empty for now.
         for i in &mut self.room.queue {
             for s in &mut i.singers {
                 if s.mic_id.as_ref() == Some(&id) {
@@ -3293,7 +3396,8 @@ impl RoomInner {
         }
         self.changed();
     }
-    /// 誰能改這支手機：喇叭是本人或主持人，靜音只有主持人。
+    /// Who can change this phone: the person themselves or the host for the speaker, only the host
+    /// for mute.
     pub fn may_set_phone(&self, id: &str, mic: &str, speaker: bool, muted: bool) -> Res<()> {
         let Some(p) = self.room.phone_mics.iter().find(|p| p.mic_id == mic) else {
             return err(ErrorCode::NotFound, "phone microphone not found");
@@ -3304,7 +3408,7 @@ impl RoomInner {
             err(ErrorCode::Forbidden, "only the host can change this")
         }
     }
-    /// 靜音時保留連線，只是不收音。
+    /// Muting keeps the connection and just stops capturing.
     pub fn set_phone(&mut self, mic: &str, speaker: Option<bool>, muted: Option<bool>) {
         let Some(p) = self.room.phone_mics.iter_mut().find(|p| p.mic_id == mic) else { return };
         (p.speaker, p.muted) = (speaker.unwrap_or(p.speaker), muted.unwrap_or(p.muted));
@@ -3326,7 +3430,7 @@ impl RoomInner {
         (p.latency_ms, p.weak) = (ms, weak);
         self.changed();
     }
-    /// 以重連碼找出目前連線中的人。
+    /// Find the currently connected person by reconnect key.
     pub fn by_client(&self, resume: &str) -> Option<&Member> {
         let id = self
             .conns
@@ -3335,7 +3439,7 @@ impl RoomInner {
             .0;
         self.member(id)
     }
-    /// 設定改變後同步麥克風清單，保留目前的指定對象。
+    /// Sync the microphone list after settings change, keeping the current assignments.
     pub fn sync_mics(&mut self, mics: &[MicConfig]) {
         let phones: Vec<MicConfig> =
             self.room.mics.iter().filter(|m| m.device_id == PHONE).cloned().collect();
@@ -3367,7 +3471,7 @@ impl RoomInner {
             self.changed();
         }
     }
-    /// 房間關閉。
+    /// The room closes.
     pub fn close_all(&self) {
         for c in self.live() {
             c.out.dismiss(ApiError::new(ErrorCode::RoomClosed, "the room was closed"));

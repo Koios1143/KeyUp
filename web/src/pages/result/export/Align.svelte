@@ -4,7 +4,10 @@
   import type { TakeSession } from '@/lib/take/session.svelte';
   import { MAX_DELAY } from '@/lib/take/settings';
   import Button from '@/lib/ui/Button.svelte';
-  /** 自動對齊一個人的歌聲。有把握才直接套用，不然只給建議。 */
+  /**
+   * Automatically aligns one person's vocals. Applied directly only when confident, otherwise just
+   * suggested.
+   */
   let {
     session: s,
     id,

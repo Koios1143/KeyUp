@@ -2,7 +2,11 @@
   import type { ScoreBreakdown } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { costliest, PARTS, WEIGHT } from './stats';
-  /* 不用雷達圖：六項權重不同、面積會隨排列順序改變，也看不出和近期的差距。同一條基準線上的長條可以直接比較，刻痕顯示最近幾首。 */
+  /*
+   * No radar chart: the six weights differ, the area changes with the order of the axes, and the
+   * gap from recent results is not visible. Bars on a common baseline can be compared directly, and
+   * the tick marks show the most recent songs.
+   */
   let {
     avg,
     recent,

@@ -1,11 +1,17 @@
-//! 歌曲存放在另一台時，這台的那一側。
+//! The side of this machine when songs are stored on another one.
 //!
-//! 歌曲庫的歌全部列在這台的曲庫裡：還沒下載的只有索引（`Song.away`），點歌時才抓，
-//! 或依設定在背景全部抓下來。這台新加入的歌會送過去。對方連不上時，已下載的歌照常能唱。
+//! All the songs of the song library are listed in this machine's library: ones not downloaded yet
+//! have only an index entry (`Song.away`) and are fetched when requested, or all fetched in the
+//! background depending on the settings. Songs newly added on this machine are sent there. When the
+//! other side is unreachable, downloaded songs can still be sung.
 //!
-//! 點歌時才下載時，可以限制下載的歌佔多少空間：超過就移除最久沒唱的檔案，歌曲回到還沒下載的樣子。
+//! When downloading on request, the space taken by downloaded songs can be limited: beyond it, the
+//! files of the songs not sung for the longest are removed, and the song returns to the
+//! not-downloaded state.
 //!
-//! 兩邊各自修改時不會互相覆蓋：在這台改過的歌維持這台的版本；歌曲庫刪除的歌，已下載的留在這台。
+//! Changes made on both sides do not overwrite each other: a song changed on this machine keeps
+//! this machine's version; a song deleted from the song library stays on this machine if
+//! downloaded.
 use super::{
     SongList, SongRef, Stored,
     client::{self, Host, temporary},
@@ -30,12 +36,13 @@ use std::{
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
-/// 多久看一次歌曲庫有沒有新歌。沒有變化時只傳一個版本號。
+/// How often to check the song library for new songs. Without changes only a revision number is
+/// transferred.
 const EVERY: Duration = Duration::from_secs(15);
-/// 背景下載時，每隔這麼久先回頭看有沒有新歌要送。
+/// During background downloads, check back this often for new songs to send.
 const TURN: Duration = Duration::from_secs(30);
 const MAX_COVER: usize = 10 << 20;
-/// 剛下載或剛播放過的歌，這段時間內不清理。
+/// Songs just downloaded or just played are not cleaned up within this period.
 const JUST_GOT_MS: f64 = 600_000.0;
 const JUST_USED: Duration = Duration::from_secs(3600);
 const AWAY: i64 = 0;
@@ -45,27 +52,27 @@ const GONE: i64 = 2;
 #[derive(Default)]
 pub struct Library {
     view: Mutex<View>,
-    /// 有事要做：設定改了、加入新歌，或使用者按了重試。
+    /// There is work to do: settings changed, a new song was added, or the user pressed retry.
     pub poke: Notify,
-    /// 換了歌曲庫或中斷時取消進行中的傳輸。
+    /// Cancels transfers in progress when the song library is changed or disconnected.
     run: Mutex<CancellationToken>,
-    /// 上次拿到的清單版本。
+    /// The revision of the list received last time.
     known: Mutex<String>,
-    /// 送過而對方不收的歌，這次執行不再重試。
+    /// Songs that were sent and not accepted by the other side; not retried during this run.
     refused: Mutex<HashSet<Id>>,
-    /// 同一首歌一次只抓一份。
+    /// Only one fetch of the same song at a time.
     busy: Mutex<HashMap<Id, Arc<tokio::sync::Mutex<()>>>>,
-    /// 使用者正在等的下載數。背景下載讓路。
+    /// Number of downloads users are waiting for. Background downloads give way.
     waiting: std::sync::atomic::AtomicUsize,
-    /// 下一輪要看看有沒有超過空間上限。
+    /// The next round should check whether the space limit is exceeded.
     tidy: std::sync::atomic::AtomicBool,
-    /// 對方正在重新處理的歌。
+    /// Songs the other side is reprocessing.
     changing: Mutex<HashSet<Id>>,
-    /// 最近播放過檔案的歌，不論在不在房間裡。
+    /// Songs whose files were played recently, whether or not they are in a room.
     used: Mutex<HashMap<Id, Instant>>,
 }
 impl Library {
-    /// 有人正在播放或編輯這首歌。
+    /// Someone is playing or editing this song.
     pub fn touch(&self, id: &str) {
         let mut g = lock(&self.used);
         g.retain(|_, t| t.elapsed() < JUST_USED);
@@ -85,7 +92,7 @@ fn missing() -> ApiError {
     ApiError::new(ErrorCode::NotFound, "the song is not in the library any more")
 }
 
-/// 把歌曲庫的歌抓到這台的請求。
+/// The request that fetches a song from the song library to this machine.
 pub fn request(song: &str) -> ImportRequest {
     ImportRequest {
         source: ImportSource::Library { song_id: song.into() },
@@ -105,7 +112,8 @@ pub fn request(song: &str) -> ImportRequest {
         keep: None,
     }
 }
-/// 只有索引的歌。內容來自另一台電腦：限制長度，拿掉不能直接用的欄位。
+/// A song with only an index entry. The content comes from another computer: limit lengths and
+/// remove fields that cannot be used directly.
 fn stub(mut s: Song) -> Song {
     let short = |t: &mut Option<String>, n: usize| {
         *t = t.take().map(|x| clean_text(&x, n)).filter(|x| !x.is_empty())
@@ -130,7 +138,7 @@ fn stub(mut s: Song) -> Song {
     s.difficulty = s.difficulty.filter(|d| (1.0..=10.0).contains(d));
     s.stems.clear();
     s.video = None;
-    // 歌詞與影片要下載後才有。
+    // Lyrics and video are available only after downloading.
     s.readiness =
         Readiness { stems: s.readiness.stems, melody: s.readiness.melody, ..Default::default() };
     (s.added_by, s.last_played_at, s.play_count, s.temporary, s.confirmed, s.away) =
@@ -142,7 +150,7 @@ struct Known {
     state: i64,
     auto: bool,
 }
-/// 把歌曲庫的清單放進索引，回傳有變化的歌。
+/// Puts the song library's list into the index and returns the songs that changed.
 fn merge(c: &Connection, l: SongList) -> ApiResult<Vec<Id>> {
     let Some(songs) = l.songs else { return Ok(vec![]) };
     let mut known: HashMap<Id, Known> = c
@@ -167,7 +175,8 @@ fn merge(c: &Connection, l: SongList) -> ApiResult<Vec<Id>> {
         };
         match local {
             Some(l) => {
-                // 本來就在這台的歌，當作和歌曲庫的版本相同。
+                // A song already on this machine is treated as the same version as in the song
+                // library.
                 let fresh = kept.is_none();
                 c.execute("INSERT INTO library_songs(id,local,state,rev,latest,bytes) VALUES(?1,?2,?3,?4,?4,?5) ON CONFLICT(id) DO UPDATE SET local=excluded.local,state=excluded.state,rev=CASE WHEN ?6 THEN excluded.rev ELSE rev END,latest=excluded.latest,bytes=excluded.bytes", params![sid, l, HERE, rev, x.bytes, fresh])?;
                 if c.execute("DELETE FROM songs WHERE id=?1 AND away=1", [&sid])? > 0 {
@@ -175,10 +184,12 @@ fn merge(c: &Connection, l: SongList) -> ApiResult<Vec<Id>> {
                 }
             }
             None => {
-                // 曾經在這台、後來被刪掉的，不要又自己下載回來。
+                // A song that was once on this machine and later deleted should not be downloaded
+                // again automatically.
                 let auto = old.as_ref().is_none_or(|o| o.auto && o.state != HERE);
                 c.execute("INSERT INTO library_songs(id,local,state,rev,latest,bytes,auto) VALUES(?1,NULL,?2,'',?3,?4,?5) ON CONFLICT(id) DO UPDATE SET local=NULL,state=excluded.state,rev='',latest=excluded.latest,bytes=excluded.bytes,auto=excluded.auto", params![sid, AWAY, rev, x.bytes, auto])?;
-                // 同一個編號的歌還在這台處理時，不要蓋掉它。
+                // When a song with the same id is still being processed on this machine, do not
+                // overwrite it.
                 match library::get(c, &sid)? {
                     Some(h)
                         if !h.away
@@ -204,16 +215,17 @@ fn merge(c: &Connection, l: SongList) -> ApiResult<Vec<Id>> {
     }
     Ok(changed)
 }
-/// 這台有、歌曲庫還沒有的歌。
+/// Songs this machine has and the song library does not yet.
 const UNSENT: &str = "FROM songs WHERE away=0 AND temporary=0 AND confirmed=1 AND json_extract(json,'$.readiness.playable')=1 AND id NOT IN (SELECT local FROM library_songs WHERE local IS NOT NULL)";
-/// 已經確定歌曲庫有同一份的歌。移除這台的檔案後，可以再下載回來。
+/// Songs for which the song library is confirmed to have the same copy. They can be downloaded
+/// again after the files on this machine are removed.
 const SAME: &str = "state=1 AND local=id AND (got_at>0 OR local_rev<>'' AND local_rev=rev)";
 
 impl Remote {
     pub fn library_host(&self) -> Option<LibraryHost> {
         self.settings().library_host.clone()
     }
-    /// 在背景和歌曲庫保持一致，直到伺服器關閉。
+    /// Stays consistent with the song library in the background until the server shuts down.
     pub(super) async fn follow_library(self: Arc<Self>) {
         let mut wait = Duration::from_secs(2);
         loop {
@@ -234,7 +246,8 @@ impl Remote {
                     EVERY
                 }
                 Err(e) => {
-                    // 磁碟滿了之類的問題等一下再看，對方仍算連得上。
+                    // For problems such as a full disk, look again later; the other side still
+                    // counts as reachable.
                     let mut v = lock(&self.library.view);
                     v.online = v.online && !temporary(&e) && e.code != ErrorCode::Unauthorized;
                     v.error = Some(e);
@@ -245,7 +258,7 @@ impl Remote {
             tokio::select! { _ = self.stop.cancelled() => return, _ = run.cancelled() => {} _ = self.library.poke.notified() => {} _ = tokio::time::sleep(pause) => {} }
         }
     }
-    /// 做一輪。還有歌要下載時回傳 true。
+    /// Does one round. Returns true when there are still songs to download.
     async fn keep_up(&self, conf: &LibraryHost) -> SvcResult<bool> {
         let start = Instant::now();
         let host = Host::open(&conf.url, &conf.token).await?;
@@ -257,14 +270,14 @@ impl Remote {
         self.send_new(&host).await?;
         let mut failed: Option<Vec<Id>> = None;
         loop {
-            // 使用者點的歌先下載。
+            // Songs requested by users are downloaded first.
             while self.library.waiting.load(std::sync::atomic::Ordering::SeqCst) > 0 {
                 tokio::time::sleep(Duration::from_millis(200)).await;
             }
-            // 這段期間可能改成點歌時才下載。
+            // It may have been changed to download on request in the meantime.
             let all = self.library_host().is_some_and(|h| h.download == LibraryDownload::All);
             let mut skip: Vec<Id> = failed.clone().unwrap_or_default();
-            // 正在替這台處理的歌，完成後本來就會送來。
+            // Songs being processed for this machine will be sent when done anyway.
             skip.extend(self.expected());
             let next: Option<(Id, bool)> = self.read(move |c| {
                 let v: Vec<(Id, i64)> = c.prepare("SELECT id,state FROM library_songs WHERE (state=1 AND rev<>latest) OR (state=0 AND auto=1 AND ?1) ORDER BY state DESC, id")?.query_map([all], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
@@ -284,11 +297,11 @@ impl Remote {
                 {
                     return Err(e);
                 }
-                // 正在唱，下一輪再換。
+                // Being sung; swap in the next round.
                 Err(e) if e.code == ErrorCode::Conflict => {
                     failed.get_or_insert_with(Vec::new).push(id)
                 }
-                // 一首有問題不影響其他首。
+                // A problem with one does not affect the others.
                 Err(e) => {
                     tracing::warn!("library song {id}: {e}");
                     lock(&self.library.view).error = Some(e);
@@ -299,7 +312,7 @@ impl Remote {
                 return Ok(failed.is_none());
             }
         }
-        // 清單剛更新過，對方現在連得上。
+        // The list was just updated, so the other side is reachable now.
         if self.library.tidy.swap(false, std::sync::atomic::Ordering::SeqCst) {
             self.tidy(&host).await.inspect_err(|_| {
                 self.library.tidy.store(true, std::sync::atomic::Ordering::SeqCst)
@@ -307,14 +320,15 @@ impl Remote {
         }
         Ok(false)
     }
-    /// 有機會時檢查空間上限。
+    /// Check the space limit when there is a chance.
     pub(super) fn tidy_soon(&self) {
         if self.library_host().is_some() {
             self.library.tidy.store(true, std::sync::atomic::Ordering::SeqCst);
             self.library.poke.notify_one();
         }
     }
-    /// 下載的歌超過上限時，從最久沒唱的開始移除檔案；沒唱過的以下載時間為準。
+    /// When downloaded songs exceed the limit, removes files starting from those not sung for the
+    /// longest; never-sung ones go by download time.
     async fn tidy(&self, host: &Host) -> SvcResult<()> {
         let Some(gb) = self
             .library_host()
@@ -339,11 +353,12 @@ impl Remote {
             }
             let one = lock(&self.library.busy).entry(id.clone()).or_default().clone();
             let _one = one.lock().await;
-            // 在這台改過的留著。
+            // Keep the ones changed on this machine.
             if self.needed(&id).await || self.local_rev(&id).ok().as_ref() != Some(&rev) {
                 continue;
             }
-            // 刪除前再看一次：清單有變化就等下一輪，免得對方剛好刪掉同一首。
+            // Look again before deleting: if the list changed, wait for the next round, in case the
+            // other side has just deleted the same song.
             let known = lock(&self.library.known).clone();
             if host.get::<SongList>(&format!("/songs?known={known}")).await?.songs.is_some() {
                 self.tidy_soon();
@@ -363,7 +378,7 @@ impl Remote {
         }
         Ok(())
     }
-    /// 還在用，或還有事情沒做完。
+    /// Still in use, or with unfinished business.
     async fn needed(&self, id: &str) -> bool {
         self.queued(id)
             || self.on_air(id)
@@ -374,11 +389,12 @@ impl Remote {
                     && (j.song_id.as_deref() == Some(id) || j.library_song.as_deref() == Some(id))
             })
     }
-    /// 在任何房間的清單上，或剛唱完。還不知道時當作有。
+    /// In the queue of any room, or just sung. When not known yet, treated as true.
     fn queued(&self, id: &str) -> bool {
         self.in_rooms.get().is_none_or(|f| f(id))
     }
-    /// 移除這台的檔案，歌曲變回還沒下載的樣子。演唱次數、最愛與歌單都不動。
+    /// Removes the files from this machine; the song returns to the not-downloaded state. Play
+    /// counts, favorites and playlists are untouched.
     async fn put_away(&self, id: &str) -> SvcResult<bool> {
         let i = id.to_string();
         let Some((song, rev, got)) = self
@@ -399,7 +415,7 @@ impl Remote {
             return Ok(false);
         };
         let dir = library::dir(&self.library(), id).map_err(|e| e.0)?;
-        // 封面留在這台，之後連不上時清單照樣完整。
+        // The cover stays on this machine, so the list is still complete when disconnected later.
         if let Some(c) = &song.cover
             && let Some(to) = self.cover_path(id, &rev, &c.path)
             && !to.is_file()
@@ -417,7 +433,7 @@ impl Remote {
         if !self.write(move |c| row(c, &s)).await? {
             return Ok(false);
         }
-        // 剛好在這時被點到的歌留著。
+        // Keep a song that was requested at just this moment.
         let gone = if self.queued(id) {
             Err(None)
         } else {
@@ -473,7 +489,8 @@ impl Remote {
         self.announce(changed);
         self.note_revisions().await
     }
-    /// 本來就在這台的歌，記下現在的版本，之後才知道有沒有在這台改過。
+    /// For songs already on this machine, record the current revision, so that later changes on
+    /// this machine can be detected.
     async fn note_revisions(&self) -> SvcResult<()> {
         let list: Vec<(Id, Id)> = self
             .read(|c| {
@@ -503,7 +520,8 @@ impl Remote {
         })
         .await
     }
-    /// 通知畫面。第一次連接時可能有上千首，分散送出才不會塞住其他訊息。
+    /// Notifies the screens. The first connection may bring over a thousand songs; sending them in
+    /// batches avoids blocking other messages.
     fn announce(&self, ids: Vec<Id>) {
         let (events, stop) = (self.events.clone(), self.stop.clone());
         tokio::spawn(async move {
@@ -523,7 +541,7 @@ impl Remote {
             Some(LibraryTransfer { title: title.into(), upload, progress });
     }
 
-    /// 把這台新加入的歌送到歌曲庫。
+    /// Sends songs newly added on this machine to the song library.
     async fn send_new(&self, host: &Host) -> SvcResult<()> {
         let since = self.library_host().map_or(f64::MAX, |h| h.since);
         let work: HashSet<Id> =
@@ -536,7 +554,8 @@ impl Remote {
             self.moving(&title, true, 0.0);
             let sent: SvcResult<()> = async {
                 let mine = self.local_rev(&id)?;
-                // 歌曲庫那台替這台處理的歌已經在那裡，只差核對。
+                // A song the song library host processed for this machine is already there; only
+                // the check is missing.
                 if let Some(there) = self.made_there(&id) {
                     match host
                         .post::<Stored>(
@@ -589,13 +608,14 @@ impl Remote {
         }
         Ok(())
     }
-    /// 記下這台的歌在歌曲庫裡的編號。
+    /// Records the id of this machine's song in the song library.
     async fn stored(&self, id: &str, r: Stored, mine: String) -> SvcResult<()> {
         if !is_id(&r.id) {
             return Err(ApiError::new(ErrorCode::Offline, "unexpected answer"));
         }
         let local = id.to_string();
-        // 那台可能本來就有另一份同名的歌，版本相同才算同一份。
+        // That machine may already have another copy under the same name; only the same revision
+        // counts as the same copy.
         let got = if r.id == id && r.rev == mine { now_ms() } else { 0.0 };
         self.write(move |c| Ok(c.execute("INSERT INTO library_songs(id,local,state,rev,latest,local_rev,got_at) VALUES(?1,?2,1,?3,?3,?4,?5) ON CONFLICT(id) DO UPDATE SET local=excluded.local,state=1,rev=excluded.rev,latest=excluded.latest,local_rev=excluded.local_rev,got_at=excluded.got_at", params![r.id, local, r.rev, mine, got])?)).await.map(drop)
     }
@@ -603,7 +623,7 @@ impl Remote {
         library::dir(&self.library(), id).and_then(|d| revision(&d)).map_err(|e| e.0)
     }
 
-    /// 把一首歌抓到這台，已經有的直接回傳。
+    /// Fetches a song to this machine; returns directly if already here.
     pub(super) async fn take(
         &self,
         host: &Host,
@@ -633,14 +653,14 @@ impl Remote {
             Some(None) => {}
         }
         let song = self.bring(host, id, &title, by, OnDuplicate::Skip, progress).await?;
-        // 「最近加入」依歌曲庫的順序，不是下載的順序。
+        // "Recently added" follows the order of the song library, not the order of downloading.
         if let Some(at) = added {
             self.edit(&song, move |s| s.added_at = at).await?;
         }
         self.settle(id, &song).await?;
         Ok(song)
     }
-    /// 下載並放進曲庫資料夾。
+    /// Downloads and puts into the library folder.
     async fn bring(
         &self,
         host: &Host,
@@ -671,7 +691,7 @@ impl Remote {
                 .map_or_else(|| ApiError::new(ErrorCode::NotFound, "the archive is empty"), |f| f.1)
         })
     }
-    /// 記下這首歌已經在這台，並通知畫面。
+    /// Records that the song is now on this machine and notifies the screens.
     async fn settle(&self, id: &str, local: &str) -> SvcResult<()> {
         let rev = self.local_rev(local)?;
         library::reindex(&self.db, &self.library(), local).await.map_err(|e| e.0)?;
@@ -685,7 +705,8 @@ impl Remote {
         }
         Ok(())
     }
-    /// 歌曲庫的版本改過了。在這台改過的不覆蓋，正在唱的等唱完。
+    /// The song library's version has changed. Do not overwrite one changed on this machine; wait
+    /// for one being sung to finish.
     async fn refresh_song(&self, host: &Host, id: &str) -> SvcResult<()> {
         let i = id.to_string();
         let Some((local, was, title)) = self.read(move |c| Ok(c.query_row("SELECT l.local,l.local_rev,json_extract(s.json,'$.title') FROM library_songs l JOIN songs s ON s.id=l.local WHERE l.id=?1", [&i], |r| Ok((r.get::<_, Id>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?))).optional()?)).await? else { return Ok(()) };
@@ -706,7 +727,7 @@ impl Remote {
         self.settle(id, &new).await
     }
 
-    /// 使用者要唱的歌：做到完成為止，進度寫在工作上。
+    /// A song the user wants to sing: carry on until done, with progress written on the job.
     pub(super) async fn fetch(&self, job: &str, song: &str, by: Option<Id>) -> SvcResult<()> {
         let conf = self
             .library_host()
@@ -743,13 +764,13 @@ impl Remote {
         .await;
         Ok(())
     }
-    /// 這個網址的歌已經在歌曲庫。
+    /// The song with this URL is already in the song library.
     pub(super) async fn away_by_url(&self, url: &str) -> Option<Id> {
         self.library_host()?;
         let u = url.to_string();
         self.read(move |c| Ok(c.query_row("SELECT id FROM songs WHERE away=1 AND json_extract(json,'$.source.url')=?1 LIMIT 1", [u], |r| r.get(0)).optional()?)).await.ok().flatten()
     }
-    /// 封面先抓一次放在這台，之後直接讀。
+    /// Fetches the cover once and keeps it on this machine, then reads it directly.
     pub async fn away_cover(&self, id: &str) -> SvcResult<PathBuf> {
         let i = id.to_string();
         let (song, rev) = self
@@ -789,7 +810,7 @@ impl Remote {
         Ok(to)
     }
 
-    /// 給設定畫面的狀態。
+    /// The status for the settings screen.
     pub async fn library_view(&self) -> SvcResult<Option<ComputeLibrary>> {
         let Some(conf) = self.library_host() else { return Ok(None) };
         let v = lock(&self.library.view).clone();
@@ -832,19 +853,20 @@ impl Remote {
         })
         .await
     }
-    /// 重新整理歌曲庫的清單。
+    /// Refreshes the song library's list.
     pub fn list_again(&self) {
         if self.library_host().is_some() {
             lock(&self.library.known).clear();
             self.library.poke.notify_one();
         }
     }
-    /// 使用者按了重試：之前不收的也再送一次。
+    /// The user pressed retry: ones not accepted before are sent again too.
     pub fn retry_library(&self) {
         lock(&self.library.refused).clear();
         self.library.poke.notify_one();
     }
-    /// 歌曲庫換了或中斷。只有索引的歌從曲庫拿掉，下載過的留著。
+    /// The song library was changed or disconnected. Songs with only an index entry are removed
+    /// from the library; downloaded ones stay.
     pub(super) async fn library_changed(&self, same_place: bool) {
         if !same_place {
             std::mem::take(&mut *lock(&self.library.run)).cancel();
@@ -878,7 +900,8 @@ impl Remote {
         self.library.poke.notify_one();
     }
 }
-/// 刪除這台的檔案後，歌曲仍在歌曲庫：留在清單上，之後點歌會再下載。
+/// After this machine's files are deleted, the song is still in the song library: it stays on the
+/// list and will be downloaded again when requested.
 pub fn still_there(c: &Connection, id: &str) -> ApiResult<bool> {
     Ok(c.prepare_cached("SELECT 1 FROM library_songs WHERE local=?1 AND state=1")?.exists([id])?)
 }

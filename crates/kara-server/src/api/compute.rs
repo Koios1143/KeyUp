@@ -1,4 +1,5 @@
-//! 運算主機的端點。前半給已配對的電腦（憑證），後半給這台的擁有者（一般登入）。
+//! Endpoints of the compute host. The first half is for paired computers (credential), the second
+//! half for the owner of this machine (normal sign-in).
 use super::{Body, Q, imports, reviews, uploads};
 use crate::{
     compute::{
@@ -28,7 +29,7 @@ use kara_core::*;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 
-/// 只有連線來源，不看登入。
+/// Only the connection source, without looking at sign-in.
 pub struct From(Peer);
 impl FromRequestParts<AppState> for From {
     type Rejection = std::convert::Infallible;
@@ -47,7 +48,7 @@ pub async fn pair(
         Json(Paired { token: share::pair(&app, &peer, &b.code, &b.name).await? }),
     ))
 }
-/// 對方主動中斷。
+/// The other side disconnects on its own initiative.
 pub async fn unpair(State(app): State<AppState>, me: Client) -> ApiResult<StatusCode> {
     share::revoke(&app, &me.id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -74,7 +75,8 @@ pub async fn status(
     );
     let id = app.db.write(shared::server_id).await?;
     let mut path = vec![ComputeHop { id, name: host_name(), gpu: gpu.clone() }];
-    // 這台也把新歌交給別台時，一路問到真正處理的那台。
+    // When this machine also hands new songs to another, ask all the way down to the one that
+    // actually processes them.
     let s = app.settings();
     let mut hosts: Vec<ComputeHop> = vec![];
     if h.hops + 1 < MAX_HOPS {
@@ -88,7 +90,7 @@ pub async fn status(
                 n.path = vec![ComputeHop { id: c.id.clone(), name: c.name.clone(), gpu: None }];
                 n
             });
-            // 只有一台時順序是固定的，分給好幾台時沒有先後。
+            // With only one the order is fixed; when spread over several there is no order.
             if all.len() == 1 {
                 path.extend(n.path.iter().cloned());
             }
@@ -142,8 +144,8 @@ fn host_name() -> String {
         .unwrap_or_else(|| PRODUCT_NAME.into())
 }
 
-/// 送出去之前拿掉和這台有關的內容。
-/// 要核對的內容由對方的使用者回答，這台只轉交。
+/// Removes content related to this machine before sending it out. What needs checking is answered
+/// by the other side's users; this machine only relays it.
 async fn shown(app: &App, mut j: ImportJob) -> ImportJob {
     (j.requested_by, j.host) = (None, None);
     j.review = app.services.imports.review(&j.id).await;
@@ -152,7 +154,7 @@ async fn shown(app: &App, mut j: ImportJob) -> ImportJob {
 #[derive(serde::Deserialize)]
 pub struct Key {
     key: String,
-    /** 經過的主機，逗號分隔 */
+    /** Hosts passed through, comma-separated. */
     #[serde(default)]
     via: String,
 }
@@ -174,7 +176,8 @@ pub async fn submit(
         .collect();
     let mut upload = None;
     match &r.source {
-        // 和這台的訪客相同：只能是已知網站，不能藉此連到這台的內部網路。
+        // The same as for guests of this machine: only known websites, so it cannot be used to
+        // reach this machine's internal network.
         ImportSource::Url { url } => {
             if !app.settings().features.online_import {
                 return Err(AppError::disabled("online_import"));
@@ -196,12 +199,12 @@ pub async fn submit(
     }
     imports::tidy(&mut r)?;
     (r.enqueue_room, r.playlist_id) = (None, None);
-    // 一次性的歌不會出現在曲庫，並由曲庫清理刪除。
+    // One-time songs do not appear in the library and are deleted by library cleanup.
     r.temporary = r.temporary || !(me.config.keep || me.config.library);
     let j = share::submit(&app, &me, k.key, via, r, upload).await?;
     Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
 }
-/// 對方的使用者核對過了。
+/// The other side's user has checked it.
 pub async fn confirm(
     State(app): State<AppState>,
     me: Client,
@@ -247,7 +250,7 @@ pub async fn cancel(
 pub struct Sent {
     key: String,
 }
-/// 對方沒收到編號，但工作可能已經開始。
+/// The other side did not receive the id, but the job may already have started.
 pub async fn cancel_key(
     State(app): State<AppState>,
     me: Client,
@@ -268,13 +271,13 @@ pub async fn info(
 ) -> ApiResult<(StatusCode, Json<ImportJob>)> {
     share::job(&app, &me, &id).await?;
     let j = app.services.imports.set_info(&id, b.check()?).await?;
-    // 完成的歌會另開一個工作來重做歌詞，也算這台電腦的。
+    // A finished song gets a separate job to redo its lyrics, which also belongs to this computer.
     if j.id != id {
         share::register(&app, &me, &j.id, &j.id, None).await?;
     }
     Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
 }
-/// 缺少模型時的處理方式。配對的電腦不能讓這台下載東西。
+/// What to do when models are missing. A paired computer cannot make this machine download things.
 pub async fn answer_models(
     State(app): State<AppState>,
     me: Client,
@@ -288,13 +291,14 @@ pub async fn answer_models(
     let j = app.services.imports.answer_models(&id, b.answer, false).await?;
     Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
 }
-/// 進度。每次連線都先送目前的完整狀態，所以斷線後重連就能接上。
+/// Progress. Every connection first sends the current full state, so reconnecting after a drop
+/// picks up where it left off.
 pub async fn events(
     State(app): State<AppState>,
     me: Client,
     Path(id): Path<String>,
 ) -> ApiResult<Response> {
-    // 先訂閱再讀狀態，中間的變化才不會漏掉。
+    // Subscribe before reading the state, so that changes in between are not missed.
     let (mut rx, mut revoked) = (app.services.imports.subscribe(), app.revoked.subscribe());
     let first = share::job(&app, &me, &id).await?;
     let (tx, out) = tokio::sync::mpsc::channel::<ImportJob>(16);
@@ -306,7 +310,8 @@ pub async fn events(
             if tx.send(shown(&a, now).await).await.is_err() || end { return; }
             now = loop {
                 tokio::select! {
-                    // 取消配對時先中斷連線，對方才不會把跟著取消的工作當成有人按了取消。
+                    // When unpairing, drop the connection first, so that the other side does not
+                    // take the jobs cancelled along with it as someone having pressed cancel.
                     biased;
                     _ = a.shutdown.cancelled() => return,
                     _ = tx.closed() => return,
@@ -384,7 +389,8 @@ pub async fn songs(
 pub struct Store {
     upload_id: Id,
 }
-/// 配對的電腦把新歌存進這台的曲庫。已有同一首時維持原本的。
+/// A paired computer saves a new song into this machine's library. If the same song already exists,
+/// the existing one is kept.
 pub async fn store(
     State(app): State<AppState>,
     me: Client,
@@ -396,7 +402,8 @@ pub async fn store(
     let (path, folder) =
         (uploads::own(&app, &me.owner(), &b.upload_id, true)?, uploads::dir(&app, &b.upload_id)?);
     let a = app.clone();
-    // 對方中途斷線也會做完，重送時會認出是同一首。
+    // It finishes even if the other side disconnects midway, and a resend is recognized as the same
+    // song.
     let work = tokio::spawn(async move {
         let r = a.services.archives.import(path, vec![], OnDuplicate::Skip, None).await;
         let _ = tokio::fs::remove_dir_all(folder).await;
@@ -427,7 +434,8 @@ pub struct Checked {
     title: String,
     artist: String,
 }
-/// 這台替對方處理的歌，對方核對過了。這台自己已經核對過的維持原樣。
+/// A song this machine processed for the other side, which the other side has checked. What this
+/// machine has already checked itself stays as it is.
 pub async fn song_confirm(
     State(app): State<AppState>,
     me: Client,
@@ -544,9 +552,9 @@ pub async fn put_upload(
     Ok(Json(uploads::write(&app, &me.owner(), &id, at, body).await?))
 }
 
-// ── 擁有者：這台交給別台處理 ──
+// ── Owner: this machine hands processing to others ──
 
-/// 另一台主機替這台做什麼。
+/// What another host does for this machine.
 #[derive(serde::Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Job {
@@ -560,7 +568,7 @@ fn processing() -> Vec<Job> {
 #[serde(deny_unknown_fields)]
 pub struct PairWith {
     url: String,
-    /** 已經和同一台配對過時不需要 */
+    /** Not needed when already paired with the same machine. */
     #[serde(default)]
     code: Option<String>,
     #[serde(default = "processing", rename = "for")]
@@ -632,7 +640,8 @@ pub async fn connect(
                 name: name.clone(),
                 token: token.clone(),
             };
-            // 同一台換了網址時取代原本的，不能算成兩台。
+            // When the same machine changes its URL, replace the old entry; it must not count as
+            // two.
             let same = |h: &ComputeHost| {
                 h.url == url
                     || !id.is_empty()
@@ -649,7 +658,7 @@ pub async fn connect(
             }
         }
         if b.jobs.contains(&Job::Library) {
-            // 新連接的預設留 20 GB；已經在用的維持原本的設定。
+            // New connections keep 20 GB by default; ones already in use keep their settings.
             let (since, keep_gb) = s
                 .library_host
                 .as_ref()
@@ -664,7 +673,7 @@ pub async fn connect(
                 token: token.clone(),
             });
         }
-        // 同一台只留一份憑證。
+        // Keep only one credential per machine.
         for h in s.models.compute_hosts.iter_mut().filter(|h| h.url == url) {
             h.token = token.clone();
         }
@@ -680,7 +689,7 @@ pub async fn connect(
             forget_unused(&app, old);
             Ok(Json(st))
         }
-        // 沒有存下來的憑證不要留在對方那裡。
+        // Do not leave a credential that was not saved on the other side.
         Err(e) => {
             if paired {
                 let _ = new.unpair().await;
@@ -689,7 +698,7 @@ pub async fn connect(
         }
     }
 }
-/// 目前使用中的網址與憑證。
+/// URLs and credentials currently in use.
 fn tokens(s: &AppSettings) -> Vec<(String, String)> {
     s.models
         .compute_hosts
@@ -698,7 +707,8 @@ fn tokens(s: &AppSettings) -> Vec<(String, String)> {
         .chain(s.library_host.iter().map(|h| (h.url.clone(), h.token.clone())))
         .collect()
 }
-/// 在背景撤銷不再使用的憑證；連不上就算了，對方仍可自己撤銷。
+/// Revokes unused credentials in the background; if unreachable, never mind, the other side can
+/// still revoke them itself.
 fn forget_unused(app: &AppState, old: Vec<(String, String)>) {
     let now = tokens(&app.settings());
     let mut gone: Vec<_> = old.into_iter().filter(|o| !now.contains(o)).collect();
@@ -740,7 +750,7 @@ async fn stop_using(app: &AppState, f: impl FnOnce(&mut AppSettings)) -> ApiResu
 pub struct Which {
     url: Option<String>,
 }
-/// 不再使用一台處理主機；沒指定時全部中斷。
+/// Stops using a processing host; disconnects all when none is specified.
 pub async fn disconnect(
     State(app): State<AppState>,
     auth: Auth,
@@ -758,7 +768,7 @@ pub async fn disconnect(
     })
     .await
 }
-/// 這台和歌曲庫主機之間的狀態。
+/// The state between this machine and the song library host.
 pub async fn library(
     State(app): State<AppState>,
     auth: Auth,
@@ -766,7 +776,7 @@ pub async fn library(
     auth.owner()?;
     Ok(Json(app.remote.library_view().await?))
 }
-/// 不再使用歌曲庫。已下載的歌留在這台。
+/// Stops using the song library. Downloaded songs stay on this machine.
 pub async fn leave_library(State(app): State<AppState>, auth: Auth) -> ApiResult<StatusCode> {
     auth.owner()?;
     stop_using(&app, |s| s.library_host = None).await
@@ -774,11 +784,11 @@ pub async fn leave_library(State(app): State<AppState>, auth: Auth) -> ApiResult
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SyncNow {
-    /** 這台原有的歌也送到歌曲庫 */
+    /** Also send the songs this machine already had to the song library. */
     #[serde(default)]
     older: bool,
 }
-/// 立即重試。
+/// Retry immediately.
 pub async fn sync_library(
     State(app): State<AppState>,
     auth: Auth,
@@ -824,7 +834,7 @@ pub async fn stop_sync(State(app): State<AppState>, auth: Auth) -> ApiResult<Sta
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ── 擁有者：這台替別台處理 ──
+// ── Owner: this machine processes for others ──
 
 pub async fn share(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<ComputeShare>> {
     auth.owner()?;
@@ -865,7 +875,7 @@ pub async fn patch_share(
                 if l.len() > 200 {
                     return Err(AppError::invalid("too many playlists"));
                 }
-                // 別人的私人歌單不能開放出去。
+                // Other people's private playlists cannot be shared.
                 for id in &l {
                     if !lists::can_view(&lists::get_head(c, id)?, Some(&me)) {
                         return Err(AppError::not_found("playlist"));

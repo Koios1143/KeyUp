@@ -9,7 +9,7 @@
   import Rank from '@/lib/ui/Rank.svelte';
   import { go } from '@/app/router.svelte';
   import { songOf } from './songs.svelte';
-  /** `ondelete`：可以刪除這筆時才有。 */
+  /** `ondelete`: present only when this entry can be deleted. */
   let { p, ondelete }: { p: Performance; ondelete?: () => void } = $props();
   const song = $derived(songOf(p.song_id));
 </script>
@@ -99,7 +99,7 @@
     text-align: right;
     white-space: nowrap;
   }
-  /* 手機上把寬度留給歌名，這裡看的是分數 */
+  /* On phones the width goes to the song title; what matters here is the score. */
   @media (max-width: 759px) {
     .s {
       min-width: 0;

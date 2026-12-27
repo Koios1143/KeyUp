@@ -9,10 +9,12 @@ use tokio::{
 };
 use tokio_util::sync::CancellationToken;
 
-/// Containers that hold songs. Playlists and the like could make ffmpeg open other files or addresses.
-/// The same list as `kara_media::decode::FORMATS`; a test in kara-pipeline compares them.
+/// Containers that hold songs. Playlists and the like could make ffmpeg open other files or
+/// addresses. The same list as `kara_media::decode::FORMATS`; a test in kara-pipeline compares
+/// them.
 pub const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,flac,wav,w64,ogg,aac,ac3,eac3,avi,asf,mpegts,mpeg,mpegvideo,flv,aiff,ape,wv,tta,tak,caf,dsf,amr,opus,h264,hevc,ivf";
-/// Longer recordings are refused, whatever length the file states. The same as `kara_media::decode::MAX_LENGTH_MS`.
+/// Longer recordings are refused, whatever length the file states. The same as
+/// `kara_media::decode::MAX_LENGTH_MS`.
 pub const MAX_SECONDS: u32 = 30 * 60;
 
 async fn spawn(cmd: &mut Command, cancel: &CancellationToken) -> Result<Child> {
@@ -100,7 +102,8 @@ pub async fn frames_48k(ffmpeg: &Path, input: &Path, ctx: &TaskCtx) -> Result<u6
     Ok(decode(ffmpeg, input, 48_000, 1, ctx).await?.len() as u64)
 }
 
-/// Writes stereo 48 kHz 24-bit FLAC with exactly `frames` frames. The file appears only when complete.
+/// Writes stereo 48 kHz 24-bit FLAC with exactly `frames` frames. The file appears only when
+/// complete.
 pub async fn encode_flac(
     ffmpeg: &Path,
     interleaved: &[f32],
@@ -159,7 +162,8 @@ pub async fn encode_flac(
     Ok(())
 }
 
-/// Moves stretches (ms, in order, not overlapping) from `from` to `to`, with short fades. Together they sound as before.
+/// Moves stretches (ms, in order, not overlapping) from `from` to `to`, with short fades. Together
+/// they sound as before.
 pub async fn shift(
     ffmpeg: &Path,
     to: &Path,

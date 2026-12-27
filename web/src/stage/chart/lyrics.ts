@@ -1,6 +1,6 @@
 import type { Prepared, PLine } from './prepare';
 
-/** 每段第一句提早這麼久出現。 */
+/** The first line of each section appears this much earlier. */
 export const LEAD_MS = 3400;
 const TAIL_MS = 550,
   FADE_MS = 220;
@@ -11,16 +11,21 @@ const ease = (x: number) => {
   return k * k * (3 - 2 * k);
 };
 
-/** 兩行交替的卡拉OK版面：t 時刻各列該顯示哪一句。只由時間決定，拖曳進度條時不會錯亂。 */
+/**
+ * Two-line alternating karaoke layout: which line each slot shows at time t. Determined by time
+ * alone, so dragging the progress bar does not scramble it.
+ */
 export function karaokeSlots(p: Prepared, t: number): Shown[] {
   const out: Shown[] = [],
     seen = new Set<number>(),
     previous = new Map<string, PLine>();
   let i = 0;
-  // 唱完（連同和聲）就收掉；同一列的下一句很快就要唱時，提早換上
+  // Removed once sung (including backing vocals); replaced early when the next line in the same
+  // slot is due soon.
   const leave = (l: PLine, next: PLine) =>
     Math.max(l.end_ms + 120, Math.min(l.until + TAIL_MS, next.start_ms - 900));
-  // 還沒唱的句子裡，下一句一定在最上面：下面那句開始唱了，上面才換成更後面的句子
+  // Among unsung lines, the next one is always on top: only when the lower line starts being sung
+  // does the upper one change to a later line.
   const enter = (l: PLine, before: PLine) => {
     let from = leave(before, l);
     for (let k = before.index + 1; k < l.index; k++)
@@ -28,7 +33,7 @@ export function karaokeSlots(p: Prepared, t: number): Shown[] {
         from = Math.max(from, Math.min(p.lines[k].start_ms, l.start_ms - 900));
     return from;
   };
-  // 從可能還在畫面上的段落開始找
+  // Start searching from the first section that may still be on screen.
   while (i < p.lines.length && p.paragraphs[p.lines[i].paragraph].end + TAIL_MS < t)
     i = p.paragraphs[p.lines[i].paragraph].last + 1;
   for (; i < p.lines.length; i++) {
@@ -60,7 +65,10 @@ export function karaokeSlots(p: Prepared, t: number): Shown[] {
   return out;
 }
 
-/** 字的時間與水平位置 → 已唱到的 x。字與字之間停住，回傳值不會倒退。 */
+/**
+ * Word times and horizontal positions → the x sung up to. It holds between words, and the return
+ * value never goes backward.
+ */
 export type Cell = { a: number; b: number; x0: number; x1: number };
 export function fillX(cells: Cell[], t: number): number {
   if (!cells.length || t <= cells[0].a) return cells[0]?.x0 ?? 0;
@@ -73,7 +81,10 @@ export function fillX(cells: Cell[], t: number): number {
   return x;
 }
 
-/** 開唱前的倒數點：剩 3、2、1 個。0 表示不顯示。`gap` 為這句之前的空白長度，第一句不限。 */
+/**
+ * Countdown dots before the entry: 3, 2, 1 remaining. 0 means hidden. `gap` is the silence before
+ * this line, unlimited for the first line.
+ */
 export function countdown(
   startMs: number,
   t: number,
@@ -85,10 +96,15 @@ export function countdown(
   return { dots: Math.ceil(left / 1000), alpha: ease((3000 - left) / 200) };
 }
 
-export type Piece = { width: number; /** 這個字後面可以換行 */ breakable: boolean };
+export type Piece = {
+  width: number;
+  /** A line break is allowed after this word */
+  breakable: boolean;
+};
 /**
- * 把一句分成幾列。先看能不能一列放下（允許縮到 `shrink` 倍），不行再找最平均的分法。
- * 回傳每列的起訖索引與整句要套用的縮放。
+ * Split a line into rows. First see whether it fits on one row (shrinking down to `shrink` times is
+ * allowed), otherwise find the most even split.
+ * Returns the start and end indexes of each row and the scale to apply to the whole line.
  */
 export function wrap(
   pieces: Piece[],
@@ -105,7 +121,7 @@ export function wrap(
   for (const p of pieces) sum.push(sum[sum.length - 1] + p.width);
   const cuts = [0, ...pieces.flatMap((p, i) => (p.breakable && i < n - 1 ? [i + 1] : [])), n];
   const split = (k: number): { widest: number; at: number[] } => {
-    // 動態規劃：k 列時最寬的一列盡量窄
+    // Dynamic programming: with k rows, make the widest row as narrow as possible.
     let best = cuts.map((c) => ({ w: sum[c], at: [0, c] }));
     for (let r = 1; r < k; r++)
       best = cuts.map((c, i) => {
@@ -128,7 +144,10 @@ export function wrap(
     scale: Math.min(1, max / pick.widest),
   };
 }
-/** 字後面能不能斷行：中日文任意位置（避頭尾），拼音文字只在空白處。 */
+/**
+ * Whether a line may break after a character: anywhere for Chinese and Japanese (subject to
+ * line-breaking prohibitions), only at spaces for alphabetic scripts.
+ */
 export function canBreak(text: string, next: string | undefined): boolean {
   if (next === undefined) return false;
   if (/\s$/.test(text) || /^\s/.test(next)) return true;

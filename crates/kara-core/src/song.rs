@@ -24,7 +24,7 @@ model! {
     }
 }
 model! {
-    /** `Male` 與 `Female` 只有男女對唱的歌才有，兩個加起來等於 `Vocals`。 */
+    /** `Male` and `Female` exist only for male-female duet songs; the two add up to `Vocals`. */
     pub enum StemKind {
         Original,
         Instrumental,
@@ -36,7 +36,7 @@ model! {
     }
 }
 model! {
-    /** 對唱的歌只播其中一個人的導唱。 */
+    /** In duet songs, play the guide vocals of only one of the two. */
     pub enum GuideVoice {
         Male,
         Female,
@@ -70,7 +70,8 @@ model! {
     }
 }
 model! {
-    /// 合唱分部。`All` 是齊唱。歌詞檔只用 A–D；接力最多 8 個人，用到 H。
+    /// Singing parts. `All` is unison. Lyrics files only use A-D; a relay has at most 8 people,
+    /// using up to H.
     #[derive(Default, PartialOrd, Ord)]
     pub enum Part {
         #[default]
@@ -86,7 +87,7 @@ model! {
     }
 }
 impl Part {
-    /// 一個人一個，依加入的順序。
+    /// One per person, in the order of joining.
     pub const EACH: [Self; 8] =
         [Self::A, Self::B, Self::C, Self::D, Self::E, Self::F, Self::G, Self::H];
 }
@@ -107,7 +108,7 @@ model! {
     }
 }
 model! {
-    /// MIDI 音高。`p10`/`p90` 是大部分時間所在的範圍，用來建議 Key。
+    /// MIDI pitch. `p10`/`p90` is the range it is in most of the time, used to suggest a Key.
     pub struct VocalRange {
         pub low: f32,
         pub high: f32,
@@ -116,25 +117,26 @@ model! {
     }
 }
 model! {
-    /// 難度的原因，每項 0–1，越高越難。
+    /// The reasons for the difficulty, each 0-1, higher is harder.
     #[derive(Default)]
     pub struct DifficultyParts {
-        /// 音域。
+        /// Vocal range.
         pub range: f32,
-        /// 跳進。
+        /// Leaps.
         pub leaps: f32,
-        /// 速度。
+        /// Speed.
         pub speed: f32,
-        /// 轉音。
+        /// Runs.
         pub runs: f32,
-        /// 長音。
+        /// Long notes.
         pub long_notes: f32,
-        /// 旋律辨識把握不足，介面應標示「估計」。
+        /// Melody recognition is not confident enough; the UI should mark it as "estimated".
         pub estimated: bool,
     }
 }
 model! {
-    /// 哪些部分已完成。分離完就能唱，其餘陸續補上。
+    /// Which parts are complete. It can be sung once separation is done, and the rest is filled in
+    /// over time.
     #[derive(Default)]
     pub struct Readiness {
         pub playable: bool,
@@ -146,7 +148,7 @@ model! {
     }
 }
 model! {
-    /// 0–1。低於 0.8 時介面應提示檢查。
+    /// 0-1. Below 0.8 the UI should prompt for a check.
     #[derive(Default)]
     pub struct ChartQuality {
         pub lyrics: f32,
@@ -154,17 +156,17 @@ model! {
         pub melody: f32,
         pub origin: LyricOrigin,
         pub needs_review: bool,
-        /// 尚未處理的歌詞衝突數。
+        /// Number of unresolved lyric conflicts.
         pub conflicts: u32,
     }
 }
 model! {
     pub struct Asset {
-        /// 相對於歌曲包資料夾。
+        /// Relative to the song package folder.
         pub path: String,
         pub mime: String,
         pub bytes: f64,
-        /// 套用後各歌曲音量一致。
+        /// Applying it makes the volume of all songs consistent.
         pub gain_db: f32,
     }
 }
@@ -172,7 +174,7 @@ model! {
     pub struct Song {
         pub id: Id,
         pub title: String,
-        /// 排序與搜尋用讀音（假名、拼音等，可空）。
+        /// Reading used for sorting and search (kana, pinyin and so on, may be empty).
         pub title_reading: Option<String>,
         pub artist: String,
         pub artist_reading: Option<String>,
@@ -181,28 +183,31 @@ model! {
         pub lang: Lang,
         pub duration_ms: u32,
         pub bpm: Option<f32>,
-        /// 例如 "C#m"。
+        /// E.g. "C#m".
         pub musical_key: Option<String>,
         pub tags: Vec<String>,
         pub source: SourceRef,
         pub stems: BTreeMap<String, Asset>,
         pub video: Option<Asset>,
         pub cover: Option<Asset>,
-        /// 封面主色 "#rrggbb"。
+        /// Dominant color of the cover, "#rrggbb".
         pub color: Option<String>,
-        /// 試聽起點，通常是副歌。
+        /// Preview start point, usually the chorus.
         pub preview_ms: u32,
         pub sections: Vec<Section>,
         pub range: Option<VocalRange>,
-        /// 1–10。由音域、跳音、速度估算。
+        /// 1-10. Estimated from range, leaps and speed.
         pub difficulty: Option<f32>,
-        /// 難度的原因。較早匯入或手動改過難度的歌沒有。
+        /// The reasons for the difficulty. Songs imported earlier or with a manually changed
+        /// difficulty have none.
         #[serde(default)]
         pub difficulty_parts: Option<DifficultyParts>,
-        /// 旋律的輪廓：整首歌分成 64 段，每段一個字。`0`–`z`（36 進位）是這段音高中位數在全曲最低音到最高音之間的位置，`.` 是沒有音。沒有旋律時是 null。
+        /// Melody contour: the whole song is split into 64 sections with one character each.
+        /// `0`-`z` (base 36) is the position of the section's median pitch between the lowest and
+        /// highest notes of the song, and `.` means no note. null when there is no melody.
         #[serde(default)]
         pub contour: Option<String>,
-        /// 分部數，1 為獨唱。
+        /// Number of parts, 1 is solo.
         pub parts: u8,
         pub readiness: Readiness,
         pub quality: ChartQuality,
@@ -210,25 +215,32 @@ model! {
         pub added_by: Option<Id>,
         pub play_count: u32,
         pub last_played_at: Option<UnixMs>,
-        /// Simple 的歌只有音樂、影片、歌詞，沒有分離、音高與評分。
+        /// Simple songs have only the music, video and lyrics, with no separation, pitch or
+        /// scoring.
         #[serde(default)]
         pub mode: ImportMode,
-        /// 一次性點歌：不出現在曲庫，唱完後清除。
+        /// One-time request: not shown in the library, removed after it has been sung.
         #[serde(default)]
         pub temporary: bool,
-        /// 匯入的人核對過歌名、歌手與歌詞。未確認的歌不出現在曲庫、搜尋與隨機播放。較早的歌、一次性點歌與 `.kara` 匯入的歌都是 true。
+        /// The person importing has checked the title, artist and lyrics. Unconfirmed songs do not
+        /// appear in the library, search or shuffle. Older songs, one-time requests and songs
+        /// imported from `.kara` are all true.
         #[serde(default = "yes")]
         pub confirmed: bool,
-        /// 存放在歌曲庫主機，這台還沒有下載。點歌時會先下載。
+        /// Stored on the song library host and not yet downloaded to this machine. It is downloaded
+        /// first when requested.
         #[serde(default)]
         pub away: bool,
-        /// 使用者說這首是不是兩個人對唱。null 由程式判斷。改過後重跑 `align` 與 `melody` 才會生效。
+        /// Whether the user says this song is a duet between two people. null lets the program
+        /// decide. A change takes effect only after rerunning `align` and `melody`.
         #[serde(default)]
         pub duet: Option<bool>,
-        /// 看起來是對唱，但缺少能把兩個人分開的模型：模型 id。沒有它也照樣處理，裝好後重跑 `align` 與 `melody`。
+        /// It looks like a duet, but the model that can separate the two is missing: the model id.
+        /// It is processed without it anyway; after installing it, rerun `align` and `melody`.
         #[serde(default)]
         pub duet_model: Option<String>,
-        /// 舞台不顯示歌詞，例如影片本身有字幕。歌詞還在，隨時可以改回來。
+        /// The stage does not show lyrics, e.g. because the video has its own subtitles. The lyrics
+        /// are still there and can be restored at any time.
         #[serde(default)]
         pub hide_lyrics: bool,
     }
@@ -238,12 +250,13 @@ fn yes() -> bool {
 }
 
 model! {
-    /// 最小上色單位：中日韓為一字，拼音文字為一個音節或單字。
+    /// The smallest unit of coloring: one character for Chinese, Japanese and Korean, and one
+    /// syllable or word for alphabetic scripts.
     pub struct Token {
         pub text: String,
         pub start_ms: u32,
         pub end_ms: u32,
-        /// 假名、注音、拼音或粵拼。
+        /// Kana, Zhuyin, Pinyin or Jyutping.
         pub ruby: Option<String>,
         pub roman: Option<String>,
         pub confidence: f32,
@@ -255,13 +268,14 @@ model! {
         pub start_ms: u32,
         pub end_ms: u32,
         pub part: Part,
-        /// 背景和聲或念白，不評分。
+        /// Backing vocals or spoken asides, not scored.
         pub background: bool,
-        /// 用說的或饒舌，不是用唱的：只看有沒有跟上節奏，不比音準。null 表示還沒判斷，當作用唱的。
+        /// Spoken or rapped rather than sung: only whether it keeps the rhythm is judged, not the
+        /// pitch. null means not decided yet and is treated as sung.
         #[serde(default)]
         pub spoken: Option<bool>,
         pub tokens: Vec<Token>,
-        /// 語言代碼 → 翻譯，例如 "zh-Hant"。
+        /// Language code → translation, e.g. "zh-Hant".
         pub translations: BTreeMap<String, String>,
         pub origin: LyricOrigin,
         pub confidence: f32,
@@ -271,32 +285,35 @@ model! {
     pub struct Note {
         pub start_ms: u32,
         pub end_ms: u32,
-        /// 可含小數。
+        /// May include fractions.
         pub midi: f32,
         pub part: Part,
-        /// 對應的字：`lines[line].tokens[token]`。
+        /// The corresponding character: `lines[line].tokens[token]`.
         pub line: Option<u32>,
         pub token: Option<u32>,
         pub confidence: f32,
     }
 }
 model! {
-    /// 歌曲包內的 chart.json。
+    /// The chart.json in the song package.
     pub struct Chart {
         pub version: u32,
         pub song_id: Id,
         pub lines: Vec<Line>,
         pub notes: Vec<Note>,
-        /// 使用者微調的整體位移，已套用前的原值不變。
+        /// Overall shift fine-tuned by the user; the original values from before applying it are
+        /// unchanged.
         pub offset_ms: i32,
         pub beats_ms: Vec<u32>,
-        /// 每小節的第一拍。較早匯入，或由主機自己估計拍點的歌是空的。
+        /// The first beat of each measure. Empty for songs imported earlier or whose beats the host
+        /// estimated itself.
         #[serde(default)]
         pub downbeats_ms: Vec<u32>,
     }
 }
 model! {
-    /// 選歌畫面跟著節拍用的拍點，以原曲的時間計算，不加 `offset_ms`。
+    /// Beats used by the song selection screen to follow the rhythm, in the time of the original
+    /// song, without `offset_ms`.
     #[derive(Default)]
     pub struct Beats {
         pub beats_ms: Vec<u32>,
@@ -304,7 +321,7 @@ model! {
     }
 }
 model! {
-    /// 歌曲包內的 f0.json。`cents[i]` = MIDI×100，0 表示沒有人聲。
+    /// The f0.json in the song package. `cents[i]` = MIDI×100, 0 means no vocals.
     pub struct F0Track {
         pub hop_ms: f32,
         pub cents: Vec<u16>,
@@ -312,7 +329,7 @@ model! {
     }
 }
 model! {
-    /// 歌詞來源與模型聽到的內容不一致的地方。
+    /// A place where the lyrics source differs from what the model heard.
     pub struct LyricConflict {
         pub id: Id,
         pub line_id: Id,
@@ -331,7 +348,8 @@ impl Line {
     }
 }
 impl Chart {
-    /// 對唱時一起唱的句子，每個聲部有自己的音。每句只留下音最多的那個聲部，讓一個人唱得完整首。
+    /// In lines sung together in a duet, each part has its own notes. Keep only the part with the
+    /// most notes in each line, so that one person can sing the whole song.
     pub fn one_voice(&mut self) {
         let mut sung: std::collections::BTreeMap<(u32, Part), u64> = Default::default();
         for n in &self.notes {
@@ -348,8 +366,9 @@ impl Chart {
         }
         self.notes.retain(|n| n.line.is_none_or(|l| main.get(&l).is_none_or(|m| m.0 == n.part)));
     }
-    /// 每個音有沒有歌詞可唱。沒有歌詞的段落常是切碎當樂器用的人聲，照著唱沒有意義。
-    /// 整首沒有歌詞，或有句子還沒對時，就無法判斷，全部算有。
+    /// Whether each note has lyrics to sing. Passages without lyrics are often vocals chopped up
+    /// and used as an instrument, and singing along makes no sense. When the whole song has no
+    /// lyrics, or some lines are not aligned yet, it cannot be told, so all count as having them.
     pub fn has_words(&self) -> impl Fn(&Note) -> bool + '_ {
         let mut main = self.lines.iter().filter(|l| !l.background).peekable();
         let known = main.peek().is_some() && main.all(|l| l.end_ms > l.start_ms);
@@ -359,7 +378,8 @@ impl Chart {
                 || self.lines.iter().any(|l| n.start_ms < l.end_ms && l.start_ms < n.end_ms)
         }
     }
-    /// 要唱準的音：不含背景和聲、用說的句子，也不含沒有歌詞的地方。
+    /// The notes that must be sung on pitch: without backing vocals and spoken lines, and without
+    /// places that have no lyrics.
     pub fn sung_notes(&self) -> impl Iterator<Item = &Note> {
         let words = self.has_words();
         self.notes.iter().filter(move |n| {

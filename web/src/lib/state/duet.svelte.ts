@@ -1,6 +1,9 @@
 import { api, type ModelInfo } from '@/lib/api';
 
-/** 能把對唱的兩個人分開的模型。選用，裝不裝都能匯入。訪客讀不到清單，就不提議下載。 */
+/**
+ * The model that can separate the two singers of a duet. Optional; importing works with or without
+ * it. Guests cannot read the list, so no download is suggested to them.
+ */
 class DuetModels {
   private list = $state.raw<ModelInfo[]>([]);
   private users = 0;
@@ -8,7 +11,9 @@ class DuetModels {
   find(id: string | null | undefined): ModelInfo | null {
     return this.list.find((m) => m.id === id) ?? null;
   }
-  /** 畫面顯示期間持續更新，下載時比較頻繁。回傳停止函式。 */
+  /**
+   * Keep updating while the view is shown, more often during a download. Returns a stop function.
+   */
   watch(): () => void {
     if (this.users++ === 0) void this.read();
     return () => {
@@ -20,7 +25,7 @@ class DuetModels {
     try {
       this.list = await api.models();
     } catch {
-      /* 沒有權限或沒有連線 */
+      /* No permission or no connection */
     }
     if (this.users)
       this.timer = setTimeout(

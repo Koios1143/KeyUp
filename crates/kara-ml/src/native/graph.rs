@@ -1,8 +1,9 @@
 //! Rewrites the graph of the separation model so that it needs less memory, with the same result.
 //!
-//! The export has a fixed window of eight seconds, for which one attention over time takes 60 bands × 8 heads ×
-//! 801 × 801 values, 1.2 GB, more than once. The bands do not depend on each other, so they can go one part after
-//! the other. The weights stay in the original file, which the new graph refers to.
+//! The export has a fixed window of eight seconds, for which one attention over time takes 60 bands
+//! × 8 heads × 801 × 801 values, 1.2 GB, more than once. The bands do not depend on each other, so
+//! they can go one part after the other. The weights stay in the original file, which the new graph
+//! refers to.
 
 use std::{
     collections::HashMap,
@@ -156,8 +157,9 @@ fn over_time(name: &str) -> bool {
         && name.ends_with("/attend/Softmax")
 }
 
-/// The graph of `model` with attention over time in parts, or `None` if it is not built as expected.
-/// Its large tensors refer to `model`, so the session has to be told the folder of that file.
+/// The graph of `model` with attention over time in parts, or `None` if it is not built as
+/// expected. Its large tensors refer to `model`, so the session has to be told the folder of that
+/// file.
 pub fn in_parts(model: &Path) -> io::Result<Option<Vec<u8>>> {
     let name = model.file_name().and_then(|n| n.to_str()).ok_or_else(|| bad("file name"))?;
     let file = File::open(model)?;

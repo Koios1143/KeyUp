@@ -1,6 +1,9 @@
-// 真實瀏覽器的 WebRTC 測試，在 web/ 執行：node src/lib/rtc/testing/run.mjs [chain,turns,split,phone,private,recover,six]
-// 自己開一個不監看檔案的 vite（連接埠 RTC_TEST_PORT，預設 5364），結束時關閉。
-// 每位歌手在自己聽到的拍點上發出短音；其他人量到達時間，誤差就是「聽起來差幾毫秒」。
+// WebRTC tests in a real browser, run in web/: node src/lib/rtc/testing/run.mjs
+// [chain,turns,split,phone,private,recover,six]
+// It starts its own vite without file watching (port RTC_TEST_PORT, default 5364) and closes it at
+// the end.
+// Each singer emits a short tone on the beat they hear; the others measure when it arrives, and the
+// error is how many milliseconds off it sounds.
 import { chromium } from 'playwright-core';
 import { createServer } from 'vite';
 const only = process.argv[2],

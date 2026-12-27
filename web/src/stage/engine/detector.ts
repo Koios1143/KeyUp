@@ -1,4 +1,7 @@
-/** 與 kara-wasm 的 PitchDetector 相同的介面。WASM 載入失敗時使用這個 TypeScript 版本，只能畫線，不能評分。 */
+/**
+ * The same interface as PitchDetector in kara-wasm. This TypeScript version is used when WASM fails
+ * to load; it can only draw the line, not score.
+ */
 export interface Detector {
   push(mono: Float32Array): number;
   tMs(i: number): number;
@@ -7,16 +10,17 @@ export interface Detector {
   rmsDb(i: number): number;
   reset(): void;
   free?(): void;
-  /** 收到好幾個人的聲音時，優先找這些音高。只有 WASM 版本支援。 */ setExpected?(
-    midi: Float32Array,
-  ): void;
+  /**
+   * When hearing several people, look for these pitches first. Only the WASM version supports this.
+   */
+  setExpected?(midi: Float32Array): void;
 }
 type Frame = { t: number; midi: number; conf: number; db: number };
 const HOP_MS = 10,
   ON = 0.78,
   OFF = 0.62;
 
-/** McLeod 音高法：先降到約 16 kHz，再做正規化自相關。 */
+/** McLeod pitch method: downsample to about 16 kHz, then compute normalized autocorrelation. */
 export class NsdfDetector implements Detector {
   private readonly decim: number;
   private readonly fs: number;

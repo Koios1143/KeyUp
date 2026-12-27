@@ -1,4 +1,7 @@
-<!-- 換我唱：在自己的手機上按一下就接手目前這首歌，麥克風傳過來就能唱。 -->
+<!--
+  "My turn": one tap on your own phone takes over the current song, and the phone's microphone is
+  streamed over so you can sing.
+-->
 <script lang="ts">
   import { Mic, UserPlus } from '@lucide/svelte';
   import type { Part } from '@/lib/api/types';

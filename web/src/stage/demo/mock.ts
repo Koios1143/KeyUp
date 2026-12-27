@@ -1,4 +1,7 @@
-/** 舞台的示範模式：在瀏覽器內模擬伺服器的流程（準備、演唱、成績、下一首）。由 src/dev/mock.ts 呼叫。 */
+/**
+ * Demo mode of the stage: simulates the server flow (preparation, singing, results, next song) in
+ * the browser. Called by src/dev/mock.ts.
+ */
 import type {
   ClientMessage,
   Performance,
@@ -18,7 +21,14 @@ import { demoChart, demoSong, demoStems } from './song';
 const Q = new URLSearchParams(location.search),
   here = location.pathname.startsWith('/stage');
 /**
- * 網址參數：`phase=idle|ready|singing|result`、`t=秒`（從哪裡開始）、`solo`、`four`、`eight`、`empty`、`long`、`nochart`、`broken`、`hold`（不自動開始）、`relay`（接力）、`mic`（用真的麥克風評分）、`simple`（簡易模式，逐句時間）、`plain`（簡易模式，純文字歌詞）、`unscored`（這次不評分）、`noart`（沒有封面與影片，會用輪播背景）、`badart`（封面與影片都載不出來）、`clip=網址`（歌曲自己的影片）、`mirror`（這裡是第二個舞台，只顯示歌詞）、`ace`（第一位歌手幾乎都唱準）、`real=資料夾網址`（用真歌，歌詞換成自編的，見 real.ts）。
+ * URL parameters: `phase=idle|ready|singing|result`, `t=seconds` (where to start), `solo`, `four`,
+ * `eight`, `empty`, `long`, `nochart`, `broken`, `hold` (do not start automatically), `relay`,
+ * `mic` (score with a real microphone), `simple` (simple mode, line timing), `plain` (simple mode,
+ * plain-text lyrics), `unscored` (not scored this time), `noart` (no cover or video, so the
+ * slideshow backgrounds are used), `badart` (cover and video both fail to load), `clip=URL` (the
+ * song's own video), `mirror` (this is a second stage that only shows lyrics), `ace` (the first
+ * singer is almost always on pitch), `real=folder URL` (use a real song with invented lyrics, see
+ * real.ts).
  */
 export function stageMock({
   songs,
@@ -100,7 +110,10 @@ export function stageMock({
     if (/^\/songs\/[^/]+\/f0$/.test(p)) return p === '/songs/demo/f0' ? (real?.f0 ?? null) : null;
     return undefined;
   };
-  /** 網址加 `relay`：接力。真的分配由伺服器算，這裡照句數輪流。 */
+  /**
+   * Add `relay` to the URL: relay mode. The server computes the real assignment; here singers take
+   * turns by line count.
+   */
   const planOf = (order: RelayOrder, n: number) => {
     let k = -1;
     return chart.lines
@@ -110,7 +123,7 @@ export function stageMock({
       })
       .join('');
   };
-  /** 回傳是否由示範伺服器接手。 */
+  /** Returns whether the demo server takes over. */
   const start = () => {
     if (!here) return false;
     const r = room.room!,
@@ -218,14 +231,12 @@ export function stageMock({
     r.host = Q.has('mirror') ? 'm2' : room.memberId;
     r.current = item;
     if (!r.queue.length)
-      r.queue = songs
-        .slice(1, 5)
-        .map((x, i) => ({
-          ...item,
-          id: `d${i}`,
-          song: x,
-          requested_by: profiles[i % profiles.length],
-        }));
+      r.queue = songs.slice(1, 5).map((x, i) => ({
+        ...item,
+        id: `d${i}`,
+        song: x,
+        requested_by: profiles[i % profiles.length],
+      }));
     if (Q.has('empty')) r.queue = [];
     if (Q.has('broken')) song.readiness.playable = false;
     r.transport = {

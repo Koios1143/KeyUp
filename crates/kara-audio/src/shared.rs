@@ -66,7 +66,8 @@ const ANCHORS: usize = 512;
 /// Maps wall-clock time to the song position leaving the speaker at that time.
 ///
 /// The callback adds one anchor per rendered quantum, stamped with the time it will be *heard*, so
-/// output latency, loop jumps and seeks are all accounted for without the reader knowing about them.
+/// output latency, loop jumps and seeks are all accounted for without the reader knowing about
+/// them.
 pub struct PositionClock {
     slots: Box<[SeqCell<3>]>,
     count: AtomicU64,

@@ -3,26 +3,28 @@ import type { ApiError } from "./ApiError";
 import type { LibraryTransfer } from "./LibraryTransfer";
 
 /**
- * 這台與歌曲庫主機之間的狀態。
+ * The state between this machine and the song library host.
  */
 export type ComputeLibrary = { online: boolean, name: string, 
 /**
- * 歌曲庫的總數、已在這台的，以及等著送到歌曲庫的。
+ * The total in the song library, those already on this machine, and those waiting to be
+ * sent to the song library.
  */
 total: number, here: number, to_send: number, 
 /**
- * 這台原有、還沒送到歌曲庫的歌，需要使用者決定。
+ * Songs this machine already had that have not been sent to the song library; the user
+ * needs to decide.
  */
 older: number, 
 /**
- * 還沒下載的大小。
+ * Size not downloaded yet.
  */
 missing_bytes: number, 
 /**
- * 下載到這台的歌佔用的大小。
+ * Space taken by the songs downloaded to this machine.
  */
 used_bytes: number, 
 /**
- * 正在傳輸的歌。
+ * The song being transferred.
  */
 now?: LibraryTransfer | null, error?: ApiError | null, };

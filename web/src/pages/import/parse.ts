@@ -2,7 +2,7 @@ import type { Lang } from '@/lib/api';
 import { t } from '@/lib/i18n';
 export const LANGS: Lang[] = ['zh', 'yue', 'nan', 'ja', 'en', 'ko', 'other'];
 export type Platform = 'youtube' | 'bilibili' | 'other';
-/** 從任何文字中取出網址。手機分享的內容常是「標題 + 網址」。 */
+/** Extract URLs from any text. Content shared from phones is often "title + URL". */
 export function urls(text: string): string[] {
   const out = new Map<string, string>();
   for (const m of text.matchAll(/https?:\/\/[^\s<>"'「」『』【】（），。、]+/gi)) {
@@ -30,7 +30,10 @@ export function platformOf(url: string): Platform {
       ? 'bilibili'
       : 'other';
 }
-/** 'list'：播放清單、頻道或收藏夾，要先展開；'one'：清單中的單一影片。 */
+/**
+ * 'list': a playlist, channel or favorites folder, which must be expanded first; 'one': a single
+ * video within a list.
+ */
 export function listKind(url: string): 'list' | 'one' | null {
   const p = platformOf(url),
     u = URL.canParse(url) ? new URL(url) : null;
@@ -53,7 +56,10 @@ export function listKind(url: string): 'list' | 'one' | null {
     ? 'list'
     : null;
 }
-/** 影片網址帶有播放清單時，取出清單本身的網址。YouTube 自動產生的合輯（RD 開頭）每次不同，不能展開。 */
+/**
+ * When a video URL carries a playlist, extract the URL of the list itself. YouTube's auto-generated
+ * mixes (starting with RD) differ every time and cannot be expanded.
+ */
 export function listOf(url: string): string | null {
   if (platformOf(url) !== 'youtube' || !URL.canParse(url)) return null;
   const l = new URL(url).searchParams.get('list');
@@ -61,11 +67,14 @@ export function listOf(url: string): string | null {
     ? `https://www.youtube.com/playlist?list=${encodeURIComponent(l)}`
     : null;
 }
-/** 較慢的平台到達時插入第五列之後，正在看的前幾列不會移動。 */
+/**
+ * When the slower platform arrives, insert after the fifth row so the first rows being viewed do
+ * not move.
+ */
 export function merge<T>(first: T[], later: T[], keep = 4): T[] {
   return [...first.slice(0, keep), ...interleave(later, first.slice(keep))];
 }
-/** 兩個平台的結果交錯排列，保留各自的順序。 */
+/** Interleave results from the two platforms, keeping each one's order. */
 export function interleave<T>(a: T[], b: T[]): T[] {
   const out: T[] = [];
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -105,10 +114,10 @@ const split = (n: string) => {
   return i > 0 ? { stem: n.slice(0, i), ext: n.slice(i + 1).toLowerCase() } : { stem: n, ext: '' };
 };
 export const ACCEPT = [...MEDIA, 'kara'].map((e) => `.${e}`).join(',');
-/** 匯出的歌曲檔。 */
+/** Exported song file. */
 export const isArchive = (name: string) => split(name).ext === 'kara';
 export type Named = { name: string; path?: string };
-/** 挑出媒體檔，並配上同資料夾同檔名的歌詞檔。 */
+/** Pick the media files and pair them with lyric files of the same name in the same folder. */
 export function pair<T extends Named>(
   files: T[],
 ): { items: { file: T; lyrics?: T }[]; skipped: number } {
@@ -126,7 +135,10 @@ export function pair<T extends Named>(
   });
   return { items, skipped: files.length - media.length - used.size };
 }
-/** 「歌手 - 歌名」以外的檔名整個當作歌名。只用來顯示與預填。 */
+/**
+ * File names other than "Artist - Title" are used whole as the title. Only for display and
+ * prefilling.
+ */
 export function guess(name: string): { title: string; artist: string } {
   const s = split(name)
       .stem.replace(/_/g, ' ')
@@ -140,7 +152,10 @@ const EMPTY = new Set(
     ' ',
   ),
 );
-/** 檔名看不出是哪首歌：只有通用詞、數字，或隨機字串。規則見 docs/CONTRACTS.md「Files without song information」。 */
+/**
+ * The file name does not reveal the song: only generic words, numbers or random strings. For the
+ * rules see docs/CONTRACTS.md "Files without song information".
+ */
 export function nameless(name: string): boolean {
   const stem = split(name).stem.toLowerCase(),
     words = stem
@@ -157,19 +172,22 @@ export function nameless(name: string): boolean {
     /\d[a-z]+\d/.test(one)
   );
 }
-/** 總長度，例如「3 小時 25 分」。 */
+/** Total length, for example "3 hr 25 min". */
 export function span(ms: number): string {
   const m = Math.max(1, Math.round(ms / 60_000)),
     h = Math.floor(m / 60);
   return h ? t('import.span_h', { h, m: m % 60 }) : t('import.span_m', { m });
 }
-/** 毫秒 → 剩餘時間的數值與單位。 */
+/** Milliseconds to the value and unit of time remaining. */
 export const eta = (ms: number) =>
   ms >= 5_400_000
     ? { unit: 'hour' as const, n: Math.round(ms / 1_800_000) / 2 }
     : ms >= 90_000
       ? { unit: 'min' as const, n: Math.round(ms / 60_000) }
       : { unit: 'sec' as const, n: Math.max(5, Math.ceil(ms / 5000) * 5) };
-/** 是不是比 `minutes` 分鐘長。和 kara-core 的 `longer_than` 相同，留兩秒給網站的進位。 */
+/**
+ * Whether it is longer than `minutes` minutes. Same as `longer_than` in kara-core, leaving two
+ * seconds for rounding by websites.
+ */
 export const longerThan = (ms: number | null | undefined, minutes: number) =>
   !!ms && ms > minutes * 60_000 + 2000;

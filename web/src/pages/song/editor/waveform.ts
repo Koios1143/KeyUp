@@ -1,7 +1,10 @@
 import { fileUrl, type Song } from '@/lib/api';
 import type { Peaks } from './peaks';
 
-/** 下載音軌、解碼並計算波形；結果存進 IndexedDB，下次開啟不用重算。 */
+/**
+ * Download the track, decode it and compute the waveform; the result is stored in IndexedDB so it
+ * is not recomputed next time.
+ */
 const DB = 'kara_peaks',
   STORE = 'peaks',
   KEEP = 40;
@@ -47,11 +50,12 @@ async function write(key: string, peaks: Peaks) {
     }
     db.close();
   } catch {
-    /* 無法使用快取時每次重算 */
+    /* Recompute every time when the cache is unavailable. */
   }
 }
 async function decode(data: ArrayBuffer): Promise<AudioBuffer> {
-  // 低取樣率解碼可大幅減少記憶體；不支援的瀏覽器依序往上試。
+  // Decoding at a low sample rate saves a lot of memory; browsers that do not support it try
+  // successively higher rates.
   for (const sr of [8000, 22050, 44100]) {
     try {
       return await new OfflineAudioContext(1, 1, sr).decodeAudioData(data.slice(0));

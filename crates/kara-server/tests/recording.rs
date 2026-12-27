@@ -1,4 +1,5 @@
-//! 錄音：主機與本人都同意才錄，本人與擁有者可以刪除。
+//! Recording: only with consent from both the host and the singer; the singer and the owner can
+//! delete it.
 mod common;
 use common::*;
 use kara_core::*;
@@ -10,7 +11,8 @@ use std::{
     time::Duration,
 };
 
-/// 只記下要錄哪些麥克風；`end` 假裝唱完並交出錄音檔。
+/// Only notes which microphones to record; `end` pretends the song finished and hands over
+/// recording files.
 struct Audio {
     plan: Mutex<Option<RecordPlan>>,
     loads: Mutex<usize>,
@@ -78,7 +80,8 @@ impl Audio {
         }
         panic!("song {n} was not loaded");
     }
-    /// 分數屬於第幾位歌手。沒有在錄音時不交出檔案，和真的引擎一樣。
+    /// Which singer the score belongs to. No file is handed over when not recording, the same as
+    /// the real engine.
     fn end(&self, dir: &std::path::Path, singers: usize) -> Option<std::path::PathBuf> {
         let voices: Option<Vec<NativeVoice>> = self.plan.lock().unwrap().take().map(|p| {
             std::fs::create_dir_all(&p.dir).unwrap();
@@ -141,7 +144,7 @@ async fn only_people_who_agreed_are_recorded() {
     };
     let mut stage = s.ws(json!({"kind": "stage", "token": o})).await;
     let mut n = 0;
-    // 開始一首歌，回傳載入後要錄的麥克風
+    // Start a song and return the microphones to record after loading
     let mut sing = async |stage: &mut Ws, singers: Value| {
         n += 1;
         stage.send(json!({"type": "enqueue", "song_id": "song-0", "key": null, "next": true, "singers": singers})).await;
@@ -163,9 +166,9 @@ async fn only_people_who_agreed_are_recorded() {
     };
     let mics = |v: &[&str]| Some(v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
 
-    // 主機開啟，但兩個人都沒有同意
+    // The host has it on, but neither person has agreed
     assert_eq!(sing(&mut stage, both.clone()).await, None);
-    // 只有 A 同意：只錄 A 的麥克風，錄音只掛在 A 的成績上
+    // Only A agreed: record only A's microphone, and attach the recording only to A's score
     set(&a, true).await;
     assert_eq!(sing(&mut stage, both.clone()).await, mics(&["mic-1"]));
     assert_eq!(s.get("/rooms/local/recorded", Some(&o)).await.1, json!([pa]));
@@ -183,10 +186,10 @@ async fn only_people_who_agreed_are_recorded() {
         .collect();
     assert_eq!(rec, [(pa.clone(), true), (pb.clone(), false)]);
     assert!(file.is_file());
-    // 沒有登入的人和 A 共用一支麥克風
+    // Someone not signed in shares a microphone with A
     let with_visitor = json!([{"part": "a", "profile": both[0]["profile"], "mic_id": "mic-1"}, {"part": "b", "mic_id": "mic-1"}]);
     assert_eq!(sing(&mut stage, with_visitor).await, None);
-    // 所有人共用一支：每個人都要同意
+    // Everyone shares one: each person must agree
     let wire = async |w: &str| {
         assert_eq!(
             s.call(
@@ -204,7 +207,7 @@ async fn only_people_who_agreed_are_recorded() {
     assert_eq!(sing(&mut stage, both.clone()).await, None);
     set(&b, true).await;
     assert_eq!(sing(&mut stage, both.clone()).await, mics(&["mic-1"]));
-    // 唱到一半有人關掉「儲存錄音」：整份不留，成績還在
+    // Someone turns off "Save recordings" midway: the whole file is discarded, the scores remain
     set(&b, false).await;
     assert!(wait(|| audio.mics().is_none()).await);
     assert!(audio.end(&s.dir, 2).is_none());
@@ -216,7 +219,7 @@ async fn only_people_who_agreed_are_recorded() {
     assert!(r["performances"].as_array().unwrap().iter().all(|p| p["recording"].is_null()), "{r}");
     set(&b, true).await;
     assert_eq!(sing(&mut stage, both.clone()).await, mics(&["mic-1"]));
-    // 只對這首歌說不要錄也一樣
+    // The same when saying no for just this song
     let item = s.app().rooms.local().lock().room.current.as_ref().unwrap().id.clone();
     stage.send(json!({"type": "set_record", "item_id": item, "on": false, "profile_id": pb})).await;
     assert!(wait(|| audio.mics().is_none()).await);
@@ -228,7 +231,7 @@ async fn only_people_who_agreed_are_recorded() {
         .await;
     assert!(r["performances"].as_array().unwrap().iter().all(|p| p["recording"].is_null()), "{r}");
     wire("channels").await;
-    // 主機關閉
+    // Host turned it off
     set(&b, true).await;
     assert_eq!(
         s.call(Method::PATCH, "/settings", Some(&o), json!({"features": {"recording": false}}))
@@ -240,7 +243,8 @@ async fn only_people_who_agreed_are_recorded() {
     s.stop().await;
 }
 
-/// 唱到一半切歌：到這裡為止的成績和錄音都留下，看完成績才換下一首。
+/// Skipping midway: scores and recordings up to that point are kept, and the next song starts only
+/// after the score has been viewed.
 #[tokio::test]
 async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
     let audio = Audio::new();
@@ -286,7 +290,8 @@ async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
         "{r}"
     );
     assert_eq!(state(), (Some("song-0".into()), RoomPhase::Result));
-    // 在成績畫面切歌才換下一首。沒有唱完，所以不算播放過一次
+    // Skipping on the score screen moves to the next song. It was not sung to the end, so it does
+    // not count as a play
     stage.send(json!({"type": "skip"})).await;
     let r = stage.room("skipped", |r| r["phase"] == "idle").await;
     assert_eq!(
@@ -295,13 +300,13 @@ async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
     );
     assert_eq!(s.get("/songs/song-0", None).await.1["play_count"], 0);
 
-    // 還沒開始唱就切歌：沒有成績可看
+    // Skipped before singing started: there is no score to show
     stage.send(json!({"type": "play"})).await;
     audio.loaded(2).await;
     stage.send(json!({"type": "skip"})).await;
     assert!(wait(|| state() == (None, RoomPhase::Idle)).await);
 
-    // 立即播放別的歌：先看成績，看完那首就開始
+    // Play now on another song: show the score first, then start that one
     stage.send(json!({"type": "play"})).await;
     let end = sung(&mut stage, 3).await;
     stage.send(json!({"type": "play_now", "item_id": queue[3]["id"]})).await;
@@ -311,7 +316,7 @@ async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
     stage.send(json!({"type": "dismiss_result"})).await;
     assert!(wait(|| state() == (Some("song-0".into()), RoomPhase::Singing)).await);
 
-    // 引擎沒有回應時，再按一次就走
+    // When the engine does not respond, pressing again moves on
     let end = sung(&mut stage, 4).await;
     stage.send(json!({"type": "skip"})).await;
     assert!(wait(|| ended(end)).await);
@@ -320,7 +325,7 @@ async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
     s.stop().await;
 }
 
-/// 不評分的歌：只有錄音的人留下紀錄。
+/// Unscored songs: only people being recorded get a record.
 #[tokio::test]
 async fn songs_without_a_score_keep_only_recorded_singers() {
     let audio = Audio::new();
@@ -338,7 +343,7 @@ async fn songs_without_a_score_keep_only_recorded_singers() {
     }
     stage.send(json!({"type": "enqueue", "song_id": "song-0", "key": null, "next": false, "singers": singers})).await;
     let r = stage.room("queued", |r| r["queue"].as_array().unwrap().len() == 1).await;
-    // 主機關閉評分時，新點的歌不評分，不論由誰播放
+    // With scoring off on the host, newly requested songs are not scored, whoever plays them
     assert_eq!(r["queue"][0]["scoring"], false);
     stage.send(json!({"type": "update_item", "item_id": r["queue"][0]["id"], "key": null, "rate": null, "scoring": true, "singers": null})).await;
     stage.send(json!({"type": "play"})).await;
@@ -356,14 +361,14 @@ async fn songs_without_a_score_keep_only_recorded_singers() {
         (x.as_array().unwrap().len(), x[0]["score"].is_null(), x[0]["recording"].is_string(), y),
         (1, true, true, json!([]))
     );
-    // 沒有房間的練唱也一樣
+    // The same for practice without a room
     let mut p = result("song-0", "a", 90.0);
     p["profile_id"] = json!(pa);
     assert!(s.post("/performances", Some(&a), p).await.1["score"].is_null());
     s.stop().await;
 }
 
-/// 本機房間最近一次演唱。
+/// The latest performance in the local room.
 async fn p_take(s: &Server) -> String {
     s.app().rooms.local().lock().room.current.as_ref().expect("the song that ended").id.clone()
 }
@@ -385,7 +390,7 @@ async fn uploads_need_consent_and_can_be_deleted() {
     stage.send(json!({"type": "finished", "result": [p]})).await;
     stage.until("result", |m| m["type"] == "result").await;
     let file = format!("/performances/{id}/recording");
-    // 不從主機本身連線
+    // Not connecting from the host itself
     let put = async |t: &str| {
         send(
             s.req(Method::PUT, &file)
@@ -411,7 +416,7 @@ async fn uploads_need_consent_and_can_be_deleted() {
     assert_eq!(put(&host).await.0, 403, "the stage does not replace a recording");
     let on_disk = || std::fs::read_dir(s.dir.join("recordings")).unwrap().count();
     assert_eq!(on_disk(), 1);
-    // 刪除錄音：本人與擁有者
+    // Deleting recordings: the person themselves and the owner
     let del = async |t: &str, path: &str| {
         s.call(Method::DELETE, path, Some(t), Value::Null).await.0.as_u16()
     };
@@ -427,7 +432,7 @@ async fn uploads_need_consent_and_can_be_deleted() {
     s.stop().await;
 }
 
-/// 兩個人共用一支麥克風：同一個檔案，兩個人都要同意。
+/// Two people share one microphone: one file, and both must agree.
 #[tokio::test]
 async fn one_upload_serves_everyone_on_the_microphone() {
     let s = start(Opts { patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;
@@ -490,7 +495,8 @@ async fn one_upload_serves_everyone_on_the_microphone() {
     s.stop().await;
 }
 
-/// 合唱只有一個檔案：其中一人刪除後，另一人也聽不到他的聲音，分數不變。
+/// Singing together has only one file: after one of them deletes it, the other cannot hear their
+/// voice either, and scores do not change.
 #[tokio::test]
 async fn deleting_a_duet_recording_removes_it_for_everyone() {
     let s =
@@ -523,7 +529,8 @@ async fn deleting_a_duet_recording_removes_it_for_everyone() {
     s.stop().await;
 }
 
-/// 演唱中改變功能開關：這首歌的聲音、麥克風、分數與手機連線都不變，唱完才生效。
+/// Changing feature switches during singing: this song's sound, microphones, scores and phone
+/// connections stay as they are, and the change takes effect after it ends.
 #[tokio::test]
 async fn switches_wait_for_the_end_of_the_song() {
     let audio = Audio::new();
@@ -569,10 +576,10 @@ async fn switches_wait_for_the_end_of_the_song() {
     );
     let e = phone.until("closed", |m| m["type"] == "error").await;
     assert_eq!(e["error"]["code"], "feature_disabled");
-    while !phone.next().await.is_null() {} // 之後只剩關閉前排隊的訊息
+    while !phone.next().await.is_null() {} // What remains are only messages queued before closing
     here.send(json!({"type": "ping", "t": 8.0})).await;
     here.until("devices on the host stay", |m| m["type"] == "pong").await;
-    // 沒有在唱時立即生效
+    // Takes effect immediately when nothing is being sung
     set(json!({"microphone": true})).await;
     assert_eq!(mics(), all);
     set(json!({"microphone": false})).await;
@@ -580,7 +587,8 @@ async fn switches_wait_for_the_end_of_the_song() {
     s.stop().await;
 }
 
-/// 關掉「儲存錄音」馬上生效，包含已經點的歌與接力；再打開只影響之後點的歌。
+/// Turning off "Save recordings" takes effect at once, including for songs already requested and
+/// relays; turning it back on only affects songs requested afterwards.
 #[tokio::test]
 async fn turning_the_setting_off_reaches_queued_songs() {
     let audio = Audio::new();
@@ -604,7 +612,7 @@ async fn turning_the_setting_off_reaches_queued_songs() {
     stage.send(json!({"type": "play"})).await;
     audio.loaded(1).await;
     assert_eq!(audio.mics().map(|m| m.len()), Some(2));
-    // 沒有改到這個開關時，已經點的歌不變
+    // When this switch was not changed, songs already requested stay the same
     assert_eq!(
         s.call(Method::PATCH, "/me", Some(&b), json!({"singer": {"guide_level": 0.3}})).await.0,
         200
@@ -628,7 +636,7 @@ async fn turning_the_setting_off_reaches_queued_songs() {
     );
     s.agree(&b).await;
     assert_eq!(state(), off);
-    // 唱完只有 A 的錄音
+    // Only A's recording after the song
     assert!(audio.end(&s.dir, 2).is_some());
     let r = stage
         .until("result", |m| {
@@ -645,7 +653,7 @@ async fn turning_the_setting_off_reaches_queued_songs() {
     s.stop().await;
 }
 
-/// 帳號在唱的時候刪除：沒有人能管理的錄音不留。
+/// An account deleted while singing: recordings nobody can manage are not kept.
 #[tokio::test]
 async fn a_deleted_account_leaves_no_recording() {
     let audio = Audio::new();
@@ -671,7 +679,8 @@ async fn a_deleted_account_leaves_no_recording() {
     s.stop().await;
 }
 
-/// 上傳途中退出：檔案不留。同一首歌唱兩次時，一份錄音只能屬於其中一次。
+/// Opting out during an upload: the file is not kept. When a song is sung twice, a recording can
+/// belong to only one of them.
 #[tokio::test]
 async fn consent_is_checked_again_after_the_upload() {
     let s = start(Opts { patch: json!({"features": {"recording": true}, "party": {"autoplay": false, "show_result_ms": 60000}}), ..Default::default() }).await;

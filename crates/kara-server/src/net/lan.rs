@@ -1,21 +1,25 @@
-//! 找出同一個區域網路的裝置連得到的位址。依網卡的種類與路由判斷，不看名稱。
+//! Find the addresses that devices on the same local network can reach. Judged by adapter type and
+//! routes, not by name.
 use std::{collections::HashMap, net::IpAddr};
 
-/// 越小越適合。順序：實體網卡接著路由器、其他接著路由器的網卡（Hyper-V 的外部交換器、容器）、沒有路由器的實體網卡（直接接無線基地台）、其餘。
-/// VPN 也可能有預設路由，但不是實體網卡，路由的優先順序也較低。
+/// Smaller is better. Order: physical adapters connected to a router, then other adapters connected
+/// to a router (Hyper-V external switches, containers), then physical adapters without a router
+/// (connected straight to a wireless access point), then the rest.
+/// A VPN may also have a default route, but it is not a physical adapter and its route priority is
+/// lower.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Rank {
     place: u8,
     metric: u32,
 }
-/// 系統對一張網卡的描述。
+/// The system's description of a network adapter.
 #[derive(Debug, Clone, Copy, Default)]
 struct Card {
-    /** 真的有線或無線網卡 */
+    /** An actual wired or wireless adapter */
     physical: bool,
-    /** 點對點或通道，VPN 常用 */
+    /** Point-to-point or tunnel, common for VPNs */
     tunnel: bool,
-    /** 預設路由的優先順序，數字小的先用 */
+    /** Priority of the default route; the lower number is used first */
     route: Option<u32>,
 }
 impl Card {
@@ -79,7 +83,7 @@ mod system {
             .map(|(name, index)| {
                 let row = entry(index);
                 let card = Card {
-                    // 位元 0 是 HardwareInterface
+                    // Bit 0 is HardwareInterface
                     physical: row
                         .as_ref()
                         .is_some_and(|r| r.InterfaceAndOperStatusFlags._bitfield & 1 != 0),
@@ -92,13 +96,14 @@ mod system {
     }
     fn entry(index: u32) -> Option<MIB_IF_ROW2> {
         let mut row = MIB_IF_ROW2 { InterfaceIndex: index, ..Default::default() };
-        // SAFETY: row 是有效的可寫入結構，只需要先填好索引。
+        // SAFETY: row is a valid writable struct that only needs its index filled in first.
         (unsafe { GetIfEntry2(&mut row) } == 0).then_some(row)
     }
     fn default_routes() -> HashMap<u32, u32> {
         let mut out = HashMap::new();
         let mut table: *mut MIB_IPFORWARD_TABLE2 = std::ptr::null_mut();
-        // SAFETY: 成功時 table 指向系統配置的表，Table 之後接著 NumEntries 列；用完交還系統，之後不再使用。
+        // SAFETY: on success, table points to a table allocated by the system, with NumEntries rows
+        // following Table; it is returned to the system when done and not used afterwards.
         unsafe {
             if GetIpForwardTable2(AF_INET, &mut table) != 0 || table.is_null() {
                 return out;
@@ -116,7 +121,8 @@ mod system {
         }
         out
     }
-    /// 對外提供的網卡 GUID，防火牆依它所在的網路套用設定。
+    /// The GUID of the adapter being served on; the firewall applies settings according to the
+    /// network it belongs to.
     pub fn guid(ip: IpAddr) -> Option<u128> {
         let index = if_addrs::get_if_addrs().ok()?.into_iter().find(|i| i.ip() == ip)?.index?;
         let g = entry(index)?.InterfaceGuid;
@@ -128,7 +134,7 @@ mod system {
         )
     }
 }
-/// 手機連進來的那張網卡。
+/// The adapter that phones connect in through.
 #[cfg(windows)]
 pub fn adapter() -> Option<u128> {
     system::guid(*addresses().iter().find(|a| a.is_ipv4())?)
@@ -141,7 +147,7 @@ mod system {
     pub fn cards(found: &[if_addrs::Interface]) -> HashMap<String, Card> {
         let routes =
             default_routes(&std::fs::read_to_string("/proc/net/route").unwrap_or_default());
-        // 實體網卡才有 device 連結。
+        // Only physical adapters have a device link.
         found
             .iter()
             .map(|i| {
@@ -157,7 +163,7 @@ mod system {
             .collect()
     }
 }
-/// `/proc/net/route`：網卡、目的地、閘道、旗標、RefCnt、Use、優先順序、遮罩。
+/// `/proc/net/route`: interface, destination, gateway, flags, RefCnt, Use, metric, mask.
 #[cfg(any(target_os = "linux", test))]
 fn default_routes(table: &str) -> HashMap<String, u32> {
     let mut out = HashMap::new();
@@ -177,7 +183,8 @@ fn default_routes(table: &str) -> HashMap<String, u32> {
 mod system {
     use super::*;
     pub fn cards(found: &[if_addrs::Interface]) -> HashMap<String, Card> {
-        // 不會送出任何封包，只問系統會用哪個位址連到外面。
+        // No packet is sent; this only asks the system which address it would use to reach the
+        // outside.
         let out = std::net::UdpSocket::bind("0.0.0.0:0")
             .and_then(|s| {
                 s.connect("192.0.2.1:9")?;
@@ -185,7 +192,8 @@ mod system {
             })
             .ok()
             .map(|a| a.ip());
-        // macOS 的有線與無線網卡是 en，橋接、虛擬機與 VPN 是其他種類。
+        // On macOS, wired and wireless adapters are en; bridges, virtual machines and VPNs are
+        // other kinds.
         found
             .iter()
             .map(|i| {
@@ -213,7 +221,7 @@ mod tests {
     fn the_card_behind_the_router_comes_first() {
         let c = |physical, tunnel, route| Card { physical, tunnel, route }.rank();
         let ethernet = c(true, false, Some(256));
-        // 帶著預設路由的 VPN、沒有路由的虛擬交換器、接著路由的通道
+        // A VPN carrying the default route, a virtual switch without a route, a tunnel with a route
         for other in [
             c(false, false, Some(0)),
             c(false, false, None),
@@ -223,12 +231,13 @@ mod tests {
         ] {
             assert!(ethernet < other);
         }
-        // Hyper-V 的外部交換器接手了網路線：位址在虛擬網卡上，仍然比 VPN 適合
+        // A Hyper-V external switch has taken over the network cable: the address is on the virtual
+        // adapter, which is still a better choice than the VPN
         assert!(
             c(false, false, Some(256)) < c(false, false, Some(9256))
                 && c(false, false, Some(256)) < c(true, false, None)
         );
-        // 沒有路由器，只有無線基地台
+        // No router, only a wireless access point
         assert!(
             c(true, false, None) < c(false, false, None)
                 && c(false, false, None) < c(false, true, None)

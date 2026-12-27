@@ -34,7 +34,8 @@ impl Leash {
     #[cfg(windows)]
     pub(crate) fn attach(child: &Child) -> std::io::Result<Self> {
         use windows_sys::Win32::System::JobObjects::*;
-        // SAFETY: plain Win32 calls; every handle and pointer is valid for the duration of the call.
+        // SAFETY: plain Win32 calls; every handle and pointer is valid for the duration of the
+        // call.
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {

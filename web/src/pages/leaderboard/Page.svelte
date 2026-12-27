@@ -61,7 +61,9 @@
       if (sid === id) phase = e instanceof ApiFail ? e.code : 'internal';
     }
   }
-  // 伺服器的排行只有歷來最佳。本月成績從榜上每個人的演唱紀錄整理：沒在總榜上的人也不會有本月成績。
+  // The server leaderboard has only all-time bests. This month's scores are compiled from the
+  // performance records of everyone on the board: those not on the overall board have no monthly
+  // score either.
   async function loadMonth(sid: string) {
     monthPhase = 'load';
     const from = monthStart(new Date()),
@@ -77,7 +79,10 @@
     );
     monthPhase = 'ok';
   }
-  /** 沒有歌在排隊而且舞台開著，點了就會直接開始。其他情況和歌曲頁的點歌相同。 */
+  /**
+   * With no songs queued and a stage open, a request starts right away. Otherwise the same as
+   * requesting from the song page.
+   */
   $effect(() => {
     void load(id);
   });

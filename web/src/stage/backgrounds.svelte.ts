@@ -1,7 +1,10 @@
 import { api, type Backgrounds } from '@/lib/api';
 import { socket } from '@/lib/state/socket';
 
-/** 房主準備的輪播背景。只有舞台會讀，遙控器與其他頁面不載入。 */
+/**
+ * Slideshow backgrounds prepared by the owner. Only the stage reads them; the remote and other
+ * pages do not load them.
+ */
 class Store {
   settings = $state.raw<Backgrounds['settings']>({
     enabled: false,
@@ -16,14 +19,17 @@ class Store {
     this.settings = b.settings;
     this.items = b.items;
   }
-  /** 讀不到時沒有輪播，維持原本的背景；重新連線後再讀一次。 */
+  /**
+   * Without them there is no slideshow and the existing background stays; read again after
+   * reconnecting.
+   */
   private async load() {
     const turn = ++this.turn;
     try {
       const b = await api.backgrounds();
       if (turn === this.turn) this.put(b);
     } catch {
-      /* 同上 */
+      /* Same as above */
     }
   }
   open(): () => void {

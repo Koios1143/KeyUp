@@ -1,7 +1,10 @@
 /**
- * 音訊執行緒：混合音軌（16-bit 常駐記憶體）→ 需要時經過 signalsmith-stretch → 輸出。
- * 原 Key 原速時直接輸出，不經任何處理。所有跳接在虛擬串流上完成，因此變速變調時仍準確到取樣點。
- * 位置以 Mark（context 時間 → 歌曲位置）回報給畫面與分析 Worker，是全系統唯一的播放時鐘來源。
+ * Audio thread: mix the tracks (16-bit, held in memory) → through signalsmith-stretch when needed →
+ * output.
+ * At the original key and speed it outputs directly without any processing. All jumps are done on
+ * the virtual stream, so they stay sample-accurate even with speed and key changes.
+ * The position is reported to the UI and the analysis Worker as Marks (context time → song
+ * position), and is the only playback clock source in the whole system.
  */
 import { release, type AudioWorkletProcessorLike } from './capture.worklet';
 import 'signalsmith-stretch';
@@ -65,8 +68,11 @@ const FADE = 480,
   REF = 480;
 
 class Player extends Base {
-  /** 上層類別會占用 port 的訊息處理；給它一個空的，真正的留給自己。 */
-  // @ts-expect-error 覆寫成存取器
+  /**
+   * The parent class takes over message handling on port; give it an empty one and keep the real
+   * one for ourselves.
+   */
+  // @ts-expect-error override as an accessor
   get port(): MessagePort {
     const s = this as unknown as { _p?: object };
     return (s._p ??= { postMessage() {}, onmessage: null }) as MessagePort;
@@ -170,7 +176,7 @@ class Player extends Base {
           this.place(0);
         }
         if (!this.running && !this.starved) this.begin('play');
-        break; // 正在淡出時，停下後會自己接著播
+        break; // While fading out, playback resumes on its own after stopping.
       case 'pause':
         this.want = false;
         if (this.starved) {
@@ -223,7 +229,7 @@ class Player extends Base {
     }
   }
 
-  // ---- 位置 ----
+  // ---- Position ----
   private range(): Loop {
     const a = this.loop && Math.round((this.loop[0] * SR) / 1000),
       b = this.loop && Math.min(Math.round((this.loop[1] * SR) / 1000), this.total);
@@ -250,7 +256,7 @@ class Player extends Base {
   private headNow() {
     return this.running && currentFrame >= this.startAt ? this.vAt(currentFrame) : this.head;
   }
-  /** 虛擬位置 v 會在哪個 context 取樣點播出。 */
+  /** At which context sample virtual position v will be played. */
   private nAt(v: number) {
     let t = this.tunes[0];
     for (const x of this.tunes) if (x.v <= v) t = x;
@@ -269,7 +275,7 @@ class Player extends Base {
     return this.key === 0 && Math.abs(this.rate - 1) < 1e-4;
   }
 
-  // ---- 播放狀態 ----
+  // ---- Playback state ----
   private begin(reason: JumpReason) {
     const st = !this.neutral() && !!this.setup,
       n = currentFrame + (st ? this.L + WARM : 0),
@@ -295,7 +301,10 @@ class Player extends Base {
     if (this.env <= 0) this.settle();
     else this.stopping = true;
   }
-  /** 淡出完成：執行等待中的動作，再依使用者的意圖決定要不要繼續播。 */
+  /**
+   * Fade-out complete: run the pending action, then decide whether to keep playing according to the
+   * user's intent.
+   */
   private settle(reason: JumpReason = 'play') {
     const fn = this.onStop;
     this.onStop = null;
@@ -309,7 +318,7 @@ class Player extends Base {
     this.stopping = false;
     this.env = 0;
   }
-  /** 停下（若正在播）→ 執行 → 依意圖重新開始。 */
+  /** Stop (if playing) → run → restart according to intent. */
   private jump(fn: () => void) {
     if (this.running) this.halt(fn);
     else {
@@ -357,8 +366,8 @@ class Player extends Base {
     return this.stems.every((s) => s.ready >= Math.min(need, this.total));
   }
 
-  // ---- 取樣 ----
-  /** 把虛擬串流 [v, v+n) 混進 l/r。`only` 指定單一音軌。 */
+  // ---- Sampling ----
+  /** Mix the virtual stream [v, v+n) into l/r. `only` selects a single track. */
   private mix(
     v: number,
     n: number,
@@ -397,7 +406,9 @@ class Player extends Base {
       }
     });
   }
-  /** 微調速度時用三次內插讀取；只在線上同步時短暫發生。 */
+  /**
+   * Read with cubic interpolation when nudging the speed; happens only briefly during online sync.
+   */
   private mixSlow(
     v: number,
     rate: number,
@@ -452,7 +463,8 @@ class Player extends Base {
       return true;
     }
 
-    // 資料不足時停在原處，等到有一秒以上再繼續
+    // When data is insufficient, stay in place until more than a second is available, then
+    // continue.
     const lookahead = this.xf > 0 || !this.neutral() ? this.L + this.inLat + 256 : 256;
     if (
       !this.stopping &&
@@ -535,7 +547,7 @@ class Player extends Base {
     const rate = now.rate,
       vEnd = v + 128 * rate,
       total = this.splice.end(this.total);
-    // 跳接提早一點告知，畫面才不會晚一格
+    // Report jumps slightly early so the screen is not a frame late.
     if (audible && !this.stopping) {
       const j = this.splice.nextJump(v);
       if (j && j.v !== this.announced && j.v - v < SR * 0.2 * rate) {
@@ -580,7 +592,7 @@ class Player extends Base {
     this.scratch.fill(0);
     return this.scratch;
   }
-  /** 給消除漏音用的參考訊號。 */
+  /** Reference signal for bleed removal. */
   private feed(n: number, l: Float32Array, r: Float32Array) {
     if (!this.tap || !this.link) return;
     const q = this.ref;
@@ -611,7 +623,7 @@ function cubic(a: Float32Array, k: number, f: number) {
 }
 register('kara-player', Player);
 
-/** 麥克風取樣，每 10 毫秒一包送往分析 Worker。 */
+/** Microphone sampling, one packet every 10 milliseconds sent to the analysis Worker. */
 const Proc = (
   globalThis as unknown as { AudioWorkletProcessor: new () => AudioWorkletProcessorLike }
 ).AudioWorkletProcessor;

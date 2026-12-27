@@ -1,4 +1,7 @@
-/** 個人頁、登入、成績、排行的示範資料。網址可加 ?guest（訪客）、?out（未登入）、?empty（沒有紀錄）、?private（不公開）、?fail（載入失敗）。 */
+/**
+ * Demo data for the profile page, sign-in, results and rankings. URL options: ?guest, ?out (signed
+ * out), ?empty (no records), ?private (not public), ?fail (load fails).
+ */
 import {
   ApiFail,
   type Auth,
@@ -30,7 +33,7 @@ const rand = (seed: number) => () => {
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 };
-/** 與 kara-core score.rs 的 Rank::from_total 相同。 */
+/** Same as Rank::from_total in kara-core score.rs. */
 export const rankOf = (n: number): Rank =>
   n >= 98
     ? 'sss_plus'
@@ -88,7 +91,7 @@ const TEXT: Partial<Record<Song['lang'], string[]>> = {
 };
 const STEPS = [0, 2, 4, 5, 7, 9, 11, 12],
   charts = new Map<string, Chart>();
-/** 依歌曲長度與音域產生逐字時間與音符。 */
+/** Generate word timing and notes from the song length and vocal range. */
 export function mockChart(s: Song): Chart {
   const old = charts.get(s.id);
   if (old) return old;
@@ -163,7 +166,10 @@ const TIPS: Tip[] = [
   'short_note',
   'too_quiet',
 ];
-/** 依總分模擬一次演唱：整首歌的音高軌跡、逐句成績、技巧。 */
+/**
+ * Simulate one performance from a total score: the pitch trace of the whole song, per-line results,
+ * and techniques.
+ */
 function sing(s: Song, p: Performance, seed: number): ScoreResult {
   const c = mockChart(s),
     r = rand(seed * 31 + 7),
@@ -251,7 +257,7 @@ function sing(s: Song, p: Performance, seed: number): ScoreResult {
     max_combo: best,
   };
 }
-/** 用音高軌跡合成的示範錄音，只供測試播放器。 */
+/** A demo recording synthesized from the pitch trace, only for testing the player. */
 function tone(trace: number[], hop: number) {
   const sr = 8000,
     n = Math.floor((trace.length * hop * sr) / 1000),
@@ -361,14 +367,15 @@ export function profileMock({ songs, profiles, performances, me, stats }: World)
     last_seen_at: now - i * DAY * 5,
   }));
   const all = [...profiles, ...extra];
-  // ?pending：有人在等核准；?waiting：自己在等核准；?outside：訪客要輸入房號（正確的是 482715）
+  // ?pending: someone is waiting for approval; ?waiting: you are waiting for approval; ?outside: a
+  // guest has to enter the room code (the correct one is 482715)
   if (flag('pending')) {
     all.find((x) => x.pending)!.role = 'guest';
     profiles.push(all.find((x) => x.pending)!);
   }
   if (flag('waiting')) me.profile = { ...profiles[1], role: 'guest', pending: true };
   if (flag('guest')) me.profile = { ...profiles[3], name: '訪客' };
-  // 同一首歌的多次成績與其他人的成績，供比較與排行。
+  // Several results for the same song and other people's results, for comparison and ranking.
   const add = (
     id: string,
     song: Song,

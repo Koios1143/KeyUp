@@ -182,8 +182,9 @@ pub fn export_chart(chart: &Chart, song: Option<&Song>, format: LyricFormat) -> 
     write(&raw, format)
 }
 
-/// Rows that start together, in the order of the file: in another language than the first ones they are translations,
-/// in the same one somebody sings against them. Judged over the whole file, as one short row says little.
+/// Rows that start together, in the order of the file: in another language than the first ones they
+/// are translations, in the same one somebody sings against them. Judged over the whole file, as
+/// one short row says little.
 fn join_rows(rows: Vec<RawLine>) -> Vec<RawLine> {
     let plain = |l: &RawLine| !l.background && !l.text.trim().is_empty();
     let mut place: Vec<usize> = Vec::with_capacity(rows.len());

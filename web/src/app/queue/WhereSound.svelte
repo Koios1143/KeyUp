@@ -6,7 +6,7 @@
   import { hostName } from '@/lib/state/where.svelte';
   import { listen } from './sound.svelte';
 
-  /** 剛出現時不接受點選：連點兩下不會直接選下去。 */
+  /** Taps are not accepted right after it appears: a double tap will not choose by accident. */
   const SETTLE = 300;
   listen.go = go;
   let open = $state(false),

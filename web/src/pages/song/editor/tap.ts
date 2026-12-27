@@ -1,11 +1,17 @@
 import type { Doc } from './model';
 import type { Tap } from './lyrics';
 
-/** 敲拍對時：每按一下，下一個字從這裡開始。放開的時間若明顯早於下一下，就當成這個字的結束。 */
+/**
+ * Tap timing: each tap starts the next word there. A release clearly earlier than the next tap
+ * counts as the end of that word.
+ */
 export class TapSession {
   readonly items: { line: string; tok: number; text: string }[];
   taps: { start: number; end: number | null }[] = [];
-  /** `latency`：從聽到到按下的習慣延遲，會從每一下扣掉。`all`：不分分部，依序敲完全部。 */
+  /**
+   * `latency`: the habitual delay between hearing and pressing, subtracted from every tap. `all`:
+   * ignore parts and tap through everything in order.
+   */
   constructor(
     doc: Doc,
     from: string,
@@ -34,7 +40,7 @@ export class TapSession {
   get current() {
     return this.items[this.taps.length];
   }
-  /** 剛按下、正在唱的字。 */
+  /** The word just tapped and being sung. */
   get active() {
     return this.items[this.taps.length - 1];
   }
@@ -51,14 +57,14 @@ export class TapSession {
     const p = this.taps.at(-1);
     if (p && p.end === null && ms - this.latency - p.start >= 60) p.end = ms - this.latency;
   }
-  /** 退回 n 個字，回傳應該從哪裡重新播放。 */
+  /** Go back n words; returns where to replay from. */
   back(n = 1): number {
     this.taps.length = Math.max(0, this.taps.length - n);
     const p = this.taps.at(-1);
     if (p) p.end = null;
     return Math.max(0, (p?.start ?? 0) + this.latency - 1500);
   }
-  /** 結果（譜面時間）。最後一個字還沒放開時，用平均長度。 */
+  /** Result (chart time). If the last word has not been released, use the average length. */
   result(): Tap[] {
     const avg =
       this.taps.length > 1

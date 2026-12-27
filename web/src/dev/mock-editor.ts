@@ -1,8 +1,12 @@
 /**
- * 歌曲資料頁與編輯器的示範資料：譜面、音高、衝突、歌詞候選，以及由程式合成的音軌。歌詞皆為自行撰寫。
- * 直接開 `/songs/demo/edit`（華語合唱）、`demo-ja`（注音與羅馬拼音）、`demo-dense`（6 分鐘、1500 個音符）；其他歌曲沿用共用的示範譜面。
- * 簡易模式：`demo-simple`（有逐句時間）、`demo-plain`（只有文字）、`demo-once`（一次性點歌）。
- * 網址參數：?clash（存檔時已被別人更新）、?noaudio、?nochart、?fail（載入失敗）、?deny（存檔被拒）。
+ * Demo data for the song info page and the editor: chart, pitch, conflicts, lyric candidates, and
+ * audio tracks synthesized in code. All lyrics are original.
+ * Open `/songs/demo/edit` (Mandarin, singing together), `demo-ja` (furigana and romaji) or
+ * `demo-dense` (6 minutes, 1500 notes) directly; other songs use the shared demo chart.
+ * Simple mode: `demo-simple` (line timing), `demo-plain` (text only), `demo-once` (one-time
+ * request).
+ * URL parameters: ?clash (someone else updated it before the save), ?noaudio, ?nochart, ?fail (load
+ * fails), ?deny (save is rejected).
  */
 import {
   ApiFail,
@@ -31,10 +35,8 @@ type Pack = {
   urls?: Record<string, string>;
   edited?: boolean;
   fixed?: Partial<ReviewLyrics>;
-  /** 上次「歌詞不對」套用之前的內容 */ before?: Pick<
-    Pack,
-    'song' | 'chart' | 'conflicts' | 'edited' | 'fixed'
-  >;
+  /** The content before the last "wrong lyrics" change was applied */
+  before?: Pick<Pack, 'song' | 'chart' | 'conflicts' | 'edited' | 'fixed'>;
 };
 const flag = (k: string) => new URLSearchParams(location.search).has(k);
 const rand = (seed: number) => () => {
@@ -69,7 +71,7 @@ const JA: [string, string][] = [
 ];
 const SCALE = [0, 2, 4, 7, 9, 12, 14, 16];
 
-/** 依節拍產生逐字時間與音符，並放進幾個需要修正的地方。 */
+/** Generate word timing and notes from the beat, and plant a few things that need fixing. */
 function compose(o: {
   id: string;
   sec: number;
@@ -187,7 +189,7 @@ function compose(o: {
     },
   };
 }
-/** 原唱音高：滑入、抖音與輕微不準。 */
+/** The original singer's pitch: scoops, vibrato, and slight inaccuracy. */
 function voice(notes: readonly Note[], ms: number, seed: number): F0Track {
   const hop = 10,
     n = Math.ceil(ms / hop),
@@ -231,7 +233,7 @@ function wav(data: Int16Array): string {
   v.setUint32(40, data.byteLength, true);
   return URL.createObjectURL(new Blob([v, data as Int16Array<ArrayBuffer>], { type: 'audio/wav' }));
 }
-/** 合成主唱（諧波）與伴奏（和弦、低音、鼓點）。 */
+/** Synthesize the lead vocals (harmonics) and the backing track (chords, bass, drum hits). */
 function render(
   f0: F0Track,
   beats: readonly number[],
@@ -448,14 +450,12 @@ export function editorMock(w: World) {
         notes: [],
         beats_ms: [],
         lines: plain
-          ? lines
-              .slice(0, 15)
-              .map((l) => ({
-                ...l,
-                start_ms: 0,
-                end_ms: 0,
-                tokens: l.tokens.map((t) => ({ ...t, start_ms: 0, end_ms: 0 })),
-              }))
+          ? lines.slice(0, 15).map((l) => ({
+              ...l,
+              start_ms: 0,
+              end_ms: 0,
+              tokens: l.tokens.map((t) => ({ ...t, start_ms: 0, end_ms: 0 })),
+            }))
           : lines,
       };
       return {
@@ -556,7 +556,7 @@ export function editorMock(w: World) {
     jobs.set(job.id, { job, at: Date.now(), id, text });
     return job;
   };
-  /** 只處理編輯器相關的路徑，其餘回傳 `unhandled`。 */
+  /** Handles only editor paths; everything else returns `unhandled`. */
   return async (method: string, path: string, body: unknown, io: MockIo): Promise<unknown> => {
     const m = /^\/songs\/([^/]+)(\/.*)?$/.exec(path),
       mine = location.pathname.startsWith('/songs/');
@@ -629,7 +629,8 @@ export function editorMock(w: World) {
       }
       return publicSong(p);
     }
-    // 與伺服器相同：版本不符就不寫入。`?clash` 模擬別人剛好存了新版本。
+    // Same as the server: nothing is written if the version does not match. `?clash` simulates
+    // someone else having just saved a new version.
     const other = () => {
         clashed = true;
         p.chart = {
@@ -673,7 +674,8 @@ export function editorMock(w: World) {
       io.tag = tag();
       return p.conflicts;
     }
-    // 「歌詞不對」。`?edited`：手動修改過；`?listed`：列在待檢查；`?noname`：沒有歌手也沒有歌詞。
+    // "Wrong lyrics". `?edited`: edited by hand; `?listed`: listed for review; `?noname`: no artist
+    // and no lyrics.
     if (sub === '/review') {
       const v = reviewOf(p.song, 0);
       v.doubts = [];

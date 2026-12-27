@@ -1,4 +1,4 @@
-/** 歌曲資料頁與編輯器。 */
+/** Song info page and editor. */
 export default {
   title: '編輯',
   timeline: '時間軸',
@@ -291,7 +291,7 @@ export default {
     free: '沒有對應到字的音符',
     conflict: '歌詞衝突',
   },
-  /** 歌曲庫裡的歌歌詞不對。 */
+  /** A library song has the wrong lyrics. */
   wrong: {
     title: '歌詞不對',
     add: '加上歌詞',

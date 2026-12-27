@@ -3,7 +3,10 @@ import { distance, isHex } from '@/lib/ui/card/color';
 
 const THEMED = ['a', 'b', 'c', 'd', 'all'] as const,
   MORE = ['e', 'f', 'g', 'h'] as const;
-/** 接力第 5 到第 8 位的候選顏色：在深色背景上都看得清楚，從中挑和主題顏色差最多的。 */
+/**
+ * Candidate colors for relay places 5 to 8: all clearly visible on dark backgrounds, choosing those
+ * that differ most from the theme colors.
+ */
 const EXTRA = [
   '#7ee08a',
   '#b78cff',
@@ -14,11 +17,17 @@ const EXTRA = [
   '#ff7fd0',
   '#bfe34d',
 ];
-/** 還沒唱的音符是白色。多人時，接近白色的歌手看不出唱了沒有，改用這個顏色。 */
+/**
+ * Unsung notes are white. With several people, a singer whose color is close to white does not show
+ * whether notes were sung, so use this color instead.
+ */
 const FIRST = '#ffae7d';
 const pale = (c: string) =>
   /^#[0-9a-f]{6}$/i.test(c) && [1, 3, 5].every((i) => parseInt(c.slice(i, i + 2), 16) >= 225);
-/** 舞台上各分部的顏色。一個人唱時照主題，多人時保證每位歌手都有顏色。 */
+/**
+ * The colors of the parts on the stage. One singer follows the theme; with several, every singer is
+ * guaranteed a color.
+ */
 export function singerColors(theme: string[], singers: number): Record<Part, string> {
   const own = THEMED.map((k, i) => {
       const c = theme[i] ?? '#ffffff';
@@ -35,7 +44,12 @@ export function singerColors(theme: string[], singers: number): Record<Part, str
   });
   return Object.fromEntries([...own, ...more]) as Record<Part, string>;
 }
-/** 兩個人的圓點靠近時合成一顆，從 `mid` 分成上下兩半，各是一個人的顏色。差不到 `room` 時完全合一，第一位在上面，和後面的線一致；差得夠多才照實際高低，中間不來回換。 */
+/**
+ * When two people's dots are close they merge into one, split at `mid` into top and bottom halves,
+ * one color per person. When the difference is less than `room` they are fully merged with the
+ * first on top, consistent with the lines behind; only when the difference is large enough does the
+ * order follow the actual heights, without swapping back and forth in between.
+ */
 export function halves(
   ys: (number | null)[],
   up: number,

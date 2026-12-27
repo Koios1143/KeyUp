@@ -1,4 +1,7 @@
-<!-- 決定要不要唱：自己的最佳成績、唱過幾次、這裡誰的分數最高。 -->
+<!--
+  Deciding whether to sing it: your best score, how many times you have sung it, and who has the
+  highest score here.
+-->
 <script lang="ts">
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';
@@ -10,12 +13,17 @@
     song,
     size = 48,
     slim = false,
-  }: { song: Song; size?: number; /** 位置不夠時，最高分併到同一行 */ slim?: boolean } = $props();
+  }: {
+    song: Song;
+    size?: number;
+    /** When space is short, the top score is merged into the same line */
+    slim?: boolean;
+  } = $props();
   let top = $state.raw<Top | null>(null);
   const best = $derived(mine.best.get(song.id)?.score),
     times = $derived(mine.sung.get(song.id) ?? 0),
     count = $derived(times ? t(mine.capped ? 'songs.sung_more' : 'songs.sung', { n: times }) : '');
-  // 停留一下才查，快速捲動時不送請求。
+  // Query only after pausing on it, so no requests are sent during fast scrolling.
   $effect(() => {
     const id = song.id;
     void mine.best;

@@ -1,4 +1,7 @@
-/** 音高、評分、補唱判斷、延遲校正。麥克風與播放器都用 MessagePort 直接送到這裡，不經過主執行緒。 */
+/**
+ * Pitch, scoring, fill-in decisions and latency calibration. Microphones and the player send here
+ * directly over MessagePort, without going through the main thread.
+ */
 import type {
   Chart,
   Difficulty,
@@ -18,7 +21,10 @@ import { FillIn } from './fillin';
 import type { FromPlayer } from './player.worklet';
 import { Keys, Take, type Recorded, type Voiced } from './take';
 
-/** `who` 是這個人在這首歌裡固定的代號；mic 為 null 代表目前沒有麥克風，成績先留著。 */
+/**
+ * `who` is this person's fixed id within the song; mic null means there is currently no microphone,
+ * and the score is kept for now.
+ */
 export type Voice = { who: string; part: Part; scorePart: Part; mic: number | null };
 export type ToWorker =
   | { t: 'init'; sr: number; player: MessagePort }
@@ -33,7 +39,11 @@ export type ToWorker =
       difficulty: Difficulty;
       scoring: boolean;
       shared: boolean;
-      /** 同一首歌換人或換麥克風：譜面沒變時，留下來的人成績不中斷 */ keep: boolean;
+      /**
+       * Singer or microphone change within the same song: when the chart is unchanged, those who
+       * stay keep their score uninterrupted
+       */
+      keep: boolean;
     }
   | { t: 'tune'; key: number; rate: number }
   | { t: 'shift'; ms: number }
@@ -46,7 +56,11 @@ export type ToWorker =
   | {
       t: 'record';
       mics: Recorded[];
-      /** 同意錄音的人。有人不再同意，或換了歌，他的錄音立刻丟掉 */ people: string[];
+      /**
+       * People who agreed to recording. When someone withdraws consent, or the song changes, their
+       * recording is discarded immediately
+       */
+      people: string[];
     }
   | { t: 'voices'; id: number }
   | { t: 'calibrate'; id: number; mic: number; clicks: number[]; until: number };
@@ -74,7 +88,8 @@ type Mic = {
   midi: number | null;
   count: number;
   voicedUntil: number;
-  /** 只有外部串流有自己的延遲 */ rt: number | null;
+  /** Only external streams have their own latency */
+  rt: number | null;
   record: { from: number; data: Float32Array[] } | null;
 };
 
@@ -86,7 +101,10 @@ let sr = 48000,
   useFill = false,
   fillTo = 0.9,
   shift = 0;
-/** 每個人一份成績，直到交出或換歌。麥克風中途不見的人也留著，成績才涵蓋整首歌。 */
+/**
+ * One score per person, until handed over or the song changes. People whose microphone disappears
+ * midway are kept too, so the score covers the whole song.
+ */
 const scorers = new Map<string, WasmScorer>();
 let terms = '';
 let voices: Voice[] = [],
@@ -98,12 +116,18 @@ let voices: Voice[] = [],
   notes: Chart['notes'] = [],
   sheet: Chart | null = null,
   key = 0;
-/** 每組人一份原聲，和用哪支麥克風無關：中途換麥克風仍接在同一份。 */
+/**
+ * One raw voice recording per group of people, regardless of which microphone: changing microphones
+ * midway continues the same one.
+ */
 const takes = new Map<string, Take>();
 let recorded = new Map<number, string>(),
   speed = 1,
   keys = new Keys();
-/** 速度改變後，錄到的聲音和歌曲的對應不同，從頭錄。 */
+/**
+ * After a speed change the recorded audio no longer maps to the song the same way, so record from
+ * the start.
+ */
 const paced = (rate: number) => {
   if (rate === speed) return;
   speed = rate;
@@ -175,7 +199,8 @@ function onMic(index: number, frame: number, data: Float32Array) {
     m.origin = frame;
   }
   m.next = frame + data.length;
-  const clean = m.bleed && useBleed && (m.rt === null || shared) ? m.bleed : null; // 現場收音時，手機也聽得到伴奏
+  // With room capture, phones also hear the backing track.
+  const clean = m.bleed && useBleed && (m.rt === null || shared) ? m.bleed : null;
   if (clean) {
     const r = refs.get(Math.round(frame / 480));
     clean.process(
@@ -228,7 +253,7 @@ function onMic(index: number, frame: number, data: Float32Array) {
     m.midi = null;
   }
   if (frames.length && seats.length) {
-    // 傳著唱：畫面上只有輪到的人
+    // Passing the song around: only the person whose turn it is appears on screen.
     const who =
       seats.length > 1
         ? whoseTurn(
@@ -305,7 +330,7 @@ async function handle(m: ToWorker) {
       paced(m.rate);
       voices = m.voices;
       remote = m.remote;
-      // 已經不在演唱名單，或改唱別的句子的人重新算
+      // Recalculate for people no longer on the singer list, or who switched to other lines.
       for (const [who, s] of scorers)
         if (voices.find((v) => v.who === who)?.scorePart !== old.get(who)) {
           s.free();
@@ -428,7 +453,7 @@ async function handle(m: ToWorker) {
     }
   }
 }
-// 依序處理，載入 WASM 期間收到的訊息排在後面
+// Process in order; messages received while loading WASM are queued behind.
 let chain: Promise<void> = Promise.resolve();
 scope.onmessage = (e) => {
   chain = chain.then(() => handle(e.data)).catch((err) => console.error('[stage] worker', err));

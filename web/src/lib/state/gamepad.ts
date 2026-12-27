@@ -1,4 +1,7 @@
-/** 把手把按鍵轉成鍵盤事件，讓所有頁面共用同一套操作。十字鍵／左搖桿＝方向，A＝Enter，B＝Escape，X＝Shift+Enter，Y＝/，檢視鍵＝F8（待唱清單）。 */
+/**
+ * Turn gamepad buttons into keyboard events so all pages share one set of controls. D-pad / left
+ * stick = directions, A = Enter, B = Escape, X = Shift+Enter, Y = /, View = F8 (queue).
+ */
 const MAP: Record<number, [string, boolean?]> = {
   0: ['Enter'],
   1: ['Escape'],

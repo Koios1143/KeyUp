@@ -2,6 +2,7 @@
 import type { LinkProblem } from "./LinkProblem";
 
 /**
- * 從這台電腦連自己的網址的結果。沒有 `problem` 就是連得到。
+ * The result of connecting to this computer's own URL from this computer. No `problem` means
+ * it is reachable.
  */
 export type AddressCheck = { url: string, problem?: LinkProblem | null, latency_ms: number, };

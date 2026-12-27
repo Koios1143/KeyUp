@@ -1,4 +1,7 @@
-/** 漢語拼音轉注音，規則與 kara-lyrics 的 `readings/zh.rs` 相同。譜面存的是拼音，顯示時才轉換。 */
+/**
+ * Convert Hanyu Pinyin to Zhuyin, with the same rules as `readings/zh.rs` in kara-lyrics. The chart
+ * stores Pinyin and is converted only for display.
+ */
 const INITIALS = [
   ['zh', 'ㄓ'],
   ['ch', 'ㄔ'],
@@ -78,7 +81,7 @@ const Y: Record<string, string> = {
   ou: 'iu',
 };
 
-/** 一個音節。不是拼音就回傳 null。 */
+/** One syllable. Returns null if it is not Pinyin. */
 export function zhuyin(pinyin: string): string | null {
   const d = pinyin.trim().toLowerCase().normalize('NFD'),
     tone = /[\u0300\u0301\u0304\u030c]/.exec(d)?.[0],
@@ -102,7 +105,10 @@ export function zhuyin(pinyin: string): string | null {
   if (f === undefined) return null;
   return tone === undefined ? `˙${ini}${f}` : ini + f + MARK[tone];
 }
-/** 一個字詞的讀音：多個音節用空白分開時逐一轉換，有認不出的就維持原樣。 */
+/**
+ * Reading of a word: several syllables separated by spaces are converted one by one, and left as is
+ * if any is unrecognized.
+ */
 export function asZhuyin(ruby: string): string {
   const all = ruby.split(/\s+/).filter(Boolean).map(zhuyin);
   return all.length && all.every((x) => x !== null) ? all.join(' ') : ruby;

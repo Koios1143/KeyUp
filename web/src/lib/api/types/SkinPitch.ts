@@ -2,30 +2,30 @@
 import type { PitchStyle } from "./PitchStyle";
 
 /**
- * 音高線。沒寫的欄位用使用者自己的設定。
+ * Pitch guide. Fields not written use the user's own settings.
  */
 export type SkinPitch = { style?: PitchStyle | null, 
 /**
- * 還沒唱到的音符。
+ * Notes not reached yet.
  */
 note?: string | null, 
 /**
- * 音符粗細的倍數，0.4–2.5。
+ * Multiplier of note thickness, 0.4-2.5.
  */
 note_width?: number | null, 
 /**
- * 歌聲的線。沒寫時是演唱者的顏色。
+ * The voice line. When not written, the singer's color.
  */
 trail?: string | null, 
 /**
- * 歌聲的線粗細的倍數，0.4–2.5。
+ * Multiplier of voice line thickness, 0.4-2.5.
  */
 trail_width?: number | null, 
 /**
- * 唱對時的光點。
+ * The light dot when singing on pitch.
  */
 glow?: boolean | null, 
 /**
- * 判定文字的顏色。有判定圖時用圖。
+ * Color of the judgement text. The judgement image is used when there is one.
  */
 perfect?: string | null, great?: string | null, good?: string | null, };

@@ -11,7 +11,10 @@
   import { hasWords } from '@/stage/chart/prepare';
   import { foldTrace, isMine, pitchSpan, rowAt, type Row } from './view';
 
-  /** 整首歌的音高圖。捲動交給瀏覽器（觸控慣性、鍵盤、捲軸都能用），畫布只畫看得見的一段。 */
+  /**
+   * Pitch map of the whole song. Scrolling is left to the browser (touch inertia, keyboard and
+   * scrollbar all work), and the canvas draws only the visible part.
+   */
   let {
     chart,
     score,
@@ -60,7 +63,8 @@
     span = $derived(pitchSpan(notes)),
     total = $derived(Math.max(W, duration * zoom)),
     minZoom = $derived(Math.max(0.005, W / duration));
-  // 使用者顏色和「偏離」的顏色太接近時，歌聲改用白色。
+  // When the user's color is too close to the "off pitch" color, the singing is drawn in white
+  // instead.
   const HUE = $derived(skin.look.draw.judge);
   const line = $derived(distance(me, HUE.miss) < 18 ? '#ffffff' : me);
   const LYRIC = 40,
@@ -82,11 +86,11 @@
       .then(() => font++);
     return () => o.disconnect();
   });
-  /** 把某個時間移到畫面中間。 */
+  /** Move a given time to the middle of the view. */
   export function show(ms: number, smooth = true) {
     box?.scrollTo({ left: ms * zoom - W / 2, behavior: smooth ? glide() : 'instant' });
   }
-  // 前奏沒有內容，一開始就停在第一句。
+  // The intro has no content, so start at the first line.
   let placed = false;
   $effect(() => {
     if (placed || !rows.length || !box || total <= W) return;
@@ -161,7 +165,8 @@
     };
     draw(others, 'rgba(255,255,255,.1)');
     draw(notes, 'rgba(255,255,255,.3)');
-    // 歌聲：接近目標用使用者顏色，偏離超過 1 個半音改色；位置本身已表示偏離量。
+    // Singing: the user's color when close to the target, another color when off by more than 1
+    // semitone; the position itself already shows how far off.
     const { midi } = folded,
       hop = score.trace_hop_ms,
       a = Math.max(0, Math.floor(t0 / hop) - 1),
@@ -225,7 +230,8 @@
           g.restore();
         }
       } else {
-        // 逐字對齊音符；拉丁文單字較寬會互相重疊，改為整句連續顯示。
+        // Per-character text aligns with the notes; Latin words are wider and would overlap, so the
+        // whole line is shown continuously.
         let end = -1e9,
           clash = false;
         for (const k of r.line.tokens) {
@@ -286,7 +292,7 @@
   function pointer(e: PointerEvent) {
     if (e.type === 'pointerdown') down = [e.clientX, e.clientY, box!.scrollLeft];
     else if (!down) return;
-    // 觸控由瀏覽器捲動；滑鼠自己處理拖曳。
+    // Touch is scrolled by the browser; mouse dragging is handled here.
     else if (e.type === 'pointermove') {
       if (e.pointerType === 'mouse' && e.buttons) box!.scrollLeft = down[2] - (e.clientX - down[0]);
     } else {

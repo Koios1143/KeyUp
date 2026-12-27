@@ -4,10 +4,13 @@ import { t } from '@/lib/i18n';
 import { toast } from '@/lib/state/toast.svelte';
 import { canKeep } from './allowed';
 
-/** 這首是點一次的歌，而且這個人可以把它留在曲庫。 */
+/** This is a one-time song and this person can keep it in the library. */
 export const mayKeep = (s: Pick<Song, 'temporary'> | null | undefined) =>
   !!s?.temporary && canKeep();
-/** 把點一次的歌留在曲庫。房間裡的歌由伺服器更新，按鈕會自己消失。 */
+/**
+ * Keep a one-time song in the library. Songs in the room are updated by the server, so the button
+ * disappears by itself.
+ */
 export async function keepSong(s: Pick<Song, 'id' | 'title'>) {
   try {
     await api.patchSong(s.id, { temporary: false });

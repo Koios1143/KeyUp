@@ -95,7 +95,8 @@ pub struct Resolved {
     pub truncated: bool,
 }
 
-/// Collects what one link yields. A retry starts again from the top, so already sent hits are not sent twice.
+/// Collects what one link yields. A retry starts again from the top, so already sent hits are not
+/// sent twice.
 pub(crate) struct Sink<'a> {
     link: usize,
     pub per_list: usize,
@@ -213,7 +214,8 @@ pub fn find_links(text: &str) -> Vec<String> {
     while let Some(m) = START.find_at(text, from) {
         let before = text[..m.start()].chars().next_back();
         let scheme = m.as_str().ends_with("://");
-        // "…?url=https://…" and "web/2020/https://…" are single links; a word before a bare host is not a link.
+        // "…?url=https://…" and "web/2020/https://…" are single links; a word before a bare host is
+        // not a link.
         let inside = if scheme {
             matches!(before, Some('=' | '/'))
         } else {
@@ -234,7 +236,8 @@ pub fn find_links(text: &str) -> Vec<String> {
             .find(|c: char| c.is_whitespace() || c.is_control() || "<>\"'`|\\{}^".contains(c))
             .unwrap_or(rest.len());
         let mut link = &rest[..end];
-        // These sites only use ASCII; elsewhere letters may be part of the address, CJK punctuation is not.
+        // These sites only use ASCII; elsewhere letters may be part of the address, CJK punctuation
+        // is not.
         let known = START.find(link).is_some_and(|m| !m.as_str().ends_with("://"))
             || parse_web_url(link).is_ok_and(|u| {
                 ["youtube.com", "youtu.be", "bilibili.com", "b23.tv"].iter().any(|d| host_is(&u, d))
@@ -279,10 +282,11 @@ impl Target {
 }
 
 impl Sources {
-    /// Finds every link in `text` and lists the songs behind it. Playlists, collections, public favourites
-    /// and multi-part videos are opened. A link to one video inside a list gives that video and names the list
-    /// in [`LinkReport::part_of`]. Problems with single links are reported there too; the call itself only
-    /// fails when cancelled, when the text is too long or when tools have to be installed first.
+    /// Finds every link in `text` and lists the songs behind it. Playlists, collections, public
+    /// favourites and multi-part videos are opened. A link to one video inside a list gives that
+    /// video and names the list in [`LinkReport::part_of`]. Problems with single links are reported
+    /// there too; the call itself only fails when cancelled, when the text is too long or when
+    /// tools have to be installed first.
     pub async fn resolve(
         &self,
         text: &str,

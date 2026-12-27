@@ -5,26 +5,28 @@ import type { LimitHit } from "./LimitHit";
 import type { NeededItem } from "./NeededItem";
 
 /**
- * REST 錯誤回應與 WebSocket 錯誤共用。
+ * Shared by REST error responses and WebSocket errors.
  */
 export type ApiError = { code: ErrorCode, 
 /**
- * 給記錄檔看的細節，不是介面文案。
+ * Details for the log file, not UI text.
  */
 message: string, retryable: boolean, 
 /**
- * `ToolsMissing` 時要下載的項目，和模型清單的 id 相同。其他錯誤是空的。
+ * The items to download for `ToolsMissing`, with the same ids as in the model list. Empty
+ * for other errors.
  */
 items?: Array<NeededItem>, 
 /**
- * `QueueLimit` 時是誰的上限、幾首；`SongTooLong` 時 `max` 是幾分鐘。其他錯誤沒有。
+ * For `QueueLimit`, whose limit it is and how many songs; for `SongTooLong`, `max` is a
+ * number of minutes. Absent for other errors.
  */
 limit?: LimitHit, 
 /**
- * `SkinCss` 時的每一處問題。其他錯誤是空的。
+ * Every problem found, for `SkinCss`. Empty for other errors.
  */
 css?: Array<CssProblem>, 
 /**
- * 匯入 skin 時，裡面的哪個檔案有問題。其他錯誤沒有。
+ * Which file inside the skin has a problem when importing it. Absent for other errors.
  */
 file?: string, };

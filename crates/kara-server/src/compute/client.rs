@@ -1,4 +1,4 @@
-//! 呼叫運算主機的 HTTP 用戶端。
+//! HTTP client that calls the compute host.
 use super::{PairRequest, Paired};
 use crate::{security::is_private, services::SvcResult};
 use kara_core::*;
@@ -7,7 +7,8 @@ use serde::de::DeserializeOwned;
 use std::{net::SocketAddr, path::Path, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
-/// 進度串流每 15 秒會有保持連線的訊息，超過這個時間沒有資料就當作斷線。
+/// The progress stream sends a keep-alive message every 15 seconds; no data for longer than this is
+/// treated as a disconnection.
 const SILENCE: Duration = Duration::from_secs(45);
 
 #[derive(Clone)]
@@ -31,7 +32,7 @@ pub struct Upload {
     offset: u64,
     done: bool,
 }
-/// 之後可能自己恢復，值得等一下再試。
+/// May recover on its own later, so it is worth waiting a while and trying again.
 pub fn temporary(e: &ApiError) -> bool {
     matches!(
         e.code,
@@ -42,7 +43,7 @@ pub fn temporary(e: &ApiError) -> bool {
     )
 }
 
-/// 只留下網站本身：`100.64.0.2:7800`、`https://home.example.ts.net` 都可以。
+/// Keeps only the site itself: both `100.64.0.2:7800` and `https://home.example.ts.net` work.
 pub fn origin(input: &str) -> SvcResult<String> {
     let bad = |m: &str| ApiError::new(ErrorCode::InvalidInput, m);
     let s = input.trim();
@@ -58,7 +59,8 @@ pub fn origin(input: &str) -> SvcResult<String> {
     Ok(u.origin().ascii_serialization())
 }
 impl Host {
-    /// http 只能連到私人網段或 Tailscale，而且連線固定在檢查過的位址，不會再查一次 DNS。
+    /// http can only connect to private networks or Tailscale, and the connection is pinned to the
+    /// checked address without another DNS lookup.
     pub async fn open(url: &str, token: &str) -> SvcResult<Self> {
         let base = origin(url)?;
         let u = url::Url::parse(&base).map_err(offline)?;
@@ -146,7 +148,7 @@ impl Host {
         Self::send(self.req(Method::DELETE, path).timeout(Duration::from_secs(20))).await.map(drop)
     }
 
-    /// 小檔案，例如封面。
+    /// Small files, such as covers.
     pub async fn bytes(&self, path: &str, max: usize) -> SvcResult<Vec<u8>> {
         let mut r =
             Self::send(self.req(Method::GET, path).timeout(Duration::from_secs(30))).await?;
@@ -159,7 +161,7 @@ impl Host {
         }
         Ok(out)
     }
-    /// 上傳準備好的 `.kara`，回傳上傳編號。
+    /// Uploads a prepared `.kara` and returns the upload id.
     pub async fn send_archive(
         &self,
         d: &crate::services::Download,
@@ -194,7 +196,8 @@ impl Host {
         }
         Ok(u.upload_id)
     }
-    /// 開始上傳，或找回之前沒傳完的。編號要先存起來，斷線後才能接續。
+    /// Starts an upload, or finds an earlier unfinished one. The id must be saved first so it can
+    /// resume after a disconnection.
     pub async fn begin_upload(&self, file: &Path, have: Option<String>) -> SvcResult<Upload> {
         if let Some(id) = have {
             match self.get(&format!("/uploads/{id}")).await {
@@ -208,7 +211,7 @@ impl Host {
             self.post("/uploads", &serde_json::json!({ "name": name, "bytes": bytes })).await?;
         if crate::util::is_id(&u.upload_id) { Ok(u) } else { Err(offline("unexpected answer")) }
     }
-    /// 從對方已收到的位置送到完。
+    /// Sends from the position the other side has received until the end.
     pub async fn finish_upload(
         &self,
         file: &Path,
@@ -236,7 +239,8 @@ impl Host {
         }
         Ok(())
     }
-    /// 工作的進度，直到工作結束。只收到保持連線的訊息時，`on` 得到 None。
+    /// The progress of a job, until the job ends. When only a keep-alive message arrives, `on` gets
+    /// None.
     pub async fn watch(
         &self,
         job: &str,
@@ -262,7 +266,8 @@ impl Host {
         }
         Err(offline("connection closed"))
     }
-    /// 下載到 `to`，已有的部分不重抓。內容換過時（ETag 不同）從頭開始。`to` 旁邊的 `.etag` 記錄是哪一份。
+    /// Downloads to `to` without fetching existing parts again. Starts over when the content has
+    /// changed (different ETag). The `.etag` next to `to` records which version it is.
     pub async fn download(
         &self,
         path: &str,
@@ -288,7 +293,7 @@ impl Host {
         let mut r = Self::send(r).await?;
         let head = |k| r.headers().get(k).and_then(|v| v.to_str().ok()).map(str::to_string);
         let all = |v: Option<String>| v.and_then(|v| v.rsplit('/').next()?.parse::<u64>().ok());
-        // 已經抓完，只差最後的處理。
+        // Already fully fetched; only the final processing is left.
         if r.status().as_u16() == 416 {
             if all(head(header::CONTENT_RANGE)) == Some(have) {
                 return Ok(());
@@ -333,13 +338,14 @@ impl Host {
             Ok(())
         }
         .await;
-        // 斷線時已收到的部分要留著。
+        // What has been received must be kept on disconnection.
         f.flush().await.map_err(io)?;
         done?;
         if at == total { Ok(()) } else { Err(offline("connection closed")) }
     }
 }
-/// 問一台主機的狀態。`hops` 是前面已經問過幾台，到上限就不再往下問。
+/// Asks a host for its status. `hops` is the number of hosts already asked before; at the limit, do
+/// not ask further.
 pub async fn status(h: &ComputeHost, hops: usize) -> SvcResult<ComputeStatus> {
     let limit = Duration::from_secs(12 - 2 * hops.min(super::MAX_HOPS) as u64);
     tokio::time::timeout(limit, async {
@@ -365,7 +371,7 @@ pub fn unreachable(h: &ComputeHost, e: ApiError) -> ComputeStatus {
         tier: None,
     }
 }
-/// 刪除下載用的暫存檔。
+/// Deletes the temporary files used for downloading.
 pub async fn discard(to: &Path) {
     for p in [to.to_path_buf(), to.with_extension("etag")] {
         let _ = tokio::fs::remove_file(p).await;

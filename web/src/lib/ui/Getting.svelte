@@ -8,8 +8,10 @@
   import { bytes } from './format';
 
   /**
-   * 模型與工具的下載進度。只有擁有者讀得到；沒有下載時什麼都不顯示。
-   * `ids` 是剛才開始下載的項目，不給就跟著目前正在下載的。`onleave` 用來在開啟設定前收尾。
+   * Download progress of models and tools. Readable only by the owner; shows nothing when nothing
+   * is downloading.
+   * `ids` are the items just started; without them, follow whatever is downloading now. `onleave`
+   * is for wrapping up before opening settings.
    */
   let { ids = [], onleave }: { ids?: string[]; onleave?: (to: string) => void } = $props();
   const TO = '/settings/models?f=models';
@@ -29,7 +31,7 @@
         const more = p.items.filter((i) => i.state === 'downloading' && !seen.has(i.id));
         if (more.length) seen = new Set([...seen, ...more.map((i) => i.id)]);
       } catch {
-        /* 下一次再讀 */
+        /* Read on the next round */
       }
       if (live)
         timer = setTimeout(read, items.some((i) => i.state === 'downloading') ? 1500 : 10_000);

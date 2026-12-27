@@ -7,7 +7,7 @@ import { session } from '@/lib/state/session.svelte';
 import { board } from '../leaderboard/ranking';
 
 export type Reason = 'range' | 'leaps' | 'speed' | 'runs' | 'long_notes';
-/** 難在哪裡：最高的一或兩項，都不明顯時不說明。 */
+/** What makes it hard: the highest one or two factors, with no explanation when none stands out. */
 export function reasons(p: DifficultyParts | null | undefined): Reason[] {
   if (!p) return [];
   return (['range', 'leaps', 'speed', 'runs', 'long_notes'] as const)
@@ -17,14 +17,17 @@ export function reasons(p: DifficultyParts | null | undefined): Reason[] {
 }
 export const why = (s: Song) => reasons(s.difficulty_parts);
 
-/** 可以插播：正在唱歌，而且房間允許。 */
+/** "Play next" is possible: a song is being sung and the room allows it. */
 export const mayInsert = () => {
   const c = queueCan(room.room, room.memberId, room.online);
   return !!room.current && !c.add && !c.insert;
 };
 
 const beats = new Map<string, Promise<Beats | null>>();
-/** 歌曲的拍點。查不到時回 null，畫面就不跟拍。 */
+/**
+ * Beats of the song. Returns null when they cannot be found, and the screen then does not follow
+ * the beat.
+ */
 export function beatsOf(id: string): Promise<Beats | null> {
   const old = beats.get(id);
   if (old) return old;
@@ -40,7 +43,7 @@ export function beatsOf(id: string): Promise<Beats | null> {
   beats.set(id, p);
   return p;
 }
-/** 這台主機上這首歌的最高分。沒有成績或沒有權限時是 null。 */
+/** The highest score for this song on this host. Null without scores or permission. */
 export type Top = { profile: Profile | null; total: number; mine: boolean };
 const people = new Map<string, Promise<Profile | null>>();
 export async function topOf(id: string): Promise<Top | null> {

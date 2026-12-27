@@ -1,8 +1,10 @@
-//! How late a recorded voice is against the song, for recordings whose latency was not measured, or measured wrongly.
+//! How late a recorded voice is against the song, for recordings whose latency was not measured, or
+//! measured wrongly.
 //!
-//! Two things in a recording tell. What the microphone picked up of the loudspeakers was delayed by the devices alone, so
-//! it gives the technical delay exactly ([`Leak`]). The voice itself also contains the habits of the singer: somebody who
-//! is always 30 ms behind the beat cannot be told from somebody whose microphone is 30 ms late ([`sung_lag`]).
+//! Two things in a recording tell. What the microphone picked up of the loudspeakers was delayed by
+//! the devices alone, so it gives the technical delay exactly ([`Leak`]). The voice itself also
+//! contains the habits of the singer: somebody who is always 30 ms behind the beat cannot be told
+//! from somebody whose microphone is 30 ms late ([`sung_lag`]).
 
 use crate::fft::{C32, RealFft};
 use crate::pitch::RawPitch;
@@ -17,12 +19,14 @@ const HOP: usize = SIZE / 2;
 const REACH: usize = 7;
 /// 150 Hz to 12 kHz. There is little of the voice at the upper end, so the music shows there.
 const BINS: std::ops::Range<usize> = 26..2048;
-/// Frames that are looked at together, 12 s. The clocks of two devices drift apart, so longer pieces would blur.
+/// Frames that are looked at together, 12 s. The clocks of two devices drift apart, so longer
+/// pieces would blur.
 const PIECE: usize = 140;
 const LAGS: usize = 2 * REACH * HOP + SIZE;
 /// A peak in noise reaches 6.
 const CLEAR: f32 = 10.0;
-/// How high the second best delay may be, compared to the best. Music repeats itself with every beat.
+/// How high the second best delay may be, compared to the best. Music repeats itself with every
+/// beat.
 const RIVAL: f32 = 0.6;
 /// Delays closer than this are the same one, in ms: reflections in the room.
 const SAME_MS: f64 = 12.0;
@@ -107,7 +111,8 @@ impl Leak {
     fn frame(&mut self, at: usize) {
         let slots = REACH + 1;
         let now = self.count % slots;
-        // Only the phase of the microphone counts: the voice is loud in few bins, and the music is in all of them.
+        // Only the phase of the microphone counts: the voice is loud in few bins, and the music is
+        // in all of them.
         self.spectrum(at, true);
         for i in BINS {
             let e = self.spec[i].norm_sqr();
@@ -226,8 +231,8 @@ impl Sung {
             && self.error_ms <= 15.0
     }
 }
-/// Compares the pitch line of a voice with that of the original singer, in any octave. `melody` is asked for the pitch
-/// that belongs to a time in the recording (ms).
+/// Compares the pitch line of a voice with that of the original singer, in any octave. `melody` is
+/// asked for the pitch that belongs to a time in the recording (ms).
 pub fn sung_lag(voice: &[RawPitch], melody: impl Fn(f64) -> Option<f32>) -> Option<Sung> {
     let mut db: Vec<f32> = voice.iter().filter(|f| f.midi.is_some()).map(|f| f.rms_db).collect();
     let end = voice.last()?.t_ms;

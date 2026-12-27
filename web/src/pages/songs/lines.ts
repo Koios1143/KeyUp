@@ -1,7 +1,10 @@
 import type { Chart } from '@/lib/api';
 
 export type Sung = { id: string; text: string; start_ms: number; background: boolean };
-/** 試聽旁邊的歌詞：依時間排列，套用整體位移，去掉空白的句子。 */
+/**
+ * Lyrics shown next to the preview: ordered by time, with the global offset applied and empty lines
+ * removed.
+ */
 export const sungLines = (c: Chart): Sung[] =>
   (c.lines ?? [])
     .map((l) => ({
@@ -15,5 +18,8 @@ export const sungLines = (c: Chart): Sung[] =>
     }))
     .filter((l) => l.text)
     .sort((a, b) => a.start_ms - b.start_ms);
-/** 唱到哪一句；第一句之前是 -1。提早一點換，和點下去的位置一致。 */
+/**
+ * Which line is being sung; -1 before the first. Switches slightly early, consistent with where
+ * clicking jumps to.
+ */
 export const lineAt = (l: Sung[], ms: number) => l.findLastIndex((x) => x.start_ms <= ms + 450);

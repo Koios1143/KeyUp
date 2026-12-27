@@ -4,13 +4,14 @@
   import { REACTION_IDS, REACTIONS, type ReactionId } from '@/lib/rtc/reactions';
   import { motion } from '@/lib/ui/motion';
   import { tick } from './haptic';
-  /** 送到舞台的表情。點一下送一個，按住連續送。 */
+  /** Reactions sent to the stage. Tap to send one, hold to send continuously. */
   let {
     why = null,
     onsend,
     onblocked,
   }: {
-    /** 不能送的原因 */ why?: string | null;
+    /** Why it cannot be sent */
+    why?: string | null;
     onsend: (id: ReactionId) => void;
     onblocked: (why: string) => void;
   } = $props();
@@ -27,7 +28,7 @@
     tick();
     onsend(id);
     if (motion() !== 'full') return;
-    // 手機上也看得到送出去了：從按鈕往上飛一小段
+    // Show on the phone too that it was sent: fly it a short way up from the button.
     const img = document.createElement('img'),
       dx = (Math.random() - 0.5) * 54;
     img.src = REACTIONS[id].still;

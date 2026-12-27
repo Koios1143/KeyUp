@@ -1,4 +1,4 @@
-//! 第二輪安全性修正中，`security_review.rs` 沒有涵蓋的部分。
+//! Parts of the second round of security fixes not covered by `security_review.rs`.
 mod common;
 use common::*;
 use kara_core::*;
@@ -36,7 +36,7 @@ async fn ask(
     let st = r.status().as_u16();
     (st, serde_json::from_str(&r.text().await.unwrap()).unwrap_or(Value::Null), device)
 }
-/// 第一個錯誤代碼；沒有錯誤時是空字串。
+/// The first error code; an empty string when there is no error.
 async fn refused(w: &mut Ws, m: Value) -> String {
     w.send(m).await;
     w.send(json!({"type": "ping", "t": 1.0})).await;
@@ -58,7 +58,7 @@ async fn another_account_does_not_inherit_the_seat() {
     let (b, bid) = s.account("B", Role::Member).await;
     let first =
         s.ws_as(json!({"kind": "remote", "token": a}), Some("one-shared-tablet"), &[LAN]).await;
-    // 同一個人重新連線：仍是同一個成員
+    // The same person reconnecting: still the same member
     let again =
         s.ws_as(json!({"kind": "remote", "token": a}), Some("one-shared-tablet"), &[LAN]).await;
     assert_eq!(first.id, again.id);
@@ -74,7 +74,7 @@ async fn another_account_does_not_inherit_the_seat() {
     s.stop().await;
 }
 
-// ---- 9 請出去的人還在匯入的歌 ----
+// ---- 9 Songs still importing for a removed person ----
 #[tokio::test]
 async fn a_removed_guest_loses_the_songs_still_importing() {
     let s = start(Opts::default()).await;
@@ -105,12 +105,12 @@ async fn a_removed_guest_loses_the_songs_still_importing() {
     );
     let left: Vec<String> = s.app().pending_enqueue.lock().unwrap().keys().cloned().collect();
     assert_eq!(left, ["job-k"]);
-    // 剛好在移除的同時完成的，也由這裡擋下
+    // Ones that finish just as the removal happens are also blocked here
     assert!(s.app().rooms.local().lock().is_blocked(&gid, kara_server::util::now_ms()));
     s.stop().await;
 }
 
-// ---- 11 準備中與成績畫面、18 開始前的順序 ----
+// ---- 11 Preparing and score screen, 18 order before starting ----
 #[tokio::test]
 async fn play_does_not_start_or_skip_for_others() {
     let s =
@@ -136,7 +136,7 @@ async fn play_does_not_start_or_skip_for_others() {
     s.stop().await;
 }
 
-// ---- (a) PIN：家裡與外部分開 ----
+// ---- (a) PIN: home and outside counted separately ----
 #[tokio::test]
 async fn guessing_from_outside_does_not_lock_new_devices_at_home() {
     let s = start(Opts::default()).await;
@@ -157,7 +157,7 @@ async fn guessing_from_outside_does_not_lock_new_devices_at_home() {
     s.stop().await;
 }
 
-// ---- (b) 純 TCP 通道 ----
+// ---- (b) Raw TCP tunnel ----
 #[tokio::test]
 async fn behind_a_plain_tunnel_a_guesser_only_blocks_strangers() {
     let s = start(Opts { tunnel: true, ..Default::default() }).await;
@@ -179,7 +179,7 @@ async fn behind_a_plain_tunnel_a_guesser_only_blocks_strangers() {
         429,
         "strangers share one limit"
     );
-    // 自己編的裝置 cookie 沒有用
+    // A self-made device cookie does not work
     assert_eq!(
         ask(
             &s,
@@ -212,7 +212,7 @@ async fn behind_a_plain_tunnel_a_guesser_only_blocks_strangers() {
     s.stop().await;
 }
 
-// ---- (c) 換新房號 ----
+// ---- (c) Changing the room code ----
 #[tokio::test]
 async fn a_new_room_code_keeps_the_people_inside() {
     let s = start(Opts::default()).await;
@@ -239,7 +239,7 @@ async fn a_new_room_code_keeps_the_people_inside() {
     inside.room("the new code", |r| r["code"] == json!(new)).await;
     let id = inside.id.clone();
     drop(inside);
-    // 斷線後以舊房號接回來，只限同一個人
+    // Reconnecting with the old code after dropping is only for the same person
     let back = s.ws_as(hello.clone(), Some("guest-phone-0001"), &[WAN]).await;
     assert_eq!(back.id, id, "{}", back.room);
     assert!(
@@ -261,11 +261,11 @@ async fn a_new_room_code_keeps_the_people_inside() {
             .0,
         201
     );
-    // 重新啟動後仍是新房號
+    // Still the new room code after a restart
     let dir = s.pause().await;
     let s = start(Opts { dir: Some(dir), ..Default::default() }).await;
     assert_eq!(number(&s).await, new);
-    // 只有本機房間可以換
+    // Only the local room can be changed
     let online =
         s.post("/rooms", Some(&m), json!({"name": "線上", "mode": "chain"})).await.1["code"]
             .as_str()
@@ -275,7 +275,7 @@ async fn a_new_room_code_keeps_the_people_inside() {
     s.stop().await;
 }
 
-// ---- 23 中途斷線的上傳要還回額度 ----
+// ---- 23 An upload that drops midway must return its quota ----
 #[tokio::test]
 async fn an_aborted_upload_gives_its_quota_back() {
     let s = start(Opts::default()).await;

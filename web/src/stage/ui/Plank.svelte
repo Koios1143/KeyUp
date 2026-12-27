@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { slab } from './slab';
-  /** 等待室與成績的一列：左邊是歌手的顏色，右邊放內容。`load` 是 0–100 的載入進度，畫在最下面。 */
+  /**
+   * One row of the waiting room and results: the singer's color on the left, content on the right.
+   * `load` is loading progress from 0 to 100, drawn at the bottom.
+   */
   let {
     color,
     name,
@@ -10,7 +13,8 @@
     children,
   }: {
     color: string;
-    /** 給 skin 用的名稱 */ name: string;
+    /** Name for skins to use */
+    name: string;
     load?: number | null;
     mark: Snippet;
     children: Snippet;

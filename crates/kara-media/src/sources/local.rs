@@ -330,7 +330,8 @@ impl LocalSource {
         Self { tools }
     }
 
-    /// Playable files below `folder`, sorted by path. Does not follow links or enter hidden folders.
+    /// Playable files below `folder`, sorted by path. Does not follow links or enter hidden
+    /// folders.
     pub async fn scan(&self, folder: &Path) -> Result<Vec<PathBuf>> {
         let folder = folder.to_owned();
         tokio::task::spawn_blocking(move || {
@@ -435,8 +436,8 @@ impl LocalSource {
         Ok((info, probe, tags.cover))
     }
 
-    /// Cover picture bytes: embedded art, then `cover.jpg`, `folder.jpg` or `<name>.jpg` next to the file.
-    /// Pass them to [`crate::picture::make_cover`].
+    /// Cover picture bytes: embedded art, then `cover.jpg`, `folder.jpg` or `<name>.jpg` next to
+    /// the file. Pass them to [`crate::picture::make_cover`].
     pub async fn cover(&self, path: &Path) -> Option<Vec<u8>> {
         let p = path.to_owned();
         tokio::task::spawn_blocking(move || {
@@ -488,7 +489,8 @@ impl MediaSource for LocalSource {
         Ok(self.read(&p).await?.0)
     }
 
-    /// Returns the original file; nothing is copied. `cover` is always empty, see [`LocalSource::cover`].
+    /// Returns the original file; nothing is copied. `cover` is always empty, see
+    /// [`LocalSource::cover`].
     async fn fetch(
         &self,
         url: &str,

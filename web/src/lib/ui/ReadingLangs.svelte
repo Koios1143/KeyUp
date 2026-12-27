@@ -2,7 +2,7 @@
   import { t } from '../i18n';
   import { prefs } from '../state/prefs.svelte';
   import { READING_LANGS } from './reading';
-  /** 勾選要在字上方顯示讀音的語言。 */
+  /** Choose which languages show readings above the words. */
   let { label }: { label: string } = $props();
   const on = $derived(prefs.ui.lyrics.ruby);
   function set(l: (typeof READING_LANGS)[number], yes: boolean) {

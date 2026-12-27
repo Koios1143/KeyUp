@@ -1,4 +1,9 @@
-/** 匯入確認的示範資料。?confirm（6 首等待核對，可寫 ?confirm=40）、?confirm&nolyrics（全部找不到歌詞）、?confirm&noinfo（第一首沒有歌曲資訊）。搜尋「沒有」找不到歌詞，「失敗」有兩個來源沒有回應。歌詞皆為自行撰寫。 */
+/**
+ * Demo data for import review. ?confirm (6 songs waiting for review, also ?confirm=40),
+ * ?confirm&nolyrics (no lyrics found for any), ?confirm&noinfo (the first song has no song info).
+ * Searching for "沒有" finds no lyrics; for "失敗", two sources do not respond. All lyrics are
+ * original.
+ */
 import type {
   ConfirmMode,
   ConfirmRequest,
@@ -159,7 +164,7 @@ export function reviewOf(s: Song, i: number, bare = false): SongReview {
   k.make?.(r, s);
   return r;
 }
-/** 檔案沒有任何歌曲資訊（?noinfo）。 */
+/** The file carries no song info at all (?noinfo). */
 export const nameless = (r: SongReview): SongReview => ({
   ...r,
   title: '',
@@ -172,7 +177,7 @@ export const nameless = (r: SongReview): SongReview => ({
   file_name: 'track01.flac',
   first_voice_ms: 21400,
 });
-/** 設定決定要不要問。 */
+/** The setting decides whether to ask. */
 export const asks = (r: SongReview, mode: ConfirmMode) =>
   mode === 'always' || (mode === 'unsure' && r.doubts.length > 0);
 export async function searchLyrics(

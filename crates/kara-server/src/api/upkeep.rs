@@ -1,4 +1,5 @@
-//! 設定頁的維護功能：工具、儲存空間、重新掃描曲庫、API 憑證。
+//! Maintenance functions of the settings page: tools, storage, rescanning the library, API
+//! credentials.
 use super::{Body, Q};
 use crate::{
     cookies::{self, Cookies},
@@ -83,7 +84,7 @@ pub async fn delete_cookies(
 pub struct Scanned {
     songs: usize,
 }
-/// 重新讀取曲庫資料夾，包括使用者自己放進去或刪掉的歌曲包。
+/// Rereads the library folder, including song packages the user added or deleted by hand.
 pub async fn rescan(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Scanned>> {
     let me = auth.owner()?;
     app.limiter.check(&format!("rescan:{}", me.id), 6, 60.0)?;
@@ -102,12 +103,12 @@ pub struct Usage {
 pub struct Storage {
     categories: Vec<Usage>,
     total: f64,
-    /** 曲庫所在磁碟的剩餘空間 */
+    /** Free space on the disk holding the library. */
     library_free: Option<f64>,
-    /** 資料夾所在磁碟的剩餘空間 */
+    /** Free space on the disk holding the data folder. */
     data_free: Option<f64>,
 }
-/// 不跟隨連結，讀不到的略過。
+/// Does not follow links; unreadable entries are skipped.
 fn size(p: &FsPath) -> u64 {
     let Ok(m) = std::fs::symlink_metadata(p) else { return 0 };
     if !m.is_dir() {
@@ -165,7 +166,7 @@ pub async fn storage(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<
     Ok(Json(s))
 }
 
-/// 每人最多幾個憑證。
+/// Maximum number of credentials per person.
 const MAX_TOKENS: i64 = 20;
 #[derive(serde::Serialize)]
 pub struct ApiToken {
@@ -180,7 +181,7 @@ pub struct ApiToken {
 pub struct Issued {
     #[serde(flatten)]
     info: ApiToken,
-    /** 只有這一次看得到 */
+    /** Visible only this once. */
     token: String,
 }
 #[derive(serde::Deserialize)]
@@ -237,7 +238,7 @@ pub async fn create_token(
     }).await?;
     Ok((StatusCode::CREATED, Json(Issued { info, token })))
 }
-/// 立即失效，用它開啟的 WebSocket 也會中斷。
+/// Invalidated immediately; WebSockets opened with it are also disconnected.
 pub async fn delete_token(
     State(app): State<AppState>,
     auth: Auth,

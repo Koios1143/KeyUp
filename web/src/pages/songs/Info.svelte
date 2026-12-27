@@ -39,16 +39,19 @@
   }: {
     song: Song;
     key?: number;
-    /** 成績與 Key 已經在展開的列裡 */ brief?: boolean;
+    /** Score and key are already in the expanded row */
+    brief?: boolean;
     onadd: (next?: boolean) => void;
-    /** 這裡放主要動作；桌機的在右下角 */ main?: boolean;
+    /** The main action goes here; on desktop it is at the bottom right */
+    main?: boolean;
     title?: HTMLElement;
   } = $props();
   let more = $state(false),
     listing = $state(false),
     box = $state<HTMLElement>(),
     was = '';
-  // 換歌時文字從選取的方向滑進來。只動文字，按鈕留在原地。
+  // On a song change the text slides in from the direction of the selection. Only the text moves;
+  // the buttons stay put.
   $effect(() => {
     const id = song.id,
       e = box;

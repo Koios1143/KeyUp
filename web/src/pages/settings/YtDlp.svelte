@@ -7,7 +7,10 @@
   import Row from './Row.svelte';
   import { errorText } from './store.svelte';
 
-  /** yt-dlp 的版本、更新與換回。更新在伺服器上進行，期間每秒讀一次進度。 */
+  /**
+   * yt-dlp version, update and rollback. The update runs on the server, with progress read every
+   * second meanwhile.
+   */
   let tool = $state.raw<ToolInfo | null>(null),
     failed = $state<string | null>(null),
     busy = $state(false),

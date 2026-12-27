@@ -1,5 +1,5 @@
-//! Records what each microphone picked up from a background thread: no music, no effects, every sample
-//! at its place in the song.
+//! Records what each microphone picked up from a background thread: no music, no effects, every
+//! sample at its place in the song.
 
 use crate::flac::{Flac, failed, pcm};
 use crate::render::Tap;
@@ -85,8 +85,8 @@ const SEAM_FALL: f32 = 0.98;
 /// Loudest noise of a room, in 20 ms.
 const HEARD: f32 = 0.0056;
 
-/// The voice so far, as plain samples in a file next to the result: FLAC cannot be overwritten in the
-/// middle.
+/// The voice so far, as plain samples in a file next to the result: FLAC cannot be overwritten in
+/// the middle.
 struct Track {
     path: PathBuf,
     file: File,
@@ -319,8 +319,8 @@ pub(crate) struct Session {
     options: RecordOptions,
     strips: Vec<Strip>,
     voices: SharedVoices,
-    /// Positions waiting for their voice, one per quantum. Reaches back further than any round trip,
-    /// as phones with a worse connection may still join.
+    /// Positions waiting for their voice, one per quantum. Reaches back further than any round
+    /// trip, as phones with a worse connection may still join.
     late: VecDeque<Late>,
     /// Longest round trip in samples.
     trip: f64,

@@ -2,10 +2,10 @@
 import type { SkinPart } from "./SkinPart";
 
 /**
- * 選用哪個 skin。`id` 是 null 時用內建的外觀。
+ * Which skin is selected. When `id` is null, the built-in appearance is used.
  */
 export type SkinChoice = { id?: string | null, 
 /**
- * 關掉的部分 
+ * The parts turned off. 
  */
 off: Array<SkinPart>, };

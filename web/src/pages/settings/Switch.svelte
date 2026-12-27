@@ -14,7 +14,10 @@
     onchange: (v: boolean) => void;
   } = $props();
   let shown = $derived(checked);
-  /** 上層還沒接受新的值（例如先詢問）時，開關跟著 `checked`。 */
+  /**
+   * While the parent has not accepted the new value (for example it asks first), the switch follows
+   * `checked`.
+   */
   async function flip(v: boolean) {
     onchange(v);
     await tick();

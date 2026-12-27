@@ -1,4 +1,6 @@
-<!-- 預覽的框架。skin 的 CSS 只在裡面，壞掉也不會影響這一頁。 -->
+<!--
+  The preview frame. The skin's CSS stays inside it, so a broken skin does not affect this page.
+-->
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Skin, SkinPart, UiPrefs } from '@/lib/api/types';
@@ -29,7 +31,7 @@
   });
 </script>
 
-<!-- 不能放選單或對話框，也不能開新視窗 -->
+<!-- No menus, dialogs or new windows -->
 <iframe
   bind:this={el}
   src="/skin-preview"

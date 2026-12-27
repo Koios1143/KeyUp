@@ -8,7 +8,7 @@ import { isPattern, PATTERNS, patternSvg } from './pattern';
 describe('crop', () => {
   const wide = { w: 3000, h: 1000 },
     tall = { w: 1000, h: 2000 };
-  /** 畫面四角都落在圖片內。 */
+  /** All four corners of the frame fall inside the image. */
   const covers = (c: typeof START, i: typeof wide, a: number) => {
     const t = turned(i, c.turns),
       s = coverScale(i, c.turns, a) * c.zoom;

@@ -13,8 +13,9 @@ from .dsp import resample
 from .errors import InvalidInput, NotFound, UnsupportedFormat
 
 OUT_SR = 48000
-# Containers that hold songs. Playlists and the like could make ffmpeg open other files or addresses.
-# The same list as in crates/kara-media/src/decode.rs; a test in kara-pipeline compares them.
+# Containers that hold songs. Playlists and the like could make ffmpeg open other files or
+# addresses. The same list as in crates/kara-media/src/decode.rs; a test in kara-pipeline compares
+# them.
 FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,flac,wav,w64,ogg,aac,ac3,eac3,avi,asf,mpegts,mpeg,mpegvideo,flv,aiff,ape,wv,tta,tak,caf,dsf,amr,opus,h264,hevc,ivf"
 # Longer recordings are refused, whatever length the file states.
 MAX_SECONDS = 30 * 60

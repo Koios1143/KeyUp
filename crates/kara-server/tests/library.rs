@@ -1,4 +1,4 @@
-//! 歌單、多首匯入、簡易與一次性點歌、分段上傳。
+//! Playlists, multi-song import, simple and one-off requests, chunked uploads.
 mod common;
 use common::*;
 use kara_core::Role;
@@ -7,7 +7,7 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-/// 模擬匯入要有一首已合成的範本。
+/// Simulated imports need a synthesized template.
 fn template(s: &Server) {
     let lib = s.dir.join("library");
     let d = lib.join("demo-01");
@@ -84,13 +84,13 @@ async fn playlists_sharing_order_and_queue() {
         (&full["covers"], &s.get("/playlists", Some(&a)).await.1[0]["covers"]),
         (&covers, &covers)
     );
-    // 沒分享：別人看不到，連伺服器擁有者也不行
+    // Not shared: others cannot see it, not even the server owner
     for t in [&b, &owner, &g] {
         assert_eq!(s.get(&p, Some(t)).await.0, 404);
         assert_eq!(s.get("/playlists", Some(t)).await.1, json!([]));
     }
     s.call(Method::PATCH, &p, Some(&a), json!({"shared": true})).await;
-    // 分享：看得到，不能改
+    // Shared: visible but not editable
     for (t, edit) in [(&b, 403), (&g, 403)] {
         assert_eq!(s.get(&p, Some(t)).await.0, 200);
         assert_eq!(s.post(&items, Some(t), json!({"song_id": "song-0"})).await.0.as_u16(), edit);
@@ -100,7 +100,7 @@ async fn playlists_sharing_order_and_queue() {
     assert_eq!(s.post(&items, Some(&g), json!({"song_id": "song-0"})).await.0, 403);
     assert_eq!(s.post(&items, Some(&b), json!({"song_id": "song-0"})).await.0, 201);
     assert_eq!(s.call(Method::PATCH, &p, Some(&b), json!({"name": "mine"})).await.0, 403);
-    // 排序、設定 Key、移除
+    // Reorder, set key, remove
     let id = |v: &Value, i: usize| v["items"][i]["id"].clone();
     let v = s.get(&p, Some(&b)).await.1;
     assert_eq!(s.call(Method::PATCH, &items, Some(&b), json!({"order": ["x"]})).await.0, 400);
@@ -133,7 +133,7 @@ async fn playlists_sharing_order_and_queue() {
             want
         );
     }
-    // 整張加入待唱清單；一次復原
+    // Add the whole list to the queue; one undo
     w.send(json!({"type": "enqueue_playlist", "playlist_id": l["id"], "shuffle": false})).await;
     let r = w.room("list queued", |r| r["queue"].as_array().unwrap().len() == 3).await;
     assert_eq!(
@@ -159,14 +159,15 @@ async fn playlists_sharing_order_and_queue() {
         .cloned()
         .unwrap();
     assert_eq!((&saved["count"], &saved["shared"]), (&json!(3), &json!(false)));
-    // 訪客可以用分享的歌單點歌，不能存歌單，也不能用沒分享的
+    // Guests can request from shared playlists, cannot save playlists and cannot use unshared ones
     let mut gw = s.ws(json!({"kind": "remote", "token": g})).await;
     gw.send(json!({"type": "save_queue", "name": "x", "history": false})).await;
     assert_eq!(gw.error().await, "forbidden");
     gw.send(json!({"type": "enqueue_playlist", "playlist_id": saved["id"], "shuffle": false}))
         .await;
     assert_eq!(gw.error().await, "not_found");
-    // 歌曲刪除後從歌單消失；刪除帳號時沒分享的歌單一起刪除
+    // A deleted song disappears from playlists; deleting an account also deletes its unshared
+    // playlists
     assert_eq!(s.call(Method::DELETE, "/songs/song-1", Some(&owner), Value::Null).await.0, 204);
     assert_eq!(s.get(&p, Some(&a)).await.1["count"], 2);
     assert_eq!(s.call(Method::DELETE, &p, Some(&b), Value::Null).await.0, 403);
@@ -203,7 +204,7 @@ async fn batch_import_fills_a_playlist() {
             .collect::<Vec<_>>(),
         [("queued", ""), ("queued", ""), ("failed", "forbidden"), ("queued", "")]
     );
-    // 還沒處理完就已經在歌單裡
+    // Already in the playlist before processing finishes
     assert_eq!(titles(&s.get(&p, Some(&a)).await.1), ["one", "fail", "two"]);
     for i in [0, 1, 3] {
         settled(&s, &jobs[i], &a).await;
@@ -214,11 +215,11 @@ async fn batch_import_fills_a_playlist() {
         (titles(&v), &v["items"][0]["job"], &v["items"][0]["song"]["temporary"]),
         (vec!["one".into(), "fail".into(), "two".into()], &Value::Null, &json!(false))
     );
-    // 重試成功後同一個項目變成可以點的歌
+    // After a successful retry the same item becomes a playable song
     s.post(&format!("/imports/{}/retry", jobs[1]["id"].as_str().unwrap()), Some(&a), Value::Null)
         .await;
     wait(&s, &p, &a, |v| v["ready"] == 3 && v["items"][1]["job"].is_null()).await;
-    // 取消的工作不留在歌單
+    // Cancelled jobs do not stay in the playlist
     let mut third = url("three");
     third["playlist_id"] = l["id"].clone();
     let j = s.post("/imports", Some(&a), third).await.1;
@@ -330,11 +331,11 @@ async fn one_time_songs_leave_no_trace() {
         (&json!("simple"), &json!(true), &json!(false), &json!(false))
     );
     settled(&s, &job, &t).await;
-    // 不在曲庫，但可以播放
+    // Not in the library, but playable
     let all = s.get("/songs", Some(&t)).await.1;
     assert!(all["items"].as_array().unwrap().iter().all(|x| x["id"] != song["id"]), "{all}");
     assert_eq!(s.get(&format!("/songs/{id}"), Some(&t)).await.0, 200);
-    // 演唱後沒有成績畫面、沒有紀錄
+    // No score screen and no record after singing
     w.send(json!({"type": "play"})).await;
     let r = w.room("started", |r| r["phase"] != "idle").await;
     if r["phase"] == "ready" {
@@ -363,7 +364,7 @@ async fn one_time_songs_leave_no_trace() {
         0
     );
     assert_eq!(s.post("/performances", Some(&t), result(&id, "a", 90.0)).await.0, 409);
-    // 還在 24 小時內：留著；超過就刪除。保留到曲庫的不刪
+    // Still within 24 hours: kept; deleted after that. Ones kept in the library are not deleted
     let other = s
         .post("/imports", Some(&t), {
             let mut b = body("kept");
@@ -408,7 +409,7 @@ async fn one_time_songs_leave_no_trace() {
         (404, 200)
     );
     assert!(!s.dir.join("library").join(&id).exists());
-    // 已完成的簡易歌曲可以改成完整製作
+    // A finished simple song can be changed to full production
     let r = s
         .post(
             &format!("/imports/{}/retry", other["id"].as_str().unwrap()),
@@ -422,7 +423,7 @@ async fn one_time_songs_leave_no_trace() {
     );
     settled(&s, &other, &t).await;
     assert_eq!(s.get(&format!("/songs/{kept}"), Some(&t)).await.1["mode"], "full");
-    // 點一次可以另外關閉
+    // One-off requests can be turned off separately
     s.call(Method::PATCH, "/settings", Some(&owner), json!({"party": {"can_once": "members"}}))
         .await;
     assert_eq!(s.post("/imports", Some(&g), body("again")).await.0, 403);
@@ -513,7 +514,7 @@ async fn uploads_resume_after_a_break() {
         (404, 404),
         "someone else's upload"
     );
-    // 傳到一半斷線
+    // Disconnect halfway through the transfer
     {
         use tokio::io::AsyncWriteExt;
         let mut c = tokio::net::TcpStream::connect(("127.0.0.1", s.port)).await.unwrap();
@@ -564,7 +565,7 @@ async fn a_second_editor_does_not_overwrite_the_first() {
     assert_eq!(r.status(), 200);
     let v2 = r.headers()["etag"].to_str().unwrap().to_string();
     assert_ne!(v1, v2);
-    // 拿著舊版本的人不能覆寫
+    // Someone holding an old version cannot overwrite
     let mut other = ch.clone();
     (other["lines"], other["notes"]) = (json!([]), json!([]));
     let r = put(&v1, &other).await.unwrap();
@@ -578,7 +579,7 @@ async fn a_second_editor_does_not_overwrite_the_first() {
         now.json::<Value>().await.unwrap()["lines"][0]["start_ms"],
         ch["lines"][0]["start_ms"]
     );
-    // 一部分句子還沒對時也能存，但不算完成對時
+    // It can be saved with some lines not yet timed, but does not count as fully timed
     let n = ch["lines"].as_array().unwrap().len();
     assert!(n > 2);
     for k in ["start_ms", "end_ms"] {
@@ -592,7 +593,7 @@ async fn a_second_editor_does_not_overwrite_the_first() {
     let r = put(&format!("W/{v2}"), &ch).await.unwrap();
     assert_eq!(r.status(), 200, "{}", r.text().await.unwrap());
     assert_eq!(s.get("/songs/song-0", Some(&t)).await.1["readiness"]["timing"], false);
-    // 沒帶版本時照舊直接存
+    // Without a version, save directly as before
     assert_eq!(s.call(Method::PUT, p, Some(&t), ch).await.0, 200);
     s.stop().await;
 }
@@ -660,7 +661,7 @@ async fn resolving_and_replacing_lyrics_check_the_version() {
         "/songs/song-1/lyrics/apply".to_string(),
     );
     let (v1, mut ch) = read().await;
-    // 別人先存了一次
+    // Someone else saved first
     ch["lines"][0]["start_ms"] = json!(ch["lines"][0]["start_ms"].as_u64().unwrap() + 1);
     assert_eq!(s.call(Method::PUT, p, Some(&t), ch).await.0, 200);
     let (v2, theirs) = read().await;
@@ -674,7 +675,7 @@ async fn resolving_and_replacing_lyrics_check_the_version() {
     assert_eq!(read().await, (v2.clone(), theirs));
     assert_eq!(s.get("/songs/song-1/conflicts", Some(&t)).await.1[0], c);
     assert_eq!(s.get("/imports", Some(&t)).await.1.as_array().unwrap().len(), jobs);
-    // 版本相符時照做，並回傳新版本供下一步使用
+    // When the version matches, do it and return the new version for the next step
     let r = post(resolve.clone(), Some(format!("W/{v2}")), json!({"use_heard": true})).await;
     assert_eq!(
         (r.0, &r.2[0]["resolved"], &r.2[0]["use_heard"]),
@@ -686,7 +687,7 @@ async fn resolving_and_replacing_lyrics_check_the_version() {
     assert_ne!(v3, v2);
     assert_eq!(read().await.0, v3);
     assert_eq!(post(resolve.clone(), Some(v2.clone()), json!({"use_heard": false})).await.0, 409);
-    // 沒帶版本時照舊
+    // Without a version, as before
     assert_eq!(post(resolve, None, json!({"use_heard": false})).await.0, 200);
     assert_eq!(post(apply.clone(), Some(v3), json!({"text": "新的歌詞"})).await.0, 409);
     assert_eq!(post(apply.clone(), Some(read().await.0), json!({"text": "新的歌詞"})).await.0, 202);
@@ -694,7 +695,8 @@ async fn resolving_and_replacing_lyrics_check_the_version() {
     s.stop().await;
 }
 
-/// 擁有者打開「唱過的歌留在曲庫」後，點一次的歌唱完就留下，成績也留紀錄；唱之前移除的不留。
+/// After the owner turns on "keep sung songs in the library", one-off songs are kept once sung and
+/// their scores recorded; ones removed before singing are not kept.
 #[tokio::test]
 async fn sung_requests_stay_when_the_owner_says_so() {
     let s = start(Opts { patch: json!({"party": {"autoplay": false, "keep_requests": true}, "features": {"recording": true}}), ..Default::default() }).await;
@@ -714,7 +716,7 @@ async fn sung_requests_stay_when_the_owner_says_so() {
         r["queue"].as_array().unwrap().iter().find(|i| i["song"]["id"] == ids[1].as_str()).unwrap()
             ["id"]
             .clone();
-    // 會留下來的歌可以錄音
+    // Songs that will be kept can be recorded
     w.send(json!({"type": "set_record", "item_id": last, "on": true})).await;
     w.room("recorded", |r| {
         r["queue"].as_array().unwrap().iter().any(|i| i["id"] == last && i["record"] == true)
@@ -739,7 +741,7 @@ async fn sung_requests_stay_when_the_owner_says_so() {
     };
     assert_eq!(song(ids[0].clone()).await["temporary"], false);
     assert_eq!(song(ids[1].clone()).await["temporary"], true);
-    // 成績在歌曲留下之後才寫入
+    // The score is written only after the song is kept
     for i in 0.. {
         let sung = ids[0].clone();
         if s.app()
@@ -760,7 +762,7 @@ async fn sung_requests_stay_when_the_owner_says_so() {
         assert!(i < 200, "the score is not recorded");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // 就算過了很久，留下的歌也不清除
+    // Kept songs are not cleared even long afterwards
     library::remove_expired(s.app(), now_ms() + 2.0 * 86_400_000.0).await.unwrap();
     assert!(
         s.get("/songs", Some(&o)).await.1["items"]

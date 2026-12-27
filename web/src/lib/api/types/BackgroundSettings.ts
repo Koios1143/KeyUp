@@ -2,10 +2,11 @@
 import type { BackgroundWhen } from "./BackgroundWhen";
 
 /**
- * 歌曲沒有畫面時，舞台輪播房主準備的圖片與影片。
+ * When a song has no picture, the stage rotates through the images and videos prepared by the
+ * owner.
  */
 export type BackgroundSettings = { enabled: boolean, when: BackgroundWhen, 
 /**
- * 每張圖片顯示幾秒，5–120。影片播完才換。
+ * Seconds each image is shown, 5-120. A video is switched only after it finishes.
  */
 seconds: number, shuffle: boolean, };

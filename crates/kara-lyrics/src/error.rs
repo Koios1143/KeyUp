@@ -14,7 +14,8 @@ pub enum LyricsError {
     Unavailable(LyricOrigin),
     #[error("lyrics not found")]
     NotFound,
-    /// The endpoint answered, but not in the shape we know. Usually means an unofficial API changed.
+    /// The endpoint answered, but not in the shape we know. Usually means an unofficial API
+    /// changed.
     #[error("unexpected response: {0}")]
     Protocol(String),
     #[error("cannot parse lyrics: {0}")]

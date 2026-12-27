@@ -39,7 +39,8 @@ pub struct Router {
 }
 
 impl Router {
-    /// `native` is usually a [`crate::native::NativeEngine`]; `None` when built without that feature.
+    /// `native` is usually a [`crate::native::NativeEngine`]; `None` when built without that
+    /// feature.
     pub fn new(
         settings: &ModelSettings,
         hw: HardwareInfo,

@@ -240,8 +240,8 @@ impl MediaCache {
         self.entries().iter().map(|e| e.1).sum()
     }
 
-    /// Deletes the least recently used entries until at most `max_bytes` remain. Returns the bytes freed.
-    /// Call it while no import is running.
+    /// Deletes the least recently used entries until at most `max_bytes` remain. Returns the bytes
+    /// freed. Call it while no import is running.
     pub fn prune(&self, max_bytes: u64) -> u64 {
         let mut all = self.entries();
         all.sort_by_key(|e| e.2);

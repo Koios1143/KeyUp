@@ -63,8 +63,8 @@ pub(crate) fn phrases(q: &SongQuery) -> Vec<String> {
     v
 }
 
-/// Asks with one phrase after another until something that may be the song turns up. Most engines answer a phrase
-/// they do not know with songs that have nothing to do with it.
+/// Asks with one phrase after another until something that may be the song turns up. Most engines
+/// answer a phrase they do not know with songs that have nothing to do with it.
 pub(crate) async fn search_phrases<F>(
     q: &SongQuery,
     ask: impl Fn(String) -> F + Send,

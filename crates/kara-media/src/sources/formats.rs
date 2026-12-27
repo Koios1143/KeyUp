@@ -42,7 +42,8 @@ pub fn codec_family(c: &str) -> String {
 }
 
 fn read(formats: &Value) -> Vec<Raw<'_>> {
-    // YouTube leaves the codecs of a few experimental formats blank; other sites do so for all of them.
+    // YouTube leaves the codecs of a few experimental formats blank; other sites do so for all of
+    // them.
     let blank = |f: &Value| f["vcodec"].is_null() && f["acodec"].is_null();
     let any_known =
         formats.as_array().is_some_and(|l| l.iter().any(|f| !blank(f) && f["ext"] != "mhtml"));
@@ -57,7 +58,8 @@ fn read(formats: &Value) -> Vec<Raw<'_>> {
                 return None;
             }
             let protocol = f["protocol"].as_str().unwrap_or_default();
-            // Others (rtmp, rtsp, mms, websocket) are live streams, and would not go through a proxy.
+            // Others (rtmp, rtsp, mms, websocket) are live streams, and would not go through a
+            // proxy.
             if !protocol.is_empty()
                 && !protocol
                     .split('+')

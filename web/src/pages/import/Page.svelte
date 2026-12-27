@@ -57,7 +57,7 @@
     ),
     denied = $derived(codes.includes('forbidden') || codes.includes('unauthorized'));
 
-  // 曲庫裡已有的歌顯示難度與自己的評級。
+  // Songs already in the library show difficulty and your own rank.
   $effect(() => {
     const ids = im.shown.flatMap((h) => (h.song_id ? [h.song_id] : []));
     if (ids.length) {
@@ -66,7 +66,7 @@
     }
   });
   onMount(() => {
-    // ?q= 來自選歌頁；title、text、url 來自手機的「分享」。
+    // ?q= comes from the song selection page; title, text and url come from a phone's "Share".
     const p = router.query,
       list = p.get('playlist'),
       shared =
@@ -80,11 +80,14 @@
     } else if (matchMedia('(hover: hover)').matches) input?.focus({ preventScroll: true });
     return session.me ? im.use() : undefined;
   });
-  /** 從手機分享過來、但不能整理曲庫的人是要點歌。 */
+  /** Someone who shared from a phone but cannot manage the library wants to request a song. */
   $effect(() => {
     if (importClosed() && share) go(`/?q=${encodeURIComponent(share)}`, true);
   });
-  /** 單一網址先列出來；多個網址或播放清單先展開再勾選；其他當作搜尋。 */
+  /**
+   * A single URL is listed first; several URLs or a playlist are expanded and then ticked; anything
+   * else is treated as a search.
+   */
   function take(text: string) {
     const u = urls(text);
     if (u.length > 1 || (u[0] && listKind(u[0]) === 'list')) {
@@ -129,7 +132,10 @@
   async function start(d: Draft) {
     if (await im.start(d)) toast(t('import.started', { title: d.title || d.name }));
   }
-  /** 填寫歌名時按 Enter 跳到下一格，最後一格跳到匯入按鈕。 */
+  /**
+   * When filling in titles, Enter moves to the next field, and from the last one to the import
+   * button.
+   */
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();

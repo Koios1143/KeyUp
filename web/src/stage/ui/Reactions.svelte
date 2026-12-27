@@ -3,15 +3,22 @@
   import Avatar from '@/lib/ui/Avatar.svelte';
   import { motion } from '@/lib/ui/motion';
   import type { Reactions } from '../reactions.svelte';
-  /** 手機送來的 emoji。畫在歌詞與音高線後面，所以不會擋到字。 */
+  /**
+   * Emoji sent from phones. Drawn behind the lyrics and pitch lines, so they never block the text.
+   */
   let {
     items,
     level = 0,
     words = null,
   }: {
     items: Reactions;
-    /** 歌詞的上緣（畫面比例）。以下的部分變淡，字才看得清楚 */ words?: number | null;
-    /** 效果降低的等級：1 起粒子減半，2 起不放粒子 */ level?: number;
+    /**
+     * Top edge of the lyrics (fraction of the screen). Below it things are faded so the text stays
+     * legible
+     */
+    words?: number | null;
+    /** Effect reduction level: from 1 half the particles, from 2 none */
+    level?: number;
   } = $props();
   const how = motion(),
     full = how === 'full',
@@ -33,7 +40,9 @@
     style: string;
     paper: boolean;
   }
-  /** 特效的粒子。只用 transform 與 opacity，交給合成器處理。 */
+  /**
+   * Particles of the effect. Uses only transform and opacity, leaving the work to the compositor.
+   */
   function bits(id: ReactionId): Bit[] {
     if (!full || level > 1) return [];
     const k = level ? 0.5 : 1,
@@ -396,7 +405,7 @@
   .who > :global(* + *) {
     margin-left: -8px;
   }
-  /* 減少動態：只淡入淡出，不移動 */
+  /* Reduced motion: only fade in and out, without moving. */
   .calm .float,
   .off .float {
     bottom: 30%;

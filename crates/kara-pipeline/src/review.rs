@@ -1,10 +1,12 @@
-//! Before a new song joins the library, the person who added it roughly checks title, artist and lyrics.
+//! Before a new song joins the library, the person who added it roughly checks title, artist and
+//! lyrics.
 //!
-//! Nothing waits for the answer. The question is built from what the stages have written so far, once the lyrics are
-//! chosen and again after listening, and an answer can come at any time: it changes the files that the stages read
-//! and puts the stages that depend on them back in line. What the user confirmed is `Name::Sure` and `by_user`, which
-//! no stage overwrites. One-off songs and songs that are in the library already are never asked about; the single
-//! exception is a song whose confirmed lyrics turn out not to be what is sung.
+//! Nothing waits for the answer. The question is built from what the stages have written so far,
+//! once the lyrics are chosen and again after listening, and an answer can come at any time: it
+//! changes the files that the stages read and puts the stages that depend on them back in line.
+//! What the user confirmed is `Name::Sure` and `by_user`, which no stage overwrites. One-off songs
+//! and songs that are in the library already are never asked about; the single exception is a song
+//! whose confirmed lyrics turn out not to be what is sung.
 //!
 //! The first lines of lyrics are for the user only: never log a review, a candidate or an answer.
 
@@ -21,7 +23,8 @@ use tokio_util::sync::CancellationToken;
 mod fix;
 
 const REVIEW: &str = "review.json";
-/// Results of searches by hand. They stay apart from the others, so that nothing uses them unless the user says so.
+/// Results of searches by hand. They stay apart from the others, so that nothing uses them unless
+/// the user says so.
 const FOUND: &str = "found.json";
 const PREVIEW_LINES: usize = 6;
 const OTHERS: usize = 12;
@@ -30,7 +33,8 @@ const SHOWN: usize = 8;
 /// Somebody who types and presses several times causes one request.
 const PAUSE: Duration =
     if cfg!(test) { Duration::from_millis(20) } else { Duration::from_millis(400) };
-/// Lyrics below this are clearly not what is sung. Usable ones start at about 0.2, see `kara_lyrics::VerifyOptions`.
+/// Lyrics below this are clearly not what is sung. Usable ones start at about 0.2, see
+/// `kara_lyrics::VerifyOptions`.
 const CLEARLY_OTHER: f32 = 0.15;
 
 /// Which lyrics: source and id there.
@@ -340,7 +344,8 @@ fn build(
     })
 }
 
-/// Whether what was heard clearly speaks against the lyrics that the user has confirmed. `None` if it cannot be told.
+/// Whether what was heard clearly speaks against the lyrics that the user has confirmed. `None` if
+/// it cannot be told.
 fn contradicted(lib: &Library, id: &str, confirmed: &Ref) -> Result<Option<bool>> {
     // A weak recogniser proves nothing.
     if !lib.work::<Heard>(id, HEARD)?.is_some_and(|h| h.chars() >= 8 && h.quality == Quality::High)
@@ -360,7 +365,8 @@ fn contradicted(lib: &Library, id: &str, confirmed: &Ref) -> Result<Option<bool>
     Ok(Some(score.is_some_and(|s| s < CLEARLY_OTHER || ev.origin == LyricOrigin::Model)))
 }
 
-/// The lyrics that were found under the old name also belong to the new one, so they need no new search.
+/// The lyrics that were found under the old name also belong to the new one, so they need no new
+/// search.
 fn still_fits(p: &Pipeline, open: &SongReview, title: &str, artist: &str) -> bool {
     let Some(l) = &open.lyrics else { return false };
     match l.origin {
@@ -380,8 +386,8 @@ fn still_fits(p: &Pipeline, open: &SongReview, title: &str, artist: &str) -> boo
 
 impl Pipeline {
     // ---- asking ----
-    /// Writes the question about a new song, or writes it again. Leaves the song alone if there is nothing to ask.
-    /// `last`: nothing more will be found out for now.
+    /// Writes the question about a new song, or writes it again. Leaves the song alone if there is
+    /// nothing to ask. `last`: nothing more will be found out for now.
     pub(crate) async fn ask(self: &Arc<Self>, j: &Arc<Job>, id: &str, listened: bool, last: bool) {
         if let Err(e) = self.try_ask(j, id, listened, last).await {
             tracing::warn!(song = id, error = %e, "cannot ask for confirmation")
@@ -468,7 +474,8 @@ impl Pipeline {
         self.show_review(id, st.open.as_ref());
         Ok(())
     }
-    /// At the end of a job, whatever became of it: a song that is there has to be asked about, or it would stay hidden.
+    /// At the end of a job, whatever became of it: a song that is there has to be asked about, or
+    /// it would stay hidden.
     pub(crate) async fn ask_at_end(self: &Arc<Self>, j: &Arc<Job>) {
         let Some(id) = lock(&j.rec).job.song_id.clone() else { return };
         let Some(song) = self.library.get(&id).filter(|s| s.readiness.playable) else { return };
@@ -500,11 +507,12 @@ impl Pipeline {
         publish(self, s);
         Ok(())
     }
-    /// Puts the question on the jobs of the people who asked for the song, one each. Work for another computer only
-    /// sends an event; that computer reads it with [`Pipeline::review`].
+    /// Puts the question on the jobs of the people who asked for the song, one each. Work for
+    /// another computer only sends an event; that computer reads it with [`Pipeline::review`].
     pub(crate) fn show_review(&self, id: &str, open: Option<&SongReview>) {
         let again = |r: &&SongReview| r.doubts.contains(&Doubt::ChangedAfterConfirm);
-        // Nobody here is asked about a song that is in the library, whatever another computer wants to know.
+        // Nobody here is asked about a song that is in the library, whatever another computer wants
+        // to know.
         let here = open.filter(|r| again(r) || self.library.get(id).is_some_and(|s| !s.confirmed));
         let import = |r: &JobRecord| matches!(r.what, JobKind::Import { .. });
         let mut mine: Vec<(f64, Arc<Job>)> = self
@@ -607,14 +615,16 @@ impl Pipeline {
     }
 
     // ---- answering ----
-    /// Something could listen to a song with the present settings, even if its models have to be downloaded first.
+    /// Something could listen to a song with the present settings, even if its models have to be
+    /// downloaded first.
     fn can_listen(&self) -> bool {
         // Never waits in fact, and a wrong guess only leads to a question later.
         futures_util::FutureExt::now_or_never(self.engine.capabilities())
             .is_none_or(|c| c.transcribe != Quality::None)
     }
-    /// What an answer means for a song. `shown`: the question as the user saw it. `fits`: the lyrics in use also belong
-    /// to this title and artist, so that another name needs no new search.
+    /// What an answer means for a song. `shown`: the question as the user saw it. `fits`: the
+    /// lyrics in use also belong to this title and artist, so that another name needs no new
+    /// search.
     fn weigh(
         &self,
         song: &Song,
@@ -749,9 +759,9 @@ impl Pipeline {
         };
         Ok(Answer { title, artist, lang, info, redo, watch })
     }
-    /// The user has checked the song. Fields that are missing are right as they were shown. `id` is a job or a song.
-    /// Changes only repeat the stages that depend on them, in the running job or in a new one, which is returned.
-    /// Saying it twice does no harm.
+    /// The user has checked the song. Fields that are missing are right as they were shown. `id` is
+    /// a job or a song. Changes only repeat the stages that depend on them, in the running job or
+    /// in a new one, which is returned. Saying it twice does no harm.
     pub fn confirm(self: &Arc<Self>, id: &str, c: ConfirmRequest) -> Result<ImportJob> {
         self.answer(id, c, false)
     }
@@ -789,7 +799,8 @@ impl Pipeline {
             redo.extend([Stage::Separate, Stage::Transcribe])
         }
         lib.save_work(&sid, SOURCE, &info)?;
-        // First the work, then the name: if the program ends in between, the question is still there.
+        // First the work, then the name: if the program ends in between, the question is still
+        // there.
         let mut working = None;
         for j in self.all() {
             let mut mine = false;
@@ -852,7 +863,8 @@ impl Pipeline {
                 .ok_or_else(|| PipelineError::not_found("import"))
         })
     }
-    /// The song was checked elsewhere, together with everything that depends on it: only takes the name.
+    /// The song was checked elsewhere, together with everything that depends on it: only takes the
+    /// name.
     pub fn accept(&self, song_id: &str, title: &str, artist: &str) -> Result<()> {
         let _one = lock(&self.naming);
         let lib = &self.library;
@@ -883,7 +895,8 @@ impl Pipeline {
         publish(self, song);
         Ok(())
     }
-    /// Whether an answer only repeats what was read. Then the name is certain now, and nothing has to be done again.
+    /// Whether an answer only repeats what was read. Then the name is certain now, and nothing has
+    /// to be done again.
     pub(crate) fn same_name(&self, id: &str, title: &str, artist: &str) -> Result<bool> {
         let _one = lock(&self.naming);
         let (info, song) = (SourceInfo::read(&self.library, id)?, self.library.require(id)?);
@@ -901,7 +914,8 @@ impl Pipeline {
         publish(self, s);
         Ok(true)
     }
-    /// The person who asked for the song has named it. What remains of an open question is about the lyrics.
+    /// The person who asked for the song has named it. What remains of an open question is about
+    /// the lyrics.
     pub(crate) fn name_settled(&self, id: &str) -> Result<()> {
         let _one = lock(&self.naming);
         self.library.save_work(
@@ -918,7 +932,8 @@ impl Pipeline {
         self.show_review(id, st.open.as_ref());
         Ok(())
     }
-    /// The answer in its earlier form, see [`Pipeline::set_info`]: always looks for the lyrics again.
+    /// The answer in its earlier form, see [`Pipeline::set_info`]: always looks for the lyrics
+    /// again.
     pub fn answer_info(
         self: &Arc<Self>,
         id: &str,
@@ -949,9 +964,9 @@ impl Pipeline {
     }
 
     // ---- searching ----
-    /// Lyrics for a song from all sources, for choosing by hand: with `query` exactly as it was typed, otherwise by
-    /// title and artist. Changes nothing but the keyword that is shown; [`Pipeline::confirm`] uses a result. A new
-    /// search ends an earlier one for the same song.
+    /// Lyrics for a song from all sources, for choosing by hand: with `query` exactly as it was
+    /// typed, otherwise by title and artist. Changes nothing but the keyword that is shown;
+    /// [`Pipeline::confirm`] uses a result. A new search ends an earlier one for the same song.
     pub async fn search_lyrics(
         self: &Arc<Self>,
         id: &str,
@@ -985,8 +1000,8 @@ impl Pipeline {
         let words = format!("{} {}", q.title, q.artist).trim().to_string();
         tokio::select! { _ = cancel.cancelled() => return Err(PipelineError::cancelled()), _ = tokio::time::sleep(PAUSE) => {} }
         self.show_query(&sid, words)?;
-        // With no sources in the settings nothing is searched by itself. Somebody who types a keyword wants results,
-        // so an empty list means the usual sources here.
+        // With no sources in the settings nothing is searched by itself. Somebody who types a
+        // keyword wants results, so an empty list means the usual sources here.
         let found = self.lyrics.search_each(&q, &cancel).await?;
         let failed = found
             .errors
@@ -1038,8 +1053,9 @@ impl Pipeline {
     }
 
     // ---- giving up ----
-    /// The user does not want the song of this import: stops the job and deletes the song, unless it is in the library
-    /// already or somebody else has asked for it too. Then it is the same as [`Pipeline::cancel`].
+    /// The user does not want the song of this import: stops the job and deletes the song, unless
+    /// it is in the library already or somebody else has asked for it too. Then it is the same as
+    /// [`Pipeline::cancel`].
     pub async fn discard(&self, id: &str) -> Result<()> {
         let j = self.job(id)?;
         let (song, by) = {

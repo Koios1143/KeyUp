@@ -20,7 +20,8 @@ struct Tally {
     octave: u32,
     other: u32,
     abs_cents: f64,
-    /// Leaps of more than five semitones between neighbouring frames, where the annotation has none.
+    /// Leaps of more than five semitones between neighbouring frames, where the annotation has
+    /// none.
     leaps: u32,
 }
 impl Tally {
@@ -73,7 +74,8 @@ impl Tally {
         );
     }
 }
-/// `shift_ms` moves the annotation, `up` transposes it, `stretch` is annotation time per audio time.
+/// `shift_ms` moves the annotation, `up` transposes it, `stretch` is annotation time per audio
+/// time.
 fn compare(c: &Clip, out: &[RawPitch], shift_ms: f64, up: f32, stretch: f64) -> Tally {
     let mut t = Tally::default();
     out.iter().for_each(|f| t.add(c.truth(f.t_ms * stretch + shift_ms).map(|m| m + up), f.midi));

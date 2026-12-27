@@ -1,7 +1,9 @@
-//! 現場的那一側：包在匯入程式外面。需要模型的匯入交給運算主機，完成後把 `.kara` 抓回來放進本機曲庫。
+//! The on-site side: wraps the import program. Imports that need models are handed to a compute
+//! host, and the `.kara` is fetched back into the local library when done.
 //!
-//! 對伺服器其他部分來說它就是匯入程式。同一個工作從頭到尾只有一個編號，
-//! 中途改成簡易模式或改在本機處理時也不變，待唱清單與歌單的登記才不會失效。
+//! To the rest of the server it is the import program. A job has only one id from start to finish,
+//! which does not change even when switching to simple mode or to local processing midway, so the
+//! queue and playlist registrations stay valid.
 use super::{
     client::{self, Host, temporary},
     pool::Pool,
@@ -27,49 +29,52 @@ use tokio::sync::{Notify, Semaphore, broadcast};
 use tokio_util::sync::CancellationToken;
 
 const KEEP_FINISHED_MS: f64 = 7.0 * 86_400_000.0;
-/// 進度條裡，遠端處理佔的比例；剩下的是把歌抓回來。
+/// Share of the progress bar taken by remote processing; the rest is fetching the song back.
 pub(super) const WORK: f32 = 0.85;
 
-/// 存進資料庫的內容，重新啟動後接著做。
+/// What is stored in the database, to carry on after a restart.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Rec {
     pub(super) job: ImportJob,
     pub(super) req: ImportRequest,
     by: Option<Id>,
-    /// 交給哪一台；空白是還沒分配。
+    /// Which host it was given to; empty means not assigned yet.
     pub(super) host_url: String,
-    /// 每次重新送出都換一個。對方以它判斷是不是同一次請求。
+    /// Changed on every resend. The other side uses it to tell whether it is the same request.
     pub(super) key: String,
-    /// 送出過，但不一定收到回應。
+    /// Has been sent, though a response may not have been received.
     #[serde(default)]
     pub(super) sent: bool,
     pub(super) upload_id: Option<Id>,
     pub(super) remote_id: Option<Id>,
-    /// 已改由本機的匯入程式處理。
+    /// Processing has moved to the local import program.
     pub(super) inner_id: Option<Id>,
-    /// 之前接手過的本機工作，不要另外列出來。
+    /// Local jobs taken over earlier, which should not be listed separately.
     #[serde(default)]
     past: Vec<Id>,
-    /// 重新下載時取代原本的歌。
+    /// Replaces the original song when downloading again.
     #[serde(default)]
     replace: bool,
-    /// 使用者核對後的內容。
+    /// The content after the user checked it.
     #[serde(default)]
     pub(super) answer: Option<Answer>,
-    /// 點歌的人在下載時就確認過歌名，之後只問還有疑點的部分。
+    /// The requester already confirmed the title during download; later ask only about what is
+    /// still in doubt.
     #[serde(default)]
     named: bool,
-    /// 替別台電腦轉交的工作：核對的內容原樣轉給那台。
+    /// A job relayed for another computer: the content to check is forwarded to that machine
+    /// unchanged.
     #[serde(default)]
     client: bool,
-    /// 這首新歌已經過的主機。
+    /// The hosts this new song has passed through.
     #[serde(default)]
     via: Vec<Id>,
-    /// 對方曲庫裡的編號。
+    /// The id in the other side's library.
     #[serde(default)]
     pub(super) remote_song: Option<Id>,
 }
-/// `sent`：運算主機已經收到。歌名與歌手一定有值，不受對方之後的結果影響。
+/// `sent`: the compute host has received it. Title and artist always have values, unaffected by
+/// later results from the other side.
 #[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Answer {
     title: String,
@@ -88,7 +93,8 @@ impl Answer {
         }
     }
 }
-/// 內容來自另一台電腦：限制長度，並拿掉只在那台有意義的欄位。
+/// The content comes from another computer: limit lengths and remove fields that only mean
+/// something on that machine.
 fn received(mut r: SongReview) -> SongReview {
     let short = |s: &mut String, n: usize| {
         if s.chars().count() > n {
@@ -122,13 +128,13 @@ fn again(r: &SongReview) -> bool {
     r.doubts.contains(&Doubt::ChangedAfterConfirm)
 }
 impl Rec {
-    /// 沒有做完，也沒有歌可以核對。再試一次時會重新詢問。
+    /// Not finished, and there is no song to check. Asked again on retry.
     fn no_song(&mut self) {
         if self.job.song_id.is_none() {
             self.job.review = None;
         }
     }
-    /// 本機換了一個工作來做同一首歌。
+    /// The local side switched to another job to do the same song.
     fn switch(&mut self, new: &str) {
         if self.inner_id.as_deref() != Some(new) {
             self.past.extend(self.inner_id.replace(new.into()));
@@ -140,12 +146,12 @@ pub(super) struct Work {
     pub(super) rec: Rec,
     pub(super) poke: Arc<Notify>,
     pub(super) cancel: CancellationToken,
-    /** 最後一次收到對方的資料 */
+    /** When data from the other side was last received. */
     heard: Instant,
 }
 
 impl Work {
-    /** 從歌曲庫下載，不是處理新歌 */
+    /** Downloading from the song library, not processing a new song. */
     fn fetches(&self) -> bool {
         matches!(self.rec.req.source, ImportSource::Library { .. })
     }
@@ -162,21 +168,22 @@ pub struct Remote {
     work: Mutex<HashMap<Id, Work>>,
     pub(super) events: broadcast::Sender<ImportEvent>,
     pub(super) pool: Arc<Pool>,
-    /// 同時抓回幾首做好的歌。
+    /// How many finished songs are fetched at once.
     saving: Semaphore,
-    /// 改交給本機時，先登記好對應關係才轉送事件。
+    /// When switching to local processing, record the mapping before forwarding events.
     handover: tokio::sync::RwLock<()>,
     capable: Mutex<Option<(Instant, bool)>>,
     pub(super) stop: CancellationToken,
     pub sync: super::sync::Sync,
     pub library: super::library::Library,
-    /// 從歌曲庫下載的歌不必等處理中的工作。
+    /// Downloads from the song library do not have to wait for processing jobs.
     fetches: Semaphore,
-    /// 連不上運算主機這麼多毫秒就換一台做；沒有別台時，替房間點的歌改在這台處理。
+    /// After being unable to reach the compute host for this many milliseconds, move to another; if
+    /// there is none, process room requests on this machine.
     pub alone_ms: std::sync::atomic::AtomicU64,
-    /// 哪些歌正在唱。
+    /// Which songs are being sung.
     singing: RwLock<Option<OnAir>>,
-    /// 哪些歌排在清單上，或剛唱完。
+    /// Which songs are in a queue, or were just sung.
     pub(super) in_rooms: std::sync::OnceLock<OnAir>,
 }
 type OnAir = Arc<dyn Fn(&str) -> bool + Send + Sync>;
@@ -229,7 +236,7 @@ impl Remote {
     pub(super) fn on_air(&self, song: &str) -> bool {
         self.singing.read().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|f| f(song))
     }
-    /// 這首歌若由歌曲庫那台處理，它在那台的編號。
+    /// If this song was processed by the song library host, its id on that machine.
     pub(super) fn made_there(&self, song: &str) -> Option<Id> {
         let url = self.library_host()?.url;
         self.lock()
@@ -237,7 +244,7 @@ impl Remote {
             .find(|w| w.rec.job.song_id.as_deref() == Some(song) && w.rec.host_url == url)
             .and_then(|w| w.rec.remote_song.clone())
     }
-    /// 對方正在替這台處理的歌。
+    /// Songs the other side is processing for this machine.
     pub(super) fn expected(&self) -> Vec<Id> {
         self.lock()
             .values()
@@ -245,14 +252,15 @@ impl Remote {
             .filter_map(|w| w.rec.remote_song.clone())
             .collect()
     }
-    /// 哪些歌還會用到，不能清理。
+    /// Which songs will still be used and must not be cleaned up.
     pub fn watch_rooms(&self, f: OnAir) {
         let _ = self.in_rooms.set(f);
     }
     pub(super) fn library(&self) -> PathBuf {
         PathBuf::from(&self.settings.read().unwrap_or_else(|e| e.into_inner()).library_path)
     }
-    /// 轉送本機匯入程式的事件，並接續上次沒做完的工作。
+    /// Forwards the events of the local import program and resumes the unfinished jobs from last
+    /// time.
     pub async fn start(&self) {
         let Some(me) = self.arc() else { return };
         let mut rx = self.inner.subscribe();
@@ -316,10 +324,10 @@ impl Remote {
             }
         }
     }
-    /// 本機接手的工作，狀態照抄，編號維持原本的。
+    /// For a job taken over locally, copy its status and keep the original id.
     async fn mirror(&self, id: &str, j: ImportJob) {
         let end = !active(&j);
-        // 交給本機之前就核對過了，不要再問一次。
+        // Already checked before it was handed to the local side; do not ask again.
         if let Some(i) = j.review.as_ref().filter(|r| !again(r)).and(Some(j.id.clone()))
             && let Some((me, a)) = self.arc().zip(self.get(id).and_then(|w| w.rec.answer))
         {
@@ -352,7 +360,7 @@ impl Remote {
             self.forward(ImportEvent::Job(Box::new(j))).await;
         }
     }
-    /// 修改工作並通知。`save` 時同時寫入資料庫。
+    /// Modifies a job and notifies. With `save`, also writes to the database.
     pub(super) async fn change(&self, id: &str, f: impl FnOnce(&mut Rec), save: bool) {
         let rec = {
             let mut g = self.lock();
@@ -387,7 +395,8 @@ impl Remote {
         self.dir.join(format!("{id}.kara"))
     }
 
-    /// 這台自己跑不跑得動。偵測顯示卡要一點時間，結果保留十分鐘。
+    /// Whether this machine can run it itself. Detecting the graphics card takes a moment; the
+    /// result is kept for ten minutes.
     pub(super) async fn capable(&self) -> bool {
         let tier = self.settings.read().unwrap_or_else(|e| e.into_inner()).models.tier;
         if matches!(tier, ModelTier::Off | ModelTier::Light) {
@@ -413,7 +422,7 @@ impl Remote {
         if r.mode != ImportMode::Full || self.hosts().is_empty() {
             return false;
         }
-        // 曲庫已有同一個網址的歌，本機會直接回傳它。
+        // The library already has a song with the same URL, which the local side returns directly.
         if let ImportSource::Url { url } = &r.source {
             let u = url.clone();
             let have = self.db.read(move |c| Ok(c.prepare("SELECT 1 FROM songs WHERE json_extract(json,'$.source.url')=?1 AND temporary=0 AND confirmed=1 AND json_extract(json,'$.mode') IS NOT 'simple'")?.exists([u])?)).await.unwrap_or(false);
@@ -441,7 +450,8 @@ impl Remote {
                 Err(e) => e,
             };
             let heard = self.get(id).map_or(from, |w| w.heard);
-            // 連上過一段時間才斷的，從斷線那時算起。
+            // If it dropped after being connected for a while, count from the time of the
+            // disconnection.
             if from.elapsed() > Duration::from_secs(60)
                 || heard.saturating_duration_since(from) > Duration::from_secs(5)
             {
@@ -455,7 +465,9 @@ impl Remote {
                 Duration::from_millis(self.alone_ms.load(std::sync::atomic::Ordering::Relaxed))
                     .saturating_sub(since.elapsed());
             let several = self.hosts().len();
-            // 還有其他主機時，短暫斷線先等，等不到才換一台。輪過一圈都不行就照只有一台時的做法。
+            // With other hosts available, wait out a short disconnection first and switch only if
+            // it does not come back. After going through all of them without success, do as with a
+            // single host.
             if several > 1
                 && moves <= several
                 && !w.fetches()
@@ -478,7 +490,9 @@ impl Remote {
                 .await;
                 return;
             }
-            // 有人在現場等這首歌，不能一直等對方恢復連線：先在這台做，跑不動模型的就用簡易模式。
+            // Someone on site is waiting for this song and cannot wait forever for the other side
+            // to reconnect: process it on this machine first, using simple mode if it cannot run
+            // the models.
             if let Some(w) = self.get(id).filter(|w| {
                 w.rec.req.for_room && !w.rec.client && !w.fetches() && patience.is_zero()
             }) {
@@ -506,7 +520,8 @@ impl Remote {
             wait = (wait * 2).min(Duration::from_secs(60));
         }
     }
-    /// 做一次，做到斷線或完成為止。每一步都記下來，下次從中斷的地方繼續。
+    /// Does one attempt, until disconnected or done. Every step is recorded, and the next time it
+    /// continues from where it was interrupted.
     async fn attempt(&self, id: &str) -> SvcResult<()> {
         if let Some((song, by)) = self.get(id).and_then(|w| match w.rec.req.source {
             ImportSource::Library { song_id } => Some((song_id, w.rec.by)),
@@ -532,7 +547,8 @@ impl Remote {
         )
         .await;
         loop {
-            // 剛送出時對方可能還沒有這首歌，完成後再送一次。
+            // The other side may not have this song yet when just sent; send again after it
+            // finishes.
             if let Some(j) = self.deliver(&host, id, &remote).await? {
                 remote = j;
             }
@@ -545,7 +561,7 @@ impl Remote {
                 })
                 .await
             {
-                // 對方已經清掉這個工作，重新送出。
+                // The other side has already cleared this job; resend.
                 Err(e) if e.code == ErrorCode::NotFound => {
                     self.forget_remote(id).await;
                     return Err(offline("the job is no longer on the compute host"));
@@ -553,7 +569,7 @@ impl Remote {
                 r => r?,
             };
             if done.state != JobState::Done {
-                // 下次重試要送新的工作。
+                // The next retry has to send a new job.
                 self.forget_remote(id).await;
                 return Err(done.error.unwrap_or_else(|| {
                     ApiError::new(ErrorCode::Cancelled, "cancelled on the compute host")
@@ -564,7 +580,7 @@ impl Remote {
                 break;
             }
         }
-        // 對方已經做完，讓下一首先開始。
+        // The other side is done, so let the next song start first.
         drop(seat);
         let _one = self.saving.acquire().await.map_err(|_| offline("shutting down"))?;
         let file = self.part(id);
@@ -585,7 +601,7 @@ impl Remote {
         let song = self.adopt(&file, &rec).await;
         client::discard(&file).await;
         let song = song?;
-        // 先讓伺服器認得這首歌，再宣告完成。
+        // Make the server know this song before declaring it done.
         if let Err(e) = library::reindex(&self.db, &self.library(), &song).await {
             tracing::warn!("index {song}: {e}");
         }
@@ -599,7 +615,7 @@ impl Remote {
         let original = mine.as_ref().and_then(|s| {
             s.stems.get("original").or(s.stems.get("instrumental")).map(|a| a.path.clone())
         });
-        // 曲庫原本就有的歌不必核對。
+        // Songs that were already in the library do not need checking.
         let known = mine.is_none_or(|s| s.confirmed);
         self.change(
             id,
@@ -612,7 +628,7 @@ impl Remote {
             true,
         )
         .await;
-        // 核對可能剛好在放進曲庫時送達。
+        // The check may arrive just while it is being put into the library.
         if let Some(a) = self.get(id).and_then(|w| w.rec.answer) {
             self.accept(&song, &a).await?;
         }
@@ -647,7 +663,8 @@ impl Remote {
         )
         .await;
     }
-    /// 把還沒送到的核對結果交給運算主機。它另開工作重做時回傳新的編號。
+    /// Hands check results not yet delivered to the compute host. When it starts another job to
+    /// redo, the new id is returned.
     async fn deliver(&self, host: &Host, id: &str, remote: &str) -> SvcResult<Option<Id>> {
         let Some(a) = self.get(id).and_then(|w| w.rec.answer).filter(|a| !a.sent) else {
             return Ok(None);
@@ -656,7 +673,7 @@ impl Remote {
             host.post(&format!("/jobs/{remote}/confirm"), &a.request()).await;
         let new = match r {
             Ok(j) => Some(j.id).filter(|j| j != remote),
-            // 歌還沒下載好。
+            // The song has not finished downloading.
             Err(e)
                 if e.code == ErrorCode::Conflict
                     && self.get(id).is_some_and(|w| w.rec.job.progress < WORK) =>
@@ -664,7 +681,8 @@ impl Remote {
                 return Ok(None);
             }
             Err(e) if temporary(&e) => return Err(e),
-            // 舊版的主機，或選的歌詞在那台已經找不到：歌名與歌手由這台記下來。
+            // An older host, or the chosen lyrics can no longer be found there: this machine
+            // records the title and artist.
             Err(e) => {
                 tracing::warn!("the compute host did not take the confirmation: {:?}", e.code);
                 None
@@ -686,7 +704,7 @@ impl Remote {
         .await;
         Ok(new)
     }
-    /// 歌已經在這台：記下歌名與歌手，加入曲庫。
+    /// The song is already on this machine: record the title and artist and add it to the library.
     async fn accept(&self, song: &str, a: &Answer) -> SvcResult<()> {
         let have = library::read_json::<Song>(
             &library::dir(&self.library(), song).map_err(plain)?.join("song.json"),
@@ -712,7 +730,7 @@ impl Remote {
         let _ = self.events.send(ImportEvent::SongChanged(song.into()));
         Ok(())
     }
-    /// 這台要不要請人核對。
+    /// Whether this machine should ask someone to check.
     fn asks(&self, rec: &Rec, r: &SongReview) -> bool {
         if rec.client {
             return rec.answer.is_none() || again(r);
@@ -732,7 +750,8 @@ impl Remote {
             ConfirmMode::Never => false,
         }
     }
-    /// 匯入程式重新啟動後，會替沒核對的歌另外列一個工作；這裡已經有原本的那一個。
+    /// After a restart the import program lists another job for each unchecked song; the original
+    /// one already exists here.
     fn double(&self, j: &ImportJob) -> bool {
         j.stages.iter().all(|s| s.state == StageState::Skipped)
             && j.song_id.is_some()
@@ -742,7 +761,8 @@ impl Remote {
                 .any(|w| w.rec.inner_id.is_none() && w.rec.job.song_id == j.song_id)
     }
     async fn submit_to(&self, host: &Host, id: &str, rec: &Rec) -> SvcResult<Id> {
-        // 房間、歌單、一次性都是這台自己的事。是否保留由對方的設定決定。
+        // The room, playlist and one-time flag are this machine's own business. Whether it is kept
+        // is decided by the other side's settings.
         let mut req = ImportRequest { enqueue_room: None, playlist_id: None, ..rec.req.clone() };
         if let ImportSource::File { path } = &rec.req.source {
             let u = host.begin_upload(path.as_ref(), rec.upload_id.clone()).await?;
@@ -770,7 +790,8 @@ impl Remote {
         self.change(id, |r| r.sent = true, true).await;
         let j: ImportJob = match host.post(&format!("/jobs?key={}&via={via}", rec.key), &req).await
         {
-            // 對方回覆了不收，那台沒有這個工作。
+            // The other side replied that it does not accept it; that machine does not have this
+            // job.
             Err(e) if e.code != ErrorCode::Offline => {
                 self.change(id, |r| r.sent = false, true).await;
                 return Err(e);
@@ -781,7 +802,7 @@ impl Remote {
         self.change(id, |x| x.remote_id = Some(r), true).await;
         Ok(j.id)
     }
-    /// 只更新畫面，不寫資料庫。
+    /// Updates the screens only, without writing to the database.
     pub(super) fn quiet(&self, id: &str, f: impl FnOnce(&mut ImportJob)) {
         let job = {
             let mut g = self.lock();
@@ -791,7 +812,8 @@ impl Remote {
         };
         let _ = self.events.send(ImportEvent::Job(Box::new(job)));
     }
-    /// 抄錄對方的進度。內容來自另一台電腦，只取畫面需要的欄位。
+    /// Copies the other side's progress. The content comes from another computer, so take only the
+    /// fields the screens need.
     fn follow(&self, id: &str, r: ImportJob) {
         if let Some(s) = r.song_id.clone().filter(|s| crate::util::is_id(s))
             && let Some(w) = self.lock().get_mut(id)
@@ -804,7 +826,7 @@ impl Remote {
             .clone()
             .map(received)
             .filter(|v| rec.as_ref().is_some_and(|x| self.asks(x, v)));
-        // 替別台轉交的，由那台決定要不要問。
+        // For jobs relayed for another machine, that one decides whether to ask.
         let ask = |q: &InfoRequest| {
             rec.as_ref().is_some_and(|r| r.client)
                 || match self.settings().import.confirm {
@@ -844,11 +866,12 @@ impl Remote {
             j.progress = r.progress.clamp(0.0, 1.0) * WORK;
         });
     }
-    /// 把抓回來的歌放進曲庫。
+    /// Puts the fetched song into the library.
     async fn adopt(&self, file: &std::path::Path, rec: &Rec) -> SvcResult<Id> {
         let info = self.archives.inspect(file.into(), "remote".into()).await?;
         let have = info.songs.first().and_then(|s| s.duplicate_of.clone());
-        // 原本只有簡易版時，用完整製作的取代；其餘已有的不動。
+        // When only a simple version existed, replace it with the fully produced one; leave other
+        // existing ones alone.
         let old = match &have {
             Some(h) => {
                 let h = h.clone();
@@ -875,7 +898,8 @@ impl Remote {
         if rec.req.temporary && have.is_none() {
             self.edit(&id, |s| s.temporary = true).await?;
         }
-        // 還沒有人核對。先寫下來，之後才宣告這首歌，核對才不會被蓋掉。
+        // Nobody has checked it yet. Write it down first and announce the song afterwards, so the
+        // check is not overwritten.
         else if have.is_none()
             && self
                 .get(&rec.job.id)
@@ -901,10 +925,11 @@ impl Remote {
         library::write_json(&p, &library::SongFile { version: PACKAGE_VERSION, song: s })
             .map_err(plain)
     }
-    /// 請對方停止工作。連不上時在背景重試一天，免得顯示卡白跑。
+    /// Asks the other side to stop the job. When unreachable, retry in the background for a day, so
+    /// the graphics card does not run for nothing.
     pub(super) fn cancel_remote(&self, rec: &Rec) {
         let Some(h) = self.host_at(&rec.host_url) else { return };
-        // 沒收到回應時不知道編號，用送出時的 key 找。
+        // Without a response the id is unknown; find it by the key used when sending.
         let path = match &rec.remote_id {
             Some(id) => format!("/jobs/{id}"),
             None if rec.sent => format!("/jobs?key={}", rec.key),
@@ -925,7 +950,8 @@ impl Remote {
             }
         });
     }
-    /// 改由本機處理：正式的工作在匯入程式裡，這裡只負責轉達。
+    /// Switches to local processing: the real job is in the import program, and this side only
+    /// relays.
     async fn take_over(
         &self,
         id: &str,
@@ -950,7 +976,9 @@ impl Remote {
         client::discard(&self.part(id)).await;
         self.get(id).map(|w| w.rec.job).ok_or_else(|| offline("job is gone"))
     }
-    /// 替別台電腦處理的工作。這台也指定了處理新歌的主機時，再轉交一次；曾經過這台或轉太多次就在這台做。
+    /// A job processed for another computer. When this machine also has hosts assigned to process
+    /// new songs, it is handed on once more; if it has passed through this machine before or been
+    /// handed on too many times, it is done here.
     pub async fn submit_for(&self, r: ImportRequest, via: Vec<Id>) -> SvcResult<ImportJob> {
         let me = self.write(super::server_id).await?;
         if !via.contains(&me) && via.len() < super::MAX_HOPS && self.send_out(&r).await {
@@ -958,7 +986,8 @@ impl Remote {
         }
         self.inner.submit_for_client(r).await
     }
-    /// 開始把一首新歌交給別台。`from` 是歌曲庫的網址與名稱，下載時才有。
+    /// Starts handing a new song to another machine. `from` is the URL and name of the song
+    /// library, present only for downloads.
     async fn begin(
         &self,
         req: ImportRequest,
@@ -967,7 +996,7 @@ impl Remote {
         client: bool,
         via: Vec<Id>,
     ) -> SvcResult<ImportJob> {
-        // 只有一台時不必等分配。
+        // With only one there is no need to wait for assignment.
         let to = from.or_else(|| match &self.hosts()[..] {
             [h] => Some((h.url.clone(), h.name.clone())),
             _ => None,
@@ -1046,7 +1075,7 @@ impl Remote {
         self.spawn(job.id.clone());
         Ok(job)
     }
-    /// 開始從歌曲庫下載一首歌。同一首歌共用一個工作。
+    /// Starts downloading a song from the song library. The same song shares one job.
     async fn begin_fetch(&self, song: Id, by: Option<Id>) -> SvcResult<ImportJob> {
         let h = self
             .library_host()
@@ -1080,7 +1109,7 @@ impl Remote {
             .await?;
         Ok(job)
     }
-    /// 換一個取消用的記號重新開始。
+    /// Starts over with a new cancellation token.
     pub(super) fn restart(&self, id: &str) {
         if let Some(w) = self.lock().get_mut(id) {
             w.cancel.cancel();
@@ -1137,7 +1166,7 @@ impl ImportService for Remote {
             _ => None,
         };
         if let Some(song) = song {
-            // 歌曲庫的歌已經知道多長。
+            // The length of songs in the song library is already known.
             if let Some(max) = req.max_minutes {
                 let i = song.clone();
                 if self
@@ -1238,7 +1267,7 @@ impl ImportService for Remote {
                 .await;
         }
         match w.rec.job.state {
-            // 使用者按了「再試一次」，不必等下一輪。
+            // The user pressed "Try again", so there is no need to wait for the next round.
             JobState::WaitingForHost => w.poke.notify_one(),
             JobState::Done => return Err(conflict("the song is already finished")),
             _ if running => return Err(conflict("import is not finished")),
@@ -1263,7 +1292,7 @@ impl ImportService for Remote {
         if let Some(i) = &w.rec.inner_id {
             let _order = self.handover.write().await;
             let j = self.inner.set_info(i, info).await?;
-            // 有些匯入程式會另開一個工作來重做歌詞。
+            // Some import programs start another job to redo the lyrics.
             let new = j.id != *i;
             if new {
                 self.change(
@@ -1279,7 +1308,7 @@ impl ImportService for Remote {
             }
             return Ok(self.get(id).map(|w| w.rec.job).unwrap_or(w.rec.job));
         }
-        // 還在等人核對時，兩種回答是同一件事。
+        // While still waiting for someone to check, both answers are the same thing.
         if w.rec.job.review.is_some() {
             let c = info.map_or_else(ConfirmRequest::default, |i| ConfirmRequest {
                 title: Some(i.title),
@@ -1316,7 +1345,8 @@ impl ImportService for Remote {
                     (r.job.title, r.job.artist) = (i.title.clone(), i.artist.clone());
                     (r.req.title, r.req.artist) = (Some(i.title), Some(i.artist));
                 }
-                // 對方改好歌詞後要重新抓一次，取代這台的歌。
+                // After the other side fixes the lyrics, fetch it again to replace this machine's
+                // song.
                 if again {
                     (r.remote_id, r.replace) = (Some(j.id), true);
                     (r.job.state, r.job.error, r.job.finished_at, r.job.progress) =
@@ -1372,7 +1402,8 @@ impl ImportService for Remote {
         let mut a = Answer { title, artist, more, sent: false };
         let done = rec.job.song_id.clone().filter(|_| !active(&rec.job));
         let (mut remote, mut restart) = (None, false);
-        // 歌已經在這台而且只是確認沒錯，就不必麻煩對方。
+        // When the song is already on this machine and it is only a confirmation that it is
+        // correct, there is no need to bother the other side.
         if done.is_none() || named || work {
             let r = match (&rec.remote_id, self.host_at(&rec.host_url)) {
                 (Some(r), Some(h)) => {
@@ -1394,9 +1425,10 @@ impl ImportService for Remote {
                     );
                     remote = Some(j.id);
                 }
-                // 還沒完成的，等連得上再送。
+                // Unfinished ones are sent when the connection is back.
                 Err(e) if done.is_none() && (temporary(&e) || e.code == ErrorCode::Conflict) => {}
-                // 對方已經沒有這首歌，或沒辦法連線：這台自己能做的就做。
+                // The other side no longer has this song, or cannot be connected to: do what this
+                // machine can do itself.
                 Err(e)
                     if done.is_some()
                         && !work
@@ -1435,7 +1467,7 @@ impl ImportService for Remote {
             |r| {
                 (r.job.review, r.job.needs_info, r.job.title, r.job.artist) =
                     (None, None, a.title.clone(), a.artist.clone());
-                // 對方若得從頭再做一次，也用同樣的內容。
+                // If the other side has to start over, use the same content too.
                 (r.req.title, r.req.artist) = (Some(a.title.clone()), Some(a.artist.clone()));
                 if a.more.lyrics.is_some() {
                     r.req.lyrics = a.more.lyrics.clone();
@@ -1461,7 +1493,7 @@ impl ImportService for Remote {
     async fn accept_song(&self, song: &str, title: &str, artist: &str) -> Option<SvcResult<()>> {
         self.inner.accept_song(song, title, artist).await
     }
-    // 曲庫裡的歌在這台修正，和重新處理、換歌詞相同。
+    // Library songs are fixed on this machine, the same as reprocessing and changing lyrics.
     async fn review_song(&self, song: &str) -> SvcResult<SongFix> {
         self.inner.review_song(song).await
     }
@@ -1565,7 +1597,8 @@ impl ImportService for Remote {
     async fn submit_for_client(&self, req: ImportRequest) -> SvcResult<ImportJob> {
         self.submit_for(req, vec![]).await
     }
-    /// 運算主機要下載什麼由那台的擁有者決定，這裡只能選擇不下載的做法。
+    /// What the compute host downloads is decided by its owner; here only the options that do not
+    /// download can be chosen.
     async fn answer_models(
         &self,
         id: &str,

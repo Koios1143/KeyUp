@@ -3,7 +3,7 @@
   import type { QueueItem } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
   import { ordered } from './ordered.svelte';
-  /** 「唱完留在曲庫」。唱完之前隨時可以改。 */
+  /** "Keep in library after singing". Can be changed any time before it has been sung. */
   let { q }: { q: QueueItem } = $props();
 </script>
 

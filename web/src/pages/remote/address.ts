@@ -8,10 +8,13 @@ const host = (u: string) => {
     return '';
   }
 };
-/** 手機麥克風要用的網址：HTTPS，而且在主機的區域網路。`public_url` 會排在清單最前面，但從外部網址連不上麥克風。 */
+/**
+ * The URL for using a phone as a microphone: HTTPS and on the host's local network. `public_url` is
+ * listed first, but microphones cannot connect through an external URL.
+ */
 export const lanUrl = (info: Info) =>
   info?.secure_urls.find(
     (u) => u.startsWith('https:') && host(u) !== 'localhost' && isPrivate(host(u)),
   ) ?? null;
-/** 目前的頁面是不是從外部網址（通道、反向代理）開啟。 */
+/** Whether the current page was opened from an external URL (tunnel, reverse proxy). */
 export const outside = (hostname: string) => !isPrivate(hostname);

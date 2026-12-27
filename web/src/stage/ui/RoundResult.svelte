@@ -1,4 +1,7 @@
-<!-- 一起唱的成績：這首的排名、今晚總分、一起聽合唱，然後回等待室。 -->
+<!--
+  Results of singing together: this song's ranking, tonight's total, listening to the ensemble
+  together, then back to the waiting room.
+-->
 <script lang="ts">
   import {
     ArrowLeft,
@@ -73,7 +76,7 @@
     if (round.results?.length) untrack(() => sound.play('result'));
   });
 
-  // ---- 一起聽合唱 ----
+  // ---- Listening to the ensemble together ----
   let take = $state.raw<TakeSession | null>(null),
     looking = $state(false),
     peaks = $state.raw<number[] | null>(null),
@@ -88,7 +91,10 @@
     ),
     own = $derived(round.results?.find((p) => p.profile_id === me) ?? null),
     playing = $derived(take?.state.playing || take?.state.waiting);
-  /** 錄音是唱完才上傳的，每個人快慢不同：等到齊，最多等一會兒，之後有幾個人就聽幾個人。 */
+  /**
+   * Recordings are uploaded after singing, and each person's speed differs: wait for all of them,
+   * up to a while, then play however many have arrived.
+   */
   $effect(() => {
     const id = own?.id,
       want = taped;
@@ -146,7 +152,7 @@
     at = k;
     x.player.seek(k * x.seconds * 1000 * x.rate);
   };
-  /** 正在聽的時候，伺服器換到下一首也留在這裡。 */
+  /** While listening, stay here even if the server moves on to the next song. */
   export const busy = () => !!playing;
 </script>
 

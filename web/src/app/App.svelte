@@ -30,13 +30,16 @@
   let Page = $state.raw<Component<{ params: Record<string, string> }> | null>(null);
   let params = $state.raw<Record<string, string>>({});
   let chrome = $state<'full' | 'bare'>('bare');
-  /** 頁面檔案下載失敗（斷線，或伺服器更新後舊檔案不在了） */ let failed = $state(false),
+  /** A page file failed to download (offline, or the old files are gone after a server update) */
+  let failed = $state(false),
     tries = $state(0);
 
-  /** 目前畫面上的路徑與頁面 */ let at = '',
+  /** The path and page currently on screen */
+  let at = '',
     shownPage: unknown = null;
 
-  // 設定、登入與加入房間的頁面用自己的外觀，壞掉的 skin 才關得掉
+  // The settings, sign-in and join room pages use their own appearance, so a broken skin can still
+  // be turned off
   const plain = $derived(bare(router.path));
   prefs.shown = () => (plain ? prefs.ui : skin.look);
   $effect.pre(() => {
@@ -57,7 +60,7 @@
   $effect.pre(() => {
     document.documentElement.dataset.page = router.path.split('/')[1] || 'songs';
   });
-  /** 在任何頁面都能關掉 skin，就算它把整頁都遮住。 */
+  /** A skin can be turned off on any page, even if it covers the whole page. */
   function escape(e: KeyboardEvent) {
     if (
       e.key !== 'F9' ||
@@ -120,7 +123,8 @@
           },
           from = at;
         at = to;
-        // 同一頁只換內容，或已經有自己的轉場（帶著封面進舞台）時，不再疊一層。
+        // Do not add another transition when only the content of the same page changes, or it
+        // already has its own (entering the stage while carrying the cover).
         if (!from || shownPage === mod.default || document.querySelector('.carry')) void swap();
         else turn(from, to, swap);
         shownPage = mod.default;
@@ -136,7 +140,10 @@
       live = false;
     };
   });
-  /** 瀏覽器會記住失敗的模組，同一頁再試一次可能仍然失敗，第二次改為重新載入整頁。 */
+  /**
+   * The browser remembers a failed module, so retrying on the same page may still fail; the second
+   * time, reload the whole page instead.
+   */
   const again = () => {
     if (tries++) location.reload();
   };

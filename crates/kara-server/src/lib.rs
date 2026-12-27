@@ -1,4 +1,5 @@
-//! HTTP、WebSocket、房間與帳號。可單獨執行，也可以用 [`run`] 內嵌在桌面程式裡。
+//! HTTP, WebSocket, rooms and accounts. Can run on its own, or be embedded in the desktop app with
+//! [`run`].
 pub mod adapters;
 pub mod api;
 pub mod assets;
@@ -51,7 +52,7 @@ use tower_http::{
     cors::{AllowOrigin, CorsLayer},
 };
 
-/// 執行中的伺服器。
+/// A running server.
 pub struct ServerHandle {
     app: AppState,
 }
@@ -62,31 +63,33 @@ impl ServerHandle {
     pub fn https_addr(&self) -> Option<SocketAddr> {
         self.app.net.address(true)
     }
-    /// 這台電腦開啟介面用的網址。
+    /// The URL for opening the interface on this computer.
     pub fn local_url(&self) -> String {
         self.app.net.local_url().unwrap_or_default()
     }
     pub fn info(&self) -> kara_core::ServerInfo {
         api::system::server_info(&self.app)
     }
-    /// 尚未設定時的一次性設定碼，主機畫面可以顯示給遠端裝置輸入。
+    /// The one-time setup code while not yet set up; the host screen can show it for a remote
+    /// device to enter.
     pub fn setup_code(&self) -> Option<String> {
         self.app.setup_code()
     }
     pub fn state(&self) -> &AppState {
         &self.app
     }
-    /// 停止接受新連線、通知 WebSocket 關閉、存檔後返回。
+    /// Stop accepting connections, tell WebSockets to close, save, then return.
     pub async fn shutdown(self) {
         self.app.shutdown.cancel();
         net::stop(&self.app);
         self.app.tasks.close();
         if tokio::time::timeout(Duration::from_secs(8), self.app.tasks.wait()).await.is_err() {
-            tracing::warn!("部分連線沒有在時限內結束");
+            tracing::warn!("some connections did not close in time");
         }
         self.app.save_rooms().await;
         self.app.services.imports.shutdown().await;
-        // 路由握有 app，不放掉的話資料庫會一直開著，同一個程序就不能乾淨地重新啟動。
+        // The router holds the app. Unless it is released, the database stays open and the same
+        // process cannot restart cleanly.
         self.app.net.set_router(None);
     }
 }
@@ -110,7 +113,8 @@ pub fn router(app: &AppState) -> Router {
         .fallback(assets::serve)
         .with_state(app.clone())
         .layer(compress);
-    // 預設完全不開放跨來源；只有明確列出的來源例外。
+    // Cross-origin access is fully closed by default; only explicitly listed origins are
+    // exceptions.
     let origins: Vec<HeaderValue> =
         app.cfg.allow_origins.iter().filter_map(|o| o.parse().ok()).collect();
     if !origins.is_empty() {
@@ -139,14 +143,15 @@ pub fn router(app: &AppState) -> Router {
 }
 
 pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
-    #[allow(deprecated)] // 改用 aws-lc 需要 NASM 與 CMake，會讓從原始碼安裝變困難
+    // Switching to aws-lc requires NASM and CMake, which would make installing from source harder
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     if cfg.demo.is_some() {
         cfg.data_dir = cfg.data_dir.join("demo");
         cfg.mdns = false;
     }
     std::fs::create_dir_all(&cfg.data_dir)
-        .with_context(|| format!("無法建立資料夾 {}", cfg.data_dir.display()))?;
+        .with_context(|| format!("cannot create the folder {}", cfg.data_dir.display()))?;
     cfg.data_dir = std::path::absolute(&cfg.data_dir)?;
     let mut settings = match &cfg.demo {
         Some(d) if !settings::file(&cfg).exists() || d.setup => {
@@ -169,7 +174,7 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     db.write_sync(profiles::purge)?;
     let library = std::path::PathBuf::from(&settings.library_path);
     if let Err(e) = std::fs::create_dir_all(&library) {
-        tracing::error!("無法使用曲庫資料夾 {}：{e}", library.display());
+        tracing::error!("cannot use the library folder {}: {e}", library.display());
     }
     if let Some(d) = &cfg.demo {
         demo::seed(&db, &library, d.setup)?;
@@ -218,7 +223,9 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     app.sync_rooms();
     app.net.set_router(Some(router(&app)));
     if !net::apply(&app).await {
-        anyhow::bail!("無法開啟網路埠，可能已有另一個伺服器在執行；可用 --port 指定其他埠號");
+        anyhow::bail!(
+            "cannot open the port, another server may be running; choose another one with --port"
+        );
     }
 
     app.spawn(app.clone().run_room_clock());
@@ -239,18 +246,18 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     Ok(ServerHandle { app })
 }
 
-/// 啟動時重建索引，之後每小時清理過期登入與上傳檔。
+/// Rebuild the index at startup, then clear expired sign-ins and uploaded files every hour.
 async fn maintenance(app: AppState) {
     let _ = tokio::task::spawn_blocking(search::warm_up).await;
     events::prune_waiting(&app, util::now_ms()).await;
     match app.scan_library(false).await {
-        Ok(n) => tracing::info!("曲庫共 {n} 首"),
-        Err(e) => tracing::error!("掃描曲庫失敗：{e}"),
+        Ok(n) => tracing::info!("the library has {n} songs"),
+        Err(e) => tracing::error!("cannot scan the library: {e}"),
     }
     match library::complete_songs(&app).await {
         Ok(0) => {}
-        Ok(n) => tracing::info!("補上 {n} 首歌的旋律輪廓"),
-        Err(e) => tracing::error!("補上旋律輪廓失敗：{e}"),
+        Ok(n) => tracing::info!("added the melody outline of {n} songs"),
+        Err(e) => tracing::error!("cannot add melody outlines: {e}"),
     }
     let mut every = tokio::time::interval(Duration::from_secs(3600));
     loop {
@@ -280,8 +287,9 @@ async fn maintenance(app: AppState) {
             tracing::warn!("daily backup: {e}");
         }
         let (a, lib) = (app.clone(), app.library());
-        // 讀不到清單時不刪錄音。
-        // 訪客離開後成績不再掛名，沒有人能刪除他的錄音，所以一起清掉。
+        // Do not delete recordings when the list cannot be read.
+        // Once a guest leaves, their scores are no longer credited to them and nobody can delete
+        // their recordings, so those are cleared too.
         if let Err(e) = app.db.write(|c| Ok(c.execute("UPDATE performances SET recording=NULL,voice=NULL WHERE recording IS NOT NULL AND profile_id IS NULL", [])?)).await { tracing::warn!("recordings of guests: {e}"); }
         let kept = app
             .db
@@ -292,7 +300,8 @@ async fn maintenance(app: AppState) {
             })
             .await
             .ok();
-        // 順序不能反：還原會先寫好備份，才把成績從資料庫拿掉。
+        // The order cannot be reversed: restoring writes the backup first and only then removes the
+        // scores from the database.
         let kept = kept.and_then(|mut k| {
             backup::recordings(&app.cfg.data_dir).ok().map(|r| {
                 k.extend(r);

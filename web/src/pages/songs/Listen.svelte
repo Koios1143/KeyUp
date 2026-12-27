@@ -1,4 +1,6 @@
-<!-- 試聽的控制與歌詞：選擇從哪裡開始聽，點一句就從那句開始。 -->
+<!--
+  Preview controls and lyrics: choose where to start listening, or tap a line to start from it.
+-->
 <script lang="ts">
   import { Pause, Play } from '@lucide/svelte';
   import { api, type Chart, type Song } from '@/lib/api';
@@ -17,7 +19,8 @@
   }: {
     song: Song;
     key?: number;
-    /** 填滿剩下的高度；否則用固定的高度 */ fill?: boolean;
+    /** Fill the remaining height; otherwise use a fixed height */
+    fill?: boolean;
   } = $props();
   let lines = $state.raw<Sung[]>([]),
     pos = $state(0),
@@ -68,7 +71,7 @@
   $effect(() => {
     previewer.tune(key);
   });
-  // 麥克風打開後，試聽會被收進去。
+  // Once a microphone is open, the preview would be picked up by it.
   $effect(() => {
     if (previewer.asked && noListening()) previewer.stop();
   });
@@ -78,7 +81,8 @@
       if (previewer.asked === id) previewer.stop();
     };
   });
-  // 跟著目前的句子捲動；正在用手看歌詞時不搶。
+  // Scroll along with the current line; do not take over while the lyrics are being scrolled by
+  // hand.
   $effect(() => {
     const e = box,
       l = e?.children[now] as HTMLElement | undefined;

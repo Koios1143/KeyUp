@@ -1,5 +1,5 @@
 export default {
-  /** 組合文字時用的標點。 */
+  /** Punctuation used when joining text. */
   sep: { and: '、', comma: '，', colon: '：', stop: '。', open: '（', close: '）' },
   nav: '主選單',
   songs: '歌曲',

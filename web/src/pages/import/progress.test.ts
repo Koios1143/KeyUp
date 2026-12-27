@@ -79,7 +79,7 @@ test('同一首歌重新處理時不列出舊的結果', () => {
   expect(
     latest([old, other, job('new', 'running', { song_id: 's', created_at: 2 })]).map((j) => j.id),
   ).toEqual(['x', 'new']);
-  // 重新處理失敗或取消時，原本的結果仍然有效。
+  // When reprocessing fails or is cancelled, the previous result remains valid.
   expect(
     latest([old, job('new', 'failed', { song_id: 's', created_at: 2 })]).map((j) => j.id),
   ).toEqual(['old', 'new']);

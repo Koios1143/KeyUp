@@ -4,7 +4,10 @@
   import AwayLine from './AwayLine.svelte';
   import { away } from './away.svelte';
   import JobLine from '@/pages/result/export/JobLine.svelte';
-  /** 主機的房間還在播的歌，以及離開匯出畫面後的進度。貼在畫面最下面，播放列與頁面內容往上讓出高度（--job-h）。 */
+  /**
+   * The song the host's room is still playing, and progress after leaving the export screen. Pinned
+   * to the bottom; the player bar and page content move up by its height (--job-h).
+   */
   const shown = $derived.by(() => {
       const { items } = exports,
         list = items.filter((x) => x.state !== 'wait');

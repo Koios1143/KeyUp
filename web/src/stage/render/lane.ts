@@ -12,40 +12,58 @@ export type LaneOptions = {
   colors: Record<Part, string>;
   solo: boolean;
   stack: string;
-  /** 把字寫在音符上 */ words: boolean;
+  /** Write the words on the notes */
+  words: boolean;
   judges: Record<Judge, string>;
   scale: number;
-  /** 不要會動的反饋，只留顏色與明暗 */ still?: boolean;
-  /** 接力：一次只有一個人唱，全部畫在同一列 */ single?: boolean;
-  /** 旁觀很多人：疊在同一列，只畫每個人的歌聲線，不塗滿音符 */ crowd?: boolean;
-  /** skin 的顏色與判定圖 */ draw?: Draw;
+  /** No moving feedback, keeping only color and brightness */
+  still?: boolean;
+  /** Relay: only one person sings at a time, so everything is drawn in one row */
+  single?: boolean;
+  /**
+   * Watching many people: stacked in one row, drawing only each person's singing line without
+   * filling the notes
+   */
+  crowd?: boolean;
+  /** The skin's colors and judgement images */
+  draw?: Draw;
 };
 export type Flash = {
   part: Part;
   text: string;
   at: number;
   judge: Judge | null;
-  /** 連續第幾個 PERFECT */ run: number;
+  /** Which consecutive PERFECT this is */
+  run: number;
 };
 type Row = { y: number; h: number; tracks: Track[]; part: Part | null; low: number; high: number };
-/** 播放位置在畫面寬度的比例。左邊留給剛唱過的部分。 */
+/**
+ * Position of the playhead as a fraction of the screen width. The left is reserved for what was
+ * just sung.
+ */
 const HEAD = 0.27,
   TAIL_MS = 1100;
-/** 判定停留多久，與各等級的字高。 */
+/** How long a judgement stays, and the text height of each grade. */
 const LIFE = 1200,
   SIZE: Record<Judge, number> = { perfect: 27, great: 22, good: 19, miss: 17 };
-/** 還沒唱的音的不透明度。 */
+/** Opacity of notes not yet sung. */
 const IDLE = 0.72;
-/** 唱到的部分比還沒唱的粗多少。只有白色時，也要一眼看得出唱過了。 */
+/**
+ * How much thicker the sung part is than the unsung. Even with white only, what has been sung must
+ * be visible at a glance.
+ */
 const FULL = 1.55;
-/** 柔和黑邊：由外到內疊三層 [加寬, 不透明度]。亮色畫面上從三公尺外也看得清楚，也不用費時的 shadowBlur。 */
+/**
+ * Soft dark outline: three layers from outer to inner [extra width, opacity]. Legible on bright
+ * pictures from three meters away, without the costly shadowBlur.
+ */
 const HALO = [
   [9, 0.1],
   [5.4, 0.16],
   [2.6, 0.36],
 ] as const;
 
-/** 音高譜。預設只有細線和代表歌聲的點。 */
+/** The pitch guide. By default just thin lines and the dots representing the singing. */
 export class LaneView {
   private g: CanvasRenderingContext2D;
   private w = 0;
@@ -101,7 +119,8 @@ export class LaneView {
       this.ghost = [];
       this.runs.clear();
     }
-    // 兩人同時唱不同的音，或三人以上，才分成多列；否則疊在同一條比較好對照
+    // Split into several rows only when two people sing different notes at once, or with three or
+    // more; otherwise stacking them in one row makes comparison easier.
     const split =
         !o.single && !o.crowd && (tracks.length > 2 || (tracks.length === 2 && !!p?.overlapping)),
       n = split ? tracks.length : 1,
@@ -130,7 +149,8 @@ export class LaneView {
         seen.add(id);
         this.words.set(n, k.text.trim());
       }
-      // 字的大小以「大多數字不會碰到下一個字」為準；每個字寬約有多少毫秒，取偏小的十分位數
+      // The text size is based on "most words do not touch the next one"; for roughly how many
+      // milliseconds each word is wide, take a low decile.
       const all = [...this.words],
         room = all
           .flatMap(([n, s], i) => {
@@ -143,26 +163,32 @@ export class LaneView {
       this.em = room[Math.floor(room.length * 0.1)] ?? Infinity;
     }
   }
-  /** 每句結束時的判定。沒唱好的只中斷連續次數，不在畫面上寫出來。 */
+  /**
+   * The judgement at the end of each line. Poorly sung lines only break the streak and show nothing
+   * on screen.
+   */
   judged(part: Part, judge: Judge) {
     const run = judge === 'perfect' ? (this.runs.get(part) ?? 0) + 1 : 0;
     this.runs.set(part, run);
     if (judge !== 'miss' && this.o)
       this.put({ part, text: this.o.judges[judge], at: performance.now(), judge, run });
   }
-  /** 直接指定畫面上的判定，不累計。匯出影片時由時間算出來，同一格每次都一樣。 */
+  /**
+   * Set the judgements on screen directly, without accumulating. Video export computes them from
+   * time, so the same frame is identical every time.
+   */
   show(list: Flash[]) {
     this.flashes = list;
   }
   private put(x: Flash) {
     this.flashes = [...this.flashes.filter((f) => f.part !== x.part), x];
   }
-  /** 練習時留在畫面上的上一遍歌聲。 */
+  /** The singing of the previous pass, left on screen during practice. */
   setGhost(points: { t: number; m: number }[]) {
     this.ghost = points;
     this.still = 0;
   }
-  /** `now` 是判定動畫的時鐘。 */
+  /** `now` is the clock for judgement animations. */
   draw(t: number, dt: number, now = performance.now()) {
     const { g, p, o, w, h } = this;
     if (!p || !o || o.prefs.style === 'off' || !w || (!p.notes.length && !this.flashes.length)) {
@@ -175,7 +201,7 @@ export class LaneView {
     if (t === this.lastT && !this.flashes.length) {
       if (++this.still > 90) return;
     } else this.still = 0;
-    this.lastT = t; // 暫停時畫到穩定就停
+    this.lastT = t; // While paused, stop once drawing has settled.
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, w, h);
     this.blank = false;
@@ -216,7 +242,7 @@ export class LaneView {
       this.dots(row, t, dt, x0, X, Y, y0, H, u);
       if (o.prefs.show_techniques) this.marks(row, t, X, Y, y0, H, u);
     }
-    // 兩側淡出直接在畫布上做，比 CSS mask 省
+    // The fade at both sides is done directly on the canvas, which is cheaper than a CSS mask.
     if (this.fade) {
       g.globalCompositeOperation = 'destination-out';
       g.fillStyle = this.fade[0];
@@ -227,7 +253,9 @@ export class LaneView {
     }
     if (o.prefs.show_judge) this.judge(x0, u, now);
   }
-  /** 橫線每條差一個全音，間隔才會一致；直線是拍子。 */
+  /**
+   * Horizontal lines are a whole tone apart so the spacing is consistent; vertical lines are beats.
+   */
   private grid(
     p: Prepared,
     t: number,
@@ -259,7 +287,7 @@ export class LaneView {
     g.stroke();
     g.globalAlpha = 1;
   }
-  /** 播放位置的直線：音符碰到這裡就開始唱。 */
+  /** The vertical playhead line: singing starts when a note touches it. */
   private head(x0: number, y0: number, H: number, u: number) {
     const g = this.g,
       w = 2 * u;
@@ -273,7 +301,7 @@ export class LaneView {
     g.stroke();
     g.globalAlpha = 1;
   }
-  /** 在目前的路徑外圍描黑邊。w 是線本身的寬度。 */
+  /** Stroke a dark outline around the current path. w is the width of the line itself. */
   private halo(w: number, u: number) {
     const g = this.g;
     g.strokeStyle = '#000';
@@ -296,9 +324,8 @@ export class LaneView {
     const g = this.g,
       o = this.o!,
       st = o.prefs.style,
-      /** 沒有人開麥克風時，不當成沒唱到 */ voices = row.tracks.filter((k) =>
-        k.trail.some((x) => !Number.isNaN(x.m)),
-      ),
+      /** When nobody has a microphone open, do not treat notes as missed */
+      voices = row.tracks.filter((k) => k.trail.some((x) => !Number.isNaN(x.m))),
       lost = (n: Note) =>
         voices.length
           ? Math.min(
@@ -345,7 +372,8 @@ export class LaneView {
       return;
     }
     if (st === 'curve') {
-      // 相鄰的音連成一條平滑曲線；命中的部分用裁切重畫一次
+      // Adjacent notes are joined into one smooth curve; the hit parts are redrawn once with
+      // clipping.
       const runs: Note[][] = [];
       for (const n of ns) {
         const r = runs[runs.length - 1],
@@ -424,7 +452,7 @@ export class LaneView {
       groups.set(c, [...(groups.get(c) ?? []), n]);
     }
     const idle = (c: string) => (st === 'bars' ? IDLE * 0.78 : c === base ? IDLE : IDLE + 0.1);
-    // 沒唱到的音變暗變細
+    // Notes not sung become dimmer and thinner.
     for (const [n, k] of missed) {
       const c = hue(n);
       g.globalAlpha = idle(c) * (1 - 0.55 * k);
@@ -444,7 +472,10 @@ export class LaneView {
     }
     g.globalAlpha = 1;
   }
-  /** 唱到的部分：比還沒唱的粗。唱準時在播放位置變得更粗，唱完彈一下並擴出一圈細框，之後保持填滿。 */
+  /**
+   * The sung part: thicker than the unsung. When on pitch it grows thicker at the playhead, bounces
+   * once when done and expands a thin ring outward, then stays filled.
+   */
   private sung(
     ns: Note[],
     row: Row,
@@ -490,7 +521,8 @@ export class LaneView {
         }
         if (o.still) continue;
         if (f.on > 0) {
-          // 像被咬住：越靠近播放位置越粗，撐得越久越粗也越長
+          // The trail gets thicker toward the playhead, and thicker and longer the longer the note
+          // is held.
           const h = parts[parts.length - 1],
             grow = w * (0.55 + 0.6 * f.held) * f.on,
             a = Math.max(X(h.a), X(h.b) - (46 + 90 * f.held) * u),
@@ -538,7 +570,10 @@ export class LaneView {
       g.globalAlpha = 1;
     });
   }
-  /** 技巧符號：畫在那個音的上面，跟著音符往左移。上面有字，或是同一列的第二個人，就畫在下面。 */
+  /**
+   * Technique symbols: drawn above the note, moving left with it. Drawn below when there is text
+   * above, or for the second person in the same row.
+   */
   private marks(
     row: Row,
     t: number,
@@ -561,7 +596,8 @@ export class LaneView {
         if (!n || m.b > t || X(m.b) < -size) continue;
         const keep = (v: number) => Math.max(y0 + size / 2, Math.min(y0 + H - size / 2, v)),
           near = () => x - px < size * 1.1 && Math.abs(y - py) < size;
-        // 和前一個重疊時往外疊；外面沒有空間就排在它的右邊
+        // Stack outward when overlapping the previous one; with no room outward, place it to its
+        // right.
         let x = X((m.a + m.b) / 2),
           y = keep(Y(n.midi) + (down ? 1 : -1) * (size / 2 + 12 * u));
         if (near()) y = keep(py + (down ? 1 : -1) * size * 1.05);
@@ -647,11 +683,14 @@ export class LaneView {
     g.stroke();
     g.globalAlpha = 1;
   }
-  /** 歌聲的顏色。skin 只改一個人唱的時候；一起唱時要看得出是誰。 */
+  /**
+   * Color of the singing. A skin changes it only for a single singer; when singing together it must
+   * be clear who is who.
+   */
   private voiceColor(p: Part) {
     return (this.o!.solo && this.d.trail) || this.o!.colors[p];
   }
-  /** 剛唱過的歌聲。 */
+  /** The singing just sung. */
   private trail(
     k: Track,
     t: number,
@@ -687,7 +726,8 @@ export class LaneView {
       this.halo(w, u * (thin ? 0.5 : 0.8));
       q = null;
       g.strokeStyle = color;
-      g.lineWidth = w; // 歌聲分四段漸淡，避免每一小段各描一次
+      // The singing fades in four steps, to avoid stroking every small segment separately.
+      g.lineWidth = w;
       for (let b = 0; b < 4; b++) {
         g.globalAlpha = 0.34 + b * 0.2;
         g.beginPath();
@@ -709,7 +749,10 @@ export class LaneView {
       g.globalAlpha = 1;
     }
   }
-  /** 正在唱的位置。唱準時變大並發出柔和的光。兩個人唱同一個音時合成一顆，上下各一半顏色，和後面的線一致。 */
+  /**
+   * The position being sung. It grows and glows softly when on pitch. When two people sing the same
+   * note they merge into one dot with a color in each half, consistent with the lines behind.
+   */
   private dots(
     row: Row,
     t: number,
@@ -792,7 +835,10 @@ export class LaneView {
     });
     g.globalAlpha = 1;
   }
-  /** 判定：和歌詞一樣的粗體字與柔和陰影，沒有邊框，依等級上色。PERFECT 由左到右染成金色，並飛出幾點火花；連續 PERFECT 顯示次數。 */
+  /**
+   * Judgement: bold text with a soft shadow like the lyrics, without a frame, colored by grade.
+   * PERFECT turns gold from left to right with a few sparks; consecutive PERFECTs show a count.
+   */
   private judge(x0: number, u: number, now: number) {
     const g = this.g,
       o = this.o!;
@@ -823,7 +869,7 @@ export class LaneView {
         zoom = o.still || !j ? 1 : pop(ms, best ? 0.28 : 0.14),
         count = f.run > 1 ? `×${f.run}` : '';
       if (pic) {
-        // skin 的圖：同樣的彈出與淡出；連續次數與歌手的線照舊
+        // Skin images: the same pop and fade; the streak count and singer line stay as usual.
         const s = within(pic, z * 9, z * 1.9);
         g.save();
         g.translate(x, y);
@@ -890,7 +936,7 @@ export class LaneView {
         write();
         g.restore();
       }
-      // 多人時底下是歌手的顏色，看得出是誰的
+      // With several people, the singer's color is underneath, to show whose it is.
       if (multi && j) {
         g.fillStyle = o.colors[f.part];
         g.beginPath();
@@ -902,14 +948,14 @@ export class LaneView {
     g.globalAlpha = 1;
   }
 }
-/** 正在唱的位置：最近 160ms 內的歌聲。 */
+/** The position being sung: the singing within the last 160 ms. */
 function voice(k: Track, t: number): { t: number; m: number } | null {
   const tr = k.trail;
   for (let i = tr.length - 1; i >= 0 && i > tr.length - 6; i--)
     if (!Number.isNaN(tr[i].m) && t - tr[i].t < 160 && t - tr[i].t > -400) return tr[i];
   return null;
 }
-/** 彈出：從放大縮回，稍微過頭再停住。 */
+/** Pop: shrink back from enlarged, overshoot slightly and stop. */
 function pop(ms: number, big: number): number {
   if (ms < 95) {
     const k = 1 - ms / 95;
@@ -917,7 +963,10 @@ function pop(ms: number, big: number): number {
   }
   return ms < 190 ? 0.96 + 0.04 * ((ms - 95) / 95) : 1;
 }
-/** 從橢圓邊緣往外飛的金色火花。k 為進度 0–1；同一個 seed 每次都一樣。 */
+/**
+ * Gold sparks flying out from the edge of an ellipse. k is the progress 0–1; the same seed gives
+ * the same result every time.
+ */
 function sparks(
   g: CanvasRenderingContext2D,
   rx: number,

@@ -1,7 +1,10 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
   import Choice from './Choice.svelte';
-  /** 點歌順序。派對規則與待唱清單的選單共用；`fair` 為設定的 `party.fair_queue`。 */
+  /**
+   * Queue order. Shared by the party rules and the queue menu; `fair` is the `party.fair_queue`
+   * setting.
+   */
   let { fair, onchange }: { fair: boolean; onchange: (fair: boolean) => void } = $props();
 </script>
 

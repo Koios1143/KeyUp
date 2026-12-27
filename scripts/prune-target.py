@@ -1,6 +1,7 @@
 """Deletes superseded build outputs of this workspace: keeps the newest two per name (one for test programs), never anything younger than 20 minutes."""
 
-import re, sys, time
+import re
+import time
 from collections import defaultdict
 from pathlib import Path
 

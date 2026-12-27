@@ -1,14 +1,16 @@
 import { api, type Performance } from '@/lib/api';
 import { session } from '@/lib/state/session.svelte';
 
-/** 自己每首歌的最佳成績，歌曲列的評級都從這裡來。 */
+/** Your best result for every song; all ranks on song rows come from here. */
 class Mine {
   best = $state.raw(new Map<string, Performance>());
-  /** 唱過幾次；紀錄太多時只看得到最近的，次數是下限。 */ sung = $state.raw(
-    new Map<string, number>(),
-  );
+  /**
+   * Times sung; with very many records only the latest are visible, so the count is a lower bound.
+   */
+  sung = $state.raw(new Map<string, number>());
   capped = $state(false);
-  /** 每首歌上次唱的 Key。 */ key = $state.raw(new Map<string, number>());
+  /** Key used the last time each song was sung. */
+  key = $state.raw(new Map<string, number>());
   private who = '';
   private at = 0;
   rank(id: string) {
@@ -49,7 +51,7 @@ class Mine {
     this.key = new Map([...k].map(([id, p]) => [id, p.key]));
     this.capped = list.length >= 200;
   }
-  /** 其他頁面用：換人或超過一分鐘才重新讀取。 */
+  /** For other pages: reload only when the user changes or after more than a minute. */
   want() {
     if ((session.me?.profile.id ?? '') !== this.who || Date.now() - this.at > 60_000)
       void this.load();

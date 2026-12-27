@@ -5,13 +5,14 @@ use kara_core::{Chart, ChartQuality, F0Track, Line, LyricOrigin, Note, Part};
 use std::collections::HashMap;
 
 /// Sets `line`, `token` and `part` of each note. A note that spans several words is cut at the word
-/// borders, so that every word shows its own bar. Where a word and its note start slightly apart, the cut
-/// would leave a sliver of the note on the word next to it; such a sliver stays with its note.
+/// borders, so that every word shows its own bar. Where a word and its note start slightly apart,
+/// the cut would leave a sliver of the note on the word next to it; such a sliver stays with its
+/// note.
 pub fn map_notes(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
     place(lines, notes, false)
 }
-/// The same for notes that already have the right part: they go to a line of that part or one that everybody sings,
-/// if there is any.
+/// The same for notes that already have the right part: they go to a line of that part or one that
+/// everybody sings, if there is any.
 pub fn map_voices(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
     let (mut out, mut parts) = (vec![], vec![]);
     for n in &notes {
@@ -27,7 +28,8 @@ pub fn map_voices(lines: &[Line], notes: Vec<Note>) -> Vec<Note> {
 }
 fn place(lines: &[Line], notes: Vec<Note>, voiced: bool) -> Vec<Note> {
     const MIN_MS: u32 = 60;
-    // Notes slightly outside a line belong to it; alignment and melody models disagree by that much.
+    // Notes slightly outside a line belong to it; alignment and melody models disagree by that
+    // much.
     const REACH: u32 = 250;
     // Each piece with the note it comes from.
     let mut out: Vec<(usize, Note)> = Vec::with_capacity(notes.len());
@@ -51,7 +53,8 @@ fn place(lines: &[Line], notes: Vec<Note>, voiced: bool) -> Vec<Note> {
             continue;
         };
         let l = &lines[li];
-        // Two singers at once in one recording: nobody knows whose note it is, so it is shown but not scored.
+        // Two singers at once in one recording: nobody knows whose note it is, so it is shown but
+        // not scored.
         let ms = |l: &Line| overlap(l.start_ms, l.end_ms);
         let unsure = !voiced
             && l.part != Part::All
@@ -99,9 +102,10 @@ fn place(lines: &[Line], notes: Vec<Note>, voiced: bool) -> Vec<Note> {
 /// The scorer ignores notes below 0.1.
 const NOT_SCORED: f32 = 0.05;
 
-/// Marks the lines that are said or rapped instead of sung, and takes away notes on talking without words. `talk` is
-/// where the voice model hears speech. That alone is not enough: a rap on a tune has a pitch that can be sung, so the
-/// pitch has to move all the time as well. What is not clear counts as sung.
+/// Marks the lines that are said or rapped instead of sung, and takes away notes on talking without
+/// words. `talk` is where the voice model hears speech. That alone is not enough: a rap on a tune
+/// has a pitch that can be sung, so the pitch has to move all the time as well. What is not clear
+/// counts as sung.
 pub fn mark_talk(chart: &mut Chart, f0: &F0Track, talk: &[(u32, u32)], again: bool, lone: bool) {
     if !(f0.hop_ms.is_finite() && f0.hop_ms > 0.0) {
         return;
@@ -215,8 +219,9 @@ fn join_slivers(pieces: &mut Vec<(usize, Note)>) {
 }
 
 /// Aligners mark where a word begins; the voice decides how long it lasts. Extends or shortens the
-/// last word of each line, and words before a pause, to the end of the voiced stretch. Lines in `keep`
-/// were timed by a person, who heard where the words end. Under a line of another singer the voice tells nothing.
+/// last word of each line, and words before a pause, to the end of the voiced stretch. Lines in
+/// `keep` were timed by a person, who heard where the words end. Under a line of another singer the
+/// voice tells nothing.
 pub fn hold_words(lines: &mut [Line], f0: &F0Track, keep: &[String]) {
     if f0.hop_ms <= 0.0 {
         return;
@@ -272,9 +277,10 @@ pub struct SourceTiming {
     /// Lines where the two disagree.
     pub differ: Vec<String>,
 }
-/// People time words better than an aligner does, as long as they listened to the same recording. `source`
-/// are lines with the source's word times, `aligned` the same lines from the aligner. If the two agree overall,
-/// lines take the source's times, moved by the offset between them; lines that disagree stay as aligned.
+/// People time words better than an aligner does, as long as they listened to the same recording.
+/// `source` are lines with the source's word times, `aligned` the same lines from the aligner. If
+/// the two agree overall, lines take the source's times, moved by the offset between them; lines
+/// that disagree stay as aligned.
 pub fn prefer_source(source: &[Line], aligned: &mut [Line]) -> Option<SourceTiming> {
     const CLOSE: f32 = 250.0;
     let median = |mut v: Vec<f32>| {
@@ -339,10 +345,10 @@ pub fn prefer_source(source: &[Line], aligned: &mut [Line]) -> Option<SourceTimi
     Some(out)
 }
 
-/// Moves lines that the aligner lost, mostly choirs over the lead, to where the source has them. The source is
-/// right about a line if it is right about the lines on both sides of it, whatever it says about single words. At
-/// either end there is only one side, so there most of the nearest lines have to agree, and the line has to follow soon.
-/// Returns the lines that were moved.
+/// Moves lines that the aligner lost, mostly choirs over the lead, to where the source has them.
+/// The source is right about a line if it is right about the lines on both sides of it, whatever it
+/// says about single words. At either end there is only one side, so there most of the nearest
+/// lines have to agree, and the line has to follow soon. Returns the lines that were moved.
 pub fn rescue(source: &[Line], aligned: &mut [Line]) -> Vec<String> {
     const CLOSE: f32 = 300.0;
     const SOON_MS: u32 = 15_000;
@@ -420,9 +426,10 @@ pub fn rescue(source: &[Line], aligned: &mut [Line]) -> Vec<String> {
     moved
 }
 
-/// Where in time lyrics belong if the pattern of singing and rests alone has to tell: what to add to their times.
-/// `db` is the level of the voice every 10 ms. Many songs share a pattern somewhere, so this proves nothing about which
-/// song it is. For the right one, the best of all places being the beginning can hardly be chance.
+/// Where in time lyrics belong if the pattern of singing and rests alone has to tell: what to add
+/// to their times. `db` is the level of the voice every 10 ms. Many songs share a pattern
+/// somewhere, so this proves nothing about which song it is. For the right one, the best of all
+/// places being the beginning can hardly be chance.
 pub fn same_start(db: &[f32], lines: &[Line]) -> Option<i32> {
     const COARSE: usize = 10;
     let lines: Vec<&Line> = lines
@@ -490,8 +497,9 @@ pub fn same_start(db: &[f32], lines: &[Line]) -> Option<i32> {
         .map(|by| by as i32 * 10)
 }
 
-/// One source leaves out lines that another one has. Takes those of `other` that fall where `lines` has nothing and the
-/// recording has a voice. Both are in the time of the recording; `db` is as in [`same_start`]. Returns how many were added.
+/// One source leaves out lines that another one has. Takes those of `other` that fall where `lines`
+/// has nothing and the recording has a voice. Both are in the time of the recording; `db` is as in
+/// [`same_start`]. Returns how many were added.
 pub fn fill_holes(db: &[f32], lines: &mut Vec<Line>, other: Vec<Line>) -> usize {
     /// In steps of 10 ms.
     const REST: usize = 150;
@@ -513,7 +521,8 @@ pub fn fill_holes(db: &[f32], lines: &mut Vec<Line>, other: Vec<Line>) -> usize 
             .iter()
             .map(|d| *d > loud - 20.0)
             .collect();
-        // A line often "ends" where the next one starts, long after the last word: it is over once the voice rests.
+        // A line often "ends" where the next one starts, long after the last word: it is over once
+        // the voice rests.
         let (mut last, mut heard) = (0, 0);
         for (i, on) in voice.iter().enumerate() {
             if *on {
@@ -562,7 +571,8 @@ pub fn overlapping(lines: &[Line]) -> Vec<String> {
         .collect()
 }
 
-/// Number of parts in use, 1 for a solo song. One singer and lines for everybody make a duet as well.
+/// Number of parts in use, 1 for a solo song. One singer and lines for everybody make a duet as
+/// well.
 pub fn count_parts(lines: &[Line]) -> u8 {
     let has = |p| lines.iter().any(|l| l.part == p && !l.background);
     let n = [Part::A, Part::B, Part::C, Part::D].into_iter().filter(|p| has(*p)).count() as u8;
@@ -730,7 +740,8 @@ pub(crate) mod tests {
 
     #[test]
     fn talking_is_not_sung() {
-        // Three lines of 2 s: talk, a rap on a tune, and singing. Then talk without words, and a hummed tune.
+        // Three lines of 2 s: talk, a rap on a tune, and singing. Then talk without words, and a
+        // hummed tune.
         let lines = || {
             vec![
                 line("said", 0, &["a", "b"], 1000),
@@ -828,7 +839,8 @@ pub(crate) mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        // The voice of a recording that has the first 90 seconds, `by` later, with breaths and holes in the words.
+        // The voice of a recording that has the first 90 seconds, `by` later, with breaths and
+        // holes in the words.
         let voice = |ls: &[Line], by: i32| {
             let mut db = vec![-70.0f32; 9000];
             for l in ls {
@@ -973,7 +985,8 @@ pub(crate) mod tests {
             (16_800, 17_150, 18_200, 23_800, 12_800)
         );
         assert_eq!(a[11].start_ms, 44_800);
-        // Nothing vouches for a last line that comes much later, or after others that are wrong too.
+        // Nothing vouches for a last line that comes much later, or after others that are wrong
+        // too.
         let (mut a, mut s) = (make(0.3), source.clone());
         (s[11].start_ms, s[11].end_ms, a[11].start_ms) = (70_000, 74_000, 75_000);
         assert_eq!(rescue(&s, &mut a), ["l4", "l5", "l6"]);

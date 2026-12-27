@@ -1,7 +1,11 @@
 import type { Doc } from './model';
 
-/** 畫面座標與吸附。所有 x 以原曲時間（毫秒）計算，已包含整體位移。 */
-export type View = { t0: number; scale: number; m1: number; row: number }; // t0 左緣毫秒；scale px/ms；m1 頂端 MIDI；row 每半音 px
+/**
+ * Screen coordinates and snapping. All x values are computed in original song time (milliseconds),
+ * with the global offset included.
+ */
+// t0: left edge in ms; scale: px/ms; m1: top MIDI note; row: px per semitone
+export type View = { t0: number; scale: number; m1: number; row: number };
 export const MIN_SCALE = 0.002,
   MAX_SCALE = 1.2,
   MIN_ROW = 7,
@@ -19,13 +23,13 @@ export function fit(v: View, width: number, duration: number): View {
   const t0 = Math.min(max, Math.max(-Math.min(400, span * 0.03), v.t0));
   return t0 === v.t0 && scale === v.scale ? v : { ...v, t0, scale };
 }
-/** 以 x 為中心縮放。 */
+/** Zoom centered on x. */
 export const zoomAt = (v: View, x: number, k: number, width: number, duration: number): View => {
   const ms = msOf(v, x),
     a = fit({ ...v, scale: v.scale * k }, width, duration);
   return fit({ ...a, t0: ms - x / a.scale }, width, duration);
 };
-/** 顯示 [a, b]，左右留邊。 */
+/** Show [a, b] with margins on both sides. */
 export const show = (
   v: View,
   a: number,
@@ -39,7 +43,9 @@ export const show = (
   return fit({ ...v, scale: s, t0: (a + b) / 2 - width / s / 2 }, width, duration);
 };
 
-/** 第一個 `end > ms` 的索引（依 start 排序；`longest` 為最長的項目長度）。 */
+/**
+ * The first index with `end > ms` (sorted by start; `longest` is the length of the longest item).
+ */
 export function firstVisible(
   list: readonly { start_ms: number; end_ms: number }[],
   ms: number,
@@ -80,7 +86,7 @@ const near = (list: readonly number[], v: number): number | null => {
     b = list[lo];
   return a === undefined ? b : b === undefined ? a : v - a <= b - v ? a : b;
 };
-/** 最近的格線。超出節拍範圍時，用頭尾的拍長延伸。 */
+/** The nearest grid line. Outside the beat range, extend with the first or last beat length. */
 export function gridAt(beats: readonly number[], ms: number, div: number): number | null {
   if (beats.length < 2) return null;
   let lo = 0,
@@ -97,7 +103,7 @@ export function gridAt(beats: readonly number[], ms: number, div: number): numbe
   const s = len / div;
   return Math.round(a + Math.round((ms - a) / s) * s);
 }
-/** 字與音符的邊界（原曲時間、已排序），略過正在拖曳的項目。 */
+/** Boundaries of words and notes (original song time, sorted), skipping the items being dragged. */
 export function edges(doc: Doc, a: number, b: number, skip: ReadonlySet<number>): number[] {
   const out: number[] = [],
     o = doc.offset_ms;
@@ -116,7 +122,7 @@ export function edges(doc: Doc, a: number, b: number, skip: ReadonlySet<number>)
     if (!skip.has(doc.notes[i].id)) out.push(doc.notes[i].start_ms + o, doc.notes[i].end_ms + o);
   return out.sort((x, y) => x - y);
 }
-/** 吸附到最近的目標；超出 `reach` 毫秒則不變。 */
+/** Snap to the nearest target; unchanged when farther than `reach` milliseconds. */
 export function snap(
   ms: number,
   mode: SnapMode,

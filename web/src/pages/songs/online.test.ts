@@ -44,7 +44,7 @@ const song = (id: string) => ({ id, title: id }) as unknown as Song,
     duration_ms: 1000,
     ...o,
   });
-// 測試環境不會執行 $effect，這裡照同樣的順序自己呼叫。
+// The test environment does not run $effect, so call them here in the same order.
 let cancel: (() => void) | undefined;
 const type = async (q: string) => {
     cancel?.();
@@ -77,17 +77,15 @@ describe('songs found online', () => {
             ]
           : [],
       );
-    net.importSong
-      .mockReset()
-      .mockResolvedValue({
-        id: 'j',
-        state: 'running',
-        temporary: true,
-        for_room: true,
-        title: 'x',
-        stages: [],
-        progress: 0,
-      });
+    net.importSong.mockReset().mockResolvedValue({
+      id: 'j',
+      state: 'running',
+      temporary: true,
+      for_room: true,
+      title: 'x',
+      stages: [],
+      progress: 0,
+    });
     lib.q = '';
     im.clear();
     await lib.load();

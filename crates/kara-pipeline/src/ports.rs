@@ -173,13 +173,16 @@ pub struct Verified {
     pub verdict: Verdict,
     /// 0–1: overlap between all of the lyrics and what was heard.
     pub score: f32,
-    /// The same for the lines that are in this recording. Higher than `score` if it is a short version of the song.
+    /// The same for the lines that are in this recording. Higher than `score` if it is a short
+    /// version of the song.
     pub fit: f32,
-    /// Much of the lyrics is not in this recording, which is a TV size, say. Its length says nothing about who sings.
+    /// Much of the lyrics is not in this recording, which is a TV size, say. Its length says
+    /// nothing about who sings.
     pub cut: bool,
     /// The recogniser is too weak for this language to say much.
     pub unsure: bool,
-    /// Lines for the chart, tokenised, annotated and timed as far as the source and the model allow.
+    /// Lines for the chart, tokenised, annotated and timed as far as the source and the model
+    /// allow.
     pub lines: Vec<Line>,
     pub conflicts: Vec<LyricConflict>,
 }
@@ -188,7 +191,8 @@ pub struct Verified {
 #[derive(Debug, Clone)]
 pub struct Named {
     pub guess: SongGuess,
-    /// Its lyrics, for comparing them with the whole recording. Without them the guess stays a suggestion.
+    /// Its lyrics, for comparing them with the whole recording. Without them the guess stays a
+    /// suggestion.
     pub sheet: Option<Sheet>,
     /// Nobody else has a recording of this length with these words.
     pub only_singer: bool,
@@ -248,7 +252,8 @@ pub trait LyricsPort: Send + Sync {
     fn sound(&self, line: &Line) -> Vec<Option<String>> {
         vec![None; line.tokens.len()]
     }
-    /// Words that can be read in several ways. `kept` stay as they are: line, first character, length.
+    /// Words that can be read in several ways. `kept` stay as they are: line, first character,
+    /// length.
     fn choices(&self, _: &[Line], _: Lang, _kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> {
         vec![]
     }
@@ -268,8 +273,8 @@ pub trait LyricsPort: Send + Sync {
     fn read_from(&self, _: &mut [Line], _: Lang, _: &[Sheet]) -> usize {
         0
     }
-    /// Takes the readings that the models are sure of, one list of opinions per choice. Tokens may be joined or split.
-    /// Returns how many changed.
+    /// Takes the readings that the models are sure of, one list of opinions per choice. Tokens may
+    /// be joined or split. Returns how many changed.
     fn choose(&self, _: &mut [Line], _: Lang, _: &[ReadingChoice], _: &[Vec<Judged>]) -> usize {
         0
     }

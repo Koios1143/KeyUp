@@ -1,9 +1,10 @@
 import type { Chart, Line, LyricConflict, Note, Part, Token } from '@/lib/api/types';
 
 /**
- * 編輯中的資料。全部不可變：每個操作回傳新的 Doc，沒改到的部分沿用同一個參考，
- * 所以復原只是換回舊參考，結果一定完全相同。
- * 音符以句子 id 與字 id 連結，存檔時才換回索引。
+ * The data being edited. All immutable: each operation returns a new Doc, and unchanged parts keep
+ * the same reference, so undo just switches back to the old reference and the result is always
+ * exactly the same.
+ * Notes are linked by line id and word id, converted back to indexes only on save.
  */
 export type EToken = Readonly<Token> & { readonly id: number };
 export type ELine = Readonly<Omit<Line, 'tokens'>> & { readonly tokens: readonly EToken[] };
@@ -20,10 +21,10 @@ export type Doc = {
   readonly conflicts: readonly LyricConflict[];
 };
 
-/** 編輯時允許的最短長度。讀進來的資料可以更短。 */
+/** The minimum length allowed while editing. Loaded data may be shorter. */
 export const MIN_TOKEN = 20,
   MIN_NOTE = 30;
-/** 伺服器一個字最多 100 個字元。 */
+/** The server allows at most 100 characters per word. */
 export const MAX_TEXT = 100;
 
 let seq = 0;
@@ -47,11 +48,14 @@ export const sorted = <T extends { start_ms: number }>(list: readonly T[]): read
   return list;
 };
 
-/** 模型對時間的把握低於這個值時，請使用者聽聽看。 */
+/** When the model's confidence in the timing is below this value, ask the user to listen. */
 export const SURE = 0.6;
 export const doubtful = (l: ELine) => l.confidence < SURE;
 
-/** 讓字依序排列、不重疊，且都在句子範圍內。沒問題時回傳原物件。 */
+/**
+ * Keep words in order, without overlap, and within the line range. Returns the original object when
+ * nothing is wrong.
+ */
 export function repairLine(l: ELine): ELine {
   const start = Math.max(0, Math.round(l.start_ms));
   let cur = 0,
@@ -121,12 +125,20 @@ export function toChart(doc: Doc, songId: string, version: number): Chart {
     offset_ms: doc.offset_ms,
     beats_ms: [...doc.beats_ms],
     downbeats_ms: [],
-  }; // 編輯器不改拍點；拍點相同時伺服器保留原本的小節線
+    // The editor does not change beats; with identical beats the server keeps the original bar
+    // lines.
+  };
 }
 
-/** 只有文字、沒有時間的歌詞（簡易模式找不到同步歌詞時）。舞台上顯示為可捲動的靜態歌詞。 */
+/**
+ * Lyrics with text only and no timing (when simple mode finds no synced lyrics). The stage shows
+ * them as scrollable static lyrics.
+ */
 export const untimed = (doc: Doc) => doc.lines.length > 0 && doc.lines.every((l) => l.end_ms === 0);
-/** 把時間清回 0，順序不變。修改沒有時間的歌詞之後使用，避免留下零星的假時間。 */
+/**
+ * Reset times to 0, keeping the order. Used after editing untimed lyrics, to avoid leaving stray
+ * fake times.
+ */
 export const flatten = (doc: Doc): Doc =>
   untimed(doc)
     ? doc
@@ -144,7 +156,7 @@ export const flatten = (doc: Doc): Doc =>
         ),
       };
 
-/** 列出違反規則的地方；正常應為空。存檔前與測試使用。 */
+/** List rule violations; normally empty. Used before saving and in tests. */
 export function problems(doc: Doc): string[] {
   const out: string[] = [],
     ids = new Set<string>(),
@@ -189,7 +201,9 @@ export function problems(doc: Doc): string[] {
   return out;
 }
 
-/** 句子內容相同（不看編輯用的 id）。用來計算兩個版本差多少。 */
+/**
+ * Lines have the same content (ignoring editing ids). Used to count how much two versions differ.
+ */
 const plain = (l: ELine) => JSON.stringify({ ...l, tokens: l.tokens.map(({ id: _, ...t }) => t) });
 export function difference(a: Doc, b: Doc): { lines: number; notes: number } {
   const A = new Map(a.lines.map((l) => [l.id, l]));

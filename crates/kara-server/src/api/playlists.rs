@@ -21,7 +21,8 @@ enum Need {
     Edit,
     Manage,
 }
-/// 取得歌單並檢查權限。看不到的歌單一律回 404，不透露它存在。
+/// Gets a playlist and checks permissions. A playlist one cannot see always returns 404, without
+/// revealing that it exists.
 async fn open(app: &AppState, auth: &Auth, id: &str, need: Need) -> ApiResult<Playlist> {
     auth.reader()?;
     let id = id.to_string();
@@ -40,11 +41,11 @@ async fn open(app: &AppState, auth: &Auth, id: &str, need: Need) -> ApiResult<Pl
         Err(AppError::forbidden("not your playlist"))
     }
 }
-/// 匯入時確認可以加進這張歌單。
+/// Confirms at import time that songs can be added to this playlist.
 pub async fn check_edit(app: &AppState, auth: &Auth, id: &str) -> ApiResult<()> {
     open(app, auth, id, Need::Edit).await.map(|_| ())
 }
-/// 完整內容。用工作的即時進度取代資料庫裡的舊狀態。
+/// The full content. Replaces the old state in the database with the live progress of jobs.
 async fn full(app: &AppState, id: &str) -> ApiResult<Json<Playlist>> {
     let id = id.to_string();
     let mut l = app.db.read(move |c| db::get(c, &id)).await?;
@@ -57,7 +58,7 @@ async fn full(app: &AppState, id: &str) -> ApiResult<Json<Playlist>> {
             {
                 *j = n.clone();
             }
-            // 歌已能唱、工作也結束時不再附上工作。
+            // No longer attach the job once the song can be sung and the job has ended.
             if i.song.is_some()
                 && i.job.as_ref().is_some_and(|j| !active(j) && j.state != JobState::Failed)
             {
@@ -67,7 +68,7 @@ async fn full(app: &AppState, id: &str) -> ApiResult<Json<Playlist>> {
     }
     Ok(Json(l))
 }
-/// 通知其他裝置並回傳更新後的內容。
+/// Notifies other devices and returns the updated content.
 async fn changed(app: &AppState, id: &str) -> ApiResult<Json<Playlist>> {
     app.playlist_changed(id);
     full(app, id).await
@@ -119,7 +120,7 @@ pub async fn patch(
 ) -> ApiResult<Json<Playlist>> {
     let l = open(&app, &auth, &id, Need::Manage).await?;
     let name = b.name.as_deref().map(db::name_ok).transpose()?.unwrap_or(l.name);
-    // 一起編輯一定要先分享；取消分享也就取消一起編輯。
+    // Collaborative editing requires sharing first; unsharing also turns collaboration off.
     let collaborative = b.collaborative.unwrap_or(l.collaborative) && b.shared != Some(false);
     let shared = b.shared.unwrap_or(l.shared) || collaborative;
     let pid = id.clone();
@@ -159,7 +160,7 @@ pub async fn add(
 ) -> ApiResult<(StatusCode, Json<Playlist>)> {
     open(&app, &auth, &id, Need::Edit).await?;
     let (me, pid, song) = (auth.login()?.id.clone(), id.clone(), b.song_id.clone());
-    // 放進歌單的歌會留在曲庫。
+    // Songs put in a playlist stay in the library.
     if super::songs::song(&app, &song).await?.temporary {
         super::imports::can_keep(&app, &auth)?;
     }
@@ -182,7 +183,7 @@ pub async fn reorder(
     app.db.write(move |c| db::reorder(c, &pid, &b.order)).await?;
     changed(&app, &id).await
 }
-/// `null` 代表用自動建議的 Key。
+/// `null` means using the automatically suggested Key.
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemEdit {

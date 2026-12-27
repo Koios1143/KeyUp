@@ -1,6 +1,10 @@
 import type { Lang } from '@/lib/api/types';
 
-/** 歌詞可以選的字型，存在 `UiPrefs.theme.font`。`skin:` 開頭的是 skin 帶來的字型。只有黑體隨程式提供，其他使用顯示歌詞那台裝置的字型。 */
+/**
+ * Fonts selectable for lyrics, stored in `UiPrefs.theme.font`. Ones starting with `skin:` come from
+ * a skin. Only the sans-serif ships with the program; the others use fonts on the device showing
+ * the lyrics.
+ */
 export const LYRIC_FONTS = ['noto-sans', 'serif', 'kai', 'system'] as const;
 type Script = 'tc' | 'sc' | 'jp' | 'kr';
 const NOTO: Record<Script, string> = {
@@ -23,7 +27,11 @@ const DEVICE: Record<string, Record<Script, string>> = {
     kr: '"Gungsuh"',
   },
 };
-/** 同一個漢字在各地寫法不同，依歌曲語言決定優先字型。沒有安裝的字型與缺少的字都改用黑體。 */
+/**
+ * The same Han character is written differently in different regions, so the song's language
+ * decides the preferred font. Fonts that are not installed and missing characters fall back to the
+ * sans-serif.
+ */
 export function fontStack(lang: Lang, font = 'noto-sans'): string {
   const order: Script[] =
       lang === 'ja'

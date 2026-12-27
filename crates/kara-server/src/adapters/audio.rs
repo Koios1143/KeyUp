@@ -1,4 +1,5 @@
-//! 原生音訊引擎。只有在這台主機負責播放時才開啟裝置，切回瀏覽器播放時立即釋放。
+//! Native audio engine. The device is opened only while this host is responsible for playback, and
+//! released immediately when switching back to browser playback.
 use crate::services::*;
 use async_trait::async_trait;
 use kara_audio::{AudioEvent as Ev, Engine, RecordOptions, SongPaths, StageAudio};
@@ -16,16 +17,16 @@ struct State {
     engine: Option<Arc<Engine>>,
     settings: AudioSettings,
     recording: bool,
-    /** 從喇叭播放的手機。引擎會重開，所以記在這裡 */
+    /** Phones played through the speakers. Recorded here because the engine gets reopened. */
     speakers: HashSet<String>,
     cast: Cast,
 }
-/// 誰用哪支麥克風。
+/// Who uses which microphone.
 #[derive(Default, Clone)]
 struct Cast {
-    /** 歌曲本身有分部 */
+    /** The song itself has parts. */
     duet: bool,
-    /** 接力 */
+    /** Relay. */
     relay: bool,
     singers: Vec<(Option<String>, Part)>,
 }
@@ -33,8 +34,9 @@ impl Cast {
     fn new(singers: &[SingerSlot], duet: bool, relay: bool) -> Self {
         Self { duet, relay, singers: singers.iter().map(|s| (s.mic_id.clone(), s.part)).collect() }
     }
-    /// 每支麥克風要唱哪些句子。獨唱曲每個人都唱全部，聲部只用來分辨是誰；共用的麥克風也算全部。
-    /// 接力時照句子分得出是誰，所以每個人各算各的。
+    /// Which lines each microphone sings. In a solo song everyone sings everything, and parts only
+    /// tell who is who; a shared microphone also counts everything. In a relay the lines tell who
+    /// is who, so each person is counted separately.
     fn parts(&self) -> HashMap<String, Vec<Part>> {
         let mut out: HashMap<String, Vec<Part>> = HashMap::new();
         for (mic, part) in &self.singers {
@@ -64,11 +66,12 @@ impl Cast {
             .filter(move |(_, s)| s.0.as_deref() == Some(mic))
             .map(|(i, s)| (i, s.1))
     }
-    /// 沒有任何人指定麥克風時才採用引擎自己的分配。
+    /// The engine's own assignment is used only when nobody has specified a microphone.
     fn known(&self) -> bool {
         self.singers.iter().any(|s| s.0.is_some())
     }
-    /// 畫面用的聲部：用這支麥克風的第一位歌手。沒有人在用的麥克風不顯示。
+    /// The part used on screen: that of the first singer using this microphone. Microphones nobody
+    /// is using are not shown.
     fn shown(&self, mic: &str, part: Part) -> Option<Part> {
         if self.relay && self.of(mic).any(|x| x.1 == part) {
             Some(part)
@@ -133,7 +136,7 @@ impl Native {
     fn engine(&self) -> Option<Arc<Engine>> {
         self.lock().engine.clone()
     }
-    /// 第一次使用時建立引擎，並用一條執行緒轉送事件。
+    /// Creates the engine on first use and forwards its events on one thread.
     fn ensure(&self) -> SvcResult<Arc<Engine>> {
         let mut g = self.lock();
         if let Some(e) = &g.engine {
@@ -152,7 +155,7 @@ impl Native {
         g.engine = Some(e.clone());
         Ok(e)
     }
-    /// 記住目前的值，之後重開裝置時沿用。
+    /// Remembers the current values, to be reused when the device is reopened.
     fn edit_mic(&self, id: &str, f: impl FnOnce(&mut MicConfig)) {
         if let Some(m) = self.lock().settings.mics.iter_mut().find(|m| m.id == id) {
             f(m);
@@ -204,7 +207,8 @@ impl Native {
             }
             Ev::DeviceLost { device_id, input, fallback } => {
                 let kind = if input { "input" } else { "output" };
-                // 麥克風斷線時伴奏繼續；有替代喇叭時也繼續。
+                // The backing track continues when a microphone disconnects, and also when there
+                // are replacement speakers.
                 AudioEvent::DeviceLost {
                     message: format!(
                         "{kind} device {device_id} lost{}",
@@ -246,7 +250,8 @@ impl NativeAudio for Native {
     ) -> SvcResult<Calibration> {
         let me = self.clone();
         blocking(move || {
-            // 獨占模式下裝置只能開一次，所以引擎開著時就借用它，量完再還原。
+            // In exclusive mode a device can only be opened once, so borrow it while the engine is
+            // open and restore it after measuring.
             let c = match me.engine() {
                 Some(e) => {
                     let old = me.lock().settings.clone();
@@ -349,7 +354,7 @@ impl NativeAudio for Native {
             }
         }
         match self.engine().map(|e| e.set_mic_speaker(mic, on.then_some(kara_audio::SPEAKER_DB))) {
-            // 還沒連上的手機，連上時會套用。
+            // A phone that has not connected yet; the setting is applied when it connects.
             None | Some(Ok(()) | Err(kara_audio::Error::DeviceNotFound(_))) => Ok(()),
             Some(Err(e)) => Err(e.into()),
         }
@@ -411,7 +416,7 @@ impl NativeAudio for Native {
     }
     fn close(&self) {
         self.stop();
-        // 引擎結束時會等事件執行緒，不能握著鎖。
+        // The engine waits for the event thread when it ends, so the lock must not be held.
         let e = self.lock().engine.take();
         drop(e);
     }
@@ -442,7 +447,7 @@ impl PhoneMicFeed for Feed {
         self.0.attached()
     }
 }
-/// 校正音量：清楚可辨，又不會嚇到人。
+/// Calibration volume: clearly audible without startling anyone.
 const CALIBRATION_DB: f32 = -18.0;
 
 #[cfg(test)]
@@ -486,7 +491,7 @@ mod tests {
             HashMap::from([("m1".into(), vec![Part::All]), ("m2".into(), vec![Part::All])])
         );
         assert_eq!((c.shown("m2", Part::All), c.shown("m3", Part::All)), (Some(Part::B), None));
-        // 沒有人在用的麥克風不算成績
+        // Microphones nobody is using do not count toward scores
         assert_eq!(
             totals(&c, vec![result("m2", 50.0), result("m3", 0.0), result("m1", 90.0)]),
             [(Some(0), Part::A, 90.0), (Some(1), Part::B, 50.0)]

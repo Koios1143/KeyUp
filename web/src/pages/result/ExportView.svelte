@@ -34,7 +34,11 @@
   import Timeline from './export/Timeline.svelte';
   import { JUDGES } from './preview';
 
-  /** 匯出：先選整首歌、片段或只有聲音，馬上就能匯出；其他設定收在下面。左邊是預覽與時間軸，手機改為上下排列。匯出交給 `exports`，關掉這個畫面也會繼續。 */
+  /**
+   * Export: choose the whole song, a clip or audio only and export right away; other settings are
+   * tucked below. Preview and timeline are on the left, stacked vertically on phones. The export is
+   * handed to `exports` and continues after this screen is closed.
+   */
   let {
     session,
     chart: given,
@@ -62,7 +66,7 @@
 
   const pics = $derived(loaded && { ...loaded, own: backdrop.pic });
 
-  // ── 範圍 ──
+  // ── Range ──
   const lines = $derived(scene?.prep.lines ?? []),
     marks = $derived(marksOf(lines, end)),
     best = $derived(
@@ -170,7 +174,7 @@
     }
   }
 
-  // ── 匯出 ──
+  // ── Export ──
   $effect(() => {
     if (sound) {
       why = null;

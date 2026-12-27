@@ -1,4 +1,4 @@
-//! Skin：匯入、修改、選用、檔案的標頭與權限。
+//! Skins: import, edit, select, file headers and permissions.
 mod common;
 use common::*;
 use kara_core::*;
@@ -68,7 +68,7 @@ async fn import_read_export_and_delete() {
     );
     w.until("notice", |m| m["type"] == "skins_changed").await;
     let (id, rev) = (v["id"].as_str().unwrap().to_string(), v["rev"].as_str().unwrap().to_string());
-    // 訪客看得到清單與檔案，沒登入的人看不到
+    // Guests can see the list and files; people not signed in cannot
     let (st, l) = s.get("/skins", Some(&g)).await;
     assert_eq!(
         (st.as_u16(), &l["active"], &l["items"][0]["id"]),
@@ -82,7 +82,7 @@ async fn import_read_export_and_delete() {
     ] {
         assert_eq!(raw(&s, &p, None).await.status(), 401, "{p}");
     }
-    // 副檔名不影響，格式以標頭為準
+    // The extension does not matter; the format follows the header
     let r = raw(&s, &format!("/skins/{id}/at/{rev}/images/bar.webp"), Some(&g)).await;
     let h = |r: &reqwest::Response, k: &str| {
         r.headers().get(k).map(|v| v.to_str().unwrap().to_string()).unwrap_or_default()
@@ -132,7 +132,7 @@ async fn import_read_export_and_delete() {
             "{p}"
         );
     }
-    // 匯出後可以再匯入
+    // An export can be imported again
     let r = raw(&s, &format!("/skins/{id}/export"), Some(&g)).await;
     assert!(h(&r, "content-disposition").contains("filename*=UTF-8''%E8%8A%B1"));
     let (st, copy) =
@@ -142,7 +142,7 @@ async fn import_read_export_and_delete() {
         (201, &v["name"], &v["theme"], 3, &json!(true))
     );
     assert_ne!(copy["id"], v["id"]);
-    // 重新啟動後還在；沒做完的暫存資料夾清掉
+    // Still there after a restart; unfinished temporary folders are removed
     let dir = s.pause().await;
     std::fs::create_dir_all(dir.join("skins/.half/ranks")).unwrap();
     let s = start(Opts { dir: Some(dir.clone()), ..Default::default() }).await;
@@ -186,7 +186,7 @@ async fn only_the_owner_changes_skins() {
             assert_eq!(send(r).await.0, no, "{p}");
         }
     }
-    // 修改檔案：每次都換 rev
+    // Editing files: a new rev every time
     let (st, a) =
         send_file(&s, Method::PUT, &format!("{at}/files/ranks/S.webp"), Some(&o), png()).await;
     assert_eq!(
@@ -293,7 +293,7 @@ async fn choosing_a_skin_never_touches_the_own_look() {
         .unwrap()
         .to_string();
     let mut w = s.ws_as(json!({"kind": "stage", "token": o}), None, &[LAN]).await;
-    // 主機的 skin 只有擁有者能換
+    // Only the owner can change the host's skin
     let host = |t: &str, b: Value| {
         let t = t.to_string();
         let s = &s;
@@ -310,7 +310,7 @@ async fn choosing_a_skin_never_touches_the_own_look() {
         json!({"id": id, "off": ["sounds", "css"]})
     );
     assert_eq!(s.get("/me", Some(&m)).await.1["ui"], before);
-    // 自己的帳號可以另外選，其他設定不變
+    // Your own account can pick another, with other settings unchanged
     let mine = |b: Value| s.call(Method::PATCH, "/me", Some(&m), json!({"ui": {"skin": b}}));
     assert_eq!(
         mine(json!({"id": null, "off": []})).await.1["ui"]["skin"],
@@ -322,10 +322,10 @@ async fn choosing_a_skin_never_touches_the_own_look() {
     );
     let after = mine(Value::Null).await.1["ui"].clone();
     assert_eq!(after, before);
-    // 刪除正在用的 skin：主機改回內建的外觀
+    // Deleting a skin in use: the host returns to the built-in appearance
     assert_eq!(s.call(Method::DELETE, &format!("/skins/{id}"), Some(&o), Value::Null).await.0, 204);
     assert_eq!(s.app().settings().skin, SkinChoice::default());
-    // 舊的設定檔沒有這個欄位
+    // Old settings files lack this field
     let dir = s.pause().await;
     let f = dir.join("settings.json");
     let mut v: Value = serde_json::from_slice(&std::fs::read(&f).unwrap()).unwrap();

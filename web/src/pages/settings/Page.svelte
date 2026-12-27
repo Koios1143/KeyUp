@@ -71,7 +71,8 @@
     if (owner && !store.s && !store.error) store.load();
   });
   const USER = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-  // 從搜尋結果進來時捲到該項並標示。有些項目要等資料載入才會出現。
+  // When arriving from a search result, scroll to that item and highlight it. Some items appear
+  // only after data has loaded.
   $effect(() => {
     const id = router.query.get('f'),
       ready = !waiting;
@@ -79,7 +80,8 @@
     let n = 0,
       timer: ReturnType<typeof setTimeout>,
       late: ReturnType<typeof setTimeout>;
-    // 上方的內容稍後才載入時會把該項推走，在使用者自己捲動之前跟著它。
+    // Content above that loads later pushes the item away, so keep following it until the user
+    // scrolls.
     const follow = new ResizeObserver(() =>
         document.getElementById(`s-${id}`)?.scrollIntoView({ block: 'center' }),
       ),

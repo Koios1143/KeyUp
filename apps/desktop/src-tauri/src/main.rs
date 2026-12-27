@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! 桌面程式：把伺服器跑在同一個程序，用系統的網頁元件顯示介面。
+//! The desktop app: runs the server in the same process and shows the UI in the system web view.
 mod backend;
 mod commands;
 mod firewall;
@@ -22,7 +22,7 @@ use std::{
 use tauri::{AppHandle, RunEvent};
 use tauri_plugin_deep_link::DeepLinkExt;
 
-/// 介面頁面可以使用的命令。build.rs 用同一份清單產生權限。
+/// Commands available to the UI pages. build.rs generates the permissions from the same list.
 pub const SPA_COMMANDS: &[&str] = &[
     "desktop_state",
     "desktop_set",
@@ -51,10 +51,10 @@ pub const SPA_COMMANDS: &[&str] = &[
 pub struct Args {
     pub data: Option<PathBuf>,
     pub port: Option<u16>,
-    /** 由系統在登入時啟動 */
+    /** Started by the system at login. */
     pub autostart: bool,
     pub demo: bool,
-    /** 請執行中的程式結束 */
+    /** Asks the running app to quit. */
     pub quit: bool,
 }
 impl Args {
@@ -74,7 +74,7 @@ impl Args {
     }
 }
 
-/// 命令列或另一次啟動傳來的檔案與連結。
+/// Files and links passed on the command line or by another launch.
 fn handle(app: &AppHandle, argv: &[String], cwd: &Path) {
     windows::import(app, links::file_args(argv.iter().cloned(), cwd));
 }
@@ -106,7 +106,8 @@ fn main() {
         exe_dir: std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
         default: default_data.clone(),
     });
-    // 資料夾不在時不能擅自建立，記錄先放預設位置。
+    // When the folder is missing it must not be created without consent, so logs go to the default
+    // location for now.
     logs::init(&if data.missing { default_data.join("logs") } else { data.path.join("logs") });
     text::choose(None);
     #[cfg(windows)]
@@ -118,7 +119,8 @@ fn main() {
             .show();
         return;
     }
-    // 開發用的執行檔旁邊沒有附帶這些檔案，但開發環境的系統裡一定有。
+    // These files are not bundled next to a development executable, but a development system is
+    // sure to have them.
     #[cfg(all(windows, feature = "embedded"))]
     if !args.quit && kara_ml::crt_missing() {
         tracing::error!("the Visual C++ runtime is missing");
@@ -141,7 +143,8 @@ fn main() {
     }
     let quit_only = args.quit;
     let app = tauri::Builder::default()
-        // 必須最先註冊：第二次啟動時把參數交給已經在執行的程式後就離開。
+        // Must be registered first: a second launch hands its arguments to the running app and
+        // exits.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let args = argv.get(1..).unwrap_or_default();
             if args.iter().any(|a| a == "--quit") {
@@ -152,7 +155,9 @@ fn main() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_dialog::init())
-        // 外部連結由視窗的 on_new_window 開啟。套件自己的點擊處理要另外的權限，網頁沒有，會讓左鍵點連結沒有反應。
+        // External links are opened by the window's on_new_window. The plugin's own click handling
+        // needs another permission that the page does not have, which would make left-clicking a
+        // link do nothing.
         .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
@@ -192,7 +197,7 @@ fn main() {
         .manage(Shell::new(args, data, default_data, started))
         .setup(move |app| {
             let h = app.handle().clone();
-            // 走到這裡代表沒有其他程式在執行，沒有東西要結束。
+            // Reaching this point means no other instance is running, so there is nothing to quit.
             if quit_only {
                 h.exit(0);
                 return Ok(());
@@ -219,7 +224,8 @@ fn main() {
         .build(context)
         .expect("build tauri app");
     app.run(|app, e| match e {
-        // 視窗全關時由 shell 決定是否結束，並先關閉伺服器。
+        // When all windows are closed, shell decides whether to exit, and shuts down the server
+        // first.
         RunEvent::ExitRequested { api, code: None, .. } => {
             api.prevent_exit();
             if !shell::get(app).prefs().tray {
@@ -259,7 +265,8 @@ mod tests {
         );
         assert_eq!(Args::parse(["--port".into(), "abc".into()]).port, None);
     }
-    /// 名稱、版本與命令清單散在設定檔裡，改一處忘了另一處就會在這裡失敗。
+    /// The name, version and command list are spread across config files; changing one and
+    /// forgetting another fails here.
     #[test]
     fn config_matches_code() {
         let conf: serde_json::Value =

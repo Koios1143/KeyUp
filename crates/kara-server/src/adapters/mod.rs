@@ -1,5 +1,5 @@
-//! 連接 kara-pipeline、kara-media、kara-ml、kara-lyrics、kara-audio。
-//! 任何一部分啟動失敗，伺服器仍可使用已有的曲庫，該功能則回傳明確錯誤。
+//! Connects kara-pipeline, kara-media, kara-ml, kara-lyrics and kara-audio. If any part fails to
+//! start, the server still serves the existing library, and that feature returns a clear error.
 #[cfg(feature = "audio")]
 mod audio;
 mod downloads;
@@ -35,7 +35,7 @@ pub async fn connect(cfg: &ServerConfig, settings: &AppSettings) -> Services {
             s.link = Arc::new(Cloudflared::new(&cfg.data_dir, i.clone()));
             s.models = i;
         }
-        Err(e) => tracing::error!("匯入功能無法啟動：{e}"),
+        Err(e) => tracing::error!("cannot start imports: {e}"),
     }
     #[cfg(feature = "audio")]
     {
@@ -43,7 +43,8 @@ pub async fn connect(cfg: &ServerConfig, settings: &AppSettings) -> Services {
     }
     s
 }
-/// 混音不需要音訊裝置，示範模式與只在瀏覽器播放的主機也能用。
+/// Mixing needs no audio device, so it also works in demo mode and on hosts that only play in the
+/// browser.
 #[cfg(feature = "audio")]
 pub fn takes(cfg: &ServerConfig, settings: &AppSettings) -> Arc<dyn Takes> {
     Arc::new(takes::Studio::new(cfg.data_dir.join("tools"), settings.import.proxy.clone()))

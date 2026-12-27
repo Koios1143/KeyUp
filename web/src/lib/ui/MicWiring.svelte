@@ -2,7 +2,7 @@
   import { WIRINGS, type Wiring } from '@/lib/audio/wiring';
   import { t } from '@/lib/i18n';
   import Choice from '@/pages/settings/Choice.svelte';
-  /** 「麥克風怎麼接」，首次設定與音訊設定共用。 */
+  /** "How the microphones are wired", shared by first-time setup and audio settings. */
   let { value, onchange }: { value: Wiring | null; onchange: (w: Wiring) => void } = $props();
 </script>
 

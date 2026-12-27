@@ -1,4 +1,4 @@
-/** 歌曲信息页与编辑器。 */
+/** Song info page and editor. */
 import type zh from '../zh-Hant/editor';
 import type { Same } from '../index';
 
@@ -294,7 +294,7 @@ export default {
     free: '没有对应到字的音符',
     conflict: '歌词冲突',
   },
-  /** 曲库里的歌歌词不对。 */
+  /** A library song has the wrong lyrics. */
   wrong: {
     title: '歌词不对',
     add: '加上歌词',

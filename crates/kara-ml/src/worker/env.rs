@@ -64,7 +64,8 @@ impl WorkerPaths {
     fn python(&self) -> PathBuf {
         self.python_override.clone().unwrap_or_else(|| self.venv_python())
     }
-    /// uv links to the Pythons it installs, which exFAT cannot do; then they go to the user's own folder.
+    /// uv links to the Pythons it installs, which exFAT cannot do; then they go to the user's own
+    /// folder.
     fn python_dir(&self) -> PathBuf {
         let near = self.data_dir.join("tools/python");
         if crate::hardware::supports_links(&self.data_dir) {
@@ -99,7 +100,8 @@ pub struct WorkerEnv {
     held: AtomicBool,
 }
 
-/// One installation at a time for each folder: the server and the engines have a [`WorkerEnv`] each for the same one.
+/// One installation at a time for each folder: the server and the engines have a [`WorkerEnv`] each
+/// for the same one.
 fn install_lock(dir: PathBuf) -> Arc<tokio::sync::Mutex<()>> {
     static ALL: Mutex<BTreeMap<PathBuf, Arc<tokio::sync::Mutex<()>>>> = Mutex::new(BTreeMap::new());
     ALL.lock().unwrap_or_else(|e| e.into_inner()).entry(dir).or_default().clone()
@@ -137,8 +139,8 @@ impl WorkerEnv {
         Ok(())
     }
 
-    /// Changes with the lock file or the accelerator, so upgrades reinstall and code-only changes do not.
-    /// Models can run without installing anything.
+    /// Changes with the lock file or the accelerator, so upgrades reinstall and code-only changes
+    /// do not. Models can run without installing anything.
     pub fn is_ready(&self) -> bool {
         self.paths.python_override.is_some() || self.is_installed()
     }
@@ -188,8 +190,8 @@ impl WorkerEnv {
     pub fn is_installing(&self) -> bool {
         install_lock(self.paths.env_dir()).try_lock().is_err()
     }
-    /// The worker does not start or lacks packages. Only once per run: if a new installation does not help, another one
-    /// will not either, and it is a big download.
+    /// The worker does not start or lacks packages. Only once per run: if a new installation does
+    /// not help, another one will not either, and it is a big download.
     pub(super) fn mark_broken(&self, why: &str) {
         if self.paths.python_override.is_some()
             || !self.is_installed()
@@ -214,8 +216,8 @@ impl WorkerEnv {
         self.gave_up.store(false, Relaxed);
         Ok(())
     }
-    /// uv only looks at its own records and would keep damaged files. Moving the folder first means that there is never
-    /// half an environment that looks whole.
+    /// uv only looks at its own records and would keep damaged files. Moving the folder first means
+    /// that there is never half an environment that looks whole.
     async fn clear_broken(&self, cancel: &CancellationToken) -> Result<()> {
         let (dir, old) = (self.paths.env_dir(), self.paths.data_dir.join("worker-env-old"));
         let gone = async || match tokio::fs::remove_dir_all(&old).await {
@@ -279,7 +281,8 @@ impl WorkerEnv {
         let accel = self.accelerator();
         let step = |value| ctx.emit(TaskEvent::Preparing { step: "install_worker".into(), value });
         step(0.0);
-        // The lock file pins CUDA wheels, which macOS never uses. On a CPU-only machine torch comes from the CPU index instead.
+        // The lock file pins CUDA wheels, which macOS never uses. On a CPU-only machine torch comes
+        // from the CPU index instead.
         let cpu_torch = accel == Accelerator::Cpu && !cfg!(target_os = "macos");
         let mut args: Vec<String> =
             ["sync", "--frozen", "--no-dev", "--no-install-project"].map(String::from).to_vec();
@@ -305,7 +308,8 @@ impl WorkerEnv {
     pub fn is_held(&self) -> bool {
         self.held.load(std::sync::atomic::Ordering::Relaxed)
     }
-    /// A virus scanner may hold uv itself or any of the files it unpacks. What uv has downloaded stays in its cache, so running it again is cheap.
+    /// A virus scanner may hold uv itself or any of the files it unpacks. What uv has downloaded
+    /// stays in its cache, so running it again is cheap.
     async fn uv_patient(
         &self,
         uv: &Path,
@@ -336,7 +340,8 @@ impl WorkerEnv {
         on_line: impl Fn(usize),
     ) -> Result<()> {
         let mut cmd = Command::new(uv);
-        // Copying works on every file system; hard links fail when cache and environment are on different volumes or on exFAT.
+        // Copying works on every file system; hard links fail when cache and environment are on
+        // different volumes or on exFAT.
         quiet(&mut cmd)
             .args(args)
             .current_dir(src)

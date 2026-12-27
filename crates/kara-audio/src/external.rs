@@ -1,9 +1,9 @@
 //! Microphones that arrive over a network instead of a sound card, e.g. phones.
 //!
-//! The sender numbers its samples. [`ExternalMic::push`] runs on the network thread and measures how
-//! irregularly packets arrive; [`NetRx`] runs in the playback callback, puts the samples in order and
-//! plays them as early as that irregularity allows. The playing position is known exactly at any
-//! time, and with it how long ago each sample was sung.
+//! The sender numbers its samples. [`ExternalMic::push`] runs on the network thread and measures
+//! how irregularly packets arrive; [`NetRx`] runs in the playback callback, puts the samples in
+//! order and plays them as early as that irregularity allows. The playing position is known exactly
+//! at any time, and with it how long ago each sample was sung.
 
 use crate::shared::{AtomicF32, SeqCell, now_ns};
 use crate::{Error, QUANTUM, Result, SAMPLE_RATE};
@@ -56,8 +56,8 @@ struct Packet {
 
 #[derive(Default)]
 pub(crate) struct Net {
-    /// (fastest, lateness, capture, last arrival, stream, rate). The first and third are the arrival
-    /// and capture times of sample 0 in nanoseconds; the first four are `f64`.
+    /// (fastest, lateness, capture, last arrival, stream, rate). The first and third are the
+    /// arrival and capture times of sample 0 in nanoseconds; the first four are `f64`.
     timing: SeqCell<6>,
     pub latency_ms: AtomicF32,
     drift_ppm: AtomicF32,
@@ -525,8 +525,8 @@ impl NetRx {
         self.since_splice = 0.0;
         self.err = 0.0;
     }
-    /// Shortens or lengthens the wait by one cycle of the voice, or by silence. Inaudible and without
-    /// any change of pitch.
+    /// Shortens or lengthens the wait by one cycle of the voice, or by silence. Inaudible and
+    /// without any change of pitch.
     fn splice(&mut self, samples: f64) {
         let window = (self.rate * 0.008) as usize;
         let most = (samples.abs() as usize).min((self.rate / 70.0) as usize);

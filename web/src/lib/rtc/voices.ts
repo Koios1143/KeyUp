@@ -1,4 +1,4 @@
-/** 播放其他人的聲音：對齊用的等待時間、音量、音量表。 */
+/** Playback of other people's voices: alignment delay, volume, level meter. */
 import { KaraVoice, loadVoice } from '@/stage/engine/voice';
 import { presetFx } from '@/lib/ui/voice-fx/fx';
 
@@ -11,10 +11,11 @@ type Node = {
   stream: MediaStream;
   pad: number;
   vol: number;
-  /** 移調幾個半音 */ semis: number;
+  /** Semitones to transpose */
+  semis: number;
   fx: KaraVoice | null;
 };
-/** 移調要等的時間，和 kara-dsp 的 `REPLACE_LATENCY_MS` 相同。 */
+/** Delay added by transposing, the same as `REPLACE_LATENCY_MS` in kara-dsp. */
 export const SHIFT_MS = 20;
 const buf = new Float32Array(512);
 export function meterLevel(a: AnalyserNode): number {
@@ -29,7 +30,7 @@ export class Voices {
   private nodes = new Map<string, Node>();
   private own: AudioContext | null = null;
   private out: { ctx: AudioContext; dest: AudioNode } | null = null;
-  /** 使用舞台的 AudioContext，歌聲就會與伴奏走同一條輸出。 */
+  /** Use the stage's AudioContext so voices go through the same output as the backing track. */
   use(ctx: AudioContext, dest: AudioNode) {
     const list = [...this.nodes].map(([id, n]) => [id, n.stream] as const);
     for (const [id] of list) this.remove(id);
@@ -57,7 +58,7 @@ export class Voices {
     const c = this.context;
     return ((c.outputLatency || 0) + (c.baseLatency || 0)) * 1000;
   }
-  /** 瀏覽器要求使用者操作後才能出聲。 */
+  /** The browser requires a user action before it can play sound. */
   get blocked() {
     return (this.nodes.size > 0 || !!this.own) && this.context.state === 'suspended';
   }
@@ -68,7 +69,8 @@ export class Voices {
   add(id: string, stream: MediaStream) {
     this.remove(id);
     const ctx = this.context;
-    // Chrome 需要有媒體元素「使用」遠端音軌，WebAudio 才收得到聲音。
+    // Chrome needs a media element to "consume" the remote track before WebAudio receives any
+    // sound.
     const el = new Audio();
     el.muted = true;
     el.srcObject = stream;
@@ -104,7 +106,7 @@ export class Voices {
     n.el.srcObject = null;
     this.nodes.delete(id);
   }
-  /** `pad` 毫秒、`volume` 0–1。變化用短斜坡，避免爆音。 */
+  /** `pad` in milliseconds, `volume` 0 to 1. Changes use a short ramp to avoid clicks. */
   set(id: string, pad: number, volume: number) {
     const n = this.nodes.get(id);
     if (!n) return;
@@ -126,7 +128,10 @@ export class Voices {
     if (!m) this.modules.set(ctx, (m = loadVoice(ctx)));
     return m;
   }
-  /** 把這個人的歌聲移到我聽到的伴奏的 Key。瀏覽器不支援時照原樣播放。 */
+  /**
+   * Shift this person's voice to the key of the backing track heard here. Played as is when the
+   * browser does not support it.
+   */
   shift(id: string, semis: number) {
     const n = this.nodes.get(id);
     if (!n || n.semis === semis) return;
@@ -157,14 +162,14 @@ export class Voices {
       fx.output.connect(n.delay);
     });
   }
-  /** 移調讓這個人的聲音再晚多少。 */
+  /** How much later transposing makes this person's voice. */
   extraMs(id: string) {
     return this.nodes.get(id)?.fx ? SHIFT_MS : 0;
   }
   stream(id: string) {
     return this.nodes.get(id)?.stream ?? null;
   }
-  /** 靜音前的音量，用來顯示誰在說話。 */
+  /** Volume before muting, used to show who is talking. */
   level(id: string) {
     const n = this.nodes.get(id);
     return n && n.src.context.state === 'running' ? meterLevel(n.meter) : 0;

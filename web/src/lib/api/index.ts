@@ -68,22 +68,31 @@ export type SongQuery = {
 };
 export type Auth = { token: string; me: Me };
 
-/** 演唱的聲音，已套用麥克風效果（省略 `fx` 時和演唱時相同），從歌曲開頭起。 */
-/** `into`：放進哪一份成績的伴奏。每個人的 Key 不同時會移過去。 */
+/**
+ * The singing voice with microphone effects applied (same as during the performance if `fx` is
+ * omitted), from the start of the song.
+ */
+/**
+ * `into`: which result's backing track it goes into. It is shifted if each person has a different
+ * key.
+ */
 export const voiceUrl = (id: string, fx?: VoiceFx | null, into = id) =>
   `${BASE}/performances/${id}/voice?${new URLSearchParams({ mono: '1', ...(into !== id ? { with: into } : {}), ...(fx ? { fx: JSON.stringify(fx) } : {}) })}`;
 export type StemKind = 'instrumental' | 'backing' | 'lead';
-/** 演唱時的 Key 與速度下的伴奏、和聲或原唱。 */
+/** Backing track, backing vocals or original vocals at the key and speed of the performance. */
 export const stemUrl = (id: string, stem: StemKind) => `${BASE}/performances/${id}/stem/${stem}`;
 
-/** `for_room` 由伺服器填寫。 */
+/** `for_room` is filled in by the server. */
 export type NewImport = Omit<ImportRequest, 'for_room'>;
 export const api = {
   info: () => get<ServerInfo>('/info'),
   hardware: () => get<HardwareInfo>('/hardware'),
   settings: () => get<AppSettings>('/settings'),
   scenes: () => get<Scenes>('/settings/scenes'),
-  /** `adjust`：切換時順便改的項目；`reset`：用預設值，不用上次的。 */
+  /**
+   * `adjust`: items to change while switching; `reset`: use the defaults instead of the last
+   * values.
+   */
   switchScene: (scenario: Scenario, o: { adjust?: Partial<SceneSettings>; reset?: boolean } = {}) =>
     post<AppSettings>('/settings/scenes', { scenario, ...o }),
   patchSettings: (p: unknown) => patch<AppSettings>('/settings', p),
@@ -101,7 +110,10 @@ export const api = {
   patchSong: (id: string, p: Partial<Song>) => patch<Song>(`/songs/${id}`, p),
   deleteSong: (id: string) => del(`/songs/${id}`),
   chart: (id: string) => get<Chart>(`/songs/${id}/chart`),
-  /** 連同版本，供編輯器使用。以下的 `tag` 是讀到的版本；別人已改過時收到 `conflict`，不會覆寫。 */
+  /**
+   * Includes the version, for the editor. The `tag` below is the version that was read; if someone
+   * else has changed it, `conflict` is returned and nothing is overwritten.
+   */
   chartAt: (id: string) => tagged<Chart>('GET', `/songs/${id}/chart`),
   putChart: (id: string, c: Chart) => put<Chart>(`/songs/${id}/chart`, c),
   saveChart: (id: string, c: Chart, tag: string | null) =>
@@ -120,31 +132,40 @@ export const api = {
     get<SearchHit[]>('/search', { q, platform }, signal),
   imports: () => get<ImportJob[]>('/imports'),
   importSong: (r: NewImport) => post<ImportJob>('/imports', r),
-  /** 回答 `asks_name`；`dismiss` 表示維持目前讀到的歌名。 */
+  /** Answer `asks_name`; `dismiss` keeps the title as currently read. */
   nameImport: (id: string, b: { title: string; artist: string } | { dismiss: true }) =>
     post<ImportJob>(`/imports/${id}/info`, b),
   cancelImport: (id: string) => del(`/imports/${id}`),
-  /** mode：改用另一種模式重做；local：不等運算主機，改在這台處理。 */
+  /**
+   * mode: redo in another mode; local: do not wait for the compute host and process on this
+   * computer.
+   */
   retryImport: (id: string, b: { mode?: ImportMode; local?: boolean } = {}) =>
     post<ImportJob>(`/imports/${id}/retry`, b),
 
-  /** 一段文字中的多個連結，或播放清單網址，展開成可勾選的影片（最多 200 首）。 */
-  /** 核對後加入歌曲庫。只送改過的欄位；空的代表全部正確。 */
+  /**
+   * Expand several links in a block of text, or a playlist URL, into videos that can be ticked (up
+   * to 200).
+   */
+  /**
+   * Add to the library after review. Send only the changed fields; empty means everything is
+   * correct.
+   */
   confirmImport: (id: string, b: Partial<ConfirmRequest> = {}) =>
     post<ImportJob>(`/imports/${id}/confirm`, b),
   confirmImports: (ids: string[]) => post<ConfirmResult[]>('/imports/confirm', { ids }),
-  /** 只回傳結果；選定後用 confirmImport 套用。 */
+  /** Only returns results; apply the chosen one with confirmImport. */
   searchLyrics: (id: string, b: LyricSearch) => post<LyricSearchResult>(`/imports/${id}/search`, b),
-  /** 回答 `needs_models`。下載只限擁有者，而且只包含這個工作列出的項目。 */
+  /** Answer `needs_models`. Downloading is owner only and covers only the items this job lists. */
   answerModels: (id: string, answer: ModelAnswer, all = false) =>
     post<ImportJob>(`/imports/${id}/models`, { answer, all }),
   resolveLinks: (text: string, signal?: AbortSignal) =>
     request<SearchHit[]>('POST', '/import/resolve', { body: { text }, signal }),
-  /** 一次匯入多首；個別失敗會反映在各自的工作上。 */
+  /** Import several songs at once; individual failures show on their own jobs. */
   importBatch: (items: NewImport[], playlist_id?: string | null) =>
     post<ImportJob[]>('/imports/batch', { items, playlist_id: playlist_id ?? null }),
 
-  /** 列表不含 items，只有 count 與 ready。 */
+  /** The list has no items, only count and ready. */
   playlists: () => get<Playlist[]>('/playlists'),
   playlist: (id: string) => get<Playlist>(`/playlists/${id}`),
   createPlaylist: (b: { name: string; shared?: boolean; collaborative?: boolean }) =>
@@ -154,14 +175,14 @@ export const api = {
   deletePlaylist: (id: string) => del(`/playlists/${id}`),
   addToPlaylist: (id: string, song_id: string, key?: number | null) =>
     post<Playlist>(`/playlists/${id}/items`, { song_id, key: key ?? null }),
-  /** order：全部項目的 id，依新的順序。 */
+  /** order: the ids of all entries, in the new order. */
   orderPlaylist: (id: string, order: string[]) =>
     patch<Playlist>(`/playlists/${id}/items`, { order }),
   patchPlaylistItem: (id: string, item: string, p: Partial<Pick<PlaylistItem, 'key'>>) =>
     patch<Playlist>(`/playlists/${id}/items/${item}`, p),
   removePlaylistItem: (id: string, item: string) => del(`/playlists/${id}/items/${item}`),
 
-  /** 匯出成 .kara。回傳的網址可直接下載。 */
+  /** Export to .kara. The returned URL can be downloaded directly. */
   exportSongs: (o: ExportOptions) =>
     post<{
       download_url: string;
@@ -170,7 +191,10 @@ export const api = {
       skipped: { song_id: string; error: ApiError }[];
       expires_at: number;
     }>('/songs/export', o),
-  /** 上傳 .kara 之後讀取內容；確認後才用 importArchive 匯入。 */
+  /**
+   * Read the contents after uploading a .kara; it is imported with importArchive only after
+   * confirmation.
+   */
   archive: (upload_id: string) => get<ArchiveInfo>(`/archives/${upload_id}`),
   importArchive: (
     upload_id: string,
@@ -179,11 +203,14 @@ export const api = {
 
   models: () => get<ModelInfo[]>('/models'),
   downloadModel: (id: string) => post<ModelInfo>(`/models/${id}/download`),
-  /** 某個等級與語言需要下載的全部內容。沒給的欄位用目前的設定。 */
+  /**
+   * Everything to download for a given tier and language. Fields not given use the current
+   * settings.
+   */
   modelPlan: (b: PlanRequest = {}) => post<DownloadPlan>('/models/plan', b),
-  /** 這台主機能選的處理方式，不能選的附上原因。 */
+  /** Processing options this host can choose; unavailable ones come with a reason. */
   modelOptions: () => get<ModelOptions>('/models/options'),
-  /** 只下載列出的項目。 */
+  /** Download only the listed items. */
   installModels: (ids: string[]) => post<DownloadPlan>('/models/install', { ids }),
   stopDownload: (id: string) => del(`/models/${id}/download`),
   deleteModel: (id: string) => del(`/models/${id}`),
@@ -193,11 +220,14 @@ export const api = {
   profiles: () => get<Profile[]>('/profiles'),
   createProfile: (b: { name: string; pin?: string; room?: string }) => post<Auth>('/profiles', b),
   login: (profile_id: string, pin?: string) => post<Auth>('/auth/login', { profile_id, pin }),
-  /** 從外部網路加入時，room 必須是正確的房號。 */
-  /** 沒有名稱時由伺服器取名，例如「訪客 1」。 */
+  /** If no name is given, the server picks one, such as "訪客 1". */
+  /** When joining from an external network, room must be the correct room code. */
   guest: (name: string, room?: string) =>
     post<Auth>('/auth/guest', { ...(name ? { name } : {}), ...(room ? { room } : {}) }),
-  /** 在主機上替現場的人加入的訪客。不發憑證，不影響自己的登入。 */
+  /**
+   * A guest added on the host for someone on site. No credential is issued and your own sign-in is
+   * unaffected.
+   */
   guests: () => get<Profile[]>('/guests'),
   addGuest: () => post<Profile>('/guests', {}),
   renameGuest: (id: string, name: string) => patch<Profile>(`/guests/${id}`, { name }),
@@ -212,50 +242,78 @@ export const api = {
     on ? put<void>(`/me/favorites/${id}`, {}) : del(`/me/favorites/${id}`),
   profile: (id: string) => get<Profile>(`/profiles/${id}`),
   stats: (id: string) => get<ProfileStats>(`/profiles/${id}/stats`),
-  /** 由新到舊。伺服器分頁回傳，一頁最多 200 筆。 */
+  /** Newest first. The server paginates, up to 200 per page. */
   performances: (id: string) =>
     get<Page<Performance> | Performance[]>(`/profiles/${id}/performances`, { limit: 200 }).then(
       (r) => (Array.isArray(r) ? r : r.items),
     ),
   badges: (id: string) => get<Badge[]>(`/profiles/${id}/badges`),
   performance: (id: string) => get<Performance>(`/performances/${id}`),
-  /** 本人或擁有者。錄音一起刪除。 */
+  /** The singer or the owner. The recording is deleted with it. */
   deletePerformance: (id: string) => del(`/performances/${id}`),
-  /** 只刪除錄音。合唱共用一個檔案，會從每個人的成績移除。 */
+  /**
+   * Delete only the recording. Singers who sang together share one file, which is removed from each
+   * of their results.
+   */
   deleteRecording: (id: string) => del(`/performances/${id}/recording`),
-  /** 這首歌要開啟錄音、本人沒有退出，否則收到 `forbidden`。剛唱完的成績可能還沒寫入，會收到 `not_found`。`others`：共用同一支麥克風的其他成績，用同一個檔案。 */
+  /**
+   * The song must have recording turned on and the singer must not have opted out, otherwise
+   * `forbidden` is returned. A just-finished result may not be written yet, which returns
+   * `not_found`. `others`: other results that share the same microphone and use the same file.
+   */
   putRecording: (id: string, wav: Blob, others: string[], meta: VoiceMeta) =>
     request<Performance>('PUT', `/performances/${id}/recording`, {
       raw: wav,
       type: 'audio/wav',
       query: { ...(others.length ? { also: others.join() } : {}), meta: JSON.stringify(meta) },
     }),
-  /** 一次演唱的全部內容：每個人的成績、聲音與出聲的時間。唱的人與擁有者可以看。 */
+  /**
+   * Everything about one performance: each singer's result, voice, and when sound came in. Visible
+   * to the singers and the owner.
+   */
   take: (id: string) => get<Take>(`/performances/${id}/take`),
-  /** 自動對齊一個人的錄音，約一到兩秒。`delay_ms` 可以直接放進混音；`sure` 是 false 時只是建議，null 是看不出來。 */
+  /**
+   * Auto-align one singer's recording, taking about one to two seconds. `delay_ms` can go straight
+   * into the mix; when `sure` is false it is only a suggestion, and null means it cannot be told.
+   */
   takeDelay: (id: string, signal?: AbortSignal) =>
     request<TakeDelay>('GET', `/performances/${id}/delay`, { signal }),
-  /** 混成一個檔案（AAC 或 FLAC），從歌曲開頭起，和歌曲一樣長。網址要帶登入資訊下載。 */
+  /**
+   * Mix into one file (AAC or FLAC), from the start of the song and as long as the song. The URL
+   * needs the sign-in information to download.
+   */
   takeMix: (id: string, mix: TakeMix, signal?: AbortSignal) =>
     request<{ download_url: string }>('POST', `/performances/${id}/mix`, { body: mix, signal }),
 
-  /** 輪播背景的設定與清單。之後的改變由 WebSocket 的 `backgrounds_changed` 送來，內容相同。 */
+  /**
+   * Settings and list for slideshow backgrounds. Later changes arrive as `backgrounds_changed` over
+   * the WebSocket, with the same content.
+   */
   backgrounds: () => get<Backgrounds>('/backgrounds'),
-  /** order：全部檔案的 id。清單已被別人改過時收到 `conflict`。 */
+  /** order: the ids of all files. Returns `conflict` if someone else has changed the list. */
   orderBackgrounds: (order: string[]) => patch<Backgrounds>('/backgrounds', { order }),
   deleteBackground: (id: string) => del(`/backgrounds/${id}`),
 
-  /** 主機用的 skin 與全部的 skin。改變時 WebSocket 會送 `skins_changed`，再讀一次。 */
+  /**
+   * The skin the host uses and all skins. The WebSocket sends `skins_changed` on changes; read
+   * again then.
+   */
   skins: () => get<Skins>('/skins'),
   newSkin: (b: { name: string; author?: string; theme?: SkinTheme }) => post<Skin>('/skins/new', b),
-  /** 改名稱、作者、版本、整份 theme 或 `style.css`。CSS 有不接受的寫法時收到 `skin_css`，每一處在 `ApiFail.css`。 */
+  /**
+   * Change the name, author, version, whole theme or `style.css`. CSS with rejected constructs
+   * returns `skin_css`, each one listed in `ApiFail.css`.
+   */
   editSkin: (
     id: string,
     b: { name?: string; author?: string; version?: string; theme?: SkinTheme; css?: string },
   ) => patch<Skin>(`/skins/${id}`, b),
   deleteSkin: (id: string) => del(`/skins/${id}`),
   skinCss: (id: string) => get<{ css: string }>(`/skins/${id}/css`),
-  /** `place` 是資料夾與檔名，例如 `ranks/s`；格式看內容，原本的檔案會被取代。 */
+  /**
+   * `place` is the folder and file name, such as `ranks/s`; the format is detected from the
+   * content, and any existing file is replaced.
+   */
   putSkinFile: (id: string, place: string, f: Blob) => {
     const b = new FormData();
     b.append('file', f);
@@ -265,9 +323,12 @@ export const api = {
   skinUrl: (id: string) => `${BASE}/skins/${id}/export`,
 
   room: (code: string) => get<Room>(`/rooms/${code}`),
-  /** 換掉本機房間的房號。裡面的人不受影響，會從 room_state 收到新的。 */
+  /**
+   * Change the room code of a local room. People inside are unaffected and get the new one from
+   * room_state.
+   */
   renewRoomCode: (code: string) => post<Room>(`/rooms/${code}/code`),
-  /** 不必加入就暫停主機的房間。 */
+  /** Pause the host's room without joining it. */
   pauseRoom: (code: string) => post<void>(`/rooms/${code}/pause`),
   createRoom: (name: string, mode: RoomMode) => post<Room>('/rooms', { name, mode }),
 };

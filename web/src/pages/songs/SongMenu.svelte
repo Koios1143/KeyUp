@@ -1,4 +1,7 @@
-<!-- 一首歌的選單：電腦按右鍵或選單鍵，在游標旁打開；手機長按，從底部打開。清單上任何一列只要有 data-song 就能用。 -->
+<!--
+  Menu for one song: on a computer, right-click or the menu key opens it next to the cursor; on a
+  phone, long press opens it from the bottom. It works on any list row that has data-song.
+-->
 <script lang="ts">
   import {
     ArrowUpToLine,
@@ -161,7 +164,7 @@
   });
   const fail = (e: unknown) => toast(errorText(e), 'bad');
 
-  /** 在 (x, y) 旁打開；放不下時往左或往上。 */
+  /** Open next to (x, y); go left or up when it does not fit. */
   async function show(s: Song, x: number, y: number) {
     song = s;
     if (phone) {
@@ -217,7 +220,10 @@
       (e.target as Element | null)?.closest?.<HTMLElement>('[data-song]') ?? null,
     songOf = (r: HTMLElement) => lib.rows.find((s) => s.id === r.dataset.song);
   const free = () => !lib.picking && !document.querySelector('dialog[open]');
-  /** 右鍵，或鍵盤的選單鍵：沒有指到某一列時用選中的歌。文字欄位保留瀏覽器的選單。 */
+  /**
+   * Right-click, or the keyboard menu key: when not pointing at a row, use the selected song. Text
+   * fields keep the browser's menu.
+   */
   function oncontextmenu(e: MouseEvent) {
     if (e.defaultPrevented) return;
     if (eat) return e.preventDefault();
@@ -237,7 +243,8 @@
     const r = typed ? document.getElementById(`opt-${s.id}`)?.getBoundingClientRect() : null;
     void show(s, r ? Math.max(r.left, 0) + 48 : e.clientX, r ? r.bottom - 12 : e.clientY);
   }
-  // iPhone 長按不會送出右鍵事件，自己計時。手指移動代表在捲動。
+  // iPhone does not send a context menu event on long press, so time it manually. A moving finger
+  // means scrolling.
   let timer: ReturnType<typeof setTimeout> | undefined,
     from = { x: 0, y: 0 },
     eat = false;
@@ -264,7 +271,10 @@
         if (Math.hypot(e.clientX - from.x, e.clientY - from.y) > SLIP) clearTimeout(timer);
       },
       stop = () => clearTimeout(timer);
-    /** 長按放開後的點擊不算：不選歌，也不會按到剛打開的選單。 */
+    /**
+     * The click on releasing a long press does not count: it neither selects the song nor presses
+     * the menu that just opened.
+     */
     const click = (e: MouseEvent) => {
       if (!eat) return;
       eat = false;

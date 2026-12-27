@@ -5,14 +5,15 @@ import type { Token } from "./Token";
 
 export type Line = { id: string, start_ms: number, end_ms: number, part: Part, 
 /**
- * 背景和聲或念白，不評分。
+ * Backing vocals or spoken asides, not scored.
  */
 background: boolean, 
 /**
- * 用說的或饒舌，不是用唱的：只看有沒有跟上節奏，不比音準。null 表示還沒判斷，當作用唱的。
+ * Spoken or rapped rather than sung: only whether it keeps the rhythm is judged, not the
+ * pitch. null means not decided yet and is treated as sung.
  */
 spoken?: boolean | null, tokens: Array<Token>, 
 /**
- * 語言代碼 → 翻譯，例如 "zh-Hant"。
+ * Language code → translation, e.g. "zh-Hant".
  */
 translations: { [key in string]: string }, origin: LyricOrigin, confidence: number, };

@@ -1,4 +1,5 @@
-//! 網頁可以呼叫的桌面功能。權限在 `windows::grant` 只開給自己的伺服器來源。
+//! Desktop functions that web pages can call. `windows::grant` gives the permission only to the
+//! origin of the app's own server.
 use crate::{
     firewall::{self, Firewall},
     paths,
@@ -57,7 +58,7 @@ pub async fn desktop_state(app: AppHandle, s: State<'_, Shell>) -> Result<Deskto
         firewall: firewall::status(),
     })
 }
-/// `stage_display` 為螢幕 id 或 "auto"。
+/// `stage_display` is a display id or "auto".
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Patch {
@@ -178,7 +179,7 @@ pub async fn pick_files(app: AppHandle) -> Vec<PathBuf> {
     });
     rx.await.unwrap_or_default()
 }
-/// 只開啟固定的幾個資料夾，不接受任意路徑。
+/// Opens only a fixed set of folders, never an arbitrary path.
 pub fn folder(app: &AppHandle, which: &str) {
     let s = get(app);
     let dir = match which {
@@ -211,7 +212,8 @@ async fn confirm(app: &AppHandle, title: &str, body: String, ok: &str) -> bool {
         });
     rx.await.unwrap_or(false)
 }
-/// 選新的資料夾並重新啟動。位置只能由使用者在系統視窗裡選，網頁不能指定。
+/// Picks a new folder and restarts. The location can only be chosen by the user in the system
+/// dialog; a web page cannot specify it.
 #[tauri::command]
 pub async fn choose_data_dir(app: AppHandle) -> Result<bool, String> {
     let s = get(&app);
@@ -262,7 +264,7 @@ pub async fn open_firewall_settings() {
         tracing::warn!("open firewall settings: {e}");
     }
 }
-/// 只提醒一次。
+/// Remind only once.
 #[tauri::command]
 pub async fn no_decoder(app: AppHandle) {
     tracing::warn!("no H.264 decoder for GStreamer");
@@ -287,7 +289,8 @@ pub async fn update_check(app: AppHandle) -> Result<update::UpdateState, ()> {
     update::check(&app).await;
     Ok(update::state(&app))
 }
-/// 失敗時回 `busy`（正在匯入或演唱）、`manual` 或 `none`；下載的進度與錯誤由 `update_state` 讀取。
+/// Fails with `busy` (importing or singing), `manual` or `none`; download progress and errors are
+/// read through `update_state`.
 #[tauri::command]
 pub async fn update_install(app: AppHandle) -> Result<(), &'static str> {
     update::install(&app).await
@@ -297,14 +300,14 @@ pub async fn update_page(app: AppHandle) {
     update::page(&app)
 }
 
-// 啟動畫面與手機加入視窗（程式自帶的頁面）
+// The startup screen and the phone join window (pages shipped with the app).
 #[tauri::command]
 pub async fn boot_state(s: State<'_, Shell>) -> Result<Boot, ()> {
     Ok(lock(&s.boot).clone())
 }
 #[tauri::command]
 pub async fn retry_start(app: AppHandle) {
-    // 資料夾是啟動時決定的，硬碟接回來後要重新開始才會讀到。
+    // The folder is decided at startup, so a reconnected drive is only picked up after a restart.
     if get(&app).data.missing { shell::restart(&app) } else { shell::boot(app).await }
 }
 #[tauri::command]

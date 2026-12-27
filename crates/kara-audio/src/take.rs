@@ -1,9 +1,9 @@
-//! Finished files from a recorded take: the song in the key and at the speed that was sung, voices with
-//! their effects, and the mix of both. Needs no devices and only seconds of audio in memory.
+//! Finished files from a recorded take: the song in the key and at the speed that was sung, voices
+//! with their effects, and the mix of both. Needs no devices and only seconds of audio in memory.
 //!
-//! Everything written here is FLAC with 48 kHz and 16 bits, starts at song time 0 and runs at the speed
-//! of the take: second `t` is `t * 1000 * meta.rate` ms of the song, as in the recording. A file gets
-//! its name only once it is complete.
+//! Everything written here is FLAC with 48 kHz and 16 bits, starts at song time 0 and runs at the
+//! speed of the take: second `t` is `t * 1000 * meta.rate` ms of the song, as in the recording. A
+//! file gets its name only once it is complete.
 
 use crate::deck::{BLOCK, FADE, Tune};
 use crate::flac::{Flac, failed, pcm};
@@ -67,8 +67,8 @@ pub struct Voice {
     pub gain: f32,
     /// Positive makes the voice later. Up to 500 ms either way.
     pub delay_ms: f32,
-    /// Sings only in these parts of the song (ms), which apply after the delay; empty stands for all
-    /// of it. Echo and reverb ring on.
+    /// Sings only in these parts of the song (ms), which apply after the delay; empty stands for
+    /// all of it. Echo and reverb ring on.
     pub windows: Vec<(f64, f64)>,
     /// The keys it was sung in, where everybody had their own; empty if they are those of the song.
     /// The voice is then moved to the key of the song, by half an octave at most.
@@ -82,9 +82,9 @@ const EDGE: i64 = SAMPLE_RATE as i64 / 100;
 const QUIET: i64 = SAMPLE_RATE as i64;
 const LONGEST_TAIL: i64 = 12 * SAMPLE_RATE as i64;
 
-/// One stem as the singers heard it, with the gain of the file. Untouched where key and speed are the
-/// original ones. False if the song has no such stem; without separated stems the original counts as
-/// the instrumental.
+/// One stem as the singers heard it, with the gain of the file. Untouched where key and speed are
+/// the original ones. False if the song has no such stem; without separated stems the original
+/// counts as the instrumental.
 pub fn stem(
     paths: &SongPaths,
     which: Stem,
@@ -116,8 +116,8 @@ pub fn stem(
     Ok(true)
 }
 
-/// A recorded voice with effects, and with the end of its echo and reverb. `raw` is mono, or is mixed
-/// to mono. `sung` as in [`Voice::keys`].
+/// A recorded voice with effects, and with the end of its echo and reverb. `raw` is mono, or is
+/// mixed to mono. `sung` as in [`Voice::keys`].
 #[allow(clippy::too_many_arguments)]
 pub fn voice(
     raw: &Path,
@@ -146,8 +146,9 @@ pub fn voice(
     )
 }
 
-/// Stems and voices together, limited to -0.3 dB, exactly `duration_ms / rate` long, or as long as the cut.
-/// What comes before a cut is made too and thrown away: effects, limiter and stretching depend on it.
+/// Stems and voices together, limited to -0.3 dB, exactly `duration_ms / rate` long, or as long as
+/// the cut. What comes before a cut is made too and thrown away: effects, limiter and stretching
+/// depend on it.
 pub fn mix(job: &Mix, out: &Path, progress: &mut Progress) -> Result<()> {
     if !(job.duration_ms.is_finite() && job.duration_ms > 0.0) {
         return Err(Error::Invalid("duration".into()));
@@ -210,8 +211,8 @@ pub fn mix(job: &Mix, out: &Path, progress: &mut Progress) -> Result<()> {
 
 // ---- levels
 
-/// Loudness of the sung parts in LUFS, optionally only within `windows` (song ms). Pauses do not count.
-/// `None` if the file cannot be read or has nothing above -55 LUFS.
+/// Loudness of the sung parts in LUFS, optionally only within `windows` (song ms). Pauses do not
+/// count. `None` if the file cannot be read or has nothing above -55 LUFS.
 pub fn level_db(raw: &Path, meta: &VoiceMeta, windows: &[(f64, f64)]) -> Option<f32> {
     loudness(raw, -55.0, (!windows.is_empty()).then(|| Windows::new(windows, speed(meta))))
 }
@@ -229,8 +230,8 @@ pub fn suggest_gain_db(voice: f32, song: f32) -> f32 {
     if g.is_finite() { g.clamp(-12.0, 18.0) } else { 0.0 }
 }
 
-/// Integrated loudness after ITU-R BS.1770: weighted like the ear, in blocks of 400 ms, without those
-/// 10 dB below the rest or below `silence`.
+/// Integrated loudness after ITU-R BS.1770: weighted like the ear, in blocks of 400 ms, without
+/// those 10 dB below the rest or below `silence`.
 fn loudness(path: &Path, silence: f64, mut only: Option<Windows>) -> Option<f32> {
     const HOP: usize = SAMPLE_RATE as usize / 10;
     let mut dec = open(path).inspect_err(|e| tracing::warn!("level: {e}")).ok()?;
@@ -333,7 +334,8 @@ fn write(sources: Vec<Source>, o: &Output, path: &Path, progress: &mut Progress)
                         let mut b = vec![0.0f32; PIECE * 2];
                         let r = source(&mut b).map(|()| b);
                         let last = r.is_err();
-                        // Nobody listens any more once everything is written, or after an error elsewhere.
+                        // Nobody listens any more once everything is written, or after an error
+                        // elsewhere.
                         if tx.send(r).is_err() || last {
                             return;
                         }
@@ -662,8 +664,8 @@ impl StemSource {
     }
 }
 
-/// The same note in the closest octave: men and women who sing together are an octave apart anyway, and
-/// a voice sounds natural only when it is not moved far.
+/// The same note in the closest octave: men and women who sing together are an octave apart anyway,
+/// and a voice sounds natural only when it is not moved far.
 fn nearest(semitones: f32) -> f32 {
     (semitones + 6.0).rem_euclid(12.0) - 6.0
 }

@@ -23,7 +23,8 @@
     mic: MicConfig;
     people: Profile[];
     monitor: MonitorMode;
-    /** 搜尋「麥克風效果」時捲到第一支 */ first?: boolean;
+    /** Scroll to the first one when searching for "microphone effects" */
+    first?: boolean;
     onsave: (p: Partial<MicConfig>) => void;
     onremove: () => void;
   } = $props();
@@ -38,7 +39,8 @@
     })),
     ...(dev ? [] : [{ value: mic.device_id, label: `${mic.label}${t('settings.audio.missing')}` }]),
   ]);
-  // 面板拖曳時每秒送十多次，停下 0.3 秒才寫入設定。
+  // The panel sends more than ten updates per second while dragging; write to settings only after a
+  // 0.3 second pause.
   let next: VoiceFx | null = null,
     timer: ReturnType<typeof setTimeout> | undefined;
   const flush = () => {

@@ -1,8 +1,14 @@
-/** 方向鍵與手把的焦點移動：在範圍內找出該方向最近的控制項。 */
+/**
+ * Focus movement for arrow keys and gamepads: find the nearest control in that direction within the
+ * area.
+ */
 export type Box = { left: number; top: number; right: number; bottom: number };
 export type Dir = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 
-/** 回傳最適合的索引，沒有就是 -1。垂直移動以上下距離為主，左右偏移只用來分辨同一列。 */
+/**
+ * Returns the best index, or -1 if none. Vertical movement is judged mainly by vertical distance;
+ * horizontal offset only breaks ties within a row.
+ */
 export function nearest(from: Box, list: Box[], dir: Dir): number {
   let best = -1,
     cost = Infinity;
@@ -20,7 +26,7 @@ export function nearest(from: Box, list: Box[], dir: Dir): number {
     const over = vertical
       ? Math.min(b.right, from.right) - Math.max(b.left, from.left)
       : Math.min(b.bottom, from.bottom) - Math.max(b.top, from.top);
-    // 左右移動只在同一列內。
+    // Left and right move only within the same row.
     if (!vertical && over <= 0) return;
     const off = Math.abs(
       (vertical
@@ -43,7 +49,10 @@ const box = (e: Element) => {
   return el.getBoundingClientRect();
 };
 
-/** 接在 window 的 keydown。有對話框開啟時只在最上層的對話框內移動；瀏覽器原生的輸入操作不受影響。 */
+/**
+ * Attached to window keydown. While a dialog is open, movement stays inside the topmost dialog;
+ * native browser input operations are unaffected.
+ */
 export function spatial(root: () => HTMLElement | undefined) {
   return (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -52,7 +61,7 @@ export function spatial(root: () => HTMLElement | undefined) {
       own = root(),
       scope: HTMLElement | undefined = top ?? own;
     if (!scope || (top && own && !top.contains(own) && !own.contains(top))) return;
-    // 手把送出的事件不會觸發對話框的原生關閉。
+    // Events sent by a gamepad do not trigger a dialog's native close.
     if (e.key === 'Escape' && !e.isTrusted && top) {
       e.preventDefault();
       top.close();

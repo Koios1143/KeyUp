@@ -32,7 +32,7 @@ pub(super) async fn song(app: &AppState, id: &str) -> ApiResult<Song> {
     let id = id.to_string();
     app.db.read(move |c| library::need(c, &id)).await
 }
-/// 讀取歌曲包內的 JSON 檔。
+/// Reads a JSON file in the song package.
 async fn package<T: serde::de::DeserializeOwned + Send + 'static>(
     app: &AppState,
     id: &str,
@@ -49,7 +49,8 @@ async fn store<T: serde::Serialize + Send + 'static>(
 ) -> ApiResult<()> {
     let p = library::dir(&app.library(), id)?.join(name);
     tokio::task::spawn_blocking(move || {
-        // 資料夾剛被移走時不要再建一個只有這個檔案的。
+        // When the folder has just been moved away, do not create a new one containing only this
+        // file.
         if p.parent().is_none_or(|d| !d.is_dir()) {
             return Err(AppError::not_found("song"));
         }
@@ -58,7 +59,8 @@ async fn store<T: serde::Serialize + Send + 'static>(
     .await
     .map_err(AppError::internal)?
 }
-/// 修改 song.json、更新索引並通知所有人。`edit` 收到的是檔案目前的內容。
+/// Modifies song.json, updates the index and notifies everyone. `edit` receives the current content
+/// of the file.
 pub(crate) async fn edit_song(
     app: &AppState,
     id: &str,
@@ -85,7 +87,7 @@ pub(crate) async fn edit_song(
     }
     refresh(app, &id).await
 }
-/// 重新讀取 song.json、更新索引並通知所有人。
+/// Rereads song.json, updates the index and notifies everyone.
 pub(super) async fn refresh(app: &AppState, id: &str) -> ApiResult<Song> {
     let s = library::reindex(&app.db, &app.library(), id)
         .await?
@@ -133,7 +135,7 @@ pub async fn patch(
     }
     let old = song(&app, &id).await?;
     let mut s: Song = settings::patch(&old, &p, &[])?;
-    // 手動改過的難度不再由旋律說明。
+    // A manually changed difficulty is no longer explained by the melody.
     if s.difficulty != old.difficulty {
         s.difficulty_parts = None;
     }
@@ -170,7 +172,8 @@ pub async fn patch(
     if !s.temporary {
         keep(&app, &id).await?;
     }
-    // 只寫入這次要改的欄位，其他欄位可能正由匯入程式更新。
+    // Write only the fields being changed this time; other fields may be being updated by the
+    // import program.
     let keys: Vec<String> = p.as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
     let new = serde_json::to_value(&s)?;
     Ok(Json(
@@ -205,7 +208,7 @@ pub async fn delete(
     remove(&app, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
-/// 停止相關工作、刪除歌曲包與索引，並從房間與歌單移除。
+/// Stops related jobs, deletes the song package and index, and removes it from rooms and playlists.
 pub async fn remove(app: &AppState, id: &str) -> ApiResult<()> {
     let id = id.to_string();
     if let Some(r) = app.services.imports.delete_song(&id).await {
@@ -222,7 +225,7 @@ pub async fn remove(app: &AppState, id: &str) -> ApiResult<()> {
     }
     forget(app, id).await
 }
-/// 歌曲包已經不在時，清掉索引與歌單裡的項目。
+/// When the song package is already gone, clear the index and the playlist entries.
 pub async fn forget_missing(app: &AppState, id: &str) -> ApiResult<()> {
     if library::dir(&app.library(), id)?.join("song.json").exists() {
         return Ok(());
@@ -243,11 +246,12 @@ async fn forget(app: &AppState, id: Id) -> ApiResult<()> {
         })
         .await?;
     app.song_removed(&id);
-    // 還在歌曲庫的歌會再列出來，最愛與歌單也留著。
+    // Songs still in the song library are listed again, and favorites and playlists are kept.
     app.remote.list_again();
     Ok(())
 }
-/// 一次性點歌的歌保留到曲庫；本來就在曲庫的歌不受影響。
+/// Keeps the song of a one-time request in the library; songs already in the library are not
+/// affected.
 pub async fn keep(app: &AppState, id: &str) -> ApiResult<()> {
     if !song(app, id).await?.temporary {
         return Ok(());
@@ -264,7 +268,8 @@ pub async fn keep(app: &AppState, id: &str) -> ApiResult<()> {
     Ok(())
 }
 
-/// 歌詞與音符，以及內容的版本。版本的算法與 `kara_pipeline::Library::chart_revision` 相同。
+/// Lyrics and notes, plus the revision of the content. The revision is computed the same way as
+/// `kara_pipeline::Library::chart_revision`.
 async fn chart_at(app: &AppState, id: &str) -> ApiResult<Option<(Chart, String)>> {
     let b = match tokio::fs::read(library::dir(&app.library(), id)?.join("chart.json")).await {
         Ok(b) => b,
@@ -276,7 +281,8 @@ async fn chart_at(app: &AppState, id: &str) -> ApiResult<Option<(Chart, String)>
 fn with_version(v: impl serde::Serialize, at: &str) -> Response {
     ([(header::ETAG, format!("\"{at}\""))], Json(v)).into_response()
 }
-/// 用戶端讀到的版本；沒帶或為 `*` 時不檢查。壓縮後的回應可能帶弱 ETag，內容相同就算同一版。
+/// The revision the client read; not checked when absent or `*`. Compressed responses may carry a
+/// weak ETag, and identical content counts as the same revision.
 fn if_match(h: &HeaderMap) -> ApiResult<Option<String>> {
     Ok(h.get(header::IF_MATCH)
         .map(|v| {
@@ -287,7 +293,7 @@ fn if_match(h: &HeaderMap) -> ApiResult<Option<String>> {
         .transpose()?
         .filter(|v| v != "*"))
 }
-/// 還沒有歌詞時，版本是空字串。
+/// When there are no lyrics yet, the revision is an empty string.
 fn unchanged(now: Option<&(Chart, String)>, expected: Option<&str>) -> ApiResult<()> {
     if expected.is_some_and(|e| e != now.map_or("", |n| &n.1)) {
         Err(AppError::conflict("someone else has changed this chart"))
@@ -304,7 +310,7 @@ pub async fn chart(
     let (ch, v) = chart_at(&app, &id).await?.ok_or_else(|| AppError::not_found("chart"))?;
     Ok(with_version(ch, &v))
 }
-/// 帶 `If-Match` 時，別人已改過就回 409，不覆寫。
+/// With `If-Match`, returns 409 if someone else has changed it, without overwriting.
 pub async fn put_chart(
     State(app): State<AppState>,
     auth: Auth,
@@ -320,14 +326,15 @@ pub async fn put_chart(
     let _one = app.chart_lock.lock().await;
     let old = chart_at(&app, &id).await?;
     unchanged(old.as_ref(), expected.as_deref())?;
-    // 編輯器不改拍點，也可能不認得小節線：拍點相同就保留。
+    // The editor does not change beats and may not know about bar lines: keep them when the beats
+    // are the same.
     if ch.downbeats_ms.is_empty()
         && let Some((o, _)) = &old
         && o.beats_ms == ch.beats_ms
     {
         ch.downbeats_ms = o.downbeats_ms.clone();
     }
-    // 保留上一版，存錯了可以救回來。
+    // Keep the previous version, so a bad save can be recovered.
     if let Some((old, _)) = old {
         store(&app, &id, "chart.prev.json", old).await?;
     }
@@ -359,7 +366,8 @@ pub async fn put_chart(
     let v = chart_at(&app, &id).await?.map(|c| c.1).unwrap_or_default();
     Ok(with_version(ch, &v))
 }
-/// 拍點，不含歌詞與音符，供選歌畫面跟著節拍。以原曲的時間計算，不加 `offset_ms`。
+/// Beats, without lyrics or notes, for the song selection screen to follow the rhythm. In the time
+/// of the original song, without `offset_ms`.
 pub async fn beats(
     State(app): State<AppState>,
     auth: Auth,
@@ -405,7 +413,8 @@ pub async fn conflicts(
 pub struct Resolve {
     use_heard: bool,
 }
-/// 帶 `If-Match` 時，歌詞已被別人改過就回 409。回應的 `ETag` 是改寫後的歌詞版本。
+/// With `If-Match`, returns 409 if someone else has changed the lyrics. The `ETag` of the response
+/// is the revision of the rewritten lyrics.
 pub async fn resolve_conflict(
     State(app): State<AppState>,
     auth: Auth,
@@ -430,7 +439,7 @@ pub async fn resolve_conflict(
         package(&app, &id, "conflicts.json").await?.unwrap_or_default();
     let c = all.iter_mut().find(|c| c.id == cid).ok_or_else(|| AppError::not_found("conflict"))?;
     let mut ch = old.ok_or_else(|| AppError::not_found("chart"))?.0;
-    // 那一句可能已經被刪掉，仍然記下選擇。
+    // That line may have been deleted; the choice is still recorded.
     if c.use_heard != b.use_heard
         && let Some(i) = ch.lines.iter().position(|l| l.id == c.line_id)
     {
@@ -441,7 +450,8 @@ pub async fn resolve_conflict(
         } else {
             (&c.heard_text, &c.source_text)
         };
-        // 衝突可能只是一句中的一小段；整句被手動改過時就整句換掉。
+        // A conflict may be only a small part of a line; when the whole line has been edited by
+        // hand, replace the whole line.
         let text = if old.contains(from.as_str()) && !from.is_empty() {
             old.replacen(from.as_str(), to, 1)
         } else {
@@ -449,7 +459,7 @@ pub async fn resolve_conflict(
         };
         app.services.lyrics.rewrite_line(line, &text, s.lang);
         line.origin = if b.use_heard { LyricOrigin::Model } else { s.quality.origin };
-        // 字數可能改變，音符改以時間重新對應。
+        // The number of characters may change, so notes are remapped by time.
         let tokens = line.tokens.clone();
         for n in ch.notes.iter_mut().filter(|n| n.line == Some(i as u32)) {
             let mid = (n.start_ms + n.end_ms) / 2;
@@ -487,7 +497,7 @@ pub enum Apply {
     Text { text: String },
     Candidate { origin: LyricOrigin, external_id: String },
 }
-/// 帶 `If-Match` 時，歌詞已被別人改過就回 409，不重新對時。
+/// With `If-Match`, returns 409 if someone else has changed the lyrics, without aligning again.
 pub async fn apply_lyrics(
     State(app): State<AppState>,
     auth: Auth,
@@ -554,7 +564,7 @@ pub async fn file(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     auth.reader()?;
-    // 只接受單純檔名，不可能跳出歌曲包資料夾。
+    // Accept only plain file names, so there is no way out of the song package folder.
     let safe = name.len() <= 100
         && !name.starts_with('.')
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
@@ -562,7 +572,7 @@ pub async fn file(
         return Err(AppError::not_found("file"));
     };
     let i = id.clone();
-    // 還在歌曲庫主機的歌只有封面。
+    // Songs still on the song library host only have a cover.
     if let Some(s) = app.db.read(move |c| library::get(c, &i)).await?.filter(|s| s.away) {
         if s.cover.is_none_or(|c| c.path != name) {
             return Err(AppError::not_found("file"));
@@ -580,7 +590,8 @@ pub async fn file(
         app.remote.library.touch(&id);
     }
     let path = library::dir(&app.library(), &id)?.join(&name);
-    // 重新處理會換掉檔案：帶 ?v= 的網址才永久快取，其餘每次以 ETag 確認。
+    // Reprocessing replaces files: only URLs with ?v= are cached permanently; the rest are
+    // revalidated by ETag every time.
     let cache = if v.v.is_some() {
         "private, max-age=31536000, immutable"
     } else {

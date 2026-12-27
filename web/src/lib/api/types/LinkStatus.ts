@@ -5,14 +5,14 @@ import type { PlanItem } from "./PlanItem";
 
 export type LinkStatus = { state: LinkState, 
 /**
- * 可以傳給朋友的網址，沒有路徑。
+ * The URL that can be sent to friends, without a path.
  */
 url?: string | null, problem?: LinkProblem | null, 
 /**
- * 給房主看的技術細節，英文。
+ * Technical details for the owner, in English.
  */
 detail?: string | null, tool?: PlanItem | null, 
 /**
- * 這次開啟期間換過網址，之前傳出去的已經失效。
+ * The URL changed while the link was open; previously shared ones no longer work.
  */
 changed: boolean, };

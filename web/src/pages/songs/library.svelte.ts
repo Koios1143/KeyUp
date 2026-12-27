@@ -17,30 +17,36 @@ const store = (k: string, v?: string) => {
     if (v === undefined) return localStorage.getItem(k);
     localStorage.setItem(k, v);
   } catch {
-    /* 略 */
+    /* Ignore */
   }
   return null;
 };
 
-/** 選歌頁狀態；離開頁面後保留，回來時停在同一首。 */
+/** State of the song selection page; kept after leaving, so returning stops at the same song. */
 class Library {
   items = $state.raw<Song[]>([]);
   total = $state(0);
   loading = $state(true);
-  /** 載入失敗的錯誤代碼。 */ failed = $state<ErrorCode | null>(null);
+  /** Error code of a failed load. */
+  failed = $state<ErrorCode | null>(null);
   q = $state('');
   lang = $state('');
   filter = $state<Filter>('all');
   sort = $state<NonNullable<SongQuery['sort']>>((store('kara_sort') as never) || 'recent');
   index = $state(0);
-  /** 每次重新載入清單加一 */ stamp = $state(0);
+  /** Incremented on every list reload */
+  stamp = $state(0);
   preview = $state(store('kara_preview') !== '0');
   stats = $state.raw<ProfileStats | null>(null);
-  /** 上一次選取移動的方向，背景依此移動。 */ dir = $state(1);
-  /** 多選：保留整首歌，換頁或篩選後仍在。 */ picking = $state(false);
+  /** Direction of the last selection move; the background moves accordingly. */
+  dir = $state(1);
+  /** Multi-select: keeps the whole song, so it survives page changes and filtering. */
+  picking = $state(false);
   picked = new SvelteMap<string, Song>();
-  /** 網路上找到的歌，接在曲庫的後面。只有搜尋時才有。 */ web = $state.raw<Song[]>([]);
-  /** 畫面上的整份清單。 */ get rows() {
+  /** Songs found online, appended after the library. Only present while searching. */
+  web = $state.raw<Song[]>([]);
+  /** The whole list on screen. */
+  get rows() {
     return this.web.length ? [...this.items, ...this.web] : this.items;
   }
   setWeb(list: Song[]) {
@@ -123,7 +129,11 @@ class Library {
     }
   }
   private later?: ReturnType<typeof setTimeout>;
-  /** 伺服器通知歌曲有變動：下載完成、改名、新加入。清單裡的歌原地換掉；新歌等通知停下來再一起補上，選取的歌不變。 */
+  /**
+   * The server reports a song change: download finished, renamed, newly added. Songs in the list
+   * are replaced in place; new songs are added together once notifications stop, and the selection
+   * does not change.
+   */
   changed(s: Song) {
     const i = this.items.findIndex((x) => x.id === s.id);
     if (this.picked.has(s.id)) this.picked.set(s.id, s);
@@ -135,7 +145,9 @@ class Library {
     clearTimeout(this.later);
     this.later = setTimeout(() => void this.refill(), 800);
   }
-  /** 歌曲被刪除。選取的歌不變；刪掉的正是它時選下一首。 */
+  /**
+   * A song was deleted. The selection does not change; if it was the deleted one, select the next.
+   */
   removed(id: string) {
     this.picked.delete(id);
     const i = this.items.findIndex((x) => x.id === id);
@@ -159,10 +171,10 @@ class Library {
         r.items.findIndex((x) => x.id === keep),
       );
     } catch {
-      /* 下次載入時會補上 */
+      /* Added on the next load. */
     }
   }
-  /** 自己的最佳成績與音域。 */
+  /** The user's own best scores and vocal range. */
   private async loadMe() {
     void mine.load();
     const id = session.me?.profile.id ?? '';
@@ -181,7 +193,10 @@ class Library {
     if (!n) return;
     this.go(Math.min(n - 1, Math.max(0, this.index + d)));
   }
-  /** 隨機選過的歌先不重複；全部輪過一次才重來。 */ private drawn = new Set<string>();
+  /**
+   * Songs already picked at random are not repeated; start over only after all have been picked.
+   */
+  private drawn = new Set<string>();
   private trail: string[] = [];
   random() {
     const now = this.song;
@@ -196,7 +211,7 @@ class Library {
     if (this.trail.length > 200) this.trail.shift();
     this.go(left[Math.floor(Math.random() * left.length)]);
   }
-  /** 回到上一首隨機選到的歌。 */
+  /** Return to the previous randomly picked song. */
   unrandom() {
     for (let id = this.trail.pop(); id; id = this.trail.pop()) {
       const i = this.items.findIndex((s) => s.id === id);

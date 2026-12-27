@@ -61,10 +61,12 @@ pub struct JobRecord {
     /// Playlists that wait for this song.
     #[serde(default)]
     pub playlists: Vec<String>,
-    /// The person who asked for the song was asked which one it is, see `ImportJob::asks_name`. That happens once.
+    /// The person who asked for the song was asked which one it is, see `ImportJob::asks_name`.
+    /// That happens once.
     #[serde(default)]
     pub name_asked: bool,
-    /// They have answered, so the name is settled. What is left to ask is what they could not see: the lyrics.
+    /// They have answered, so the name is settled. What is left to ask is what they could not see:
+    /// the lyrics.
     #[serde(default)]
     pub named: bool,
     /// The user named the song while the job was running: the lyrics have to be found again.
@@ -82,11 +84,12 @@ pub struct JobRecord {
     /// For another computer: its user is asked, nobody here.
     #[serde(default)]
     pub passive: bool,
-    /// The user named another language while the job was running: the words have to be recognised again as well.
+    /// The user named another language while the job was running: the words have to be recognised
+    /// again as well.
     #[serde(default)]
     pub relisten: bool,
-    /// The only chart that this job may replace: the one its user has seen, then the ones it wrote itself.
-    /// `None` replaces any.
+    /// The only chart that this job may replace: the one its user has seen, then the ones it wrote
+    /// itself. `None` replaces any.
     #[serde(default)]
     pub expected: Option<String>,
     /// How often in a row the program ended in the middle of the same stages.
@@ -95,8 +98,8 @@ pub struct JobRecord {
     /// What the user decided about missing models, for this song.
     #[serde(default)]
     pub models: Option<ModelAnswer>,
-    /// What the user has answered about models for this song, and the models that were in question. Without others,
-    /// the question does not come again.
+    /// What the user has answered about models for this song, and the models that were in question.
+    /// Without others, the question does not come again.
     #[serde(default)]
     pub answered: Option<Answered>,
     /// The open question about models; what is shown is in `job.needs_models`.
@@ -108,7 +111,8 @@ pub struct JobRecord {
     /// The user was told that the song is in this language, which is not one of the chosen ones.
     #[serde(default)]
     pub told: Option<Lang>,
-    /// What the import has taken from its request so far. A later request for the same link can add to it.
+    /// What the import has taken from its request so far. A later request for the same link can add
+    /// to it.
     #[serde(default)]
     pub used: Option<Said>,
     /// The program was closed properly, so this was not a crash.
@@ -256,7 +260,8 @@ impl JobRecord {
         });
         &mut self.job.stages[i]
     }
-    /// Does the same song in the other way. Downloads and, for a full song, search results are kept.
+    /// Does the same song in the other way. Downloads and, for a full song, search results are
+    /// kept.
     pub fn set_mode(&mut self, mode: ImportMode) {
         if self.job.mode == mode {
             return;
@@ -279,8 +284,8 @@ impl JobRecord {
                 })
                 .collect();
     }
-    /// Puts the stages back in line that depend on what the user has changed: the name, or something in the question
-    /// about the song.
+    /// Puts the stages back in line that depend on what the user has changed: the name, or
+    /// something in the question about the song.
     pub fn follow_name(&mut self) {
         let mut again = std::mem::take(&mut self.redo);
         if std::mem::take(&mut self.renamed) {
@@ -325,8 +330,8 @@ impl JobRecord {
         // The stages that a simple import leaves out are not missing.
         let import =
             matches!(self.what, JobKind::Import { .. }) && self.job.mode == ImportMode::Full;
-        // Asked to try a finished import again: do what was impossible then, e.g. before models were enabled.
-        // Imports of a song that was there already have no finished `Package`.
+        // Asked to try a finished import again: do what was impossible then, e.g. before models
+        // were enabled. Imports of a song that was there already have no finished `Package`.
         if import && self.stage(Stage::Package).state == StageState::Done {
             again.extend(
                 self.job.stages.iter().filter(|s| s.state == StageState::Skipped).map(|s| s.stage),
@@ -357,7 +362,8 @@ impl JobRecord {
         self.job.eta_ms = None;
         self.job.gpu = None;
     }
-    /// Counts a start that finds the job in the middle of its work. False if it must not go on by itself any more.
+    /// Counts a start that finds the job in the middle of its work. False if it must not go on by
+    /// itself any more.
     pub fn may_continue(&mut self, now: f64) -> bool {
         let running = self.job.stages.iter().any(|s| s.state == StageState::Running);
         if running && !std::mem::take(&mut self.closed) {
@@ -387,7 +393,8 @@ impl JobRecord {
         self.job.eta_ms = None;
         false
     }
-    /// Forgets the question about models and the answer, so that it is asked again if it still matters.
+    /// Forgets the question about models and the answer, so that it is asked again if it still
+    /// matters.
     pub fn forget_models(&mut self) {
         self.answered = None;
         (self.models, self.asked, self.lang, self.told, self.job.needs_models) =

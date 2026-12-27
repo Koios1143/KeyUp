@@ -1,4 +1,7 @@
-<!-- 直接寫在深色底上的難度數字。簡易模式的歌沒有難度，寫「簡易」；其他沒有難度的不顯示。 -->
+<!--
+  Difficulty number written directly on a dark background. Simple mode songs have no difficulty and
+  show "Simple"; others without difficulty show nothing.
+-->
 <script lang="ts">
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';

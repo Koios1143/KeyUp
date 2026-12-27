@@ -1,7 +1,10 @@
 import type { Badge } from '@/lib/api/types';
 import { t, type Key } from '@/lib/i18n';
 
-/** 外形表示種類：唱片＝累計，六角＝評分，菱形＝習慣，盾形＝其他。數字能說明內容時直接顯示數字。 */
+/**
+ * Shape indicates the kind: record = totals, hexagon = scoring, diamond = habits, shield = other.
+ * When a number can explain the content, show the number directly.
+ */
 export type Shape = 'disc' | 'hex' | 'diamond' | 'shield';
 export type Glyph =
   | 'mic'
@@ -20,7 +23,7 @@ export type Glyph =
   | 'import'
   | 'range'
   | 'star';
-/** 48×48 的路徑，畫面與分享圖共用。 */
+/** 48×48 paths, shared by the screen and share images. */
 export const SHAPE: Record<Shape, string> = {
   disc: 'M24 3a21 21 0 1 1 0 42a21 21 0 1 1 0-42Z',
   hex: 'M21.6 3.6a5 5 0 0 1 4.8 0l13 7.5a5 5 0 0 1 2.4 4.2v17.4a5 5 0 0 1-2.4 4.2l-13 7.5a5 5 0 0 1-4.8 0l-13-7.5a5 5 0 0 1-2.4-4.2V15.3a5 5 0 0 1 2.4-4.2Z',
@@ -90,7 +93,10 @@ const lookup = (id: string, field: 'name' | 'desc') => {
     s = t(k as Key);
   return s === k ? null : s;
 };
-/** 徽章與稱號共用 id。名片只有 id，所以名稱從字典取；字典沒有的回 null。 */
+/**
+ * Badges and titles share ids. The card has only ids, so names come from the dictionary; null if
+ * not in it.
+ */
 export const badgeName = (id: string | null | undefined) => (id ? lookup(id, 'name') : null);
 export const badgeText = (b: Badge) => ({
   name: lookup(b.id, 'name') ?? b.name,

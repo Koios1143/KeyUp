@@ -1,8 +1,8 @@
 //! The engine with real devices.
 //!
 //! Playback commands go straight from the caller to the deck and analysis threads. Everything that
-//! touches a device happens on one supervisor thread, which also notices lost devices, falls back to
-//! the default one and returns to the configured one when it is plugged in again.
+//! touches a device happens on one supervisor thread, which also notices lost devices, falls back
+//! to the default one and returns to the configured one when it is plugged in again.
 
 use crate::analysis::{Analysis, Msg, Slot, real_judge};
 use crate::calibrate::{Calibration, Listening, test_signal};
@@ -27,8 +27,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-/// The native stage. All methods may be called from any thread and return without waiting for audio,
-/// except those that open files or devices.
+/// The native stage. All methods may be called from any thread and return without waiting for
+/// audio, except those that open files or devices.
 pub trait StageAudio: Send + Sync {
     /// Opens the stems and stops at the start of the song. Decoding continues in the background.
     fn load(&self, song: SongPaths, chart: &Chart) -> Result<()>;
@@ -175,8 +175,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Engine {
-    /// Starts all threads and tries to open the devices. Without a usable playback device the engine
-    /// still starts, reports it through `status` and keeps looking for one.
+    /// Starts all threads and tries to open the devices. Without a usable playback device the
+    /// engine still starts, reports it through `status` and keeps looking for one.
     pub fn new(settings: &AudioSettings) -> Result<Self> {
         Self::with_backend(settings, Box::new(Hardware))
     }
@@ -286,8 +286,8 @@ impl Engine {
         self.inner.device.send(make(tx)).map_err(|_| Error::Stopped)?;
         rx.recv().map_err(|_| Error::Stopped)?
     }
-    /// Applies changed settings. Devices are reopened only if something about them changed. The error
-    /// describes the first device that could not be opened; the rest is applied regardless.
+    /// Applies changed settings. Devices are reopened only if something about them changed. The
+    /// error describes the first device that could not be opened; the rest is applied regardless.
     pub fn configure(&self, s: &AudioSettings) -> Result<()> {
         let i = &self.inner;
         i.shared.master.set(if s.master.is_finite() { s.master.clamp(0.0, 1.5) } else { 0.9 });
@@ -313,10 +313,10 @@ impl Engine {
             r => r,
         }
     }
-    /// Adds a microphone whose sound arrives through [`ExternalMic::push`], e.g. from a phone. It is
-    /// scored, recorded and given effects like any other; the others are not interrupted. An entry
-    /// with the same id in the settings provides gain and effects. Dropping the returned end removes
-    /// it; adding the same id again replaces it and continues its score.
+    /// Adds a microphone whose sound arrives through [`ExternalMic::push`], e.g. from a phone. It
+    /// is scored, recorded and given effects like any other; the others are not interrupted. An
+    /// entry with the same id in the settings provides gain and effects. Dropping the returned end
+    /// removes it; adding the same id again replaces it and continues its score.
     ///
     /// It is not heard in the speakers until [`set_mic_speaker`](Self::set_mic_speaker). `part` is
     /// what it sings unless `set_singers` says otherwise.
@@ -335,10 +335,10 @@ impl Engine {
         })?;
         Ok(mic)
     }
-    /// Lets an external microphone be heard at `level_db`, or only be scored and recorded. A phone near
-    /// the speakers can howl; `AudioSettings::feedback_guard` leaves more room but cannot prevent it
-    /// at any level, so start at [`SPEAKER_DB`](crate::SPEAKER_DB). `MonitorMode::Off` silences it
-    /// as well.
+    /// Lets an external microphone be heard at `level_db`, or only be scored and recorded. A phone
+    /// near the speakers can howl; `AudioSettings::feedback_guard` leaves more room but cannot
+    /// prevent it at any level, so start at [`SPEAKER_DB`](crate::SPEAKER_DB). `MonitorMode::Off`
+    /// silences it as well.
     pub fn set_mic_speaker(&self, mic_id: &str, level_db: Option<f32>) -> Result<()> {
         self.known(mic_id)?;
         self.inner
@@ -403,9 +403,9 @@ impl Engine {
         lock(&self.inner.levels).clone()
     }
     /// Measures the round trip through speaker, air and microphone: pauses playback and plays about
-    /// three seconds of chirps. A result with a confidence of at least 0.5 is used from then on; the
-    /// caller should also store it in `AudioSettings::round_trip_ms`. A phone can be used as well,
-    /// and is when there is no other microphone; its own delay is taken out of the result.
+    /// three seconds of chirps. A result with a confidence of at least 0.5 is used from then on;
+    /// the caller should also store it in `AudioSettings::round_trip_ms`. A phone can be used as
+    /// well, and is when there is no other microphone; its own delay is taken out of the result.
     pub fn calibrate(&self, mic_id: Option<&str>, level_db: f32) -> Result<Calibration> {
         let i = &self.inner;
         let Ok(_only_one) = i.calibrating.try_lock() else {
@@ -456,9 +456,9 @@ impl Engine {
         }
         Ok(c)
     }
-    /// Records every microphone until `stop_recording`, each into a file of its own and at the place
-    /// in the song that the singer was hearing. What is sung again replaces what was there, pauses
-    /// leave nothing behind. Changing the speed, or loading another song, starts over.
+    /// Records every microphone until `stop_recording`, each into a file of its own and at the
+    /// place in the song that the singer was hearing. What is sung again replaces what was there,
+    /// pauses leave nothing behind. Changing the speed, or loading another song, starts over.
     pub fn start_recording(&self, o: &RecordOptions) -> Result<()> {
         let i = &self.inner;
         let mut slot = lock(&i.recorder);
@@ -471,8 +471,8 @@ impl Engine {
         *slot = Some(r);
         Ok(())
     }
-    /// Records only these microphones, from now on and also in the next recording. `None` stands for
-    /// all. Leaving one out in the middle drops what it recorded so far.
+    /// Records only these microphones, from now on and also in the next recording. `None` stands
+    /// for all. Leaving one out in the middle drops what it recorded so far.
     pub fn set_recorded_mics(&self, ids: Option<&[String]>) {
         lock(&self.inner.voices).record_only(ids);
     }
@@ -588,8 +588,8 @@ impl Drop for Engine {
     }
 }
 
-/// Opens the devices from `settings` just for this measurement. Prefer [`Engine::calibrate`] when an
-/// engine is already running.
+/// Opens the devices from `settings` just for this measurement. Prefer [`Engine::calibrate`] when
+/// an engine is already running.
 pub fn calibrate(
     settings: &AudioSettings,
     mic_id: Option<&str>,

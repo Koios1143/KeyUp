@@ -1,6 +1,6 @@
 import type { AppSettings, Scenario, Scenes, SceneSettings } from '@/lib/api';
 
-/** 與 kara-core `scene.rs` 相同，只給模擬資料用。 */
+/** Same as kara-core `scene.rs`, for mock data only. */
 const START: SceneSettings = {
   start: 'songs',
   engine: 'auto',
@@ -101,7 +101,7 @@ const to = (s: AppSettings, id: Scenario, fresh: boolean): SceneSettings => {
   }
   return preset(id, now);
 };
-/** 模擬的主機接著喇叭。 */
+/** The simulated host has speakers attached. */
 const native = (id: Scenario, x: SceneSettings) =>
   x.engine === 'native' || (x.engine === 'auto' && (id === 'console' || id === 'party'));
 export const mockScenes = (s: AppSettings): Scenes => ({

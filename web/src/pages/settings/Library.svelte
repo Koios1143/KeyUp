@@ -20,7 +20,10 @@
     scanning = $state(false),
     run = 0,
     top = $state.raw<{ song: Song; bytes: number }[]>([]);
-  /** 佔用最多的歌曲：伺服器只有分類的總和，每一首的大小由歌曲清單中各檔案加總。 */
+  /**
+   * Songs taking the most space: the server only has totals by category, so each song's size is the
+   * sum of its files in the song list.
+   */
   async function count() {
     const me = ++run;
     let sum = 0,
@@ -41,7 +44,7 @@
       top = list.sort((x, y) => y.bytes - x.bytes).slice(0, 5);
       n = sum;
     } catch {
-      /* 沒有這份清單，仍有總用量 */
+      /* Without this list, the total usage is still available. */
     }
   }
   async function load() {

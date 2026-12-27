@@ -1,4 +1,7 @@
-<!-- 快輪到自己時震動。不能震動的裝置（iPhone）改成畫面邊緣亮一下。 -->
+<!--
+  Vibrate when your turn is coming up. Devices that cannot vibrate (iPhone) flash the screen edge
+  instead.
+-->
 <script lang="ts">
   import { myNext, type Turn } from '@/lib/relay';
   import type { Part } from '@/lib/api/types';
@@ -13,7 +16,10 @@
     color,
   }: { turns: Turn[]; ms: number; rate: number; mine: Part; playing: boolean; color: string } =
     $props();
-  /** 開口前三秒提醒一次，輪到時再一次；兩次震動的長度不同。 */
+  /**
+   * Alert once three seconds before the entry and again when the turn starts; the two vibrations
+   * differ in length.
+   */
   const AHEAD = 3000,
     can = 'vibrate' in navigator;
   let told = { at: -1, step: 0 },
@@ -35,7 +41,8 @@
       told = { at, step: 1 };
       cue(1);
     }
-    // 開始唱的那一刻，下一次開口的時間會變成別的（或沒有了）；跳段不算
+    // At the moment singing starts, the time of the next entry changes to another one (or
+    // disappears); section jumps do not count.
     if (was !== null && at !== was && now >= was && now - was < 400 && told.step < 2) {
       told = { at: was, step: 2 };
       cue(2);

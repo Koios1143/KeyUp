@@ -1,11 +1,13 @@
 export type OpusOptions = {
-  /** bit/s，Opus 上限 510000 */ maxBitrate?: number;
+  /** bit/s, at most 510000 for Opus */
+  maxBitrate?: number;
   ptime?: 10 | 20;
   stereo?: boolean;
 };
 /**
- * 為歌聲調整 Opus。編碼器依「對方的描述」決定參數，所以套用在收到的 SDP 上，不改本機 SDP。
- * 關閉 DTX（避免弱音被切掉）、開 FEC、單聲道、10 ms 封包。
+ * Tune Opus for singing. The encoder takes its parameters from the other side's description, so
+ * this is applied to the received SDP, not the local one.
+ * DTX off (so quiet sounds are not cut), FEC on, mono, 10 ms packets.
  */
 export function tuneOpus(
   sdp: string,

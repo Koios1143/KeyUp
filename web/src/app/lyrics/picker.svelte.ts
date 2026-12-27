@@ -13,7 +13,7 @@ export type Pickable = Pick<
   | 'readiness'
   | 'mode'
 >;
-/** 「選歌詞」。待唱清單、手機遙控、舞台與歌曲頁都打開同一個面板。 */
+/** "Choose lyrics". The queue, phone remote, stage and song page all open the same panel. */
 class LyricPicker {
   song = $state.raw<Pickable | null>(null);
   shown = $state(false);

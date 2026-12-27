@@ -56,9 +56,8 @@
     chart = $state.raw<Chart | null>(null),
     who = $state.raw<Profile | null>(null),
     mates = $state.raw<Profile[]>([]),
-    /** 同一次演唱的所有人；只有一個人唱時是空的 */ crew = $state.raw<
-      { p: Performance; who: Profile | null }[]
-    >([]),
+    /** Everyone in the same performance; empty when only one person sang */
+    crew = $state.raw<{ p: Performance; who: Profile | null }[]>([]),
     history = $state.raw<Performance[]>([]),
     phase = $state<'load' | 'ok' | ErrorCode>('load');
   let selected = $state<string | null>(null),
@@ -70,12 +69,14 @@
     head = $state<number | null>(null),
     stopAt: number | null = null,
     map = $state<ReturnType<typeof PitchMap>>();
-  // 有分開存的歌聲時，音樂與每個人的聲音一起播放；舊的錄音已經包含音樂，照原本的方式播
+  // With separately stored vocals, the music plays together with each person's voice; older
+  // recordings already contain the music and play as before.
   let take = $state.raw<TakeSession | null>(null),
     lost = $state(false),
     ready = $state(false),
     exporting = $state(false),
-    /** 載入伴奏失敗，只剩歌聲 */ alone = $state(false);
+    /** Loading the backing track failed; only the singing is left */
+    alone = $state(false);
   const live = $derived(take ? take.state.playing : playing),
     busy = $derived(!!take && take.state.waiting);
   const hear = $derived(!!perf && mayHear(perf));
@@ -115,7 +116,7 @@
         ].filter(Boolean),
   );
 
-  /** 接力時全隊的平均分數。 */
+  /** The whole team's average score in a relay. */
   const team = $derived.by(() => {
     const n = crew.flatMap((x) => (x.p.relay && x.p.score ? [x.p.score.total] : []));
     return n.length > 1 ? n.reduce((a, b) => a + b, 0) / n.length : null;
@@ -193,7 +194,10 @@
       if (pid === id) phase = e instanceof ApiFail ? e.code : 'internal';
     }
   }
-  /** 取得伴奏和每個人的歌聲。失敗時只剩歌聲能播，要讓人知道並能重試。 */
+  /**
+   * Get the backing track and each person's vocals. On failure only the vocals can play, so say so
+   * and allow a retry.
+   */
   async function open(p: Performance) {
     const pid = p.id;
     ready = false;
@@ -212,7 +216,10 @@
     }
     if (pid === id) ready = true;
   }
-  /** 從演唱結果或個人頁按「聽錄音」「匯出影片」過來時直接開始。 */
+  /**
+   * Start right away when arriving from "Listen to recording" or "Export video" on the result or
+   * profile page.
+   */
   function begin() {
     const q = router.query,
       listen = q.has('listen'),
@@ -223,7 +230,8 @@
     if (make && take) exporting = true;
     else if (listen && take) take.player.play();
   }
-  // 歌曲檔案被自動清理移除時，從歌曲庫再下載一次；完成後重新整理這一頁。
+  // When automatic cleanup has removed the song files, download them again from the library; reload
+  // this page when done.
   let fetching = $state(false);
   async function bring() {
     const pid = id,
@@ -273,7 +281,7 @@
   });
   $effect(() => () => untrack(() => take)?.dispose());
 
-  // 錄音的時間是播放時間；換回歌曲時間要乘速度。
+  // Recording times are playback times; multiply by the speed to convert back to song time.
   $effect(() => {
     const s = take;
     if (!s?.state.playing) return;
@@ -305,7 +313,8 @@
     return () => cancelAnimationFrame(raf);
   });
   const fail = () => toast(t('profile.result.record_failed'), 'bad');
-  /** 主機播歌時不出別的聲音。 */ const hush = () => {
+  /** No other sound while the host is playing a song. */
+  const hush = () => {
     audio?.pause();
     take?.player.pause();
   };
@@ -330,7 +339,7 @@
     stopAt = r.line.end_ms + 300;
     audio.play().catch(fail);
   }
-  // 刪除：本人或擁有者
+  // Delete: the singer or the owner.
   const canDelete = $derived(mine || session.isOwner);
   let askAll = $state(false),
     askRecord = $state(false);

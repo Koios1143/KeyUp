@@ -1,5 +1,8 @@
 import type { VocalRange } from '../api/types';
-/** 依歌曲常用音域與演唱者常用音域，回傳建議移調（−6..6）。差距小於 2 半音時不建議。 */
+/**
+ * Suggest a transposition (-6..6) from the song's usual range and the singer's usual range. No
+ * suggestion when the difference is under 2 semitones.
+ */
 export function suggestKey(song?: VocalRange | null, singer?: VocalRange | null): number | null {
   if (!song || !singer) return null;
   let best = 0,

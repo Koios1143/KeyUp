@@ -24,7 +24,10 @@
   import Confirm from '../settings/Confirm.svelte';
   import WrongLyrics from './WrongLyrics.svelte';
 
-  /** 歌曲庫裡的歌歌詞不對時的修改畫面，內容與匯入確認相同。處理完成之前仍然用原本的歌詞演唱。 */
+  /**
+   * The screen for fixing wrong lyrics of a song in the library, with the same content as the
+   * import review. The original lyrics are still used for singing until processing finishes.
+   */
   let { params }: { params: Record<string, string> } = $props();
   let song = $state.raw<Song | null>(null),
     info = $state.raw<SongFix | null>(null),

@@ -3,7 +3,10 @@
   import type { Snippet } from 'svelte';
   import { t } from '@/lib/i18n';
   import IconButton from './IconButton.svelte';
-  /** 桌機為右側面板，手機為底部面板。`center` 改為置中對話框。 */
+  /**
+   * A right-side panel on desktop and a bottom sheet on phones. `center` makes it a centered
+   * dialog.
+   */
   let {
     open = $bindable(false),
     title,
@@ -19,8 +22,10 @@
   } = $props();
   let el = $state<HTMLDialogElement>(),
     shown = $state(false);
-  // 關閉事件會晚一點才到；這段時間內又打開時不能再關掉。
-  // 從按下的按鈕展開；關閉時內容留到動畫結束，操作不必等。
+  // The close event arrives a little later; if reopened in the meantime, it must not be closed
+  // again.
+  // Expands from the pressed button; on close the content stays until the animation ends, without
+  // making actions wait.
   $effect(() => {
     if (open) {
       shown = true;
@@ -149,7 +154,10 @@
     flex: 0 1 auto;
     min-height: 0;
   }
-  /* 高度由內容決定時，裡面不能用百分比高度：iOS 會算成 0，只剩背景。 */
+  /*
+   * When height is set by content, percentage heights cannot be used inside: iOS computes them as
+   * 0, leaving only the background.
+   */
   @media (max-width: 759px) {
     dialog,
     .center {

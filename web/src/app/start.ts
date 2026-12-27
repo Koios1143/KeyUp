@@ -3,14 +3,17 @@ import { isLoopback } from '@/pages/room/invite';
 import { go, router } from './router.svelte';
 
 const KEY = 'kara_started';
-/** 打開 KeyUp 時先到情境指定的畫面。只在主機這台、每個分頁一次；之後按「點歌」就是點歌。 */
+/**
+ * When KeyUp opens, go to the screen chosen by the scenario first. Only on the host computer, once
+ * per tab; after that, the request button just opens song requests.
+ */
 export function firstPage() {
   let again = true;
   try {
     again = !!sessionStorage.getItem(KEY);
     sessionStorage.setItem(KEY, '1');
   } catch {
-    /* 存不了就不轉頁，免得每次都被帶走 */
+    /* If it cannot be saved, do not redirect, or every visit would be taken there */
   }
   const start = session.info?.start;
   if (

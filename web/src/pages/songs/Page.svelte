@@ -59,7 +59,11 @@
     title = $state<HTMLElement>(),
     hidden = $state(document.hidden),
     end = $state<HTMLElement>();
-  /** 清單立刻跟著選取移動；背景、資訊與試聽等停穩了才換，快速選歌時不會一路閃過去。按住方向鍵時等久一點。 */
+  /**
+   * The list follows the selection immediately; background, information and preview change only
+   * once it settles, so fast browsing does not flash through them. Holding an arrow key waits a
+   * little longer.
+   */
   const SETTLE = 150;
   let shown = $state.raw<Song | null>(null),
     pressed = false,
@@ -81,12 +85,12 @@
     const id = setTimeout(() => (shown = s), pressed ? SETTLE * 2 : SETTLE);
     return () => clearTimeout(id);
   });
-  /** 貼上的影片屬於播放清單時，可以改成從清單裡選。 */
+  /** When the pasted video belongs to a playlist, offer to choose from the list instead. */
   const whole = $derived(web.link ? listOf(lib.q.trim()) : null);
   const spotOf = (s: Song) => spotIn(room.room, (q) => q.song.id === s.id);
 
   onMount(() => {
-    // q 來自其他頁；url、text、title 來自手機的「分享」。
+    // q comes from other pages; url, text and title come from the phone's share action.
     const p = router.query,
       q = [p.get('q'), p.get('url'), p.get('text')].filter(Boolean).join(' ') || p.get('title');
     if (q) lib.q = urls(q).join(' ') || q;
@@ -113,7 +117,8 @@
       chrome(false);
     };
   });
-  // 換歌時回到原 Key，並在停留後試聽副歌。建議的 Key 只在使用者按下時套用。
+  // On a song change, return to the original key and preview the chorus after a pause. The
+  // suggested key applies only when the user presses it.
   let set: string | undefined;
   $effect(() => {
     const id = song?.id;
@@ -121,7 +126,9 @@
     set = id;
     key = 0;
   });
-  /** 還沒停穩就要用到選中的歌時，馬上換過去。 */
+  /**
+   * When the selected song is needed before the selection has settled, switch to it immediately.
+   */
   function flush() {
     const s = target;
     if (s && shown?.id !== s.id) {
@@ -130,7 +137,9 @@
       key = 0;
     }
   }
-  /** 主機正在播放或即將開始時，會干擾演唱的裝置保持安靜。 */
+  /**
+   * While the host is playing or about to start, devices that would disturb the singing stay quiet.
+   */
   const busy = $derived(hushPreview());
   $effect(() => {
     if (leaving) return;
@@ -148,7 +157,7 @@
   $effect(() => {
     previewer.hush(hidden);
   });
-  // 拍點跟著聽得到的聲音：試聽，或正在演唱的歌。
+  // The beat follows the audible sound: the preview, or the song being sung.
   const singing = $derived(
       room.current && room.transport?.playing && room.room?.phase === 'singing'
         ? room.current.song.id
@@ -173,7 +182,7 @@
       beat.set(null);
     };
   });
-  // 畫面跟不上時，背景先停止跟拍與移動。
+  // When rendering cannot keep up, the background stops following the beat and moving first.
   const governor = new Governor();
   let slow = $state(0);
   $effect(() => {
@@ -184,7 +193,7 @@
       last = x ? now : 0;
     });
   });
-  // 右下角的按鈕蓋在播放列上，播放列的內容讓出位置。
+  // The bottom-right button overlaps the playback bar, so the bar's content makes room for it.
   $effect(() => {
     if (phone || !song || lib.picking) return;
     const st = document.documentElement.style;
@@ -193,13 +202,13 @@
       st.removeProperty('--k-room');
     };
   });
-  // 會在這台裝置開舞台時，趁試聽先載入舞台的程式。
+  // If the stage will open on this device, load the stage code ahead of time while previewing.
   $effect(() => {
     if (phone || !song || stageOn(room.room)) return;
     const id = setTimeout(() => void import('@/pages/stage/Page.svelte').catch(() => {}), 1200);
     return () => clearTimeout(id);
   });
-  // 手機清單捲到底時載入更多。
+  // Load more when the phone list is scrolled to the bottom.
   $effect(() => {
     const e = end;
     if (!e) return;
@@ -218,7 +227,7 @@
     else if (!sheet) dlg?.close();
   });
 
-  /** 導覽列與播放列跟著選歌頁一起退場。 */
+  /** The navigation bar and playback bar exit together with the song selection page. */
   const chrome = (away: boolean) => document.documentElement.classList.toggle('no-chrome', away);
   function add(s: Song, next = false) {
     const hit = hitOf(s);
@@ -240,7 +249,11 @@
       sheet = null;
     });
   }
-  /** 進入舞台：資訊、篩選與其他歌曲各自退場，選中的歌留到最後，再帶著封面與歌名過去。音樂變悶但不中斷。 */
+  /**
+   * Enter the stage: information, filters and other songs exit in turn, the selected song stays
+   * until last, then moves over with its cover and title. The music becomes muffled but does not
+   * stop.
+   */
   function enter(s: Song) {
     previewer.hold(s.id);
     if (motion() !== 'full' || phone) return go('/stage');
@@ -259,7 +272,10 @@
       300,
     );
   }
-  /** 按住背景的空白處：介面暫時收起，只看封面。 */
+  /**
+   * Press and hold an empty part of the background: the interface is hidden temporarily to show
+   * only the cover.
+   */
   let hold: ReturnType<typeof setTimeout> | undefined;
   function press(e: PointerEvent) {
     if (
@@ -283,7 +299,10 @@
       chrome(false);
     }
   }
-  /** 往前或往後一個分組的第一首；沒有下一組時到頭或到尾。 */
+  /**
+   * The first song of the next or previous group; with no further group, go to the start or the
+   * end.
+   */
   function section(d: number) {
     const at = titles.flatMap((x, i) => (x ? [i] : [])),
       n = d > 0 ? at.find((i) => i > lib.index) : at.findLast((i) => i < lib.index);
@@ -627,7 +646,10 @@
       linear-gradient(90deg, rgb(6 6 7 / 0.66), rgb(6 6 7 / 0.14) 44%, rgb(6 6 7 / 0.56) 72%),
       linear-gradient(0deg, rgb(6 6 7 / 0.9), rgb(6 6 7 / 0.5) 30%, transparent 58%);
   }
-  /* 進場與退場：資訊從左邊、清單從右邊、篩選從上面。退場比進場快 */
+  /*
+   * Enter and exit: information from the left, list from the right, filters from the top. Exit is
+   * faster than entry.
+   */
   .side {
     transition: opacity 0.2s;
   }
@@ -795,7 +817,9 @@
       display: none;
     }
   }
-  /* 再窄時評級會碰到右下角的按鈕，清單在按鈕上方結束 */
+  /*
+   * When narrower, the ranks would hit the bottom-right button, so the list ends above the button.
+   */
   @media (max-width: 1400px) {
     .list {
       --foot: calc(20px + 136px * var(--scale));
@@ -806,7 +830,10 @@
       width: calc(48vw - var(--gut));
     }
   }
-  /* 手機橫放：搜尋與篩選排成一列，選中的歌不會被蓋住 */
+  /*
+   * Phone held in landscape: search and filters share one row, and the selected song is not
+   * covered.
+   */
   @media (min-width: 760px) and (max-height: 520px) {
     .info {
       bottom: calc(var(--bar-h) + 12px);
@@ -940,7 +967,7 @@
   .full .dark {
     filter: brightness(0.45);
   }
-  /* 歌詞佔了高度，矮的畫面要捲動；點歌一直看得到 */
+  /* The lyrics take up height, so short screens must scroll; the request button stays visible. */
   @media (max-width: 759px) and (max-height: 760px) {
     .dark + .col :global(article .range) {
       display: none;

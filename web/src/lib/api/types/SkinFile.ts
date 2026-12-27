@@ -2,14 +2,14 @@
 
 export type SkinFile = { 
 /**
- * 資料夾與檔名，例如 `ranks/s.png`。
+ * Folder and file name, e.g. `ranks/s.png`.
  */
 path: string, bytes: number, 
 /**
- * 圖片的大小。
+ * Image size.
  */
 width?: number | null, height?: number | null, 
 /**
- * 音效的長度。
+ * Length of the sound effect.
  */
 duration_ms?: number | null, };

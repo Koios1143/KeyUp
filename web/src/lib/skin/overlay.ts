@@ -1,4 +1,7 @@
-/** 把 skin 疊在使用者自己的設定上面。這裡不改任何設定，關掉 skin 就是原本的樣子。 */
+/**
+ * Layer a skin on top of the user's own settings. No setting is changed here; turning the skin off
+ * restores the original look.
+ */
 import type { Judge, Rank, Skin, SkinPart, UiPrefs } from '@/lib/api/types';
 import { JUDGE } from '@/lib/ui/judge';
 
@@ -6,7 +9,7 @@ export type SoundName = 'select' | 'confirm' | 'countdown' | 'start' | 'result' 
 export const RANKS: Rank[] = ['sss_plus', 'sss', 'ss', 's', 'aaa', 'aa', 'a', 'b', 'c', 'd'];
 export const JUDGES = ['perfect', 'great', 'good'] as const;
 export const SOUNDS: SoundName[] = ['select', 'confirm', 'countdown', 'start', 'result', 'rank_up'];
-/** 開關的順序，和管理頁相同。 */
+/** Order of the switches, same as on the management page. */
 export const PARTS: SkinPart[] = [
   'ranks',
   'judges',
@@ -21,22 +24,30 @@ export const PARTS: SkinPart[] = [
   'css',
 ];
 
-/** 畫布與圖片用的部分。`UiPrefs` 沒有這些欄位，沒有 skin 時都是內建的樣子。 */
+/**
+ * The parts used by the canvas and images. `UiPrefs` has no such fields; without a skin they all
+ * look built-in.
+ */
 export type Draw = {
   ranks: Partial<Record<Rank, string>>;
   judges: Partial<Record<Judge, string>>;
-  /** 判定的顏色 */ judge: Record<Judge, string>;
-  /** 還沒唱到的音符；null 是白色或分部的顏色 */ note: string | null;
+  /** Judgement colors */
+  judge: Record<Judge, string>;
+  /** Notes not yet reached; null is white or the part color */
+  note: string | null;
   noteWidth: number;
-  /** 歌聲的線；null 是演唱者的顏色 */ trail: string | null;
+  /** Voice line; null is the singer's color */
+  trail: string | null;
   trailWidth: number;
   glow: boolean;
   unsung: string | null;
   sung: string | null;
   outline: string | null;
   shadow: boolean;
-  /** 舞台的背景圖，依檔名排序 */ stage: string[];
-  /** 歌曲列表的背景圖 */ list: string | null;
+  /** Stage background images, sorted by file name */
+  stage: string[];
+  /** Background image of the song list */
+  list: string | null;
   sounds: Partial<Record<SoundName, string>>;
 };
 export interface Look extends UiPrefs {
@@ -60,12 +71,12 @@ export const PLAIN: Draw = {
   sounds: {},
 };
 
-/** `ranks/s.png` 的 `ranks/s`。同一個位置只有一個檔案。 */
+/** The `ranks/s` of `ranks/s.png`. Each place has only one file. */
 export const stem = (path: string) => path.replace(/\.[^./]*$/, '');
-/** 檔案網址。`rev` 每次修改都會變，所以內容可以一直快取。 */
+/** File URL. `rev` changes on every edit, so the content can be cached forever. */
 export const fileOf = (s: Pick<Skin, 'id' | 'rev'>, path: string) =>
   `/api/v1/skins/${s.id}/at/${s.rev}/${path}`;
-/** 歌詞字型的名稱。`fontStack` 認得這個開頭。 */
+/** Name of the lyric font. `fontStack` recognizes this prefix. */
 export const fontOf = (s: Pick<Skin, 'id' | 'rev'>) => `skin:${s.id}:${s.rev}`;
 const list = (s: Skin, dir: string) =>
   s.files
@@ -73,7 +84,7 @@ const list = (s: Skin, dir: string) =>
     .map((f) => [stem(f.path).slice(dir.length + 1), fileOf(s, f.path)] as const);
 const some = (o: object) => Object.values(o).some((v) => v !== null && v !== undefined);
 
-/** 這個 skin 有哪些部分，以及每個部分有幾個檔案。 */
+/** Which parts this skin has, and how many files each part has. */
 export function partsOf(s: Skin): Map<SkinPart, number> {
   const t = s.theme,
     back = list(s, 'backgrounds'),
@@ -153,5 +164,8 @@ export function overlay(ui: UiPrefs, s: Skin | null, off: readonly SkinPart[] = 
   return { ...ui, theme, lyrics, pitch, draw };
 }
 
-/** 這些頁面永遠不套用 skin 的 CSS，壞掉的 skin 才關得掉，登入與加入房間也不會被改。 */
+/**
+ * Skin CSS is never applied to these pages, so a broken skin can always be turned off, and signing
+ * in and joining a room are not altered.
+ */
 export const bare = (path: string) => /^\/(settings|login|setup|r)(\/|$)/.test(path);

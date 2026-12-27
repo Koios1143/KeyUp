@@ -100,13 +100,17 @@
     video = $state(false);
   let lane = $state.raw<LaneView | null>(null),
     lyrics = $state.raw<LyricsView | null>(null);
-  /** 一起唱時左邊有即時排名。直向的畫面放不下，唱的人改成在分數下面寫名次。 */
+  /**
+   * When singing together there is a live ranking on the left. It does not fit on portrait screens,
+   * so singers instead see their place under the score.
+   */
   const boarded = $derived(
     stage.together && stage.scored && stage.singers.length > 1 && (!(H > W) || stage.watching),
   );
   const phase = $derived(room.room?.phase ?? 'idle'),
     song = $derived(room.current?.song ?? room.next?.song ?? null),
-    /** 疊上 skin 之後的外觀；`stage` 仍是自己的設定 */ ui = $derived(skin.look),
+    /** The look after the skin is applied; `stage` is still your own setting */
+    ui = $derived(skin.look),
     portrait = $derived(H > W),
     laneable = $derived(stage.scored && !!(stage.prep?.notes.length || stage.prep?.said.length)),
     lyricLayout = $derived(
@@ -134,13 +138,20 @@
       isOnline(room.room) && !stage.together && (rtc.use.call || rtc.peers.length > 0),
     ),
     colors = $derived(singerColors(ui.theme.colors, stage.singers.length)),
-    /** 歌曲沒有分部時，歌詞和音符是大家的，不用某一位歌手的顏色 */ joint = $derived(
-      solo || (stage.prep?.parts.length ?? 0) < 2,
-    ),
+    /**
+     * When a song has no parts, lyrics and notes belong to everyone, so no particular singer's
+     * color is used
+     */
+    joint = $derived(solo || (stage.prep?.parts.length ?? 0) < 2),
     lyricColors = $derived(joint && !solo ? { ...colors, a: colors.all } : colors);
-  /** 線上房間一起唱：等待室、旁觀與成績用自己的畫面。 */
+  /**
+   * Singing together in an online room: waiting room, watching and results use their own screens.
+   */
   const together = $derived(stage.together);
-  /** 一起唱的成績畫面。留著快照，自己還在看或在聽合唱時，房間換到下一首也不會被蓋掉。 */
+  /**
+   * Result screen for singing together. A snapshot is kept, so it is not replaced when the room
+   * moves to the next song while you are still looking or listening to the ensemble.
+   */
   let round = $state.raw<Round | null>(null),
     early = $state(false),
     report = $state<{ busy(): boolean }>();
@@ -180,7 +191,9 @@
     }
     round = null;
   }
-  /** 旁觀時底部固定有一列，工具列由「更多」叫出來。 */
+  /**
+   * While watching there is always one row at the bottom, and the toolbar is opened with "More".
+   */
   const watching = $derived(stage.watching && singing);
   const dock = $derived(singing && !editing && (shown || panel !== null)),
     laneOn = $derived(layout.lane.visible && ui.pitch.style !== 'off' && laneable),
@@ -196,7 +209,10 @@
         : '',
     ),
     nearEnd = $derived(!!song && singing && stage.pos > song.duration_ms - 20000 && !!room.next);
-  /** 用自己的手機唱接力時，輪到自己要提醒。電視與電腦看名片就好。 */
+  /**
+   * When singing a relay with your own phone, you need a reminder of your turn. On a TV or computer
+   * the singer card is enough.
+   */
   const mine = $derived(
     stage.relay && matchMedia('(pointer: coarse)').matches
       ? (stage.singers.find((s) => s.profile && s.profile.id === session.me?.profile.id)
@@ -208,20 +224,25 @@
     return `left:${v.x * 100}%;top:${v.y * 100}%;width:${v.w * 100}%;height:${v.h * 100}%`;
   };
 
-  // 選歌時的音樂墊在準備畫面下面，開唱才收掉
+  // The music from song selection stays under the preparation screen and is removed only when
+  // singing starts.
   $effect(() =>
     previewer.staged(phase, room.current?.song.id, room.transport?.key ?? room.current?.key),
   );
-  // skin 的音效。同一個房間的其他螢幕也會進到這裡，只讓主要的那一個出聲
+  // The skin's sound effects. Other screens in the same room get here too, so only the main one
+  // makes sound.
   $effect(() => {
     if (stage.role !== 'mirror' && phase === 'ready') untrack(() => sound.play('start'));
   });
-  // ---- 控制列的顯示 ----
+  // ---- Control bar visibility ----
   function wake(ms = HIDE_MS) {
     shown = true;
     hideAt = performance.now() + ms;
   }
-  /** 滑鼠：移到畫面下方才顯示，離開就隱藏。鍵盤、觸控與手把用 wake 的時間。 */
+  /**
+   * Mouse: shown only when moved to the bottom of the screen, hidden on leaving. Keyboard, touch
+   * and gamepad use the time from wake.
+   */
   const pointer = new DockTimer();
   function hover(e: PointerEvent) {
     if (
@@ -271,7 +292,8 @@
   $effect(() => {
     if (singing && !watching && room.transport?.playing === false) wake();
   });
-  // 沒有歌詞的歌：前 10 秒在歌詞的位置說明，不讓人以為壞了
+  // Songs without lyrics: explain in the lyrics position for the first 10 seconds, so it does not
+  // look broken.
   $effect(() => {
     if (!singing || !stage.noChart) {
       wordless = false;
@@ -281,7 +303,8 @@
     const id = setTimeout(() => (wordless = false), 10_000);
     return () => clearTimeout(id);
   });
-  // 影片裡可能已經有字幕。第一次播放時問一次，之後在「外觀」更改
+  // The video may already have subtitles. Ask once on first playback; change it later under
+  // "Appearance".
   const ASKED = 'kara_subtitles_asked';
   let subsAsked = $state(
     (() => {
@@ -292,7 +315,10 @@
       }
     })(),
   );
-  /** 聲音在主機那邊：平常在畫面最下面說明，工具列出現時放進工具列，都不擋歌詞。 */
+  /**
+   * The sound is on the host: normally explained at the very bottom of the screen, and moved into
+   * the toolbar when that appears, never blocking the lyrics.
+   */
   const told = $derived(tells() && !editing);
   const askSubs = $derived(
     singing &&
@@ -310,7 +336,7 @@
     try {
       localStorage.setItem(ASKED, '1');
     } catch {
-      /* 私密瀏覽 */
+      /* Private browsing */
     }
     if (v !== ui.stage.subtitles) {
       ui.stage.subtitles = v;
@@ -318,7 +344,7 @@
     }
     wake();
   }
-  // 手機改了 Key 或速度：控制列沒有顯示時說一聲
+  // The phone changed key or speed: say so when the control bar is not shown.
   let tuned: { id: string; key: number; rate: number } | null = null;
   $effect(() => {
     const x = room.current,
@@ -341,11 +367,12 @@
         stage.notice('tune', t('stage.changed.rate', { n: Math.round(next.rate * 100) }));
     });
   });
-  // 通話需要處理的事（聲音被擋、被靜音、請我開麥克風）要看得到按鈕。
+  // Anything in the call that needs action (audio blocked, muted, asked to turn the microphone on)
+  // must have a visible button.
   $effect(() => {
     if (singing && (rtc.blocked || rtc.silenced || rtc.asked)) wake(6000);
   });
-  // ---- 畫布 ----
+  // ---- Canvas ----
   $effect(() => {
     if (!laneEl) return;
     const v = new LaneView(laneEl);
@@ -473,12 +500,18 @@
       delete (window as unknown as Record<string, unknown>).__stage;
     };
   });
-  /** 技巧次數放左邊；左邊已經有線上房間的排名時改放右邊。橫排放右邊時，跳過前奏的按鈕要往上讓。 */
+  /**
+   * Technique counts go on the left; when the online room ranking is already there, they go on the
+   * right. With a horizontal row on the right, the skip intro button must move up.
+   */
   const tallyLeft = $derived(ui.pitch.technique_side === 'left' && !boarded),
     tallyRight = $derived(
       !!tally.length && !tallyLeft && !portrait && ui.pitch.technique_style !== 'badge',
     );
-  /** 每位歌手目前的技巧次數。接力時人多又是同一隊，加在一起。 */
+  /**
+   * Current technique counts for each singer. In a relay there are many people on one team, so they
+   * are added together.
+   */
   function count(): Tally[] {
     const of = (l: Track[]) =>
         Object.fromEntries(
@@ -494,7 +527,10 @@
         ? [{ id: 'all', color: null, n: of(on) }]
         : on.map((x) => ({ id: x.part, color: colors[x.part], n: of([x]) }));
   }
-  /** 每秒五次就夠的狀態：輪到誰、間奏剩多久、報讀歌詞。 */
+  /**
+   * State for which five times a second is enough: whose turn it is, how long the break has left,
+   * lyrics for screen readers.
+   */
   function side(pos: number) {
     const p = stage.prep;
     if (!p) {
@@ -525,13 +561,16 @@
     if (s && s !== lineText) lineText = s;
   }
 
-  // ---- 操作 ----
-  /** 聲音由主機播放時，離開這個畫面不會讓歌停下來，由使用者決定。別的舞台還開著，或不能控制這首歌時，直接離開。 */
+  // ---- Actions ----
+  /**
+   * When the host plays the sound, leaving this screen does not stop the song, so the user decides.
+   * With another stage still open, or without control of this song, leave right away.
+   */
   const held = $derived(stage.role === 'native'),
     others = $derived(
       !!room.room?.members.some((m) => m.connected && m.kind === 'stage' && m.id !== room.memberId),
     );
-  /** 正在唱歌時先問；選擇暫停的話，歌會停在原地。 */
+  /** Ask first while a song is being sung; choosing to pause leaves the song where it is. */
   const leave = () => {
     if (!singing || stage.role === 'mirror' || !room.transport?.playing || stage.problem)
       void quit();
@@ -540,7 +579,10 @@
     else if (stageBack.leave === 'pause') void quit();
     else leaving = true;
   };
-  /** 聲音先淡出再離開；回到選歌頁時，從唱到的地方接著試聽。 */
+  /**
+   * Fade the sound out before leaving; back on the song selection page, the preview continues from
+   * where singing stopped.
+   */
   async function quit(pause = true) {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     const s = room.current?.song;
@@ -579,7 +621,8 @@
     if (stage.practice) stage.stopPractice();
     else room.send({ type: 'set_loop', loop_ms: null });
   }
-  // 從歌曲資料頁或成績頁的「練習」進來：?song=<id>&practice=<句子 id，或 1 表示第一句>。
+  // Entered through "Practice" on the song info page or result page: ?song=<id>&practice=<line id,
+  // or 1 for the first line>.
   let drill = query.get('practice');
   $effect(() => {
     const p = stage.prep;
@@ -611,7 +654,7 @@
     if (to !== undefined) stage.seek(to);
     else if (d < 0) stage.seek(0);
   }
-  /** 開關原唱；記住關閉前的音量。 */
+  /** Toggle the original vocals; remembers the volume before turning off. */
   let leadWas = 0.8;
   function toggleLead() {
     const tr = room.transport;
@@ -621,7 +664,7 @@
     room.send({ type: 'set_mix', mix: { ...$state.snapshot(tr.mix), lead: on ? 0 : leadWas } });
   }
   const cycle = <T,>(l: readonly T[], v: T) => l[(l.indexOf(v) + 1) % l.length];
-  /** 這個畫面的主要按鈕；正在退場的畫面不算。 */
+  /** The primary button of this screen; screens that are exiting do not count. */
   const main = () =>
     [...(root?.querySelectorAll<HTMLElement>('[data-primary] :is(button, a)') ?? [])].find(
       (x) => !x.closest('[inert]'),
@@ -760,7 +803,10 @@
     locked = $derived(
       stage.st.locked && !!stage.engine && phase !== 'idle' && stage.engine.kind === 'browser',
     );
-  /** 點畫面：先叫出控制列；捲動歌詞時點某一句就跳到那裡。 */
+  /**
+   * Tapping the screen: first bring up the control bar; while scrolling lyrics, tapping a line
+   * jumps there.
+   */
   function tap(e: PointerEvent) {
     if (
       !singing ||
@@ -1020,14 +1066,20 @@
           </Button>
         </div>{/if}
       {#if !stage.practice && !editing}{const left = $derived(tallyLeft),
-          /* 直排只放右邊：左邊會蓋住唱過的音和捲動的歌詞 */ aside = $derived(
-            ui.pitch.technique_style === 'badge' && !portrait && !left,
-          ),
+          /*
+           * A vertical column goes only on the right: on the left it would cover sung notes and
+           * scrolling lyrics.
+           */
+          aside = $derived(ui.pitch.technique_style === 'badge' && !portrait && !left),
           row = $derived(!!tally.length && !aside)}
         {const top = $derived(
             `${Math.max(0.2, layout.lyrics.visible ? layout.lyrics.y : 0.7) * 100}%`,
           ),
-          /* 工具列出現時留在原位；歌詞往上移太多、會碰到這裡時先收起來 */ up = $derived(
+          /*
+           * Stays in place when the toolbar appears; hidden when the lyrics move up so far that
+           * they would hit it.
+           */
+          up = $derived(
             portrait && lyricLayout !== 'scroll'
               ? 'translateY(8px)'
               : 'translateY(calc(-100% - 12px))',
@@ -1180,7 +1232,10 @@
   .screen.told {
     bottom: clamp(44px, 6vh, 60px);
   }
-  /* 舞台依畫面大小縮放文字與控制項，所以在這裡重新計算尺寸變數，不改全域設定 */
+  /*
+   * The stage scales text and controls to the screen size, so size variables are recomputed here
+   * without changing global settings.
+   */
   .stage {
     position: fixed;
     inset: 0;
@@ -1279,7 +1334,7 @@
     background: var(--accent);
     transform-origin: 0;
   }
-  /* 有通話時，成員列在最上面，其他內容往下讓出位置 */
+  /* During a call the member row is on top, and other content moves down to make room. */
   .screen {
     position: absolute;
     inset: 0;
@@ -1287,7 +1342,10 @@
   .play {
     overflow: hidden;
   }
-  /* 開唱：音高從上面、歌詞從下面進來，歌名與演唱者最後淡入 */
+  /*
+   * Singing starts: pitch enters from the top and lyrics from the bottom, and the title and singers
+   * fade in last.
+   */
   .play > canvas.el {
     animation: lane-in 0.7s 0.12s var(--ease) both;
   }
@@ -1348,7 +1406,10 @@
   .load {
     top: 50%;
   }
-  /* 間奏倒數放在右下角、進度線上方，不擋影片中央 */
+  /*
+   * The break countdown goes at the bottom right above the progress line, not blocking the middle
+   * of the video.
+   */
   .rest {
     position: absolute;
     right: 3%;
@@ -1402,7 +1463,10 @@
   .portrait .seat {
     top: calc(8px + env(safe-area-inset-top));
   }
-  /* 放在控制列的感應範圍上面，滑鼠移過來時不會先叫出控制列 */
+  /*
+   * Placed above the control bar's trigger area, so moving the mouse to it does not bring up the
+   * control bar first.
+   */
   .jump {
     position: absolute;
     right: 3%;
@@ -1432,7 +1496,7 @@
     text-align: center;
     text-shadow: 0 1px 10px rgb(0 0 0 / 0.7);
   }
-  /* 電視從三公尺外看：1080p 時文字至少 28px */
+  /* TVs are viewed from three meters away: text at least 28px at 1080p. */
   @media (min-width: 900px) and (min-height: 600px) {
     :global(:root:has(main.stage)) {
       --toast-bottom: 15vh;

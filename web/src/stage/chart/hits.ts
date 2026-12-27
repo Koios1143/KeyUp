@@ -1,16 +1,21 @@
 import type { Note, Part, PitchFrame, Technique, TechniqueHit } from '@/lib/api/types';
 import { noteNear, visibleNotes, type Prepared } from './prepare';
 
-/** 誤差（半音）→ 0–1 的準確度，只用來決定音符上色，不是正式分數。 */
+/** Error (semitones) → accuracy from 0 to 1, used only to color notes, not the official score. */
 export const credit = (semitones: number) => {
   const c = Math.abs(semitones);
   return c <= 0.5 ? 1 : Math.max(0, 1.5 - c);
 };
 
-/** 決定要把歌聲移幾個八度畫在譜上。唱得高或低一個八度都算對，但不能每一格亂跳，所以要連續一段時間才換。 */
+/**
+ * Decides how many octaves to shift the singing when drawing it on the pitch guide. Singing an
+ * octave higher or lower counts as correct, but it must not jump every frame, so it changes only
+ * after holding for a while.
+ */
 export class OctaveFold {
   octave = 0;
-  /** 覺得該換八度，但還沒確定 */ get unsure() {
+  /** An octave change seems due but is not yet certain */
+  get unsure() {
     return this.held > 0;
   }
   private want = 0;
@@ -22,7 +27,7 @@ export class OctaveFold {
       this.started = true;
       this.octave = o;
     }
-    // 只差一點點就在分界上時不換
+    // Do not change when it is only marginally past the boundary.
     if (o !== this.octave && Math.abs(midi + this.octave * 12 - ref) > 7) {
       if (o === this.want) this.held += dt;
       else {
@@ -42,23 +47,44 @@ export class OctaveFold {
   }
 }
 
-/** 演唱時顯示的技巧。長音幾乎每句都有，只在成績裡列出。 */
+/**
+ * Techniques shown while singing. Sustained notes occur in almost every line, so they are listed
+ * only in the results.
+ */
 export const SHOWN = ['vibrato', 'scoop', 'kobushi', 'fall'] as const satisfies Technique[];
 export type Shown = (typeof SHOWN)[number];
-export type Mark = { kind: Shown; a: number; b: number; /** 知道的時候唱到哪裡 */ at: number };
+export type Mark = {
+  kind: Shown;
+  a: number;
+  b: number;
+  /** Where the singing is, when known */
+  at: number;
+};
 export type Hit = { a: number; b: number; c: number };
-export type TrailPoint = { t: number; /** 已折到譜面八度並扣掉移調；NaN 為沒唱 */ m: number };
-/** 歌聲連續這麼久才畫出來；更短的多半是雜音或一時聽錯八度。畫出來時從頭補上，不會少一截。 */
+export type TrailPoint = {
+  t: number;
+  /** Folded to the chart's octave with the key change removed; NaN where nothing was sung */
+  m: number;
+};
+/**
+ * The singing is drawn only after it has lasted this long; anything shorter is mostly noise or a
+ * momentary octave error. Once drawn, it is filled in from the start, so nothing is missing.
+ */
 const SURE = 30;
-/** 一位歌手的即時軌跡與每個音的命中區段。重唱同一段時會覆寫。 */
+/**
+ * One singer's live trace and the hit ranges of each note. Singing the same passage again
+ * overwrites them.
+ */
 export class Track {
   readonly hits = new Map<Note, Hit[]>();
   readonly trail: TrailPoint[] = [];
-  /** 唱到現在的技巧，依時間排列 */ marks: Mark[] = [];
+  /** Techniques sung so far, ordered by time */
+  marks: Mark[] = [];
   last = NaN;
   private fold = new OctaveFold();
   private ref: number | null = null;
-  /** 正在唱的這一段：起點、上一格，和還沒畫出來的點 */ private run: {
+  /** The stretch being sung: its start, the previous frame, and the points not yet drawn */
+  private run: {
     from: number;
     t: number;
     raw: number;
@@ -110,7 +136,10 @@ export class Track {
       }
     }
   }
-  /** 一個人唱全部的句子時，這個音沒唱到是因為在唱同時的另一句。這樣不算沒唱到。 */
+  /**
+   * When one person sings all lines, this note was missed because they were singing the other
+   * simultaneous line. It does not count as missed.
+   */
   elsewhere(n: Note): boolean {
     const r = this.scorePart === 'all' ? this.chart.rivals.get(n) : undefined;
     if (!r) return false;
@@ -119,7 +148,10 @@ export class Track {
       own = sung(r.own);
     return r.others.some((o) => sung(o) > own);
   }
-  /** 音高突然跳開又馬上回來的幾格不畫，免得譜面最上面和最下面出現碎點。 */
+  /**
+   * A few frames where the pitch suddenly jumps away and right back are not drawn, to avoid specks
+   * at the top and bottom of the pitch guide.
+   */
   private settle(p: TrailPoint, raw: number, gap: number) {
     let r = this.run;
     if (!r || p.t - r.t > Math.max(60, gap * 2) || Math.abs(raw - r.raw) > 5)
@@ -132,7 +164,10 @@ export class Track {
     for (const w of r.wait) w.p.m = w.raw + up;
     r.wait.length = 0;
   }
-  /** 記下偵測到的技巧。同一次可能收到兩遍，判斷方式和 kara-dsp 相同。 */
+  /**
+   * Record the detected techniques. The same one may arrive twice; it is matched the same way as in
+   * kara-dsp.
+   */
   mark(hits: TechniqueHit[]) {
     for (const h of hits) {
       const kind = SHOWN.find((k) => k === h.kind);
@@ -142,7 +177,7 @@ export class Track {
       this.marks.sort((x, y) => x.a - y.a);
     }
   }
-  /** 位置跳回去：之後的命中要重新唱，之前的保留。 */
+  /** The position jumped back: hits after it must be sung again, earlier ones are kept. */
   clearFrom(t: number) {
     this.marks = this.marks.filter((m) => m.b < t);
     for (const [n, h] of this.hits)

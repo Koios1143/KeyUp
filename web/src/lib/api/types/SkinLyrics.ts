@@ -2,26 +2,26 @@
 import type { LyricLayout } from "./LyricLayout";
 
 /**
- * 歌詞。沒寫的欄位用使用者自己的設定。
+ * Lyrics. Fields not written use the user's own settings.
  */
 export type SkinLyrics = { layout?: LyricLayout | null, scale?: number | null, 
 /**
- * 外框粗細，0–20。
+ * Outline thickness, 0-20.
  */
 outline?: number | null, outline_color?: string | null, 
 /**
- * 還沒唱的字。
+ * Characters not sung yet.
  */
 unsung?: string | null, 
 /**
- * 還沒唱的字的不透明度，0–1。
+ * Opacity of characters not sung yet, 0-1.
  */
 idle_opacity?: number | null, 
 /**
- * 唱過的字。沒寫時是演唱者的顏色。
+ * Characters already sung. When not written, the singer's color.
  */
 sung?: string | null, 
 /**
- * 字後面的陰影。
+ * Shadow behind the characters.
  */
 shadow?: boolean | null, };

@@ -1,7 +1,8 @@
-//! 邀請連結：把一個只給通道用的監聽埠接到外面，並一直確認外面真的連得到。
-//!
-//! 通道從 127.0.0.1 連進來，和坐在主機前的人看起來一樣，所以另外開一個埠。從那裡進來的一律是外面的人，
-//! 見 [`crate::security::Peer::of`]。只在有線上房間時開著。
+//! Invite link: connect a tunnel-only listener to the outside and keep confirming that it is really
+//! reachable from outside.
+//! The tunnel connects from 127.0.0.1, which looks the same as someone sitting at the host, so a
+//! separate port is opened. Everyone coming in through it is an outsider, see
+//! [`crate::security::Peer::of`]. Open only while there are online rooms.
 use crate::{
     error::{ApiResult, AppError},
     net,
@@ -18,7 +19,8 @@ use std::{
 use tokio::{task::JoinSet, time::Instant};
 use tokio_util::sync::CancellationToken;
 
-/// 標記從通道進來的要求，並記著目前的主機名稱。網址還沒確定時誰都進不來。
+/// Marks requests coming through the tunnel and remembers the current host name. Nobody can get in
+/// while the URL is not yet settled.
 #[derive(Clone, Default)]
 pub struct Through(Arc<RwLock<Option<String>>>);
 impl Through {
@@ -34,22 +36,22 @@ impl Through {
     }
 }
 
-/// 各步驟等多久。測試時縮短。
+/// How long each step waits. Shortened in tests.
 #[derive(Clone, Copy)]
 pub struct Pace {
-    /** 等對方給網址 */
+    /** Waiting for the other side to give a URL */
     pub announce: Duration,
-    /** 有網址後過多久才第一次確認 */
+    /** How long after getting a URL before the first check */
     pub first: Duration,
-    /** 有網址後等通道接上，接上後再等它連得到 */
+    /** After getting a URL, wait for the tunnel to connect, then for it to be reachable */
     pub settle: Duration,
     pub retry: Duration,
-    /** 正常時多久確認一次 */
+    /** How often to check when all is well */
     pub watch: Duration,
     pub rooms: Duration,
-    /** 比這更快結束的失敗通常再試就好 */
+    /** A failure that ends faster than this usually just needs a retry */
     pub brief: Duration,
-    /** 重新啟動前等多久，每次加倍 */
+    /** How long to wait before restarting, doubling each time */
     pub rest: Duration,
 }
 impl Default for Pace {
@@ -67,7 +69,8 @@ impl Default for Pace {
         }
     }
 }
-/// 連續幾次沒有回應才說有問題；再到幾次就重新建立。
+/// How many consecutive unanswered checks before reporting a problem; this many more and it is
+/// recreated.
 const MISSES: (u32, u32) = (3, 12);
 
 #[derive(Default)]
@@ -86,10 +89,10 @@ impl Default for Tunnel {
     }
 }
 
-/// 沒辦法繼續的原因與細節。
+/// Why it cannot continue, with details.
 type Trouble = (LinkProblem, Option<String>);
 enum End {
-    /** 房主關掉，或房間都關了 */
+    /** The room owner closed it, or all rooms are closed */
     Closed,
     Lost {
         why: Trouble,
@@ -110,11 +113,11 @@ impl Tunnel {
     pub fn active(&self) -> bool {
         self.state().run.is_some()
     }
-    /// 只有這台答得出來，用來確認網址連到的是自己。
+    /// Only this computer can answer, used to confirm that the URL leads to itself.
     pub fn proof(&self, nonce: &str) -> String {
         sha256_hex(&[&self.secret[..], nonce.as_bytes()].concat())
     }
-    /// 只有這一次開啟還有效時才改。
+    /// Change only while this particular opening is still current.
     fn set(&self, app: &App, id: u64, f: impl FnOnce(&mut LinkStatus)) {
         let mut g = self.state();
         if g.id != id || g.run.is_none() {
@@ -126,7 +129,7 @@ impl Tunnel {
             app.info.notify_one();
         }
     }
-    /// 關閉。沒有開著也可以呼叫。
+    /// Close. Can be called even when not open.
     pub fn stop(&self, app: &App) {
         let mut g = self.state();
         if let Some(c) = g.run.take() {
@@ -158,7 +161,8 @@ fn rooms_open(app: &App) -> bool {
     app.rooms.all().iter().any(|r| !r.is_local)
 }
 
-/// 開始建立連結並立即返回，進度從 `status` 看。`download` 是房主看過要下載什麼並同意了。
+/// Start creating the link and return immediately; watch progress from `status`. `download` means
+/// the room owner saw what would be downloaded and agreed.
 pub async fn start(app: &AppState, download: bool) -> ApiResult<LinkStatus> {
     if app.tunnel.active() {
         return Ok(app.tunnel.status());
@@ -189,7 +193,7 @@ pub async fn start(app: &AppState, download: bool) -> ApiResult<LinkStatus> {
     };
     let (a, id, status) = (app.clone(), g.id, g.status.clone());
     app.spawn(async move {
-        // 不論怎麼結束，監聽埠都要跟著關。
+        // However it ends, the listener must close with it.
         let _end = cancel.clone().drop_guard();
         let r = attend(&a, id, &cancel, program).await;
         if let Err((p, d)) = &r {
@@ -240,7 +244,8 @@ async fn attend(
         tracing::info!("invite link lost: {why:?}");
         known |= ready;
         tries = if ready && began.elapsed() > Duration::from_secs(60) { 1 } else { tries + 1 };
-        // 被限制次數時再試只會更久；從來沒成功過又等了很久時早點說明原因。
+        // When rate limited, retrying only makes it longer; if it never succeeded and has waited a
+        // long time, explain why early.
         if why.0 == LinkProblem::Busy
             || tries
                 > if known {
@@ -288,14 +293,14 @@ async fn once(
         tokio::select! {
             () = cancel.cancelled() => return End::Closed,
             r = &mut run => {
-                // 結束前最後幾行說明了原因。
+                // The last few lines before exiting explain why.
                 while let Ok(e) = rx.try_recv() { if let LinkEvent::Trouble(p, d) = e { trouble = Some((p, d)); } }
                 let (p, d) = trouble.unwrap_or_else(|| (LinkProblem::Stopped, r.err().map_or_else(|| "the program ended".into(), |e| e.message)));
                 return End::Lost { why: (p, Some(d)), ready };
             }
             Some(e) = rx.recv() => match e {
                 LinkEvent::Url(u) => {
-                    // 先讓這個名稱進得來，從外面確認時才會有回應。
+                    // Let this name in first, so checks from outside get an answer.
                     host.set(url::Url::parse(&u).ok().and_then(|u| u.host_str().map(str::to_string)));
                     (url, limit, next) = (Some(u), Instant::now() + pace.settle, Some(Instant::now() + pace.first));
                 }
@@ -319,7 +324,8 @@ async fn once(
                     Err(p) if ready => {
                         misses += 1;
                         next = Some(now + (pace.watch / 3).max(pace.retry));
-                        // 工具會自己重新連線，網址不變，所以留著網址等一會兒。
+                        // The tool reconnects by itself and the URL does not change, so keep the
+                        // URL and wait a while.
                         if misses == MISSES.0 { app.tunnel.set(app, id, |s| (s.state, s.problem) = (LinkState::Failed, Some(p))); }
                         if misses >= MISSES.1 { return End::Lost { why: (p, None), ready }; }
                     }
@@ -330,7 +336,7 @@ async fn once(
     }
 }
 
-/// 從外面連 `url`，確認回答的是這台。
+/// Connect to `url` from outside and confirm that this computer answers.
 pub async fn ask(app: &AppState, url: &str, quick: bool) -> Result<(), LinkProblem> {
     let nonce = hex(&random_bytes::<16>());
     let said = app.services.link.ask(url, &nonce, quick).await?;

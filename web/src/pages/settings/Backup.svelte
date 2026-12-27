@@ -85,7 +85,10 @@
     reading = false;
     if (file) file.value = '';
   }
-  /** 帳號、成績與設定都可能變了，重新讀取這一頁與自己的資料。 */
+  /**
+   * Accounts, scores and settings may all have changed, so reload this page and the user's own
+   * data.
+   */
   async function renew() {
     await Promise.allSettled([session.refresh(), store.load(), session.reload(), load()]);
   }
@@ -98,7 +101,7 @@
       toast(errorText(e, RESTORE_ERRORS()), 'bad');
     }
   }
-  /** 錯誤顯示在表單最下方，捲到看得見的位置。 */
+  /** The error is shown at the bottom of the form; scroll it into view. */
   function fail(text: string) {
     error = text;
     void tick().then(() => form?.scrollIntoView({ block: 'end' }));

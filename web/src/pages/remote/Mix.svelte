@@ -8,7 +8,8 @@
 
   let { disabled = false }: { disabled?: boolean } = $props();
   const KEYS: (keyof Mix)[] = ['instrumental', 'lead', 'backing', 'mic'];
-  // 拖曳時以手上的值為準，避免廣播回來的舊值讓滑桿跳動。
+  // While dragging, the value in hand wins, so that stale values broadcast back do not make the
+  // slider jump.
   let mine = $state<Mix | null>(null),
     timer: ReturnType<typeof setTimeout> | undefined,
     sent = 0,

@@ -1,4 +1,7 @@
-<!-- skin 管理：左邊清單、中間預覽、右邊各部分的開關，下面決定套用在哪裡。 -->
+<!--
+  Skin management: list on the left, preview in the middle, part toggles on the right, and where to
+  apply it below.
+-->
 <script lang="ts">
   import { ArrowLeft, Check, Download, Pencil, Plus, Trash2, Upload } from '@lucide/svelte';
   import { onMount } from 'svelte';
@@ -28,7 +31,9 @@
     items = $derived<(Skin | null)[]>([null, ...skin.list.items]),
     mine = $derived(prefs.ui.skin),
     host = $derived(skin.list.active);
-  /** 正在看的 skin；空字串是內建。第一次打開時是正在使用的那一個。 */
+  /**
+   * The skin being viewed; an empty string is the built-in one. On first open it is the one in use.
+   */
   const at = $derived(router.query.get('id') ?? skin.choice.id ?? ''),
     cur = $derived(skin.list.items.find((s) => s.id === at) ?? null),
     editing = $derived(!!cur && owner && router.query.has('edit'));
@@ -38,7 +43,10 @@
     over = $state(0),
     asking = $state(false),
     loose = $state.raw<Record<string, SkinPart[]>>({});
-  /** 關掉的部分：正在使用時改的是那個選擇，還沒使用時先記在這一頁。 */
+  /**
+   * Parts turned off: when in use, changes apply to that choice; when not yet in use, they are kept
+   * on this page first.
+   */
   const off = $derived<SkinPart[]>(
       !cur ? [] : onMe ? mine!.off : onHost ? host.off : (loose[cur.id] ?? []),
     ),
@@ -49,7 +57,7 @@
     void skin.load();
   });
   let rail = $state<HTMLElement>();
-  /** 手機上清單是橫的，選到的要捲進來。 */
+  /** On phones the list is horizontal, so scroll the selected one into view. */
   $effect(() => {
     void [at, items.length, rowW];
     const li = rail?.querySelector('.on')?.parentElement;
@@ -73,7 +81,7 @@
     else if (onHost) skin.forMe(c);
     else loose = { ...loose, [cur.id]: next };
   }
-  /** 再按一次正在使用的就是不用了。 */
+  /** Pressing the one in use again stops using it. */
   const forHost = () =>
     guard(async () => {
       const use = !onHost || !cur;
@@ -161,7 +169,7 @@
         corner(rowH, prefs.ui.theme.radius_px + 2),
       ),
     );
-  /** 上下鍵換一個，和選歌一樣。 */
+  /** Up and down keys move to another, as in song selection. */
   function arrows(e: KeyboardEvent) {
     const d = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
     if (!d) return;

@@ -163,7 +163,8 @@ impl VoiceChain {
     pub fn new(sample_rate: f32) -> Self {
         Self { inner: dsp::voice::VoiceChain::new(sample_rate) }
     }
-    /// VoiceFx JSON; missing fields take their defaults. Changes glide, so this can follow a slider.
+    /// VoiceFx JSON; missing fields take their defaults. Changes glide, so this can follow a
+    /// slider.
     #[wasm_bindgen(js_name = setFx)]
     pub fn set_fx(&mut self, fx: &str) -> Result<(), JsError> {
         self.inner.set_fx(&parse("fx", fx)?);

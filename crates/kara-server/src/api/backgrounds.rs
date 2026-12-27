@@ -1,6 +1,7 @@
-//! 輪播背景：歌曲沒有畫面時，舞台播放房主準備的圖片與影片。
+//! Rotating background: when a song has no picture, the stage plays images and videos prepared by
+//! the owner.
 //!
-//! 檔案與清單都在 `backgrounds/`。清單是 `list.json`，依播放順序。
+//! The files and the list are both in `backgrounds/`. The list is `list.json`, in playback order.
 use super::{Body, uploads};
 use crate::{
     containers::{self, Kind},
@@ -25,10 +26,10 @@ use std::{
 
 pub const MAX_FILE: u64 = 500 << 20;
 pub const MAX_ITEMS: usize = 200;
-/// 圖片長邊的上限。
+/// Upper limit of the long side of an image.
 const MAX_SIDE: u32 = 3840;
 const LIST: &str = "list.json";
-/// 讀不出來的清單改成這個名字；它還在時不清理檔案。
+/// An unreadable list is renamed to this; while it exists, files are not cleaned up.
 const BAD: &str = "list.bad.json";
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -42,7 +43,8 @@ pub struct Store {
     items: Mutex<Vec<Stored>>,
 }
 impl Store {
-    /// 清單裡沒有檔案的項目，與清單外的檔案（上次中斷留下的）都清掉。
+    /// Removes list entries that have no file, and files that are not in the list (left over from
+    /// an interrupted run).
     pub fn open(data: &FsPath) -> Self {
         let dir = data.join("backgrounds");
         let mut items: Vec<Stored> = match crate::library::read_json(&dir.join(LIST)) {
@@ -70,7 +72,7 @@ impl Store {
     pub fn list(&self) -> Vec<BackgroundItem> {
         self.lock().iter().map(|s| s.item.clone()).collect()
     }
-    /// 改完先存檔，存檔失敗時清單不變。
+    /// Saves after changing; the list stays unchanged if saving fails.
     fn edit<T>(&self, f: impl FnOnce(&mut Vec<Stored>) -> ApiResult<T>) -> ApiResult<T> {
         let mut g = self.lock();
         let mut new = g.clone();
@@ -146,7 +148,7 @@ pub async fn add(
         return Err(limit());
     }
     let bad = |e: axum::extract::multipart::MultipartError| AppError::invalid(e.body_text());
-    // 整個請求的長度，比檔案多幾百位元組。
+    // Length of the whole request, a few hundred bytes more than the file.
     let announced = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
@@ -167,7 +169,8 @@ pub async fn add(
             uploads::hold(&app, me.id.clone(), me.role, MAX_FILE, announced, field.map_err(bad))
                 .await?;
         let (a, name) = (app.clone(), if name.is_empty() { "background".into() } else { name });
-        // 轉檔可能要好幾分鐘。畫面關掉或代理先放棄時仍然做完，完成後從通知得知。
+        // Conversion may take several minutes. It still finishes when the screen is closed or a
+        // proxy gives up first, and completion is learned from a notification.
         let work = app.tasks.spawn(async move {
             let item = keep(&a, name, up.file()).await?;
             drop(up);
@@ -181,9 +184,10 @@ pub async fn add(
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(AppError::internal)
 }
-/// 轉檔很吃記憶體，一次只做一個。
+/// Conversion uses a lot of memory, so only one at a time.
 static CONVERT: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-/// 轉成瀏覽器都能播的 MP4，放在原檔旁邊。沒有 FFmpeg 時，只接受瀏覽器本來就認得的格式，原樣使用。
+/// Converts to an MP4 that all browsers can play, placed next to the original. Without FFmpeg, only
+/// formats browsers already support are accepted and used as they are.
 async fn convert(app: &AppState, from: PathBuf, kind: Kind) -> ApiResult<(PathBuf, Kind)> {
     let to = from.with_file_name("converted");
     let r = {
@@ -199,7 +203,7 @@ async fn convert(app: &AppState, from: PathBuf, kind: Kind) -> ApiResult<(PathBu
         Err(e) => Err(e.into()),
     }
 }
-/// 檢查內容、轉換格式，再加到清單最後。
+/// Checks the content, converts the format, then appends it to the list.
 async fn keep(app: &AppState, name: String, from: PathBuf) -> ApiResult<BackgroundItem> {
     let p = from.clone();
     let kind = blocking(move || containers::sniff(&p)).await??.ok_or_else(unsupported)?;
@@ -298,7 +302,7 @@ pub async fn remove(
         Ok(l.remove(i))
     })?;
     app.backgrounds_changed();
-    // 可能還有畫面在播，刪不掉時稍後再試。
+    // A screen may still be playing it; if it cannot be deleted, try again later.
     uploads::sweep(app.background_files.dir.join(gone.file));
     Ok(StatusCode::NO_CONTENT)
 }

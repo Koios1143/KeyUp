@@ -1,4 +1,4 @@
-//! 記錄檔與當機記錄，都在 `<data>/logs`，不會傳到外部。
+//! Log files and crash logs, both in `<data>/logs`. They are never sent anywhere.
 use std::{
     backtrace::Backtrace,
     fs::{File, OpenOptions},
@@ -61,7 +61,8 @@ fn hook(dir: PathBuf) {
         let path = dir.join(format!("crash-{}.log", now.format("%Y%m%d-%H%M%S%3f")));
         let saved = write(&path, &text).is_ok();
         prune(&dir);
-        // 背景執行緒出錯時伺服器仍可繼續；主執行緒出錯代表視窗即將關閉，要讓使用者知道。
+        // The server can carry on when a background thread fails; a failure on the main thread
+        // means the window is about to close, so the user has to be told.
         if std::thread::current().id() == main {
             let at = if saved {
                 format!(

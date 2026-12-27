@@ -20,8 +20,8 @@ const SITE: Site = Site {
     guarded: true,
 };
 
-/// Any other site yt-dlp can read. Addresses on the local network are refused, also when a site redirects to them:
-/// yt-dlp reaches the internet only through [`crate::guard`].
+/// Any other site yt-dlp can read. Addresses on the local network are refused, also when a site
+/// redirects to them: yt-dlp reaches the internet only through [`crate::guard`].
 #[derive(Clone)]
 pub struct GenericSource(Arc<Shared>);
 

@@ -1,4 +1,4 @@
-<!-- 選歌曲列的樣式。每個選項都是真的歌曲列，用曲庫裡的歌。 -->
+<!-- Choose the song row style. Every option is a real song row, using songs from the library. -->
 <script lang="ts">
   import { onMount } from 'svelte';
   import { api, type Song } from '@/lib/api';

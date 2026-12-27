@@ -4,7 +4,10 @@
   import Button from '@/lib/ui/Button.svelte';
   import { keyText } from '@/lib/ui/format';
   import Slider from '@/lib/ui/Slider.svelte';
-  /** `rated`：能不能改速度。一起唱時速度大家共用，只有主持人能改。 */
+  /**
+   * `rated`: whether speed can be changed. When singing together the speed is shared, and only the
+   * room host can change it.
+   */
   let { can, rated = can }: { can: boolean; rated?: boolean } = $props();
   const tr = $derived(room.transport),
     RATES = [0.75, 0.9, 1, 1.1, 1.25];

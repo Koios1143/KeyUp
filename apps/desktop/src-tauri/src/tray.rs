@@ -1,4 +1,5 @@
-//! 系統匣圖示，預設關閉，由使用者在選項中開啟。狀態改變時整份重建，內容永遠與實際一致。
+//! The tray icon, off by default and turned on by the user in the options. It is rebuilt as a whole
+//! when the state changes, so its content always matches reality.
 use crate::{
     commands,
     shell::{self, get},
@@ -35,7 +36,7 @@ fn create(app: &AppHandle) -> tauri::Result<()> {
     b.build(app)?;
     Ok(())
 }
-/// 依偏好建立、更新或移除圖示。
+/// Creates, updates or removes the icon according to the preferences.
 pub fn refresh(app: &AppHandle) {
     let a = app.clone();
     let _ = app.run_on_main_thread(move || {

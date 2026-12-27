@@ -69,11 +69,13 @@
     scenario: Scenario;
     name: string;
     hadPin: boolean;
-    /** 空白代表建議的方式 */ way: Local | '';
+    /** Empty means the recommended way */
+    way: Local | '';
     langs: Lang[];
     later: boolean;
     ids: string[];
-    /** 工作分給幾台電腦；否則全部在這台 */ split: boolean;
+    /** Split the work across several computers; otherwise everything runs on this one */
+    split: boolean;
     songsAt: 'here' | 'other';
     workAt: Place;
     openLibrary: boolean;
@@ -133,7 +135,7 @@
     head = $state<HTMLElement>(),
     more = $state(false),
     view = $state<HTMLElement>();
-  /** 底部還有沒看到的內容時，在下一步旁邊提示。 */
+  /** When there is unseen content at the bottom, hint next to the next step button. */
   const look = () => {
     more = document.documentElement.scrollHeight - innerHeight - scrollY > 40;
   };
@@ -154,18 +156,21 @@
     at = $derived(steps.indexOf(d.step)),
     remote = $derived(!!status && !status.allowed),
     shared = $derived(d.scenario !== 'personal');
-  /** 交給歌曲庫那台，只有在歌曲也存放在那裡時才成立。 */
+  /** Handing it to the library host only applies when songs are also stored there. */
   const songsAt = $derived(d.split ? d.songsAt : 'here'),
     workAt = $derived<Place>(
       !d.split || (d.workAt === 'library' && d.songsAt === 'here') ? 'here' : d.workAt,
     );
-  /** 沒有合適的顯示卡時多一個選項：只用簡易模式。 */
+  /** Without a suitable GPU there is one more option: simple mode only. */
   const weak = $derived(!!hw && (hw.recommended_tier === 'light' || hw.recommended_tier === 'off')),
     via = $derived<Via>(workAt !== 'here' ? 'host' : weak && d.simple ? 'simple' : '');
   const chosen = $derived(
     opt?.presets.find((p) => (d.way ? p.id === d.way : p.recommended) && !p.blocked),
   );
-  /** 交給另一台或只用簡易模式時不需要模型，但播放與搜尋仍要用到工具。 */
+  /**
+   * No models are needed when handing off to another computer or using simple mode only, but
+   * playback and search still need the tools.
+   */
   const way = $derived<Local>(via ? 'off' : (chosen?.id ?? 'off')),
     plan = $derived(plans[way]),
     todo = $derived(toGet(plan?.items ?? [])),
@@ -204,7 +209,7 @@
       tag: total('off'),
     },
   ]);
-  /** 大小與清單依語言變化，由伺服器計算。 */
+  /** Sizes and lists vary by language and are computed by the server. */
   let asked = 0;
   async function load(langs: Lang[]) {
     const mine = ++asked;
@@ -238,7 +243,10 @@
     paired = $state<string[]>([]),
     pairFailed = $state(false),
     songs = $state<number | null>(null);
-  /** 配對要等帳號建立後才能進行，這裡只檢查格式。兩欄都留空表示之後再連。 */
+  /**
+   * Pairing has to wait until the account is created, so only the format is checked here. Leaving
+   * both fields empty means connecting later.
+   */
   function hostOk(h: Host, used: boolean) {
     h.addrError = h.codeError = null;
     if (!used || (!h.addr.trim() && !h.code.trim())) return true;
@@ -281,7 +289,7 @@
     try {
       sessionStorage.setItem(KEY, JSON.stringify(s));
     } catch {
-      /* 無法保存時重新整理會從頭開始 */
+      /* When it cannot be saved, reloading starts over from the beginning. */
     }
   });
   onMount(async () => {
@@ -296,7 +304,7 @@
     status = await get<Status>('/setup').catch(() => null);
     if (remote && !(d.setupCode && (await check()))) d.step = 'code';
     else if (d.step === 'code') d.step = 'scenario';
-    // PIN 不寫入瀏覽器儲存空間，重新整理後要再輸入。
+    // The PIN is not written to browser storage, so it must be entered again after a reload.
     if (d.hadPin && steps.indexOf(d.step) > 1) {
       d.step = 'owner';
       lost = true;
@@ -322,7 +330,8 @@
     await devices.load(n);
     if (n && devices.failed) await devices.load(false);
   }
-  // 取得權限後先選好預設麥克風，讓音量立即有反應；使用者改過就不再動。
+  // Select the default microphone as soon as permission is granted so the level meter responds
+  // right away; leave it alone once the user has changed it.
   let picked = !!stored?.mic;
   $effect(() => {
     if (d.step !== 'audio' || picked || (!devices.native && devices.access !== 'granted')) return;
@@ -407,7 +416,10 @@
     if (to) show(to);
     else finish();
   }
-  /** 重新設定時曲庫可能已經有歌，完成頁的說明與主要按鈕依此決定。 */
+  /**
+   * When setting up again the library may already have songs; the text and primary button on the
+   * finish page depend on this.
+   */
   const count = () =>
     api.songs({ limit: 1 }).then(
       (r) => {
@@ -419,7 +431,7 @@
     const to = steps[at - 1];
     if (to) show(to);
   };
-  /** 帳號建立後伺服器可能重新開啟連接埠，短暫失敗時重試。 */
+  /** After the account is created the server may reopen the port, so retry on a brief failure. */
   async function again<T>(f: () => Promise<T>): Promise<T> {
     for (let i = 0; ; i++) {
       try {
@@ -435,7 +447,7 @@
     busy = true;
     error = null;
     try {
-      // 伺服器讀 setup_code；契約未列出這個欄位名稱。
+      // The server reads setup_code; the contract does not list this field name.
       const how = way === 'off' || !chosen ? null : picks(chosen, hw);
       const r = await post<{ token: string; settings: AppSettings }>('/setup', {
         scenario: d.scenario,
@@ -465,7 +477,8 @@
     }
     try {
       if (audio && d.scenario !== 'server') {
-        // 完成設定後才確定由主機還是瀏覽器收音，和剛才列出的不同時改用同名裝置。
+        // Only after setup finishes is it known whether the host or the browser captures audio;
+        // when that differs from what was listed earlier, switch to the device with the same name.
         let input = uses(d.wiring).mic ? devices.inputs.find((x) => x.id === d.mic) : undefined,
           out = devices.outputs.find((x) => x.id === d.output);
         const now = !!session.info?.native_audio;
@@ -528,7 +541,7 @@
     try {
       sessionStorage.removeItem(KEY);
     } catch {
-      /* 略 */
+      /* Ignore */
     }
     go(to, true);
   };
@@ -596,7 +609,7 @@
           try {
             sessionStorage.removeItem(KEY);
           } catch {
-            /* 略 */
+            /* Ignore */
           }
           location.href = '/login';
         }}
@@ -1242,7 +1255,7 @@
       min-height: calc(100dvh / 1.6);
     }
   }
-  /* 手機橫放：用途三個一列，不用捲動就能比較。 */
+  /* Phone held in landscape: three uses per row, so they can be compared without scrolling. */
   @media (min-width: 620px) and (max-height: 520px) {
     main {
       max-width: 1000px;

@@ -4,6 +4,6 @@ import type { SkinChoice } from "./SkinChoice";
 
 export type Skins = { 
 /**
- * 這台主機的舞台用哪個 
+ * Which one the stage of this host uses. 
  */
 active: SkinChoice, items: Array<Skin>, };

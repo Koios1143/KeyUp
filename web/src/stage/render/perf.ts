@@ -1,4 +1,4 @@
-/** 每格畫面花在 JavaScript 的時間。`window.__stage.perf()` 可讀，供量測使用。 */
+/** Time each frame spends in JavaScript. Readable via `window.__stage.perf()`, for measurement. */
 export class Perf {
   private work = new Float64Array(600);
   private gap = new Float64Array(600);

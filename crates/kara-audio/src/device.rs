@@ -1,4 +1,5 @@
-//! Finding and opening devices. cpal everywhere; on Windows `win.rs` goes first for shorter buffers.
+//! Finding and opening devices. cpal everywhere; on Windows `win.rs` goes first for shorter
+//! buffers.
 
 use crate::mic::MicTx;
 use crate::render::{DeviceMix, RenderCore};
@@ -16,8 +17,9 @@ use std::sync::atomic::Ordering::*;
 
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
-/// ALSA lists a dozen names for each card, most of them converters or parts of a surround set. The system mixer and
-/// the cards themselves are enough. The other names still open when they are in the settings.
+/// ALSA lists a dozen names for each card, most of them converters or parts of a surround set. The
+/// system mixer and the cards themselves are enough. The other names still open when they are in
+/// the settings.
 fn worth_listing(id: &str) -> bool {
     id.strip_prefix("alsa:").is_none_or(|pcm| pcm == "default" || pcm.starts_with("hw:"))
 }
@@ -51,7 +53,8 @@ pub fn list_devices() -> Vec<AudioDevice> {
                     .map(|r: &cpal::SupportedStreamConfigRange| r.channels())
                     .max()
                     .unwrap_or(0);
-                // The ALSA mixer claims 64 channels, but streams are opened with the default configuration.
+                // The ALSA mixer claims 64 channels, but streams are opened with the default
+                // configuration.
                 if cfg!(target_os = "linux")
                     && let Ok(c) =
                         if input { d.default_input_config() } else { d.default_output_config() }

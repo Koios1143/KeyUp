@@ -7,7 +7,10 @@
   import Row from './Row.svelte';
   import { errorText, store } from './store.svelte';
 
-  /** 各網站的登入狀態，選擇 cookies.txt 匯入。伺服器只留下該網站的部分。 */
+  /**
+   * Sign-in status of each site, with cookies.txt import. The server keeps only the part for that
+   * site.
+   */
   const NAMES = { youtube: 'YouTube', bilibili: 'Bilibili' } as const;
   let list = $state.raw<Cookies[] | null>(null),
     failed = $state<string | null>(null),

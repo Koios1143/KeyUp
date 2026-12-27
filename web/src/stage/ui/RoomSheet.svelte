@@ -11,7 +11,10 @@
   import Ask from '@/pages/room/Ask.svelte';
   import Members from '@/pages/room/Members.svelte';
   import Mode from '@/pages/room/Mode.svelte';
-  /** 房間的成員與玩法。留在舞台上改，才不會失去準備與載入進度。 */
+  /**
+   * Room members and play mode. Changed while staying on the stage, so preparation and loading
+   * progress are not lost.
+   */
   let { open = $bindable(false) }: { open?: boolean } = $props();
   const r = $derived(room.room),
     admin = $derived(party.can.admin);

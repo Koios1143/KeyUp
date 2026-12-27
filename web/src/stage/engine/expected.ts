@@ -2,7 +2,10 @@ import type { Note, Part } from '@/lib/api/types';
 const EARLY_MS = 60,
   LATE_MS = 180,
   MOST = 4;
-/** 這個時間可能正在唱的音高。提早與延後一點，涵蓋搶拍、拖拍與回音。`t` 為譜面時間。 */
+/**
+ * Pitches that may be being sung at this time. Extends slightly earlier and later to cover rushing,
+ * dragging and echo. `t` is chart time.
+ */
 export function expectedNotes(
   notes: readonly Note[],
   t: number,

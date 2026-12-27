@@ -1,16 +1,20 @@
-//! 接力：把一首歌的句子分給幾個人，以及由分配算出每個人的時間。
+//! Relay: splits the lines of a song among several people, and computes each person's times from
+//! the assignment.
 use crate::{Chart, Line, Part, QueueItem, RelayOrder, Section, SingerSlot};
 
-/// 換人後至少唱這麼久才再換，太短的句子和下一句算在一起。
+/// After a change of singer, sing at least this long before changing again; lines that are too
+/// short are counted together with the next one.
 const TURN_MS: u32 = 1500;
-/// 隨機分配時，唱得最少的人和其他人的差距在這個範圍內都可能輪到。
+/// In random assignment, anyone within this range of the person who has sung the least may get the
+/// turn.
 const EVEN_MS: u32 = 6000;
-/// 沒有段落資料的歌：間奏這麼長，或唱滿四句就算一段。
+/// For songs without section data: a break this long, or four lines sung, counts as one section.
 const BREAK_MS: u32 = 6000;
 const VERSE: usize = 4;
-/// 段落的開頭可能比第一句晚這麼多。
+/// The start of a section may be this much later than the first line.
 const LATE_MS: u32 = 600;
-/// 換人時前後各多留多少，讓氣音與尾音完整。相鄰兩句比較近時從中間分開。
+/// How much margin to keep before and after a change of singer, so that breaths and tails are
+/// complete. When two adjacent lines are close, split in the middle.
 const LEAD_MS: u32 = 1500;
 
 impl Part {
@@ -25,13 +29,13 @@ impl Part {
     }
 }
 
-/// 分配句子需要的資料，不含歌詞。
+/// The data needed to assign lines, without the lyrics.
 #[derive(Debug, Clone, Default)]
 pub struct Outline {
     lines: Vec<Span>,
-    /** 每段的開頭 */
+    /** The start of each section. */
     sections: Vec<u32>,
-    /** 歌曲本身有兩個以上的聲部 */
+    /** The song itself has two or more parts. */
     duet: bool,
 }
 #[derive(Debug, Clone, Copy, Default)]
@@ -59,7 +63,7 @@ impl Outline {
             duet,
         }
     }
-    /// 讀不到譜面時，只知道有幾句。
+    /// When the chart cannot be read, only the number of lines is known.
     pub fn blank(lines: usize) -> Self {
         Self {
             lines: (0..lines as u32)
@@ -75,8 +79,9 @@ impl Outline {
         self.lines.is_empty()
     }
 
-    /// 一句一個字，見 `Relay::plan`。合唱曲裡所有人一起唱的句子維持一起唱；背景和聲跟著前一句的人。
-    /// `random` 只在 `Random` 時使用，回傳 0 到 n-1。
+    /// One character per line, see `Relay::plan`. In duet songs, lines everyone sings together stay
+    /// together; backing vocals follow the person of the previous line. `random` is only used in
+    /// `Random` and returns 0 to n-1.
     pub fn plan(
         &self,
         order: RelayOrder,
@@ -116,7 +121,8 @@ impl Outline {
                 (Some(w), _) if turn < TURN_MS => w,
                 (Some(w), RelayOrder::Random) => {
                     let least = sung.iter().min().copied().unwrap_or(0);
-                    // 同一個人最多連續兩次；只有一個人符合時就是他。
+                    // The same person at most twice in a row; when only one person qualifies, it is
+                    // that person.
                     let can: Vec<usize> = (0..n)
                         .filter(|i| sung[*i] <= least + EVEN_MS && (*i != w || since < 2))
                         .collect();
@@ -141,7 +147,8 @@ impl Outline {
     fn section(&self, l: &Span) -> usize {
         self.sections.iter().filter(|s| **s <= l.start + LATE_MS).count()
     }
-    /// 有歌詞的段落有幾個。比人數少時不能照段落換人，否則有人整首都沒得唱。
+    /// How many sections have lyrics. When there are fewer than the number of people, turns cannot
+    /// change by section, or someone would not get to sing at all.
     fn sung_sections(&self) -> usize {
         self.lines
             .iter()
@@ -157,7 +164,8 @@ impl Outline {
         }
         count >= VERSE || l.start.saturating_sub(p.end) >= BREAK_MS
     }
-    /// 自己分配的內容：不認得或已經不在的人，改由每句輪流補上。長度不同時全部重新分配。
+    /// Custom assignment: people who are unrecognized or no longer present are replaced line by
+    /// line in turn. Everything is reassigned when the length differs.
     pub fn mend(&self, plan: &str, parts: &[Part]) -> String {
         let auto = self.plan(RelayOrder::Line, parts, |_| 0);
         if plan.chars().count() != self.lines.len() {
@@ -177,14 +185,15 @@ impl Outline {
 }
 
 impl QueueItem {
-    /// 這次會錄音的人。沒有登入的人沒有成績可以掛錄音，所以不錄。
+    /// The people who will be recorded this time. People who are not signed in have no score to
+    /// attach a recording to, so they are not recorded.
     pub fn recorded(&self) -> impl Iterator<Item = &SingerSlot> {
         let on = self.record;
         self.singers.iter().filter(move |s| {
             on && s.profile.as_ref().is_some_and(|p| !self.unrecorded.contains(&p.id))
         })
     }
-    /// 可以採用的分配：兩個人以上，而且已經有歌詞。
+    /// The assignment that can be used: two or more people, and the lyrics already exist.
     pub fn plan(&self) -> Option<&str> {
         self.relay
             .as_ref()
@@ -192,17 +201,18 @@ impl QueueItem {
             .filter(|p| !p.is_empty() && self.singers.len() > 1)
     }
 }
-/// 把接力的分配寫進譜面。長度不同時不改。
+/// Writes the relay assignment into the chart. Nothing changes when the length differs.
 pub fn relay_chart(c: &mut Chart, plan: &str) {
     let who: Option<Vec<Part>> = plan.chars().map(Part::from_letter).collect();
     let Some(who) = who.filter(|w| !w.is_empty() && w.len() == c.lines.len()) else { return };
-    // 兩個人各有旋律的句子改由一個人唱，或大家一起唱同一個旋律。
+    // A line where two people each have their own melody is sung by one person instead, or everyone
+    // sings the same melody.
     c.one_voice();
     for (l, p) in c.lines.iter_mut().zip(&who) {
         l.part = *p;
     }
     for n in &mut c.notes {
-        // 沒有對應到字的音符算在時間上最近的那一句。
+        // A note that matches no word counts toward the line nearest in time.
         let i = n
             .line
             .map(|i| i as usize)
@@ -213,11 +223,13 @@ pub fn relay_chart(c: &mut Chart, plan: &str) {
     }
 }
 
-/// `part` 的人出聲的時間，加上前後的餘裕。已經套用接力的譜面才有意義。
+/// The times when the person with `part` is heard, plus margins before and after. Only meaningful
+/// for a chart with the relay applied.
 pub fn windows(c: &Chart, part: Part) -> Vec<(f64, f64)> {
     spans(c, |p| p == part || p == Part::All)
 }
-/// 沒有任何一個錄音的人在唱的時間。`parts` 是有錄音的人；不分聲部的歌每個人都唱全部，所以沒有這種時間。
+/// The times when nobody being recorded is singing. `parts` are the people being recorded; in songs
+/// without parts everyone sings everything, so there are no such times.
 pub fn unsung(c: &Chart, parts: &[Part]) -> Vec<(f64, f64)> {
     let one = c.lines.iter().all(|l| l.part == c.lines[0].part);
     if parts.is_empty() || one {
@@ -230,7 +242,7 @@ fn spans(c: &Chart, mine: impl Fn(Part) -> bool) -> Vec<(f64, f64)> {
     let l: Vec<&Line> = c.lines.iter().filter(|l| !l.background).collect();
     let mut out: Vec<(f64, f64)> = vec![];
     for (i, x) in l.iter().enumerate().filter(|(_, x)| mine(x.part)) {
-        // 和別人的句子重疊時，從重疊的中間分開。
+        // When it overlaps another person's line, split at the middle of the overlap.
         let side = |a: u32, b: u32| (a as f64 + b as f64) / 2.0;
         let mut from = (x.start_ms as f64 - LEAD_MS as f64).max(0.0);
         let mut to = x.end_ms as f64 + LEAD_MS as f64;
@@ -324,7 +336,7 @@ mod tests {
         l[1].background = true;
         l[3].part = Part::All;
         assert_eq!(Outline::new(&l, &[]).plan(RelayOrder::Line, &AB, |_| 0), "aab*a");
-        // 整首都是齊唱的歌照樣分
+        // A song sung entirely in unison is still divided
         let l: Vec<_> = lines(3)
             .into_iter()
             .map(|mut l| {
@@ -337,7 +349,8 @@ mod tests {
     #[test]
     fn sections_or_groups_of_four() {
         let l = lines(8);
-        // 段落的開頭常比第一句早一點，或晚幾百毫秒
+        // The start of a section is often slightly before the first line, or a few hundred
+        // milliseconds after it
         assert_eq!(
             Outline::new(&l, &[sec(0), sec(11_000), sec(20_200)]).plan(
                 RelayOrder::Section,
@@ -347,7 +360,8 @@ mod tests {
             "aaabbaaa"
         );
         assert_eq!(Outline::new(&l, &[]).plan(RelayOrder::Section, &AB, |_| 0), "aaaabbbb");
-        // 所有歌詞都在同一段時，照段落換人會有人整首沒得唱
+        // When all lyrics are in one section, changing by section would leave someone with nothing
+        // to sing
         assert_eq!(
             Outline::new(&l, &[sec(0), sec(90_000)]).plan(RelayOrder::Section, &AB, |_| 0),
             "aaaabbbb"
@@ -399,7 +413,7 @@ mod tests {
         let mut c = chart(lines(3));
         c.lines[2].part = Part::All;
         let note = |part, end_ms, midi| Note { part, end_ms, midi, ..c.notes[2].clone() };
-        // 第二個人在這一句唱得比較多
+        // The second person sings more of this line
         let low = note(Part::B, 9500, 48.0);
         c.notes.push(low);
         relay_chart(&mut c, "aba");

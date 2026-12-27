@@ -37,7 +37,10 @@
     onsingers,
     onleave,
   }: { stage: Stage; onmic: () => void; onsingers: () => void; onleave: () => void } = $props();
-  /** 伺服器倒數完自動開始，除非有人按了暫停。秒數是派對規則的設定，0 是不倒數。 */
+  /**
+   * The server starts automatically after counting down unless someone presses pause. The seconds
+   * are a party rule setting; 0 means no countdown.
+   */
   const readyMs = $derived((room.room?.party?.start_countdown_s ?? 4) * 1000),
     narrow = new MediaQuery('(max-width: 759px)'),
     low = new MediaQuery('(max-height: 500px)');
@@ -53,7 +56,8 @@
     counting = $derived(!stage.held && left > 0 && now - stage.readyAt < readyMs),
     solo = $derived(stage.singers.length === 1 ? stage.singers[0].profile?.id : undefined),
     tr = $derived(room.transport);
-  /** 最後三秒每秒一聲。 */ const beep = $derived(counting && left <= 3 ? left : 0);
+  /** One sound per second for the last three seconds. */
+  const beep = $derived(counting && left <= 3 ? left : 0);
   $effect(() => {
     if (beep && stage.role !== 'mirror') untrack(() => sound.play('countdown'));
   });
@@ -88,7 +92,8 @@
                     : null
         : null,
     );
-  // 歌曲頁的封面與歌名會移動到這裡。放進畫面就通知，不等圖片下載
+  // The cover and title from the song page move to here. Notify as soon as it is placed, without
+  // waiting for the image to download.
   $effect(() => {
     const id = song?.id;
     if (id) dispatchEvent(new CustomEvent('kara:ready-shown', { detail: { song_id: id } }));
@@ -108,20 +113,26 @@
     scorable = $derived(
       !stage.simple && !stage.noChart && session.info?.features.scoring !== false,
     );
-  /** 三個人以上、麥克風都還沒開：按一次就會全部打開，不必每個人下面都放一個按鈕。 */
+  /**
+   * With three or more people and no microphone open yet: one press opens them all, so there is no
+   * need for a button under each person.
+   */
   const onceForAll = $derived(
     micOff &&
       stage.singers.length > 2 &&
       !stage.st.mics.some((m) => m.status === 'on') &&
       stage.singers.some((s) => s.source === 'none'),
   );
-  /** 要先回答瀏覽器的授權提示，倒數停下來等。 */
+  /** The browser's permission prompt must be answered first, so the countdown stops and waits. */
   const allow = () => {
     if (counting && stage.adjust) hold();
     if (denied) onmic();
     else void stage.unlock();
   };
-  /** 這位用哪支麥克風：編號與裝置名稱。開唱前看一眼，拿錯了還能換。 */
+  /**
+   * Which microphone this person uses: number and device name. A glance before singing allows
+   * swapping if the wrong one was picked up.
+   */
   function micFor(s: Stage['singers'][number]) {
     if (stage.role === 'native') {
       const m = micOf(
@@ -139,7 +150,8 @@
       db: stage.levels[s.mic]?.db,
     };
   }
-  // 主機播放時音量在伺服器，開唱前沒有音高資料，直接問目前的輸入音量
+  // When the host plays, the volume is on the server and there is no pitch data before singing
+  // starts, so query the current input level directly.
   let heard = $state.raw<Record<string, number>>({});
   $effect(() => {
     if (stage.role !== 'native' || !room.room?.mics.length) return;
@@ -331,7 +343,10 @@
 {/if}
 
 <style>
-  /* 封面與歌名先到位，名片與控制項再依序從右邊進來 */
+  /*
+   * The cover and title arrive first, then the singer cards and controls come in from the right in
+   * turn.
+   */
   .ready > ul > li {
     animation: ready-in 0.6s 0.22s var(--ease) both;
   }
@@ -529,7 +544,10 @@
   .rec:empty {
     display: none;
   }
-  /* 三或四個人時名片排成一列，開始按鈕才不會被擠到畫面外；字的下限 --floor 在 View 設定 */
+  /*
+   * With three or four people the singer cards sit in one row, so the start button is not pushed
+   * off screen; the text lower limit --floor is set in View.
+   */
   @media (min-width: 900px) and (min-height: 600px) {
     .many > li > :global(.card) {
       --w: min(31vw, 46vh);

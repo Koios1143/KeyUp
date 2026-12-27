@@ -1,9 +1,14 @@
-//! 帳號、頭像、成績、最愛、歌單與設定的備份。歌曲另有 `.kara`。
+//! Backup of accounts, avatars, scores, favorites, playlists and settings. Songs have `.kara`
+//! separately.
 //!
-//! 檔案是 gzip 壓縮的 JSON Lines：第一行是檔頭，接著依固定順序每行一筆，最後一行記錄筆數。
-//! 逐行讀寫，所以再大的檔案也不會整份放進記憶體。格式與取捨見 docs/CONTRACTS.md「Backup and restore」。
+//! The file is gzip-compressed JSON Lines: a header on the first line, then one record per line in
+//! a fixed order, and a record count on the last line. It is read and written line by line, so even
+//! very large files are never held in memory as a whole. For the format and trade-offs see "Backup
+//! and restore" in docs/CONTRACTS.md.
 //!
-//! 檔案內容一律不信任：先整份檢查，再於同一個交易裡套用，任何錯誤都全部回復。預覽就是真的套用一次再回復，數字因此不會不準。
+//! The file content is never trusted: it is checked in full first, then applied in one transaction,
+//! and any error rolls everything back. The preview actually applies it once and rolls back, so the
+//! numbers cannot be wrong.
 use crate::{
     badges,
     db::{enum_parse, enum_str},
@@ -27,39 +32,42 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// 檔案格式。只新增欄位時不用加一，讀取時會忽略不認得的欄位。
+/// File format. Adding fields does not require incrementing it; unrecognized fields are ignored
+/// when reading.
 pub const FORMAT: u64 = 1;
-/// 寫在檔案裡的產品代號，不隨顯示名稱改變。
+/// The product code written in the file, which does not change with the display name.
 const PRODUCT: &str = "keyup";
 pub const EXTENSION: &str = "karabackup";
 
-/// 上傳檔的上限。
+/// Upper limit of an uploaded file.
 pub const MAX_FILE: u64 = 1 << 30;
-/// 解壓縮後的上限。gzip 對重複內容可以壓到千分之一，所以要另外限制。
+/// Upper limit after decompression. gzip can compress repetitive content to a thousandth, so this
+/// is limited separately.
 const MAX_TEXT: u64 = 2 << 30;
-/// 最長的一行是整張橫幅，或一首很長的歌的成績。
+/// The longest line is a whole banner, or the score of a very long song.
 const MAX_LINE: usize = 8 << 20;
 const MAX_ACCOUNTS: usize = 5000;
 const MAX_PERFORMANCES: u64 = 500_000;
 const MAX_LISTS: u64 = 50_000;
 const MAX_SONGS: usize = 200_000;
 const MAX_FAVORITES: usize = 50_000;
-/// 音高軌跡合計最多放這麼多，新的優先，檔案才不會超過自己的上限。其餘成績沒有軌跡，分數不受影響。
+/// At most this much of pitch traces is included in total, newest first, so the file does not
+/// exceed its own limit. The other scores have no trace, and their scores are unaffected.
 const TRACES: usize = 512 << 20;
 
 fn damaged(m: impl std::fmt::Display) -> AppError {
     AppError::invalid(format!("damaged backup: {m}"))
 }
 
-// ---- 格式 ----
+// ---- Format ----
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Header {
-    /// 寫出這個檔案的程式版本。
+    /// Version of the program that wrote this file.
     #[serde(default)]
     pub app: String,
     #[serde(default)]
     pub created_at: f64,
-    /// 留在這台電腦上的自動備份，含 PIN 的雜湊。
+    /// An automatic backup kept on this computer, including PIN hashes.
     #[serde(default)]
     pub private: bool,
 }
@@ -89,10 +97,10 @@ struct Account {
     pending: bool,
     #[serde(default)]
     had_pin: bool,
-    /// 只出現在留在本機的備份。
+    /// Only present in backups kept on this machine.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pin: Option<SavedPin>,
-    /// 內建頭像。上傳的圖片是另一筆 `image`。
+    /// Built-in avatar. An uploaded image is a separate `image` record.
     #[serde(default)]
     avatar: Option<String>,
     #[serde(default)]
@@ -173,10 +181,11 @@ struct Sung {
     facts: Facts,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     trace: Option<String>,
-    /// 沒有軌跡時才有，音域要靠它計算。
+    /// Present only when there is no trace; the vocal range is computed from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pitches: Option<String>,
-    /// 錄音的檔名。只出現在留在本機的備份，錄音本身不在裡面。
+    /// File name of the recording. Only present in backups kept on this machine; the recording
+    /// itself is not included.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recording: Option<String>,
 }
@@ -192,7 +201,7 @@ enum Record {
     End { records: u64 },
 }
 impl Record {
-    /// 檔案裡的順序。後面的會用到前面的內容。
+    /// Order within the file. Later entries use the content of earlier ones.
     fn rank(&self) -> u8 {
         match self {
             Self::Settings { .. } => 0,
@@ -206,7 +215,7 @@ impl Record {
     }
 }
 
-// ---- 寫出 ----
+// ---- Writing ----
 struct Out {
     gz: GzEncoder<BufWriter<File>>,
     sha: Sha256,
@@ -224,19 +233,21 @@ impl Out {
         self.line(&r)
     }
 }
-/// `private`：留在這台電腦上，含 PIN 雜湊與錄音檔名。`traces`：是否含音高軌跡。
+/// `private`: kept on this computer, includes PIN hashes and recording file names. `traces`:
+/// whether to include pitch traces.
 #[derive(Clone, Copy)]
 pub struct What {
     pub private: bool,
     pub traces: bool,
 }
 pub struct Written {
-    /** 內容的雜湊，不含時間；用來判斷有沒有變動 */
+    /** Hash of the content, excluding times; used to tell whether anything changed. */
     pub hash: String,
     pub recordings: Vec<String>,
 }
 
-/// 寫出目前的狀態。呼叫者的連線要在交易裡，內容才會是同一個時間點。
+/// Writes out the current state. The caller's connection must be in a transaction so that the
+/// content is from a single point in time.
 pub fn write(
     c: &Connection,
     data: &Path,
@@ -281,7 +292,8 @@ pub fn write(
         FROM used u LEFT JOIN songs s ON s.id=u.id LEFT JOIN missing_songs m ON m.id=u.id ORDER BY u.id")?;
     let mut rows = q.query([])?;
     while let Some(r) = rows.next()? {
-        // 本機檔案的編號是內容的雜湊；看起來像路徑的不寫出去。
+        // The id of a local file is a hash of its content; anything that looks like a path is not
+        // written out.
         let external_id =
             r.get::<_, Option<String>>(4)?.filter(|x| x.len() <= 256 && !x.contains(['/', '\\']));
         o.add(Record::Song(SongRef {
@@ -332,7 +344,8 @@ pub fn write(
         }
     }
 
-    // 訪客不在備份裡，他們的歌單也不算；沒有主人的共享歌單要留。還在匯入的項目沒有歌，略過。
+    // Guests are not in backups, and neither are their playlists; ownerless shared playlists are
+    // kept. Items still being imported have no song and are skipped.
     let mut q = c.prepare("SELECT p.id,p.name,p.owner,p.shared,p.collaborative,p.created_at,p.updated_at FROM playlists p LEFT JOIN profiles f ON f.id=p.owner WHERE f.id IS NULL OR f.role!='guest' ORDER BY p.id")?;
     let mut rows = q.query([])?;
     let mut inside = c.prepare("SELECT song_id,key,added_by,added_at FROM playlist_items WHERE playlist_id=?1 AND song_id IS NOT NULL ORDER BY pos,id")?;
@@ -400,8 +413,8 @@ fn picture(data: &Path, id: &str, kind: Kind) -> PathBuf {
     data.join("avatars").join(format!("{id}-{}.jpg", kind.name()))
 }
 
-// ---- 設定 ----
-/// 換一台電腦也適用的設定。
+// ---- Settings ----
+/// Settings that also apply on another computer.
 const PORTABLE: [&str; 14] = [
     "/locale",
     "/features",
@@ -418,7 +431,7 @@ const PORTABLE: [&str; 14] = [
     "/import/lyric_providers",
     "/import/confirm",
 ];
-/// 屬於這台電腦與它的接線、磁碟、網路，預設不還原。
+/// Belong to this computer and its wiring, disks and network; not restored by default.
 const MACHINE: [&str; 13] = [
     "/scenario",
     "/scenes",
@@ -436,7 +449,8 @@ const MACHINE: [&str; 13] = [
 ];
 const NETWORK: [&str; 1] = ["/network"];
 
-/// 可以寫進檔案的設定：沒有密碼、憑證與指向憑證的路徑。
+/// Settings that can be written to the file: no passwords, certificates or paths pointing to
+/// certificates.
 fn public_settings(s: &AppSettings) -> ApiResult<Value> {
     let mut s = s.clone();
     let secret = |u: &Option<String>| {
@@ -471,8 +485,9 @@ pub struct Take {
     pub machine: bool,
     pub network: bool,
 }
-/// 別台電腦的資料夾在這裡多半不存在，也不該由檔案決定要建立哪個資料夾。
-/// 網路路徑連查都不查：光是查詢就會讓 Windows 連到對方的電腦。
+/// Folders of another computer mostly do not exist here, and a file should not decide which folder
+/// gets created. Network paths are not even checked: merely querying one makes Windows connect to
+/// the other computer.
 fn local_dir(v: &Value) -> bool {
     let Some(x) = v.as_str() else { return false };
     let b = x.as_bytes();
@@ -483,7 +498,8 @@ fn local_dir(v: &Value) -> bool {
     };
     shape && Path::new(x).is_absolute() && Path::new(x).is_dir()
 }
-/// 把備份的設定疊在目前的設定上。每一段各自檢查，這個版本不能用的略過；備份裡沒有的（密碼等）維持原狀。
+/// Lays the backup settings over the current ones. Each section is checked separately, and ones
+/// this version cannot use are skipped; what the backup lacks (passwords and so on) stays as it is.
 fn overlay(now: &AppSettings, saved: &Value, take: Take) -> ApiResult<AppSettings> {
     let mut out = now.clone();
     let parts = PORTABLE
@@ -498,7 +514,7 @@ fn overlay(now: &AppSettings, saved: &Value, take: Take) -> ApiResult<AppSetting
         }
         let mut v = serde_json::to_value(&out)?;
         let Some(slot) = v.pointer_mut(p) else { continue };
-        // 這個版本新增的欄位保留目前的值。
+        // Fields added by this version keep their current values.
         replace(slot, new);
         let Ok(mut s) = serde_json::from_value::<AppSettings>(v) else {
             tracing::warn!("backup: skip setting {p}");
@@ -517,7 +533,7 @@ fn overlay(now: &AppSettings, saved: &Value, take: Take) -> ApiResult<AppSetting
     }
     Ok(out)
 }
-/// 只換掉有給的欄位。
+/// Replaces only the fields given.
 fn replace(to: &mut Value, from: &Value) {
     match (to, from) {
         (Value::Object(t), Value::Object(f)) => {
@@ -528,7 +544,7 @@ fn replace(to: &mut Value, from: &Value) {
         (t, f) => *t = f.clone(),
     }
 }
-/// 內容不同的設定名稱，例如 `party.fair_queue`。
+/// Names of the settings whose content differs, e.g. `party.fair_queue`.
 fn changes(a: &AppSettings, b: &AppSettings) -> ApiResult<Vec<String>> {
     fn walk(a: &Value, b: &Value, at: &str, out: &mut Vec<String>) {
         if let (Value::Object(x), Value::Object(y)) = (a, b) {
@@ -549,7 +565,7 @@ fn changes(a: &AppSettings, b: &AppSettings) -> ApiResult<Vec<String>> {
     walk(&serde_json::to_value(a)?, &serde_json::to_value(b)?, "", &mut out);
     Ok(out)
 }
-/// 還原後的設定，以及會變動的項目名稱。
+/// The settings after restoring, and the names of the items that will change.
 pub fn new_settings(
     now: &AppSettings,
     s: &Scan,
@@ -560,7 +576,7 @@ pub fn new_settings(
     Ok((new, names))
 }
 
-// ---- 讀取 ----
+// ---- Reading ----
 struct Reader {
     r: BufReader<GzDecoder<BufReader<File>>>,
     line: Vec<u8>,
@@ -594,7 +610,7 @@ impl Reader {
         }
         Ok(n > 0)
     }
-    /// 讀到結尾才會核對 gzip 的校驗值。後面不能再接別的東西。
+    /// The gzip checksum is verified only on reading to the end. Nothing else may follow.
     fn finish(self) -> ApiResult<()> {
         let mut r = self.r;
         if !r.fill_buf().map_err(broken)?.is_empty()
@@ -617,7 +633,7 @@ impl Reader {
             return Err(not_ours());
         }
         match v["format"].as_u64() {
-            // 較新的檔案其餘內容可能完全不同，不再往下讀。
+            // The rest of a newer file may be completely different, so stop reading.
             Some(f) if f > FORMAT => Err(AppError::new(
                 ErrorCode::UnsupportedFormat,
                 format!("the backup was made by a newer version (format {f})"),
@@ -672,7 +688,7 @@ struct Known {
     created_at: f64,
     performances: u32,
 }
-/// 整份檢查過的備份。
+/// A backup that has been checked in full.
 #[derive(Default)]
 pub struct Scan {
     pub header: Header,
@@ -682,8 +698,9 @@ pub struct Scan {
     pictures: HashSet<(Id, Kind)>,
 }
 
-/// 從頭到尾檢查一次，不碰資料庫。`stage` 有值時把圖片存成 `<帳號>-<種類>.jpg`。
-/// 這台電腦自己寫的檔案（`trusted`）圖片照原樣；其他的重新編碼，和上傳頭像一樣。
+/// Checks from start to end without touching the database. With `stage`, saves images as
+/// `<account>-<kind>.jpg`. Images in files written by this computer (`trusted`) are kept as they
+/// are; others are re-encoded, the same as uploaded avatars.
 pub fn scan(p: &Path, trusted: bool, stage: Option<&Path>) -> ApiResult<Scan> {
     if std::fs::metadata(p)?.len() > MAX_FILE {
         return Err(crate::api::uploads::too_large());
@@ -812,13 +829,13 @@ fn pitches_of(t: &Option<String>) -> ApiResult<Option<Vec<u8>>> {
     B64.decode(t).ok().filter(|b| b.len() == 512).map(Some).ok_or_else(|| damaged("pitches"))
 }
 
-// ---- 套用 ----
+// ---- Applying ----
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
-    /** 換成備份的內容 */
+    /** Replace with the content of the backup. */
     Replace,
-    /** 只補上這裡沒有的 */
+    /** Only add what is not here. */
     Merge,
 }
 #[derive(Debug, Clone, Serialize)]
@@ -832,9 +849,9 @@ pub struct Effect {
     pub accounts_removed: Vec<String>,
     pub accounts_updated: Vec<String>,
     pub renamed: Vec<Renamed>,
-    /// 原本有 PIN、但檔案裡沒有的人。
+    /// People who had a PIN, but not one in the file.
     pub needs_pin: Vec<String>,
-    /// 原本是擁有者，還原後是成員。
+    /// Was the owner, and is a member after restoring.
     pub demoted: Vec<String>,
     pub performances_added: u32,
     pub performances_removed: u32,
@@ -842,7 +859,7 @@ pub struct Effect {
     pub playlists_removed: u32,
     pub favorites_added: u32,
     pub favorites_removed: u32,
-    /// 這裡還沒有的歌。成績先留著，歌曲加入時接回去。
+    /// Songs not here yet. The scores are kept and reattached when the song is added.
     pub missing_songs: u32,
 }
 #[derive(Serialize)]
@@ -853,7 +870,8 @@ pub struct AccountInfo {
     pub performances: u32,
 }
 
-/// 備份裡的哪個帳號就是目前登入的擁有者。沒指定時：同一個帳號；否則是備份裡最早的擁有者，但他不能已經在這裡。
+/// Which account in the backup is the currently signed-in owner. When not specified: the same
+/// account; otherwise the earliest owner in the backup, who must not already be here.
 pub fn who_am_i(
     c: &Connection,
     s: &Scan,
@@ -900,14 +918,15 @@ pub struct Plan<'a> {
     pub file: &'a Path,
     pub scan: &'a Scan,
     pub mode: Mode,
-    /** 目前登入的擁有者 */
+    /** The currently signed-in owner. */
     pub me: &'a str,
-    /** 備份裡的他 */
+    /** That person in the backup. */
     pub you: Option<Id>,
     pub trusted: bool,
     pub data: &'a Path,
 }
-/// 圖片的最後一步：有值是要搬進來的檔名，沒有值是刪除。
+/// The last step for an image: with a value it is the file name to move in, without one it is a
+/// deletion.
 pub struct Picture {
     to: PathBuf,
     from: Option<String>,
@@ -915,21 +934,21 @@ pub struct Picture {
 #[derive(Default)]
 pub struct Applied {
     pub effect: Effect,
-    /** 失效的登入與憑證 */
+    /** Invalidated sign-ins and credentials. */
     pub revoked: Vec<String>,
     pub pictures: Vec<Picture>,
-    /** 有變動的歌單 */
+    /** Playlists that changed. */
     pub lists: Vec<Id>,
 }
 
-/// 這裡的帳號：名稱、是不是擁有者、有沒有 PIN、是不是訪客。
+/// An account here: name, whether owner, whether it has a PIN, whether guest.
 struct Local {
     name: String,
     owner: bool,
     pin: bool,
     guest: bool,
 }
-/// 不重複的名稱，過長時截短。
+/// A name that is not taken, truncated when too long.
 fn free_name(name: &str, taken: &HashSet<String>) -> String {
     if !taken.contains(&name.to_lowercase()) {
         return name.into();
@@ -942,13 +961,15 @@ fn free_name(name: &str, taken: &HashSet<String>) -> String {
         .find(|n| !taken.contains(&n.to_lowercase()))
         .unwrap_or_default()
 }
-/// 個人資料、最愛與徽章的內容，用來判斷取代之後有沒有不同。上傳的圖片網址含還原時間，有圖片的人一律算有更新。
+/// The content of the profile, favorites and badges, used to tell whether anything differs after
+/// replacing. The URL of an uploaded image contains the restore time, so anyone with an image
+/// always counts as updated.
 fn face(c: &Connection, id: &str) -> ApiResult<String> {
     Ok(c.prepare_cached("SELECT json_array(name,role,avatar,banner,bio,title,json(card),json(singer),json(ui),xp,queue_limit,
         (SELECT json_group_array(song_id) FROM (SELECT song_id FROM favorites WHERE profile_id=?1 ORDER BY song_id)),
         (SELECT json_group_array(badge_id) FROM (SELECT badge_id FROM badges WHERE profile_id=?1 ORDER BY badge_id))) FROM profiles WHERE id=?1")?.query_row([id], |r| r.get(0))?)
 }
-/// 缺的欄位用預設值，整段不能用時也是。
+/// Missing fields take default values, as does a section that cannot be used as a whole.
 fn over<T: Serialize + serde::de::DeserializeOwned>(base: T, v: &Value) -> T {
     let made = serde_json::to_value(&base).ok().filter(|_| v.is_object()).and_then(|mut b| {
         replace(&mut b, v);
@@ -957,7 +978,8 @@ fn over<T: Serialize + serde::de::DeserializeOwned>(base: T, v: &Value) -> T {
     made.unwrap_or(base)
 }
 
-/// 在交易裡套用。回傳 Err 時呼叫者的交易會全部回復；圖片由呼叫者最後才搬。
+/// Applies inside a transaction. When Err is returned, the caller's transaction rolls back
+/// entirely; images are moved by the caller at the very end.
 pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
     let (mut out, mut fx) = (Applied::default(), Effect::default());
     let replace_all = p.mode == Mode::Replace;
@@ -976,7 +998,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
             ))
         })?
         .collect::<Result<_, _>>()?;
-    // 檔案裡的帳號 → 這裡的帳號
+    // Account in the file → account here
     let ids: HashMap<Id, Id> = p
         .scan
         .accounts
@@ -999,7 +1021,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
     let (mut old_songs, mut had_favorites) =
         (HashSet::<Id>::new(), HashMap::<Id, HashSet<Id>>::new());
     if replace_all {
-        // 訪客與其他擁有者留著：擁有者不能因為還原而登不進來。
+        // Guests and other owners are kept: a restore must not leave an owner unable to sign in.
         let removed: Vec<Id> = local
             .iter()
             .filter(|(id, l)| !l.owner && !l.guest && !targets.contains(id))
@@ -1028,7 +1050,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
             }
         }
     }
-    // 名稱：合併時這裡的都保留；取代時只保留不在檔案裡的。
+    // Names: when merging, all the ones here are kept; when replacing, only those not in the file.
     let mut taken: HashSet<String> = local
         .iter()
         .filter(|(id, l)| !(l.guest || replace_all && targets.contains(id)))
@@ -1036,7 +1058,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
         .collect();
     let mut songs: HashMap<Id, Id> = HashMap::new();
     let song = |songs: &HashMap<Id, Id>, id: &Id| songs.get(id).unwrap_or(id).clone();
-    // 合併時既有帳號拿到的經驗值，以及有變動的人。
+    // Experience points that existing accounts receive when merging, and the people who changed.
     let (mut gained, mut touched) = (HashMap::<Id, f64>::new(), HashSet::<Id>::new());
     let mut faces = HashMap::<Id, String>::new();
     let (mut seen, mut lists) = (HashSet::<Id>::new(), HashSet::<Id>::new());
@@ -1051,7 +1073,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                 }
                 let platform = s.platform.as_deref().and_then(enum_parse::<Platform>);
                 let external = s.external_id.filter(|x| !x.is_empty() && x.len() <= 256);
-                // 同一支影片已經用別的編號匯入。
+                // The same video has already been imported under another id.
                 if let (Some(f), Some(e)) = (platform, &external)
                     && let Some(id) = library::by_source(c, f, e)?
                 {
@@ -1082,7 +1104,8 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                             .pin
                             .clone()
                             .filter(|h| p.trusted && argon2::PasswordHash::new(&h.hash).is_ok());
-                        // 沒有 PIN 的擁有者，任何坐在主機前的人都能登入，所以先當成員。
+                        // An owner without a PIN could be signed into by anyone sitting at the
+                        // host, so make them a member for now.
                         let owner = a.role == Role::Owner && pin.as_ref().is_some_and(|h| h.long);
                         if a.role == Role::Owner && !owner {
                             fx.demoted.push(name.clone());
@@ -1101,7 +1124,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                                 params![id, a.pending],
                             )?;
                         }
-                        // 這裡的 PIN 與角色不變。
+                        // The PIN and role here stay unchanged.
                         if a.had_pin && id != p.me && !have.is_some_and(|l| l.pin) {
                             fx.needs_pin.push(name.clone());
                         }
@@ -1142,7 +1165,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                         }
                     }
                 } else {
-                    // 合併：只填空白的地方。
+                    // Merge: only fill in blanks.
                     let (avatar, banner): (bool, bool) = c.query_row(
                         "SELECT avatar IS NULL,banner IS NULL FROM profiles WHERE id=?1",
                         [&id],
@@ -1173,7 +1196,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                 for (s, t) in &a.favorites {
                     let s = song(&songs, s);
                     if c.execute("INSERT OR IGNORE INTO favorites(profile_id,song_id,created_at) VALUES(?1,?2,?3)", params![id, s, t])? == 0 { continue; }
-                    // 原本就有的不算增減。
+                    // Ones that were already there do not count as added or removed.
                     if had_favorites.get(&id).is_some_and(|h| h.contains(&s)) {
                         fx.favorites_removed -= 1;
                     } else {
@@ -1199,7 +1222,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
             }
             Record::Playlist(l) => {
                 let owner = l.owner.map(|o| ids[&o].clone());
-                // 沒有主人的歌單只有共享時才看得到。
+                // An ownerless playlist is only visible when shared.
                 let shared = l.shared || l.collaborative || owner.is_none();
                 let new = c.execute("INSERT OR IGNORE INTO playlists(id,name,owner,shared,collaborative,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7)", params![l.id, playlists::name_ok(&l.name)?, owner, shared, l.collaborative, l.created_at, l.updated_at])?;
                 lists.insert(l.id.clone());
@@ -1242,7 +1265,8 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                     .optional()?
                 {
                     Some(Some(_)) => return Ok(()),
-                    // 帳號刪除後不再掛名的成績，接回原來的人。
+                    // Scores that lost their name after an account was deleted are reattached to
+                    // the original person.
                     Some(None) => {
                         c.execute(
                             "UPDATE performances SET profile_id=?2 WHERE id=?1",
@@ -1265,7 +1289,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                             performances::sanitize_score(s)?;
                             s.trace = vec![];
                         }
-                        // 統計用的摘要以檢查過的成績為準。
+                        // The summary used for statistics is based on the checked scores.
                         let facts = Facts {
                             breakdown: d.score.as_ref().map(|s| s.breakdown.clone()),
                             artist: d.song_artist.clone(),
@@ -1276,7 +1300,8 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
                             Some(t) => Some(performances::pitch_counts(t)),
                             None => pitches_of(&x.pitches)?,
                         };
-                        // 錄音留在原處，檔案還在才接回去。
+                        // Recordings stay where they are and are reattached only if the file still
+                        // exists.
                         d.take = d.take.filter(|t| is_id(t));
                         d.relay = d.relay.filter(|r| r.len() <= 5000);
                         let voice =
@@ -1338,7 +1363,7 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
         }
     }
     c.execute("DELETE FROM missing_songs WHERE id NOT IN (SELECT song_id FROM performances UNION SELECT song_id FROM favorites UNION SELECT song_id FROM playlist_items WHERE song_id IS NOT NULL)", [])?;
-    // 防呆：不論檔案寫了什麼，目前的擁有者一定還在。
+    // Safeguard: whatever the file says, the current owner still exists.
     if profiles::need(c, p.me)?.role != Role::Owner {
         return Err(AppError::internal("the owner would be locked out"));
     }
@@ -1355,13 +1380,14 @@ pub fn apply(c: &Connection, p: &Plan) -> ApiResult<Applied> {
     Ok(out)
 }
 
-/// 搬動圖片。這個值消失前沒有呼叫 `keep`，就全部搬回去。
+/// Moves images. If `keep` has not been called before this value is dropped, everything is moved
+/// back.
 pub struct Swap {
     done: Vec<(PathBuf, Option<PathBuf>)>,
     kept: bool,
 }
 impl Swap {
-    /// `stage` 是 `scan` 存放圖片的資料夾，被換掉的也先放在這裡。
+    /// `stage` is the folder where `scan` put the images; replaced ones are also put there for now.
     pub fn run(list: &[Picture], stage: &Path) -> ApiResult<Self> {
         let mut s = Self { done: vec![], kept: false };
         for (n, x) in list.iter().enumerate() {
@@ -1405,7 +1431,8 @@ impl Drop for Swap {
     }
 }
 
-/// 歌曲加入曲庫時呼叫：還原時缺的歌若是同一首（同一個來源），把成績、最愛與歌單接過來。
+/// Called when a song joins the library: if a song missing at restore is the same one (same
+/// source), transfer the scores, favorites and playlists to it.
 pub fn song_arrived(c: &Connection, s: &Song) -> ApiResult<()> {
     if s.temporary || !s.readiness.playable {
         return Ok(());
@@ -1421,7 +1448,7 @@ pub fn song_arrived(c: &Connection, s: &Song) -> ApiResult<()> {
             for t in ["performances", "playlist_items"] {
                 c.execute(&format!("UPDATE {t} SET song_id=?2 WHERE song_id=?1"), [&old, &s.id])?;
             }
-            // 兩邊都有時留一筆。
+            // When both sides have it, keep one.
             c.execute("UPDATE OR IGNORE favorites SET song_id=?2 WHERE song_id=?1", [&old, &s.id])?;
             c.execute("DELETE FROM favorites WHERE song_id=?1", [&old])?;
         }
@@ -1430,7 +1457,7 @@ pub fn song_arrived(c: &Connection, s: &Song) -> ApiResult<()> {
     Ok(())
 }
 
-// ---- 留在這台電腦上的備份 ----
+// ---- Backups kept on this computer ----
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyKind {
@@ -1446,14 +1473,14 @@ pub struct Copy {
 }
 const DAILY: &str = "daily-";
 const BEFORE: &str = "before-";
-/// 暫存檔的開頭，過期會清掉。
+/// Prefix of temporary files, which are cleared when expired.
 const TEMP: &str = "tmp-";
 const KEEP_DAILY: usize = 7;
 const KEEP_BEFORE: usize = 3;
 const DAY_MS: f64 = 86_400_000.0;
-/// 還原前的備份保留多久。它提到的錄音也留到這時候。
+/// How long the pre-restore backup is kept. The recordings it mentions are also kept until then.
 const BEFORE_MS: f64 = 30.0 * DAY_MS;
-/// 磁碟至少要留這麼多才寫備份。
+/// The disk must have at least this much left for a backup to be written.
 pub const SPARE: u64 = 1 << 30;
 
 fn dir(data: &Path) -> PathBuf {
@@ -1470,7 +1497,7 @@ fn copy_name(kind: CopyKind) -> String {
         hex(&random_bytes::<3>())
     )
 }
-/// 新的在前。
+/// Newest first.
 pub fn copies(data: &Path) -> Vec<Copy> {
     let mut v: Vec<Copy> = std::fs::read_dir(dir(data))
         .into_iter()
@@ -1504,11 +1531,12 @@ pub fn copy_path(data: &Path, id: &str) -> Option<PathBuf> {
 fn sidecar(data: &Path, id: &str) -> PathBuf {
     dir(data).join(format!("{id}.recordings.json"))
 }
-/// 還原前的狀態。在同一個交易裡先寫這一份，中間不會漏掉別人的成績。
+/// The state before restoring. Written first in the same transaction, so other people's scores are
+/// not missed in between.
 pub fn before(c: &Connection, data: &Path, set: &AppSettings) -> ApiResult<Id> {
     let (id, tmp) = (copy_name(CopyKind::BeforeRestore), temp(data));
     let r = write(c, data, set, &tmp, What { private: true, traces: true }).and_then(|w| {
-        // 先記下要保留的錄音，備份才算完成。
+        // Record the recordings to keep first; only then is the backup complete.
         library::write_json(&sidecar(data, &id), &w.recordings)?;
         Ok(std::fs::rename(&tmp, dir(data).join(format!("{id}.{EXTENSION}")))?)
     });
@@ -1525,7 +1553,7 @@ pub fn forget(data: &Path, id: &str) {
         let _ = std::fs::remove_file(sidecar(data, id));
     }
 }
-/// 刪掉太舊的備份與過期的暫存檔。
+/// Deletes backups that are too old and expired temporary files.
 pub fn prune(data: &Path, now: f64) {
     let all = copies(data);
     for (kind, keep) in [(CopyKind::Daily, KEEP_DAILY), (CopyKind::BeforeRestore, KEEP_BEFORE)] {
@@ -1556,7 +1584,8 @@ pub fn prune(data: &Path, now: f64) {
         }
     }
 }
-/// 還能復原的備份提到的錄音，不能當成沒人要的檔案刪掉。讀不到時回傳錯誤，這次就都不刪。
+/// Recordings mentioned by backups that can still be undone must not be deleted as unwanted files.
+/// Returns an error when unreadable, and then nothing is deleted this time.
 pub fn recordings(data: &Path) -> ApiResult<HashSet<String>> {
     let mut out = HashSet::new();
     for x in copies(data).iter().filter(|x| x.kind == CopyKind::BeforeRestore) {
@@ -1570,7 +1599,8 @@ struct LastDaily {
     hash: String,
 }
 const LAST: &str = "backup_daily";
-/// 一天一次，和上一份內容相同時不留新的。不含音高軌跡，所以很小。回傳有沒有留下新的一份。
+/// Once a day; no new one is kept when the content is the same as the previous one. Without pitch
+/// traces, so it is small. Returns whether a new one was kept.
 pub fn daily(app: &crate::state::App, now: f64) -> ApiResult<bool> {
     let data = &app.cfg.data_dir;
     prune(data, now);
@@ -1656,7 +1686,7 @@ mod tests {
                 .port,
             9999
         );
-        // 自己的密碼留著；看不懂的一段略過，其他照常
+        // Own password is kept; a section that cannot be understood is skipped, the rest proceeds
         let mut v = v;
         v["party"]["show_result_ms"] = serde_json::json!("x");
         v["difficulty"] = serde_json::json!("hard");
@@ -1665,7 +1695,7 @@ mod tests {
             (b.difficulty, &b.models.compute_hosts, &b.network.ice_servers),
             (Difficulty::Hard, &a.models.compute_hosts, &a.network.ice_servers)
         );
-        // 網路路徑不碰
+        // Network paths are not touched
         assert!(
             !local_dir(&serde_json::json!("\\\\host\\share"))
                 && !local_dir(&serde_json::json!("//host/share"))

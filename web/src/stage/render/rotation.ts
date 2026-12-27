@@ -1,9 +1,16 @@
-/** 輪播背景的規則：什麼時候輪播、下一張是哪一張、什麼時候換。不碰畫面與網路。 */
+/**
+ * Rules of the background slideshow: when to rotate, which image is next and when to change. Does
+ * not touch the screen or the network.
+ */
 export type Artwork = {
-  /** 使用者選的背景 */ backdrop: 'video' | 'cover' | 'color' | 'black';
-  /** 目前有歌曲 */ song: boolean;
-  /** 歌曲的影片：沒有、載不出來、可以用 */ video: 'none' | 'bad' | 'ok';
-  /** 歌曲的封面可以用 */ cover: boolean;
+  /** The background the user chose */
+  backdrop: 'video' | 'cover' | 'color' | 'black';
+  /** There is a current song */
+  song: boolean;
+  /** The song's video: none, fails to load, or usable */
+  video: 'none' | 'bad' | 'ok';
+  /** The song's cover is usable */
+  cover: boolean;
 };
 export type Rules = { enabled: boolean; when: 'no_artwork' | 'no_video' };
 export function wants(a: Artwork, r: Rules): boolean {
@@ -15,19 +22,25 @@ export function wants(a: Artwork, r: Rules): boolean {
     (a.backdrop === 'video' && a.video === 'ok')
   )
     return false;
-  // 有影片但使用者選了封面，就照他選的顯示封面
+  // When there is a video but the user chose the cover, show the cover as chosen.
   return !a.cover || (r.when === 'no_video' && a.video !== 'ok');
 }
 
-/** 主機關閉影片時只輪播圖片。 */
+/** When the host has videos turned off, rotate images only. */
 export const playable = <T extends { kind: 'image' | 'video' }>(
   items: readonly T[],
   video: boolean,
 ): readonly T[] => (video ? items : items.filter((x) => x.kind === 'image'));
 
-/** 載不出來的檔案先跳過；可能只是網路暫時中斷，所以過一陣子再試。 */
+/**
+ * Skip files that fail to load for now; it may just be a temporary network outage, so retry after a
+ * while.
+ */
 export const RETRY_MS = 300_000;
-/** 每一輪每個項目各出現一次，換輪時不會連續出現同一張。`peek` 可以重複問，`take` 才算數。 */
+/**
+ * Each item appears once per round, and the same image never appears twice in a row across rounds.
+ * `peek` can be asked repeatedly; only `take` counts.
+ */
 export class Rotation<T extends { id: string }> {
   current: string | null = null;
   private items: T[] = [];
@@ -36,7 +49,10 @@ export class Rotation<T extends { id: string }> {
   private at = -1;
   private shuffle = true;
   constructor(private rand: () => number = Math.random) {}
-  /** 更新清單。依順序播放時從目前的位置接下去；不影響正在顯示的項目，也不重排還沒播完的這一輪。 */
+  /**
+   * Update the list. In sequential order, continue from the current position; the item being shown
+   * is unaffected, and the unfinished round is not reshuffled.
+   */
   set(items: readonly T[], shuffle: boolean) {
     const had = this.items.map((x) => x.id),
       has = new Set(items.map((x) => x.id)),
@@ -62,7 +78,11 @@ export class Rotation<T extends { id: string }> {
   has(id: string) {
     return this.items.some((x) => x.id === id);
   }
-  /** 接下來要顯示的項目；沒有別的可以換時是 null。`shown` 為假代表畫面上沒有東西（例如剛切回來），這時唯一的項目也可以再用。 */
+  /**
+   * The next item to show; null when there is nothing else to switch to. `shown` false means
+   * nothing is on screen (such as just after switching back), in which case the only item can be
+   * reused.
+   */
   peek(now: number, shown = true): T | null {
     const works = (id: string) => now - (this.failed.get(id) ?? -Infinity) >= RETRY_MS,
       usable = (id: string) => id !== this.current && works(id),
@@ -100,20 +120,25 @@ export class Rotation<T extends { id: string }> {
 
 export type Playing = {
   kind: 'image' | 'video';
-  /** 影片只當靜態畫面用（準備、成績、降低效果時） */ still: boolean;
+  /** The video is used only as a still image (preparing, results, reduced effects) */
+  still: boolean;
   shownMs: number;
   seconds: number;
   ended: boolean;
-  /** 影片應該在播放卻沒有前進的時間 */ stuckMs: number;
+  /** How long the video should have been playing but did not advance */
+  stuckMs: number;
 };
 export const STUCK_MS = 10_000;
-/** 該不該換下一個：圖片看時間，影片看有沒有播完。 */
+/** Whether it is time for the next one: images go by time, videos by whether playback has ended. */
 export const due = (p: Playing): boolean =>
   p.kind === 'video' && !p.still ? p.ended || p.stuckMs >= STUCK_MS : p.shownMs >= p.seconds * 1000;
 
-/** 平均亮度超過這個值（0–1）的畫面再壓暗到這裡，尚未唱到的灰色歌詞才看得清楚。 */
+/**
+ * Pictures with average brightness above this (0–1) are dimmed down to it, so that the gray unsung
+ * lyrics stay legible.
+ */
 export const BRIGHT = 0.55;
-/** 由 RGBA 像素算出要加上的黑色不透明度；不夠亮時是 0。 */
+/** Compute from RGBA pixels the black opacity to add; 0 when not bright enough. */
 export function glare(px: ArrayLike<number>): number {
   let sum = 0;
   for (let i = 0; i + 3 < px.length; i += 4)

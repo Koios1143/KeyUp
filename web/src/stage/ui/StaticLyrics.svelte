@@ -2,7 +2,7 @@
   import type { Line } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
   import { skin } from '@/lib/state/skin.svelte';
-  /** 沒有時間的歌詞：整份列出，由使用者自己捲動。 */
+  /** Untimed lyrics: listed in full, scrolled by the user. */
   let {
     lines,
     low = 0,

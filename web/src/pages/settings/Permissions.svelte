@@ -16,7 +16,7 @@
   import type { PartyLevel, PartySettings } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { hint, label } from './sections';
-  /** 每種操作由誰使用。往右的等級包含左邊的人。 */
+  /** Who can use each operation. Levels further right include the people to the left. */
   let {
     party,
     onchange,

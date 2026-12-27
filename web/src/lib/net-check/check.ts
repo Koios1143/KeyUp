@@ -2,7 +2,7 @@ import { api, ApiFail, BASE } from '@/lib/api';
 import { iceServers } from '@/lib/rtc/ice';
 import { session } from '@/lib/state/session.svelte';
 
-/** 檢查的順序。 */
+/** The order of the checks. */
 export type Step = 'reach' | 'latency' | 'secure' | 'socket' | 'room' | 'speed' | 'voice';
 export type Problem =
   | 'no_internet'
@@ -15,18 +15,23 @@ export type Problem =
   | 'slow'
   | 'far'
   | 'no_public';
-/** 一項結果。沒有 `problem` 就是正常；`value` 是毫秒或 Mbps。`stops` 代表沒解決就進不來。 */
+/**
+ * One result. No `problem` means fine; `value` is in milliseconds or Mbps. `stops` means you cannot
+ * get in until it is solved.
+ */
 export type Finding = { step: Step; problem?: Problem; stops?: boolean; value?: number };
 
-/** 歌曲是 24-bit FLAC，三軌合計的中位數約 4 Mbps。 */
+/** Songs are 24-bit FLAC; the median total of the three tracks is about 4 Mbps. */
 export const SONG_MBPS = 4;
 const FAR_MS = 250,
   SPEED_MS = 1500,
   QUICK = '.trycloudflare.com';
 export type CheckOptions = {
-  /** 要加入的房號；省略時不檢查房間 */ code?: string;
+  /** The room code to join; the room is not checked when omitted */
+  code?: string;
   signal?: AbortSignal;
-  /** 每完成一項就呼叫 */ onfinding?: (f: Finding) => void;
+  /** Called as each item completes */
+  onfinding?: (f: Finding) => void;
   onstep?: (s: Step) => void;
 };
 
@@ -35,7 +40,10 @@ export const median = (v: number[]) => {
     m = s.length >> 1;
   return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : 0;
 };
-/** 從收到第一塊資料開始算。前面三分之一的時間連線還在加速，資料夠多時不計。 */
+/**
+ * Timed from the first chunk received. The connection is still ramping up during the first third,
+ * which is ignored when there is enough data.
+ */
 export function mbps(chunks: { at: number; bytes: number }[]): number {
   if (chunks.length < 2) return 0;
   const first = chunks[0].at,
@@ -46,7 +54,7 @@ export function mbps(chunks: { at: number; bytes: number }[]): number {
   const ms = last - chunks[from].at;
   return ms > 0 ? (chunks.slice(from + 1).reduce((n, c) => n + c.bytes, 0) * 8) / 1000 / ms : 0;
 }
-/** 連不到時最可能的原因。 */
+/** The most likely reason when it cannot be reached. */
 export const whyDown = (host: string, online: boolean): Problem =>
   !online ? 'no_internet' : host.endsWith(QUICK) ? 'expired' : 'unreachable';
 
@@ -83,7 +91,7 @@ async function speed(signal?: AbortSignal): Promise<number | null> {
     clearTimeout(timer);
     stop.abort();
   }
-  // 慢到一塊都收不完也是答案。
+  // Being too slow to finish even one chunk is also an answer.
   return mbps(got);
 }
 const socket = (signal?: AbortSignal) =>
@@ -106,7 +114,10 @@ const socket = (signal?: AbortSignal) =>
       end(false);
     }
   });
-/** 問 STUN 能不能看到自己的對外位址。沒有設定 STUN 時無從得知，回傳 null。 */
+/**
+ * Ask STUN whether it can see the public address. Without a configured STUN server there is no way
+ * to know, so return null.
+ */
 async function publicAddress(signal?: AbortSignal): Promise<boolean | null> {
   const servers = iceServers(true, null, session.info);
   if (!servers.length || typeof RTCPeerConnection === 'undefined') return null;
@@ -146,7 +157,10 @@ async function publicAddress(signal?: AbortSignal): Promise<boolean | null> {
   }
 }
 
-/** 依序檢查，回傳所有結果。連不到主機時只有第一項。 */
+/**
+ * Run the checks in order and return all results. If the host cannot be reached, only the first
+ * item is returned.
+ */
 export async function checkConnection(o: CheckOptions = {}): Promise<Finding[]> {
   const out: Finding[] = [],
     add = (f: Finding) => {
@@ -160,7 +174,7 @@ export async function checkConnection(o: CheckOptions = {}): Promise<Finding[]> 
     };
   step('reach');
   const times: number[] = [];
-  // 第一次包含建立連線的時間，不算進延遲。
+  // The first one includes connection setup time and is not counted in latency.
   try {
     await ping(o.signal);
   } catch {
@@ -194,7 +208,8 @@ export async function checkConnection(o: CheckOptions = {}): Promise<Finding[]> 
   );
   if (o.code) {
     step('room');
-    // 沒登入的人看不到房間內容，但可以問這個房號收不收訪客。
+    // People who are not signed in cannot see the room's contents, but can ask whether this room
+    // code accepts guests.
     try {
       await (session.me ? api.room(o.code) : api.nextGuest(o.code));
       add({ step: 'room' });

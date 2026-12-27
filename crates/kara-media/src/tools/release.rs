@@ -75,7 +75,8 @@ impl Default for Origins {
 }
 
 fn ytdlp_asset(p: Platform) -> &'static str {
-    // The folder builds start in under a second; the single-file builds unpack themselves on every run.
+    // The folder builds start in under a second; the single-file builds unpack themselves on every
+    // run.
     match (p.os, p.arm64, p.musl) {
         (Os::Windows, false, _) => "yt-dlp_win.zip",
         (Os::Windows, true, _) => "yt-dlp_win_arm64.zip",
@@ -112,8 +113,9 @@ fn uv_asset(p: Platform) -> String {
     }
 }
 
-/// cloudflared publishes no checksum file, so version and SHA-256 are fixed here and only change with a new KeyUp.
-/// The digests are those GitHub computes for the files of the release (`digest` in its API).
+/// cloudflared publishes no checksum file, so version and SHA-256 are fixed here and only change
+/// with a new KeyUp. The digests are those GitHub computes for the files of the release (`digest`
+/// in its API).
 const CLOUDFLARED: &str = "2026.12.2";
 /// (system, arm64, file, bytes, SHA-256)
 const CLOUDFLARED_FILES: [(Os, bool, &str, u32, &str); 5] = [
@@ -232,7 +234,8 @@ impl Resolver<'_> {
         Ok(String::from_utf8_lossy(&b).into_owned())
     }
 
-    /// Tag of the newest release, read from the redirect so the rate-limited GitHub API is not needed.
+    /// Tag of the newest release, read from the redirect so the rate-limited GitHub API is not
+    /// needed.
     async fn latest_tag(&self, repo: &str) -> Result<String> {
         let res = self
             .http

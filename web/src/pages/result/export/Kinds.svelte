@@ -7,7 +7,8 @@
     onchange,
   }: {
     value: Kind;
-    /** 整首與片段現在的樣子 */ hints: Record<'song' | 'clip', string>;
+    /** What the whole song and the clip currently look like */
+    hints: Record<'song' | 'clip', string>;
     onchange: (k: Kind) => void;
   } = $props();
   const list = $derived([

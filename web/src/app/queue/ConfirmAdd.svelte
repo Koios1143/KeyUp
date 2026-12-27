@@ -17,7 +17,10 @@
   import Relay from './Relay.svelte';
   import Who from './Who.svelte';
 
-  /** 剛出現時不接受確認：連點兩下或按住 Enter 不會直接點下去。 */
+  /**
+   * Confirmation is not accepted right after it appears: a double tap or a held Enter will not go
+   * straight through.
+   */
   const SETTLE = 300;
   let open = $state(false),
     always = $state(false),
@@ -62,7 +65,10 @@
   $effect(() => {
     if (open) foot?.querySelector<HTMLElement>('.go button')?.focus();
   });
-  /** 房間裡只有自己，也不能加訪客時不用問；線上一起唱時大家都唱，也不用問。 */
+  /**
+   * No need to ask when you are alone in the room and cannot add guests, or when singing together
+   * online, where everyone sings.
+   */
   const asks = $derived(
       !isTogether(room.room) &&
         !!mine &&
@@ -71,7 +77,7 @@
         (people.length > 1 || guests.allowed),
     ),
     recorded = $derived(session.info?.features.recording !== false);
-  /** 上次一起唱、現在也在場的人。 */
+  /** People who sang together last time and are present now. */
   const same = $derived.by(() => {
     const l = last.people.flatMap((id) => people.filter((x) => x.p.id === id));
     return l.length > 1 && l.length === last.people.length ? l : null;

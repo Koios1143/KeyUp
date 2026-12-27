@@ -3,6 +3,6 @@ import type { Platform } from "./Platform";
 
 export type SearchHit = { platform: Platform, external_id: string, url: string, title: string, uploader: string, duration_ms?: number | null, thumbnail?: string | null, views?: number | null, 
 /**
- * 曲庫已有這首時的 id。
+ * The id when the library already has this song.
  */
 song_id?: string | null, };

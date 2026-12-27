@@ -101,7 +101,8 @@ pub fn align(em: &Emissions, lines: &[AlignLine]) -> Option<Vec<AlignedLine>> {
     )
 }
 
-/// CTC marks onsets, not durations: a symbol lasts until the next one starts, or until the voice stops.
+/// CTC marks onsets, not durations: a symbol lasts until the next one starts, or until the voice
+/// stops.
 fn finish_line(
     em: &Emissions,
     line: &AlignLine,
@@ -142,8 +143,8 @@ fn finish_line(
         .map(|i| {
             let spoken_end = timed[i].map_or(starts[i] + 60.0, |t| t.1);
             let limit = if i + 1 < n { starts[i + 1] } else { spoken_end + 2500.0 };
-            // Pure blank for 300 ms after the symbol means a held vowel or silence; without energy at
-            // hand assume a hold up to 1.2 s inside a line and 400 ms at its end.
+            // Pure blank for 300 ms after the symbol means a held vowel or silence; without energy
+            // at hand assume a hold up to 1.2 s inside a line and 400 ms at its end.
             let hold = if i + 1 < n { 1200.0 } else { 400.0 };
             let end = limit.min(spoken_end.max(starts[i]) + hold).max(starts[i] + em.hop_ms);
             AlignedToken {

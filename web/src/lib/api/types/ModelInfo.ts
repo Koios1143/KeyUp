@@ -5,10 +5,11 @@ import type { ModelTier } from "./ModelTier";
 
 export type ModelInfo = { id: string, name: string, 
 /**
- * 工作代號，例如 "separation"、"asr.zh"、"align"、"f0"、"notes"。
+ * Task codes, e.g. "separation", "asr.zh", "align", "f0", "notes".
  */
 tasks: Array<string>, tier: ModelTier, bytes: number, vram_mb: number, license: string, commercial_use: boolean, homepage: string, state: ModelState, progress: number, 
 /**
- * 失敗的原因。下載中出現 `file_held` 表示防毒軟體可能正在檢查剛下載的檔案，會自動繼續。
+ * Why it failed. `file_held` during a download means antivirus software may be checking
+ * the file just downloaded; it continues automatically.
  */
 error?: ErrorCode | null, };

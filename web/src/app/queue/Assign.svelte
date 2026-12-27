@@ -1,4 +1,4 @@
-<!-- 自己分配每一句：點選句子，再點要唱的人。 -->
+<!-- Assign each line yourself: select lines, then tap who sings them. -->
 <script lang="ts">
   import { UsersRound } from '@lucide/svelte';
   import { api, type Chart, type SingerSlot } from '@/lib/api';
@@ -48,7 +48,10 @@
   });
   const colors = $derived(singerColors(skin.look.theme.colors, singers.length)),
     parts = $derived(singers.map((s) => s.part));
-  /** 伺服器還沒回傳分配，或和歌詞對不上時，先顯示每句輪流，和伺服器補上的相同。 */
+  /**
+   * Before the server returns an assignment, or when it does not match the lyrics, show lines
+   * taking turns, the same as the server fills in.
+   */
   const now = $derived(
       chart ? (plan.length === chart.lines.length ? plan : alternate(chart.lines, parts)) : '',
     ),

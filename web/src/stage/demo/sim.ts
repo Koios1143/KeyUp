@@ -1,4 +1,4 @@
-/** 示範歌手：有滑音、抖音，也會唱偏。只在 mock 模式使用。 */
+/** Demo singers: with glides and vibrato, and they also sing off pitch. Used only in mock mode. */
 import type {
   Chart,
   Judge,
@@ -16,7 +16,7 @@ import { applyPlan, EACH } from '@/lib/take/plan';
 import { credit } from '../chart/hits';
 import type { Stage } from '../stage.svelte';
 
-/** 網址加 `ace`：第一位歌手幾乎都唱準，用來看 PERFECT。 */
+/** Add `ace` to the URL: the first singer is almost always on pitch, for seeing PERFECT. */
 const ACE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('ace');
 const rnd = (x: number) => {
   const v = Math.sin(x * 127.1) * 43758.545;
@@ -140,7 +140,7 @@ export function simulated(c: Chart, item: QueueItem): Performance[] {
     };
   });
 }
-/** 依目前播放位置送出示範歌聲與分數。 */
+/** Send demo singing and scores according to the current playback position. */
 export function attach(stage: Stage): () => void {
   let last = 0;
   const sums = new Map<Part, { s: number; n: number; combo: number; line: string }>();

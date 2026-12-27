@@ -3,18 +3,18 @@ import type { Scenario } from "./Scenario";
 import type { SceneSettings } from "./SceneSettings";
 
 /**
- * 切換到這個情境之後的樣子。
+ * How things look after switching to this scenario.
  */
 export type Scene = { id: Scenario, 
 /**
- * 以前用過，`settings` 是上次離開時的設定。
+ * It has been used before, and `settings` holds the settings from when it was last left.
  */
 used: boolean, 
 /**
- * 由這台電腦播放，不是打開舞台的瀏覽器。
+ * Played by this computer, not by the browser that opens the stage.
  */
 native: boolean, settings: SceneSettings, 
 /**
- * 這個情境的預設值。
+ * The default values of this scenario.
  */
 preset: SceneSettings, preset_native: boolean, };

@@ -3,7 +3,10 @@
   import { room } from '@/lib/state/room.svelte';
   import GuardChoice from '@/lib/ui/GuardChoice.svelte';
   import { party } from './party.svelte';
-  /** 整個房間共用的防嘯叫設定。成員與主持人可以改；訪客只看得到目前狀態。 */
+  /**
+   * Howling prevention setting shared by the whole room. Members and the room host can change it;
+   * guests only see the current state.
+   */
 </script>
 
 {#if room.room?.feedback}

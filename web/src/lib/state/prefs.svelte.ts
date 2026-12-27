@@ -57,33 +57,47 @@ const dark = (hex: string) => {
   return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) < 120;
 };
 
-/** 介面自訂。改 `prefs.ui` 後呼叫 `prefs.save()`；未登入存在本機。 */
+/**
+ * Interface customization. Call `prefs.save()` after changing `prefs.ui`; stored locally when
+ * signed out.
+ */
 class Prefs {
   ui = $state<UiPrefs>(structuredClone(DEFAULT_PREFS));
   private timer?: ReturnType<typeof setTimeout>;
   private sheet?: CSSStyleSheet;
-  /** 疊上 skin 之後的外觀，由 `skin.svelte.ts` 使用的地方設定。 */ shown?: () => UiPrefs;
+  /** Appearance with the skin layered on; set where `skin.svelte.ts` uses it. */
+  shown?: () => UiPrefs;
   constructor() {
     try {
       const s = localStorage.getItem('kara_ui');
       this.ui = local(merge(DEFAULT_PREFS, s ? JSON.parse(s) : {}));
     } catch {
-      /* 用預設 */
+      /* Use the default */
     }
   }
-  /** 換成帳號的設定。帳號沒選過語言時，保留這台裝置選的。 */
+  /**
+   * Switch to the account's settings. When the account has never chosen a language, keep the one
+   * chosen on this device.
+   */
   replace(ui: UiPrefs) {
     this.ui = local(merge(DEFAULT_PREFS, { ...ui, language: ui.language ?? this.ui.language }));
     this.apply();
   }
-  /** 選介面語言。簡體中文的讀音用拼音，繁體用注音，之後仍可各自更改。 */
+  /**
+   * Choose the interface language. Simplified Chinese readings use Pinyin and Traditional Chinese
+   * uses Zhuyin; each can still be changed afterwards.
+   */
   setLanguage(v: UiPrefs['language']) {
     this.ui.language = v;
     const l = v ?? guess(navigator.languages);
     if (l.startsWith('zh')) this.ui.lyrics.chinese_reading = l === 'zh-Hans' ? 'pinyin' : 'zhuyin';
     this.save();
   }
-  /** 寫成 CSS 變數。`ui` 是疊上 skin 之後的外觀。放在樣式表而不是 `<html>` 的 style，skin 的 CSS 才能改；對話框與通知另外寫一次，skin 才改不到。 */
+  /**
+   * Write to CSS variables. `ui` is the appearance with the skin layered on. They go in a
+   * stylesheet rather than the style of `<html>` so skin CSS can change them; dialogs and
+   * notifications get another copy the skin cannot reach.
+   */
   apply(ui: UiPrefs = this.shown?.() ?? this.ui) {
     void words.use(this.ui.language);
     const r = document.documentElement,
@@ -97,7 +111,7 @@ class Prefs {
     r.classList.toggle('reduce-motion', this.motion === 'off');
     r.classList.toggle('calm-motion', this.motion === 'calm');
   }
-  /** 動態效果。舊資料只有 reduce_motion。 */
+  /** Motion. Old data has only reduce_motion. */
   get motion(): Motion {
     const th = this.ui.theme;
     return th.reduce_motion ? 'off' : (th.motion ?? 'full');
@@ -115,12 +129,15 @@ class Prefs {
       try {
         localStorage.setItem('kara_ui', JSON.stringify(ui));
       } catch {
-        /* 略 */
+        /* Ignore */
       }
       if (getToken()) api.patchMe({ ui }).catch(() => {});
     }, 400);
   }
-  /** 還原外觀。點歌確認、語言與選了哪個 skin 不屬於這裡，維持原樣。 */
+  /**
+   * Restore the appearance. Request confirmation, language and the chosen skin do not belong here
+   * and stay as they are.
+   */
   reset() {
     this.ui = {
       ...structuredClone(DEFAULT_PREFS),
@@ -131,9 +148,10 @@ class Prefs {
     this.save();
   }
 }
-/** 顏色、玻璃與圓角的 CSS 變數。 */
+/** CSS variables for colors, glass and corner radius. */
 function vars(th: UiPrefs['theme']): string {
-  // 接力第 5 到第 8 位的顏色由主題推算。多人時第一位的顏色太白會換一個，和舞台相同
+  // Colors for the 5th to 8th singers in a relay are derived from the theme. With several people, a
+  // first color that is too white is replaced, same as on the stage
   const more = singerColors(th.colors, 2),
     all = [
       ...['a', 'b', 'c', 'd', 'all'].map((k, i) => [k, th.colors[i] ?? '#fff']),
@@ -146,7 +164,7 @@ function vars(th: UiPrefs['theme']): string {
     ];
   return all.map(([k, v]) => `--${k}:${v}`).join(';');
 }
-/** 從沒選過語言、裝置又是簡體中文時，讀音用拼音。 */
+/** When no language was ever chosen and the device is Simplified Chinese, readings use Pinyin. */
 function local(ui: UiPrefs): UiPrefs {
   if (
     !ui.language &&

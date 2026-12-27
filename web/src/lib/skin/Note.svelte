@@ -1,4 +1,7 @@
-<!-- 外觀設定裡，說明哪些項目正由 skin 決定，並可以改回自己的。 -->
+<!--
+  In appearance settings, says which items are currently decided by the skin and lets you switch
+  back to your own.
+-->
 <script lang="ts">
   import type { SkinPart } from '@/lib/api/types';
   import { lang, t } from '@/lib/i18n';

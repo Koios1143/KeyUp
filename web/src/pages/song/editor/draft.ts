@@ -1,6 +1,9 @@
 import type { Chart, LyricConflict } from '@/lib/api/types';
 
-/** 未儲存的變更留在這台裝置。`base` 是開始編輯時伺服器版本的指紋。 */
+/**
+ * Unsaved changes are kept on this device. `base` is the fingerprint of the server version when
+ * editing started.
+ */
 export type Draft = { v: 1; base: string; at: number; chart: Chart; conflicts: LyricConflict[] };
 const key = (id: string) => `kara_draft:${id}`;
 export function readDraft(id: string): Draft | null {
@@ -11,7 +14,7 @@ export function readDraft(id: string): Draft | null {
     return null;
   }
 }
-/** 空間不足時回傳 false。 */
+/** Returns false when there is not enough space. */
 export function writeDraft(id: string, d: Omit<Draft, 'v' | 'at'>): boolean {
   try {
     localStorage.setItem(key(id), JSON.stringify({ v: 1, at: Date.now(), ...d } satisfies Draft));
@@ -24,11 +27,14 @@ export function dropDraft(id: string) {
   try {
     localStorage.removeItem(key(id));
   } catch {
-    /* 略 */
+    /* Ignore */
   }
 }
 
-/** 譜面內容的指紋（cyrb53）。伺服器沒有版本檢查時，用來發現別人已存過新版本。 */
+/**
+ * Fingerprint of the chart content (cyrb53). Used to detect that someone else has saved a newer
+ * version when the server has no version check.
+ */
 export function fingerprint(c: Chart): string {
   const norm = JSON.stringify([
     c.version,

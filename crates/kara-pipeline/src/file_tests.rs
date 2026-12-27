@@ -1,5 +1,5 @@
-//! Audio files with and without information about the song. The recordings are tones made here, read by the real
-//! ffprobe; lyrics sources and models are scripted. Needs ffmpeg on PATH.
+//! Audio files with and without information about the song. The recordings are tones made here,
+//! read by the real ffprobe; lyrics sources and models are scripted. Needs ffmpeg on PATH.
 use super::*;
 use crate::ports::{FetchPlan, Fetched, FileKind, MediaInput, MediaMeta, MediaPort, Progress};
 use kara_core::{ConfirmRequest, Doubt, SongReview};
@@ -169,7 +169,8 @@ async fn the_two_parts_of_a_file_name_in_either_order() {
         match_score: None,
         preview: String::new(),
     };
-    // Files are called "Artist - Title" more often, so this one is read the wrong way round at first.
+    // Files are called "Artist - Title" more often, so this one is read the wrong way round at
+    // first.
     let (right, turned) = (
         entry("1", "Paper Boats", "Tin Harbor", DURATION),
         entry("2", "Tin Harbor", "Paper Boats", DURATION),

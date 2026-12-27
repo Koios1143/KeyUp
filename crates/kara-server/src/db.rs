@@ -1,4 +1,5 @@
-//! SQLite 存取。寫入用一條連線，讀取用數條；WAL 模式下讀寫互不等待。
+//! SQLite access. One connection for writing and several for reading; in WAL mode reads and writes
+//! do not wait for each other.
 use crate::error::{ApiResult, AppError};
 use rusqlite::Connection;
 use std::{
@@ -11,7 +12,7 @@ use std::{
 };
 
 const READERS: usize = 4;
-/// 依序套用；只能往後加，不能修改已發布的項目。
+/// Applied in order; only append, never modify released entries.
 const MIGRATIONS: &[&str] = &[
     r#"
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -106,26 +107,28 @@ CREATE TABLE pin_locks(
 CREATE TABLE visitors(hash TEXT PRIMARY KEY, last_used_at REAL NOT NULL) STRICT;
 "#,
     r#"
-/* 每人最多點幾首。空白用 party.max_per_person，0 是不限。 */
+/* Songs a person may queue. NULL uses party.max_per_person, 0 is no limit. */
 ALTER TABLE profiles ADD COLUMN queue_limit INTEGER;
 "#,
     r#"
-/* 匯入的人核對過歌名、歌手與歌詞。原本就在曲庫裡的歌都算核對過。 */
+/* Whoever imported it has checked the title, artist and lyrics. Songs already in the library count as checked. */
 ALTER TABLE songs ADD COLUMN confirmed INTEGER NOT NULL DEFAULT 1;
 "#,
     r#"
-/* 還原備份時還不在曲庫的歌。同一首歌加入時，成績、最愛與歌單接到它。 */
+/* Songs missing from the library when a backup was restored. When the song is added, its scores, favorites and playlists attach to it. */
 CREATE TABLE missing_songs(id TEXT PRIMARY KEY, title TEXT NOT NULL, artist TEXT NOT NULL, platform TEXT, external_id TEXT) STRICT;
 CREATE INDEX missing_songs_source ON missing_songs(platform, external_id);
 "#,
     r#"
-/* 在主機上替現場的人加入的訪客，自己沒有登入。 */
+/* A guest added on the host for somebody in the room, without a sign-in of their own. */
 ALTER TABLE profiles ADD COLUMN local_guest INTEGER NOT NULL DEFAULT 0;
 "#,
     r#"
-/* 歌曲庫在另一台時。away：這台還沒下載的歌，只有索引，沒有歌曲包。 */
+/* For a library on another computer. away: a song not downloaded here yet, with an index entry but no package. */
 ALTER TABLE songs ADD COLUMN away INTEGER NOT NULL DEFAULT 0;
-/* 歌曲庫裡的每一首歌。local：這台的同一首歌。state：0 還沒下載、1 已在這台、2 歌曲庫已經刪除。rev：這台有的版本；latest：歌曲庫目前的版本；local_rev：下載當時這台的版本，用來判斷有沒有在這台改過。auto：0 代表使用者刪除過這台的檔案，不自動下載。 */
+/* Every song of that library. local: the same song here. state: 0 not downloaded, 1 here, 2 deleted from the library.
+   rev: the version here. latest: the version in the library. local_rev: the version here right after the download, to tell whether it was changed here.
+   auto: 0 when the user deleted the files here, so that they are not downloaded again automatically. */
 CREATE TABLE library_songs(
   id TEXT PRIMARY KEY, local TEXT, state INTEGER NOT NULL, rev TEXT NOT NULL DEFAULT '', latest TEXT NOT NULL, local_rev TEXT NOT NULL DEFAULT '',
   bytes REAL NOT NULL DEFAULT 0, auto INTEGER NOT NULL DEFAULT 1
@@ -133,13 +136,13 @@ CREATE TABLE library_songs(
 CREATE INDEX library_songs_local ON library_songs(local);
 "#,
     r#"
-/* 同一次演唱的成績 take 相同。voice：錄音怎麼和歌曲對齊（VoiceMeta）；空白是較早的錄音，伴奏已經混在裡面。 */
+/* Scores of the same performance share a take. voice: how the recording lines up with the song (VoiceMeta), empty for older recordings with the music mixed in. */
 ALTER TABLE performances ADD COLUMN take TEXT;
 ALTER TABLE performances ADD COLUMN voice TEXT;
 CREATE INDEX performances_take ON performances(take) WHERE take IS NOT NULL;
 "#,
     r#"
-/* 這台的檔案什麼時候確定和歌曲庫的那一份相同：下載完成，或送過去之後。0 是還沒確定，不會自動清理。 */
+/* When the files here were last known to equal those of the library: after a download or after sending them. 0 means unknown, so they are not removed automatically. */
 ALTER TABLE library_songs ADD COLUMN got_at REAL NOT NULL DEFAULT 0;
 "#,
 ];
@@ -153,7 +156,8 @@ struct Inner {
 }
 
 fn lock(m: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
-    // 前一個持有者若 panic，交易已隨 Transaction 的 Drop 回復，連線仍可用。
+    // If the previous holder panicked, the transaction has been rolled back by the Drop of
+    // Transaction, and the connection is still usable.
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -183,7 +187,7 @@ impl Db {
             .collect::<rusqlite::Result<_>>()?;
         Ok(Self(Arc::new(Inner { writer: Mutex::new(writer), readers, next: AtomicUsize::new(0) })))
     }
-    /// 唯讀查詢。在阻塞執行緒上跑，不佔用非同步執行緒。
+    /// Read-only query. Runs on a blocking thread without occupying the async threads.
     pub async fn read<T: Send + 'static>(
         &self,
         f: impl FnOnce(&Connection) -> ApiResult<T> + Send + 'static,
@@ -191,7 +195,7 @@ impl Db {
         let db = self.clone();
         tokio::task::spawn_blocking(move || db.read_sync(f)).await.map_err(AppError::internal)?
     }
-    /// 寫入，整段是一個交易：回傳 Err 就全部回復。
+    /// Write, with the whole block as one transaction: returning Err rolls everything back.
     pub async fn write<T: Send + 'static>(
         &self,
         f: impl FnOnce(&Connection) -> ApiResult<T> + Send + 'static,
@@ -219,7 +223,10 @@ impl Db {
 
 fn migrate(c: &mut Connection) -> anyhow::Result<()> {
     let have: usize = c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))? as usize;
-    anyhow::ensure!(have <= MIGRATIONS.len(), "資料庫版本 {have} 比這個程式新，請更新程式");
+    anyhow::ensure!(
+        have <= MIGRATIONS.len(),
+        "the database (version {have}) was made by a newer KeyUp, update the program"
+    );
     for (i, sql) in MIGRATIONS.iter().enumerate().skip(have) {
         let tx = c.transaction()?;
         tx.execute_batch(sql)?;
@@ -237,7 +244,7 @@ pub fn meta_set(c: &Connection, key: &str, value: &str) -> ApiResult<()> {
     c.execute("INSERT INTO meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, value])?;
     Ok(())
 }
-/// 把 serde 的 snake_case 列舉轉成純字串，與資料庫互轉。
+/// Converts a serde snake_case enum to a plain string, for converting to and from the database.
 pub fn enum_str<T: serde::Serialize>(v: &T) -> String {
     match serde_json::to_value(v) {
         Ok(serde_json::Value::String(s)) => s,
@@ -259,7 +266,7 @@ mod tests {
             c.execute_batch(m).unwrap();
         }
         c.pragma_update(None, "user_version", at as i64).unwrap();
-        // 每個必填欄位都給一個值，不必知道有哪些。
+        // Give every required column a value without having to know which ones there are.
         let need: Vec<(String, String)> = c.prepare("SELECT name,type FROM pragma_table_info('songs') WHERE \"notnull\"=1 AND dflt_value IS NULL").unwrap().query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect();
         let (names, values): (Vec<_>, Vec<_>) =
             need.into_iter().map(|(n, t)| (n, if t == "TEXT" { "'x'" } else { "1" })).unzip();

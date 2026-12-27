@@ -14,7 +14,7 @@
   import { room } from '@/lib/state/room.svelte';
   import { readCode } from '../room/invite';
 
-  /** 建立帳號，或把目前的訪客轉為帳號（`convert`）。 */
+  /** Creates an account, or turns the current guest into one (`convert`). */
   let {
     convert = false,
     taken,
@@ -24,7 +24,8 @@
   }: {
     convert?: boolean;
     taken: number;
-    /** 邀請連結帶來的房號 */ code?: string;
+    /** Room code carried by the invite link */
+    code?: string;
     onback: () => void;
     ondone: () => void;
   } = $props();
@@ -42,7 +43,10 @@
     avatar = $state.raw<Blob | null>(null),
     url = $state<string | null>(null),
     picker = $state<HTMLInputElement>();
-  /** 從外面註冊要設 PIN，不然換裝置就不能登入；還沒加入的人也要房號，和訪客一樣。 */
+  /**
+   * Signing up from outside requires a PIN, otherwise there is no way to sign in from another
+   * device; people who have not joined yet also need the room code, as guests do.
+   */
   const outside = $derived(!!session.info?.outside && (!session.me || session.isGuest)),
     askCode = $derived(outside && !session.me);
   $effect(() => {
@@ -98,7 +102,7 @@
       return;
     }
     if (c) room.enter(c, { name: n, kind: 'remote' });
-    // 帳號已建立；顏色與頭像失敗不影響登入。
+    // The account exists; a failure to set the color or avatar does not affect signing in.
     try {
       await api.patchMe({ profile: { card: { color } } });
       if (avatar) await api.putAvatar(avatar);

@@ -248,8 +248,8 @@ fn effects_do_not_move_the_voice() {
             for k in 1..4 {
                 let word = k * 48000 - 4800..k * 48000 + 30000;
                 let (off, limit) = if sings {
-                    // Another pitch, so compare the middles. Whole cycles, here 4.5 ms long, are moved
-                    // to where they fit best.
+                    // Another pitch, so compare the middles. Whole cycles, here 4.5 ms long, are
+                    // moved to where they fit best.
                     let middle = |x: &[f32]| {
                         let (sum, e) = x.iter().enumerate().fold((0.0, 0.0), |(s, e), (i, v)| {
                             (s + i as f64 * v.abs() as f64, e + v.abs() as f64)
@@ -504,7 +504,8 @@ fn voices_stay_on_the_song_at_any_key_and_speed() {
                 let beat = k as f64 * 500.0;
                 let song = late(&x, beat, r).unwrap();
                 assert!(song.abs() < 1.0, "music {song} ms off at {beat}, rate {rate}");
-                // `late` expects the middle 5 ms of song after the beat; here it is 5 ms of real time.
+                // `late` expects the middle 5 ms of song after the beat; here it is 5 ms of real
+                // time.
                 let shifted = beat + 250.0 + delay as f64 * r;
                 let voice = late(&x, shifted + 5.0 * r - 5.0, r);
                 assert_eq!(voice.is_some(), k > 0, "{beat} {delay} {rate} {voice:?}");
@@ -681,7 +682,8 @@ fn how_fast() {
     time("voice level", &mut || _ = level_db(&raw, &meta(1.0, &[]), &[]));
 }
 
-/// Everybody chose a key of their own: together they are heard in one, the notes an octave apart at most.
+/// Everybody chose a key of their own: together they are heard in one, the notes an octave apart at
+/// most.
 #[test]
 fn a_voice_sung_in_another_key_is_moved_to_the_song() {
     let d = Dir::new("take-own-key");

@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type { ClientMessage, Room, ServerMessage } from '../../api/types';
 
-/** 測試用的 WebSocket：由測試決定何時連上、收到什麼、何時斷線。 */
+/** A WebSocket for tests: the test decides when it connects, what it receives and when it drops. */
 export class FakeWs {
   static OPEN = 1;
   static all: FakeWs[] = [];
@@ -25,11 +25,13 @@ export class FakeWs {
   send(x: string) {
     this.sent.push(JSON.parse(x));
   }
-  /** 頁面自己關閉。瀏覽器晚一點才通知 onclose，這裡不通知。 */
+  /**
+   * Closed by the page itself. The browser reports onclose a little later; here it is not reported.
+   */
   close() {
     this.readyState = 3;
   }
-  /** 伺服器或網路關閉連線。 */
+  /** The server or network closes the connection. */
   drop(code = 1006, reason = '') {
     this.readyState = 3;
     this.onclose!({ code, reason });
@@ -59,7 +61,10 @@ export function fakeStorage() {
     removeItem: (k: string) => void m.delete(k),
   };
 }
-/** 換上假的瀏覽器環境。呼叫後再動態載入要測的模組。全域事件用 fire 觸發。 */
+/**
+ * Install a fake browser environment. Load the module under test dynamically after calling this.
+ * Fire global events with fire.
+ */
 export function fakeBrowser(path = '/') {
   FakeWs.all = [];
   const on = new Map<string, (() => void)[]>(),

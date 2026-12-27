@@ -1,18 +1,20 @@
 import type { Profile } from '@/lib/api/types';
 import type { ReactionId } from '@/lib/rtc/reactions';
 
-/** 一個往上飄的 emoji。x、size、sway、tilt 是畫面用的隨機值。 */
+/** An emoji floating upward. x, size, sway and tilt are random values for drawing. */
 export interface Float {
   n: number;
   id: ReactionId;
-  /** 0–1，畫面寬度的比例 */ x: number;
+  /** 0–1, as a fraction of the screen width */
+  x: number;
   size: number;
   sway: number;
   tilt: number;
   ms: number;
-  /** 同一個人連點時只有第一個帶名字 */ who: Profile | null;
+  /** When one person taps repeatedly, only the first carries the name */
+  who: Profile | null;
 }
-/** 很多人一起按同一個時的大特效。 */
+/** The big effect for when many people press the same one together. */
 export interface Burst {
   n: number;
   id: ReactionId;
@@ -22,14 +24,14 @@ export interface Burst {
   until: number;
 }
 
-/** 連續多久內的次數算在一起 */
+/** Presses within this long count together */
 const WINDOW = 2600;
 export const FLOAT_MAX = 30,
   BURST_MS = 3400;
-/** 兩個人以上按 6 次，或一個人按 14 次，就放大特效。 */
+/** Six presses by two or more people, or 14 by one person, enlarges the effect. */
 export const enough = (presses: number, people: number) => presses >= (people > 1 ? 6 : 14);
 
-/** 別人送來的反應。只管要畫什麼，不管怎麼動。 */
+/** Reactions sent by others. Only tracks what to draw, not how it moves. */
 export class Reactions {
   floats = $state.raw<Float[]>([]);
   burst = $state.raw<Burst | null>(null);
@@ -41,12 +43,12 @@ export class Reactions {
   private rested = new Map<ReactionId, number>();
   constructor(private readonly random: () => number = Math.random) {}
 
-  /** `big`：主機允許大特效 */
+  /** `big`: the host allows big effects */
   add(id: ReactionId, from: string, who: Profile | null, big = true, now = performance.now()) {
     const r = this.random;
     this.recent = [...this.recent.filter((x) => now - x.at < WINDOW), { id, from, who, at: now }];
     if (this.floats.length < FLOAT_MAX) {
-      // 同一個人的都從同一側出來，看得出是誰
+      // Everything from the same person comes out of the same side, so it is clear who sent it.
       const left = [...from].reduce((a, c) => a + c.charCodeAt(0), 0) % 2 === 0,
         k = 0.025 + r() * 0.125,
         first = now - (this.named.get(from) ?? -1e9) > 1800;
@@ -94,7 +96,7 @@ export class Reactions {
       this.watch(now);
     }
   }
-  /** 特效時間到就收起來；同一種要隔幾秒才會再放。 */
+  /** Remove the effect when its time is up; the same kind plays again only after a few seconds. */
   private watch(now: number) {
     const b = this.burst;
     if (!b) return;

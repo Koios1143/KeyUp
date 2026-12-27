@@ -5,13 +5,13 @@ export class ApiFail extends Error {
   code: ErrorCode;
   retryable: boolean;
   status: number;
-  /** `tools_missing` 時要先下載的項目。 */
+  /** Items to download first on `tools_missing`. */
   items: NeededItem[];
-  /** `song_too_long` 時 `max` 是幾分鐘。 */
+  /** On `song_too_long`, `max` is the number of minutes. */
   limit: LimitHit | undefined;
-  /** `skin_css` 時每一處不接受的寫法。 */
+  /** Every rejected construct on `skin_css`. */
   css: CssProblem[];
-  /** 匯入 skin 時，裡面的哪個檔案有問題。 */
+  /** When importing a skin, the file inside it that has a problem. */
   file: string | undefined;
   constructor(e: ApiError, status = 0) {
     super(e.message);
@@ -32,7 +32,7 @@ let token: string | null = null;
 try {
   token = localStorage.getItem('kara_token');
 } catch {
-  /* 私密瀏覽 */
+  /* Private browsing */
 }
 export const getToken = () => token;
 export function setToken(t: string | null) {
@@ -41,20 +41,25 @@ export function setToken(t: string | null) {
     if (t) localStorage.setItem('kara_token', t);
     else localStorage.removeItem('kara_token');
   } catch {
-    /* 同上 */
+    /* Same as above */
   }
 }
 
-/** 每次要求都附上的標頭。首次設定時用來帶設定碼。 */
+/** Headers attached to every request. Used to send the setup code during first-time setup. */
 export const extraHeaders: Record<string, string> = {};
 
-/** 內容與它的版本（ETag）。版本原樣送回 `If-Match`，伺服器據此發現別人已改過。 */
+/**
+ * Content and its version (ETag). Send the version back unchanged in `If-Match` so the server can
+ * tell that someone else has changed it.
+ */
 export type Tagged<T> = { data: T; tag: string | null };
-/** `tag` 傳入時是 If-Match；模擬伺服器把新版本寫回同一個欄位。 */
+/**
+ * `tag` is If-Match on the way in; the mock server writes the new version back to the same field.
+ */
 export type MockIo = { tag: string | null };
 type Handler = (method: string, path: string, body: unknown, io: MockIo) => Promise<unknown>;
 let mock: Handler | null = null;
-/** 只供 `pnpm mock` 使用。 */
+/** Only for `pnpm mock`. */
 export const useMock = (h: Handler) => {
   mock = h;
 };
@@ -69,7 +74,7 @@ type Opts = {
 };
 export const request = async <T>(method: string, path: string, opts: Opts = {}): Promise<T> =>
   (await tagged<T>(method, path, opts)).data;
-/** 同 `request`，另外回傳版本。 */
+/** Same as `request`, but also returns the version. */
 export async function tagged<T>(method: string, path: string, opts: Opts = {}): Promise<Tagged<T>> {
   const q = new URLSearchParams();
   for (const [k, v] of Object.entries(opts.query ?? {}))
@@ -93,7 +98,8 @@ export async function tagged<T>(method: string, path: string, opts: Opts = {}): 
       credentials: 'same-origin',
       body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
     });
-  // 改了網路設定或換了使用情境後，主機會重新開啟連線埠，中間約 0.1 秒連不上。讀取可以安全地再試。
+  // After network settings or the scenario change, the host reopens its port and is unreachable for
+  // about 0.1 seconds. Reads can safely be retried.
   const again = async (e: unknown, waits: number[]): Promise<Response> => {
     if ((e as Error).name === 'AbortError' || !waits.length) throw e;
     await new Promise((r) => setTimeout(r, waits[0]));
@@ -124,6 +130,6 @@ export const put = <T>(p: string, body: unknown) => request<T>('PUT', p, { body 
 export const del = <T = void>(p: string) => request<T>('DELETE', p);
 export const upload = <T>(method: 'POST' | 'PUT', p: string, raw: BodyInit, type?: string) =>
   request<T>(method, p, { raw, type });
-/** 歌曲包內檔案的網址。 */
+/** URL of a file inside a song package. */
 export const fileUrl = (songId: string, path: string) =>
   /^(data|blob|https?):/.test(path) ? path : `${BASE}/songs/${songId}/files/${path}`;

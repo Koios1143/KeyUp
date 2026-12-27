@@ -2,18 +2,19 @@
 import type { VoiceMeta } from "./VoiceMeta";
 
 /**
- * 一個人在這次演唱裡的聲音。共用麥克風的人各有一項，用的是同一個檔案。
+ * One person's voice in this performance. People sharing a microphone each have an entry,
+ * using the same file.
  */
 export type TakeVoice = { 
 /**
- * 用這份成績的 id 取得聲音。
+ * Get the sound with the id of this score.
  */
 performance_id: string, meta: VoiceMeta, 
 /**
- * 只在這些時間出聲（歌曲毫秒）；空的是整首。
+ * Audible only during these times (song milliseconds); empty means the whole song.
  */
 windows: Array<[number, number]>, 
 /**
- * 讓歌聲和伴奏平衡的建議音量。
+ * Suggested volume to balance the voice against the backing track.
  */
 gain_db: number, };

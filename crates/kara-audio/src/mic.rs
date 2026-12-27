@@ -1,8 +1,8 @@
 //! Carries microphone samples from the capture callback into the playback callback.
 //!
-//! The two devices run on different crystals (typically 10–200 ppm apart). The receiver measures how
-//! long samples wait between the callbacks and steers a resampler so that this time stays constant.
-//! Otherwise the microphone would drift by a tenth of a second over an evening, or click.
+//! The two devices run on different crystals (typically 10–200 ppm apart). The receiver measures
+//! how long samples wait between the callbacks and steers a resampler so that this time stays
+//! constant. Otherwise the microphone would drift by a tenth of a second over an evening, or click.
 
 use crate::shared::{SeqCell, now_ns};
 use crate::{QUANTUM, SAMPLE_RATE};
@@ -145,7 +145,8 @@ impl MicRx {
             if self.running {
                 self.stop();
             }
-            // Or playback stood still and the ring is full, so nothing new gets in until it is emptied.
+            // Or playback stood still and the ring is full, so nothing new gets in until it is
+            // emptied.
             if let Ok(c) = self.ring.read_chunk(self.ring.slots()) {
                 self.popped += c.len() as u64;
                 c.commit_all();

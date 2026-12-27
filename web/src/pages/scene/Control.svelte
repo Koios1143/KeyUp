@@ -4,7 +4,7 @@
   import { flag, isFlag, word, type Item, type Side } from '@/lib/scene/scene';
   import Stepper from '@/lib/ui/Stepper.svelte';
   import Pick from '../settings/Pick.svelte';
-  /** 切換前先改其中一項。 */
+  /** Change one of them before switching. */
   let {
     item,
     value,

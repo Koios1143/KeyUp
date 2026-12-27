@@ -4,14 +4,15 @@ import type { Role } from "./Role";
 
 export type Profile = { id: string, name: string, role: Role, avatar?: string | null, banner?: string | null, bio: string, 
 /**
- * 顯示在名字下方的稱號 id。
+ * Id of the title shown below the name.
  */
 title?: string | null, card: ProfileCard, has_pin: boolean, 
 /**
- * 等房主核准。這段期間 `role` 是訪客。
+ * Waiting for the owner's approval. `role` is guest during this period.
  */
 pending: boolean, 
 /**
- * 這個帳號的待唱上限，取代 `party.max_per_person`：沒有值用一般規則，0 是不限。只有房主與本人看得到。
+ * This account's queue limit, replacing `party.max_per_person`: no value uses the general
+ * rule, 0 is unlimited. Visible only to the owner and the account itself.
  */
 queue_limit?: number, level: number, created_at: number, last_seen_at?: number | null, };

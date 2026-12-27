@@ -88,7 +88,8 @@
   $effect(() => {
     if (id) void load(id, mine);
   });
-  // 頁面開著時有新成績或徽章：更新數字，不清空畫面，也不中斷編輯。
+  // A new score or badge arrives while the page is open: update the numbers without clearing the
+  // screen or interrupting editing.
   let later: ReturnType<typeof setTimeout> | undefined;
   function renew(who: string) {
     clearTimeout(later);
@@ -133,7 +134,7 @@
       toast(errorText(e), 'bad');
     }
   }
-  // 刪除成績：本人或擁有者
+  // Deleting a score: the singer or the owner.
   const canDelete = $derived(mine || session.isOwner);
   let asking = $state(false),
     target = $state.raw<Performance | null>(null);

@@ -9,7 +9,7 @@
   import Check from './Check.svelte';
   import { listKind, span } from './parse';
   import { imports as im, type Batch } from './store.svelte';
-  /** 多個連結或播放清單展開後的勾選清單。 */
+  /** Checklist after expanding several links or a playlist. */
   let { b }: { b: Batch } = $props();
   const id = $props.id(),
     busy = $derived(b.phase === 'sending'),

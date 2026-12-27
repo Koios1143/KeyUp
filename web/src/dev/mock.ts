@@ -1,4 +1,7 @@
-/** `pnpm mock`：不需伺服器即可看介面。全部是虛構示範資料，不會進入正式建置。 */
+/**
+ * `pnpm mock`: view the interface without a server. Everything is fictional demo data and is not
+ * part of production builds.
+ */
 import { ApiFail, useMock } from '@/lib/api/client';
 import type {
   ImportJob,
@@ -47,7 +50,7 @@ const RAW: [string, string, Song['lang'], number, number, string][] = [
   ['Harbor Radio', 'North Harbour', 'en', 210, 126, '#b8483c'],
   ['花火のあと', '青木ミナ', 'ja', 263, 136, '#d47a2f'],
 ];
-/** 用漸層與簡單幾何畫出看得出差異的封面。 */
+/** Draw distinguishable covers with gradients and simple shapes. */
 function art(i: number, color: string) {
   const c = document.createElement('canvas');
   c.width = 960;
@@ -132,7 +135,7 @@ export const songs: Song[] = RAW.map(([title, artist, lang, sec, bpm, color], i)
   last_played_at: now - i * 36e5,
 }));
 mockLibrary(songs);
-/** ?simplesong：有兩首歌是簡易模式 */
+/** ?simplesong: two songs are in simple mode */
 if (new URLSearchParams(location.search).has('simplesong'))
   for (const i of [1, 2])
     Object.assign(songs[i], {
@@ -141,7 +144,7 @@ if (new URLSearchParams(location.search).has('simplesong'))
       range: null,
       readiness: { ...songs[i].readiness, stems: false, timing: false, melody: false },
     });
-/** ?library：有幾首歌存放在歌曲庫那台，還沒下載 */
+/** ?library: a few songs are stored on the library computer and not downloaded yet */
 if (new URLSearchParams(location.search).has('library'))
   for (const i of [1, 4, 7])
     Object.assign(songs[i], {
@@ -294,19 +297,17 @@ const jobs: ImportJob[] = [
   },
 ];
 const hits = (q: string): SearchHit[] =>
-  songs
-    .slice(0, 8)
-    .map((s, i) => ({
-      platform: i % 2 ? 'bilibili' : 'youtube',
-      external_id: `x${i}`,
-      url: `https://example.com/${i}`,
-      title: `${q || s.title}　${s.artist}　官方影片`,
-      uploader: s.artist,
-      duration_ms: s.duration_ms,
-      thumbnail: s.cover!.path,
-      views: 120000 * (i + 1),
-      song_id: i === 2 ? s.id : null,
-    }));
+  songs.slice(0, 8).map((s, i) => ({
+    platform: i % 2 ? 'bilibili' : 'youtube',
+    external_id: `x${i}`,
+    url: `https://example.com/${i}`,
+    title: `${q || s.title}　${s.artist}　官方影片`,
+    uploader: s.artist,
+    duration_ms: s.duration_ms,
+    thumbnail: s.cover!.path,
+    views: 120000 * (i + 1),
+    song_id: i === 2 ? s.id : null,
+  }));
 
 export function install() {
   const stage = stageMock({ songs, profiles, performances }),
@@ -314,7 +315,8 @@ export function install() {
     takes = takeMock({ songs, profiles, performances }),
     editor = editorMock({ songs, unhandled: UNHANDLED, chartOf: mockChart }),
     system = systemMock({ info, me, profiles, songs, jobs, hits });
-  // ?empty（沒有歌曲、歌單、成績）、?fail=/songs（這個路徑連線失敗）、?slow=/songs（一直載入中）
+  // ?empty (no songs, playlists or results), ?fail=/songs (requests to this path fail),
+  // ?slow=/songs (loading forever)
   const flags = new URLSearchParams(location.search),
     empty = flags.has('empty');
   useMock(async (method, url, body, io) => {
@@ -486,7 +488,7 @@ export function install() {
   room.room = r;
   room.memberId = 'm1';
   room.online = true;
-  // ?new：還沒登入的朋友打開邀請連結
+  // ?new: a friend who has not signed in yet opens the invite link
   if (new URLSearchParams(location.search).has('new'))
     setTimeout(() => {
       session.me = null;
@@ -498,7 +500,7 @@ export function install() {
       m.kind === 'stage' ? { ...m, kind: 'remote' } : m,
     );
   room.send = (m) => {
-    // ?begin：像真的伺服器一樣，舞台連上後過一會兒才進入準備畫面。
+    // ?begin: like a real server, the preparing screen appears a moment after the stage connects.
     if (m.type === 'enqueue' && flags.has('begin'))
       setTimeout(() => {
         const y = room.room!;

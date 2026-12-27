@@ -2,7 +2,8 @@
 import type { CardLayout } from "./CardLayout";
 
 /**
- * 名片：唱歌時顯示在舞台，也用在個人頁與成績分享圖。
+ * The singer card: shown on the stage while singing, and also used on the profile page and
+ * score share images.
  */
 export type ProfileCard = { layout: CardLayout, 
 /**
@@ -10,14 +11,14 @@ export type ProfileCard = { layout: CardLayout,
  */
 color: string, 
 /**
- * 內建圖樣代號；有自訂橫幅圖時忽略。
+ * Built-in pattern code; ignored when there is a custom banner image.
  */
 pattern: string, 
 /**
- * 展示的徽章 id，最多 3 個。
+ * Ids of the badges on display, at most 3.
  */
 badges: Array<string>, 
 /**
- * 展示的歌曲 id。
+ * Id of the song on display.
  */
 favorite_song?: string | null, };

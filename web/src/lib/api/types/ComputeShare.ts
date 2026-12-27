@@ -2,14 +2,14 @@
 import type { ComputeClient } from "./ComputeClient";
 
 /**
- * 運算主機這一側的分享設定。
+ * Sharing settings on the compute host side.
  */
 export type ComputeShare = { enabled: boolean, 
 /**
- * 替其他電腦處理新歌。
+ * Process new songs for other computers.
  */
 process: boolean, 
 /**
- * 其他電腦可以使用整個曲庫，也可以把新歌存進來。
+ * Other computers can use the whole library and can also save new songs into it.
  */
 library: boolean, keep: boolean, playlists: Array<string>, urls: Array<string>, code?: string | null, code_expires_at?: number | null, clients: Array<ComputeClient>, };

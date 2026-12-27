@@ -1,4 +1,4 @@
-//! 邀請連結與連線檢查。
+//! Invitation links and connection checks.
 use super::Q;
 use crate::{
     error::{ApiResult, AppError},
@@ -74,11 +74,11 @@ const SPEED_MAX: usize = 4_000_000;
 pub struct Speed {
     bytes: Option<usize>,
 }
-/// 一小塊隨機資料重複送出，量的是網路，不是磁碟。
+/// Sends a small block of random data repeatedly, so it measures the network, not the disk.
 pub async fn speed(State(app): State<AppState>, auth: Auth, Q(q): Q<Speed>) -> ApiResult<Response> {
     if !auth.peer.local {
         app.limiter.check(&format!("speed:{}", auth.key()), 10, 300.0)?;
-        // 不讓陌生人用掉主機的上傳頻寬。
+        // Do not let strangers use up the host's upload bandwidth.
         if auth.profile.is_none() && auth.peer.outside() {
             app.limiter.check("speed:strangers", 40, 600.0)?;
         }

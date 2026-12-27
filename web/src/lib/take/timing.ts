@@ -1,11 +1,14 @@
-/** 影片每一格的時間。聲音多長，影片就多長：最後一格的長度補到剛好。 */
+/**
+ * Timing of each video frame. The video is as long as the audio: the last frame's duration makes up
+ * the difference exactly.
+ */
 export const frameCount = (seconds: number, fps: number) =>
   Math.max(1, Math.ceil(seconds * fps - 1e-6));
 export const frameAt = (i: number, fps: number) => i / fps;
 export const frameLength = (i: number, seconds: number, fps: number) =>
   Math.max(1e-4, Math.min(1 / fps, seconds - i / fps));
 
-/** 直線的淡入淡出，和伺服器混音相同。`left` 是離那一端多久。 */
+/** Linear fades, the same as the server mix. `left` is the distance from that end. */
 export const fadeGain = (left: number, length: number) =>
   length <= 0 ? 1 : Math.max(0, Math.min(1, left / length));
 /** 1:02.5 */
@@ -14,7 +17,7 @@ export const stamp = (ms: number) => {
   return `${Math.floor(s / 600)}:${String(Math.floor((s % 600) / 10)).padStart(2, '0')}.${s % 10}`;
 };
 
-/** 剩餘秒數。一開始不準，不到兩秒或 1% 之前不顯示。 */
+/** Seconds remaining. Inaccurate at first, so not shown before two seconds or 1%. */
 export function remaining(done: number, elapsedMs: number): number | null {
   return elapsedMs < 2000 || done < 0.01
     ? null
@@ -23,12 +26,15 @@ export function remaining(done: number, elapsedMs: number): number | null {
       : (elapsedMs / 1000) * (1 / done - 1);
 }
 
-/** 依畫面大小與格率的位元率。歌詞邊緣銳利，比一般影片多給一點。 */
+/**
+ * Bitrate by picture size and frame rate. Lyric edges are sharp, so give somewhat more than for
+ * ordinary video.
+ */
 export const bitrate = (w: number, h: number, fps: number) =>
   Math.round((w * h * 30 * 0.17 * (fps > 40 ? 1.2 : 1)) / 1e5) * 1e5;
 export type Res = 1080 | 720;
 export type Shape = 'wide' | 'tall' | 'square';
-/** 短邊固定，兩邊都是偶數。 */
+/** The short side is fixed and both sides are even. */
 export const sizeOf = (shape: Shape, res: Res): [number, number] => {
   const long = (res * 16) / 9;
   return shape === 'wide' ? [long, res] : [res, shape === 'tall' ? long : res];
@@ -36,7 +42,11 @@ export const sizeOf = (shape: Shape, res: Res): [number, number] => {
 
 const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i,
   bytes = (s: string) => new TextEncoder().encode(s).length;
-/** 「歌手 - 歌名（演唱者）」，去掉各系統檔名不能用的字。太長時先省略演唱者，再縮短歌名。`part` 是影片的哪一段，一定會留著。 */
+/**
+ * "Artist - Title (singers)", with characters removed that some system does not allow in file
+ * names. When too long, drop the singers first, then shorten the title. `part`, which segment of
+ * the video it is, is always kept.
+ */
 export function fileName(
   artist: string,
   title: string,

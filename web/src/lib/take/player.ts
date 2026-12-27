@@ -1,4 +1,8 @@
-/** 演唱的回放：伴奏、和聲、原唱和每個人的聲音各自解碼，音量與時間隨時可調。匯出的聲音由伺服器混音，這裡用一樣的規則，聽起來相同。 */
+/**
+ * Performance replay: backing track, backing vocals, original vocals and each person's voice are
+ * decoded separately, with volumes and timing adjustable at any time. Exported audio is mixed by
+ * the server; the same rules are used here, so it sounds the same.
+ */
 import { quiet } from '@/lib/state/where.svelte';
 import { stemUrl, voiceUrl, type StemKind } from '@/lib/api';
 import { ApiFail } from '@/lib/api/client';
@@ -8,16 +12,21 @@ import { aborted, getFile } from './files';
 import { levelAt, type Cut } from './range';
 import { DEFAULT_VOICE, fxOf, type Choices } from './settings';
 
-/** 一段聲音，`at` 是錄音的第幾秒。接力時每個人只留自己出聲的時間，八個人也不會佔很多記憶體。 */
+/**
+ * A piece of audio; `at` is the second in the recording. In a relay only the times when each person
+ * sounds are kept, so even eight people do not take much memory.
+ */
 type Piece = { at: number; buffer: AudioBuffer };
 type Track = { key: string; url: string; pieces: Piece[]; seconds: number };
 type Live = { sources: AudioBufferSourceNode[]; level: GainNode; env: GainNode; key: string };
-/** 接在每一段前後，淡入淡出與些微的時間差都還有聲音。 */
+/**
+ * Added before and after each piece, so there is still audio for the fades and slight time offsets.
+ */
 const EDGE = 0.15;
-/** 開始播放前的準備時間，所有音軌從同一刻開始。 */
+/** Preparation time before playback starts, so all tracks start at the same instant. */
 const AHEAD = 0.06;
 
-/** 只留下會出聲的部分。 */
+/** Keep only the parts that will sound. */
 export function cut(
   b: AudioBuffer,
   spans: Span[],
@@ -42,7 +51,11 @@ export function cut(
   return out;
 }
 const LIMIT = { threshold: -4, knee: 0, ratio: 20, attack: 0.002, release: 0.12 };
-/** 瀏覽器的壓縮器會自動補音量，各家算出來的不一樣。拿很小的聲音試一次，把多出來的扣回來，沒有壓縮時音量才不會變。 */
+/**
+ * The browser's compressor adds makeup gain automatically, and each computes it differently. Try
+ * once with a very quiet sound and subtract the excess, so volume does not change when there is no
+ * compression.
+ */
 let boost: Promise<number> | undefined;
 const boosted = () =>
   (boost ??= (async () => {
@@ -56,25 +69,32 @@ const boosted = () =>
     const y = (await c.startRendering()).getChannelData(0).at(-1)! / 0.01;
     return y > 0.5 && y < 4 ? y : 1;
   })().catch(() => 1));
-/** 記憶體少的裝置（多半是手機）伴奏也降低取樣率，預覽已經夠用。 */
+/**
+ * On low-memory devices (mostly phones) the backing track is also downsampled, which is good enough
+ * for preview.
+ */
 const small = () =>
   ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 ||
   matchMedia('(pointer: coarse)').matches;
 
 export type PlayerState = {
-  /** 0–1 */ progress: number;
+  /** 0–1 */
+  progress: number;
   ready: boolean;
   playing: boolean;
-  /** 按了播放，但還在載入 */ waiting: boolean;
+  /** Play was pressed but it is still loading */
+  waiting: boolean;
   error: unknown;
 };
 export class TakePlayer {
   readonly rate: number;
   state: PlayerState = { progress: 0, ready: false, playing: false, waiting: false, error: null };
-  /** 音樂多長，秒；載入前是 0 */ seconds = 0;
+  /** Length of the music in seconds; 0 before loading */
+  seconds = 0;
   private ctx: AudioContext | null = null;
   private limit: AudioNode | null = null;
-  /** 這一次播放的總音量；停下時淡出，下一次用新的 */ private bus: GainNode | null = null;
+  /** Master volume of this playback; faded out on stop, and a new one is used next time */
+  private bus: GainNode | null = null;
   private tracks = new Map<string, Track>();
   private jobs = new Map<string, { url: string; stop: AbortController; done: number }>();
   private live = new Map<string, Live>();
@@ -87,7 +107,8 @@ export class TakePlayer {
   private missing = new Set<string>();
   private stopAt: number | null = null;
   private run = 0;
-  /** 只播放這一段，並且重複 */ private cut: Cut | null = null;
+  /** Play only this segment, on repeat */
+  private cut: Cut | null = null;
   constructor(
     private take: Take,
     private id: string,
@@ -102,7 +123,7 @@ export class TakePlayer {
     this.state = { ...this.state, ...s };
     this.onchange(this.state);
   }
-  /** 現在的設定需要哪些聲音。音量是 0 的先不下載。 */
+  /** Which audio the current settings need. Ones at volume 0 are not downloaded yet. */
   private wanted(): { key: string; url: string; rate: number; spans: Span[] }[] {
     const c = this.choices.levels,
       low = small(),
@@ -127,7 +148,10 @@ export class TakePlayer {
         })),
     ].filter((x) => !this.missing.has(x.key));
   }
-  /** 每個人的 Key 不同時，歌聲移到這份伴奏的 Key；大家相同時網址不變，用同一份暫存。 */
+  /**
+   * When each person's key differs, the voice is shifted to the key of this backing track; when all
+   * are the same the URL is unchanged and the same cache is used.
+   */
   private into(v: Take['voices'][number]) {
     const own = this.take.voices.find((x) => x.performance_id === this.id);
     return own && JSON.stringify(own.meta.keys) !== JSON.stringify(v.meta.keys)
@@ -137,7 +161,7 @@ export class TakePlayer {
   private voice(id: string) {
     return this.choices.voices[id] ?? DEFAULT_VOICE;
   }
-  /** 載入還缺的聲音。已經在載入的不會重來。 */
+  /** Load the audio still missing. Ones already loading are not restarted. */
   load() {
     if (this.gone) return;
     const list = this.wanted(),
@@ -167,7 +191,8 @@ export class TakePlayer {
           this.report();
         }
       });
-      // 一次解碼一個：瀏覽器會先展開成原本的取樣率，同時做會用掉好幾倍的記憶體
+      // Decode one at a time: the browser first expands to the original sample rate, and doing them
+      // together would use several times the memory
       const next = this.queue.then(async () => {
         if (!mine()) return null;
         const b = await new OfflineAudioContext(1, 1, x.rate).decodeAudioData(data);
@@ -183,7 +208,7 @@ export class TakePlayer {
     } catch (e) {
       if (!mine() || aborted(e)) return;
       this.jobs.delete(x.key);
-      // 有些歌沒有和聲或原唱
+      // Some songs have no backing vocals or original vocals
       if (
         e instanceof ApiFail &&
         e.code === 'not_found' &&
@@ -218,7 +243,10 @@ export class TakePlayer {
       this.begin();
     }
   }
-  /** 要在按下按鈕的當下呼叫，手機才允許出聲。還沒載入好時，載入後自動開始。 */
+  /**
+   * Must be called at the moment the button is pressed, or phones will not allow sound. If not
+   * loaded yet, starts automatically after loading.
+   */
   private hush = () => this.pause();
   play(at?: number, stopAt: number | null = null) {
     if (!quiet.ask(this.hush)) return;
@@ -244,7 +272,7 @@ export class TakePlayer {
     limit.connect(trim).connect(c.destination);
     this.limit = limit;
   }
-  /** 只播放一段，播完從頭重複；null 是整首。 */
+  /** Play only a segment and repeat it from the start; null is the whole song. */
   loop(cut: Cut | null) {
     this.cut = cut;
     if (this.state.playing) {
@@ -268,7 +296,8 @@ export class TakePlayer {
     else this.bus.connect(this.limit!);
     for (const k of this.tracks.keys()) this.join(k);
     this.set({ playing: true, waiting: false });
-    // 分頁在背景時計時器會變慢，所以另外由音樂本身的結束事件停下
+    // Timers slow down in background tabs, so stopping is also driven by the ended event of the
+    // music itself
     const music = this.live.get('instrumental')?.sources.at(-1);
     if (music)
       music.onended = () => {
@@ -298,7 +327,7 @@ export class TakePlayer {
     this.from = cut.from;
     this.begin();
   }
-  /** 兩端的淡入淡出，和匯出的相同。範圍以外沒有聲音。 */
+  /** Fades at both ends, the same as in export. No sound outside the range. */
   private edge(cut: Cut): GainNode {
     const g = this.ctx!.createGain(),
       r = this.rate,
@@ -322,7 +351,10 @@ export class TakePlayer {
     this.from = at;
     this.set({ playing: false });
   }
-  /** 把一個音軌接到正在播放的位置。換效果時新的聲音直接接手。 */
+  /**
+   * Connect a track at the current playback position. When effects change, the new audio takes over
+   * directly.
+   */
   private join(key: string) {
     const c = this.ctx,
       tr = this.tracks.get(key);
@@ -336,7 +368,8 @@ export class TakePlayer {
       v = this.take.voices.find((x) => x.performance_id === key),
       delay = v ? this.voice(key).delay / 1000 : 0,
       spans = v ? merge(v.windows) : key === 'lead' ? this.fillSpans() : [];
-    // 原唱：整首的音量加上「補句子」時不足的部分。補的句子和伴奏一樣大聲，和伺服器混音相同
+    // Original vocals: the whole-song volume plus whatever "fill lines" is short of. Filled lines
+    // are as loud as the backing track, the same as the server mix
     level.gain.value = this.gain(key);
     if (key === 'lead') env.gain.value = 0;
     else this.shape(env.gain, spans, t0 - delay, now);
@@ -386,7 +419,7 @@ export class TakePlayer {
       try {
         s.stop();
       } catch {
-        /* 還沒開始 */
+        /* Not started yet */
       }
       s.disconnect();
     }
@@ -394,7 +427,10 @@ export class TakePlayer {
     x.env.disconnect();
     this.live.delete(x.key);
   }
-  /** 換設定。音量馬上改變；時間差與補句子會重新接上；效果要重新下載那個人的聲音。 */
+  /**
+   * Change settings. Volume changes at once; time offset and line filling reconnect; effects
+   * require downloading that person's voice again.
+   */
   update(next: Choices) {
     const old = this.choices;
     this.choices = next;
@@ -420,7 +456,7 @@ export class TakePlayer {
     }
     if (this.tracks.size || this.jobs.size) this.load();
   }
-  /** 現在聽到的位置，歌曲毫秒。 */
+  /** The position being heard now, in song milliseconds. */
   get position(): number {
     const c = this.ctx;
     if (!this.state.playing || !c) return this.from;
@@ -430,7 +466,7 @@ export class TakePlayer {
       this.from + Math.max(0, heard) * 1000 * this.rate,
     );
   }
-  /** 每一段時間裡歌聲有多大聲，0–1。還沒載入時是 null。 */
+  /** How loud the voice is in each slice of time, 0 to 1. null if not loaded yet. */
   peaks(n: number): number[] | null {
     const list = this.take.voices.flatMap((v) => this.tracks.get(v.performance_id) ?? []),
       total = this.seconds;
@@ -467,7 +503,7 @@ export class TakePlayer {
       try {
         s.stop(at + 0.03);
       } catch {
-        /* 還沒開始 */
+        /* Not started yet */
       }
     }
   }
@@ -493,7 +529,7 @@ export class TakePlayer {
     this.set({ error: null });
     this.load();
   }
-  /** 停止並釋放所有聲音。 */
+  /** Stop and release all audio. */
   dispose() {
     this.want = false;
     if (this.state.playing) this.halt();

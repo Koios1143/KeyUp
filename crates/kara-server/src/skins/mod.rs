@@ -1,4 +1,5 @@
-//! Skin 的存放。每個 skin 一個資料夾 `skins/<id>/`，`skin.json` 是說明，其他檔案的位置固定。
+//! Skin storage. Each skin has a folder `skins/<id>/`, `skin.json` describes it, and the other
+//! files are in fixed locations.
 pub mod css;
 pub mod pack;
 pub mod sound;
@@ -19,11 +20,12 @@ pub const MAX_SKINS: usize = 50;
 pub struct Store {
     dir: PathBuf,
     items: Mutex<Vec<Skin>>,
-    /** 一次只改一個 */
+    /** Only one change at a time */
     pub gate: tokio::sync::Mutex<()>,
 }
 impl Store {
-    /// 讀不出來的資料夾留在原地並記錄下來；沒做完的暫存資料夾刪除。
+    /// Folders that cannot be read are left in place and logged; unfinished temporary folders are
+    /// deleted.
     pub fn open(data: &Path) -> Self {
         let dir = data.join("skins");
         let mut items: Vec<Skin> = vec![];
@@ -35,7 +37,7 @@ impl Store {
             }
             match crate::library::read_json::<Skin>(&e.path().join(pack::INFO)) {
                 Ok(Some(mut s)) if s.id == n => {
-                    // 存檔前中斷時，檔案與說明可能對不起來。
+                    // If saving was interrupted, the files and the description may not match.
                     s.files.retain(|f| {
                         pack::slot(&f.path).is_some() && e.path().join(&f.path).is_file()
                     });
@@ -69,7 +71,7 @@ impl Store {
         }
     }
 
-    /// 存下說明，並換一個新的 `rev`，畫面才會重新讀取檔案。
+    /// Save the description and assign a new `rev`, so screens reread the files.
     pub fn put(&self, mut s: Skin) -> ApiResult<Skin> {
         s.bytes = s.files.iter().map(|f| f.bytes).sum::<f64>()
             + if s.css {
@@ -88,7 +90,8 @@ impl Store {
         }
         Ok(s)
     }
-    /// 解開 `.kuskin`。先放在暫存資料夾，全部成功才改名。
+    /// Unpack a `.kuskin`. It goes into a temporary folder first and is renamed only when
+    /// everything succeeds.
     pub fn import(&self, from: &Path) -> ApiResult<Skin> {
         self.room()?;
         let id = new_id();
@@ -121,7 +124,7 @@ impl Store {
         let i = g.iter().position(|s| s.id == id).ok_or_else(|| AppError::not_found("skin"))?;
         g.remove(i);
         drop(g);
-        // 先改名，之後刪不完也不會再出現在清單裡。
+        // Rename first, so it no longer appears in the list even if deletion does not finish.
         let gone = self.dir.join(format!(".{id}"));
         Ok(if std::fs::rename(self.folder(id), &gone).is_ok() {
             gone
@@ -140,7 +143,7 @@ impl App {
     }
 }
 
-/// 這個 skin 有哪些部分。
+/// Which parts this skin has.
 pub fn parts(s: &Skin) -> Vec<SkinPart> {
     let has = |f: &dyn Fn(&str) -> bool| s.files.iter().any(|x| f(&pack::stem(&x.path)));
     let t = &s.theme;

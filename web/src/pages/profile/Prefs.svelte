@@ -19,7 +19,7 @@
   import { fullFx, presetFx } from '@/lib/ui/voice-fx/fx';
   import VoiceFxPanel from '@/lib/ui/voice-fx/VoiceFxPanel.svelte';
 
-  /** 只有本人看得到。每一項改了就存。 */
+  /** Visible only to the user. Each item is saved as soon as it changes. */
   let { me, open = $bindable(false) }: { me: Me; open?: boolean } = $props();
   $effect(() => {
     if (open) {
@@ -65,7 +65,7 @@
     }
     busy = false;
   }
-  // 從設定的搜尋結果進來時捲到該項並標示。
+  // When arriving from a settings search result, scroll to that item and highlight it.
   $effect(() => {
     const id = router.query.get('f'),
       el = id && document.getElementById(id === 'all' ? 'prefs' : `p-${id}`);
@@ -81,7 +81,8 @@
       el.classList.remove('hit');
     };
   });
-  // 滑桿拖曳時連續變更：畫面立即更新，停下來才存一次。
+  // A slider changes continuously while dragged: update the screen immediately and save once it
+  // stops.
   let tuning = $state(false),
     wait: ReturnType<typeof setTimeout> | undefined,
     unsaved = false;

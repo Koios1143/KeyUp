@@ -38,7 +38,8 @@
     closed = $derived(
       line?.phase === 'closed' ? (CLOSED.find((x) => x === line.error) ?? 'invalid') : null,
     );
-  // 換到 HTTPS 是不同來源，登入不一定跟得過去；名稱放在 # 後面，不會送到伺服器。
+  // Switching to HTTPS is a different origin, so the sign-in may not carry over; the name goes
+  // after the #, which is not sent to the server.
   const far = $derived(outside(location.hostname) && !isOnline(room.room));
   const secure = $derived.by(() => {
     const base =
@@ -55,7 +56,8 @@
     const id = setTimeout(() => (waited = true), 9000);
     return () => clearTimeout(id);
   });
-  // 從喇叭播出前先提醒嘯叫；確認前開關先顯示為開，取消就回到關。
+  // Warn about howling before playing through the speakers; until confirmed the switch shows as on,
+  // and canceling returns it to off.
   let warn = $state(false),
     wait = $state(false);
   $effect(() => {

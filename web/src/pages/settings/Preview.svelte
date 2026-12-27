@@ -95,7 +95,10 @@
         ? '#000'
         : `color-mix(in srgb, ${song?.color ?? '#5b6b8c'} 55%, #101014)`,
     );
-  /** 次數的位置和舞台相同：在歌詞上方，圓形放右側時直排在上面。 */
+  /**
+   * The count is positioned as on the stage: above the lyrics, and stacked vertically on top when
+   * the circle is on the right.
+   */
   const left = $derived(p.technique_side === 'left'),
     aside = $derived(p.technique_style === 'badge' && !left),
     TALLY = [{ id: 'all', color: null, n: { vibrato: 3, scoop: 5, kobushi: 1, fall: 2 } }];

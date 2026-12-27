@@ -1,5 +1,5 @@
-//! 外部傳進來的東西：`karaoke://` 連結與檔案路徑。
-//! 任何網頁都能觸發連結，所以連結只會開啟頁面或預填欄位，不會直接執行動作。
+//! Things passed in from outside: `karaoke://` links and file paths. Any web page can trigger a
+//! link, so links only open pages or prefill fields and never perform actions directly.
 use std::path::{Path, PathBuf};
 use url::Url;
 
@@ -13,21 +13,22 @@ const PAGES: [(&str, &str); 7] = [
     ("me", "/me"),
     ("settings", "/settings"),
 ];
-/// 與伺服器接受的副檔名相同（kara-server/src/api/imports.rs）。
+/// The same extensions the server accepts (kara-server/src/api/imports.rs).
 pub const MEDIA: [&str; 22] = [
     "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "aiff", "aif", "ape", "alac", "mp4",
     "mkv", "webm", "mov", "avi", "m4v", "ts", "flv", "mka", "weba",
 ];
 
-/// 匯出的歌曲檔。交給匯入頁列出內容，由使用者確認後才匯入。
+/// An exported song file. The import page lists its content and imports it only after the user
+/// confirms.
 pub const ARCHIVE: &str = "kara";
 
-/// `karaoke://options` 開啟桌面程式選項。
+/// `karaoke://options` opens the desktop app options.
 pub fn is_options(u: &Url) -> bool {
     u.scheme() == SCHEME && u.host_str() == Some("options") && u.path().trim_matches('/').is_empty()
 }
 
-/// 轉成介面內的路徑；不認得就回 None。
+/// Converts to a path inside the UI; returns None if not recognized.
 pub fn page(link: &str) -> Option<String> {
     let u = Url::parse(link).ok().filter(|u| u.scheme() == SCHEME)?;
     let word = |s: &str, max: usize| {
@@ -65,7 +66,8 @@ pub fn is_archive(p: &Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(ARCHIVE))
 }
 
-/// 從命令列挑出影音檔與歌曲檔。相對路徑以呼叫端的資料夾為準。
+/// Picks media files and song files from the command line. Relative paths are resolved against the
+/// caller's folder.
 pub fn file_args<I: IntoIterator<Item = String>>(args: I, cwd: &Path) -> Vec<PathBuf> {
     args.into_iter()
         .filter(|a| !a.starts_with("--") && !a.starts_with(&format!("{SCHEME}:")))

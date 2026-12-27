@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ListMusic } from '@lucide/svelte';
   import { fileUrl, type PlaylistCover } from '@/lib/api';
-  /** 歌單封面：滿四首排成 2×2，不足時只用第一首。 */
+  /** Playlist cover: a 2x2 grid with four or more songs, otherwise just the first song. */
   let { covers }: { covers: PlaylistCover[] } = $props();
   const shown = $derived(covers.length >= 4 ? covers.slice(0, 4) : covers.slice(0, 1));
   let bad = $state.raw<Set<string>>(new Set());

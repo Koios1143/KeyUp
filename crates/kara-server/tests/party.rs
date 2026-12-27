@@ -1,4 +1,5 @@
-//! 替房間點還沒有的歌：從送出到出現在待唱清單，中途不需要任何人。
+//! Requesting a song the room does not have yet: from submission to appearing in the queue, nobody
+//! is needed along the way.
 mod common;
 use common::*;
 use kara_core::Role;
@@ -34,7 +35,7 @@ async fn the_song_joins_the_queue_when_it_can_be_sung() {
             .find(|y| y["stage"] == x)
             .is_some_and(|y| y["state"] == "done")
     };
-    // 只下載完的歌還沒有伴奏，不能排進去。
+    // A song only downloaded has no backing track yet and cannot be queued.
     assert!(over("separate"), "{now}");
     assert_eq!(r["queue"].as_array().unwrap().len(), 1);
     s.stop().await;
@@ -47,7 +48,7 @@ async fn whoever_asked_for_the_song_is_asked_which_one_it_is() {
     let ((g, _), (h, _)) = (s.guest("G").await, s.guest("H").await);
     let mut mine = s.ws(json!({"room": "local", "token": g, "kind": "remote"})).await;
     let j = s.post("/imports", Some(&g), url("which")).await.1;
-    // 還在下載就先問。
+    // Ask while it is still downloading.
     let q = mine
         .until("the question", |m| m["type"] == "job" && m["job"]["asks_name"].is_object())
         .await;
@@ -56,7 +57,7 @@ async fn whoever_asked_for_the_song_is_asked_which_one_it_is() {
             && q["job"]["song_id"].is_null(),
         "{q}"
     );
-    // 別的訪客看不到，也不能替他回答。
+    // Other guests cannot see it or answer for them.
     let answer = json!({"title": "真正的歌名", "artist": "歌手"});
     assert_eq!(s.get(&path(&j), Some(&h)).await.1["asks_name"], Value::Null);
     assert_eq!(s.post(&format!("{}/info", path(&j)), Some(&h), answer.clone()).await.0, 403);

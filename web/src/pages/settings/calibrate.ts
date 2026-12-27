@@ -1,4 +1,6 @@
-/** 在瀏覽器量測「播放 → 喇叭 → 麥克風 → 收到」的來回延遲。 */
+/**
+ * Measure the round-trip latency of "playback → speaker → microphone → received" in the browser.
+ */
 export function chirp(sr: number, ms = 60) {
   const n = Math.round((sr * ms) / 1000),
     out = new Float32Array(n),
@@ -11,7 +13,10 @@ export function chirp(sr: number, ms = 60) {
   }
   return out;
 }
-/** 以正規化互相關找出每次測試音的延遲，取中位數。`starts` 是播放時間對應到錄音的取樣位置。 */
+/**
+ * Find the delay of each test tone by normalized cross-correlation and take the median. `starts`
+ * are the sample positions in the recording that correspond to the playback times.
+ */
 export function findDelay(
   ref: Float32Array,
   rec: Float32Array,

@@ -6,15 +6,17 @@ import { apply, inverse, type Patch } from './patch';
 
 export type SettingsPatch = Patch<AppSettings>;
 type Opts = {
-  /** 顯示這段文字並附上「復原」 */ undo?: string;
-  /** 依錯誤代碼換成更具體的說明 */ errors?: Partial<Record<ErrorCode, string>>;
+  /** Show this text with an "Undo" action */
+  undo?: string;
+  /** Replace with a more specific explanation based on the error code */
+  errors?: Partial<Record<ErrorCode, string>>;
 };
 export const errorText = (e: unknown, map: Opts['errors'] = {}) => {
   const code = e instanceof ApiFail ? e.code : 'internal';
   return map[code] ?? t(`error.${code}`);
 };
 
-/** 伺服器設定。先更新畫面再送出；失敗就還原並說明原因。 */
+/** Server settings. Update the screen first, then send; on failure revert and explain why. */
 class Store {
   s = $state.raw<AppSettings | null>(null);
   error = $state<string | null>(null);
@@ -28,9 +30,9 @@ class Store {
       this.error = errorText(e);
     }
   }
-  /** 等進行中的儲存完成。 */
+  /** Wait for in-progress saves to finish. */
   settled = () => this.chain;
-  /** 回傳是否成功。 */
+  /** Returns whether it succeeded. */
   save(p: SettingsPatch, o: Opts = {}): Promise<boolean> {
     if (!this.s) return Promise.resolve(false);
     const before = inverse(this.s, p);

@@ -6,19 +6,20 @@
   import { standing } from './rank';
   import RecordDot from '@/lib/ui/RecordDot.svelte';
   import type { Stage } from '../stage.svelte';
-  /** 目前演唱者與即時分數。輪到誰，誰的名字比較亮。 */
+  /** Current singers and live scores. The name of whoever has the turn is brighter. */
   let {
     stage,
     now,
     align,
     place = false,
   }: {
-    /** 沒有地方放排名時，名次寫在分數下面 */ place?: boolean;
+    /** When there is no room for the ranking, the place is written below the score */
+    place?: boolean;
     stage: Stage;
     now: Part | null;
     align: 'left' | 'center' | 'right';
   } = $props();
-  /** 共用一路收音時只有一個分數，名字寫在一起。 */
+  /** With a shared capture there is only one score, and the names are written together. */
   const joined = $derived(stage.joined),
     own = $derived(
       stage.together ? stage.singers.find((s) => s.memberId === room.memberId) : undefined,

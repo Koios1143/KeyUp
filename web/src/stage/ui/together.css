@@ -1,4 +1,7 @@
-/* 等待室、旁觀與成績共用：尺寸以 1600×900 的畫面為準，跟著視窗等比例縮放。 */
+/*
+ * Shared by the waiting room, watching and results: sizes are based on a 1600×900 screen and scale
+ * proportionally with the window.
+ */
 .tg {
   --u: clamp(0.86px, min(100vw / 1600, 100vh / 900), 3px);
   --gap: calc(52 * var(--u));

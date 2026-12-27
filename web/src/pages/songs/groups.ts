@@ -2,7 +2,10 @@ import type { Song, SongQuery } from '@/lib/api';
 import { t } from '@/lib/i18n';
 
 export type Group = 'today' | 'yesterday' | 'week' | 'month' | 'older' | 'never';
-/** 清單標題：`key` 相同的歌排在同一組。依歌名或次數排序時不分組。 */
+/**
+ * List headings: songs with the same `key` are grouped together. No groups when sorting by title or
+ * play count.
+ */
 export type Head = { key: string; name?: string; level?: number; when?: Group };
 function when(at: number | null | undefined, now: number): Group {
   if (!at) return 'never';
@@ -29,7 +32,7 @@ export function headOf(s: Song, sort: SongQuery['sort'], now: number): Head | nu
   }
   return null;
 }
-/** 每一列前面要不要放標題。 */
+/** Whether to put a heading before each row. */
 export function heads(items: Song[], sort: SongQuery['sort'], now: number): (Head | null)[] {
   let last: string | null = null;
   return items.map((s) => {

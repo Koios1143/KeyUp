@@ -1,5 +1,5 @@
-//! What this computer can run: the presets, and for every task the models to choose from, each with the reason if it
-//! cannot. The settings page offers nothing else, and the server refuses it.
+//! What this computer can run: the presets, and for every task the models to choose from, each with
+//! the reason if it cannot. The settings page offers nothing else, and the server refuses it.
 
 use super::{EngineKind, Manifest, ModelSpec};
 use kara_core::{
@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 /// Taken by the system and the display, also with nothing else open.
 const SYSTEM_VRAM_MB: u32 = 700;
 const SYSTEM_RAM_MB: u32 = 2_500;
-/// Measured for a song of four minutes on an RTX 4070 SUPER and on eight cores of a Ryzen 7 7800X3D.
+/// Measured for a song of four minutes on an RTX 4070 SUPER and on eight cores of a Ryzen 7
+/// 7800X3D.
 const SECONDS: [(PresetId, bool, u32); 5] = [
     (PresetId::Fast, true, 0),
     (PresetId::Balanced, true, 0),
@@ -30,7 +31,8 @@ impl Manifest {
         if m.files.is_empty() {
             return Some(ModelBlock::Platform);
         }
-        // The worker without a graphics card would take hours, which is what the native engine is for.
+        // The worker without a graphics card would take hours, which is what the native engine is
+        // for.
         if m.engine() == EngineKind::Worker {
             let Some(have) = cuda_mb(hw) else { return Some(ModelBlock::NoGpu) };
             if m.vram_mb > 0 && m.vram_mb + SYSTEM_VRAM_MB > have {
@@ -44,7 +46,8 @@ impl Manifest {
             .then_some(ModelBlock::Ram { need_mb: m.ram_mb + SYSTEM_RAM_MB, have_mb: hw.ram_mb })
     }
     /// The settings that a preset stands for on this computer. All of them tell the lead from the
-    /// backing vocals: without that, the pitch of every chorus would follow the choir. They differ in the models.
+    /// backing vocals: without that, the pitch of every chorus would follow the choir. They differ
+    /// in the models.
     fn preset(id: PresetId, gpu: bool) -> (ModelTier, Option<&'static str>, bool) {
         match (id, gpu) {
             (PresetId::Best, _) => (ModelTier::Max, None, true),
@@ -120,7 +123,8 @@ impl Manifest {
                 }
             })
             .collect();
-        // The best one that runs with room to spare, except that a processor should not be kept busy for minutes unasked.
+        // The best one that runs with room to spare, except that a processor should not be kept
+        // busy for minutes unasked.
         let best = if gpu {
             presets.iter().rposition(|p| {
                 p.blocked.is_none()
@@ -168,7 +172,8 @@ impl Manifest {
         }
     }
 
-    /// Whether the balanced preset would start `models`, or what it has in their place, with less free memory.
+    /// Whether the balanced preset would start `models`, or what it has in their place, with less
+    /// free memory.
     pub fn smaller(&self, models: &[&ModelSpec], s: &ModelSettings) -> bool {
         let of = Self::with_preset(PresetId::Balanced, true, s);
         if of.tier == s.tier && of.overrides == s.overrides {
@@ -184,7 +189,8 @@ impl Manifest {
         then.is_some() && then < now
     }
 
-    /// Whether these settings can work here. The text is for the log and for clients that do not ask for the options.
+    /// Whether these settings can work here. The text is for the log and for clients that do not
+    /// ask for the options.
     pub fn check(&self, s: &ModelSettings, hw: &HardwareInfo) -> Result<(), String> {
         let s = ModelSettings {
             tier: if s.tier == ModelTier::Auto { hw.recommended_tier } else { s.tier },
@@ -194,7 +200,8 @@ impl Manifest {
             return Ok(());
         }
         for (task, id) in s.overrides.iter().filter(|o| !o.1.is_empty()) {
-            // Tasks without a language stand for all of them, and other entries come from `models.json` of the user.
+            // Tasks without a language stand for all of them, and other entries come from
+            // `models.json` of the user.
             let family = task.split('.').next().unwrap_or(task);
             let m = self
                 .get(id)

@@ -139,13 +139,13 @@ impl VoiceChain {
     pub fn fx(&self) -> &VoiceFx {
         &self.fx
     }
-    /// For singers who hear themselves directly: only echo, reverb and harmony come out, and tune and
-    /// voice change are ignored.
+    /// For singers who hear themselves directly: only echo, reverb and harmony come out, and tune
+    /// and voice change are ignored.
     pub fn set_wet_only(&mut self, on: bool) {
         self.wet_only = on;
     }
-    /// For recording: always delays by [`Self::max_latency_samples`], so that nothing moves in time when tune is
-    /// switched on. Call before the first `process`.
+    /// For recording: always delays by [`Self::max_latency_samples`], so that nothing moves in time
+    /// when tune is switched on. Call before the first `process`.
     pub fn set_aligned(&mut self, on: bool) {
         self.aligned = on;
     }

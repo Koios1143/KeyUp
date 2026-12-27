@@ -13,7 +13,7 @@ import type {
 type Real = 'max' | 'standard';
 const Q17 = 'qwen3-asr-1.7b',
   Q06 = 'qwen3-asr-0.6b';
-/** 示範用的預設模型；真正的清單由伺服器決定。 */
+/** Default models for the demo; the real list is decided by the server. */
 const PICK: Record<Real, Record<string, string[]>> = {
   max: {
     separation: ['bs-roformer-leap-xe'],
@@ -124,7 +124,7 @@ export function mockPlan(
     defaults,
   });
 }
-/** 示範用的處理方式；真正的條件由伺服器判斷。 */
+/** Processing options for the demo; the real conditions are judged by the server. */
 export function mockOptions(
   models: ModelInfo[],
   saved: AppSettings['models'],

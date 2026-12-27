@@ -15,7 +15,10 @@
   import Row from './Row.svelte';
   import { errorText } from './store.svelte';
   import Switch from './Switch.svelte';
-  /** 多台分工。這台的工作可以留在這台或交給另一台，也可以替其他電腦做。每台自己決定，幾台都行。 */
+  /**
+   * Splitting work across computers. This computer's work can stay here or go to another, and it
+   * can also work for others. Each computer decides for itself, with any number of them.
+   */
   let s = $state.raw<ComputeShare | null>(null),
     error = $state<string | null>(null),
     lists = $state.raw<Playlist[]>([]),
@@ -35,7 +38,7 @@
       error = errorText(e);
     }
   }
-  /** 先更新畫面，失敗就還原。 */
+  /** Update the screen first, and revert on failure. */
   async function save(p: Parameters<typeof compute.patchShare>[0]) {
     const old = s!;
     s = { ...old, ...p };

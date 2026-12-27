@@ -12,7 +12,7 @@
   import { readText } from './files';
   import { LANGS } from './parse';
   import type { Draft } from './store.svelte';
-  /** 匯入前的選填資料。 */
+  /** Optional information before importing. */
   let {
     open = $bindable(false),
     draft,

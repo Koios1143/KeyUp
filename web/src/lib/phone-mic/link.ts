@@ -1,7 +1,10 @@
 import { FrameClock, HostClock, db, pack } from './wire';
 
 export type PhoneMicPhase = 'connecting' | 'live' | 'reconnecting' | 'closed';
-/** `not_local`：不在同一個區域網路。`feature_disabled`：主機關閉了麥克風功能。 */
+/**
+ * `not_local`: not on the same local network. `feature_disabled`: the host turned off the
+ * microphone feature.
+ */
 export type PhoneMicError =
   | 'unauthorized'
   | 'audio_device_unavailable'
@@ -15,13 +18,16 @@ export type PhoneMicState = {
   phase: PhoneMicPhase;
   error: PhoneMicError | null;
   micId: string | null;
-  /** 從手機收音到主機混音器，不含主機喇叭。 */ latencyMs: number | null;
+  /** From capture on the phone to the host mixer, excluding the host speakers. */
+  latencyMs: number | null;
   jitterMs: number;
   lossPct: number;
-  /** 連線太差，不適合唱歌 */ weak: boolean;
+  /** The connection is too poor for singing */
+  weak: boolean;
   levelDb: number;
   speaker: boolean;
-  /** 被主持人靜音 */ muted: boolean;
+  /** Muted by the room host */
+  muted: boolean;
 };
 export const INITIAL: PhoneMicState = {
   phase: 'connecting',
@@ -73,9 +79,12 @@ const FATAL = new Set<string>([
   'not_local',
   'feature_disabled',
 ]);
-/** 塞住時寧可丟掉聲音，也不要越積越晚。 */
+/** When congested, it is better to drop audio than to fall further and further behind. */
 const MAX_QUEUED_MS = 150;
-/** 網路恢復時主連線可能還沒回來，這段時間內被拒絕要再試。 */
+/**
+ * The main connection may not be back yet when the network recovers; retry if rejected during this
+ * time.
+ */
 const UNAUTHORIZED_MS = 10_000;
 
 export class Link {
@@ -126,7 +135,8 @@ export class Link {
         this.tries = 0;
         this.refusedAt = null;
         this.set({ phase: 'live', error: null, micId: m.mic_id });
-        // 先快速量幾次時差，之後每秒一次，也讓主機知道手機還在。
+        // Measure the time offset quickly a few times first, then once a second, which also tells
+        // the host the phone is still there.
         const ping = () => {
           if (this.ws === ws && ws.readyState === 1)
             ws.send(JSON.stringify({ type: 'ping', t: this.env.now() }));
@@ -163,7 +173,10 @@ export class Link {
       this.later(Math.min(3000, 200 * 2 ** this.tries++), () => this.dial());
     };
   }
-  /** `index` 是第一個樣本在音訊時鐘上的編號，中斷時編號仍會前進。 */
+  /**
+   * `index` is the number of the first sample on the audio clock; the numbering still advances
+   * during interruptions.
+   */
   audio(x: Float32Array, rate: number, index: number) {
     const now = this.env.now();
     if (!this.frames || rate !== this.rate) {

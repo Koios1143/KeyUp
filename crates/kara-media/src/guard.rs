@@ -1,8 +1,8 @@
 //! A small HTTP proxy on this computer that only lets connections to the public internet through.
 //!
-//! An address that was checked can still redirect elsewhere, and a name can resolve differently the second time.
-//! Programs that follow links on their own (yt-dlp) go through here, so every connection is checked, and it is made to
-//! the very address that was checked.
+//! An address that was checked can still redirect elsewhere, and a name can resolve differently the
+//! second time. Programs that follow links on their own (yt-dlp) go through here, so every
+//! connection is checked, and it is made to the very address that was checked.
 
 use crate::error::{MediaError, Result};
 use crate::net::{public_addrs, split_proxy};

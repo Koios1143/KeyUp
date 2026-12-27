@@ -1,4 +1,7 @@
-<!-- 選歌頁的主要動作，用 K 標誌當按鈕，跟著聽到的拍子跳。`disc` 是右下角的圓形，其餘是一般按鈕。 -->
+<!--
+  The main action of the song selection page, with the K logo as a button that bounces to the beat
+  being heard. `disc` is the circle at the bottom right; otherwise it is a regular button.
+-->
 <script lang="ts">
   import { innerWidth } from 'svelte/reactivity/window';
   import { t } from '@/lib/i18n';
@@ -15,9 +18,11 @@
     onclick,
   }: {
     disc?: boolean;
-    /** 不用預設的文字 */ label?: string;
+    /** Instead of the default text */
+    label?: string;
     disabled?: boolean;
-    /** 還要先下載，不會馬上開始 */ later?: boolean;
+    /** Must be downloaded first, so it will not start right away */
+    later?: boolean;
     onclick: () => void;
   } = $props();
   const now = $derived(!later && startsNow(room.room, (innerWidth.current ?? 0) >= 760)),

@@ -10,7 +10,7 @@ import { ordered } from '@/app/queue/ordered.svelte';
 import { tooLong } from '../import/allowed';
 import { imports as im } from '../import/store.svelte';
 
-/** 貼上播放清單或好幾個連結：先勾選，再加入待唱清單。 */
+/** A pasted playlist or several links: check songs first, then add them to the queue. */
 class Pick {
   shown = $state(false);
   phase = $state<'reading' | 'ready' | 'sending'>('ready');
@@ -19,11 +19,14 @@ class Pick {
   picked = $state.raw<Set<string>>(new Set());
   private abort?: AbortController;
   private urls: string[] = [];
-  /** 擁有者設定的一次上限；null 是不受限制。 */
+  /** The per-batch limit set by the owner; null is unlimited. */
   get atOnce() {
     return session.isOwner ? null : (room.room?.party?.max_list_songs ?? null);
   }
-  /** 這次最多可以選幾首：一次的上限，和還可以點幾首，取小的。 */
+  /**
+   * How many can be selected this time: the smaller of the per-batch limit and the number of
+   * requests still allowed.
+   */
   get max() {
     const l = [this.atOnce, queue.left].filter((n) => n !== null);
     return l.length ? Math.min(...l) : null;
@@ -59,7 +62,7 @@ class Pick {
     this.abort?.abort();
     this.shown = false;
   }
-  /** 不能選的原因。已經排著的不再加一次。 */
+  /** Why it cannot be selected. Songs already queued are not added again. */
   off(h: SearchHit): string | null {
     return (
       tooLong(h.duration_ms) ?? (spotIn(room.room, (q) => isHit(q, h)) ? t('order.list.dup') : null)
@@ -73,7 +76,10 @@ class Pick {
     }
     this.picked = s;
   }
-  /** 照清單的順序加入。曲庫已有的直接點，其他的一批一批送出，在背景準備。 */
+  /**
+   * Add in list order. Songs already in the library are requested directly; the rest are sent in
+   * batches and prepared in the background.
+   */
   async send() {
     const list = this.hits.filter((h) => this.picked.has(h.url));
     if (!list.length || this.phase === 'sending') return;

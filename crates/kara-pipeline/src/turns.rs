@@ -1,5 +1,5 @@
-//! A semaphore whose waiters have priorities. Songs that people at a party wait for go first, and otherwise
-//! songs are finished in the order they were asked for.
+//! A semaphore whose waiters have priorities. Songs that people at a party wait for go first, and
+//! otherwise songs are finished in the order they were asked for.
 
 use futures_util::future::BoxFuture;
 use std::{
@@ -23,8 +23,8 @@ impl Turns {
     pub fn new(n: usize) -> Self {
         Self(Arc::new(Mutex::new(State { free: n.max(1), ..Default::default() })))
     }
-    /// Higher `priority` first, then lower `order`. The place in the queue is taken by this call, not when
-    /// the result is first polled. Safe to drop while waiting.
+    /// Higher `priority` first, then lower `order`. The place in the queue is taken by this call,
+    /// not when the result is first polled. Safe to drop while waiting.
     pub fn take(&self, priority: u8, order: u64) -> BoxFuture<'static, Turn> {
         let rx = {
             let mut s = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -63,7 +63,8 @@ impl Drop for Turn {
                 continue;
             }
             drop(s);
-            // If the receiver vanishes right now, the returned `Turn` is dropped here and passes itself on.
+            // If the receiver vanishes right now, the returned `Turn` is dropped here and passes
+            // itself on.
             let _ = tx.send(Turn(self.0.clone()));
             return;
         }

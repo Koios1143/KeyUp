@@ -5,7 +5,10 @@
   import { ago, keyText } from '@/lib/ui/format';
   import { PARTS } from '../profile/stats';
   import { signed } from './view';
-  /** 歷次總分折線。點是一次演唱，實心大點是目前這一次；可點選前往。 */
+  /**
+   * Line chart of past total scores. Each point is one performance, the large solid point is the
+   * current one; points can be clicked to open them.
+   */
   let { list, now }: { list: Performance[]; now: string } = $props();
   const shown = $derived(list.slice(-24)),
     skip = $derived(list.length - shown.length),

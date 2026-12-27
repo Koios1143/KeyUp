@@ -8,7 +8,7 @@ describe('measuring', () => {
     expect(median([])).toBe(0);
   });
   it('speed leaves out the slow start', () => {
-    // 前 300 毫秒很慢，之後每 50 毫秒 50 KB，也就是 8 Mbps。
+    // Slow for the first 300 ms, then 50 KB every 50 ms, which is 8 Mbps.
     const v = [
       ...Array.from({ length: 6 }, (_, i) => ({ at: i * 50, bytes: 5000 })),
       ...Array.from({ length: 12 }, (_, i) => ({ at: 300 + i * 50, bytes: 50_000 })),

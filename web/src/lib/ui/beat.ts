@@ -1,19 +1,25 @@
-/** 跟著聽得到的聲音走的拍點時鐘。時間每個畫面都從播放器讀取，所以跳段後仍然準。沒有來源時停止，不耗電。 */
+/**
+ * A beat clock that follows the audible sound. Time is read from the player every frame, so it
+ * stays accurate after seeking. Stops without a source and uses no power.
+ */
 export type Beats = { beats_ms: readonly number[]; downbeats_ms: readonly number[] };
 export type Source = {
   id: string;
-  /** 現在聽到的位置（毫秒）；沒有在播放時為 null */ time: () => number | null;
+  /** The position being heard now (ms); null when not playing */
+  time: () => number | null;
   beats: Beats | null;
 };
 export type Tick = {
   id: string;
   ms: number;
-  /** 0–1，拍點上最大，之後衰減 */ pulse: number;
-  /** 第幾拍，沒有拍點時為 -1 */ beat: number;
+  /** 0 to 1, highest on the beat, decaying afterwards */
+  pulse: number;
+  /** Which beat; -1 when there are no beats */
+  beat: number;
   strong: boolean;
 };
 
-/** 每一拍是不是小節第一拍。沒有小節資料時全部是 false，不猜。 */
+/** Whether each beat is the first of a bar. All false without bar data; no guessing. */
 export const strongs = (b: Beats) => {
   const d = b.downbeats_ms;
   let j = 0;
@@ -22,7 +28,7 @@ export const strongs = (b: Beats) => {
     return d.length > 0 && Math.abs(d[j] - t) <= 70;
   });
 };
-/** 最後一個不晚於 ms 的拍點，沒有則為 -1。 */
+/** The last beat not later than ms, or -1 if none. */
 export function beatAt(beats: readonly number[], ms: number) {
   let a = 0,
     b = beats.length;
@@ -83,7 +89,7 @@ class BeatClock {
       for (const f of this.subs) f(null);
       return;
     }
-    // 這個畫面要到下一次更新才看得到，所以用那時候的位置。
+    // This frame is not visible until the next refresh, so use the position at that time.
     const ms = heard + this.gap,
       b = s.beats?.beats_ms ?? [],
       i = beatAt(b, ms),

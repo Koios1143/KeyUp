@@ -1,7 +1,9 @@
-//! 有顯示卡的那一側：配對碼、憑證、工作登記與可下載的歌單。
+//! The side with a graphics card: pairing codes, credentials, job registration and downloadable
+//! playlists.
 //!
-//! 憑證只能用在 `/api/v1/compute`，和使用者的登入完全分開：一般端點不認得它，
-//! 所以拿到憑證的電腦看不到帳號、設定、錄音，也看不到沒開放的歌。
+//! Credentials can only be used on `/api/v1/compute` and are fully separate from user sign-in:
+//! ordinary endpoints do not recognize them, so a computer holding a credential cannot see
+//! accounts, settings, recordings or songs that are not shared.
 use super::{SharedSong, SongList, SongRef, revision};
 use crate::{
     db,
@@ -27,7 +29,7 @@ use std::{
 const CODE_MS: f64 = 600_000.0;
 const MAX_WRONG: u32 = 5;
 pub const JOB_KEEP_MS: f64 = 86_400_000.0;
-/// 一台電腦同時能排隊的工作。
+/// Number of jobs one computer can have queued at the same time.
 const MAX_ACTIVE: usize = 300;
 const META: &str = "compute_share";
 
@@ -51,7 +53,8 @@ struct Code {
     expires: f64,
     wrong: u32,
 }
-/// 準備好的下載，以及當時 song.json 的修改時間；歌曲改過就要重新準備。
+/// A prepared download, and the modification time of song.json at that point; it must be prepared
+/// again if the song has changed.
 struct Ready {
     file: Download,
     stamp: Option<std::time::SystemTime>,
@@ -63,9 +66,9 @@ type Modified = [Option<std::time::SystemTime>; 2];
 pub struct Share {
     code: Mutex<Option<Code>>,
     exports: Mutex<HashMap<Id, Ready>>,
-    /// 每首歌的版本，以及算出它的時候兩個檔案的修改時間。
+    /// The revision of each song, and the modification times of the two files when it was computed.
     revs: Mutex<HashMap<Id, (Modified, String)>>,
-    /// 登記工作一次一個，同一個 key 才不會送出兩次。
+    /// Jobs are registered one at a time, so that the same key is not submitted twice.
     pub submitting: tokio::sync::Mutex<()>,
 }
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -113,7 +116,7 @@ pub async fn view(app: &App) -> ApiResult<ComputeShare> {
         clients,
     })
 }
-/// 產生新的配對碼，舊的立即失效。
+/// Generates a new pairing code; the old one becomes invalid immediately.
 pub async fn new_code(app: &App) -> ApiResult<()> {
     if !app.db.read(config).await?.enabled {
         return Err(disabled());
@@ -131,7 +134,8 @@ pub fn drop_code(app: &App) {
 fn disabled() -> AppError {
     AppError::disabled("compute sharing")
 }
-/// 只接受 https 或區域網路、Tailscale，憑證才不會以明文經過網際網路。
+/// Accepts only https, the local network or Tailscale, so credentials never cross the internet in
+/// plain text.
 fn safe_link(p: &Peer) -> ApiResult<()> {
     if p.secure || p.lan || p.ip.is_loopback() {
         Ok(())
@@ -140,7 +144,7 @@ fn safe_link(p: &Peer) -> ApiResult<()> {
     }
 }
 
-/// 用配對碼換取憑證。
+/// Exchanges a pairing code for a credential.
 pub async fn pair(app: &App, peer: &Peer, given: &str, name: &str) -> ApiResult<String> {
     if !app.db.read(config).await?.enabled {
         return Err(disabled());
@@ -159,7 +163,7 @@ pub async fn pair(app: &App, peer: &Peer, given: &str, name: &str) -> ApiResult<
             }
             return Err(wrong());
         }
-        // 只能用一次。
+        // Can be used only once.
         *g = None;
     }
     let token = hex(&random_bytes::<32>());
@@ -170,7 +174,8 @@ pub async fn pair(app: &App, peer: &Peer, given: &str, name: &str) -> ApiResult<
     app.db.write(move |c| Ok(c.execute("INSERT INTO compute_clients(id,name,token_hash,created_at,last_seen_at) VALUES(?1,?2,?3,?4,?4)", params![new_id(), name, hash, now_ms()])?)).await?;
     Ok(token)
 }
-/// 撤銷憑證，並立即中斷它正在看的進度。排隊中的工作一起取消。
+/// Revokes a credential and immediately disconnects the progress it is watching. Queued jobs are
+/// cancelled with it.
 pub async fn revoke(app: &App, id: &str) -> ApiResult<()> {
     let id = id.to_string();
     let (hash, jobs) = app
@@ -206,14 +211,15 @@ pub async fn hashes(app: &App) -> ApiResult<Vec<String>> {
         .await
 }
 
-/// 已配對的電腦。所有憑證端點都從這裡取得身分，分享關閉時一律拒絕。
+/// A paired computer. All credential endpoints get the identity from here, and everything is
+/// refused when sharing is off.
 pub struct Client {
     pub id: Id,
     pub token_hash: String,
     pub config: Config,
 }
 impl Client {
-    /// 上傳檔的擁有者名稱，不會和使用者編號相同。
+    /// Owner name of upload files, never the same as a user id.
     pub fn owner(&self) -> String {
         format!("compute:{}", self.id)
     }
@@ -265,7 +271,8 @@ impl FromRequestParts<AppState> for Client {
     }
 }
 
-/// 送出或找回工作。`key` 相同代表對方沒收到上次的回應，回傳同一個工作。
+/// Submits or recovers a job. The same `key` means the other side did not receive the last
+/// response, so the same job is returned.
 pub async fn submit(
     app: &AppState,
     me: &Client,
@@ -304,7 +311,8 @@ pub async fn submit(
     {
         return Err(AppError::new(ErrorCode::RateLimited, "too many jobs"));
     }
-    // 這台可能再交給另一台處理。`via` 記錄經過的主機，避免繞圈。
+    // This machine may hand it to yet another to process. `via` records the hosts passed through,
+    // to avoid loops.
     let job = app.remote.submit_for(r, via).await?;
     register(app, me, &job.id, &key, upload).await?;
     Ok(job)
@@ -319,17 +327,17 @@ pub async fn register(
     let (job, client, key) = (job.to_string(), me.id.clone(), key.to_string());
     let id = job.clone();
     app.db.write(move |c| Ok(c.execute("INSERT OR REPLACE INTO compute_jobs(id,client,key,upload,created_at) VALUES(?1,?2,?3,?4,?5)", params![id, client, key, upload, now_ms()])?)).await?;
-    // 登記前就做完的工作不會再有事件。
+    // A job that finished before it was recorded produces no more events.
     if app.services.imports.jobs().await.iter().any(|j| j.id == job && !crate::services::active(j))
     {
         app.db.write(move |c| finished(c, &job)).await?;
     }
     Ok(())
 }
-/// 以送出時的 key 找工作。
+/// Finds a job by the key used when submitting.
 pub async fn by_key(app: &App, me: &Client, key: String) -> ApiResult<Option<Id>> {
     let client = me.id.clone();
-    // 對方可能還在送，等它登記好。
+    // The other side may still be submitting; wait until it is registered.
     let _one = app.share.submitting.lock().await;
     app.db
         .read(move |c| {
@@ -342,7 +350,7 @@ pub async fn by_key(app: &App, me: &Client, key: String) -> ApiResult<Option<Id>
         })
         .await
 }
-/// 這台電腦送來的工作；別人的一律當作不存在。
+/// A job sent by this computer; other people's are always treated as nonexistent.
 pub async fn job(app: &App, me: &Client, id: &str) -> ApiResult<ImportJob> {
     let (client, i) = (me.id.clone(), id.to_string());
     let mine = app
@@ -378,7 +386,7 @@ pub fn songs(l: &Playlist) -> Vec<SongRef> {
         .map(SongRef::of)
         .collect()
 }
-/// 整個曲庫。`known` 是對方上次拿到的版本。
+/// The whole library. `known` is the revision the other side received last time.
 pub async fn library(app: &App, me: &Client, known: String) -> ApiResult<SongList> {
     if !me.config.library {
         return Err(AppError::disabled("library sharing"));
@@ -404,7 +412,8 @@ pub async fn library(app: &App, me: &Client, known: String) -> ApiResult<SongLis
         })
         .await?;
     let mut songs = vec![];
-    // 第一次要讀每一首的譜面，放在背景執行緒；之後只讀改過的。
+    // The first time, every song's chart has to be read, so it runs on a background thread;
+    // afterwards only changed ones are read.
     let mut cache = std::mem::take(&mut *lock(&app.share.revs));
     let skip: std::collections::HashSet<Id> = busy.iter().cloned().collect();
     let (songs_out, cache) = tokio::task::spawn_blocking(move || {
@@ -439,7 +448,7 @@ pub async fn library(app: &App, me: &Client, known: String) -> ApiResult<SongLis
     let rev = sha256_hex(key.as_bytes())[..16].to_string();
     Ok(SongList { songs: (rev != known).then_some(songs_out), rev, busy })
 }
-/// 歌曲在開放的歌單裡，或整個曲庫都開放。
+/// The song is in a shared playlist, or the whole library is shared.
 pub async fn may_download(app: &App, me: &Client, song: &str) -> ApiResult<()> {
     if me.config.library {
         let id = song.to_string();
@@ -473,7 +482,8 @@ pub async fn may_download(app: &App, me: &Client, song: &str) -> ApiResult<()> {
         .await?;
     if ok { Ok(()) } else { Err(AppError::not_found("song")) }
 }
-/// 準備一首歌的 `.kara`。同一份會重複使用，斷線後才能從中間接續。
+/// Prepares the `.kara` of a song. The same copy is reused, so that a disconnected download can
+/// resume midway.
 pub async fn archive(app: &App, song: &str) -> ApiResult<(Download, String)> {
     let file = library::dir(&app.library(), song)?.join("song.json");
     let stamp = || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
@@ -516,7 +526,8 @@ pub async fn archive(app: &App, song: &str) -> ApiResult<(Download, String)> {
     );
     Ok((d, etag))
 }
-/// 清除一天前完成的工作登記，回傳可以刪除的上傳檔。不保留在曲庫的歌是一次性的，由曲庫清理一起刪除。
+/// Clears job registrations completed a day ago and returns the upload files that can be deleted.
+/// Songs not kept in the library are one-time and are deleted together with library cleanup.
 pub fn purge(c: &Connection, now: f64) -> ApiResult<Vec<Id>> {
     let old = "finished_at<?1 OR created_at<?2";
     let at = [now - JOB_KEEP_MS, now - 7.0 * JOB_KEEP_MS];

@@ -1,4 +1,8 @@
-/** 房間、遙控、加入頁的示範資料。網址加 ?guest、?online=chain、?call、?full、?nostage、?phase=result、?mics、?simple、?plain、?out=room_closed、?silenced、?elsewhere、?phone=live 可看不同狀態。 */
+/**
+ * Demo data for the room, remote and join pages. Add ?guest, ?online=chain, ?call, ?full, ?nostage,
+ * ?phase=result, ?mics, ?simple, ?plain, ?out=room_closed, ?silenced, ?elsewhere or ?phone=live to
+ * the URL to see different states.
+ */
 import type { ClientMessage, Me, Profile, QueueItem, Room, Song } from '@/lib/api/types';
 import { ApiFail } from '@/lib/api/client';
 import { rtc } from '@/lib/rtc';
@@ -8,13 +12,15 @@ import { session } from '@/lib/state/session.svelte';
 import { presetFx } from '@/lib/ui/voice-fx/fx';
 
 const Q = new URLSearchParams(location.search);
-/** 示範中建立的線上房間 */ let made: Room | null = null;
-/** 換到線上房間之前的本機房間 */ let home: Room | null = null;
+/** An online room created in the demo */
+let made: Room | null = null;
+/** The local room from before switching to the online room */
+let home: Room | null = null;
 let profiles: Profile[] = [];
 const tonight: Profile[] = [];
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** 回傳 undefined 代表交給原本的處理。 */
+/** Returning undefined passes it on to the original handling. */
 export async function roomApi(method: string, path: string, body: unknown): Promise<unknown> {
   if (Q.has('plain') && path.endsWith('/chart'))
     return {
@@ -186,7 +192,9 @@ export function roomSend(m: ClientMessage): boolean {
 export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) => QueueItem) {
   profiles = p;
   const r = room.room!;
-  // ?elsewhere：從別的裝置連進來，聲音在主機那邊（加 ?outside 是不同網路）。?noonline 關閉線上房間，?noroom 建立失敗，?stuck 連不上新的房間
+  // ?elsewhere: connected from another device, with sound on the host (add ?outside for a different
+  // network). ?noonline turns off online rooms, ?noroom makes creation fail, ?stuck cannot reach
+  // the new room
   if (Q.has('elsewhere'))
     room.enter = (code) => {
       room.room = null;
@@ -285,16 +293,14 @@ export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) 
       watching: false,
     }));
     if (r.current)
-      r.current.singers = r.members
-        .slice(0, 2)
-        .map((m, i) => ({
-          part: (['a', 'b'] as const)[i],
-          profile: m.profile,
-          member_id: m.id,
-          mic_id: null,
-        }));
+      r.current.singers = r.members.slice(0, 2).map((m, i) => ({
+        part: (['a', 'b'] as const)[i],
+        profile: m.profile,
+        member_id: m.id,
+        mic_id: null,
+      }));
   }
-  // ?phone=live、weak、reconnecting、muted、closed：手機麥克風直接送到主機
+  // ?phone=live, weak, reconnecting, muted, closed: the phone microphone sends straight to the host
   const phone = Q.get('phone');
   if (phone) {
     const my = room.memberId!,
@@ -345,7 +351,8 @@ export function setupRoom(p: Profile[], me: Me, item: (i: number, who: Profile) 
       },
     };
   }
-  // ?out=removed_from_room 或 ?out=room_closed：被請離、房間關閉後的畫面
+  // ?out=removed_from_room or ?out=room_closed: the screen after being removed or after the room
+  // closes
   const out = Q.get('out');
   if (out === 'removed_from_room' || out === 'room_closed')
     setTimeout(() => room.dropped(out), 300);

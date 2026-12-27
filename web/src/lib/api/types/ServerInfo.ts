@@ -6,30 +6,34 @@ import type { StartPage } from "./StartPage";
 
 export type ServerInfo = { name: string, 
 /**
- * 房主取的名稱，見 `PartySettings::host_name`。
+ * The name chosen by the owner, see `PartySettings::host_name`.
  */
 host_name: string, version: string, setup_done: boolean, 
 /**
- * 問的人不在同一個網路：以訪客加入或註冊都要房號，註冊還要設 PIN。
+ * The person asking is not on the same network: joining as a guest or registering requires
+ * the room code, and registering also requires setting a PIN.
  */
 outside: boolean, features: Features, 
 /**
- * 可供手機開啟的網址，第一個最適合做成 QR。
+ * URLs that phones can open; the first one is the best to make into a QR code.
  */
 urls: Array<string>, secure_urls: Array<string>, 
 /**
- * 房主自己的網址（`NetworkSettings::public_url`）。
+ * The owner's own URL (`NetworkSettings::public_url`).
  */
 own_url?: string | null, 
 /**
- * 開著的邀請連結，外面的朋友也連得到。關閉後就失效。
+ * The open invitation link, which friends outside can also reach. It stops working once
+ * closed.
  */
 link?: string | null, native_audio: boolean, 
 /**
- * 目前的使用情境與打開後先到哪一頁，只告訴擁有者。
+ * The current usage scenario and which page to go to first after opening, told only to the
+ * owner.
  */
 scenario?: Scenario | null, start?: StartPage | null, 
 /**
- * 不需要帳號密碼的 STUN／TURN；完整清單在 WebSocket 的 Welcome。
+ * STUN/TURN servers that need no username or password; the full list is in the WebSocket
+ * Welcome.
  */
 ice_servers: Array<IceServer>, };

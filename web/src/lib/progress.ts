@@ -2,13 +2,16 @@ import type { PlanItem } from './api';
 import { t } from './i18n';
 
 type Item = Pick<PlanItem, 'state' | 'error'>;
-/** 已經下載、正在等防毒軟體檢查。會自動繼續。 */
+/** Already downloaded and waiting for the antivirus check. It resumes automatically. */
 export const held = (i: Item) => i.state === 'downloading' && i.error === 'file_held';
-/** 需要說明的狀態：等待檢查，或失敗的原因。 */
+/** States that need explaining: waiting for a check, or the reason for a failure. */
 export const why = (i: Item) =>
   held(i) ? t('common.scanning') : i.state === 'failed' && i.error ? t(`error.${i.error}`) : null;
 
-/** 一次下載的合計。`seen` 是這次看過正在下載的項目：已完成的仍算在總量內，進度才不會倒退。 */
+/**
+ * Totals for one download. `seen` holds the items seen downloading this time: finished ones still
+ * count toward the total so progress does not go backward.
+ */
 export function tally(items: PlanItem[], seen: ReadonlySet<string>) {
   const all = items.filter((i) => seen.has(i.id)),
     total = all.reduce((n, i) => n + i.bytes, 0),

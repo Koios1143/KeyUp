@@ -10,7 +10,10 @@
   import Sheet from './Sheet.svelte';
   import { spatial } from './spatial';
 
-  /** 「加入歌單」選單。已在歌單的歌會先詢問。`exclude` 為不列出的歌單（目前所在的那張）。`ondone` 在全部加入後呼叫。 */
+  /**
+   * "Add to playlist" menu. Songs already in the playlist prompt first. `exclude` is a playlist not
+   * to list (the current one). `ondone` is called after everything is added.
+   */
   let {
     open = $bindable(false),
     songs,

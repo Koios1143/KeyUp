@@ -1,4 +1,9 @@
-/** 待唱清單與歌單的示範行為，規則照 kara-server rooms/state.rs。網址加 ?locked（暫停點歌）、?openparty（開放訪客插播與排序）、?busy（處理中的歌與有重複的歌單）、?nohistory、?longq（60 首）。搭配 ?guest 看訪客權限。 */
+/**
+ * Demo behavior for the queue and playlists, following the rules in kara-server rooms/state.rs. URL
+ * options: ?locked (requests paused), ?openparty (guests may play next and reorder), ?busy (songs
+ * still processing and a playlist with duplicates), ?nohistory, ?longq (60 songs). Combine with
+ * ?guest to see guest permissions.
+ */
 import { api } from '@/lib/api';
 import type {
   Chart,
@@ -40,7 +45,10 @@ function refuse(code: ErrorCode) {
 }
 const plain = <T>(x: T): T => JSON.parse(JSON.stringify(x));
 
-/** 接力的分配。示範的譜面不讀取，依歌曲的句數大約算出長度；真的由伺服器算。 */
+/**
+ * Relay assignment. The demo does not read the chart and estimates the length roughly from the
+ * number of lines; the real one is computed by the server.
+ */
 let lines: Promise<Chart | null> | null = null;
 function divide(q: QueueItem, r: Relay | null) {
   if (!r || q.singers.length < 2) {
@@ -105,7 +113,10 @@ function insert(
   else x.queue.push(it);
   return null;
 }
-/** 替房間點的歌：馬上排進去，下載後換成真的歌曲，分離好才能唱。 */
+/**
+ * A song requested for the room: queued right away, replaced by the real song after download, and
+ * singable once separated.
+ */
 export function placeJob(j: ImportJob, b: ImportRequest) {
   const x = room.room;
   if (!x || j.temporary === false) return;
@@ -142,7 +153,7 @@ export function stepJob(j: ImportJob, real: Song) {
   if (done('separate') || j.state === 'done') q.job_id = null;
   emit({ type: 'job', job: plain(j) });
 }
-/** 回傳 false 代表交給原本的處理。 */
+/** Returning false passes it on to the original handling. */
 export function queueSend(m: ClientMessage): boolean {
   const x = room.room;
   if (!x) return false;

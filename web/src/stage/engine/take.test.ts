@@ -36,9 +36,9 @@ test('依播放時間排好，跳段不會錯開', async () => {
   expect(t.wav()).toBeNull();
   t.push(0.5, block(0.5));
   t.push(0.51, block(0.25));
-  t.push(2.1, block(1)); // 往後跳
-  t.push(0.5, block(-2)); // 循環：蓋掉前一遍，超過的部分截斷
-  t.push(-0.005, block(0.1)); // 開頭之前的不要
+  t.push(2.1, block(1)); // Jump forward
+  t.push(0.5, block(-2)); // Loop: overwrites the previous pass and truncates the excess.
+  t.push(-0.005, block(0.1)); // Drop what comes before the start.
   const r = await read(t);
   expect([r.rate, r.bytes, r.size]).toEqual([1000, 2110 * 2, 2110 * 2 + 44]);
   expect([

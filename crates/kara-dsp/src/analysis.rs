@@ -10,7 +10,8 @@ fn dur(n: &Note) -> f32 {
     n.end_ms.saturating_sub(n.start_ms) as f32
 }
 
-/// Duration-weighted range. Very short and low-confidence notes (usually tracking errors) are ignored.
+/// Duration-weighted range. Very short and low-confidence notes (usually tracking errors) are
+/// ignored.
 pub fn analyze_range(notes: &[Note]) -> Option<VocalRange> {
     let mut v: Vec<(f32, f32)> =
         notes.iter().filter(usable).filter(|n| dur(n) >= 80.0).map(|n| (n.midi, dur(n))).collect();
@@ -27,15 +28,16 @@ pub fn analyze_range(notes: &[Note]) -> Option<VocalRange> {
 /// Below this mean confidence the melody is too uncertain for a precise number.
 const SURE_MELODY: f32 = 0.8;
 
-/// 1–10 from range, extremes, leaps, note density and long notes. Background and spoken lines are ignored.
-/// A chart without notes returns 1.
+/// 1–10 from range, extremes, leaps, note density and long notes. Background and spoken lines are
+/// ignored. A chart without notes returns 1.
 pub fn estimate_difficulty(chart: &Chart) -> f32 {
     let Some(p) = difficulty_parts(chart) else { return 1.0 };
     let x = 0.42 * p.range + 0.22 * p.leaps + 0.16 * p.speed + 0.12 * p.runs + 0.08 * p.long_notes;
     (1.0 + 9.0 * (x * 1.25).min(1.0)).clamp(1.0, 10.0)
 }
 
-/// What makes the song hard, each 0–1: the terms of `estimate_difficulty`. `None` without usable notes.
+/// What makes the song hard, each 0–1: the terms of `estimate_difficulty`. `None` without usable
+/// notes.
 pub fn difficulty_parts(chart: &Chart) -> Option<DifficultyParts> {
     let mut notes: Vec<&Note> = chart.sung_notes().filter(usable).collect();
     notes.sort_by_key(|n| n.start_ms);
@@ -80,9 +82,9 @@ pub fn difficulty_parts(chart: &Chart) -> Option<DifficultyParts> {
     })
 }
 
-/// Shift in semitones (-6..=6) that puts the song's main range inside the singer's.
-/// Singing a whole octave away is allowed (scoring accepts it) but costs as much as a semitone and
-/// a half of overflow, so it only wins when the voices really differ. Ties go to the smallest shift.
+/// Shift in semitones (-6..=6) that puts the song's main range inside the singer's. Singing a whole
+/// octave away is allowed (scoring accepts it) but costs as much as a semitone and a half of
+/// overflow, so it only wins when the voices really differ. Ties go to the smallest shift.
 pub fn suggest_key(song: &VocalRange, singer: &VocalRange) -> i8 {
     let cost = |shift: i8, octave: f32| {
         let s = shift as f32 + octave;
@@ -118,9 +120,10 @@ pub fn transpose_notes(notes: &mut [Note], semitones: i8) {
         n.midi += semitones as f32;
     }
 }
-/// Outline of the melody for song lists: 64 equal parts of the song, one character each. `0`–`z` (base 36) is where the
-/// median pitch of that part lies between the lowest and the highest note, `.` is a part without notes.
-/// `None` without usable notes. Background and spoken lines are ignored.
+/// Outline of the melody for song lists: 64 equal parts of the song, one character each. `0`–`z`
+/// (base 36) is where the median pitch of that part lies between the lowest and the highest note,
+/// `.` is a part without notes. `None` without usable notes. Background and spoken lines are
+/// ignored.
 pub fn contour(chart: &Chart, duration_ms: u32) -> Option<String> {
     const PARTS: usize = 64;
     let notes: Vec<&Note> =

@@ -16,7 +16,10 @@
   const last = $derived(weekly.length - 1),
     at = $derived(hot ?? last),
     clampTo = (i: number) => Math.min(last, Math.max(0, i));
-  /** 整張圖是一個控制項：碰到或滑到哪裡就看那一週，不必點準細長的長條。 */
+  /**
+   * The whole chart is one control: touching or hovering anywhere shows that week, with no need to
+   * hit a thin bar precisely.
+   */
   function point(e: PointerEvent) {
     const q = plot!.getBoundingClientRect();
     hot = clampTo(Math.floor(((e.clientX - q.left) / q.width) * weekly.length));

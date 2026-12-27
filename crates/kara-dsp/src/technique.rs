@@ -22,7 +22,8 @@ pub(crate) fn vibrato(p: &[f32], step_ms: f32) -> Option<Vibrato> {
     let trend = smooth_box(p, width);
     let r: Vec<f32> = p.iter().zip(&trend).map(|(a, b)| (a - b) * 100.0).collect();
 
-    // Half cycles: (start, end, peak). A sign change only counts once the other side passes 4 cents.
+    // Half cycles: (start, end, peak). A sign change only counts once the other side passes 4
+    // cents.
     let mut halves: Vec<(f32, f32, f32)> = vec![];
     let (mut sign, mut cross, mut peak) = (0.0f32, None::<f32>, 0.0f32);
     let mut last_flip = 0.0f32;

@@ -795,7 +795,10 @@ export default {
       no_cert: '尚未指定憑證檔',
       tailscale_not_ready: 'Tailscale 沒有登入，或尚未在管理介面開啟 HTTPS 憑證',
     },
-    /** 每個步驟一行。引號內是系統畫面上的名稱，請用該語言的系統實際顯示的文字。 */
+    /**
+     * One line per step. The quoted names are those on system screens; use the text the system
+     * actually shows in that language.
+     */
     steps: {
       ios: '用 Safari 開啟下載連結，允許下載描述檔\n開啟「設定」→「已下載描述檔」→ 安裝\n到「設定」→「一般」→「關於本機」→「憑證信任設定」，開啟這張憑證\n重新開啟 https 網址',
       android:

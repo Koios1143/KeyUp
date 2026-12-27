@@ -1,4 +1,6 @@
-//! 視窗外的文案（系統匣與系統對話框），順序為繁中、簡中、英文、日文。網頁內的文案在 web/src/lib/i18n，用詞要一致。
+//! Text outside the windows (tray and system dialogs), in the order Traditional Chinese, Simplified
+//! Chinese, English, Japanese. Text inside the web pages is in web/src/lib/i18n; the wording must
+//! be consistent.
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 const CODES: [&str; 4] = ["zh-Hant", "zh-Hans", "en", "ja"];
@@ -6,7 +8,7 @@ static NOW: AtomicUsize = AtomicUsize::new(0);
 fn now() -> usize {
     NOW.load(Relaxed)
 }
-/// 換語言。`None`：依作業系統。
+/// Changes the language. `None`: follow the operating system.
 pub fn choose(code: Option<&str>) {
     NOW.store(code.and_then(index).unwrap_or_else(|| guess(&system())), Relaxed);
 }
@@ -30,7 +32,8 @@ fn guess(l: &str) -> usize {
 }
 #[cfg(windows)]
 fn system() -> String {
-    // 低 10 位元是語言，其餘是地區；中文只有中國大陸與新加坡使用簡體。
+    // The low 10 bits are the language and the rest is the region; among Chinese, only mainland
+    // China and Singapore use Simplified.
     let id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
     match (id & 0x3ff, id >> 10) {
         (4, 2 | 4) => "zh-cn",
@@ -42,7 +45,7 @@ fn system() -> String {
 }
 #[cfg(target_os = "macos")]
 fn system() -> String {
-    // 內容是一份清單，第一個就是目前的語言。
+    // The output is a list whose first entry is the current language.
     let out = std::process::Command::new("defaults")
         .args(["read", "-g", "AppleLanguages"])
         .output()

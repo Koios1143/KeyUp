@@ -20,9 +20,10 @@ export type Failed = {
   id: number;
   file: File;
   why: string;
-  /** 再試一次可能會成功 */ again: boolean;
+  /** Trying again may succeed */
+  again: boolean;
 };
-/** 再試一次也不會成功的原因。 */
+/** Reasons that will not succeed on retry either. */
 const FINAL: ErrorCode[] = [
   'unsupported_format',
   'file_too_large',
@@ -30,7 +31,10 @@ const FINAL: ErrorCode[] = [
   'forbidden',
   'unauthorized',
 ];
-/** 上傳前就能知道的問題。內容是否正確仍由伺服器判斷；瀏覽器不認得類型時照樣送出。 */
+/**
+ * Problems detectable before uploading. The server still judges whether the content is valid; when
+ * the browser does not recognize the type, send it anyway.
+ */
 export const refuse = (f: Pick<File, 'type' | 'size'>) =>
   f.type && !ACCEPT.split(',').includes(f.type)
     ? 'type'
@@ -40,23 +44,34 @@ export const refuse = (f: Pick<File, 'type' | 'size'>) =>
         ? 'empty'
         : null;
 
-/** 輪播背景的檔案。放在模組裡，離開這一頁後仍會繼續上傳。 */
+/**
+ * Files for the background slideshow. Kept in a module so that uploads continue after leaving this
+ * page.
+ */
 class Backgrounds {
   list = $state.raw<BackgroundItem[] | null>(null);
   error = $state<string | null>(null);
-  /** 正在上傳的檔案。`p` 到 1 之後是主機在處理，影片轉檔可能要好幾分鐘。 */ now = $state<{
+  /**
+   * The file being uploaded. After `p` reaches 1 the host is processing it; video conversion may
+   * take several minutes.
+   */
+  now = $state<{
     name: string;
     p: number;
   } | null>(null);
-  /** 這一批的進度。 */ done = $state(0);
+  /** Progress of this batch. */
+  done = $state(0);
   total = $state(0);
   failed = $state.raw<Failed[]>([]);
   private queue: File[] = [];
   private abort: AbortController | null = null;
   private n = 0;
   private chain: Promise<unknown> = Promise.resolve();
-  /** 還在等伺服器確認的順序。確認前不採用別處送來的清單，畫面才不會跳回去。 */ private ahead:
-    string[] | null = null;
+  /**
+   * An order still awaiting server confirmation. Until confirmed, lists sent from elsewhere are not
+   * adopted, so the screen does not jump back.
+   */
+  private ahead: string[] | null = null;
   private put(b: Payload) {
     if (!this.ahead) this.list = b.items;
     void store.settled().then(() => {
@@ -71,7 +86,7 @@ class Backgrounds {
       this.error = errorText(e);
     }
   }
-  /** 畫面開著時，跟著其他裝置的修改。 */
+  /** While the screen is open, follow changes from other devices. */
   open() {
     void this.load();
     return socket.on('backgrounds_changed', (m) => this.put(m.backgrounds));
@@ -113,7 +128,8 @@ class Backgrounds {
       } catch (e) {
         if (a.signal.aborted) break;
         const code = e instanceof ApiFail ? e.code : 'internal';
-        const lost = code === 'offline' && this.now?.p === 1; // 主機會繼續做完，重傳會變成兩份
+        // The host will finish the job, so uploading again would create two copies.
+        const lost = code === 'offline' && this.now?.p === 1;
         this.fail(
           f,
           lost
@@ -126,7 +142,7 @@ class Backgrounds {
               }),
           !lost && !FINAL.includes(code),
         );
-        // 沒有空間、已滿或連不上時，其餘的檔案也會失敗
+        // With no space, a full list or no connection, the remaining files would fail too.
         if (code === 'disk_full' || code === 'background_limit' || code === 'offline') {
           for (const x of this.queue.splice(0)) this.fail(x, errorText(e), true);
         }
@@ -160,13 +176,13 @@ class Backgrounds {
     this.list = (this.list ?? []).filter((x) => x.id !== b.id);
     toast(t('settings.bg.removed', { name: b.name }));
   }
-  /** 先顯示新的順序再送出；失敗時改用伺服器的順序。 */
+  /** Show the new order first, then send it; on failure use the server's order. */
   move(from: number, to: number) {
     if (!this.list || from === to) return;
     this.list = moved(this.list, from, to);
     const order = (this.ahead = this.list.map((x) => x.id));
     this.chain = this.chain.then(async () => {
-      if (this.ahead !== order) return; // 後面又移動過，只送最後的順序
+      if (this.ahead !== order) return; // Moved again since; send only the final order.
       try {
         const r = await api.orderBackgrounds(order);
         if (this.ahead === order) {

@@ -1,4 +1,6 @@
-<!-- 歌曲、單曲與排行頁共用的主要按鈕，文字一致。 -->
+<!--
+  The primary button shared by the song, single song and leaderboard pages, with consistent wording.
+-->
 <script lang="ts">
   import { ListPlus, MicVocal } from '@lucide/svelte';
   import { innerWidth } from 'svelte/reactivity/window';

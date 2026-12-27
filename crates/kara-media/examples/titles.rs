@@ -1,4 +1,5 @@
-//! Runs the title rules on a JSON list of `{title, uploader}`: `cargo run -p kara-media --example titles -- set.json`.
+//! Runs the title rules on a JSON list of `{title, uploader}`:
+//! `cargo run -p kara-media --example titles -- set.json`.
 fn main() {
     let path = std::env::args().nth(1).expect("path of the JSON list");
     let set: Vec<serde_json::Value> =

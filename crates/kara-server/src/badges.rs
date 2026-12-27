@@ -1,4 +1,5 @@
-//! 徽章定義。每一項由歷史紀錄算出 0–1 的進度，到 1 就授予且不會收回。
+//! Badge definitions. Each one computes a 0-1 progress from the history, is awarded at 1 and is
+//! never taken back.
 use crate::{
     error::ApiResult,
     performances::{History, history, local_day, streaks, vocal_range},
@@ -24,7 +25,7 @@ struct Summary {
     h: Vec<History>,
 }
 impl Summary {
-    /// 單首歌的最高值，沒有評分的不計。
+    /// The highest value of a single song; unscored ones are not counted.
     fn top(&self, f: impl Fn(&History) -> f32) -> f32 {
         self.h.iter().map(f).fold(0.0, f32::max)
     }
@@ -41,39 +42,39 @@ struct Def {
 macro_rules! defs { ($($id:literal $name:literal $desc:literal $f:expr;)*) => { &[$(Def { id: $id, name: $name, description: $desc, progress: $f }),*] } }
 
 const DEFS: &[Def] = defs! {
-    "first_song" "首次演唱" "完成第一首歌" |s| s.songs;
-    "songs_10" "累計 10 首" "累計演唱 10 首歌" |s| s.songs / 10.0;
-    "songs_50" "累計 50 首" "累計演唱 50 首歌" |s| s.songs / 50.0;
-    "songs_200" "累計 200 首" "累計演唱 200 首歌" |s| s.songs / 200.0;
-    "songs_1000" "累計 1000 首" "累計演唱 1000 首歌" |s| s.songs / 1000.0;
-    "unique_25" "曲目 25" "演唱過 25 首不同的歌" |s| s.unique / 25.0;
-    "unique_100" "曲目 100" "演唱過 100 首不同的歌" |s| s.unique / 100.0;
-    "hours_10" "演唱 10 小時" "累計演唱時間達 10 小時" |s| s.hours / 10.0;
-    "hours_50" "演唱 50 小時" "累計演唱時間達 50 小時" |s| s.hours / 50.0;
-    "score_90" "90 分" "任一首歌得分達 90" |s| s.best / 90.0;
-    "score_95" "95 分" "任一首歌得分達 95" |s| s.best / 95.0;
-    "score_98" "最高評級" "任一首歌取得 SSS+ 評級" |s| s.best / 98.0;
-    "pitch_95" "音準 95" "單曲音準達 95" |s| s.part(|b| b.pitch) / 95.0;
-    "stability_95" "穩定度 95" "單曲穩定度達 95" |s| s.part(|b| b.stability) / 95.0;
-    "expression_90" "抑揚 90" "單曲抑揚達 90" |s| s.part(|b| b.expression) / 90.0;
-    "rhythm_95" "節奏 95" "單曲節奏達 95" |s| s.part(|b| b.rhythm) / 95.0;
-    "all_85" "六項 85" "同一首歌的六個評分項目都達 85" |s| s.part(|b| [b.pitch, b.stability, b.expression, b.rhythm, b.long_tone, b.technique].into_iter().fold(100.0, f32::min)) / 85.0;
-    "no_miss" "全句完成" "完整唱完一首歌且沒有任何 MISS" |s| s.top(|x| if x.facts.all_good { 1.0 } else { 0.0 });
-    "combo_50" "連續 50 句" "單曲連續 50 句沒有 MISS" |s| s.top(|x| x.facts.combo as f32) / 50.0;
-    "vibrato_20" "抖音 20 次" "單曲偵測到 20 次抖音" |s| s.top(|x| x.facts.vibrato as f32) / 20.0;
-    "hard_85" "困難評分 85" "以困難評分標準取得 85 分" |s| s.top(|x| if x.facts.hard { x.total.unwrap_or(0.0) as f32 } else { 0.0 }) / 85.0;
-    "level_8" "高難度歌曲" "在難度 8 以上的歌取得 80 分" |s| s.top(|x| if x.facts.song_difficulty >= 8.0 { x.total.unwrap_or(0.0) as f32 } else { 0.0 }) / 80.0;
-    "languages_3" "三種語言" "演唱過三種語言的歌" |s| s.langs / 3.0;
-    "languages_5" "五種語言" "演唱過五種語言的歌" |s| s.langs / 5.0;
-    "range_24" "兩個八度" "演唱音域達兩個八度" |s| s.octaves / 2.0;
-    "duet_1" "首次合唱" "與其他人合唱一首歌" |s| s.duets;
-    "duet_20" "合唱 20 首" "累計與其他人合唱 20 首歌" |s| s.duets / 20.0;
-    "streak_7" "連續 7 天" "連續 7 天都有演唱" |s| s.streak / 7.0;
-    "streak_30" "連續 30 天" "連續 30 天都有演唱" |s| s.streak / 30.0;
-    "day_20" "單日 20 首" "同一天演唱 20 首歌" |s| s.day_max / 20.0;
-    "repeat_10" "反覆練習" "同一首歌演唱 10 次" |s| s.repeat / 10.0;
-    "improve_10" "進步 10 分" "同一首歌的得分比第一次高 10 分" |s| s.improve / 10.0;
-    "import_10" "匯入 10 首" "匯入 10 首歌到曲庫" |s| s.imports / 10.0;
+    "first_song" "First song" "Finish your first song" |s| s.songs;
+    "songs_10" "10 songs" "Sing 10 songs" |s| s.songs / 10.0;
+    "songs_50" "50 songs" "Sing 50 songs" |s| s.songs / 50.0;
+    "songs_200" "200 songs" "Sing 200 songs" |s| s.songs / 200.0;
+    "songs_1000" "1000 songs" "Sing 1000 songs" |s| s.songs / 1000.0;
+    "unique_25" "25 different songs" "Sing 25 different songs" |s| s.unique / 25.0;
+    "unique_100" "100 different songs" "Sing 100 different songs" |s| s.unique / 100.0;
+    "hours_10" "10 hours" "Sing for 10 hours" |s| s.hours / 10.0;
+    "hours_50" "50 hours" "Sing for 50 hours" |s| s.hours / 50.0;
+    "score_90" "90 points" "Score 90 in any song" |s| s.best / 90.0;
+    "score_95" "95 points" "Score 95 in any song" |s| s.best / 95.0;
+    "score_98" "Top rank" "Get SSS+ in any song" |s| s.best / 98.0;
+    "pitch_95" "Pitch 95" "Reach 95 in pitch" |s| s.part(|b| b.pitch) / 95.0;
+    "stability_95" "Stability 95" "Reach 95 in stability" |s| s.part(|b| b.stability) / 95.0;
+    "expression_90" "Expression 90" "Reach 90 in expression" |s| s.part(|b| b.expression) / 90.0;
+    "rhythm_95" "Rhythm 95" "Reach 95 in rhythm" |s| s.part(|b| b.rhythm) / 95.0;
+    "all_85" "85 in everything" "Reach 85 in all six scoring areas of one song" |s| s.part(|b| [b.pitch, b.stability, b.expression, b.rhythm, b.long_tone, b.technique].into_iter().fold(100.0, f32::min)) / 85.0;
+    "no_miss" "No misses" "Finish a song without a MISS" |s| s.top(|x| if x.facts.all_good { 1.0 } else { 0.0 });
+    "combo_50" "50 in a row" "Sing 50 lines in a row without a MISS" |s| s.top(|x| x.facts.combo as f32) / 50.0;
+    "vibrato_20" "20 vibratos" "Sing 20 vibratos in one song" |s| s.top(|x| x.facts.vibrato as f32) / 20.0;
+    "hard_85" "85 on Hard" "Score 85 on Hard" |s| s.top(|x| if x.facts.hard { x.total.unwrap_or(0.0) as f32 } else { 0.0 }) / 85.0;
+    "level_8" "Difficult song" "Score 80 in a song of difficulty 8 or more" |s| s.top(|x| if x.facts.song_difficulty >= 8.0 { x.total.unwrap_or(0.0) as f32 } else { 0.0 }) / 80.0;
+    "languages_3" "Three languages" "Sing in three languages" |s| s.langs / 3.0;
+    "languages_5" "Five languages" "Sing in five languages" |s| s.langs / 5.0;
+    "range_24" "Two octaves" "Cover a range of two octaves" |s| s.octaves / 2.0;
+    "duet_1" "First duet" "Sing a song with somebody else" |s| s.duets;
+    "duet_20" "20 duets" "Sing 20 songs with others" |s| s.duets / 20.0;
+    "streak_7" "7 days in a row" "Sing 7 days in a row" |s| s.streak / 7.0;
+    "streak_30" "30 days in a row" "Sing 30 days in a row" |s| s.streak / 30.0;
+    "day_20" "20 songs in a day" "Sing 20 songs in one day" |s| s.day_max / 20.0;
+    "repeat_10" "Practice" "Sing the same song 10 times" |s| s.repeat / 10.0;
+    "improve_10" "10 points better" "Beat your first score of a song by 10 points" |s| s.improve / 10.0;
+    "import_10" "10 imports" "Add 10 songs to the library" |s| s.imports / 10.0;
 };
 
 fn summary(c: &Connection, id: &str) -> ApiResult<Summary> {
@@ -118,7 +119,7 @@ fn earned(c: &Connection, id: &str) -> ApiResult<HashMap<String, f64>> {
     let mut s = c.prepare_cached("SELECT badge_id,earned_at FROM badges WHERE profile_id=?1")?;
     Ok(s.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?)
 }
-/// 檢查並授予新徽章，回傳這次新得到的。
+/// Checks and awards new badges, returning those newly earned this time.
 pub fn award(c: &Connection, id: &str) -> ApiResult<Vec<Id>> {
     let have = earned(c, id)?;
     if have.len() == DEFS.len() {

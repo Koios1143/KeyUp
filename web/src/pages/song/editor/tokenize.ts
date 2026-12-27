@@ -1,4 +1,7 @@
-/** 把一句歌詞切成上色單位：中日韓一字一格，拼音文字一個單字一格。標點與空白附在相鄰的字上。 */
+/**
+ * Split a lyric line into highlight units: one cell per CJK character, one per word for alphabetic
+ * scripts. Punctuation and spaces attach to the neighboring character.
+ */
 const HAN = /[㐀-鿿豈-﫿々〇〆ヶ\u{20000}-\u{3ffff}]/u,
   KANA = /[ぁ-ゖァ-ヵヷ-ヺーゝゞヽヾ]/u,
   HANGUL = /[가-힣ᄀ-ᇿㄱ-ㆎ]/u,
@@ -25,7 +28,9 @@ export const kindOf = (c: string): CharKind =>
 export function tokenize(text: string): string[] {
   const out: string[] = [];
   let lead = '',
-    word = false; // lead：等待下一個字的開頭標點；word：上一格還能接字母
+    // lead: opening punctuation waiting for the next character; word: the previous cell can still
+    // take letters
+    word = false;
   const chars = [...text.replace(/\s+/gu, ' ').trim()];
   chars.forEach((c, i) => {
     const k = kindOf(c),
@@ -66,7 +71,7 @@ export function tokenize(text: string): string[] {
   return out;
 }
 
-/** 唱這一格大約要花的時間比例，用來平均分配。 */
+/** The relative time it takes to sing this cell, used for even distribution. */
 export function weight(text: string): number {
   let han = 0,
     letters = 0;
@@ -79,7 +84,7 @@ export function weight(text: string): number {
 }
 
 export type Piece = { text: string; same: boolean };
-/** 最長共同子序列：回傳配對的索引。 */
+/** Longest common subsequence: returns the matched indexes. */
 export function lcs<T>(
   a: readonly T[],
   b: readonly T[],
@@ -104,7 +109,7 @@ export function lcs<T>(
   }
   return out;
 }
-/** 標出兩段文字不同的地方。 */
+/** Mark where two texts differ. */
 export function diffText(a: string, b: string): [Piece[], Piece[]] {
   const A = [...a],
     B = [...b],
@@ -122,7 +127,10 @@ export function diffText(a: string, b: string): [Piece[], Piece[]] {
   return [group(A, ka), group(B, kb)];
 }
 
-/** 切新的文字，但沒改到的開頭與結尾沿用原本的切法（例如已拆成音節的英文單字）。 */
+/**
+ * Split new text, keeping the original splits for the unchanged beginning and end (such as English
+ * words already split into syllables).
+ */
 export function segment(old: readonly string[], text: string): string[] {
   const want = [...text.replace(/\s+/gu, ' ').trim()],
     have = [...old.join('').replace(/\s+/gu, ' ').trim()],
@@ -144,7 +152,8 @@ export function segment(old: readonly string[], text: string): string[] {
     want[want.length - 1 - suf] === have[have.length - 1 - suf]
   )
     suf++;
-  // 邊界外要再多一個相同的字元，才不會把正在輸入的單字切斷。
+  // One more matching character is required beyond the boundary, so that a word being typed is not
+  // cut apart.
   const head: string[] = [],
     tail: string[] = [];
   let a = 0,

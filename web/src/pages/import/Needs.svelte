@@ -7,7 +7,7 @@
   import { expand } from '../settings/downloads';
   import Downloads from '../settings/Downloads.svelte';
   import { codeText, imports } from './store.svelte';
-  /** 缺少模型時的選擇。下載前先列出這首歌需要的項目。 */
+  /** Choices when a model is missing. List what this song needs before downloading. */
   let { job, q }: { job: ImportJob; q: ModelRequest } = $props();
   let busy = $state(false),
     sheet = $state(false),

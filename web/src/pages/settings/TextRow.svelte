@@ -3,7 +3,10 @@
   import Button from '@/lib/ui/Button.svelte';
   import Row from './Row.svelte';
   import { label, type ItemId } from './sections';
-  /** 文字設定。離開欄位或按 Enter 就儲存；`confirm` 為 true 時要按「套用」。 */
+  /**
+   * Text setting. Saves on leaving the field or pressing Enter; with `confirm` true, "Apply" must
+   * be pressed.
+   */
   let {
     id,
     value,

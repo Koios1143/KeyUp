@@ -5,7 +5,7 @@ use axum::{
 };
 use kara_core::{ApiError, ErrorCode};
 
-/// 可以直接從 handler 回傳的錯誤。
+/// An error that can be returned directly from a handler.
 #[derive(Debug, Clone)]
 pub struct AppError(pub ApiError);
 pub type ApiResult<T> = Result<T, AppError>;
@@ -33,7 +33,7 @@ impl AppError {
         Self::new(ErrorCode::FeatureDisabled, format!("{feature} is disabled in settings"))
     }
     pub fn internal(e: impl std::fmt::Display) -> Self {
-        // 細節只進記錄檔，避免把路徑等資訊送給用戶端。
+        // Details go only to the log file, to avoid sending paths and the like to the client.
         tracing::error!("internal error: {e}");
         Self::new(ErrorCode::Internal, "internal error")
     }

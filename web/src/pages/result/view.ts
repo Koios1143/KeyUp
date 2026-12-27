@@ -15,7 +15,10 @@ export const lineText = (l: Line) =>
     .map((x) => x.text)
     .join('')
     .trim();
-/** 逐句成績對上歌詞。歌詞重新對時後可能少了某些句子，對不上的略過。 */
+/**
+ * Match per-line scores to the lyrics. Some lines may be missing after the lyrics are realigned;
+ * skip those that do not match.
+ */
 export function rows(chart: Chart | null, score: ScoreResult | null | undefined): Row[] {
   if (!chart || !score) return [];
   const by = new Map(score.lines.map((x) => [x.line_id, x]));
@@ -27,7 +30,7 @@ export function rows(chart: Chart | null, score: ScoreResult | null | undefined)
 }
 export const isMine = (n: { part: Part }, part: Part) =>
   part === 'all' || n.part === 'all' || n.part === part;
-/** 某個時間點對應的句子；句子之間取最近、相差不超過 slack 的。 */
+/** The line for a given time; between lines, the nearest one within slack. */
 export function rowAt(list: Row[], ms: number, slack = 1500): Row | null {
   let best: Row | null = null,
     d = slack;
@@ -46,7 +49,11 @@ const median = (v: number[]) => {
   const s = [...v].sort((a, b) => a - b);
   return s[s.length >> 1];
 };
-/** 評分每句統一移一次八度，畫面也照做，歌聲才會落在目標音旁邊。回傳 MIDI，NaN 為沒唱。`notes` 需已加上 Key 並依時間排序。 */
+/**
+ * Scoring shifts each line by a single octave, and the display does the same so the singing lands
+ * next to the target notes. Returns MIDI, NaN where nothing was sung. `notes` must already include
+ * the key and be sorted by time.
+ */
 export function foldTrace(
   trace: number[],
   hop: number,
@@ -81,7 +88,10 @@ export function foldTrace(
   });
   return { midi, moved };
 }
-/** 顯示的音高範圍：涵蓋目標音，上下各留 3 個半音，至少 14 個半音。 */
+/**
+ * Displayed pitch range: covers the target notes with 3 semitones of margin above and below, at
+ * least 14 semitones.
+ */
 export function pitchSpan(notes: Note[]): [number, number] {
   let lo = Infinity,
     hi = -Infinity;
@@ -95,7 +105,7 @@ export function pitchSpan(notes: Note[]): [number, number] {
   const pad = Math.max(0, 14 - (hi - lo)) / 2;
   return [lo - pad, hi + pad];
 }
-/** 同一首歌、同一人的歷次成績，由舊到新。 */
+/** Past scores of the same person on the same song, oldest first. */
 export const attempts = (list: Performance[], song: string) =>
   list.filter((p) => p.song_id === song && p.score).sort((a, b) => a.sung_at - b.sung_at);
 export function countTechniques(s: ScoreResult): { kind: Technique; at: number[] }[] {

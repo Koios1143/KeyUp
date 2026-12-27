@@ -1,6 +1,9 @@
-<!-- KeyUp 標誌。幾何來自 design/logo/mark.py，改形狀請改那裡。word 時用標誌當 K，後面接 eyUp。 -->
+<!--
+  KeyUp logo. The geometry comes from design/logo/mark.py; change the shape there. With word, the
+  mark serves as the K, followed by eyUp.
+-->
 <script lang="ts">
-  type Props = { /** 標誌高度（px） */ size?: number; word?: boolean };
+  type Props = { /** Mark height (px) */ size?: number; word?: boolean };
   const { size = 32, word = false }: Props = $props();
 </script>
 

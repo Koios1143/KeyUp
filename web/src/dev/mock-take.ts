@@ -1,7 +1,11 @@
 /**
- * 演唱回放與匯出影片的示範資料：`/results/<id>`。
- * `relay-a|b|c`（三人接力）、`gap-a|c`（三人接力，有一個人沒有錄音）、`duet-a|b`（兩人一起唱）、`crew-a`（八人接力）、`solo`（一個人，升 2 Key、1.1 倍速）、`gone`（歌曲已經刪除）。
- * 網址參數：`clip=網址`（歌曲的影片）、`noart`（沒有封面）、`aac=網址`（收 WAV、回傳 M4A 的測試服務，沒有時用瀏覽器編碼）、`sound`（真的出聲；預設靜音）、`mixfail`（混音失敗）。
+ * Demo data for performance replay and video export: `/results/<id>`.
+ * `relay-a|b|c` (three-person relay), `gap-a|c` (three-person relay where one person has no
+ * recording), `duet-a|b` (two singing together), `crew-a` (eight-person relay), `solo` (one person,
+ * key +2, 1.1x speed), `gone` (the song has been deleted).
+ * URL parameters: `clip=URL` (the song's video), `noart` (no cover), `aac=URL` (a test service that
+ * takes WAV and returns M4A; without it the browser encodes), `sound` (actually play audio; muted
+ * by default), `mixfail` (mixing fails).
  */
 import { ApiFail, BASE } from '@/lib/api/client';
 import type {
@@ -94,7 +98,7 @@ const rand = (seed: number) => () => {
 const mine = (n: { part: Part }, part: Part | null) =>
   part === null || n.part === part || n.part === 'all';
 
-/** 依總分唱出音高軌跡與逐句成績。 */
+/** Sing a pitch trace and per-line results from a total score. */
 function sing(c: Chart, part: Part | null, total: number, key: number, seed: number): ScoreResult {
   const r = rand(seed * 97 + 3),
     trace = new Array<number>(Math.ceil(DURATION / HOP)).fill(0),
@@ -158,7 +162,10 @@ function sing(c: Chart, part: Part | null, total: number, key: number, seed: num
   };
 }
 const LEAD = 1500;
-/** 和伺服器的 `windows` 相同：前後多留 1.5 秒，遇到別人的句子時從中間分開。 */
+/**
+ * Same as the server's `windows`: keep an extra 1.5 seconds before and after, and split in the
+ * middle where it meets another singer's line.
+ */
 function spans(c: Chart, hit: (p: Part) => boolean): Span[] {
   const l = c.lines.filter((x) => !x.background),
     out: Span[] = [];
@@ -266,7 +273,7 @@ export function takeMock(world: {
         lead: await decode(s.lead),
         backing: await decode(s.backing),
       })));
-  /** 用簡單的波形唱出軌跡。時間是錄音的時間。 */
+  /** Sing the trace with a simple waveform. Times are recording times. */
   const voice = (p: Performance): AudioBuffer => {
     const n = Math.round((DURATION / 1000 / p.rate) * SR),
       b = new AudioBuffer({ length: n, sampleRate: SR, numberOfChannels: 1 }),
@@ -329,7 +336,8 @@ export function takeMock(world: {
         bus.threshold.value = -3;
         bus.knee.value = 0;
         bus.ratio.value = 20;
-        /* 扣掉壓縮器自動補的音量 */ const trim = c.createGain();
+        /* Cancel the makeup gain the compressor adds automatically */
+        const trim = c.createGain();
         trim.gain.value = 10 ** (-1.71 / 20);
         bus.connect(trim).connect(c.destination);
         const play = (buf: AudioBuffer, gain: number, at = 0, w: Span[] = []) => {
@@ -357,7 +365,7 @@ export function takeMock(world: {
           play(voice(p), v.gain, v.delay_ms / 1000, w);
         }
       });
-    // 只要一段：和伺服器相同，整首混好再剪
+    // Only one segment is wanted: same as the server, mix the whole thing and then cut it
     const from = m.start_ms ?? 0,
       to = m.end_ms ?? DURATION,
       cut = {
@@ -395,7 +403,8 @@ export function takeMock(world: {
     return new Blob([target.buffer!], { type: 'audio/mp4' });
   };
   if (here) {
-    // 測試時不能從喇叭出聲：接到輸出的聲音先歸零。
+    // No sound may come out of the speakers during tests: audio connected to the output is zeroed
+    // first.
     if (!Q.has('sound')) {
       const plain = AudioNode.prototype.connect as (this: AudioNode, ...a: unknown[]) => unknown;
       AudioNode.prototype.connect = function (this: AudioNode, to: unknown, ...a: unknown[]) {
@@ -426,7 +435,8 @@ export function takeMock(world: {
   return async (method: string, p: string, body: unknown): Promise<unknown> => {
     if (p === '/songs/deleted' || p === '/songs/deleted/chart')
       throw new ApiFail({ code: 'not_found', message: 'mock', retryable: false }, 404);
-    // `?away`：歌曲檔案已被自動清理移除，按下載後 3 秒回來
+    // `?away`: the song files were removed by automatic cleanup and come back 3 seconds after
+    // pressing download
     if (away && p === '/songs/demo') return { ...song, away: true };
     if (away && p === '/imports' && method === 'POST') {
       setTimeout(() => (away = false), 3000);
@@ -439,7 +449,7 @@ export function takeMock(world: {
     if (!m || !b) return undefined;
     if (method === 'GET' && !m[2]) return b.all.find((x) => x.id === m[1]);
     if (m[2] === 'take') return structuredClone(away ? { ...b.take, song: null } : b.take);
-    // 自動對齊：a 很確定，b 只是建議，其他人看不出來
+    // Auto alignment: a is certain, b is only a suggestion, and the others cannot be told
     if (m[2] === 'delay') {
       await new Promise((ok) => setTimeout(ok, 900));
       return /-a$|^solo$/.test(m[1])

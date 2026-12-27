@@ -10,13 +10,13 @@
   import Check from './Check.svelte';
   import { span, eta } from './parse';
   import { enqueue, imports as im, type Pack } from './store.svelte';
-  /** 一個 .kara 檔：上傳、列出內容、確認後匯入。 */
+  /** One .kara file: upload, list the contents, and import after confirmation. */
   let { p }: { p: Pack } = $props();
   const songs = $derived(p.info?.songs ?? []),
     dups = $derived(songs.filter((s) => s.duplicate_of && !s.problem)),
     broken = $derived(songs.filter((s) => s.problem).length),
     busy = $derived(p.phase === 'import');
-  /** 選「略過」時，曲庫已有的歌不會匯入。 */
+  /** With "Skip" selected, songs already in the library are not imported. */
   const real = $derived(
       songs.filter(
         (s) => p.picked.has(s.index) && !s.problem && !(p.dup === 'skip' && s.duplicate_of),

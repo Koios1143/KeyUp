@@ -9,15 +9,21 @@ import type {
 import { ready } from '@/pages/import/progress';
 import { working } from './queue';
 
-/** 還在準備的歌先佔著位置（`job_id`），輪到時會跳過，先唱後面可以唱的。 */
+/**
+ * Songs still being prepared hold their place (`job_id`) and are skipped when their turn comes,
+ * singing the ready ones behind them first.
+ */
 export const singable = (q: Pick<QueueItem, 'job_id'>) => !q.job_id;
-/** 接下來會唱的那一首；全部都還在準備時是 undefined。 */
+/** The song that will be sung next; undefined when all are still being prepared. */
 export const upNext = (queue: readonly QueueItem[]) => queue.find(singable);
 
-/** 這個工作是不是在替這一項準備。 */
+/** Whether this job is preparing this item. */
 export const isFor = (q: QueueItem, j: Pick<ImportJob, 'id' | 'song_id'>) =>
   q.job_id === j.id || q.song.id === j.id || (!!j.song_id && q.song.id === j.song_id);
-/** 網路上的這首歌是不是清單裡的這一項。網址會因為參數不同而不一樣，所以也比對網站上的編號。 */
+/**
+ * Whether this web song is this item in the queue. URLs differ with parameters, so the id on the
+ * site is compared too.
+ */
 export function isHit(q: QueueItem, h: SearchHit, job?: Pick<ImportJob, 'id' | 'song_id'> | null) {
   const s = q.song.source;
   return (
@@ -27,8 +33,11 @@ export function isHit(q: QueueItem, h: SearchHit, job?: Pick<ImportJob, 'id' | '
     (!!h.external_id && s.platform === h.platform && s.external_id === h.external_id)
   );
 }
-export type Spot = { /** 第幾首，0 是正在播放 */ at: number; item: QueueItem };
-/** 符合的第一項。成績畫面時那首已經唱完，不算在播放。 */
+export type Spot = { /** Position in the queue; 0 is now playing */ at: number; item: QueueItem };
+/**
+ * The first matching item. On the score screen that song has finished and does not count as
+ * playing.
+ */
 export function spotIn(
   room: Pick<Room, 'current' | 'queue' | 'phase'> | null,
   is: (q: QueueItem) => boolean,
@@ -41,7 +50,10 @@ export function spotIn(
 }
 
 export type Tone = 'ok' | 'dim' | 'ask' | 'bad';
-/** 待唱清單裡的狀態。`mins` 是大約還要幾分鐘；`wait` 是正在等什麼，不是在處理。 */
+/**
+ * State in the queue. `mins` is roughly how many minutes remain; `wait` is what it is waiting for
+ * when not processing.
+ */
 export type Status = {
   kind:
     'ready' | 'checked' | 'checking' | 'preparing' | 'unsure' | 'no_lyrics' | 'hidden' | 'failed';
@@ -51,7 +63,10 @@ export type Status = {
   wait?: ImportJob;
 };
 const WAITS = ['waiting_for_gpu', 'downloading_model', 'waiting_for_host', 'waiting_for_models'];
-/** 分鐘數寧可多估：工作的剩餘時間包含可以唱之後才做的部分。 */
+/**
+ * Rather overestimate the minutes: a job's remaining time includes work done after the song is
+ * ready to sing.
+ */
 export const minsOf = (ms: number | null | undefined) =>
   ms ? Math.max(1, Math.round(ms / 60_000)) : undefined;
 export function statusOf(q: Pick<QueueItem, 'job_id' | 'song'>, j: ImportJob | undefined): Status {
@@ -67,7 +82,7 @@ export function statusOf(q: Pick<QueueItem, 'job_id' | 'song'>, j: ImportJob | u
     };
   }
   if (s.hide_lyrics) return { kind: 'hidden', tone: 'ok' };
-  // 先唱沒關係，歌詞與音高還在核對。
+  // It is fine to sing already; lyrics and pitch are still being checked.
   if (j && working(j) && s.mode !== 'simple' && ready(j))
     return { kind: 'checking', tone: 'ok', progress: j.progress };
   if (s.quality.needs_review) return { kind: 'unsure', tone: 'ask' };
@@ -81,7 +96,10 @@ export function statusOf(q: Pick<QueueItem, 'job_id' | 'song'>, j: ImportJob | u
   };
 }
 
-/** 還可以點幾首，照伺服器的規則：整張清單的上限，以及每個人的上限。null 是不受限制。 */
+/**
+ * How many more songs can be requested, by the server's rules: the whole queue limit and the
+ * per-person limit. null means unlimited.
+ */
 export function leftFor(
   room:
     (Pick<Room, 'queue'> & { party: Pick<PartySettings, 'max_queue' | 'max_per_person'> }) | null,

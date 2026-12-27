@@ -1,9 +1,18 @@
-/** 時間換算。純函式與純類別，音訊執行緒、Worker 與畫面共用。 */
+/**
+ * Time conversion. Pure functions and pure classes, shared by the audio thread, the Worker and the
+ * UI.
+ */
 
-/** 從 context 時間 `at`（秒）起，位置由 `pos`（毫秒）開始以 `rate` 前進；rate 0 為停住。 */
+/**
+ * From context time `at` (seconds), the position starts at `pos` (milliseconds) and advances at
+ * `rate`; rate 0 means stopped.
+ */
 export type Mark = { at: number; pos: number; rate: number };
 
-/** context 時間 ↔ 歌曲位置。保留約 `keep` 秒歷史，讓延遲到達的麥克風資料也能換算。 */
+/**
+ * Context time ↔ song position. Keeps about `keep` seconds of history, so microphone data that
+ * arrives late can still be converted.
+ */
 export class Timeline {
   private marks: Mark[] = [];
   constructor(private keep = 4) {}
@@ -18,7 +27,7 @@ export class Timeline {
       if (this.marks[i].at <= at) return this.marks[i];
     return this.marks[0] ?? null;
   }
-  /** 第一個標記之前視為停在起點。 */
+  /** Before the first mark, the position is taken to be at the starting point. */
   position(at: number): number {
     const m = this.mark(at);
     return m ? m.pos + Math.max(0, at - m.at) * 1000 * m.rate : 0;
@@ -39,13 +48,17 @@ export class Timeline {
 }
 
 /**
- * 估計「喇叭此刻播出的是哪個 context 時間」。
- * getOutputTimestamp 的讀數有抖動且部分瀏覽器不可靠，因此只用來慢慢修正一條平滑的時鐘。
+ * Estimates which context time the speakers are playing right now.
+ * getOutputTimestamp readings jitter and are unreliable in some browsers, so they are only used to
+ * slowly correct a smooth clock.
  */
 export class HeardClock {
   private t = NaN;
   private perf = 0;
-  /** perfMs、contextTime 為取樣當下的讀數；stampCtx/stampPerf 來自 getOutputTimestamp；latency 為後備值（秒）。 */
+  /**
+   * perfMs and contextTime are readings at the moment of sampling; stampCtx/stampPerf come from
+   * getOutputTimestamp; latency is the fallback value (seconds).
+   */
   sample(
     perfMs: number,
     contextTime: number,
@@ -57,7 +70,8 @@ export class HeardClock {
     let raw = back;
     if (stampCtx && stampPerf) {
       const s = stampCtx + (perfMs - stampPerf) / 1000;
-      // 合理範圍：不超過目前算好的聲音，也不會比後備值晚半秒以上。
+      // Plausible range: no later than the audio computed so far, and no more than half a second
+      // behind the fallback value.
       if (s <= contextTime + 0.02 && s >= back - 0.5) raw = s;
     }
     const guess = this.t + (perfMs - this.perf) / 1000;
@@ -71,11 +85,18 @@ export class HeardClock {
   }
 }
 
-/** WebKitGTK（Linux 桌面版）每次改變影片速度都會清空畫面並停頓，看起來是黑色閃爍。 */
+/**
+ * WebKitGTK (the Linux desktop build) clears the picture and stalls every time the video speed
+ * changes, which looks like black flicker.
+ */
 export const canNudge = (ua: string) =>
   !(/Linux/.test(ua) && /AppleWebKit/.test(ua) && !/Chrom|Android/.test(ua));
 
-/** 影片追上音訊的方式：小誤差微調速度，超過 250 毫秒才跳。`nudge` 為 false 時不微調，超過 80 毫秒就跳。 */
+/**
+ * How the video catches up with the audio: small errors are corrected by adjusting speed, and it
+ * jumps only beyond 250 ms. With `nudge` false there is no speed adjustment, and it jumps beyond 80
+ * ms.
+ */
 export function videoSync(
   videoMs: number,
   audioMs: number,
@@ -90,7 +111,10 @@ export function videoSync(
   return { seek: null, rate: Math.round(rate * (1 + k) * 1000) / 1000 };
 }
 
-/** 跟隨外部時鐘（線上房間）：回傳要不要直接跳，或速度微調係數。誤差以毫秒計。 */
+/**
+ * Follow an external clock (online room): returns whether to jump, or the speed adjustment factor.
+ * The error is in milliseconds.
+ */
 export function followClock(errMs: number, slewing: boolean): { jump: boolean; slew: number } {
   const a = Math.abs(errMs);
   if (a > 120) return { jump: true, slew: 1 };
@@ -102,8 +126,10 @@ export type Wire = { playing: boolean; position_ms: number; at: number; rate: nu
 export const wirePosition = (t: Wire, now: number) =>
   t.playing ? t.position_ms + (now - t.at) * t.rate : t.position_ms;
 /**
- * 收到伺服器的 Transport 時，判斷是不是有人要求跳到別的位置。
- * 伺服器會用我們自己回報的位置廣播，所以符合「引擎位置、上次收到的、上次回報的」任何一個都不算。
+ * On receiving a Transport from the server, decide whether someone asked to jump to another
+ * position.
+ * The server broadcasts using the position we reported ourselves, so a match with any of the engine
+ * position, the last received or the last reported does not count.
  */
 export function isSeek(
   next: Wire,

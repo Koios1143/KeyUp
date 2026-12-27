@@ -1,4 +1,5 @@
-//! The real media and lyrics crates with a synthesised recording and no models. Needs ffmpeg on PATH.
+//! The real media and lyrics crates with a synthesised recording and no models. Needs ffmpeg on
+//! PATH.
 
 use kara_core::*;
 use kara_pipeline::Stack;

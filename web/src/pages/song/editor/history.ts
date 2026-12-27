@@ -1,4 +1,4 @@
-/** 一次使用者操作。before／after 共用沒改到的部分，佔用很少。 */
+/** One user operation. before/after share the unchanged parts, so it takes very little memory. */
 export type Command<T, M = unknown> = {
   readonly label: string;
   readonly before: T;
@@ -8,7 +8,10 @@ export type Command<T, M = unknown> = {
   readonly meta?: M;
 };
 
-/** 復原／重做。同一個 key 在短時間內連續發生時併成一步（例如按住方向鍵微調）。 */
+/**
+ * Undo/redo. Consecutive operations with the same key within a short time merge into one step (for
+ * example holding an arrow key to nudge).
+ */
 export class History<T, M = unknown> {
   private past: Command<T, M>[] = [];
   private future: Command<T, M>[] = [];
@@ -32,7 +35,7 @@ export class History<T, M = unknown> {
   get redoLabel() {
     return this.future.at(-1)?.label;
   }
-  /** 沒有改變時不留紀錄，回傳 false。 */
+  /** No record is kept when nothing changed; returns false. */
   push(label: string, after: T, opts: { key?: string; at?: number; meta?: M } = {}): boolean {
     if (after === this.present) return false;
     const at = opts.at ?? Date.now(),
@@ -68,7 +71,7 @@ export class History<T, M = unknown> {
     c.at = 0;
     return c;
   }
-  /** 結束合併：下一次操作一定是新的一步。 */
+  /** End merging: the next operation is always a new step. */
   seal() {
     const c = this.past.at(-1);
     if (c) c.at = 0;

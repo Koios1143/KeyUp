@@ -1,10 +1,16 @@
 import { room } from '@/lib/state/room.svelte';
 
-/** 校時會讓推算的位置小幅倒退。跟著退的話，剛換句的歌詞會上下來回，所以停在原處等它追上。 */
+/**
+ * Clock sync can move the estimated position back slightly. Following it would make lyrics that
+ * just changed line bounce up and down, so it holds in place until time catches up.
+ */
 export const steady = (now: number, next: number, playing: boolean): number =>
   (playing && next < now && now - next < 600) || Math.abs(next - now) <= 8 ? now : next;
 
-/** 依房間時鐘推算的播放位置。只在畫面可見且播放中時更新。 */
+/**
+ * Playback position estimated from the room clock. Updates only while the screen is visible and
+ * playing.
+ */
 export class Playhead {
   ms = $state(0);
   run() {

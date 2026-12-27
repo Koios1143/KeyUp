@@ -7,7 +7,7 @@ import type { Editor } from './store.svelte';
 
 export type Do = (a: Action, opts?: { big?: boolean; fine?: boolean; caret?: number }) => boolean;
 
-/** 執行一個動作；按鈕與快捷鍵共用。回傳是否有處理。 */
+/** Run an action; shared by buttons and shortcuts. Returns whether it was handled. */
 export function perform(
   ed: Editor,
   a: Action,
@@ -237,7 +237,7 @@ function step(ed: Editor, d: number) {
   }
   return true;
 }
-/** 上一個／下一個字（或音符），會跨句。 */
+/** Previous or next word (or note), crossing lines. */
 function hop(ed: Editor, d: number) {
   const { doc } = ed;
   if (ed.notes.size) {

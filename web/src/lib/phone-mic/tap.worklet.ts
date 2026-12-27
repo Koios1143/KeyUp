@@ -1,4 +1,7 @@
-/** 把麥克風聲音每三個區塊（48 kHz 時 8 ms）送往背景執行緒，不經過主執行緒。 */
+/**
+ * Send microphone audio to the background thread every three blocks (8 ms at 48 kHz), bypassing the
+ * main thread.
+ */
 declare const currentFrame: number;
 declare const registerProcessor: (name: string, c: unknown) => void;
 declare const AudioWorkletProcessor: new () => { readonly port: MessagePort };

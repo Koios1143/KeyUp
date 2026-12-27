@@ -1,5 +1,6 @@
-// 檢查選歌清單的四種歌曲列：拍下每種樣式，並確認歌名、難度、評級與右下角的按鈕沒有互相蓋住。
-// node scripts/rows.mjs <網址> <輸出資料夾> [登入用的 token] [選哪一首，預設第一首]
+// Check the four song row styles in the song selection list: capture each style and confirm that
+// the title, difficulty, rank and the bottom-right buttons do not cover each other.
+// node scripts/rows.mjs <URL> <output folder> [sign-in token] [which song, the first by default]
 import { mkdirSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 const [url, out, token = '', pick = ''] = process.argv.slice(2),
@@ -22,7 +23,7 @@ const say = (name, list) => {
     console.log(name, list.join('; '));
   }
 };
-/** 每一列看得見的部分兩兩相交就是重疊。 */
+/** Any two visible parts of a row that intersect count as an overlap. */
 const overlaps = () => {
   const box = (e) => {
     if (!e) return null;

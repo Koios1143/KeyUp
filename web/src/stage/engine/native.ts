@@ -17,8 +17,10 @@ type Link = {
   on(type: 'pitch' | 'live', fn: (m: never) => void): () => void;
 };
 /**
- * 聲音、麥克風、評分都由伺服器的 kara-audio 處理。這裡只依伺服器時鐘推算位置並轉送事件。
- * 指令由舞台直接送 WebSocket，伺服器會自己套用，所以 setTune／seek 不必再送一次。
+ * Audio, microphones and scoring are all handled by the server's kara-audio. This only estimates
+ * the position from the server clock and forwards events.
+ * Commands are sent by the stage directly over WebSocket and the server applies them itself, so
+ * setTune/seek need not send them again.
  */
 export class NativeEngine implements StageEngine {
   readonly kind = 'native' as const;
@@ -62,7 +64,7 @@ export class NativeEngine implements StageEngine {
     const p = wirePosition(t, this.link.now()),
       n = performance.now(),
       guess = this.shown + (n - this.at) * (t.playing ? t.rate : 0);
-    // 伺服器每次修正位置時慢慢靠過去，避免歌詞抖動
+    // Move gradually toward each position correction from the server, to avoid jittering lyrics.
     this.shown =
       Number.isFinite(guess) && Math.abs(p - guess) < 120 ? guess + (p - guess) * 0.08 : p;
     this.at = n;
@@ -84,7 +86,7 @@ export class NativeEngine implements StageEngine {
     this.state = { ...this.state, status: 'empty', loaded: 0 };
     this.events.emit('state', this.state);
   }
-  /** 由伺服器依房間指定。 */
+  /** Assigned by the server per room. */
   setSingers() {}
   setOffset(_ms: number) {}
   setTune(_t: Partial<Tune>) {}
@@ -92,7 +94,7 @@ export class NativeEngine implements StageEngine {
   async unlock() {
     return true;
   }
-  /** 成績由伺服器自己產生。 */
+  /** The server produces the score itself. */
   async finish() {
     return [];
   }
@@ -102,7 +104,9 @@ export class NativeEngine implements StageEngine {
   setGuide(level: number | null) {
     this.guideLevel = level;
   }
-  /** 原生引擎沒有暫時音量的指令，由舞台改送 set_mix。 */
+  /**
+   * The native engine has no command for a temporary volume, so the stage sends set_mix instead.
+   */
   get guide() {
     return this.guideLevel;
   }

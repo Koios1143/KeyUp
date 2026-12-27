@@ -13,10 +13,13 @@
   import Row from './Row.svelte';
   import { label } from './sections';
   import { errorText, store } from './store.svelte';
-  /** 歌曲存放在另一台：連接、狀態與下載方式。 */
+  /** Songs stored on another computer: connection, status and download mode. */
   const host = $derived(store.s!.library_host ?? null),
     hosts = $derived(store.s!.models.compute_hosts);
-  /** 這台最多保留幾 GB；null 是不限制。目前的值不在清單裡時也列出來。 */
+  /**
+   * The most GB this computer keeps; null is unlimited. The current value is listed even when it is
+   * not one of the presets.
+   */
   const SIZES = [5, 10, 20, 50, 100],
     keep = $derived(host?.keep_gb ?? null),
     sizes = $derived([...new Set(keep ? [...SIZES, keep] : SIZES)].sort((a, b) => a - b));
@@ -30,7 +33,7 @@
     try {
       v = await compute.library();
     } catch {
-      /* 下一輪再試 */
+      /* Try again next round. */
     }
   }
   async function sync(older = false) {

@@ -1,6 +1,12 @@
-/** QR 碼編碼器：位元組模式、容錯 M、版本 1–10（最多 213 位元組），依 ISO/IEC 18004。回傳 true 為深色。 */
+/**
+ * QR code encoder: byte mode, error correction M, versions 1–10 (up to 213 bytes), per ISO/IEC
+ * 18004. true in the result means dark.
+ */
 const EC = [10, 16, 26, 18, 24, 16, 18, 22, 22, 26];
-/** 每版本：[第一組區塊數, 每塊資料長度, 第二組區塊數]，第二組每塊多 1。 */
+/**
+ * Per version: [number of blocks in group 1, data length per block, number of blocks in group 2];
+ * group 2 blocks are each 1 longer.
+ */
 const BLOCKS = [
   [1, 16, 0],
   [1, 28, 0],
@@ -205,7 +211,7 @@ export function qr(text: string): boolean[][] {
   });
   return best;
 }
-/** SVG path，每格 1 單位，含四格留白。 */
+/** SVG path with 1 unit per module, including a four-module quiet zone. */
 export function qrPath(text: string): { size: number; d: string } {
   const m = qr(text);
   return {

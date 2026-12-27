@@ -26,29 +26,38 @@ import { accepts, inside, isFull, isOnline, mayHear, micTarget, wantedPeers } fr
 import { Voices } from './voices';
 import { packPitch, parseSignal, type Ask, type PeerData, type Signal } from './wire';
 
-/** 與房間連線的介面。正式環境接 socket，測試時可換掉。 */
+/**
+ * Interface for the connection to the room. Production connects the socket; tests can replace it.
+ */
 export interface Link {
   room(): Room | null;
   me(): string | null;
   online(): boolean;
-  /** 這個房間要用的 ICE 伺服器 */ ice(): RTCIceServer[];
-  /** 伺服器時間，毫秒。 */
+  /** ICE servers to use for this room */
+  ice(): RTCIceServer[];
+  /** Server time in milliseconds. */
   now(): number;
   send(m: ClientMessage): void;
   onSignal(fn: (from: string, data: string) => void): () => void;
-  /** 以另一種身分重新加入同一個房間。 */
+  /** Rejoin the same room as a different kind of client. */
   become(kind: ClientKind): void;
-  /** 主持人剛把我靜音。 */
+  /** The room host has just muted this user. */
   silenced?(): void;
-  /** 舞台不見了，手機麥克風已關閉。 */
+  /** The stage is gone and the phone microphone has been turned off. */
   stageGone?(): void;
-  /** 主機用內建音訊播放時，手機麥克風直接送到主機，不經過瀏覽器之間的連線。 */
+  /**
+   * When the host plays with its built-in audio, the phone microphone sends straight to the host
+   * instead of over a connection between browsers.
+   */
   direct?: {
     on(): boolean;
     open(o: { stream: MediaStream; onstate: (s: DirectState) => void }): { close(): void };
   };
 }
-/** 直接送到主機的手機麥克風。`latencyMs` 是從手機麥克風到主機混音，不含喇叭。 */
+/**
+ * A phone microphone sending straight to the host. `latencyMs` is from the phone microphone to the
+ * host mix, excluding the speakers.
+ */
 export type DirectState = {
   phase: 'connecting' | 'live' | 'reconnecting' | 'closed';
   error: string | null;
@@ -56,38 +65,45 @@ export type DirectState = {
   weak: boolean;
   muted: boolean;
 };
-/** 舞台引擎提供的掛鉤。全部可省略。 */
+/** Hooks provided by the stage engine. All optional. */
 export interface EngineHook {
-  /** 伴奏與畫面要比房間時鐘晚多少真實毫秒。引擎自行平滑過渡。 */
+  /**
+   * How many real milliseconds the backing track and picture should lag the room clock. The engine
+   * smooths the transition itself.
+   */
   setPlaybackDelay?(ms: number): void;
-  /** 此刻聽到的歌曲位置（已扣輸出延遲）。用來替歌聲標記時間。 */
+  /** Song position being heard right now (output latency subtracted). Used to timestamp voice. */
   position?(): number;
-  /** 讓其他人的歌聲走同一條輸出。 */
+  /** Lets other people's voices go through the same output. */
   audio?(): { context: AudioContext; destination: AudioNode } | null;
-  /** 引擎自己開的麥克風。提供後就不會再開一次。 */
+  /** A microphone the engine opened itself. When provided, it is not opened a second time. */
   micStream?(): MediaStream | null;
 }
 export type MicState = 'off' | 'asking' | 'on' | 'error';
 export type PeerView = {
   id: string;
   profile: Profile | null;
-  /** phone 是手機麥克風，只供評分與錄音，預設不播出 */ source: 'singer' | 'phone';
+  /** phone is a phone microphone, used only for scoring and recording and not played by default */
+  source: 'singer' | 'phone';
   state: PeerState;
   quality: Quality;
   rttMs: number | null;
-  /** 對方開口到我聽見 */ latencyMs: number | null;
+  /** From the other person singing to this user hearing it */
+  latencyMs: number | null;
   loss: number | null;
   relay: boolean;
   level: number;
   muted: boolean;
   audible: boolean;
-  /** 歌聲比我的伴奏晚多少 */ late: number;
+  /** How much later the voice is than this user's backing track */
+  late: number;
 };
 export type PhoneMic = {
   memberId: string;
   profile: Profile | null;
   stream: MediaStream;
-  /** 評分時要把音高往前移的時間 */ latencyMs: () => number;
+  /** Time by which pitch is shifted earlier when scoring */
+  latencyMs: () => number;
 };
 type Entry = {
   peer: Peer;
@@ -117,11 +133,14 @@ const store = (k: string, v: unknown) => {
   try {
     localStorage.setItem(k, JSON.stringify(v));
   } catch {
-    /* 私密瀏覽 */
+    /* Private browsing */
   }
 };
 
-/** 靜音狀態跟著分頁：重新整理後不會自己打開。`host` 代表是主持人關的。 */
+/**
+ * The mute state follows the tab: it does not unmute itself after a reload. `host` means the room
+ * host muted it.
+ */
 const MUTED = 'kara_voice_muted',
   wasMuted = () => {
     try {
@@ -135,37 +154,47 @@ const MUTED = 'kara_voice_muted',
       if (v) sessionStorage.setItem(MUTED, v);
       else sessionStorage.removeItem(MUTED);
     } catch {
-      /* 私密瀏覽 */
+      /* Private browsing */
     }
   };
 
-/** 通話、手機麥克風、歌聲對齊。全站只有一個，換頁不會中斷。 */
+/**
+ * Call, phone microphone and voice alignment. One for the whole site, uninterrupted by page
+ * changes.
+ */
 export class Rtc {
   peers = $state<PeerView[]>([]);
   mic = $state<MicState>('off');
   micError = $state<MicError | null>(null);
   muted = $state(wasMuted() !== null);
-  /** 主持人把我靜音；自己取消靜音後解除 */ silenced = $state(wasMuted() === 'host');
+  /** The room host muted this user; cleared once the user unmutes */
+  silenced = $state(wasMuted() === 'host');
   level = $state(0);
   micLabel = $state('');
   micId = $state<string | null>(null);
   mics = $state.raw<{ id: string; label: string }[]>([]);
-  /** 目前伴奏要晚多少。 */
+  /** How late the backing track currently needs to be. */
   delay = $state(0);
-  /** 其他人量到、從我開口到對方收到的時間（取最大值）。 */
+  /** Time from this user singing to others receiving it, as measured by them (the maximum). */
   heardMs = $state<number | null>(null);
-  /** 主持人請我開麥克風。只提示，不會自動開啟。 */
+  /**
+   * The room host asked this user to turn on the microphone. Only a prompt; it is not turned on
+   * automatically.
+   */
   asked = $state(false);
-  /** 瀏覽器擋住聲音，需要使用者點一下。 */
+  /** The browser is blocking sound; the user needs to click once. */
   blocked = $state(false);
   phoneMics = $state.raw<PhoneMic[]>([]);
   volume = $state(stored('kara_voice_volume', 1));
   speakers = $state(stored('kara_voice_speakers', false));
   maxKbps = $state(stored('kara_voice_kbps', 128));
   use = $state({ call: false, phoneMic: false, stage: false });
-  /** 旁觀時只聽這些人；null 是全部。 */
+  /** While watching, listen only to these people; null is everyone. */
   hearing = $state.raw<string[] | null>(null);
-  /** 旁觀時每位歌手要移幾個半音，才和我聽到的伴奏同一個 Key。 */
+  /**
+   * While watching, how many semitones each singer must be shifted to match the key of the backing
+   * track heard here.
+   */
   shifts = $state.raw<Record<string, number>>({});
   readonly inCall = $derived.by(() => {
     const r = this.link.room(),
@@ -177,13 +206,16 @@ export class Rtc {
       me = this.link.me();
     return this.use.call && !!r && !!me && isFull(r, me);
   });
-  /** 手機麥克風直接送到主機時的狀態；null 代表沒有使用這條路 */
+  /**
+   * State while the phone microphone sends straight to the host; null means this route is not in
+   * use
+   */
   direct = $state.raw<DirectState | null>(null);
-  /** 這個房間的手機麥克風要不要直接送到主機 */
+  /** Whether this room's phone microphones should send straight to the host */
   get directOn() {
     return !!this.link.direct?.on();
   }
-  /** 手機麥克風的目的地；null 代表沒有開啟的舞台。 */
+  /** The destination of the phone microphone; null means no stage is open. */
   readonly target = $derived.by(() => {
     const r = this.link.room(),
       me = this.link.me();
@@ -199,7 +231,11 @@ export class Rtc {
   private part: Part | null = null;
   private me: string | null = null;
   private fresh = false;
-  /** 剛送出、等伺服器回應的麥克風狀態 */ private told: { on: boolean; at: number } | null = null;
+  /** Microphone state just sent, waiting for the server's response */
+  private told: {
+    on: boolean;
+    at: number;
+  } | null = null;
   private stops: (() => void)[] = [];
   private reported = { at: 0, ms: -1 };
   private pitchFns = new Set<(from: string | null, part: Part, f: PitchFrame[]) => void>();
@@ -208,7 +244,8 @@ export class Rtc {
   private wake: WakeLockSentinel | null = null;
   private line: { close(): void } | null = null;
   private goneAt: number | null = null;
-  /** 這次開麥克風以來接上過舞台 */ private met = false;
+  /** A stage has been connected since this time the microphone was opened */
+  private met = false;
 
   constructor(private link: Link) {
     this.micDev.onchange = (t, err) => {
@@ -227,8 +264,11 @@ export class Rtc {
       void this.listMics();
     };
   }
-  // ---- 開關 ----
-  /** 直接送到主機時，不替手機麥克風建立瀏覽器之間的連線。 */
+  // ---- On and off ----
+  /**
+   * When sending straight to the host, do not set up browser-to-browser connections for phone
+   * microphones.
+   */
   private get using() {
     return { ...this.use, phoneMic: this.use.phoneMic && !this.directOn };
   }
@@ -286,7 +326,10 @@ export class Rtc {
     this.asked = false;
   }
 
-  /** 播放畫面開啟時呼叫。接受手機麥克風；在線上房間同時加入通話。回傳關閉函式。 */
+  /**
+   * Called when a playback screen opens. Accepts phone microphones; in online rooms also joins the
+   * call. Returns a close function.
+   */
   openStage(engine?: EngineHook) {
     const r = this.link.room();
     if (engine) this.attach(engine);
@@ -299,7 +342,7 @@ export class Rtc {
       this.stop();
     };
   }
-  /** 舞台引擎就緒後掛上。 */
+  /** Attach once the stage engine is ready. */
   attach(e: EngineHook) {
     this.detach();
     this.engine = e;
@@ -317,7 +360,7 @@ export class Rtc {
     this.unuse = undefined;
     this.engine = null;
   }
-  /** 加入線上通話。身分會變成 singer。 */
+  /** Join the online call. The client kind becomes singer. */
   joinCall() {
     this.use.call = true;
     const r = this.link.room(),
@@ -332,7 +375,7 @@ export class Rtc {
     if (!this.use.stage) this.link.become('remote');
     this.stop();
   }
-  /** 被請離或房間關閉：停止傳送聲音，不再加入任何房間。 */
+  /** Removed or the room closed: stop sending audio and join no more rooms. */
   end() {
     this.use.call = this.use.phoneMic = false;
     void this.wake?.release().catch(() => {});
@@ -341,7 +384,10 @@ export class Rtc {
     this.micOff();
     this.stop();
   }
-  /** 舞台還沒開也可以先開好，舞台一開就會自動接上；線上房間除外，那裡只接自己的舞台。 */
+  /**
+   * Can be started before a stage is open and connects automatically when one opens; except in
+   * online rooms, which connect only to your own stage.
+   */
   async startPhoneMic() {
     if (!this.directOn && !this.target && isOnline(this.link.room())) return false;
     this.met = !!this.target;
@@ -349,7 +395,7 @@ export class Rtc {
     this.goneAt = null;
     this.start();
     const ok = await this.micOn();
-    // 等待授權時已被請離或自己關掉。
+    // Removed, or turned it off yourself, while waiting for permission.
     if (ok && !this.use.phoneMic) {
       if (!this.use.call) this.micOff();
       this.stop();
@@ -364,7 +410,10 @@ export class Rtc {
     }
     return ok;
   }
-  /** 舞台不見時已經沒有對象可送；過一會兒還沒回來（不是重新整理）就關掉麥克風。 */
+  /**
+   * With the stage gone there is nobody to send to; if it does not come back after a while (not a
+   * reload), turn off the microphone.
+   */
   private guard() {
     if (this.target) this.met = true;
     const lost =
@@ -427,7 +476,7 @@ export class Rtc {
     try {
       this.wake = (await navigator.wakeLock?.request('screen')) ?? null;
     } catch {
-      /* 省電模式會拒絕 */
+      /* Refused in power saving mode */
     }
   }
   resume() {
@@ -436,13 +485,13 @@ export class Rtc {
     });
   }
 
-  // ---- 麥克風 ----
+  // ---- Microphone ----
   micOn(deviceId: string | null = stored<string | null>('kara_mic_id', null)): Promise<boolean> {
     const p = this.openMic(deviceId);
     this.opening = p;
     return p;
   }
-  /** 最後一次開麥克風的結果；關掉後是 null。 */
+  /** Result of the last microphone opening; null after it is turned off. */
   private opening: Promise<boolean> | null = null;
   private async openMic(deviceId: string | null) {
     this.mic = 'asking';
@@ -468,7 +517,7 @@ export class Rtc {
     this.level = 0;
     this.tellMic(false);
   }
-  /** 使用舞台引擎已開啟的麥克風。 */
+  /** Use a microphone the stage engine has already opened. */
   useStream(s: MediaStream) {
     this.opening = Promise.resolve(true);
     this.micDev.adopt(s);
@@ -498,7 +547,7 @@ export class Rtc {
     if (on) this.level = 0;
     this.status();
   }
-  /** 旁觀時選聽誰。 */
+  /** Choose whom to hear while watching. */
   hear(ids: string[] | null) {
     this.hearing = ids;
     this.plan();
@@ -529,7 +578,10 @@ export class Rtc {
     this.told = { on, at: performance.now() };
     this.link.send({ type: 'set_member', mic: on, order: null, latency_ms: null });
   }
-  /** 伺服器說我的麥克風關了，但不是我關的：主持人把我靜音，照做。剛送出的狀態還在路上時先等一下。 */
+  /**
+   * The server says this microphone is off but it was not turned off here: the room host muted it,
+   * so comply. Wait a moment first while a just-sent state is still on its way.
+   */
   private heed() {
     const m = this.link.room()?.members.find((x) => x.id === this.link.me());
     if (!m || !this.link.online()) return;
@@ -545,7 +597,7 @@ export class Rtc {
     }
   }
 
-  // ---- 連線 ----
+  // ---- Connections ----
   private reconcile(room: Room | null, me: string | null, want: string[] | null, here: string[]) {
     if (me !== this.me) {
       for (const id of [...this.entries.keys()]) this.drop(id);
@@ -553,7 +605,7 @@ export class Rtc {
       this.told = null;
       this.fresh = true;
     }
-    // 伺服器暫時斷線時，點對點連線照常運作。
+    // When the server is briefly disconnected, peer-to-peer connections keep working.
     if (!want || !me || !room) return;
     this.heed();
     for (const [id, e] of this.entries)
@@ -611,7 +663,7 @@ export class Rtc {
             (receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget =
               phone ? 0 : 20;
           } catch {
-            /* 舊版瀏覽器 */
+            /* Older browsers */
           }
           this.voices.add(id, stream);
           this.voices.shift(id, this.shifts[id] ?? 0);
@@ -672,13 +724,13 @@ export class Rtc {
     }
     void e.peer.receive(m as Signal);
   }
-  /** 主持人請我開麥克風。只提示，由自己決定。 */
+  /** The room host asks this user to turn on the microphone. Only a prompt; the user decides. */
   private obey(from: string, room: Room) {
     const f = room.members.find((x) => x.id === from);
     if (from !== room.host && f?.profile?.role !== 'owner') return;
     this.asked = this.muted || this.mic !== 'on';
   }
-  /** 請某人開啟麥克風。 */
+  /** Ask someone to turn on their microphone. */
   askUnmute(to: string) {
     this.link.send({
       type: 'signal',
@@ -686,7 +738,7 @@ export class Rtc {
       data: JSON.stringify({ t: 'ask', do: 'unmute' } satisfies Ask),
     });
   }
-  /** 房間頁也要能回應主持人的要求，即使沒有加入通話。 */
+  /** The room page must also respond to the room host's requests, even without joining the call. */
   listen() {
     if (this.stops.length) return () => {};
     return this.link.onSignal((from, raw) => {
@@ -697,7 +749,7 @@ export class Rtc {
     });
   }
 
-  // ---- 量測與對齊 ----
+  // ---- Measurement and alignment ----
   private songAt(t: number) {
     const x = this.link.room()?.transport;
     return x ? (x.playing ? x.position_ms + (t - x.at) * x.rate : x.position_ms) : 0;
@@ -751,7 +803,11 @@ export class Rtc {
       for (const f of this.liveFns) f(from, d.score);
     }
   }
-  /** 舞台引擎的麥克風可能比通話晚開（重新整理後自動恢復也是），開了就拿來傳送。還沒開就如實告訴房間，合唱才不會等一個沒有聲音的人。 */
+  /**
+   * The stage engine's microphone may open after the call does (also on automatic restore after a
+   * reload); once open, send it. While not yet open, tell the room truthfully, so singing together
+   * does not wait for someone with no audio.
+   */
   private syncMic() {
     if (this.relay()) return;
     if (!this.inCall || this.mic === 'on' || this.mic === 'asking') return;
@@ -759,13 +815,16 @@ export class Rtc {
     if (s?.getAudioTracks().some((t) => t.readyState === 'live')) this.useStream(s);
     else this.tellMic(false);
   }
-  /** 在線上房間用自己的手機當麥克風：手機只連到自己的舞台，由舞台轉給其他人。回傳是否正在轉送。 */
+  /**
+   * Using your own phone as the microphone in an online room: the phone connects only to your own
+   * stage, which relays it to the others. Returns whether it is relaying.
+   */
   private relay() {
     const r = this.link.room(),
       phone = this.use.stage && this.inCall && isOnline(r) ? this.phoneMics[0] : undefined,
       was = this.relayed;
     if (phone && phone.stream !== was?.stream) {
-      // 用複本傳送，在這裡靜音才不會連評分也停掉。
+      // Send a copy, so that muting here does not stop scoring too.
       const copy = new MediaStream(phone.stream.getAudioTracks().map((x) => x.clone()));
       this.relayed = {
         stream: phone.stream,
@@ -790,7 +849,8 @@ export class Rtc {
     stream: MediaStream;
     id: string;
     copy: MediaStream;
-    /** 之前自己的麥克風是不是開著 */ own: boolean;
+    /** Whether this device's own microphone was on before */
+    own: boolean;
   } | null = null;
   private async tick() {
     this.syncMic();
@@ -850,7 +910,8 @@ export class Rtc {
       heard = (id: string) => !isTogether(room) || !this.hearing || this.hearing.includes(id);
     this.settled = settle(this.settled, p.delay, performance.now(), playing);
     if (this.settled.delay !== this.delay) this.apply(this.settled.delay);
-    // 一人一句遇到齊唱時，晚到的歌聲會干擾，所以壓低。
+    // When split by line reaches a unison part, the late voices are distracting, so they are turned
+    // down.
     const duck =
         singingMode(room) === 'split' && playing && this.part === 'all' && singers.includes(me)
           ? 0.35
@@ -874,13 +935,20 @@ export class Rtc {
     this.delay = ms;
     this.engine?.setPlaybackDelay?.(ms);
   }
-  /** 目前這句的分部，由舞台在換句時告知。只影響一人一句的齊唱段落。 */
+  /**
+   * The part of the current line, reported by the stage on each line change. Only affects unison
+   * sections when split by line.
+   */
   setActivePart(p: Part | null) {
     if (p === this.part) return;
     this.part = p;
     this.plan();
   }
-  /** 回報給伺服器。合唱模式回報「上一位到我」，其他情況回報「我到對方」。每次回報都會廣播整個房間，所以限制頻率。 */
+  /**
+   * Report to the server. In Chain mode report "previous singer to this client", otherwise "this
+   * client to the other side". Every report is broadcast to the whole room, so the frequency is
+   * limited.
+   */
   private report() {
     const room = this.link.room(),
       me = this.link.me();
@@ -906,10 +974,14 @@ export class Rtc {
     }
   }
 
-  // ---- 遠端歌手的音高與分數 ----
-  /** 優先走點對點（較快、帶身分）；有人沒連上時同時經伺服器送。 */
+  // ---- Pitch and score of remote singers ----
+  /**
+   * Prefer peer-to-peer (faster and carries identity); when someone is not connected, also send
+   * through the server.
+   */
   private spread(direct: string, viaServer: ClientMessage) {
-    // 一起唱時，正在唱的人看不到別人的音高，不必為他們送。
+    // When singing together, those singing do not see others' pitch, so there is no need to send it
+    // for them.
     const room = this.link.room(),
       me = this.link.me(),
       skip = room && isTogether(room) && viaServer.type === 'pitch' ? singersOf(room) : [];
@@ -932,7 +1004,7 @@ export class Rtc {
   sendLive(score: LiveScore) {
     this.spread(JSON.stringify({ k: 's', score }), { type: 'live', score });
   }
-  /** `from` 是成員 id；主機內建音訊送出的為 null。 */
+  /** `from` is the member id; null when sent by the host's built-in audio. */
   onPitch(fn: (from: string | null, part: Part, frames: PitchFrame[]) => void) {
     this.pitchFns.add(fn);
     return () => {
@@ -945,7 +1017,10 @@ export class Rtc {
       this.liveFns.delete(fn);
     };
   }
-  /** 收到伺服器轉送的版本。兩秒內已直接從同一人收到就略過。 */
+  /**
+   * A version relayed by the server. Skipped if it was received directly from the same person
+   * within two seconds.
+   */
   fromServer(
     m:
       | { type: 'pitch'; member_id?: string | null; part: Part; frames: PitchFrame[] }

@@ -13,7 +13,10 @@
   import { type Holder, holders } from './mics';
   import { party } from './party.svelte';
 
-  /** 主機上每支麥克風的音量與效果。訪客只看得到自己的與沒人用的；線上房間沒有共用麥克風，不顯示。 */
+  /**
+   * Volume and effects of each microphone on the host. Guests see only their own and unused ones;
+   * online rooms have no shared microphones, so this is hidden.
+   */
   let picked = $state<string | null>(null),
     mine = $state<{ id: string; v: number } | null>(null),
     late: ReturnType<typeof setTimeout> | undefined,
@@ -24,7 +27,9 @@
     open = $derived(
       picked ?? list.find((x) => x.mine)?.mic.id ?? (list.length === 1 ? list[0].mic.id : ''),
     );
-  // 效果在現場聽不聽得到由主機的監聽方式決定。每次展開都重讀，主機改了設定才會跟著更新；讀不到就不限制。
+  // Whether effects are audible in the room depends on the host's monitoring method. It is reread
+  // on every expand so that changes to the host settings are picked up; if it cannot be read,
+  // nothing is restricted.
   let audio = $state.raw<AudioStatus | null>(null);
   $effect(() => {
     if (open)

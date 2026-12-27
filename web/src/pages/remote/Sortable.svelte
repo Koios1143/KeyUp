@@ -7,7 +7,10 @@
   import { motion } from '@/lib/ui/motion';
   import { tick } from './haptic';
 
-  /** 可拖曳排序的清單，另支援觸控左滑刪除與鍵盤上下鍵。順序以伺服器為準，放手後先顯示預期結果。 */
+  /**
+   * Drag-to-reorder list that also supports swipe left to delete on touch and the up and down keys.
+   * The server owns the order; after release the expected result is shown first.
+   */
   let {
     items,
     row,
@@ -39,9 +42,13 @@
           ]
         : items,
     );
-  /** 放手的瞬間項目已經在新位置，不再重播移動。 */ let settling = false;
+  /**
+   * At the moment of release the item is already in its new position, so the move is not replayed.
+   */
+  let settling = false;
   let height = 64;
-  // 伺服器的順序和預期相同時，等移動結束才換回去，否則動畫會被重新排列打斷。
+  // When the server order matches the expected one, wait for the movement to finish before
+  // switching back, otherwise the re-sort interrupts the animation.
   $effect(() => {
     const now = ids;
     untrack(() => {

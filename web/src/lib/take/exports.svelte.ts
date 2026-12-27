@@ -1,4 +1,7 @@
-/** 正在匯出與剛完成的檔案。離開匯出畫面後繼續做；一次做一個，其餘排隊。這裡不載入編碼用的程式，每一頁都會用到它。 */
+/**
+ * Files being exported and just finished. Work continues after leaving the export screen; one at a
+ * time, the rest queued. The encoding code is not loaded here because every page uses this module.
+ */
 import { ApiFail } from '@/lib/api/client';
 import { errorText } from '@/lib/api/error';
 import { t } from '@/lib/i18n';
@@ -13,7 +16,8 @@ export type Kit = {
 export type Work = (o: Kit) => Promise<Result>;
 export type Item = {
   id: number;
-  /** 哪一次演唱 */ take: string;
+  /** Which performance */
+  take: string;
   title: string;
   sound: boolean;
   state: 'wait' | 'run' | 'done' | 'failed';
@@ -22,9 +26,12 @@ export type Item = {
   url: string;
   error: string | null;
 };
-/** 下載可能還在進行，晚一點才刪掉檔案。 */
+/** The download may still be in progress, so delete the file a bit later. */
 const LATER = 60_000;
-/** 這裡不能載入 `ExportFail`，所以看代碼的型別；瀏覽器自己的錯誤代碼是數字。 */
+/**
+ * `ExportFail` cannot be imported here, so check the type of the code; the browser's own error
+ * codes are numbers.
+ */
 const why = (e: unknown) => {
   const code = (e as ExportFail | null)?.code as FailCode | undefined;
   return typeof code === 'string' && !(e instanceof ApiFail)
@@ -34,7 +41,8 @@ const why = (e: unknown) => {
 
 export class Exports {
   items = $state.raw<Item[]>([]);
-  /** 有人在唱歌，先讓出效能 */ paused = $state(false);
+  /** Someone is singing, so yield performance first */
+  paused = $state(false);
   private works = new Map<number, Work>();
   private stop: { id: number; at: AbortController } | null = null;
   private waiting = new Set<() => void>();
@@ -55,7 +63,7 @@ export class Exports {
     this.next();
     return id;
   }
-  /** 失敗後再做一次，排在最後面。 */
+  /** Try again after a failure, at the end of the queue. */
   retry(id: number) {
     const i = this.items.find((x) => x.id === id);
     if (i?.state !== 'failed') return;
@@ -65,7 +73,7 @@ export class Exports {
     ];
     this.next();
   }
-  /** 取消正在做的或排隊中的，或收起已經結束的。 */
+  /** Cancel one that is running or queued, or dismiss a finished one. */
   remove(id: number) {
     const i = this.items.find((x) => x.id === id);
     if (!i) return;
@@ -143,7 +151,10 @@ export class Exports {
 export const exports = new Exports();
 
 const SINGING = 'keyup-singing';
-/** 在 App 呼叫一次。`singing` 是這個分頁的舞台正在播放；同一個瀏覽器的其他分頁也會讓出效能。 */
+/**
+ * Call once in App. `singing` means the stage in this tab is playing; other tabs of the same
+ * browser also yield performance.
+ */
 export function watchExports(singing: () => boolean) {
   $effect(() => {
     if (singing()) return hold(SINGING);

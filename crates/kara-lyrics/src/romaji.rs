@@ -1,6 +1,6 @@
-//! Many sources deliver a line of romaji with every Japanese line. Whoever wrote it, or the site's own table for the
-//! song, knows better than a dictionary how a word is sung: 静寂 is しじま there, not せいじゃく. The kana of the line are
-//! the landmarks between which each word finds its part.
+//! Many sources deliver a line of romaji with every Japanese line. Whoever wrote it, or the site's
+//! own table for the song, knows better than a dictionary how a word is sung: 静寂 is しじま there, not
+//! せいじゃく. The kana of the line are the landmarks between which each word finds its part.
 
 use crate::{
     readings::ja::{self, Word},
@@ -167,7 +167,8 @@ const MISSING: u32 = 9;
 /// What the romaji of a line say.
 #[derive(Default)]
 struct Told {
-    /// Kanji words with what they say about them: first character, length, and hiragana if it is not the reading here.
+    /// Kanji words with what they say about them: first character, length, and hiragana if it is
+    /// not the reading here.
     said: Vec<(usize, usize, Option<String>)>,
     words: usize,
     /// Those with a reading that no dictionary has.
@@ -239,7 +240,8 @@ fn readings(words: &[Word], roman: &str) -> Told {
             })
             .clone()
     };
-    // Least cost to have used `j` sounds for the first `i` items, and how many the last of them took.
+    // Least cost to have used `j` sounds for the first `i` items, and how many the last of them
+    // took.
     let mut cost = vec![vec![u32::MAX; m + 1]; n + 1];
     let mut took = vec![vec![0usize; m + 1]; n + 1];
     let mut skipped = vec![vec![false; m + 1]; n + 1];
@@ -400,15 +402,16 @@ fn readings(words: &[Word], roman: &str) -> Told {
     told
 }
 
-/// More words than this with odd readings, and the romaji were made by a machine that knows less than the dictionary.
+/// More words than this with odd readings, and the romaji were made by a machine that knows less
+/// than the dictionary.
 const ODD: f32 = 0.08;
 
 fn key(text: &str) -> String {
     text.chars().filter(|c| !matches!(class(*c), Class::Space | Class::Punct)).collect()
 }
 
-/// Takes the readings that the sources give for these lines, best source first. Those written over single words stay.
-/// Returns how many words changed.
+/// Takes the readings that the sources give for these lines, best source first. Those written over
+/// single words stay. Returns how many words changed.
 pub fn read_from(lines: &mut [Line], lang: Lang, sources: &[RawLyrics]) -> usize {
     let own: HashSet<(usize, usize)> = sources
         .iter()
@@ -424,8 +427,9 @@ pub fn read_from(lines: &mut [Line], lang: Lang, sources: &[RawLyrics]) -> usize
     found.len()
 }
 
-/// Lines whose readings a source tells, as line, first character, length. That covers its other words as well: where the
-/// romaji leave something open, the dictionary is a better guess than one's ears.
+/// Lines whose readings a source tells, as line, first character, length. That covers its other
+/// words as well: where the romaji leave something open, the dictionary is a better guess than
+/// one's ears.
 pub fn known(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<(usize, usize, usize)> {
     let mut l: Vec<usize> = told(lines, lang, sources).into_iter().map(|t| t.0).collect();
     l.dedup();
@@ -516,7 +520,8 @@ fn told(
     out
 }
 
-/// Japanese lyrics that somebody typed with Chinese characters: 时间 for 時間. No dictionary can read them.
+/// Japanese lyrics that somebody typed with Chinese characters: 时间 for 時間. No dictionary can read
+/// them.
 pub fn mistyped(text: &str) -> bool {
     let (mut han, mut odd) = (0, 0);
     for c in text.chars().filter(|c| is_han(*c) && *c != '々') {

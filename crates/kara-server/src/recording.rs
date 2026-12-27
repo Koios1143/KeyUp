@@ -1,5 +1,7 @@
-//! 誰會被錄音。主機要開啟錄音，這首歌的錄音開關要開著，而且本人沒有退出；共用麥克風時，有一個人退出就都不錄。
-//! 沒有登入的人沒有成績可以放錄音，所以不錄。
+//! Who gets recorded. The host must have recording on, the song's recording switch must be on, and
+//! the singer must not have opted out; with a shared microphone, one person opting out means nobody
+//! is recorded.
+//! People who are not signed in have no score to attach a recording to, so they are not recorded.
 use crate::{
     error::ApiResult,
     services::{NativeRecording, RecordPlan},
@@ -12,13 +14,13 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Consent {
-    /** 要錄的麥克風，`None` 是全部 */
+    /** The microphones to record; `None` means all */
     pub mics: Option<Vec<Id>>,
-    /** 錄音掛在誰的成績上 */
+    /** Whose scores the recording is attached to */
     pub people: HashSet<Id>,
 }
 impl Consent {
-    /// `agreed` 是同意的人。沒有人能錄時是 `None`。
+    /// `agreed` is those who consented. `None` when nobody can be recorded.
     pub fn of(singers: &[SingerSlot], agreed: &HashSet<Id>, is_local: bool) -> Option<Self> {
         let id = |s: &SingerSlot| {
             s.profile.as_ref().map(|p| p.id.clone()).filter(|i| agreed.contains(i))
@@ -27,11 +29,11 @@ impl Consent {
             singers.iter().filter(|s| f(s)).filter_map(id).collect::<HashSet<_>>()
         };
         let some = |c: Self| (!c.people.is_empty()).then_some(c);
-        // 線上房間每個人用自己的裝置收音。
+        // In an online room, everyone captures audio on their own device.
         if !is_local {
             return some(Self { mics: None, people: people(&|_| true) });
         }
-        // 沒有指定麥克風的人可能和別人共用一支。
+        // A person with no assigned microphone may be sharing one with someone else.
         if singers.iter().any(|s| s.mic_id.is_none() && id(s).is_none()) {
             return None;
         }
@@ -52,25 +54,26 @@ impl Consent {
     }
 }
 
-/// 一份寫好的錄音檔，與它屬於誰。
+/// A finished recording file and who it belongs to.
 pub struct Take {
-    /** 錄音資料夾內的檔名 */
+    /** File name inside the recordings folder */
     pub file: String,
     pub people: HashSet<Id>,
     pub meta: VoiceMeta,
 }
-/// 有聲音的時間少於這個就當作沒有唱。
+/// Less voiced time than this counts as not having sung.
 const MIN_HEARD_MS: f64 = 1000.0;
 
-/// 這首歌目前的錄音。
+/// The current recording of this song.
 #[derive(Default)]
 pub struct Recording {
     now: Option<Consent>,
-    /** 每支麥克風的檔案裡可能有誰的聲音 */
+    /** Whose voices each microphone's file may contain */
     voices: HashMap<Id, HashSet<Id>>,
 }
 impl Recording {
-    /// 歌手、麥克風或錄音開關可能改變時呼叫，不必等一首歌重新開始：錄音依歌曲時間排好，中途開始也對得上。
+    /// Call when the singers, microphones or recording switch may have changed, without waiting for
+    /// a song to restart: recordings are laid out by song time, so starting midway still lines up.
     pub fn update(&mut self, app: &App, item: &QueueItem) {
         let new = app.consent(item, true);
         if new == self.now {
@@ -92,11 +95,12 @@ impl Recording {
         }
         self.now = new;
     }
-    /// 換歌：先前的錄音由音訊引擎丟掉。
+    /// Song change: the audio engine discards the previous recording.
     pub fn clear(&mut self) {
         *self = Self::default();
     }
-    /// 唱完了。檔案裡有現在不想被錄的人時，那一份不留。
+    /// The song has ended. A file containing someone who no longer wants to be recorded is not
+    /// kept.
     pub async fn finish(
         &mut self,
         app: &App,
@@ -107,7 +111,8 @@ impl Recording {
         let (_, voices) = (self.now.take(), std::mem::take(&mut self.voices));
         let Some(r) = r else { return vec![] };
         let now = item.and_then(|i| app.consent(i, true));
-        // 沒有指定麥克風時分不出是誰的，用聲音最多的那一份。
+        // With no assigned microphone there is no telling whose it is, so use the one with the most
+        // audio.
         let best = r.voices.iter().map(|v| v.heard_ms).fold(0.0, f64::max);
         let mut out = vec![];
         for v in r.voices {
@@ -147,7 +152,8 @@ impl Recording {
 }
 
 impl App {
-    /// 這些人裡面，誰在演唱設定開著「儲存錄音」。讀不到時視為沒有。
+    /// Among these people, who has "Save recordings" turned on in their singing settings.
+    /// Unreadable counts as no.
     pub async fn agreed(&self, ids: impl IntoIterator<Item = Id>) -> HashSet<Id> {
         let ids: HashSet<Id> = ids.into_iter().collect();
         if ids.is_empty() {
@@ -164,7 +170,8 @@ impl App {
             HashSet::new()
         })
     }
-    /// 這些人裡面，誰不在資料庫裡。讀不到時視為全部，所以都不錄。
+    /// Among these people, who is not in the database. Unreadable counts as all of them, so nobody
+    /// is recorded.
     pub async fn unknown(&self, ids: impl IntoIterator<Item = Id>) -> HashSet<Id> {
         let ids: HashSet<Id> = ids.into_iter().collect();
         if ids.is_empty() {
@@ -237,17 +244,17 @@ mod tests {
         assert_eq!(of(&[a, b], &["a", "b"]), Some((Some(v(&["m1", "m2"])), v(&["a", "b"]))));
         assert_eq!(of(&[a, b], &["a"]), Some((Some(v(&["m1"])), v(&["a"]))));
         assert_eq!(of(&[a, b], &[]), None);
-        // 共用一支
+        // Sharing one
         assert_eq!(of(&[a, (Some("b"), Some("m1"))], &["a"]), None);
         assert_eq!(
             of(&[a, (Some("b"), Some("m1"))], &["a", "b"]),
             Some((Some(v(&["m1"])), v(&["a", "b"])))
         );
-        // 沒有登入的人
+        // Someone not signed in
         assert_eq!(of(&[a, (None, Some("m1"))], &["a"]), None);
         assert_eq!(of(&[a, (None, Some("m2"))], &["a"]), Some((Some(v(&["m1"])), v(&["a"]))));
         assert_eq!(of(&[(None, None)], &["a"]), None);
-        // 沒有指定麥克風：聲音可能進任何一支
+        // No assigned microphone: the voice could go into any of them
         assert_eq!(of(&[a, (Some("b"), None)], &["a"]), None);
         assert_eq!(
             of(&[(Some("a"), None), (Some("b"), None)], &["a", "b"]),

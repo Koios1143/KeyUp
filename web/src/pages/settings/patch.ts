@@ -1,4 +1,7 @@
-/** JSON merge patch（RFC 7396）的本機版本，用來先更新畫面與產生「復原」。 */
+/**
+ * A local version of JSON merge patch (RFC 7396), used to update the screen first and to build
+ * "Undo".
+ */
 export type Patch<T> = {
   [K in keyof T]?: T[K] extends readonly unknown[]
     ? T[K]
@@ -18,7 +21,7 @@ export function apply<T>(target: T, p: Patch<T>): T {
   }
   return out as T;
 }
-/** 套用 `p` 之前的值，形狀與 `p` 相同；原本沒有的欄位為 null。 */
+/** The values before applying `p`, in the same shape as `p`; fields that did not exist are null. */
 export function inverse<T>(target: T, p: Patch<T>): Patch<T> {
   const out: Obj = {};
   for (const [k, v] of Object.entries(p as Obj)) {
@@ -28,7 +31,7 @@ export function inverse<T>(target: T, p: Patch<T>): Patch<T> {
   }
   return out as Patch<T>;
 }
-/** `p` 之中與目前值不同的葉節點路徑。 */
+/** Paths of the leaf nodes in `p` that differ from the current values. */
 export function changes<T>(target: T, p: Patch<T>, at = ''): string[] {
   return Object.entries(p as Obj).flatMap(([k, v]) => {
     const old = (target as Obj | undefined)?.[k];

@@ -1,4 +1,4 @@
-<!-- 一個技巧符號，形狀和舞台音高譜上的相同。 -->
+<!-- One technique symbol, the same shape as on the stage pitch guide. -->
 <script lang="ts">
   import type { SVGAttributes } from 'svelte/elements';
   import type { TechniqueStyle } from '@/lib/api/types';

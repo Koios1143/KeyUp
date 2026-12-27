@@ -384,7 +384,8 @@ async fn separate_checks_the_reported_files() {
     let req = SeparateRequest { input: "in".into(), out_dir: r.dir.path().into(), lang: Lang::Zh };
     let out = r.engine.separate(req.clone(), &TaskCtx::detached()).await.unwrap();
     assert_eq!(out.files["lead"], out.files["vocals"]);
-    // Lead and backing could not be told apart: the lead is all vocals, and no silent backing track is left behind.
+    // Lead and backing could not be told apart: the lead is all vocals, and no silent backing track
+    // is left behind.
     let r = rig(|_, _, p| {
         let out = std::path::PathBuf::from(p["out_dir"].as_str().unwrap());
         let f = |n: &str| {

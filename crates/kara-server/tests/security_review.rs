@@ -1,5 +1,6 @@
-//! 複查安全性修正時找到的問題。每個測試描述應有的行為，修好之前會失敗。
-//! 編號對應 `.cache/security-review.md`。
+//! Problems found while reviewing the security fixes. Each test describes the correct behavior and
+//! fails until it is fixed.
+//! The numbers correspond to `.cache/security-review.md`.
 mod common;
 use common::*;
 use futures_util::{SinkExt, StreamExt};
@@ -10,7 +11,8 @@ use std::time::Duration;
 use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest};
 
 const MB: usize = 1 << 20;
-/// 先送一小段，等其他請求都通過額度檢查後再送其餘的。沒有 Content-Length。
+/// Send a small piece first, and the rest after other requests have passed the quota check. No
+/// Content-Length.
 fn slow(head: Vec<u8>, rest: Vec<u8>) -> reqwest::Body {
     reqwest::Body::wrap_stream(futures_util::stream::iter([(0, head), (1000, rest)]).then(
         |(ms, b)| async move {
@@ -19,7 +21,7 @@ fn slow(head: Vec<u8>, rest: Vec<u8>) -> reqwest::Body {
         },
     ))
 }
-/// 送出訊息後的第一個錯誤代碼；沒有錯誤時是空字串。
+/// The first error code after sending a message; an empty string when there is no error.
 async fn refused(w: &mut Ws, m: Value) -> String {
     w.send(m).await;
     w.send(json!({"type": "ping", "t": 1.0})).await;
@@ -30,7 +32,7 @@ async fn refused(w: &mut Ws, m: Value) -> String {
     r["error"]["code"].as_str().unwrap_or("").into()
 }
 
-// ---- 20 登出後以同一個重連碼再連線 ----
+// ---- 20 Reconnecting with the same reconnect key after signing out ----
 #[tokio::test]
 async fn a_closed_session_does_not_come_back_through_the_reconnect_code() {
     let s = start(Opts::default()).await;
@@ -51,12 +53,12 @@ async fn a_closed_session_does_not_come_back_through_the_reconnect_code() {
         .await;
     assert_eq!(s.post("/auth/logout", Some(&phone), Value::Null).await.0, 204);
     while !w.next().await.is_null() {}
-    // 沒有登入，只有重連碼
+    // Not signed in, only a reconnect key
     let mut w = s.ws_as(json!({"kind": "remote"}), Some("the-phone-of-the-owner"), &[LAN]).await;
     let me = w.room["members"].as_array().unwrap().iter().find(|m| m["id"] == json!(w.id)).unwrap()
         ["profile"]
         .clone();
-    // 擁有者改了任何個人資料之後，這條連線的角色跟著變
+    // After the owner changes any profile data, this connection's role changes with it
     assert_eq!(
         s.call(Method::PATCH, "/me", Some(&o), json!({"profile": {"bio": "hi"}})).await.0,
         200
@@ -70,7 +72,7 @@ async fn a_closed_session_does_not_come_back_through_the_reconnect_code() {
     );
 }
 
-// ---- 21 升級之後、hello 之前撤銷的憑證 ----
+// ---- 21 A token revoked after the upgrade and before hello ----
 #[tokio::test]
 async fn a_token_revoked_before_hello_cannot_join() {
     let s = start(Opts::default()).await;
@@ -102,7 +104,7 @@ async fn a_token_revoked_before_hello_cannot_join() {
     assert_ne!(first["type"], "welcome", "joined with a token that no longer exists");
 }
 
-// ---- 22 唯讀憑證 ----
+// ---- 22 Read-only tokens ----
 #[tokio::test]
 async fn a_read_token_cannot_change_anything_over_the_socket() {
     let s = start(Opts {
@@ -129,12 +131,12 @@ async fn a_read_token_cannot_change_anything_over_the_socket() {
     assert_eq!((mute.as_str(), save.as_str()), ("forbidden", "forbidden"));
 }
 
-// ---- 23 同時進行、沒有預告長度的上傳 ----
+// ---- 23 Simultaneous uploads without a declared length ----
 #[tokio::test]
 async fn parallel_uploads_share_one_quota() {
     let s = start(Opts::default()).await;
     let (g, _) = s.guest("G").await;
-    // 1 GB 的額度只剩 1 MB
+    // Only 1 MB of the 1 GB quota left
     let (st, v) = s
         .post(
             "/uploads/resumable",
@@ -184,7 +186,7 @@ async fn parallel_recordings_share_one_quota() {
             .header("content-type", "audio/webm")
             .body(body)
     };
-    // 500 MB 的額度只剩 1 MB
+    // Only 1 MB of the 500 MB quota left
     let first = ids.remove(0);
     assert_eq!(send(put(&first, vec![1u8; 10].into())).await.0, 200);
     let f = std::fs::OpenOptions::new()
@@ -206,7 +208,7 @@ async fn parallel_recordings_share_one_quota() {
     );
 }
 
-// ---- 24 Docker 的閘道不是反向代理 ----
+// ---- 24 The Docker gateway is not a reverse proxy ----
 #[test]
 fn the_docker_gateway_is_not_a_trusted_proxy() {
     let file = std::fs::read_to_string(concat!(
@@ -220,7 +222,8 @@ fn the_docker_gateway_is_not_a_trusted_proxy() {
         .unwrap()
         .trim()
         .trim_matches('"');
-    // 從主機的 7800 連進來的人（Docker Desktop，以及 IPv6），容器看到的都是閘道的位址
+    // For people connecting through port 7800 on the host (Docker Desktop, and IPv6), the container
+    // sees only the gateway's address
     let gateway = "172.30.78.1".parse().unwrap();
     for r in list.split(',') {
         assert!(
@@ -230,10 +233,10 @@ fn the_docker_gateway_is_not_a_trusted_proxy() {
     }
 }
 
-// ---- 25 圖片的記憶體上限 ----
+// ---- 25 Memory limit for images ----
 #[test]
 fn the_image_memory_limit_is_enforced() {
-    // 201 MB 的像素，上限是 160 MB
+    // 201 MB of pixels, with a limit of 160 MB
     let mut png = std::io::Cursor::new(vec![]);
     image::RgbImage::new(8192, 8192).write_to(&mut png, image::ImageFormat::Png).unwrap();
     assert!(
@@ -243,7 +246,7 @@ fn the_image_memory_limit_is_enforced() {
     );
 }
 
-// ---- 26 沒有名字的訪客 ----
+// ---- 26 Guests without a name ----
 #[tokio::test]
 async fn a_nameless_visitor_has_a_queue_limit_too() {
     let s = start(Opts {
@@ -260,8 +263,8 @@ async fn a_nameless_visitor_has_a_queue_limit_too() {
     assert_eq!(second, "queue_limit");
 }
 
-// ======== 最後一次複查：27 之後 ========
-/// 伺服器依照設定怎麼看這條連線：(本機, 家裡, 共用位址)。
+// ======== Final review: 27 onwards ========
+/// How the server sees this connection under the settings: (local, home, shared address).
 fn seen(proxies: &str, shared: &str, from: &str, xff: Option<&str>) -> (bool, bool, bool) {
     let mut c = kara_server::ServerConfig::new("unused");
     c.trusted_proxies = proxies.split(',').map(|x| x.parse().unwrap()).collect();
@@ -277,16 +280,18 @@ fn seen(proxies: &str, shared: &str, from: &str, xff: Option<&str>) -> (bool, bo
     (p.local, p.lan, p.shared)
 }
 
-// ---- 27 列為共用的位址直接連進來 ----
+// ---- 27 A direct connection from an address listed as shared ----
 #[test]
 fn a_shared_address_is_never_the_home_network() {
-    // Compose 的設定。沒有經過 Caddy、直接連到 7800 的 IPv6 與 Docker Desktop 使用者，看起來都是閘道。
+    // The Compose settings. IPv6 and Docker Desktop users connecting straight to 7800 without going
+    // through Caddy all look like the gateway.
     assert_eq!(
         seen("172.30.78.2", "172.30.78.1", "172.30.78.2", Some("172.30.78.1")),
         (false, false, true)
     );
     let direct = seen("172.30.78.2", "172.30.78.1", "172.30.78.1", None);
-    // 代理的範圍包含閘道時，跳過閘道就會採用使用者自己寫的位址。
+    // When the proxy range includes the gateway, skipping the gateway would take the address the
+    // user wrote.
     let range =
         seen("172.30.78.0/24", "172.30.78.1", "172.30.78.2", Some("192.168.1.7, 172.30.78.1"));
     assert!(
@@ -297,7 +302,7 @@ fn a_shared_address_is_never_the_home_network() {
     );
 }
 
-// ---- 28 錄音上傳到一半時刪除成績 ----
+// ---- 28 Deleting a score while its recording is uploading ----
 #[tokio::test]
 async fn a_recording_without_a_performance_is_not_kept() {
     let s =
@@ -334,7 +339,7 @@ async fn a_recording_without_a_performance_is_not_kept() {
     );
 }
 
-// ---- 29 憑證到期後，開著的連線 ----
+// ---- 29 Open connections after a token expires ----
 #[tokio::test]
 async fn a_socket_ends_when_its_token_expires() {
     let s = start(Opts { patch: json!({"features": {"public_api": true}}), ..Default::default() })
@@ -348,7 +353,8 @@ async fn a_socket_ends_when_its_token_expires() {
     let mut w = s.ws_as(json!({"kind": "remote", "token": t}), None, &[LAN]).await;
     s.app().db.write(|c| Ok(c.execute("UPDATE api_tokens SET expires_at=1", [])?)).await.unwrap();
     assert_eq!(s.get("/me", Some(&t)).await.0, 401);
-    // 最多給一分鐘多一點。只要還接受主持人以外的指令，就是還有效。
+    // Allow a little over a minute at most. As long as commands other than the host's are accepted,
+    // it is still valid.
     let mut ended = false;
     for _ in 0..15 {
         tokio::time::sleep(Duration::from_secs(5)).await;
@@ -356,7 +362,8 @@ async fn a_socket_ends_when_its_token_expires() {
             ended = true;
             break;
         }
-        // 連線結束時讀得到關閉；還開著時只有一般訊息
+        // The close can be read when the connection ends; while open there are only ordinary
+        // messages
         while let Ok(m) = tokio::time::timeout(Duration::from_millis(200), w.s.next()).await {
             if !matches!(m, Some(Ok(Message::Text(_) | Message::Ping(_) | Message::Pong(_)))) {
                 ended = true;
@@ -379,7 +386,7 @@ async fn a_socket_ends_when_its_token_expires() {
     );
 }
 
-// ---- 30 不再送資料的錄音 ----
+// ---- 30 A recording that stops sending data ----
 #[tokio::test]
 async fn a_stalled_recording_gives_its_reservation_back() {
     let s =
@@ -400,13 +407,13 @@ async fn a_stalled_recording_gives_its_reservation_back() {
             .header("content-type", "audio/webm")
             .body(body),
     ));
-    // 一般上傳停 30 秒就會結束
+    // An ordinary upload ends after stalling for 30 seconds
     let ended = tokio::time::timeout(Duration::from_secs(45), put).await.is_ok();
     s.stop().await;
     assert!(ended, "300 MB stay reserved for as long as the connection is open");
 }
 
-// ---- 31 別人猜房號時，已經在裡面的人斷線 ----
+// ---- 31 Someone inside drops while others are guessing room codes ----
 #[tokio::test]
 async fn a_guest_who_was_just_here_can_return_while_others_guess() {
     let s = start(Opts::default()).await;
@@ -421,7 +428,7 @@ async fn a_guest_who_was_just_here_can_return_while_others_guess() {
     let hello = json!({"kind": "remote", "token": v["token"], "room": code});
     let w = s.ws_as(hello.clone(), Some("phone-of-the-guest"), &[WAN]).await;
     assert!(!w.id.is_empty());
-    // 以前加入過的人從幾個位址猜，用完這一組的總量
+    // People who joined before guess from several addresses and use up that group's total
     for _ in 0..600 {
         let _ = s.app().limiter.check("room:known", 600, 600.0);
     }
@@ -431,7 +438,7 @@ async fn a_guest_who_was_just_here_can_return_while_others_guess() {
     assert!(got.is_null(), "reconnecting to the same room: {got}");
 }
 
-// ---- 換房號之後的舊房號（應該通過） ----
+// ---- Old room codes after changing the code (should pass) ----
 #[tokio::test]
 async fn the_old_code_only_brings_back_the_same_person() {
     let s = start(Opts::default()).await;
@@ -450,7 +457,7 @@ async fn the_old_code_only_brings_back_the_same_person() {
     assert_eq!(s.post("/rooms/local/code", Some(&o), json!({})).await.0, 200);
     let new = s.app().rooms.local().lock().room.code.clone();
     assert_ne!(old, new);
-    // 新來的人：訪客登入、HTTP，以及有登入但不在房間裡的 B
+    // Newcomers: guest sign-in, HTTP, and B, who is signed in but not in the room
     assert_eq!(send(join("D")).await.0, 403);
     let (st, v) = send(
         s.req(Method::GET, &format!("/rooms/{old}"))
@@ -461,11 +468,11 @@ async fn the_old_code_only_brings_back_the_same_person() {
     assert_eq!(st, 404, "{v}");
     let refused_as = |w: &Ws| w.room["error"]["code"].clone();
     assert_eq!(refused_as(&s.ws_as(hello(&b), Some("client-of-b"), &[WAN]).await), "not_found");
-    // 拿到 A 的重連碼，但不是 A
+    // Has A's reconnect key but is not A
     assert_eq!(refused_as(&s.ws_as(hello(&b), Some("client-of-a"), &[WAN]).await), "not_found");
-    // A 本人，但沒有重連碼
+    // A in person, but without the reconnect key
     assert_eq!(refused_as(&s.ws_as(hello(&a), None, &[WAN]).await), "not_found");
-    // C 被請出去
+    // C is removed
     boss.send(json!({"type": "remove_member", "member_id": third.id})).await;
     boss.room("C is gone", |r| {
         r["members"].as_array().unwrap().iter().all(|m| m["id"] != json!(third.id))
@@ -479,7 +486,7 @@ async fn the_old_code_only_brings_back_the_same_person() {
     assert!(same, "A comes back as the same member: {}", back.room);
 }
 
-// ---- 35 每個人能讓伺服器讀多少次歌曲檔 ----
+// ---- 35 How many times each person can make the server read song files ----
 #[tokio::test]
 async fn a_guest_cannot_have_an_archive_read_without_end() {
     let s =
@@ -498,7 +505,8 @@ async fn a_guest_cannot_have_an_archive_read_without_end() {
             break;
         }
     }
-    // 失敗時留著上傳檔，所以可以一直重來；一次只處理一份，其他人都要等。
+    // Uploads are kept on failure, so it can be retried forever; only one is processed at a time
+    // and everyone else must wait.
     for _ in 0..100 {
         import = s
             .post(&format!("{path}/import"), Some(&g), json!({"on_duplicate": "skip"}))
@@ -517,7 +525,7 @@ async fn a_guest_cannot_have_an_archive_read_without_end() {
     );
 }
 
-// ---- 36 訪客拿到指向曲庫歌曲的工作時，不能改那首歌 ----
+// ---- 36 A guest given a job pointing to a library song cannot change that song ----
 #[tokio::test]
 async fn a_guest_cannot_rewrite_a_song_through_an_import() {
     let s =
@@ -549,11 +557,11 @@ async fn a_guest_cannot_rewrite_a_song_through_an_import() {
         }
         panic!("the song does not reach the library");
     };
-    // 自己帶來、還沒核對的歌可以回答
+    // A song they brought that is not yet reviewed can be answered
     let (own, song) = import(&g, "confirm-own").await;
     assert_eq!(s.post(&format!("{own}/confirm"), Some(&g), json!({"title": "right"})).await.0, 202);
     assert_eq!(confirmed(&song).await, "right");
-    // 已經在曲庫裡：不論從哪個端點
+    // Already in the library: from any endpoint
     let mut open = vec![];
     for (end, body) in [
         ("confirm", json!({"title": "wrong", "lyrics": "wrong"})),
@@ -570,7 +578,7 @@ async fn a_guest_cannot_rewrite_a_song_through_an_import() {
         .await
         .1;
     let title = confirmed(&song).await;
-    // 換成別人帶來的歌：重做也不行，自己的可以
+    // Switching to a song someone else brought: redoing is refused; their own is allowed
     let again = json!({"mode": "simple"});
     let owner_id = s.get("/me", Some(&o)).await.1["profile"]["id"].as_str().unwrap().to_string();
     let sid = song.clone();
@@ -590,7 +598,7 @@ async fn a_guest_cannot_rewrite_a_song_through_an_import() {
     }
     let (other, _) = import(&g, "confirm-other").await;
     let redo_own = s.post(&format!("{other}/retry"), Some(&g), again).await.0.as_u16();
-    // 擁有者不受影響
+    // The owner is not affected
     let owner =
         s.post(&format!("{own}/confirm"), Some(&o), json!({"title": "by the owner"})).await.0;
     s.stop().await;
@@ -601,7 +609,7 @@ async fn a_guest_cannot_rewrite_a_song_through_an_import() {
     );
 }
 
-/// 訪客用批次匯入也受單首的次數限制，成員不受限。
+/// Guests using batch import are subject to the per-song count limit too; members are not.
 #[tokio::test]
 async fn a_guest_cannot_fill_the_line_with_batches() {
     let s = start(Opts::default()).await;

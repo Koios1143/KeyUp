@@ -31,11 +31,12 @@ fn allows(l: PartyLevel, me: &Profile) -> bool {
         PartyLevel::Everyone => true,
     }
 }
-/// 能把歌留在曲庫：匯入，或保留點一次的歌。
+/// Can keep songs in the library: import, or keep one-time requests.
 pub fn may_keep(app: &App, me: &Profile) -> bool {
     allows(app.settings().party.can_import, me)
 }
-/// 能加新歌，至少點一次。會留在曲庫的動作另外用 [`can_keep`] 檢查。
+/// Can add new songs, at least as one-time requests. Actions that keep songs in the library are
+/// checked separately with [`can_keep`].
 pub fn can_import<'a>(app: &App, auth: &'a Auth) -> ApiResult<&'a Profile> {
     let me = auth.login()?;
     if allows(app.settings().party.can_once, me) || may_keep(app, me) {
@@ -52,7 +53,7 @@ pub fn can_keep<'a>(app: &App, auth: &'a Auth) -> ApiResult<&'a Profile> {
         Err(AppError::forbidden("you can only add songs for one time"))
     }
 }
-/// 還沒下載時，從網址看是哪個網站。
+/// When not downloaded yet, tells which website it is from the URL.
 fn site(url: &str) -> Platform {
     if url.contains("bilibili.com") || url.contains("b23.tv") {
         Platform::Bilibili
@@ -60,7 +61,7 @@ fn site(url: &str) -> Platform {
         Platform::Youtube
     }
 }
-/// 只限制訪客：成員一次加入整個資料夾是正常用法。
+/// Limits guests only: a member adding a whole folder at once is normal use.
 pub fn limit(app: &App, me: &Profile, what: &str, per_10_min: u32) -> ApiResult<()> {
     if me.role == Role::Guest {
         app.limiter.check(&format!("{what}:{}", me.id), per_10_min, 600.0)
@@ -89,7 +90,8 @@ pub async fn search(
     if !app.settings().features.online_import {
         return Err(AppError::disabled("online_import"));
     }
-    // 同一個家裡的朋友從外面看是同一個位址，所以依帳號計算；位址另有較寬的總量。
+    // Friends in the same home look like one address from outside, so count by account; addresses
+    // have a separate, looser total.
     app.limiter.check(&format!("search:id:{}", me.id), 30, 60.0)?;
     if !auth.peer.local {
         app.limiter.check(&format!("search:{}", auth.peer.key()), 300, 60.0)?;
@@ -103,7 +105,8 @@ pub async fn search(
     Ok(Json(have(&app, hits).await?))
 }
 
-/// 擁有者以外只能匯入這些網站：其他網站可能轉址到內部網路。
+/// Anyone but the owner can only import from these sites: other sites might redirect to the
+/// internal network.
 pub fn known_site(u: &str) -> bool {
     let Ok(u) = url::Url::parse(u.trim()) else { return false };
     let Some(url::Host::Domain(h)) = u.host() else { return false };
@@ -111,9 +114,10 @@ pub fn known_site(u: &str) -> bool {
         .iter()
         .any(|d| h == *d || h.strip_suffix(d).is_some_and(|r| r.ends_with('.')))
 }
-/// 擁有者指定的本機檔。回傳解開連結後的實際路徑，之後都用它，檢查過的檔案不會被換掉。
+/// A local file specified by the owner. Returns the real path after resolving links, which is used
+/// from then on, so the checked file cannot be swapped.
 async fn local_file(path: &str) -> ApiResult<PathBuf> {
-    // `\\.\` 與 `\\?\` 是裝置路徑，不是一般檔案。
+    // `\\.\` and `\\?\` are device paths, not ordinary files.
     if path.starts_with(r"\\.\") || path.starts_with(r"\\?\") || path.contains('\0') {
         return Err(AppError::invalid("path is not allowed"));
     }
@@ -128,7 +132,7 @@ async fn local_file(path: &str) -> ApiResult<PathBuf> {
     if !is_media(&p) || !is_media(&real) {
         return Err(AppError::new(ErrorCode::UnsupportedFormat, "unsupported file type"));
     }
-    // Windows 的 canonicalize 會加上 `\\?\`，ffmpeg 等工具不一定認得。
+    // Windows canonicalize adds `\\?\`, which tools such as ffmpeg do not always recognize.
     let plain = real.to_str().map(|s| match s.strip_prefix(r"\\?\UNC\") {
         Some(x) => format!(r"\\{x}"),
         None => s.strip_prefix(r"\\?\").unwrap_or(s).to_string(),
@@ -138,7 +142,7 @@ async fn local_file(path: &str) -> ApiResult<PathBuf> {
 
 pub fn check_url(u: &str) -> ApiResult<()> {
     let u = url::Url::parse(u.trim()).map_err(|_| AppError::invalid("not a valid URL"))?;
-    // 不讓使用者透過伺服器去讀取內部網路的服務。
+    // Do not let users read internal network services through the server.
     let inside = match u.host() {
         Some(url::Host::Domain(d)) => {
             d == "localhost"
@@ -174,7 +178,8 @@ pub struct Batch {
     items: Vec<ImportRequest>,
     playlist_id: Option<Id>,
 }
-/// 一次匯入多首。無法開始的歌以失敗的工作回傳，不影響其他首。
+/// Imports several songs at once. A song that cannot start is returned as a failed job and does not
+/// affect the others.
 pub async fn batch(
     State(app): State<AppState>,
     auth: Auth,
@@ -195,7 +200,8 @@ pub async fn batch(
     }
     let mut out = vec![];
     for mut r in b.items {
-        // 每一首都算進單首匯入的次數，否則訪客可以用批次佔滿處理順序。
+        // Each song counts toward the single-song import limit, or guests could fill up the
+        // processing order with batches.
         let allowed = limit(&app, me, "import", 60);
         if b.playlist_id.is_some() {
             r.playlist_id = b.playlist_id.clone();
@@ -251,7 +257,8 @@ pub struct Detail {
     #[serde(default)]
     detail: bool,
 }
-/// 找出文字裡的連結並展開播放清單。`?detail=true` 會附上每個連結的結果與截斷情形。
+/// Finds links in text and expands playlists. `?detail=true` adds the result of each link and any
+/// truncation.
 pub async fn resolve(
     State(app): State<AppState>,
     auth: Auth,
@@ -270,7 +277,8 @@ pub async fn resolve(
     if all.is_empty() {
         return Err(AppError::invalid("no links found"));
     }
-    // 規則與匯入相同：其他網站只有擁有者能用。沒寫 https:// 的只會是已知網站或 BV 號。
+    // Same rule as import: other sites are for the owner only. Entries without https:// can only be
+    // known sites or BV ids.
     let allowed: Vec<String> = all
         .into_iter()
         .filter(|u| {
@@ -281,7 +289,7 @@ pub async fn resolve(
         return Err(AppError::forbidden("only the owner can import from other sites"));
     }
     let mut r = app.services.search.resolve(&allowed.join("\n")).await?;
-    // 全部失敗時回傳原因，而不是空清單。
+    // When everything fails, return the reason instead of an empty list.
     if !d.detail
         && r.hits.is_empty()
         && let Some(e) = r.links.iter().find_map(|l| l.error.clone())
@@ -291,7 +299,7 @@ pub async fn resolve(
     r.hits = have(&app, r.hits).await?;
     Ok(if d.detail { Json(r).into_response() } else { Json(r.hits).into_response() })
 }
-/// 標出曲庫已有的歌。
+/// Marks the songs already in the library.
 async fn have(app: &App, mut hits: Vec<SearchHit>) -> ApiResult<Vec<SearchHit>> {
     app.db
         .read(move |c| {
@@ -303,7 +311,7 @@ async fn have(app: &App, mut hits: Vec<SearchHit>) -> ApiResult<Vec<SearchHit>> 
         })
         .await
 }
-/// 整理使用者填的歌名與歌手。
+/// Tidies up the title and artist filled in by the user.
 pub fn tidy(r: &mut ImportRequest) -> ApiResult<()> {
     for t in [&mut r.title, &mut r.artist] {
         *t = t.take().map(|t| clean_text(&t, 300)).filter(|t| !t.is_empty());
@@ -311,7 +319,8 @@ pub fn tidy(r: &mut ImportRequest) -> ApiResult<()> {
     library::check_lyrics(r.lyrics.as_deref().unwrap_or(""))?;
     Ok(())
 }
-/// 匯入後自動點歌，和自己點歌遵守同一套規則：人要在房間裡，也受清單鎖定與每人上限限制。
+/// Requesting automatically after import follows the same rules as requesting by hand: the person
+/// must be in the room, and the queue lock and per-person limit apply.
 fn room_for(
     app: &AppState,
     auth: &Auth,
@@ -331,7 +340,8 @@ fn room_for(
     }
     Ok(cell)
 }
-/// 檢查請求、送出工作，並登記完成後要加入的房間與歌單。
+/// Checks the request, submits the job, and records the room and playlist to add to when it
+/// finishes.
 async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<ImportJob> {
     let me = can_import(app, auth)?;
     let mut upload = None;
@@ -370,7 +380,8 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
             party.check_length(Some(me), s.duration_ms)?;
         }
     }
-    // 其他來源要讀到影片或檔案的資訊才知道，由匯入程式在下載前檢查。
+    // For other sources it is known only after reading the video or file information, so the import
+    // program checks before downloading.
     r.max_minutes = party.song_limit(Some(me));
     let room = match r.enqueue_room.take() {
         Some(id) => Some(room_for(app, auth, me, &id)?),
@@ -381,18 +392,19 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
     if let Some(l) = &list {
         super::playlists::check_edit(app, auth, l).await?;
     }
-    // 放進歌單就是要留著。
+    // Putting it in a playlist means it is to be kept.
     if list.is_some() {
         r.temporary = false;
     }
     if !r.temporary {
         can_keep(app, auth)?;
     }
-    // 主機設成不跑模型時，所有的新歌都一樣。
+    // When the host is set to run no models, all new songs are the same.
     if app.settings().import.mode == ImportMode::Simple {
         r.mode = ImportMode::Simple;
     }
-    // 這三項只用在待唱清單，不必交給處理的電腦。
+    // These three are only used by the queue and do not need to be handed to the processing
+    // computer.
     let (ms, shown) = (
         r.duration_ms.take().filter(|_| room.is_some()).unwrap_or(0),
         r.shown_title
@@ -411,7 +423,7 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
     let job = app.services.imports.submit(r, Some(me.id.clone())).await?;
     if let Some(u) = upload {
         app.job_uploads.lock().unwrap_or_else(|e| e.into_inner()).insert(job.id.clone(), u);
-        // 登記前就完成的工作不會再送事件。
+        // A job that finished before it was recorded sends no more events.
         if find(app, &job.id).await.is_ok_and(|j| j.state == JobState::Done) {
             uploads::used(app, &job.id).await;
         }
@@ -423,7 +435,8 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
             .unwrap_or_else(|e| e.into_inner())
             .insert(job.id.clone(), (job.song_id.clone(), job.state));
         app.db.write(move |c| crate::playlists::add_job(c, &id, &j, &by)).await?;
-        // 登記前就有變化的工作不會再送一次事件，所以直接補上目前的狀態。
+        // A job that changed before it was recorded does not send the event again, so apply the
+        // current state directly.
         if let Ok(now) = find(app, &job.id).await {
             app.db.write(move |c| crate::playlists::job_changed(c, &now)).await?;
         }
@@ -450,7 +463,7 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
             )
             .await
         {
-            // 只為了這次點歌的工作不必做。
+            // No need for jobs that exist only for this request.
             if job.temporary && !app.waiting().contains_key(&job.id) {
                 let _ = app.services.imports.cancel(&job.id).await;
             }
@@ -517,7 +530,7 @@ pub async fn cancel(
     crate::events::drop_places(&app, &id);
     Ok(StatusCode::NO_CONTENT)
 }
-/// 內容可省略。
+/// The body may be omitted.
 pub async fn retry(
     State(app): State<AppState>,
     auth: Auth,
@@ -533,7 +546,7 @@ pub async fn retry(
     } else {
         serde_json::from_slice(&body).map_err(|e| AppError::invalid(e.to_string()))?
     };
-    // 規則或重試的人可能和第一次不同。
+    // The rules or the person retrying may differ from the first time.
     let r = RetryAs { max_minutes: app.settings().party.song_limit(auth.profile.as_ref()), ..r };
     Ok((StatusCode::ACCEPTED, Json(app.services.imports.retry(&id, r).await?)))
 }
@@ -544,7 +557,8 @@ pub struct Models {
     #[serde(default)]
     pub all: bool,
 }
-/// 回答缺少模型時的處理方式。下載和 `POST /models/install` 一樣只有擁有者可以決定，而且只包含這個工作列出的項目。
+/// Answers what to do when models are missing. Downloading, like `POST /models/install`, can only
+/// be decided by the owner, and includes only the items this job lists.
 pub async fn answer_models(
     State(app): State<AppState>,
     auth: Auth,
@@ -595,7 +609,8 @@ impl Info {
         }))
     }
 }
-/// 補上歌曲資訊，重新找歌詞與對時；`dismiss` 表示維持現狀。
+/// Fills in the song information, then searches for lyrics and aligns again; `dismiss` keeps things
+/// as they are.
 pub async fn info(
     State(app): State<AppState>,
     auth: Auth,
@@ -614,7 +629,7 @@ pub struct Uploaded {
     upload_id: Id,
     name: String,
 }
-/// 檔名只留下安全字元；副檔名必須是媒體格式。
+/// Keeps only safe characters in the file name; the extension must be a media format.
 pub fn safe_name(name: &str) -> ApiResult<String> {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
     let clean: String =
@@ -628,7 +643,7 @@ pub fn safe_name(name: &str) -> ApiResult<String> {
         return Err(AppError::new(ErrorCode::UnsupportedFormat, "unsupported file type"));
     }
     let stem: String = stem.trim().chars().take(80).collect();
-    // Windows 保留名稱（CON、NUL…）加前綴避開。
+    // Avoid Windows reserved names (CON, NUL…) by adding a prefix.
     let reserved = ["con", "prn", "aux", "nul"].contains(&stem.to_ascii_lowercase().as_str())
         || (stem.len() == 4
             && (stem.to_ascii_lowercase().starts_with("com")
@@ -644,7 +659,7 @@ pub async fn upload(
     let me = can_import(&app, &auth)?;
     limit(&app, me, "upload", 60)?;
     let bad = |e: axum::extract::multipart::MultipartError| AppError::invalid(e.body_text());
-    // 整個請求的長度，比檔案多幾百位元組。
+    // Length of the whole request, a few hundred bytes more than the file.
     let announced = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())

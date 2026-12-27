@@ -1,7 +1,10 @@
 import type { TechniqueStyle } from '@/lib/api/types';
 import type { Shown } from '../chart/hits';
 
-/** 技巧符號的形狀，中心在 0,0，左右各 12。畫布和 SVG 共用。 */
+/**
+ * Shapes of the technique symbols, centered at 0,0 and extending 12 to each side. Shared by canvas
+ * and SVG.
+ */
 export const GLYPH: Record<Shown, string> = {
   vibrato: 'M-12 0Q-9.6 -10 -7.2 0T-2.4 0T2.4 0T7.2 0T12 0',
   scoop: 'M-10 7Q1 7 8.5 -7M1.5 -5L8.5 -7.2L10 0',
@@ -14,13 +17,13 @@ export const HUE: Record<Shown, string> = {
   kobushi: '#9ff0b0',
   fall: '#ff9db5',
 };
-/** 圓形色塊的半徑，和裡面的符號縮小多少。 */
+/** Radius of the round badge, and how much the symbol inside is scaled down. */
 export const DISC = 17,
   INNER = 0.8,
   INK = '#111113';
 
 const paths = new Map<Shown, Path2D>();
-/** 在畫布上以 x、y 為中心畫一個符號。`k` 是縮放。 */
+/** Draw one symbol on the canvas centered at x, y. `k` is the scale. */
 export function drawMark(
   g: CanvasRenderingContext2D,
   kind: Shown,

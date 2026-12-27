@@ -5,10 +5,10 @@
 //! Options: --tier auto|max|standard|light|off, --lyrics <file>, --lang <code>, --title <t>,
 //! --artist <a>, --no-search, --no-wait (do not wait for a free GPU),
 //! --simple, --text (print the first lines of the lyrics).
-//! --download (install missing models and tools; otherwise make do with what is there),
-//! --redo (the argument is a song id; finds and times its lyrics again), --stages align,melody (do these again instead),
-//! --export <file.kara> (write the finished song to one file). A .kara file is imported without any models.
-//! Folders come from KARAOKE_DATA and KARAOKE_MODELS.
+//! --download (install missing models and tools; otherwise make do with what is there), --redo (the
+//! argument is a song id; finds and times its lyrics again), --stages align,melody (do these again
+//! instead), --export <file.kara> (write the finished song to one file). A .kara file is imported
+//! without any models. Folders come from KARAOKE_DATA and KARAOKE_MODELS.
 
 use anyhow::{Context, bail};
 use kara_core::*;

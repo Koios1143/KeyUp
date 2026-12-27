@@ -56,7 +56,8 @@
     ),
     mode = $derived<HttpsMode>(custom ? 'custom' : n.https),
     steps = $derived(t(`settings.net.steps.${os}`).split('\n'));
-  /** 已知的原因有翻譯，其他直接顯示系統的訊息。 */ const why = (e: string) => {
+  /** Known causes are translated; others show the system message as is. */
+  const why = (e: string) => {
     const k = `settings.net.errs.${e}`,
       s = t(k as Key);
     return s === k ? e : s;
@@ -75,7 +76,8 @@
     key = n.key_path ?? '';
     readTls();
   });
-  // 人在本機房間時直接用房間狀態，別人換了房號也會更新；在線上房間時另外查。
+  // While in the local room, use the room state directly so it updates when someone else changes
+  // the room code; while in an online room, query it separately.
   const here = $derived(room.room?.is_local ? room.room.code : null);
   $effect(() => {
     if (!here)
@@ -86,7 +88,7 @@
         () => {},
       );
   });
-  // 伺服器回應後約 0.3 秒才重新開啟連接埠。
+  // The port reopens only about 0.3 seconds after the server responds.
   const later = () =>
     setTimeout(() => {
       readTls();

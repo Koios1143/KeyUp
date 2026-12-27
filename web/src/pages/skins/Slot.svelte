@@ -1,4 +1,6 @@
-<!-- skin 裡的一個檔案位置：按下選檔或拖進來，已經有檔案時可以移除。 -->
+<!--
+  One file slot in a skin: press to choose a file or drop one in; an existing file can be removed.
+-->
 <script lang="ts">
   import { Plus, X } from '@lucide/svelte';
   import type { Snippet } from 'svelte';
@@ -18,15 +20,18 @@
   }: {
     label: string;
     accept: string;
-    /** 圖片網址 */ url?: string | null;
+    /** Image URL */
+    url?: string | null;
     note?: string;
     busy?: boolean;
     wide?: boolean;
     many?: boolean;
-    /** 在下面寫出名稱 */ show?: boolean;
+    /** Write the name below */
+    show?: boolean;
     onpick: (f: File[]) => void;
     onremove?: () => void;
-    /** 沒有檔案時顯示的內建樣子 */ children?: Snippet;
+    /** The built-in look shown when there is no file */
+    children?: Snippet;
   } = $props();
   let over = $state(false),
     el = $state<HTMLInputElement>();

@@ -51,7 +51,8 @@ impl MediaTools {
                 value: p.total.filter(|t| *t > 0).map_or(0.0, |t| p.done as f32 / t as f32),
             })
         };
-        // uv comes with the Python environment, which the user agreed to. FFmpeg is there since the import began.
+        // uv comes with the Python environment, which the user agreed to. FFmpeg is there since the
+        // import began.
         let got = if tool == Tool::Uv {
             self.0.ensure(tool, &report, &ctx.cancel).await
         } else {
@@ -217,7 +218,8 @@ impl MediaPort for Media {
     ) -> Result<MediaMeta> {
         use kara_media::MediaSource;
         let s = self.sources(settings)?;
-        // The user has agreed to these, see `missing`. Some formats work without a JavaScript runtime.
+        // The user has agreed to these, see `missing`. Some formats work without a JavaScript
+        // runtime.
         self.tools.ensure(Tool::Ffmpeg, &|_| {}, cancel).await?;
         if matches!(input, MediaInput::Url(_)) {
             self.tools.ensure(Tool::YtDlp, &|_| {}, cancel).await?;
@@ -736,8 +738,8 @@ pub struct Stack {
     pub pipeline: Arc<Pipeline>,
 }
 impl Stack {
-    /// Must run inside a Tokio runtime. Downloads nothing; tools and models arrive when first needed.
-    /// `engine` replaces the models, for tests.
+    /// Must run inside a Tokio runtime. Downloads nothing; tools and models arrive when first
+    /// needed. `engine` replaces the models, for tests.
     pub async fn open(data_dir: &Path, models_dir: &Path, settings: &AppSettings) -> Result<Self> {
         let tools = Tools::new(
             data_dir.join("tools"),

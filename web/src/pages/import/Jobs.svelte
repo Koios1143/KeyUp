@@ -8,8 +8,14 @@
   import { groups, latest, overall, type Group } from './progress';
   import { reviews } from './reviews.svelte';
   import { imports as im } from './store.svelte';
-  /** 匯入進度：整體進度，再依需要決定、進行中、等待、失敗、完成分組。 */
-  /** 處理完、只等這個人核對的歌列在「需要你確認」。還在處理的留在這裡，位置才不會變。 */
+  /**
+   * Import progress: overall progress, then grouped into needs a decision, running, waiting, failed
+   * and done.
+   */
+  /**
+   * Songs that are processed and only waiting for this person to check are listed under "Needs your
+   * confirmation". Ones still processing stay here so their positions do not change.
+   */
   const asked = $derived(new Set(reviews.mine.map((j) => j.id)));
   const g = $derived(
       groups(

@@ -18,9 +18,12 @@
     REVERBS,
   } from './fx';
   /**
-   * 麥克風效果。`onchange` 在拖曳時連續呼叫（每 60 ms 最多一次），放開後一定再送一次最後的值。
-   * `monitor`：監聽方式；不給就不限制（例如編輯個人偏好）。`compact`：只有組合與兩條常用滑桿。
-   * `available`：這個播放環境做得到的效果，其餘不顯示。`disabled`：沒有權限時。
+   * Microphone effects. `onchange` is called repeatedly while dragging (at most once every 60 ms),
+   * and always once more with the final value on release.
+   * `monitor`: the monitoring method; no restriction when omitted (for example when editing
+   * personal preferences). `compact`: only the presets and two common sliders.
+   * `available`: effects this playback environment can do; others are hidden. `disabled`: without
+   * permission.
    */
   type Props = {
     value: VoiceFx;
@@ -43,7 +46,8 @@
     sendAt = 0,
     later: ReturnType<typeof setTimeout> | undefined,
     settle: ReturnType<typeof setTimeout> | undefined;
-  // 剛改過的值先留在畫面上，等上層或伺服器更新後才跟著 value，避免滑桿跳回舊位置
+  // Keep the just-changed value on screen and follow value only after the parent or server has
+  // updated, so the slider does not jump back to the old position
   const v = $derived(draft ?? value),
     has = (f: FxFeature) => available.includes(f),
     off = $derived(disabled || monitor === 'off'),
@@ -74,7 +78,7 @@
   }
   const set = (p: Partial<VoiceFx>, now = false) => push({ ...v, ...p, preset: 'custom' }, now),
     preset = (p: BuiltIn) => push(presetFx(p), true);
-  // 關閉面板時，還沒送出的最後一個值要送出
+  // When the panel closes, send the last value not yet sent
   onDestroy(() => {
     clearTimeout(settle);
     if (later !== undefined) {

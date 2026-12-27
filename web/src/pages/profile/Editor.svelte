@@ -15,7 +15,10 @@
   import Segmented from '@/lib/ui/Segmented.svelte';
   import SongPick from './SongPick.svelte';
 
-  /** 名片編輯。左邊是即時預覽；圖片上傳後立即生效，其他欄位按儲存才送出。 */
+  /**
+   * Singer card editor. A live preview is on the left; images apply as soon as they are uploaded,
+   * other fields are sent only on save.
+   */
   let { me, badges, ondone }: { me: Profile; badges: Badge[]; ondone: () => void } = $props();
   // svelte-ignore state_referenced_locally
   let d = $state({

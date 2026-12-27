@@ -7,7 +7,11 @@
   import { rtc } from '.';
   import type { PeerView } from './rtc.svelte';
 
-  /** 通話狀態列：誰在線、誰在出聲、自己的靜音鍵。沒有通話也沒有手機麥克風時不顯示任何東西。舞台可直接放在畫面上，不需要外框。`names` 顯示名稱與延遲，並省略靜音鍵（由頁面提供）。 */
+  /**
+   * Call status bar: who is online, who is making sound, and your own mute button. Shows nothing
+   * without a call or a phone microphone. The stage can place it directly on screen without a
+   * frame. `names` shows names and latency and omits the mute button (the page provides it).
+   */
   let { names = false, size = 40 }: { names?: boolean; size?: number } = $props();
   const me = $derived(room.room?.members.find((m) => m.id === room.memberId)),
     show = $derived(rtc.use.call || rtc.peers.length > 0);

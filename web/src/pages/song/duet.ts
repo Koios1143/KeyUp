@@ -1,4 +1,4 @@
-/** 這首歌是不是對唱：由程式判斷，或使用者指定。 */
+/** Whether this song is a duet: judged by the program, or specified by the user. */
 export const MARKS = ['auto', 'yes', 'no'] as const;
 export type DuetMark = (typeof MARKS)[number];
 export const markOf = (duet: boolean | null | undefined): DuetMark =>

@@ -1,7 +1,10 @@
 import type { Song } from '@/lib/api/types';
 import { fileUrl } from '@/lib/api';
 
-/** 鎖定畫面控制。瀏覽器只在頁面有音訊播放時才顯示，所以循環播放一段無聲音訊；不播放歌曲。 */
+/**
+ * Lock screen controls. Browsers only show them while the page is playing audio, so a silent clip
+ * is looped; the song itself is not played.
+ */
 let el: HTMLAudioElement | null = null;
 function silence() {
   const rate = 8000,
@@ -31,7 +34,7 @@ export type MediaActions = {
   seek: ((ms: number) => void) | null;
 };
 export const mediaSupported = 'mediaSession' in navigator;
-/** 必須在使用者操作中呼叫一次。 */
+/** Must be called once from within a user action. */
 export async function mediaStart() {
   if (!mediaSupported || el) return;
   const a = new Audio(silence());
@@ -40,7 +43,7 @@ export async function mediaStart() {
     await a.play();
     el = a;
   } catch {
-    /* 沒有使用者操作時會被拒絕 */
+    /* Rejected without a user action. */
   }
 }
 export function mediaStop() {
@@ -65,7 +68,7 @@ export function mediaUpdate(
       try {
         m.setActionHandler(k, f);
       } catch {
-        /* 不支援的動作 */
+        /* Unsupported action. */
       }
     };
   m.metadata = song
@@ -106,6 +109,6 @@ export function mediaUpdate(
         playbackRate: rate,
       });
     } catch {
-      /* 數值不合時略過 */
+      /* Skip values that are not valid. */
     }
 }

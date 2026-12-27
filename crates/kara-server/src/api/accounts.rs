@@ -35,7 +35,8 @@ fn cookie(token: &str, days: u32, secure: bool) -> HeaderValue {
     );
     HeaderValue::from_str(&s).unwrap_or(HeaderValue::from_static(""))
 }
-/// 辨認登入過的裝置，只用來決定輸入 PIN 的額度，不能拿來登入。
+/// Recognizes devices that have signed in; only used to decide the quota of PIN attempts and cannot
+/// be used to sign in.
 const DEVICE: &str = "kara_device";
 fn device_of(h: &HeaderMap) -> Option<String> {
     let v = h
@@ -46,20 +47,20 @@ fn device_of(h: &HeaderMap) -> Option<String> {
         .find_map(|p| p.trim().strip_prefix(DEVICE)?.strip_prefix('=').map(str::to_string))?;
     (v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())).then_some(v)
 }
-/// 只有經由公開網址（反向代理）時才加 Secure：區網同時提供 http 與 https，
-/// 加了 Secure 的 cookie 會讓 http 那邊無法登入。
+/// Secure is added only when going through the public URL (reverse proxy): the local network offers
+/// both http and https, and a Secure cookie would make signing in over http impossible.
 fn proxied(app: &App, auth: &Auth) -> bool {
     auth.peer.tunnel
         || auth.peer.secure
             && app.settings().network.public_url.as_deref().is_some_and(|u| u.starts_with("https"))
 }
-/// 只有其他裝置連得到時，才需要提醒 PIN 太短。
+/// The short PIN reminder is only needed when other devices can connect.
 fn shown(app: &App, mut me: Me) -> Me {
     me.pin_weak &= app.reachable(&app.settings().network);
     me.profile.queue_limit = app.voices.limit(&me.profile.id);
     me
 }
-/// 登入成功：記住這台裝置。
+/// Sign-in succeeded: remember this device.
 async fn trust_device(app: &App, h: &HeaderMap, id: &str) -> ApiResult<String> {
     let raw = device_of(h).unwrap_or_else(|| crate::util::hex(&crate::util::random_bytes::<32>()));
     let (id, hash) = (id.to_string(), sha256_hex(raw.as_bytes()));
@@ -100,7 +101,8 @@ async fn hash(pin: Option<String>) -> ApiResult<Option<profiles::Pin>> {
         .map_err(AppError::internal)?
 }
 
-/// 選人畫面不需登入，因此未登入時不給自我介紹與上線時間。
+/// The profile picker needs no sign-in, so without one the bio and last-seen time are not given
+/// out.
 pub async fn list(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Vec<Profile>>> {
     let mut v = app.db.read(profiles::list).await?;
     if auth.role() == Some(Role::Owner) {
@@ -122,11 +124,12 @@ pub struct NewProfile {
     name: String,
     pin: Option<String>,
     avatar: Option<String>,
-    /** 房號；不在同一個網路又還沒加入時必填 */
+    /** Room code; required when not on the same network and not joined yet. */
     #[serde(default)]
     room: Option<String>,
 }
-/// 建立成員。訪客帶著憑證呼叫時，會就地轉為成員並保留這次的成績。
+/// Creates a member. When a guest calls this with their credential, they are converted to a member
+/// in place and keep the scores from this session.
 pub async fn create(
     State(app): State<AppState>,
     auth: Auth,
@@ -141,17 +144,20 @@ pub async fn create(
     if !s.features.accounts && auth.role() != Some(Role::Owner) {
         return Err(AppError::disabled("accounts"));
     }
-    // 從外面註冊和訪客加入一樣要有房號；已經加入的訪客不必再填。
+    // Registering from outside requires the room code just like joining as a guest; a guest who has
+    // already joined does not need to enter it again.
     if auth.peer.outside() && !staff {
         if auth.profile.is_none() {
             need_room(&app, &auth, None, b.room.as_deref())?;
         }
-        // 沒有 PIN 的帳號不能從外面登入，換裝置後就回不來了。
+        // An account without a PIN cannot sign in from outside, so there would be no way back after
+        // switching devices.
         if b.pin.as_deref().is_none_or(str::is_empty) {
             return Err(AppError::invalid("a PIN is required outside the network"));
         }
     }
-    // 共用位址看不出是誰，放寬一些，才不會幾個人就用完大家的額度。
+    // A shared address does not show who is who, so be more lenient, or a few people would use up
+    // everyone's quota.
     if !auth.peer.local {
         app.limiter.check(
             &format!("signup:{}", auth.peer.key()),
@@ -196,7 +202,7 @@ pub async fn create(
     app.profile_changed(&me.profile);
     let device =
         if staff { None } else { Some(trust_device(&app, &headers, &me.profile.id).await?) };
-    // 已登入的成員替別人建帳號時，不要把自己登出。
+    // When a signed-in member creates an account for someone else, do not sign themselves out.
     let mut r = respond(&app, &auth, token, me, StatusCode::CREATED, !staff);
     if let Some(d) = device {
         add_device(&app, &auth, &mut r, &d);
@@ -236,7 +242,8 @@ pub async fn login(
     }
     match stored {
         Some(h) => {
-            // 登入過的裝置有自己的額度，不受別人猜測的影響。
+            // Devices that have signed in have their own quota, unaffected by other people's
+            // guesses.
             let key = match device.filter(|_| known) {
                 Some(d) => format!("pin:{}:device:{d}", p.id),
                 None => format!("pin:{}:{}", p.id, auth.peer.key()),
@@ -244,7 +251,9 @@ pub async fn login(
             let Some(pin) = b.pin.filter(|p| !p.is_empty()) else {
                 return Err(AppError::new(ErrorCode::Unauthorized, "pin required"));
             };
-            // 先計次再比對，同時送出很多次也不會多猜。換位址也有總量，家裡與外部分開；主機本人與登入過的裝置不算在內。
+            // Count first and then compare, so that many simultaneous requests gain no extra
+            // guesses. There is also a total limit across changing addresses, separate for home and
+            // outside; the host itself and devices that have signed in are not counted.
             app.limiter.attempt(&key)?;
             let total = !known && !auth.peer.local;
             let place = if auth.peer.lan { "home" } else { "outside" };
@@ -263,7 +272,7 @@ pub async fn login(
             app.limiter.succeed(&key);
             app.db
                 .write(move |c| {
-                    // 舊版沒有記錄長度，登入時補上。
+                    // Older versions did not record the length; fill it in at sign-in.
                     c.execute("UPDATE profiles SET pin_long=?2 WHERE id=?1", params![id, long])?;
                     if total {
                         profiles::clear_tries(c, &id, place)?;
@@ -292,9 +301,9 @@ pub async fn login(
 }
 #[derive(serde::Deserialize)]
 pub struct GuestBody {
-    /** 沒填時依序取名，見 `profiles::guest_name` */
+    /** When not filled in, a name is assigned in order, see `profiles::guest_name`. */
     name: Option<String>,
-    /** 房號；不在同一個網路時必填 */
+    /** Room code; required when not on the same network. */
     #[serde(default)]
     room: Option<String>,
 }
@@ -302,7 +311,7 @@ pub struct GuestBody {
 pub struct GuestQuery {
     room: Option<String>,
 }
-/// 能不能以訪客身分加入。回傳加入過的裝置。
+/// Whether one may join as a guest. Returns a device that has joined before.
 async fn admit(
     app: &AppState,
     auth: &Auth,
@@ -323,7 +332,7 @@ async fn admit(
     }
     Ok(known)
 }
-/// 從外面加入的人要知道房號。
+/// People joining from outside must know the room code.
 fn need_room(app: &App, auth: &Auth, device: Option<&str>, room: Option<&str>) -> ApiResult<()> {
     let ok = match room.map(str::trim).filter(|r| !r.is_empty()) {
         Some(r) => app.room_by_code(&auth.peer, None, device, r)?.is_some(),
@@ -335,7 +344,8 @@ fn need_room(app: &App, auth: &Auth, device: Option<&str>, room: Option<&str>) -
         Err(AppError::new(ErrorCode::RoomCodeRequired, "people from outside need the room code"))
     }
 }
-/// 不填名稱時會得到的名稱，給登入畫面提示用。同時加入時實際的號碼可能往後。
+/// The name one would get by leaving it empty, shown as a hint on the sign-in screen. With
+/// simultaneous joins the actual number may be higher.
 pub async fn next_guest(
     State(app): State<AppState>,
     auth: Auth,
@@ -360,7 +370,9 @@ pub async fn guest(
         .filter(|n| !clean_text(n, 24).is_empty())
         .map(|n| profiles::name_ok(&n))
         .transpose()?;
-    // 房號正確才計次，不知道房號的人不能用完大家的額度。共用位址時放寬，加入過的裝置各自計算。
+    // Attempts are counted only when the room code is correct, so people who do not know it cannot
+    // use up everyone's quota. More lenient for shared addresses, and devices that joined before
+    // are counted separately.
     match (&known, auth.peer.shared) {
         _ if auth.peer.local => {}
         (Some(d), true) => app.limiter.check(&format!("guest:device:{d}"), 30, 600.0)?,
@@ -373,7 +385,8 @@ pub async fn guest(
     let (token, me) = app
         .db
         .write(move |c| {
-            // 取號與建立在同一個交易，同時加入的人不會拿到同一號。
+            // Taking the number and creating the profile are in the same transaction, so people
+            // joining at the same time do not get the same number.
             let name = match name {
                 Some(n) => n,
                 None => profiles::guest_name(c, &locale)?,
@@ -388,7 +401,8 @@ pub async fn guest(
     add_device(&app, &auth, &mut r, &raw);
     Ok(r)
 }
-/// 能在主機上替別人加入訪客的人：擁有者、主機上沒有登入的畫面，以及可以調整別人歌曲的成員。
+/// Who can add guests for others on the host: the owner, screens on the host that are not signed
+/// in, and members who can adjust other people's songs.
 fn can_add_guests(app: &App, auth: &Auth) -> ApiResult<()> {
     let s = app.settings();
     if !s.features.guests {
@@ -424,7 +438,7 @@ impl LocalGuest {
             .transpose()
     }
 }
-/// 只建立訪客，不發憑證，也不影響操作者自己的登入。
+/// Only creates the guest; issues no credential and does not affect the operator's own sign-in.
 pub async fn add_local_guest(
     State(app): State<AppState>,
     auth: Auth,
@@ -449,7 +463,8 @@ pub async fn add_local_guest(
         ),
     ))
 }
-/// 只能改在主機上加入的訪客。用自己的裝置加入的人由本人改名。
+/// Only guests added on the host can be renamed. People who joined with their own device rename
+/// themselves.
 pub async fn rename_local_guest(
     State(app): State<AppState>,
     auth: Auth,
@@ -476,7 +491,7 @@ pub async fn rename_local_guest(
 }
 pub async fn logout(State(app): State<AppState>, auth: Auth) -> ApiResult<Response> {
     if let Some(h) = auth.token_hash.clone() {
-        // 先刪除再通知：反過來的話，剛好在中間連線的會漏掉。
+        // Delete first, then notify: the other way round would miss a connection made in between.
         let gone = h.clone();
         app.db
             .write(move |c| Ok(c.execute("DELETE FROM sessions WHERE token_hash=?1", [gone])?))
@@ -494,7 +509,8 @@ pub async fn me(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Me>> 
     let me = app.db.read(move |c| profiles::me(c, &id, &ui)).await?;
     Ok(Json(shown(&app, me)))
 }
-/// `{profile?:{name,bio,title,card}, singer?, ui?, pin?, failed_logins_seen?}`，前三段是 merge patch。pin 給 null 代表移除。
+/// `{profile?:{name,bio,title,card}, singer?, ui?, pin?, failed_logins_seen?}`, the first three
+/// being merge patches. A null pin removes it.
 pub async fn patch_me(
     State(app): State<AppState>,
     auth: Auth,
@@ -583,7 +599,7 @@ pub async fn patch_me(
                 )?;
             }
             match b.get("ui") {
-                // null：回到伺服器預設
+                // null: return to the server default
                 Some(Value::Null) => {
                     c.execute("UPDATE profiles SET ui=NULL WHERE id=?1", [&old.profile.id])?;
                 }
@@ -599,7 +615,8 @@ pub async fn patch_me(
             }
             let mut dropped: Vec<String> = vec![];
             if let Some(h) = pin {
-                // 改 PIN 後其他裝置要重新登入，API 憑證要重新建立。
+                // After the PIN changes, other devices have to sign in again and API credentials
+                // have to be recreated.
                 dropped = profiles::set_pin(c, &old.profile.id, h, keep.as_deref())?;
                 if let Some(d) = &device {
                     profiles::remember_device(c, &old.profile.id, d)?;
@@ -625,7 +642,7 @@ pub async fn patch_me(
             app.with_room(&r, |r, _, _| r.stop_recording(&out.profile.id));
         }
     }
-    // 正在唱的人立即聽到新的效果。
+    // A person who is singing hears the new effects immediately.
     if singer {
         app.voices.set(&out.profile.id, out.singer.fx.clone());
         for r in app.rooms.all() {
@@ -718,7 +735,7 @@ async fn image(
     files::serve(&image_path(&app, &id, kind)?, &method, &h, "image/jpeg", "private, max-age=86400")
         .await
 }
-/// 選人畫面要顯示頭像，所以不需登入。
+/// The profile picker shows avatars, so no sign-in is needed.
 pub async fn avatar(
     State(app): State<AppState>,
     Path(id): Path<String>,
@@ -821,18 +838,19 @@ pub struct AdminPatch {
     role: Option<Role>,
     #[serde(default)]
     reset_pin: bool,
-    /** 替成員設定 PIN */
+    /** Sets a PIN for a member. */
     pin: Option<String>,
     #[serde(default)]
     approve: bool,
-    /** 沒有這個欄位時不變，null 回到一般規則 */
+    /** Unchanged when the field is absent; null returns to the general rule. */
     #[serde(default, deserialize_with = "given")]
     queue_limit: Option<Option<u32>>,
 }
 fn given<'d, D: serde::Deserializer<'d>>(d: D) -> Result<Option<Option<u32>>, D::Error> {
     serde::Deserialize::deserialize(d).map(Some)
 }
-/// 擁有者管理成員：核准新帳號、改名、改角色、設定或清除 PIN。
+/// The owner manages members: approving new accounts, renaming, changing roles, setting or clearing
+/// the PIN.
 pub async fn admin_patch(
     State(app): State<AppState>,
     auth: Auth,
@@ -847,7 +865,7 @@ pub async fn admin_patch(
         return Err(AppError::invalid("queue_limit must be 0-99"));
     }
     let name = b.name.as_deref().map(profiles::name_ok).transpose()?;
-    // 空字串不能當成「不變」：送出的人會以為已經設定。
+    // An empty string must not be treated as "unchanged": the sender would think it had been set.
     if b.pin.as_ref().is_some_and(|p| p.is_empty() || b.reset_pin) {
         return Err(AppError::invalid("set a PIN or clear it"));
     }
@@ -910,7 +928,8 @@ pub async fn admin_patch(
     p.queue_limit = app.voices.limit(&p.id);
     Ok(Json(p))
 }
-/// 刪除帳號。成績留在歌曲上但不再掛名。本人或擁有者可以刪除。
+/// Deletes an account. Scores stay on the songs but no longer carry the name. The account itself or
+/// the owner can delete it.
 pub async fn admin_delete(
     State(app): State<AppState>,
     auth: Auth,

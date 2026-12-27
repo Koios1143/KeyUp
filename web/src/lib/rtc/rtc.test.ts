@@ -90,7 +90,10 @@ describe('delays', () => {
       dc: 70,
     },
     L = (i: string, n: string) => lat[i + n];
-  /** 驗證定義本身：n 在時間 T 聽到 i 唱的是哪個歌曲位置，應等於 n 的伴奏位置。 */
+  /**
+   * Verifies the definition itself: the song position n hears i singing at time T should equal n's
+   * backing track position.
+   */
   const heardAt = (T: number, from: number, path: number, pad: number) => T - pad - path - from;
   it('chain: every singer hears all earlier singers on the beat', () => {
     const p = planRoom('chain', ['a', 'b', 'c', 'd'], ['a', 'b', 'c'], L);
@@ -432,7 +435,8 @@ describe('ice', () => {
     expect(iceServers(true, null, { ice_servers: [] })).toEqual([
       { urls: ['stun:stun.cloudflare.com:3478'] },
     ]);
-    // 訪客拿到沒有帳號密碼的 TURN 時略過，否則瀏覽器會丟出錯誤。
+    // Skip a TURN server given to a guest without a username and password, or the browser throws an
+    // error.
     expect(managedIce([s('turn:w')], { ice_servers: [s('turn:w'), s('stun:info')] })).toEqual([
       { urls: ['stun:info'] },
     ]);

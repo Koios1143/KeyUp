@@ -9,7 +9,7 @@
   import { doubtful, lineText, type ELine } from './model';
   import type { Editor } from './store.svelte';
 
-  /** 選取的句子：直接改文字、翻譯、分部。 */
+  /** The selected line: edit its text, translation and part directly. */
   let {
     ed,
     line,
@@ -38,7 +38,8 @@
     if (e.key === 'Enter') {
       e.preventDefault();
       e.currentTarget.blur();
-      /* 觸發 change 寫入，之後換句才不會再觸發一次 */ onnext(e.shiftKey ? -1 : 1);
+      /* Fire change to write it, so switching lines later does not fire it again. */
+      onnext(e.shiftKey ? -1 : 1);
     } else if (e.key === 'Escape') {
       e.currentTarget.value = text;
       e.currentTarget.blur();

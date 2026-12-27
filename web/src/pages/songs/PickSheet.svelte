@@ -11,7 +11,10 @@
   import { pick } from './pick.svelte';
   import type { SearchHit } from '@/lib/api';
 
-  /** 整份歌單先勾選再加入。選滿之後，其他的不能再勾。 */
+  /**
+   * For a whole playlist, check songs first and then add. Once the limit is reached, no others can
+   * be checked.
+   */
   const sending = $derived(pick.phase === 'sending'),
     left = $derived(queue.left),
     tight = $derived(left !== null && (pick.atOnce === null || left < pick.atOnce));

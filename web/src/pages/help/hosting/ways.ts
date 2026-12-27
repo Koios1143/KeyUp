@@ -1,4 +1,7 @@
-/** 教學的三種方式與每一步的圖。圖由 scripts/help-shots.mjs 從執行中的 KeyUp 截取，四種語言各一份。 */
+/**
+ * The three methods in the guide and the picture for each step. The pictures are captured from a
+ * running KeyUp by scripts/help-shots.mjs, one set for each of the four languages.
+ */
 export const WAYS = ['link', 'own', 'wifi'] as const;
 export type Way = (typeof WAYS)[number];
 export type Pic = {

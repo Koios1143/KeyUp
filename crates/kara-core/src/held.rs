@@ -1,4 +1,5 @@
-//! Waiting for files that another program holds. Virus scanners keep a new program for minutes before anyone else may rename or start it.
+//! Waiting for files that another program holds. Virus scanners keep a new program for minutes
+//! before anyone else may rename or start it.
 
 use std::{future::Future, io, time::Duration};
 use tokio::time::Instant;
@@ -9,7 +10,9 @@ pub const SCAN: Duration = Duration::from_secs(6 * 60);
 /// For our own small files, which are only touched in passing.
 pub const BRIEF: Duration = Duration::from_secs(3);
 
-/// Access denied, sharing violation and lock violation. Linux refuses to start a program that is still open for writing, which happens for a moment when another child is started while we write it.
+/// Access denied, sharing violation and lock violation. Linux refuses to start a program that is
+/// still open for writing, which happens for a moment when another child is started while we write
+/// it.
 pub fn is_held(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::ExecutableFileBusy
         || cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
@@ -23,7 +26,8 @@ pub enum Stuck {
     Io(io::Error),
 }
 
-/// Repeats `f` while the file is held, for at most `patience`. `waiting` hears `true` once it takes longer than a moment, and `false` when it is over.
+/// Repeats `f` while the file is held, for at most `patience`. `waiting` hears `true` once it takes
+/// longer than a moment, and `false` when it is over.
 pub async fn retry<T, F: Future<Output = io::Result<T>>>(
     cancel: &CancellationToken,
     patience: Duration,

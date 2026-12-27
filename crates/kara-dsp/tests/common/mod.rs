@@ -28,7 +28,8 @@ impl Rng {
     }
 }
 
-/// Harmonic voice with vowel formants. `contour(t_seconds)` gives (midi, amplitude); NaN is silence.
+/// Harmonic voice with vowel formants. `contour(t_seconds)` gives (midi, amplitude); NaN is
+/// silence.
 pub fn voice(sr: f32, seconds: f32, contour: impl Fn(f32) -> (f32, f32)) -> Vec<f32> {
     const FORMANTS: [(f32, f32, f32); 4] =
         [(650.0, 90.0, 1.0), (1100.0, 110.0, 0.5), (2600.0, 160.0, 0.2), (3400.0, 200.0, 0.1)];

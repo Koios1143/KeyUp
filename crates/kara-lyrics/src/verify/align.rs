@@ -1,9 +1,9 @@
 //! Finds which parts of the lyrics were heard, and where.
 //!
-//! The score is a log-likelihood ratio (nats): matching a rare unit counts for more than
-//! matching 我 or "the". Local alignments ("blocks") are chained in song order; each must
-//! earn more than chance would give in a search space this large, so two unrelated songs
-//! in the same language produce almost nothing.
+//! The score is a log-likelihood ratio (nats): matching a rare unit counts for more than matching 我
+//! or "the". Local alignments ("blocks") are chained in song order; each must earn more than chance
+//! would give in a search space this large, so two unrelated songs in the same language produce
+//! almost nothing.
 
 use super::{
     Cancel,

@@ -144,7 +144,8 @@ fn v4_is_public(ip: Ipv4Addr) -> bool {
         || o[0] == 0
         || o[0] >= 240
         || (o[0] == 100 && (64..128).contains(&o[1]))
-        // 198.18.0.0/15 is left out on purpose: local proxies such as Clash use it as "fake IP" answers.
+        // 198.18.0.0/15 is left out on purpose: local proxies such as Clash use it as "fake IP"
+        // answers.
         || (o[0] == 192 && o[1] == 0 && o[2] == 0))
 }
 
@@ -176,7 +177,8 @@ pub async fn ensure_public(url: &Url, resolve: bool) -> Result<()> {
     public_addrs(url, resolve).await.map(drop)
 }
 
-/// The addresses behind a URL, all of them on the public internet. Empty if `resolve` is off and the host is a name.
+/// The addresses behind a URL, all of them on the public internet. Empty if `resolve` is off and
+/// the host is a name.
 pub(crate) async fn public_addrs(url: &Url, resolve: bool) -> Result<Vec<SocketAddr>> {
     let blocked = || MediaError::invalid("address is not on the public internet");
     match url.host() {

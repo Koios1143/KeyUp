@@ -6,7 +6,10 @@
   import Button from '@/lib/ui/Button.svelte';
   import { away } from './away.svelte';
   import { go } from './router.svelte';
-  /** 人在線上房間時，主機還在播的歌：可以直接暫停，或回去控制。 */
+  /**
+   * A song the host is still playing while you are in an online room: pause it directly, or go back
+   * to control it.
+   */
   function back() {
     rtc.leaveCall();
     away.back();

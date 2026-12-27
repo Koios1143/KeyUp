@@ -7,7 +7,10 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import PhoneCard from './PhoneCard.svelte';
 
-  /** 開唱前把手機接成麥克風：掃描就會打開手機上的麥克風頁。 */
+  /**
+   * Connect a phone as a microphone before singing: scanning opens the microphone page on the
+   * phone.
+   */
   let { label = false, onopen }: { label?: boolean; onopen?: () => void } = $props();
   let open = $state(false);
   const show = () => {

@@ -5,26 +5,27 @@ import type { ModelState } from "./ModelState";
 import type { PlanKind } from "./PlanKind";
 
 /**
- * 下載清單的一列。同一個模型只出現一次。
+ * One row of the download list. The same model appears only once.
  */
 export type PlanItem = { 
 /**
- * 模型 id、工具 id，或 "python-env"。
+ * A model id, a tool id, or "python-env".
  */
 id: string, kind: PlanKind, name: string, 
 /**
- * 在這份清單裡負責的工作，例如 "separation"、"asr.zh"。
+ * The tasks it handles in this list, e.g. "separation", "asr.zh".
  */
 tasks: Array<string>, 
 /**
- * 只有這些語言需要；空白表示每首歌都用得到。
+ * Needed only for these languages; empty means every song uses it.
  */
 languages: Array<Lang>, bytes: number, 
 /**
- * 大小是估計值。
+ * The size is an estimate.
  */
 approximate: boolean, license: string, commercial_use: boolean, homepage: string, state: ModelState, progress: number, 
 /**
- * 失敗的原因。下載中出現 `file_held` 表示防毒軟體可能正在檢查剛下載的檔案，會自動繼續。
+ * Why it failed. `file_held` during a download means antivirus software may be checking
+ * the file just downloaded; it continues automatically.
  */
 error?: ErrorCode | null, };

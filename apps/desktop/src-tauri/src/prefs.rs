@@ -1,4 +1,5 @@
-//! 只屬於這台桌面程式的偏好，存在 `<data>/desktop.json`。卡拉OK本身的設定在伺服器的 `settings.json`。
+//! Preferences that belong only to this desktop app, stored in `<data>/desktop.json`. The settings
+//! of the karaoke itself are in the server's `settings.json`.
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -11,7 +12,7 @@ pub struct Geometry {
     pub maximized: bool,
 }
 
-/// 螢幕沒有穩定的編號，所以同時記名稱與位置。
+/// Displays have no stable ID, so both the name and the position are recorded.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DisplayId {
     pub name: String,
@@ -24,23 +25,23 @@ pub struct DisplayId {
 pub struct Prefs {
     pub window: Option<Geometry>,
     pub stage_window: Option<Geometry>,
-    /// None：自動選主視窗以外的螢幕。
+    /// None: automatically pick a display other than the one with the main window.
     pub stage_display: Option<DisplayId>,
     pub stage_fullscreen: bool,
-    /// None：有兩個以上的螢幕時另開視窗。
+    /// None: open a separate window when there are two or more displays.
     pub stage_separate: Option<bool>,
-    /// 以下預設都關閉，由使用者自己開啟。
+    /// The following are all off by default, for the user to turn on.
     pub stage_on_start: bool,
-    /// 顯示系統匣圖示，關閉視窗後繼續執行。
+    /// Show a tray icon and keep running after the window is closed.
     pub tray: bool,
-    /// 匯入或演唱時不讓電腦睡眠。
+    /// Keep the computer from sleeping while importing or singing.
     pub keep_awake: bool,
     pub firewall_explained: bool,
-    /// 已經說明過缺少影片解碼器（Linux）。
+    /// The missing video decoder has already been explained (Linux).
     pub decoder_explained: bool,
-    /// 每天檢查一次新版本。
+    /// Check for a new version once a day.
     pub check_updates: bool,
-    /// 主視窗目前的介面語言。None：依作業系統。
+    /// The current UI language of the main window. None: follow the operating system.
     pub language: Option<String>,
 }
 impl Default for Prefs {
@@ -85,7 +86,8 @@ impl Prefs {
     }
 }
 
-/// 伺服器設定中桌面程式需要先知道的部分。伺服器還沒啟動時從檔案讀。
+/// The part of the server settings that the desktop app needs early. Read from the file while the
+/// server has not started yet.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerPeek {
     pub setup_done: bool,

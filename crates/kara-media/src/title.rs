@@ -1,5 +1,5 @@
-//! Guesses artist and song title from a video title such as
-//! `【MV】歌手「曲名」(Official Video) [4K]`. Returns a confidence so callers can ask or search wider.
+//! Guesses artist and song title from a video title such as `【MV】歌手「曲名」(Official Video) [4K]`.
+//! Returns a confidence so callers can ask or search wider.
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,8 @@ pub struct VersionFlags {
 }
 
 impl VersionFlags {
-    /// Timing or key differs from the studio recording, so its timed lyrics will not fit as they are.
+    /// Timing or key differs from the studio recording, so its timed lyrics will not fit as they
+    /// are.
     pub fn differs_from_studio(self) -> bool {
         self.live
             || self.cover
@@ -278,7 +279,8 @@ fn split_pieces(s: &str) -> Vec<Piece> {
         } else if matches!(c, '\'' | '"' | '‘')
             && (i == 0 || chars[i - 1] == ' ' || (c == '"' && is_cjk(chars[i - 1])))
         {
-            // 'Title' in Korean releases; the closing mark must end a word so that apostrophes survive.
+            // 'Title' in Korean releases; the closing mark must end a word so that apostrophes
+            // survive.
             let close = if c == '‘' { '\'' } else { c };
             (i + 2..chars.len())
                 .find(|&j| {
@@ -356,7 +358,8 @@ fn same_name(a: &str, b: &str) -> bool {
     !short.is_empty() && (short == long || (enough && long.contains(short.as_str())))
 }
 
-/// Puts a space between CJK and other letters, because the regex engine sees "歌詞Lyrics" as one word.
+/// Puts a space between CJK and other letters, because the regex engine sees "歌詞Lyrics" as one
+/// word.
 fn spaced(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     let mut prev: Option<char> = None;
@@ -451,8 +454,8 @@ fn only_remark(s: &str) -> bool {
             || spaced(s).split_whitespace().any(sure))
 }
 
-/// A title as words to search for: remarks such as "Lyrics", "官方" and "4K" are left out, everything else stays in
-/// its place. For a search that knows nothing better.
+/// A title as words to search for: remarks such as "Lyrics", "官方" and "4K" are left out, everything
+/// else stays in its place. For a search that knows nothing better.
 pub fn search_text(raw: &str) -> String {
     let mut words: Vec<String> = Vec::new();
     for p in split_pieces(&normalise(raw)) {
@@ -465,8 +468,8 @@ pub fn search_text(raw: &str) -> String {
         let mut i = 0;
         while i < all.len() {
             let run = all[i..].iter().take_while(|w| !small(w) && is_noise(w)).count();
-            // "Video Games" and "Good Song" are names: a single word is a remark only if it is never anything else,
-            // or stands at the end and is not an ordinary word.
+            // "Video Games" and "Good Song" are names: a single word is a remark only if it is
+            // never anything else, or stands at the end and is not an ordinary word.
             let remark = run > 1
                 || (run == 1 && (sure(&all[i]) || (i + 1 == all.len() && !ordinary(&all[i]))));
             if !remark {
@@ -587,7 +590,8 @@ impl Found {
     }
 }
 
-/// Channel name without "Official", "- Topic", "VEVO" and the like, plus how sure it is the artist (0–1).
+/// Channel name without "Official", "- Topic", "VEVO" and the like, plus how sure it is the artist
+/// (0–1).
 fn channel_artist(uploader: &str) -> Option<(String, f32)> {
     let u = normalise(uploader);
     let u = u.trim();
@@ -615,7 +619,8 @@ fn channel_artist(uploader: &str) -> Option<(String, f32)> {
     Some((cut, if official { 0.75 } else { 0.0 }))
 }
 
-/// "A-B" without spaces counts as a separator only next to CJK text, so "Ne-Yo" and "AC/DC" stay whole.
+/// "A-B" without spaces counts as a separator only next to CJK text, so "Ne-Yo" and "AC/DC" stay
+/// whole.
 fn split_tight(s: &str, sep: char) -> Option<(String, String)> {
     let chars: Vec<char> = s.chars().collect();
     let i = (1..chars.len().saturating_sub(1))
@@ -660,8 +665,8 @@ fn split_segments(s: &str) -> (Vec<String>, Sep) {
     (vec![main.clone()], Sep::Dash)
 }
 
-/// Which versions a title names, as it is written there: "Live at Rivergate", "TV Size", "粵語版". Not "Full" or
-/// "Official Video", and not words of a name such as "Live Forever".
+/// Which versions a title names, as it is written there: "Live at Rivergate", "TV Size", "粵語版". Not
+/// "Full" or "Official Video", and not words of a name such as "Live Forever".
 pub fn version_remarks(raw: &str) -> Vec<String> {
     let pieces = split_pieces(&normalise(raw));
     let all = key(&pieces.iter().map(|p| p.text.as_str()).collect::<String>());
@@ -743,8 +748,8 @@ pub fn version_remarks(raw: &str) -> Vec<String> {
     out
 }
 
-/// `title` with the versions that `raw` names, unless it has them: `Paper Lanterns (TV Size)`. A title alone would not
-/// tell why this recording differs from the one that everybody knows.
+/// `title` with the versions that `raw` names, unless it has them: `Paper Lanterns (TV Size)`. A
+/// title alone would not tell why this recording differs from the one that everybody knows.
 pub fn with_version(title: &str, raw: &str) -> String {
     let mut out = title.trim().to_string();
     if out.is_empty() {
@@ -773,7 +778,7 @@ pub fn parse_title(raw: &str, uploader: Option<&str>) -> TitleGuess {
     let mut found = Found::default();
     let mut pieces = split_pieces(&normalise(raw));
 
-    // Drop 「work」 in "アニメ「work」主題歌", keep 「song」.
+    // Drop the "work" in "アニメ「work」主題歌", keep "song".
     let mut i = 0;
     while i < pieces.len() {
         if pieces[i].kind == Kind::Quote {
@@ -888,7 +893,8 @@ pub fn parse_title(raw: &str, uploader: Option<&str>) -> TitleGuess {
                 if had == 1 {
                     return has_word(p);
                 }
-                // "Artist - Special": of two parts, the second is the name unless it is surely none.
+                // "Artist - Special": of two parts, the second is the name unless it is surely
+                // none.
                 let noise = if had == 2 { only_remark(p) } else { is_noise(p) };
                 let remark = noise
                     || TIE_UP.is_match(p)
@@ -919,7 +925,7 @@ pub fn parse_title(raw: &str, uploader: Option<&str>) -> TitleGuess {
                 confidence = 0.2;
             }
             (1, Some((at, s))) => {
-                // 歌手【歌名】 or 【歌手】歌名
+                // `歌手【歌名】` or `【歌手】歌名` (artist and title)
                 let text = parts[0].clone();
                 let bracket_is_artist =
                     if is_channel(&text) { false } else { is_channel(&s) || at == 0 };
@@ -941,7 +947,7 @@ pub fn parse_title(raw: &str, uploader: Option<&str>) -> TitleGuess {
                 } else if let [a, t] = words[..]
                     && text.chars().any(is_cjk)
                 {
-                    // "歌手 歌名" or the other way round.
+                    // "歌手 歌名" (artist, then title) or the other way round.
                     if is_channel(a) || is_channel(t) {
                         let (a, t) = if is_channel(a) { (a, t) } else { (t, a) };
                         title = t.to_owned();
@@ -1037,7 +1043,8 @@ pub fn parse_title(raw: &str, uploader: Option<&str>) -> TitleGuess {
 mod tests {
     use super::*;
 
-    /// (video title, channel, expected title, expected artist, minimum confidence). All names are invented.
+    /// (video title, channel, expected title, expected artist, minimum confidence). All names are
+    /// invented.
     type Case = (&'static str, Option<&'static str>, &'static str, Option<&'static str>, f32);
 
     const CASES: &[Case] = &[

@@ -1,5 +1,5 @@
 import { Link, type PhoneMicState, type Wire } from './link';
-/** 連線放在背景執行緒：介面忙碌時聲音不會停。 */
+/** The connection lives in a background thread: audio does not stop when the interface is busy. */
 export type ToWorker =
   | { type: 'open'; url: string; rate: number; captureMs: number; port: MessagePort }
   | { type: 'close' };

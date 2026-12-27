@@ -1,7 +1,9 @@
-//! Reads the names of a song out of a video title, file name and description with a small language model.
+//! Reads the names of a song out of a video title, file name and description with a small language
+//! model.
 //!
-//! The text comes from strangers. Whatever it says, the answer can only be a [`TitleAnswer`]: names and
-//! search phrases copied from the text itself. Callers use them for searching and as suggestions, nothing else.
+//! The text comes from strangers. Whatever it says, the answer can only be a [`TitleAnswer`]: names
+//! and search phrases copied from the text itself. Callers use them for searching and as
+//! suggestions, nothing else.
 
 mod ground;
 mod server;
@@ -30,10 +32,12 @@ pub const RUNTIME_TASK: &str = "titles.runtime";
 /// Loading and warming up happen during the download as a rule, so they have a limit of their own.
 const READY: Duration =
     if cfg!(test) { Duration::from_millis(700) } else { Duration::from_secs(90) };
-/// The search for lyrics waits for the answer, so it is not worth more than this once the model is ready.
+/// The search for lyrics waits for the answer, so it is not worth more than this once the model is
+/// ready.
 const ANSWER: Duration =
     if cfg!(test) { Duration::from_millis(300) } else { Duration::from_secs(15) };
-/// On the CPU the model may stay loaded for the next song. On the GPU it leaves at once if no song is expected.
+/// On the CPU the model may stay loaded for the next song. On the GPU it leaves at once if no song
+/// is expected.
 const IDLE: Duration =
     if cfg!(test) { Duration::from_millis(600) } else { Duration::from_secs(90) };
 
@@ -170,7 +174,8 @@ const EXAMPLES: &[Example] = &[
 fn body(q: &TitleQuestion) -> Value {
     body_of(q.json())
 }
-/// Makes the server read the part that all questions share, which takes most of the time of the first one.
+/// Makes the server read the part that all questions share, which takes most of the time of the
+/// first one.
 fn warm_up() -> Value {
     let mut b = body_of(TitleQuestion { title: "-".into(), ..Default::default() }.json());
     b["max_tokens"] = 1.into();
@@ -329,8 +334,9 @@ impl TitleReader {
         self.live.lock().await.is_some()
     }
 
-    /// Loads the model for a title that comes later, so that it is ready by then. It uses the GPU only as long as
-    /// nobody else wants it, and moves to the CPU then. `None` if there is no model to load.
+    /// Loads the model for a title that comes later, so that it is ready by then. It uses the GPU
+    /// only as long as nobody else wants it, and moves to the CPU then. `None` if there is no model
+    /// to load.
     pub fn expect(self: &Arc<Self>) -> Option<Expected> {
         let (model, exe) = self.models()?;
         if !self.store.is_ready(&model.id) || !self.store.is_ready(&exe.id) {
@@ -376,8 +382,9 @@ impl TitleReader {
         true
     }
 
-    /// Fails with `Unsupported` when switched off and `ModelMissing` when not installed yet. If the user agreed to the
-    /// download and it was interrupted, it goes on in the background; the first songs do without.
+    /// Fails with `Unsupported` when switched off and `ModelMissing` when not installed yet. If the
+    /// user agreed to the download and it was interrupted, it goes on in the background; the first
+    /// songs do without.
     pub async fn read(&self, q: &TitleQuestion, ctx: &TaskCtx) -> Result<TitleAnswer> {
         let Some((model, exe)) = self.models() else {
             return Err(MlError::Unsupported("reading titles is off or not available here".into()));
@@ -461,8 +468,9 @@ impl TitleReader {
         }
     }
 
-    /// Fills the empty `slot` with a server that has read the shared part. True if the model is on the GPU.
-    /// With `yields` it leaves the GPU as soon as another task wants it, and goes on with the CPU.
+    /// Fills the empty `slot` with a server that has read the shared part. True if the model is on
+    /// the GPU. With `yields` it leaves the GPU as soon as another task wants it, and goes on with
+    /// the CPU.
     async fn start(
         &self,
         slot: &mut Option<Live>,
@@ -517,7 +525,8 @@ impl TitleReader {
         }
     }
 
-    /// Ends the process if nobody needs it: on the GPU now, on the CPU after `idle`, later if a song is expected.
+    /// Ends the process if nobody needs it: on the GPU now, on the CPU after `idle`, later if a
+    /// song is expected.
     async fn rest(&self, idle: Duration) {
         if self.waiting.load(SeqCst) > 0 {
             return;

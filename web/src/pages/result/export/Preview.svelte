@@ -12,7 +12,10 @@
   import { clock } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import { videoSync } from '../preview';
-  /** 和成品相同的預覽。只匯出一段時，播放列就是那一段，播完從頭重複。 */
+  /**
+   * Preview identical to the final output. When exporting only a clip, the playback bar covers that
+   * clip and repeats from the start.
+   */
   let {
     session: s,
     scene,
@@ -135,7 +138,7 @@
     if (playing) player.pause();
     else player.play();
   }
-  /** `ms` 限制在匯出的範圍裡。 */
+  /** `ms` is clamped to the export range. */
   export function seek(ms: number) {
     player.seek(Math.max(from, Math.min(cut ? to - 50 : to, ms)));
     pos = player.position;

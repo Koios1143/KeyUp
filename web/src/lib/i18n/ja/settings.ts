@@ -1012,7 +1012,10 @@ export default {
       tailscale_not_ready:
         'Tailscaleにログインしていないか、管理画面でHTTPS証明書が有効になっていません',
     },
-    /** 每個步驟一行。引號內是系統畫面上的名稱，請用該語言的系統實際顯示的文字。 */
+    /**
+     * One line per step. The quoted names are those on system screens; use the text the system
+     * actually shows in that language.
+     */
     steps: {
       ios: 'Safariでダウンロードリンクを開き、構成プロファイルのダウンロードを許可\n「設定」→「プロファイルがダウンロード済み」→「インストール」\n「設定」→「一般」→「情報」→「証明書信頼設定」で、この証明書をオン\nhttpsのURLを開き直す',
       android:

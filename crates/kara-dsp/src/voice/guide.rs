@@ -144,8 +144,8 @@ impl VoiceGuide {
             .map(|i| ((i % 12) as i32, i >= 12))
     }
 
-    /// Echo interval in real milliseconds at playback speed `rate`: the beat or a simple fraction or
-    /// multiple of it, whichever is a usable length.
+    /// Echo interval in real milliseconds at playback speed `rate`: the beat or a simple fraction
+    /// or multiple of it, whichever is a usable length.
     pub fn echo_ms(&self, rate: f32) -> Option<f32> {
         let mut ms = self.beat_ms? / rate.clamp(0.25, 4.0);
         while ms > 450.0 {

@@ -4,7 +4,10 @@
   import Button from '@/lib/ui/Button.svelte';
   import { checkConnection, type Finding } from './check';
 
-  /** 檢查這台裝置的連線並說明原因。`auto` 時一出現就開始；`code` 是要加入的房號。 */
+  /**
+   * Check this device's connection and explain why. With `auto`, starts as soon as it appears;
+   * `code` is the room code to join.
+   */
   let { code, auto = false }: { code?: string; auto?: boolean } = $props();
   let list = $state.raw<Finding[]>([]),
     phase = $state<'idle' | 'busy' | 'done'>('idle'),

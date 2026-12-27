@@ -72,12 +72,15 @@
       label: t(`settings.audio.monitor_${m}.l`),
       hint: t(`settings.audio.monitor_${m}.h`),
     });
-  /** 和遙控頁的防嘯叫是同一個設定。在本機房間裡以房間的狀態為準，其他人更改時這裡也會更新。 */
+  /**
+   * The same setting as howling prevention on the remote page. In a local room the room state is
+   * authoritative, so this also updates when someone else changes it.
+   */
   const guard = $derived(
     (room.room?.is_local && room.room.feedback ? room.room.feedback.setting : a.feedback_guard) ??
       null,
   );
-  /** 儲存後同步給這台裝置的瀏覽器引擎。 */
+  /** After saving, sync to this device's browser engine. */
   const save = async (audio: SettingsPatch['audio'], undo?: string) => {
     await store.save({ audio }, { undo });
     if (!native && store.s) mirror($state.snapshot(store.s.audio) as typeof a);

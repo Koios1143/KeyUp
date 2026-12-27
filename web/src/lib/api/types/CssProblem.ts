@@ -3,6 +3,6 @@ import type { CssRule } from "./CssRule";
 
 export type CssProblem = { line: number, column: number, rule: CssRule, 
 /**
- * 有問題的那一小段 
+ * The small piece that has the problem. 
  */
 text: string, };

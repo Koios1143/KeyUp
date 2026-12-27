@@ -7,7 +7,7 @@
   import Button from '@/lib/ui/Button.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Group from './Group.svelte';
-  /** 把預覽目前的一格存成圖片。 */
+  /** Save the current preview frame as an image. */
   let {
     session: s,
     disabled = false,

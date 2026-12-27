@@ -33,8 +33,8 @@ impl VramProbe for SystemVram {
 
 #[derive(Debug, Clone)]
 pub struct GateConfig {
-    /// Start as soon as this much is free, whatever the model asks for. `None` follows the model. From
-    /// `ModelSettings::start_vram_mb`.
+    /// Start as soon as this much is free, whatever the model asks for. `None` follows the model.
+    /// From `ModelSettings::start_vram_mb`.
     pub start_mb: Option<u32>,
     /// `false`: fail at once with `OutOfMemory` so that a CPU engine can take over.
     pub wait: bool,
@@ -95,8 +95,8 @@ impl GpuGate {
         v
     }
 
-    /// The GPU if it is free right now. For small work that can use the CPU instead of waiting, so a low limit set by
-    /// the user does not squeeze it in.
+    /// The GPU if it is free right now. For small work that can use the CPU instead of waiting, so
+    /// a low limit set by the user does not squeeze it in.
     pub async fn try_acquire(&self, model_mb: u32) -> Option<GpuPermit> {
         let permit = self.sem.clone().try_acquire_owned().ok()?;
         let (total, free) = self.vram().await?;
@@ -104,14 +104,15 @@ impl GpuGate {
             .then_some(GpuPermit { _permit: permit })
     }
 
-    /// Returns when a task waits for the GPU. Whoever keeps a model there just in case should then leave.
+    /// Returns when a task waits for the GPU. Whoever keeps a model there just in case should then
+    /// leave.
     pub async fn wanted(&self) {
         let mut q = self.queue.subscribe();
         let _ = q.wait_for(|n| *n > 0).await;
     }
 
-    /// Waits for the turn, then for `model_mb` of free VRAM. `own_mb` is what our own worker already
-    /// holds and will reuse or release itself, so it counts as free.
+    /// Waits for the turn, then for `model_mb` of free VRAM. `own_mb` is what our own worker
+    /// already holds and will reuse or release itself, so it counts as free.
     pub async fn acquire(&self, model_mb: u32, own_mb: u32, ctx: &TaskCtx) -> Result<GpuPermit> {
         self.turn(ctx).await?.room(model_mb, own_mb, ctx).await
     }
@@ -154,7 +155,8 @@ impl GpuTurn {
             // Read every round so that a settings change takes effect while waiting.
             let cfg = gate.config();
             let Some((total, free)) = gate.vram().await else {
-                // The driver answers late or not at all now and then. A GPU that never answered is not there.
+                // The driver answers late or not at all now and then. A GPU that never answered is
+                // not there.
                 missed += 1;
                 if !gate.seen.load(Relaxed) || missed > if cfg.wait { MISSES } else { 2 } {
                     return Err(MlError::OutOfMemory("no usable GPU".into()));
@@ -301,7 +303,8 @@ mod tests {
             Err(MlError::OutOfMemory(_))
         ));
     }
-    /// A limit below what the model asks for used to be ignored, so an 8 GB card could wait forever.
+    /// A limit below what the model asks for used to be ignored, so an 8 GB card could wait
+    /// forever.
     #[tokio::test]
     async fn the_user_decides_when_to_start() {
         let at = |start_mb, free| {

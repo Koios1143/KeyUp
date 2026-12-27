@@ -1,7 +1,8 @@
-//! 每個連線的送出佇列。慢的用戶端只影響自己：
-//! - 房間狀態與播放位置只留最新一份
-//! - 音高、即時分數塞滿就丟
-//! - 其餘訊息塞滿代表對方已經跟不上，直接斷線讓它重連取得完整狀態
+//! The send queue of each connection. A slow client only affects itself:
+//! - only the latest room state and playback position are kept
+//! - pitch and live scores are dropped when full
+//! - a full queue of other messages means the peer can no longer keep up, so it is disconnected to
+//!   reconnect and fetch the full state
 use axum::extract::ws::Utf8Bytes;
 use kara_core::{ErrorCode, ServerMessage};
 use std::sync::Mutex;
@@ -22,7 +23,7 @@ pub struct Outbox {
     control: mpsc::Sender<Utf8Bytes>,
     lossy: mpsc::Sender<Utf8Bytes>,
     pub closed: CancellationToken,
-    /** 關閉連線時告訴對方的原因 */
+    /** The reason told to the peer when closing the connection */
     reason: Mutex<Option<ErrorCode>>,
 }
 pub struct Drain {
@@ -57,7 +58,8 @@ pub fn channel(parent: &CancellationToken) -> (std::sync::Arc<Outbox>, Drain) {
 }
 impl Outbox {
     pub fn room(&self, m: Utf8Bytes) {
-        // 完整狀態已包含 transport，較舊的 transport 不能排在它後面。
+        // The full state already includes transport, so an older transport must not be queued after
+        // it.
         let mut l = self.latest.lock().unwrap_or_else(|e| e.into_inner());
         l.room = Some(m);
         l.transport = None;
@@ -79,13 +81,13 @@ impl Outbox {
     pub fn close(&self) {
         self.closed.cancel();
     }
-    /// 說明原因後關閉。
+    /// State the reason, then close.
     pub fn dismiss(&self, e: kara_core::ApiError) {
         *self.reason.lock().unwrap_or_else(|x| x.into_inner()) = Some(e.code);
         self.control(encode(&ServerMessage::Error { error: e }));
         self.close();
     }
-    /// WebSocket 關閉碼與原因。
+    /// The WebSocket close code and reason.
     pub fn farewell(&self) -> (u16, String) {
         match *self.reason.lock().unwrap_or_else(|x| x.into_inner()) {
             Some(c) => (close_code(c), crate::db::enum_str(&c)),
@@ -93,7 +95,8 @@ impl Outbox {
         }
     }
 }
-/// 用戶端據此決定要不要自動重連：4401 重新登入，4403 與 4410 不要重連。
+/// The client uses this to decide whether to reconnect automatically: 4401 means sign in again,
+/// 4403 and 4410 mean do not reconnect.
 pub fn close_code(c: ErrorCode) -> u16 {
     match c {
         ErrorCode::Unauthorized => 4401,
@@ -106,7 +109,7 @@ impl Drain {
     pub fn farewell(&self) -> (u16, String) {
         self.out.farewell()
     }
-    /// 下一則要送的訊息；連線該關閉時回傳 None。
+    /// The next message to send; returns None when the connection should close.
     pub async fn next(&mut self) -> Option<Utf8Bytes> {
         loop {
             if let Ok(m) = self.control.try_recv() {
@@ -123,7 +126,7 @@ impl Drain {
             }
             tokio::select! {
                 biased;
-                // 關閉前已經排進來的說明要送完。
+                // Explanations queued before closing must be sent out.
                 _ = self.out.closed.cancelled() => return self.control.try_recv().ok(),
                 m = self.control.recv() => return m,
                 _ = self.out.wake.notified() => {}

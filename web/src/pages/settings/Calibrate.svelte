@@ -25,7 +25,10 @@
     result = $state<Result | null>(null),
     failed = $state<string | null>(null),
     ctl: AbortController | null = null;
-  /** 可以用來校正的麥克風。收現場聲音時手機優先，因為評分用的就是它。手機只有在主機播放時才能校正。 */
+  /**
+   * Microphones usable for calibration. When capturing room sound, phones come first because
+   * scoring uses them. A phone can only be calibrated while the host is playing.
+   */
   const phones = $derived(
     native && room.room?.is_local
       ? room.room.phone_mics.map((p) => {

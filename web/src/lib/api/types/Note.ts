@@ -3,10 +3,10 @@ import type { Part } from "./Part";
 
 export type Note = { start_ms: number, end_ms: number, 
 /**
- * 可含小數。
+ * May include fractions.
  */
 midi: number, part: Part, 
 /**
- * 對應的字：`lines[line].tokens[token]`。
+ * The corresponding character: `lines[line].tokens[token]`.
  */
 line?: number | null, token?: number | null, confidence: number, };

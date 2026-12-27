@@ -71,7 +71,7 @@
     menu = $state<string | null>(null),
     picking = $state(false),
     sel = $state.raw<Set<string>>(new Set());
-  /** 加入其他歌單或匯出的對象。null 為整張。 */
+  /** The items to add to another playlist or export. Null means the whole list. */
   let target = $state.raw<PlaylistItem[]>([]);
   const me = $derived(session.me?.profile),
     member = $derived(!!me && me.role !== 'guest'),
@@ -137,7 +137,7 @@
     };
   });
 
-  /** 先更新畫面再送出；失敗時重新讀取。 */
+  /** Update the screen first, then send; reload on failure. */
   async function change(next: PlaylistItem[], send: () => Promise<unknown>) {
     if (!list) return false;
     list = { ...list, items: next };
@@ -202,7 +202,10 @@
         : undefined,
     );
   }
-  /** 重新加入並放回原位。加入者與加入時間會是現在。 */
+  /**
+   * Adds them again and puts them back in place. The added-by user and time will be the current
+   * ones.
+   */
   async function restore(id: string, which: PlaylistItem[], before: PlaylistItem[]) {
     try {
       let l: Playlist | null = null;
@@ -238,7 +241,7 @@
     }
     if (blocked()) return;
     busy = true;
-    // 插播一律排到最前面，反過來送出才會維持順序。
+    // "Play next" always goes to the very front, so send in reverse to keep the order.
     await queue.addMany(l.length, () => {
       for (const i of next ? l.toReversed() : l)
         room.send({

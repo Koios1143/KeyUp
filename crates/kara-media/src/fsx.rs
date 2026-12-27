@@ -19,7 +19,8 @@ pub fn safe_name(raw: &str) -> String {
         || (stem.len() == 4
             && (stem.starts_with("COM") || stem.starts_with("LPT"))
             && stem.as_bytes()[3].is_ascii_digit());
-    // IDs that differ only in letter case are different videos, but one folder on Windows and macOS.
+    // IDs that differ only in letter case are different videos, but one folder on Windows and
+    // macOS.
     let ambiguous = clean.chars().any(|c| c.is_ascii_uppercase());
     if clean == raw && !clean.is_empty() && !reserved && !ambiguous && clean.len() <= 64 {
         return clean.to_owned();

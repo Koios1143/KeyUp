@@ -1,4 +1,7 @@
-<!-- 待唱清單整頁顯示，手機的分頁用。電腦在播放列開啟同一份清單。 -->
+<!--
+  The queue as a full page, used by the phone tab. On a computer the playback bar opens the same
+  list.
+-->
 <script lang="ts">
   import { onMount } from 'svelte';
   import Queue from '@/app/Queue.svelte';
@@ -7,7 +10,7 @@
   import { room } from '@/lib/state/room.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
   import Refused from '../room/Refused.svelte';
-  /** 從點歌面板的「選演唱者」過來時，直接打開那一首。 */
+  /** When coming from "choose singers" in the request panel, open that song directly. */
   const item = router.query.get('item'),
     n = $derived(room.queue.length),
     max = $derived(room.room?.party?.max_queue ?? null);
@@ -48,7 +51,7 @@
   p {
     font-weight: 700;
   }
-  /* 手機的分頁列與播放列在下面 */
+  /* On phones the tab bar and playback bar are at the bottom. */
   @media (max-width: 759px) {
     .page {
       --dock: calc(68px + env(safe-area-inset-bottom));

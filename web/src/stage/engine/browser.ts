@@ -42,7 +42,10 @@ const DEFAULT_TUNE: Tune = {
   fillIn: false,
   voice: null,
 };
-/** 與原生引擎相同的選擇順序：伴奏＋主唱＋和聲，其次伴奏＋人聲，最後原曲。 */
+/**
+ * The same selection order as the native engine: backing track + lead vocals + backing vocals, then
+ * backing track + vocals, and finally the original.
+ */
 export function pickStems(song: Song): [Asset | null, Asset | null, Asset | null] | null {
   const s = song.stems;
   if (s.instrumental)
@@ -54,7 +57,10 @@ export function pickStems(song: Song): [Asset | null, Asset | null, Asset | null
   return s.original ? [s.original, null, null] : null;
 }
 
-/** 導唱只播其中一人時，代替主唱的那一軌。只有男女分得開的歌才有。 */
+/**
+ * The track that replaces the lead vocals when the guide vocals play only one person. Only songs
+ * where male and female can be separated have it.
+ */
 export const soloStem = (song: Song, voice: GuideVoice | null | undefined): Asset | null => {
   const s = song.stems;
   return (voice && s.instrumental && s.male && s.female && s[voice]) || null;
@@ -62,12 +68,15 @@ export const soloStem = (song: Song, voice: GuideVoice | null | undefined): Asse
 const linear = (a: Asset | null) =>
   a ? 10 ** (Math.max(-40, Math.min(24, a.gain_db || 0)) / 20) : 0;
 
-/** 評分模組多久沒有回答就放棄成績。下一首歌不能因此卡住。 */
+/**
+ * How long the scoring module may stay silent before the score is given up. The next song must not
+ * be held up by it.
+ */
 const FINISH_MS = 5000;
-/** 這個人在這首歌裡固定的代號，換麥克風時不變。 */
+/** This person's fixed id within the song, unchanged when the microphone changes. */
 export const singerKey = (s: Singer) => [s.part, s.profile?.id ?? '', s.memberId ?? ''].join('|');
 
-/** 瀏覽器播放引擎。聲音、麥克風與評分都在這台裝置上完成。 */
+/** Browser playback engine. Audio, microphones and scoring are all handled on this device. */
 export class BrowserEngine implements StageEngine {
   readonly kind = 'browser' as const;
   get fx() {
@@ -95,7 +104,10 @@ export class BrowserEngine implements StageEngine {
   private gains: [number, number, number] = [1, 1, 1];
   private guide: number | null = null;
   private streams = 0;
-  /** 主唱那一軌現在是哪個檔案；`busy` 是第一次還沒讀完，`off` 是換檔案時先靜音。 */
+  /**
+   * Which file the lead vocal track currently is; `busy` means the first load has not finished,
+   * `off` mutes it while swapping files.
+   */
   private lead: { path: string | null; busy: boolean; off: boolean; swap: AbortController | null } =
     { path: null, busy: false, off: false, swap: null };
   private abort: AbortController | null = null;
@@ -103,7 +115,8 @@ export class BrowserEngine implements StageEngine {
   private source: {
     src: SongSource;
     opts: LoadOptions;
-    /** 音訊引擎就緒前先記著，就緒後一次送出 */ up: boolean;
+    /** Held until the audio engine is ready, then sent all at once */
+    up: boolean;
   } | null = null;
   private jobs = new Map<number, (v: unknown) => void>();
   private serial = 0;
@@ -120,7 +133,8 @@ export class BrowserEngine implements StageEngine {
   broken = false;
 
   constructor() {
-    // 固定 48 kHz：與歌曲包相同，分段解碼才不會在接縫重新取樣
+    // Fixed at 48 kHz: the same as the song package, so chunked decoding does not resample at the
+    // seams.
     this.ctx = new AudioContext({ sampleRate: SR, latencyHint: 'interactive' });
     this.master = this.ctx.createGain();
     this.master.connect(this.ctx.destination);
@@ -189,7 +203,7 @@ export class BrowserEngine implements StageEngine {
     return this.events.on(type, fn);
   }
 
-  // ---- 來自音訊執行緒 ----
+  // ---- From the audio thread ----
   private fromPlayer(m: FromPlayer) {
     if (m.t === 'mark') {
       this.time.push(m.mark);
@@ -211,7 +225,7 @@ export class BrowserEngine implements StageEngine {
         this.events.emit('ended', {});
       }, this.roundTrip() + 200);
       this.timers.add(id);
-    } // 最後一個音還在路上
+    } // The last note is still on its way.
   }
   private fromWorker(m: FromWorker) {
     if (m.t === 'pitch') this.events.emit('pitch', { part: m.part, frames: m.frames, local: true });
@@ -222,7 +236,10 @@ export class BrowserEngine implements StageEngine {
     else if (m.t === 'voices') this.jobs.get(m.id)?.(m.list);
     else if (m.t === 'calibrated') this.jobs.get(m.id)?.(m.result);
   }
-  /** 請 Worker 做一件事並等結果；Worker 載入失敗或太久沒有回答時得到 null。 */
+  /**
+   * Ask the Worker to do something and wait for the result; null when the Worker fails to load or
+   * takes too long to answer.
+   */
   private ask<T>(m: (id: number) => ToWorker, ms: number): Promise<T | null> {
     if (this.deaf || this.dead) return Promise.resolve(null);
     const id = ++this.serial;
@@ -241,15 +258,18 @@ export class BrowserEngine implements StageEngine {
     });
   }
 
-  // ---- 時鐘 ----
-  /** 校正量到、但瀏覽器不知道的延遲（秒），例如電視。歌詞與影片也跟著晚這麼多。 */
+  // ---- Clock ----
+  /**
+   * Latency (seconds) that calibration measured but the browser does not know about, such as a TV.
+   * Lyrics and video are delayed by this much too.
+   */
   private hidden() {
     const c = this.micOpts.roundTripMs;
     if (c === null) return 0;
     const ms = c - this.estimate();
     return ms > 30 ? Math.min(ms, 400) / 1000 : 0;
   }
-  /** 喇叭此刻播出的 context 時間（秒）。 */
+  /** The context time (seconds) the speakers are playing right now. */
   private now(): number {
     return this.device() - this.hidden();
   }
@@ -274,7 +294,10 @@ export class BrowserEngine implements StageEngine {
   get playing() {
     return this.time.rate(this.now()) > 0;
   }
-  /** 唱出的聲音與當時聽到的伴奏相差多少毫秒。已校正就用校正值，否則用瀏覽器回報值估計。 */
+  /**
+   * How many milliseconds the sung voice differs from the backing track heard at the time. Uses the
+   * calibrated value when available, otherwise estimates from what the browser reports.
+   */
   roundTrip() {
     return this.micOpts.roundTripMs ?? this.estimate();
   }
@@ -301,7 +324,7 @@ export class BrowserEngine implements StageEngine {
     this.play({ t: 'tap', on: bleed });
   }
 
-  // ---- 歌曲 ----
+  // ---- Songs ----
   async load(src: SongSource, opts: LoadOptions): Promise<void> {
     this.unload();
     this.speak();
@@ -445,7 +468,7 @@ export class BrowserEngine implements StageEngine {
     this.patch({ status: 'empty', loaded: 0, buffering: false });
   }
 
-  // ---- 控制 ----
+  // ---- Control ----
   setTune(p: Partial<Tune>) {
     const old = this.tune,
       t = (this.tune = { ...old, ...p });
@@ -461,7 +484,10 @@ export class BrowserEngine implements StageEngine {
     if (t.playing !== old.playing && this.state.status === 'ready')
       this.play({ t: t.playing ? 'play' : 'pause' });
   }
-  /** 換成只播一個人（或換回來）：先靜音，把主唱那一軌的內容換掉，再恢復音量。伴奏不中斷。 */
+  /**
+   * Switch to playing only one person (or back): mute first, replace the content of the lead vocal
+   * track, then restore the volume. The backing track is not interrupted.
+   */
   private voice() {
     const song = this.source?.src.song,
       now = this.lead;
@@ -475,7 +501,7 @@ export class BrowserEngine implements StageEngine {
     }
     now.off = true;
     this.mixer();
-    if (now.busy) return; // 讀完後會再來一次
+    if (now.busy) return; // Runs again after loading finishes.
     now.swap?.abort();
     const swap = (now.swap = new AbortController()),
       { signal } = swap;
@@ -529,7 +555,7 @@ export class BrowserEngine implements StageEngine {
     this.guide = level;
     this.mixer();
   }
-  /** 喇叭裝置；瀏覽器不支援時忽略。 */
+  /** Speaker device; ignored when the browser does not support it. */
   async setOutput(id: string | null | undefined) {
     const c = this.ctx as AudioContext & { setSinkId?(id: string): Promise<void> };
     await c.setSinkId?.(id ?? '').catch((e) => console.warn('[stage] output device', e));
@@ -581,11 +607,11 @@ export class BrowserEngine implements StageEngine {
     return this.ask<Voiced[]>((id) => ({ t: 'voices', id }), FINISH_MS).then((r) => r ?? []);
   }
 
-  // ---- 麥克風 ----
+  // ---- Microphone ----
   get micOptions() {
     return this.micOpts;
   }
-  /** 房間的防嘯叫設定。 */
+  /** The room's howling prevention setting. */
   setGuard(room: boolean | null) {
     this.mics.setGuard(room);
   }
@@ -596,7 +622,10 @@ export class BrowserEngine implements StageEngine {
     };
     this.mics.setFx(index, fx);
   }
-  /** 修音與和聲跟著每位歌手自己要唱的旋律；對唱時不會被拉到對方的音。 */
+  /**
+   * Pitch correction and harmony follow the melody each singer is to sing; in a duet they are not
+   * pulled toward the other part's notes.
+   */
   private songFx(chart: Chart | null) {
     const song = this.source?.src.song,
       base = { key: song?.musical_key ?? null, bpm: song?.bpm ?? null },
@@ -621,11 +650,14 @@ export class BrowserEngine implements StageEngine {
     await this.mics.apply(o);
     this.options();
   }
-  /** 加上效果的本機麥克風，給 WebRTC 傳送。 */
+  /** The local microphone with effects applied, for sending over WebRTC. */
   micStream(index = 0) {
     return this.mics.stream(index);
   }
-  /** 從喇叭播放測試音並用麥克風收回，量出來回延遲。 */
+  /**
+   * Play test tones from the speakers and capture them with the microphone to measure round-trip
+   * latency.
+   */
   calibrate(mic = 0): Promise<Calibration> {
     const c = chirp(SR),
       b = this.ctx.createBuffer(1, c.length, SR);
@@ -644,7 +676,7 @@ export class BrowserEngine implements StageEngine {
     ).then((r) => r ?? { roundTripMs: 0, confidence: 0 });
   }
 
-  // ---- 遠端歌手與線上同步 ----
+  // ---- Remote singers and online sync ----
   pushPitch(part: Part, frames: PitchFrame[]) {
     if (frames.some((f) => f.midi != null)) this.work({ t: 'voiced', part, at: performance.now() });
     this.events.emit('pitch', { part, frames, local: false });
@@ -652,11 +684,18 @@ export class BrowserEngine implements StageEngine {
   pushLive(score: LiveScore) {
     this.events.emit('live', { score, local: false });
   }
-  /** 其他人的歌聲接到這裡，音量跟著混音的麥克風走。延遲補償由 WebRTC 端處理。 */
+  /**
+   * Other people's voices connect here, and their volume follows the microphones in the mix.
+   * Latency compensation is handled on the WebRTC side.
+   */
   audio() {
     return { context: this.ctx, destination: this.chorus as AudioNode };
   }
-  /** 把外部音訊（例如手機麥克風的 WebRTC 串流）當成一支麥克風來偵測音高與評分。`latencyMs` 為開口到抵達這裡的時間。回傳移除函式。 */
+  /**
+   * Treat external audio (such as a phone microphone's WebRTC stream) as a microphone for pitch
+   * detection and scoring. `latencyMs` is the time from singing to arriving here. Returns a remove
+   * function.
+   */
   async addMicStream(index: number, stream: MediaStream, latencyMs: () => number) {
     await this.ready;
     const source = this.ctx.createMediaStreamSource(stream),
@@ -670,7 +709,8 @@ export class BrowserEngine implements StageEngine {
       el = new Audio();
     el.srcObject = stream;
     el.muted = true;
-    void el.play().catch(() => {}); // Chromium 需要有元素在播放，遠端串流才會有聲音
+    // Chromium needs an element to be playing for a remote stream to produce sound.
+    void el.play().catch(() => {});
     source.connect(tap);
     tap.port.postMessage({ port: ch.port1 }, [ch.port1]);
     this.work({ t: 'mic', index, port: ch.port2 }, [ch.port2]);
@@ -700,7 +740,10 @@ export class BrowserEngine implements StageEngine {
   setPlaybackDelay(ms: number) {
     this.delay = Math.max(0, ms);
   }
-  /** 跟隨外部時鐘（線上房間）。傳入回傳目標位置的函式；null 為自己當時鐘。 */
+  /**
+   * Follow an external clock (online room). Pass a function returning the target position; null
+   * makes this its own clock.
+   */
   follow(clock: (() => number) | null) {
     this.clock = clock;
     clearInterval(this.follower);

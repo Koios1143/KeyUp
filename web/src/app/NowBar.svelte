@@ -12,7 +12,7 @@
   let open = $state(false);
   let p = $state(0);
   const cur = $derived(room.current);
-  /** 清單空了仍可查看紀錄與復原。 */
+  /** History and undo remain available when the queue is empty. */
   const any = $derived(
     !!cur || room.queue.length > 0 || !!room.room?.history.length || !!room.room?.can_undo,
   );
@@ -20,7 +20,7 @@
     void router.path;
     open = false;
   });
-  // F8 或手把的檢視鍵開關清單。
+  // F8 or the gamepad's view button toggles the queue.
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== 'F8') return;
     const top = document.querySelectorAll('dialog[open]').length;
@@ -165,7 +165,7 @@
     .bar i {
       top: auto;
       bottom: 0;
-    } /* 手機的分頁就有待唱清單 */
+    } /* On phones, the tabs already include the queue */
     .wide,
     .q {
       display: none;

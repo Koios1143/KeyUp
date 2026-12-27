@@ -1,4 +1,7 @@
-/** 匯出畫面的選擇：要什麼成品、哪一段、影片外觀、音量，和每個人的聲音。記在這台裝置。 */
+/**
+ * Choices on the export screen: what output, which segment, video look, volumes and each person's
+ * voice. Remembered on this device.
+ */
 import type { TakeFormat } from '@/lib/api/types/TakeFormat';
 import type { Take } from '@/lib/api/types/Take';
 import type { TakeMix } from '@/lib/api/types/TakeMix';
@@ -7,47 +10,71 @@ import { fromDb } from './envelope';
 import type { Cut, Range } from './range';
 import type { Res, Shape } from './timing';
 
-/** 整首歌的影片、一小段影片，或只有聲音。 */
+/** A video of the whole song, a short video clip, or audio only. */
 export type Kind = 'song' | 'clip' | 'sound';
-/** 歌詞大小；null 是和舞台相同。 */
+/** Lyric size; null is the same as the stage. */
 export type Size = 'small' | 'medium' | 'large';
-/** 歌詞的位置。並排是左邊畫面、右邊歌詞，只有橫式放得下。 */
+/**
+ * Lyrics position. Side by side is picture on the left and lyrics on the right, which fits only
+ * landscape.
+ */
 export type Place = 'bottom' | 'middle' | 'side';
-/** 自動是影片或封面；模糊只留顏色；自己的圖片存在這個瀏覽器（`backdrop.svelte.ts`）。 */
+/**
+ * Auto is the video or cover; blur keeps only the colors; your own picture is stored in this
+ * browser (`backdrop.svelte.ts`).
+ */
 export type Back = 'auto' | 'blur' | 'own';
 export type Look = {
   shape: Shape;
   size: Size | null;
   place: Place;
-  /** 羅馬拼音；null 是和舞台相同 */ roman: boolean | null;
-  /** 已經有假名讀音的字也標羅馬拼音 */ both: boolean;
+  /** Romaji; null is the same as the stage */
+  roman: boolean | null;
+  /** Also show romaji for words that already have a kana reading */
+  both: boolean;
   back: Back;
-  /** 自己的圖片壓暗多少，0–`MAX_DIM` */ dim: number;
-  /** 歌手卡片 */ card: boolean;
-  /** 音高線 */ lane: boolean;
-  /** 分數 */ score: boolean;
-  /** 結尾成績 */ end: boolean;
+  /** How much to darken your own picture, 0 to `MAX_DIM` */
+  dim: number;
+  /** Singer cards */
+  card: boolean;
+  /** Pitch guide */
+  lane: boolean;
+  /** Score */
+  score: boolean;
+  /** Ending results */
+  end: boolean;
   res: Res;
   fps: 30 | 60;
 };
-/** 音量都是倍率；`fill` 是沒有錄音的句子用原唱補上。 */
+/** Volumes are multipliers; `fill` fills lines without a recording with the original vocals. */
 export type Levels = { instrumental: number; backing: number; lead: number; fill: boolean };
-/** `level` 1 是伺服器建議的音量（`gain_db`）。`delay` 正值讓歌聲晚一點，毫秒。 */
+/**
+ * `level` 1 is the volume suggested by the server (`gain_db`). Positive `delay` makes the voice
+ * later, in milliseconds.
+ */
 export type VoiceSet = { level: number; mute: boolean; delay: number; fx: 'same' | BuiltIn };
-/** 整首與片段各自記得的形狀、結尾與歌詞位置；其他外觀共用。 */
+/**
+ * Shape, ending and lyrics position remembered separately for whole songs and clips; the rest of
+ * the look is shared.
+ */
 export type Form = Pick<Look, 'shape' | 'end' | 'place'>;
 export type Still = 'png' | 'jpeg';
 export type Choices = {
   kind: Kind;
-  /** 目前的外觀，已經套用 `forms` */ look: Look;
+  /** The current look, with `forms` already applied */
+  look: Look;
   forms: Record<'song' | 'clip', Form>;
   levels: Levels;
   voices: Record<string, VoiceSet>;
-  /** 這次演唱每種成品選的範圍；null 是整首，沒有的還沒選過 */ ranges: Partial<
-    Record<Kind, Range | null>
-  >;
-  /** 剪開的兩端淡入淡出 */ fade: boolean;
-  /** 只有聲音時的格式 */ format: TakeFormat;
+  /**
+   * The range chosen for each output kind of this performance; null is the whole song, absent means
+   * not chosen yet
+   */
+  ranges: Partial<Record<Kind, Range | null>>;
+  /** Fades at the cut ends */
+  fade: boolean;
+  /** Format for audio only */
+  format: TakeFormat;
   still: Still;
 };
 
@@ -77,7 +104,7 @@ export const MAX_LEVEL = 1.5,
   MAX_DELAY = 500,
   MAX_DIM = 0.8;
 export const SCALE: Record<Size, number> = { small: 0.8, medium: 1, large: 1.25 };
-/** 舞台的大小最接近哪一個。 */
+/** Which one is closest to the stage's size. */
 export const sizeNear = (scale: number): Size =>
   scale < 0.9 ? 'small' : scale > 1.12 ? 'large' : 'medium';
 export const placeOf = (l: Pick<Look, 'place' | 'shape'>): Place =>
@@ -159,7 +186,7 @@ const read = (k: string): unknown => {
     try {
       localStorage.setItem(k, JSON.stringify(v));
     } catch {
-      /* 私密瀏覽或空間不足 */
+      /* Private browsing or out of space */
     }
   };
 const takes = (): Saved => {
@@ -181,7 +208,10 @@ export function defaults(take: Pick<Take, 'voices'>, kind: Kind = 'song'): Choic
     voices: Object.fromEntries(take.voices.map((v) => [v.performance_id, { ...DEFAULT_VOICE }])),
   };
 }
-/** 外觀與伴奏的音量每次都沿用；範圍與每個人的調整只屬於那一次演唱。 */
+/**
+ * Look and backing volumes carry over every time; the range and each person's adjustments belong
+ * only to that performance.
+ */
 export function restore(take: Pick<Take, 'id' | 'voices'>): Choices {
   const g = read(KEY) as
       | (Loose<Omit<Choices, 'look' | 'levels' | 'forms'>> & {

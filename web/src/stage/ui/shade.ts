@@ -1,8 +1,20 @@
-/** 背景上的明暗。整體壓暗、上下緣、音高區與影片字幕合成同一層漸層，只需要混色一次。 */
+/**
+ * Shading over the background. Overall dimming, top and bottom edges, pitch area and video
+ * subtitles are combined into one gradient layer, so blending happens only once.
+ */
 export type ShadeOptions = {
-  /** 整體壓暗 0–1 */ dim: number;
-  /** 音高區的上緣與高度（畫面比例），沒有顯示時為 null */ lane: { y: number; h: number } | null;
-  /** 壓暗影片裡原有的字幕：從這個高度（通常是歌詞的上緣）到畫面底部 */ strip: number | null;
+  /** Overall dimming 0–1 */
+  dim: number;
+  /** Top edge and height of the pitch area (fractions of the screen), null when not shown */
+  lane: {
+    y: number;
+    h: number;
+  } | null;
+  /**
+   * Dim subtitles already in the video: from this height (usually the top of the lyrics) to the
+   * bottom of the screen
+   */
+  strip: number | null;
 };
 const EDGE = [
   [0, 0.42],
@@ -11,7 +23,7 @@ const EDGE = [
   [0.72, 0.34],
   [1, 0.58],
 ] as const;
-/** 影片字幕通常落在最下面約五分之一。 */
+/** Video subtitles usually fall in roughly the lowest fifth. */
 export const STRIP = 0.77;
 const smooth = (a: number, b: number, x: number) => {
   const k = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -25,7 +37,7 @@ function edge(y: number): number {
   }
   return EDGE[EDGE.length - 1][1];
 }
-/** 某個高度（0 上緣，1 下緣）的不透明度。 */
+/** Opacity at a given height (0 top edge, 1 bottom edge). */
 export function shadeAt(o: ShadeOptions, y: number): number {
   const l = o.lane,
     band = l

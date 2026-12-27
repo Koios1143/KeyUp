@@ -1,5 +1,5 @@
-//! 從 kara-core 的 `model!` 宣告產生 JSON Schema，供 OpenAPI 文件使用。
-//! 這樣文件永遠跟型別一致，不需要在 kara-core 加相依。
+//! Generates JSON Schema from the `model!` declarations in kara-core, for the OpenAPI document.
+//! This keeps the document consistent with the types without adding a dependency to kara-core.
 use proc_macro2::{TokenStream, TokenTree};
 use serde_json::{Map, Value, json};
 use std::{env, fs, path::Path};
@@ -10,7 +10,7 @@ fn main() {
     let src = Path::new(&root).join("../kara-core/src");
     println!("cargo:rerun-if-changed={}", src.display());
     println!("cargo:rerun-if-changed=build.rs");
-    // rust-embed 在 release 會內嵌這個資料夾；它可能還不存在。
+    // rust-embed embeds this folder in release builds; it may not exist yet.
     println!("cargo:rerun-if-changed={}", Path::new(&root).join("../../web/dist").display());
 
     let mut schemas = Map::new();
@@ -56,7 +56,10 @@ fn main() {
                         };
                         schemas.insert(e.ident.to_string(), described(v, &e.attrs));
                     }
-                    _ => println!("cargo:warning=無法解析 {} 內的 model! 宣告", f.display()),
+                    _ => println!(
+                        "cargo:warning=cannot parse a model! declaration in {}",
+                        f.display()
+                    ),
                 }
             }
         }
@@ -65,7 +68,7 @@ fn main() {
     fs::write(out, Value::Object(schemas).to_string()).expect("write schemas.json");
 }
 
-/// `pub union X` → `pub enum X`，並回報是否為 union。
+/// `pub union X` → `pub enum X`, and reports whether it was a union.
 fn normalise(ts: TokenStream) -> (TokenStream, bool) {
     let mut union = false;
     let out = ts

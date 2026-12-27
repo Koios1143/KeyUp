@@ -9,7 +9,10 @@
   import type { FxFeature } from '@/lib/ui/voice-fx/fx';
   import VoiceFxPanel from '@/lib/ui/voice-fx/VoiceFxPanel.svelte';
   import type { MicSetup } from '../engine/mics';
-  /** 這台裝置的一支麥克風：裝置、音量、效果與收音選項。舞台的麥克風面板和選歌頁的側邊面板共用。 */
+  /**
+   * One microphone of this device: device, volume, effects and capture options. Shared by the
+   * stage's microphone panel and the side panel of the song selection page.
+   */
   type Props = {
     index: number;
     mic: MicSetup;
@@ -18,9 +21,11 @@
     available: readonly FxFeature[];
     monitor?: MonitorMode;
     compact?: boolean;
-    /** 目前狀態 */ note?: string;
+    /** Current status */
+    note?: string;
     bad?: boolean;
-    /** 音量表 */ meter: Snippet;
+    /** Level meter */
+    meter: Snippet;
     onedit: (p: Partial<MicSetup>, later?: boolean) => void;
     onfx: (fx: VoiceFx) => void;
     onremove: () => void;

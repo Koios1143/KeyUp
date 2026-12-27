@@ -1,4 +1,7 @@
-<!-- 清單右邊唯一的按鈕：還沒點是白色的「點歌」；點過之後寫排在第幾首，按了可以取消或調整。 -->
+<!--
+  The only button on the right of the list: a white "Request" before requesting; afterwards it shows
+  the position in the queue, and pressing it allows canceling or adjusting.
+-->
 <script lang="ts">
   import { ordered } from '@/app/queue/ordered.svelte';
   import type { Spot } from '@/app/queue/spots';
@@ -16,7 +19,8 @@
     disabled?: boolean;
     busy?: boolean;
     onadd: () => void;
-    /** 按「第 N 首」時，預設打開它的面板 */ onspot?: () => void;
+    /** Pressing "number N" opens its panel by default */
+    onspot?: () => void;
   } = $props();
 </script>
 
@@ -60,7 +64,7 @@
       transform 0.18s var(--ease);
     position: relative;
   }
-  /* 看起來小一點，但按得到的範圍有 44px */
+  /* Looks smaller, but the tappable area is 44px. */
   button::after {
     content: '';
     position: absolute;

@@ -1,12 +1,16 @@
-/** 影片自己的背景圖片。只留在這個瀏覽器（IndexedDB），不上傳；每首歌共用同一張。 */
+/**
+ * The video's own background picture. Kept only in this browser (IndexedDB), never uploaded; all
+ * songs share the same one.
+ */
 const DB = 'kara_export',
   STORE = 'pictures',
   KEY = 'back';
-/** 長邊最多這麼大，影片用不到更多。 */
+/** Maximum length of the long side; video has no use for more. */
 export const MAX_SIDE = 2560;
 const MAX_BYTES = 80e6;
 export type PicFail =
-  /** 不是瀏覽器看得懂的圖片，或檔案壞了 */ 'unreadable' | /** 太大，打不開 */ 'big';
+  | /** Not an image the browser understands, or the file is broken */ 'unreadable'
+  | /** Too large to open */ 'big';
 export class PicError extends Error {
   constructor(
     public code: PicFail,
@@ -15,7 +19,7 @@ export class PicError extends Error {
     super(code, { cause });
   }
 }
-/** 縮小到長邊不超過 `max`；本來就小的不放大。 */
+/** Shrink so the long side does not exceed `max`; smaller ones are not enlarged. */
 export function shrink(w: number, h: number, max = MAX_SIDE): [number, number] {
   const k = Math.min(1, max / Math.max(w, h));
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
@@ -45,7 +49,7 @@ async function store<T>(
   }
 }
 
-/** 解碼、轉正、縮小，存成 JPEG；透明的地方變成黑色。 */
+/** Decode, rotate upright, shrink and save as JPEG; transparent areas become black. */
 async function convert(file: Blob): Promise<Blob> {
   if (file.size > MAX_BYTES) throw new PicError('big');
   const src = await createImageBitmap(file).catch((e) => {
@@ -70,7 +74,7 @@ async function convert(file: Blob): Promise<Blob> {
 class Backdrop {
   pic = $state.raw<ImageBitmap | null>(null);
   private asked = false;
-  /** 第一次打開匯出畫面時讀取。 */
+  /** Read when the export screen is first opened. */
   async load() {
     if (this.asked) return;
     this.asked = true;
@@ -78,10 +82,13 @@ class Backdrop {
       const b = await store<Blob | undefined>('readonly', (s) => s.get(KEY));
       if (b && !this.pic) this.pic = await createImageBitmap(b);
     } catch {
-      /* 沒有存過，或私密瀏覽 */
+      /* Never saved, or private browsing */
     }
   }
-  /** 看不懂時丟出 `PicError`。回傳有沒有存下來；存不下來時這次還是能用。 */
+  /**
+   * Throws `PicError` if unreadable. Returns whether it was saved; if it could not be saved, it can
+   * still be used this time.
+   */
   async choose(file: Blob): Promise<boolean> {
     const b = await convert(file);
     this.asked = true;

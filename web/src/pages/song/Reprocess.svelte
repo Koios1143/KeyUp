@@ -12,7 +12,10 @@
     song,
     onstart,
   }: { open?: boolean; song: Song; onstart: (j: ImportJob) => void } = $props();
-  /** 選了之後會連帶重做對時或音高的步驟，手動修改會被取代。影音不能單獨重新下載，要重新匯入。 */
+  /**
+   * Selecting these also redoes the alignment or pitch steps, replacing manual edits. The video and
+   * audio cannot be downloaded again on their own; the song must be imported again.
+   */
   const REPLACES: Stage[] = ['align', 'melody'],
     STAGES = ['separate', 'align', 'melody'] as const satisfies Stage[];
   let on = $state<Stage[]>([]),

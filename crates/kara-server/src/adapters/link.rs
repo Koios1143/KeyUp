@@ -1,4 +1,5 @@
-//! 以 cloudflared 的臨時通道建立邀請連結。不需要帳號，每次開啟網址都不同。
+//! Creates invitation links with cloudflared quick tunnels. No account is needed, and the URL is
+//! different every time.
 use crate::{
     services::{LinkEvent, LinkService, ModelService, SvcResult},
     tunnel::Pace,
@@ -36,7 +37,7 @@ fn api(e: kara_media::MediaError) -> ApiError {
     ApiError::new(e.code, e.message)
 }
 
-/// 從一行紀錄看出發生什麼事。
+/// Works out what happened from one log line.
 fn read(line: &str) -> Option<LinkEvent> {
     if line.contains("Registered tunnel connection") {
         return Some(LinkEvent::Joined);
@@ -45,7 +46,7 @@ fn read(line: &str) -> Option<LinkEvent> {
         line.split_whitespace().find(|w| w.starts_with("https://") && w.ends_with(DOMAIN))
     {
         let name = &u["https://".len()..u.len() - DOMAIN.len()];
-        // 錯誤訊息裡會出現 api.trycloudflare.com。
+        // api.trycloudflare.com appears in error messages.
         if name != "api"
             && !name.is_empty()
             && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -53,7 +54,7 @@ fn read(line: &str) -> Option<LinkEvent> {
             return Some(LinkEvent::Url(u.into()));
         }
     }
-    // 申請失敗時的那一行沒有時間與等級。
+    // The line for a failed request has no time or level.
     let text = line
         .split_once(" ERR ")
         .map(|x| x.1)
@@ -121,7 +122,9 @@ impl LinkService for Cloudflared {
         cancel: &CancellationToken,
         say: &(dyn Fn(LinkEvent) + Send + Sync),
     ) -> SvcResult<()> {
-        // 使用者可能有自己的通道。設定檔與家目錄都換成我們的，環境變數也不帶過去，兩邊完全分開。
+        // The user may have their own tunnel. Both the config file and the home directory are
+        // replaced with ours, and environment variables are not passed on, so the two are fully
+        // separate.
         let home = self.data.join("link");
         let config = home.join("config.yml");
         tokio::fs::create_dir_all(&home)
@@ -148,7 +151,8 @@ impl LinkService for Cloudflared {
             if let Some(e) = read(l) {
                 say(e);
             }
-            // 沒有歸類的原因也要留下來，房主回報問題時才查得到。
+            // Unclassified reasons are kept too, so they can be looked up when the owner reports a
+            // problem.
             if !l.contains(" INF ")
                 && let Ok(mut x) = last.lock()
             {
@@ -173,8 +177,12 @@ impl LinkService for Cloudflared {
                 .ok()
                 .and_then(|u| u.host_str().map(str::to_string))
                 .ok_or(LinkProblem::NoName)?;
-            // 新名稱要幾秒才生效。太早問的話，DNS 與 Cloudflare 都會把「沒有」記住一分鐘左右，實測反而要多等半分鐘以上。
-            // 所以不問系統的 DNS，確定有名稱之後才連過去；兩家輪流問，一家記錯時另一家仍然答得出來。都問不到時才交給系統。
+            // A new name takes a few seconds to take effect. Asking too early makes both DNS and
+            // Cloudflare remember "does not exist" for about a minute, which in testing meant
+            // waiting over half a minute longer. So the system DNS is not asked, and the connection
+            // is made only after the name is confirmed to exist; the two providers are asked in
+            // turn, so that when one has it wrong the other can still answer. The system is used
+            // only when neither can be reached.
             if let Some(ips) = known(
                 &http().build().map_err(why)?,
                 DNS[self.asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % DNS.len()],
@@ -195,7 +203,7 @@ impl LinkService for Cloudflared {
             .await
             .map_err(why)?;
         let s = r.status().as_u16();
-        // 名稱在，但通道還沒接上：Cloudflare 回 502、530。
+        // The name exists but the tunnel is not connected yet: Cloudflare returns 502 or 530.
         if s >= 500 {
             return Err(LinkProblem::NotAnswering);
         }
@@ -215,7 +223,7 @@ impl LinkService for Cloudflared {
         Pace::default()
     }
 }
-/// None 代表問不到；空的代表還沒有這個名稱。
+/// None means it could not be asked; empty means the name does not exist yet.
 async fn known(http: &reqwest::Client, dns: &str, host: &str) -> Option<Vec<std::net::IpAddr>> {
     let v: serde_json::Value = http
         .get(dns)
@@ -292,7 +300,7 @@ mod tests {
                 "2026-12-27T13:48:45Z ERR Error unmarshaling QuickTunnel response: error code: 1015 status_code=\"429 Too Many Requests\"",
                 "Busy",
             ),
-            // 實際遇到的次數限制：這兩行接連出現。
+            // A rate limit actually encountered: these two lines appear one after the other.
             (
                 "2026-12-27T14:38:12Z ERR Error unmarshaling QuickTunnel response: error code: 1015",
                 "Busy",
@@ -308,7 +316,7 @@ mod tests {
         ] {
             assert!(say(l).starts_with(&format!("Some(Trouble({p}, ")), "{l}: {}", say(l));
         }
-        // 位址要完全符合，不能只是開頭像。
+        // The address must match exactly; a similar beginning is not enough.
         assert_eq!(say("INF https://evil.example/.trycloudflare.com"), "None");
     }
 }

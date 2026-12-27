@@ -142,7 +142,10 @@ describe('server transport', () => {
 });
 
 describe('loops', () => {
-  /** 把片段展開成每個取樣對應的歌曲位置，取音量較大的一邊。 */
+  /**
+   * Expand the segments into the song position of each sample, taking the side with the higher
+   * volume.
+   */
   const play = (s: Splice, v: number, n: number) => {
     const pos = new Array<number>(n).fill(NaN),
       g = new Array<number>(n).fill(0),
@@ -277,7 +280,7 @@ describe('decoding', () => {
   });
 });
 
-/** 帶泛音的合成歌聲。 */
+/** Synthetic singing voice with harmonics. */
 function voice(midi: (t: number) => number, sec: number, sr = 48000, noise = 0) {
   let ph = 0,
     s = 9;

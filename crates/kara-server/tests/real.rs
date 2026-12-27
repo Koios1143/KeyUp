@@ -1,4 +1,5 @@
-//! 接上真正的匯入程式：上傳合成音檔 → 解碼 → 可以播放。不下載模型，也不連網路。
+//! With the real importer: upload synthesized audio → decode → playable. No model downloads and no
+//! network.
 mod common;
 use common::*;
 use kara_core::{ModelTier, Role};
@@ -7,7 +8,8 @@ use reqwest::Method;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-/// 卡住或失敗時都要結束：伺服器還有背景執行緒，等它們全部停下會讓整套測試停在這裡。
+/// It must end whether stuck or failed: the server still has background threads, and waiting for
+/// all of them to stop would hang the whole test suite here.
 #[test]
 fn upload_becomes_a_playable_song() {
     let rt =
@@ -52,7 +54,7 @@ async fn whole_way() {
     let (owner, _) = s.owner().await;
     assert!(!s.get("/models", Some(&t)).await.1.as_array().unwrap().is_empty());
     assert!(s.get("/hardware", Some(&owner)).await.1["cores"].as_u64().unwrap() > 0);
-    // 這個等級不用 Python，重新安裝要說清楚，不能假裝開始。
+    // This tier does not use Python, so reinstalling must say so clearly and not pretend to start.
     assert_eq!(
         s.post("/models/python-env/repair", Some(&owner), json!({})).await.1["code"],
         "feature_disabled"
@@ -107,7 +109,7 @@ async fn whole_way() {
         (file.status().as_u16(), file.bytes().await.unwrap().as_ref()),
         (206, b"fLaC".as_slice())
     );
-    // 匯入程式與編輯器寫同一個檔案，兩邊都看得到修改
+    // The importer and the editor write the same file, and both see the changes
     assert_eq!(
         s.call(Method::PATCH, &format!("/songs/{id}"), Some(&t), json!({"title": "改過的標題"}))
             .await
@@ -124,7 +126,7 @@ async fn whole_way() {
     let (st, b) = s.call(Method::PUT, &format!("/songs/{id}/chart"), Some(&t), chart).await;
     assert_eq!(st, 200, "{b}");
     assert_eq!(s.get(&format!("/songs/{id}/chart"), Some(&t)).await.1["lines"][1]["part"], "b");
-    // 換歌詞也檢查版本：拿著舊版本時不建立工作
+    // Changing lyrics checks the version too: no job is created with an old version
     let old = s
         .req(Method::GET, &format!("/songs/{id}/chart"))
         .bearer_auth(&t)
@@ -149,7 +151,8 @@ async fn whole_way() {
     .await;
     assert!(st == 409 && b["code"] == "conflict", "{st} {b}");
     assert_eq!(s.get("/imports", Some(&t)).await.1.as_array().unwrap().len(), jobs);
-    // 匯入程式處理衝突：舊版本被擋下，目前的版本會寫入並回傳新版本
+    // The importer handles conflicts: an old version is blocked, while the current one is written
+    // and the new version returned
     let l = &chart["lines"][0];
     std::fs::write(dir.join("library").join(&id).join("conflicts.json"), json!([{"id": "c1", "line_id": l["id"], "start_ms": l["start_ms"], "end_ms": l["end_ms"], "source_text": "第一句", "heard_text": "第二句", "use_heard": false, "confidence": 0.5, "resolved": false}]).to_string()).unwrap();
     let now = s
@@ -190,7 +193,7 @@ async fn whole_way() {
     assert_eq!(on_disk["title"], "改過的標題");
     assert_eq!(s.call(Method::DELETE, &format!("/songs/{id}"), Some(&t), Value::Null).await.0, 204);
     assert!(!dir.join("library").join(&id).join("song.json").exists());
-    // 換曲庫資料夾後匯入程式跟著換
+    // After the library folder changes, the importer changes with it
     let other = dir.join("second");
     let (st, v) =
         s.call(Method::PATCH, "/settings", Some(&owner), json!({"library_path": other})).await;
@@ -219,9 +222,10 @@ async fn whole_way() {
     s.stop().await;
 }
 
-/// 曲庫裡的歌換歌詞：手動修改過要先確認，正在唱時等唱完，可以復原。
+/// Change the lyrics of a library song: confirm first if edited by hand, wait until it ends if
+/// being sung, and undo is possible.
 async fn fix_lyrics(s: &Server, t: &str, id: &str, import: &str, w: &mut Ws) {
-    // 匯入時的核對還沒回答，從這裡更換就等於回答。
+    // The review from import is still unanswered, so replacing from here counts as answering.
     assert!(s.get(&format!("/imports/{import}"), Some(t)).await.1["review"].is_object());
     assert_eq!(s.post(&format!("/songs/{id}/fix"), Some(t), json!({})).await.0, 202);
     assert!(s.get(&format!("/imports/{import}"), Some(t)).await.1["review"].is_null());
@@ -252,7 +256,7 @@ async fn fix_lyrics(s: &Server, t: &str, id: &str, import: &str, w: &mut Ws) {
     let new = "[00:04.00]換過的第一句\n[00:08.00]換過的第二句\n";
     let (st, v) = s.post(&format!("/songs/{id}/fix"), Some(t), json!({"lyrics": new})).await;
     assert_eq!((st.as_u16(), &v["code"]), (409, &json!("conflict")), "{v}");
-    // 舞台上正在唱
+    // Being sung on the stage
     w.send(json!({"type": "play"})).await;
     w.room("on stage", |r| r["current"]["song"]["id"] == id).await;
     let (st, v) = s
@@ -284,7 +288,7 @@ async fn fix_lyrics(s: &Server, t: &str, id: &str, import: &str, w: &mut Ws) {
     assert_eq!(words().await, old);
 }
 
-/// iPhone 的 .mov 與 HEVC：轉成每個瀏覽器都能播的 MP4。
+/// iPhone .mov and HEVC: convert to an MP4 every browser can play.
 async fn phone_video_as_background(s: &Server, owner: &str, dir: &std::path::Path) {
     let make = |name: &str, args: &[&str]| {
         let p = dir.join(name);
@@ -351,7 +355,7 @@ async fn phone_video_as_background(s: &Server, owner: &str, dir: &std::path::Pat
     assert_eq!((st.as_u16(), &v["code"]), (400, &json!("unsupported_format")), "{v}");
 }
 
-/// 匯出 → 分段下載 → 續傳到另一台伺服器 → 匯入 → 內容相同。
+/// Export → download in chunks → resumable upload to another server → import → identical content.
 async fn archive_round_trip(s: &Server, t: &str, id: &str) {
     let l = s.post("/playlists", Some(t), json!({"name": "週末"})).await.1;
     s.post(

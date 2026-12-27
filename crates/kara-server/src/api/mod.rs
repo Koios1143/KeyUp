@@ -1,4 +1,4 @@
-//! REST 路由表。
+//! REST route table.
 pub mod accounts;
 pub mod archives;
 pub mod backgrounds;
@@ -27,7 +27,7 @@ use axum::{
     routing::{any, delete, get, patch, post, put},
 };
 
-/// 錯誤格式一致的 JSON 內容。
+/// JSON body with a consistent error format.
 pub struct Body<T>(pub T);
 impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
     type Rejection = AppError;
@@ -38,7 +38,7 @@ impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> 
             .map_err(|e: JsonRejection| AppError::invalid(e.body_text()))
     }
 }
-/// 錯誤格式一致的查詢參數。
+/// Query parameters with a consistent error format.
 pub struct Q<T>(pub T);
 impl<T: serde::de::DeserializeOwned, S: Send + Sync> FromRequestParts<S> for Q<T> {
     type Rejection = AppError;

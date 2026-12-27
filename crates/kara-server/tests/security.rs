@@ -1,4 +1,4 @@
-//! 安全性檢查：從網際網路來的人、訪客與成員各能做什麼。
+//! Security checks: what people from the internet, guests and members can each do.
 mod common;
 use common::*;
 use kara_core::*;
@@ -10,7 +10,7 @@ use std::{
 };
 
 type At = (&'static str, &'static str);
-/// 從指定位址送出請求，回傳狀態碼與內容。
+/// Send a request from a given address and return the status code and body.
 async fn ask(
     s: &Server,
     m: Method,
@@ -34,11 +34,11 @@ async fn code(w: &mut Ws, m: Value) -> String {
     w.error().await
 }
 
-// ---- 1 來源 ----
+// ---- 1 Origin ----
 #[tokio::test]
 async fn a_plain_tunnel_is_not_the_home_network() {
     let s = start(Opts { tunnel: true, ..Default::default() }).await;
-    // 通道的另一端也能自己加上轉送標頭。
+    // The other end of a tunnel can add forwarding headers itself too.
     for at in [("x-nothing", "1"), LAN] {
         let (st, v) =
             ask(&s, Method::POST, "/profiles", at, None, json!({"name": "Mallory"})).await;
@@ -51,7 +51,7 @@ async fn a_plain_tunnel_is_not_the_home_network() {
     s.stop().await;
 }
 
-// ---- 2 房號 ----
+// ---- 2 Room codes ----
 #[tokio::test]
 async fn outsiders_need_the_room_code() {
     let s = start(Opts::default()).await;
@@ -68,7 +68,7 @@ async fn outsiders_need_the_room_code() {
     }
     let (st, v) = sign_in(json!(number)).await;
     assert_eq!(st, 201, "{v}");
-    // 沒有房號就拿不到房間內容，房間編號也不能代替
+    // Room content is unavailable without the code, and the room id is no substitute
     let (g, _) = s.guest("G2").await;
     for p in ["/rooms/local".to_string(), "/rooms/local/chain".into(), format!("/rooms/{id}")] {
         let (st, v) = ask(&s, Method::GET, &p, WAN, Some(&g), Value::Null).await;
@@ -81,7 +81,7 @@ async fn outsiders_need_the_room_code() {
     assert_eq!(ask(&s, Method::GET, "/rooms/local", LAN, Some(&g), Value::Null).await.0, 200);
     let (m, _) = s.account("M", Role::Member).await;
     assert_eq!(ask(&s, Method::GET, "/rooms/local", WAN, Some(&m), Value::Null).await.0, 200);
-    // 查房號要先登入
+    // Looking up a room code requires signing in first
     assert_eq!(
         ask(&s, Method::GET, &format!("/rooms/{number}"), LAN, None, Value::Null).await.0,
         401
@@ -93,7 +93,7 @@ async fn outsiders_need_the_room_code() {
     );
     let w = s.ws_as(json!({"kind": "remote", "token": g, "room": number}), None, &[WAN]).await;
     assert!(!w.id.is_empty(), "{}", w.room);
-    // 猜太多次後，猜對也沒有用
+    // After too many guesses, even a correct one is useless
     for i in 0..20 {
         ask(&s, Method::GET, &format!("/rooms/{}", 100_000 + i), WAN, Some(&g), Value::Null).await;
     }
@@ -127,7 +127,7 @@ async fn outsiders_can_create_an_account() {
         let (st, v) = sign_up(b).await;
         assert_eq!((st, &v["code"]), (403, &json!("room_code_required")));
     }
-    // 沒有 PIN 就不能再從外面登入
+    // Without a PIN, signing in from outside is no longer possible
     for pin in [Value::Null, json!("")] {
         let (st, v) = sign_up(json!({"name": "A", "pin": pin, "room": number})).await;
         assert_eq!((st, &v["code"]), (400, &json!("invalid_input")));
@@ -147,7 +147,7 @@ async fn outsiders_can_create_an_account() {
         .0,
         200
     );
-    // 已經加入的訪客不必再填房號
+    // A guest who already joined need not enter the room code again
     let (g, _) = s.guest("G").await;
     let (st, v) =
         ask(&s, Method::POST, "/profiles", WAN, Some(&g), json!({"name": "B", "pin": "135790"}))
@@ -171,7 +171,7 @@ async fn an_old_four_digit_code_is_replaced_once() {
     s.stop().await;
 }
 
-// ---- 5 磁碟空間 ----
+// ---- 5 Disk space ----
 static FREE: AtomicU64 = AtomicU64::new(0);
 const GB: u64 = 1 << 30;
 #[tokio::test]
@@ -184,7 +184,7 @@ async fn uploads_cannot_fill_the_disk() {
     let begin = async |t: &str, name: &str, bytes: u64| {
         s.post("/uploads/resumable", Some(t), json!({"name": name, "bytes": bytes})).await
     };
-    // 還沒寫入的部分也要算進去
+    // The parts not yet written count too
     let (st, big) = begin(&m, "a.kara", 40 * GB).await;
     assert_eq!(st, 201, "{big}");
     assert_eq!(begin(&m, "b.kara", 20 * GB).await.1["code"], "disk_full");
@@ -192,12 +192,12 @@ async fn uploads_cannot_fill_the_disk() {
     assert_eq!(s.call(Method::DELETE, &path(&big), Some(&m), Value::Null).await.0, 204);
     let (st, second) = begin(&m, "b.kara", 20 * GB).await;
     assert_eq!(st, 201, "{second}");
-    // 每個人的總量：訪客很小
+    // Per-person total: very small for guests
     assert_eq!(begin(&g, "big.mp4", 3 * GB).await.1["code"], "upload_quota");
     let (st, own) = begin(&g, "one.mp4", GB / 2).await;
     assert_eq!(st, 201, "{own}");
     assert_eq!(begin(&g, "two.mp4", GB - 1000).await.1["code"], "upload_quota");
-    // 寫到一半磁碟滿了
+    // The disk fills up midway through writing
     FREE.store(GB / 2, Relaxed);
     let put = async |t: &str, v: &Value, n: usize| {
         send(s.req(Method::PUT, &format!("{}?offset=0", path(v))).bearer_auth(t).body(vec![0u8; n]))
@@ -233,7 +233,7 @@ async fn uploads_cannot_fill_the_disk() {
         send(s.req(Method::POST, "/uploads").bearer_auth(&m).multipart(form(1000))).await;
     assert_eq!(st, 201, "{up}");
     s.template();
-    // 用掉的上傳檔在歌曲完成後刪除，額度跟著釋放
+    // Used uploads are deleted once the song is done, freeing the quota
     let dir = s.dir.join("uploads").join(up["upload_id"].as_str().unwrap());
     let (st, j) = s.post("/imports", Some(&m), json!({"source": {"type": "upload", "upload_id": up["upload_id"]}, "title": "t", "artist": null, "lang": null, "keep_video": null, "lyrics": null, "enqueue_room": null})).await;
     assert_eq!(st, 202, "{j}");
@@ -252,7 +252,7 @@ async fn uploads_cannot_fill_the_disk() {
 async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
     let s = start(Opts::default()).await;
     let (o, id) = s.owner().await;
-    // 其他裝置能連線後，擁有者的 PIN 至少 6 個字
+    // Once other devices can connect, the owner's PIN needs at least 6 characters
     assert_eq!(s.call(Method::PATCH, "/me", Some(&o), json!({"pin": "1234"})).await.0, 200);
     let public = json!({"network": {"public_url": "https://k.example"}});
     let (st, v) = s.call(Method::PATCH, "/settings", Some(&o), public.clone()).await;
@@ -263,7 +263,8 @@ async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
         s.call(Method::PATCH, "/me", Some(&o), json!({"pin": "1234"})).await.1["code"],
         "pin_too_short"
     );
-    // 網路設定改變後會重新監聽，留在同一個埠號；`send` 會等到又連得上
+    // Network settings changes reopen the listener on the same port; `send` waits until it can
+    // connect again
     tokio::time::sleep(Duration::from_millis(500)).await;
     let login = |at: &'static str, pin: &'static str, cookie: Option<String>| {
         let mut r = s
@@ -275,7 +276,7 @@ async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
         }
         r
     };
-    // 在這台裝置登入過一次，之後有自己的額度
+    // Having signed in once on this device, it has its own allowance afterwards
     let r = login("203.0.113.1", "135790", None).send().await.unwrap();
     assert_eq!(r.status(), 200);
     let device = r
@@ -288,7 +289,7 @@ async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
         .to_string();
     assert!(device.contains("HttpOnly"));
     let device = device.split(';').next().unwrap().to_string();
-    // 同時送出的猜測不能超過上限：先計次，再比對
+    // Simultaneous guesses cannot exceed the limit: count first, then compare
     let mut tries = tokio::task::JoinSet::new();
     for _ in 0..12 {
         let r = login("203.0.113.5", "000000", None);
@@ -296,7 +297,7 @@ async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
     }
     let codes = tries.join_all().await;
     assert_eq!(codes.iter().filter(|c| **c == 401).count(), 5, "{codes:?}");
-    // 換位址也有總量，而且重新啟動後仍然有效
+    // Changing addresses also hits a total limit, which still holds after a restart
     for at in ["203.0.113.21", "203.0.113.22", "203.0.113.23", "203.0.113.24"] {
         for _ in 0..4 {
             login(at, "000000", None).send().await.unwrap();
@@ -327,7 +328,7 @@ async fn pin_guessing_is_slow_and_cannot_lock_out_the_owner() {
     s.stop().await;
 }
 
-// ---- 8 連線數 ----
+// ---- 8 Connection count ----
 #[tokio::test]
 async fn one_device_cannot_fill_the_room() {
     let s = start(Opts::default()).await;
@@ -348,16 +349,16 @@ async fn one_device_cannot_fill_the_room() {
         open.push(w);
     }
     assert_eq!(refused, "too_many_connections", "{} sockets from one address", open.len());
-    // 成員與其他位址的人仍然進得來
+    // Members and people at other addresses can still get in
     let (m, _) = s.account("M", Role::Member).await;
     let w = s.ws_as(json!({"kind": "remote", "token": m}), None, &[LAN]).await;
     assert!(!w.id.is_empty(), "{}", w.room);
-    // 離開後位置會還回來
+    // The place is returned after leaving
     open.clear();
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let w = s.ws_as(json!({"kind": "remote", "name": "z"}), None, &[LAN]).await;
     assert!(!w.id.is_empty(), "{}", w.room);
-    // 同一個帳號
+    // The same account
     let (g, _) = s.guest("G").await;
     let mut own = vec![];
     for i in 0..30 {
@@ -378,7 +379,7 @@ async fn one_device_cannot_fill_the_room() {
     s.stop().await;
 }
 
-// ---- 9 匯入後點歌 ----
+// ---- 9 Requesting songs after import ----
 #[tokio::test]
 async fn importing_into_the_queue_follows_the_queue_rules() {
     let s = start(Opts {
@@ -403,7 +404,7 @@ async fn importing_into_the_queue_follows_the_queue_rules() {
     host.send(json!({"type": "lock_queue", "on": false})).await;
     w.room("unlocked", |r| r["queue_locked"] == false).await;
     assert_eq!(import("BV3").await.0, 202);
-    // 還在處理的也算一首
+    // Ones still processing count too
     assert_eq!(import("BV4").await, (409, "queue_limit".into()));
     let r = host.room("queued", |r| r["queue"].as_array().unwrap().len() == 1).await;
     assert_eq!(r["queue"][0]["requested_by"]["id"], json!(gid));
@@ -411,7 +412,7 @@ async fn importing_into_the_queue_follows_the_queue_rules() {
     s.stop().await;
 }
 
-// ---- 10 新帳號核准 ----
+// ---- 10 New account approval ----
 #[tokio::test]
 async fn new_accounts_wait_for_the_owner() {
     assert_eq!(
@@ -432,10 +433,10 @@ async fn new_accounts_wait_for_the_owner() {
         (&v["me"]["profile"]["role"], &v["me"]["profile"]["pending"]),
         (&json!("guest"), &json!(true))
     );
-    // 核准前和訪客一樣
+    // The same as a guest before approval
     let (st, e) = ask(&s, Method::POST, "/playlists", LAN, Some(&t), json!({"name": "a"})).await;
     assert_eq!((st, &e["code"]), (403, &json!("approval_pending")));
-    // 名稱已保留，清理訪客時不會刪掉，也能再登入
+    // The name is reserved, it is not deleted when guests are cleared, and it can sign in again
     assert_eq!(ask(&s, Method::POST, "/profiles", LAN, None, json!({"name": "new"})).await.0, 409);
     s.app()
         .db
@@ -457,7 +458,7 @@ async fn new_accounts_wait_for_the_owner() {
     assert_eq!(code(&mut w, json!({"type": "lock_queue", "on": true})).await, "forbidden");
     let l = s.get("/profiles", Some(&o)).await.1;
     assert_eq!(l.as_array().unwrap().iter().filter(|p| p["pending"] == true).count(), 1);
-    // 只有房主能核准，已開啟的連線立即升級
+    // Only the room owner can approve, and open connections are upgraded at once
     let approve = json!({"approve": true});
     assert_eq!(
         s.call(Method::PATCH, &format!("/profiles/{id}"), Some(&t), approve.clone()).await.0,
@@ -468,14 +469,15 @@ async fn new_accounts_wait_for_the_owner() {
     w.send(json!({"type": "lock_queue", "on": true})).await;
     w.room("now a member", |r| r["queue_locked"] == true).await;
     assert_eq!(s.post("/playlists", Some(&t), json!({"name": "a"})).await.0, 201);
-    // 訪客轉成帳號時也要核准
+    // A guest turning into an account needs approval too
     let (g, _) = s.guest("G").await;
     assert_eq!(
         ask(&s, Method::POST, "/profiles", LAN, Some(&g), json!({"name": "Was guest"})).await.1["me"]
             ["profile"]["pending"],
         true
     );
-    // 房主建立的帳號不必再核准；關閉設定後也不必
+    // Accounts created by the room owner need no further approval; nor after the setting is turned
+    // off
     assert_eq!(
         s.post("/profiles", Some(&o), json!({"name": "Mine"})).await.1["me"]["profile"]["role"],
         "member"
@@ -490,7 +492,7 @@ async fn new_accounts_wait_for_the_owner() {
     s.stop().await;
 }
 
-// ---- 11 別人正在唱的歌、18 接力順序、防嘯叫 ----
+// ---- 11 Songs others are singing, 18 relay order, howl suppression ----
 #[tokio::test]
 async fn guests_leave_other_peoples_songs_alone() {
     let s = start(Opts::default()).await;
@@ -512,7 +514,7 @@ async fn guests_leave_other_peoples_songs_alone() {
         json!({"type": "set_fill_in", "on": true}),
         json!({"type": "set_guide_voice", "voice": "male"}),
     ];
-    // 沒有錯誤訊息時，下一則 pong 會先到
+    // With no error message, the next pong arrives first
     for m in &all {
         other.send(m.clone()).await;
         other.send(json!({"type": "ping", "t": 1.0})).await;
@@ -533,7 +535,7 @@ async fn guests_leave_other_peoples_songs_alone() {
     other.room("rule", |r| r["party"]["can_control"] == "everyone").await;
     other.send(json!({"type": "set_key", "key": 3})).await;
     stage.room("open to everyone", |r| r["transport"]["key"] == 3).await;
-    // 防嘯叫的開關跟著房間，也存進設定
+    // The howl suppression switch follows the room and is saved to the settings
     assert_eq!(
         code(&mut other, json!({"type": "set_feedback_guard", "on": false})).await,
         "forbidden"
@@ -574,7 +576,7 @@ async fn only_performers_between_songs_change_their_order() {
     s.stop().await;
 }
 
-// ---- 12 憑證 ----
+// ---- 12 Tokens ----
 #[tokio::test]
 async fn a_pin_change_ends_api_tokens_and_roles_reach_open_sockets() {
     let s = start(Opts { patch: json!({"features": {"public_api": true}}), ..Default::default() })
@@ -587,7 +589,7 @@ async fn a_pin_change_ends_api_tokens_and_roles_reach_open_sockets() {
             .unwrap()
             .to_string()
     };
-    // 擁有者的 API 憑證沒有擁有者權限，資料更新後也一樣
+    // The owner's API token has no owner permissions, also after data updates
     let api = token(&o).await;
     let mut w = s.ws_as(json!({"kind": "remote", "token": api}), None, &[LAN]).await;
     assert_eq!(
@@ -602,7 +604,8 @@ async fn a_pin_change_ends_api_tokens_and_roles_reach_open_sockets() {
         w.until("answer", |x| x["type"] == "error" || x["type"] == "pong").await["error"]["code"],
         "forbidden"
     );
-    // 改 PIN、清除 PIN、刪除帳號：API 憑證失效，連線中斷
+    // Changing or clearing the PIN and deleting the account: API tokens become invalid and
+    // connections drop
     let api = token(&m).await;
     let mut w = s.ws_as(json!({"kind": "remote", "token": api}), None, &[LAN]).await;
     assert_eq!(s.call(Method::PATCH, "/me", Some(&m), json!({"pin": "9753"})).await.0, 200);
@@ -637,7 +640,7 @@ async fn the_owner_sets_the_pin_of_a_member() {
     let set = async |by: &str, who: &str, b: Value| {
         s.call(Method::PATCH, &format!("/profiles/{who}"), Some(by), b).await
     };
-    // 只有擁有者本人可以，API 憑證不行
+    // Only the owner in person, not an API token
     let api =
         s.post("/tokens", Some(&o), json!({"name": "x", "scope": "control"})).await.1["token"]
             .as_str()
@@ -646,7 +649,8 @@ async fn the_owner_sets_the_pin_of_a_member() {
     for by in [&n, &m, &api] {
         assert_eq!(set(by, &id, json!({"pin": "246810"})).await.0, 403);
     }
-    // 規則和其他地方一樣；擁有者的 PIN 只能自己改，也不能順便升成擁有者
+    // The rules are the same as elsewhere; the owner's PIN can only be changed by themselves, with
+    // no promotion to owner along the way
     for b in [
         json!({"pin": "123"}),
         json!({"pin": ""}),
@@ -660,7 +664,7 @@ async fn the_owner_sets_the_pin_of_a_member() {
         assert_eq!(set(&o, &oid, b).await.0, 400);
     }
     assert_eq!(s.get("/me", Some(&m)).await.0, 200, "nothing has changed so far");
-    // 對方全部登出，連線中斷，之前的鎖定解除
+    // The other side is signed out everywhere, connections drop and the earlier lockout is lifted
     let token =
         s.post("/tokens", Some(&m), json!({"name": "x", "scope": "control"})).await.1["token"]
             .as_str()
@@ -685,7 +689,7 @@ async fn the_owner_sets_the_pin_of_a_member() {
     s.stop().await;
 }
 
-// ---- 歌詞大小 ----
+// ---- Lyrics size ----
 #[tokio::test]
 async fn pasted_lyrics_have_the_same_limit_everywhere() {
     let s = start(Opts::default()).await;
@@ -709,7 +713,7 @@ async fn pasted_lyrics_have_the_same_limit_everywhere() {
         400
     );
     assert_eq!(s.post("/songs/song-0/lyrics/apply", Some(&m), json!({"text": ok})).await.0, 202);
-    // 編輯器存檔：全部的字也有上限
+    // Editor save: the total text has a limit too
     let mut chart = s.get("/songs/song-0/chart", Some(&m)).await.1;
     let token = chart["lines"][0]["tokens"][0].clone();
     let mut long = token.clone();

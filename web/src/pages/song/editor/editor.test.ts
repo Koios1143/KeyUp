@@ -769,7 +769,7 @@ describe('history', () => {
         h.redo();
         expect(h.present).toBe(saved[i]);
       }
-      // 存檔格式也必須能完整還原。
+      // The save format must also restore everything exactly.
       const last = toChart(h.present, 's', 1);
       expect(toChart(fromChart(last), 's', 1)).toEqual(last);
     },

@@ -1,4 +1,4 @@
-//! 麥克風效果。評分一律用未加效果的原始歌聲。
+//! Microphone effects. Scoring always uses the raw voice without effects.
 model! {
     #[derive(Default)]
     pub enum ReverbKind {
@@ -40,35 +40,35 @@ model! {
 model! {
     #[serde(default)]
     pub struct VoiceFx {
-        /// 只供介面顯示；手動改過任何數值就是 Custom。
+        /// For display in the UI only; it is Custom once any value has been changed by hand.
         pub preset: FxPreset,
         /// 0–1。
         pub reverb: f32,
         pub reverb_kind: ReverbKind,
-        /// 回音音量，0–1。
+        /// Echo volume, 0-1.
         pub echo: f32,
-        /// 回音間隔，40–800 ms。
+        /// Echo interval, 40-800 ms.
         pub echo_ms: f32,
-        /// 回音重複量，0–0.85。
+        /// Amount of echo repetition, 0-0.85.
         pub echo_feedback: f32,
-        /// 依歌曲節拍決定回音間隔，忽略 echo_ms。
+        /// Set the echo interval from the song's tempo, ignoring echo_ms.
         pub echo_sync: bool,
-        /// 等化，−12..12 dB。
+        /// Equalizer, -12..12 dB.
         pub bass_db: f32,
         pub mid_db: f32,
         pub treble_db: f32,
-        /// 音量平衡（壓縮），0–1。
+        /// Volume leveling (compression), 0-1.
         pub compressor: f32,
-        /// 消除齒音，0–1。
+        /// De-essing, 0-1.
         pub deesser: f32,
-        /// 音準修正，0–1；依歌曲音符或音階。
+        /// Pitch correction, 0-1; follows the song's notes or scale.
         pub tune: f32,
-        /// 和聲，依歌曲調性產生。
+        /// Harmony, generated from the key of the song.
         pub harmony: HarmonyKind,
         pub harmony_level: f32,
-        /// 變聲：音高半音，−12..12。
+        /// Voice changer: pitch in semitones, -12..12.
         pub voice_shift: f32,
-        /// 變聲：共鳴（男聲／女聲），−6..6 半音。
+        /// Voice changer: formant (male/female), -6..6 semitones.
         pub voice_formant: f32,
     }
 }
@@ -90,7 +90,7 @@ impl FxPreset {
         Self::Tune,
         Self::Robot,
     ];
-    /// 內建組合。Custom 與 Karaoke 相同。
+    /// The built-in combinations. Custom is the same as Karaoke.
     pub fn fx(self) -> VoiceFx {
         let b = VoiceFx {
             preset: self,
@@ -189,7 +189,7 @@ impl FxPreset {
     }
 }
 impl VoiceFx {
-    /// 把外來數值限制在允許範圍；NaN 變成 0。
+    /// Limits outside values to the allowed ranges; NaN becomes 0.
     pub fn clamped(mut self) -> Self {
         let c = |v: &mut f32, lo: f32, hi: f32| {
             *v = if v.is_finite() { v.clamp(lo, hi) } else { 0f32.clamp(lo, hi) }

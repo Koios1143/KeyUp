@@ -15,7 +15,8 @@ pub struct SongQuery {
     /// Other names of the song: translated title, reading, romanised title.
     pub title_aliases: Vec<String>,
     pub artist_aliases: Vec<String>,
-    /// `title` is what somebody typed as a keyword: it goes to the sources as it is, and nothing else does.
+    /// `title` is what somebody typed as a keyword: it goes to the sources as it is, and nothing
+    /// else does.
     pub exact: bool,
 }
 
@@ -32,8 +33,8 @@ impl SongQuery {
         self.duration_ms = Some(ms);
         self
     }
-    /// Builds a query from an online video title such as
-    /// `【MV】歌手 - 歌名 (Official Video)`; `uploader` is only a fallback for the artist.
+    /// Builds a query from an online video title such as `【MV】歌手 - 歌名 (Official Video)`; `uploader`
+    /// is only a fallback for the artist.
     pub fn from_video_title(title: &str, uploader: Option<&str>) -> Self {
         crate::rank::query_from_video_title(title, uploader)
     }

@@ -4,21 +4,30 @@ import type { MicState } from './types';
 import type { Mark } from './clock';
 import { BasicVoice, KaraVoice, type Voice, type VoiceSong } from './voice';
 
-/** 這台裝置的麥克風設定，存在本機（每台裝置接的麥克風不同）。 */
+/**
+ * This device's microphone settings, stored locally (each device has different microphones
+ * connected).
+ */
 export type MicSetup = {
   deviceId: string;
   label: string;
   channel: number;
   gainDb: number;
-  /** 瀏覽器內建的回音消除會破壞歌聲音質，喇叭離麥克風很近時才需要。 */
+  /**
+   * The browser's built-in echo cancelling damages vocal quality; needed only when the speakers are
+   * very close to the microphone.
+   */
   echoCancellation: boolean;
   noiseSuppression: boolean;
   autoGainControl: boolean;
   fx: VoiceFx;
-  /** 裝置代碼來自伺服器設定，這個瀏覽器不一定認得。 */
+  /** The device id comes from the server settings and this browser may not recognize it. */
   foreign?: boolean;
 };
-/** 伺服器的裝置代碼在瀏覽器裡通常找不到：先用名稱比對，第一支麥克風再退回瀏覽器預設的輸入。null＝找不到。 */
+/**
+ * The server's device id usually cannot be found in the browser: match by name first, and for the
+ * first microphone only, fall back to the browser's default input. null means not found.
+ */
 export function matchDevice(
   m: Pick<MicSetup, 'deviceId' | 'label' | 'channel' | 'foreign'>,
   index: number,
@@ -43,13 +52,18 @@ export function matchDevice(
 }
 export type MicOptions = {
   mics: MicSetup[];
-  /** hardware：介面直接監聽，這裡只播放殘響與回音。 */ monitor: MonitorMode;
+  /** hardware: the interface monitors directly, so only reverb and echo are played here. */
+  monitor: MonitorMode;
   monitorLevel: number;
   cancelBleed: boolean;
   roundTripMs: number | null;
-  /** 防嘯叫，null 為自動。 */ feedbackGuard: boolean | null;
+  /** Howling prevention, null for automatic. */
+  feedbackGuard: boolean | null;
 };
-/** 自動：聲音由這裡播出時開啟；從錄音介面直接監聽時不需要。房間的設定優先於這台裝置的設定。 */
+/**
+ * Automatic: on when audio plays from here; not needed when monitoring directly from the audio
+ * interface. The room setting takes precedence over this device's setting.
+ */
 export const guardOn = (o: Pick<MicOptions, 'monitor' | 'feedbackGuard'>, room: boolean | null) =>
   o.monitor !== 'off' && (room ?? o.feedbackGuard ?? o.monitor === 'software');
 export const defaultMic = (): MicSetup => ({
@@ -71,7 +85,7 @@ export const DEFAULT_MICS: MicOptions = {
   feedbackGuard: null,
 };
 export const MAX_MICS = 4;
-/** 系統設定裡的麥克風，換成這個瀏覽器用的格式。 */
+/** Convert the microphones in the system settings into the format this browser uses. */
 export const serverMics = (list: MicConfig[]): MicSetup[] =>
   list.map((m) => ({
     ...defaultMic(),
@@ -105,7 +119,7 @@ export function loadMics(): MicOptions {
           .map((m) => ({ ...defaultMic(), ...m, fx: fullFx(m.fx) })),
       };
   } catch {
-    /* 用預設 */
+    /* Use the default */
   }
   return structuredClone(DEFAULT_MICS);
 }
@@ -113,7 +127,7 @@ export function saveMics(o: MicOptions) {
   try {
     localStorage.setItem(KEY, JSON.stringify(o));
   } catch {
-    /* 私密瀏覽 */
+    /* Private browsing */
   }
 }
 
@@ -130,7 +144,10 @@ type Live = {
 const captureKey = (m: MicSetup) =>
   [m.deviceId, m.channel, m.echoCancellation, m.noiseSuppression, m.autoGainControl].join('|');
 
-/** 收音：getUserMedia → 選聲道 → 增益 → 取樣送 Worker（評分用原聲）；另一路加上效果後監聽或給 WebRTC。 */
+/**
+ * Capture: getUserMedia → pick channel → gain → send samples to the Worker (raw voice for scoring);
+ * a second path adds effects, then goes to monitoring or WebRTC.
+ */
 export class Mics {
   states: MicState[] = [];
   private live = new Map<number, Live>();
@@ -162,12 +179,12 @@ export class Mics {
     if (this.states.some((s) => s.status === 'missing' || s.status === 'failed'))
       void this.apply(this.opts, true);
   };
-  /** 房間混音中的麥克風音量，只影響監聽。 */
+  /** Microphone volume in the room mix; affects monitoring only. */
   setLevel(v: number) {
     this.level = v;
     this.monitor();
   }
-  /** 房間的防嘯叫設定，null 為未指定。 */
+  /** The room's howling prevention setting, null when unspecified. */
   setGuard(room: boolean | null) {
     this.guard = room;
     this.monitor();
@@ -183,7 +200,10 @@ export class Mics {
       l.voice.guard(guardOn(this.opts, this.guard));
     }
   }
-  /** 語音模組中途停止時換成 WebAudio 節點，聲音不中斷太久。 */
+  /**
+   * Switch to WebAudio nodes when the voice module stops midway, so the sound is not interrupted
+   * for long.
+   */
   private make(i: number, fx: VoiceFx, howl?: (active: boolean) => void): Voice {
     const v: Voice = this.wasm
       ? new KaraVoice(
@@ -214,7 +234,9 @@ export class Mics {
   get full() {
     return this.wasm !== null;
   }
-  /** 每支麥克風要唱的旋律（修音與和聲用）、調與速度。 */
+  /**
+   * The melody each microphone is to sing (for pitch correction and harmony), with key and speed.
+   */
   setSongs(songs: VoiceSong[]) {
     this.songs = songs;
     for (const [i, v] of this.all()) v.song(songs[i] ?? this.none);
@@ -223,7 +245,7 @@ export class Mics {
     this.tune = { key, rate };
     for (const [, v] of this.all()) v.key(key, rate);
   }
-  /** 來回延遲（秒）與歌詞位移（毫秒）。 */
+  /** Round-trip latency (seconds) and lyrics offset (milliseconds). */
   setTiming(rt: number, shift: number) {
     if (Math.abs(rt - this.time.rt) < 0.002 && shift === this.time.shift) return;
     this.time = { rt, shift };
@@ -233,13 +255,13 @@ export class Mics {
     this.past = m;
     for (const [, v] of this.all()) v.marks(fresh ? [fresh] : m, !fresh);
   }
-  /** 供量測：每支麥克風的效果處理器有沒有漏掉區塊。 */
+  /** For measurement: whether each microphone's effect processor has dropped blocks. */
   stats() {
     return Promise.all(
       [...this.live.values()].map((l) => (l.voice instanceof KaraVoice ? l.voice.stats() : null)),
     );
   }
-  /** 改效果，立即生效。 */
+  /** Change effects; takes effect immediately. */
   setFx(i: number, fx: VoiceFx) {
     const m = this.opts.mics[i];
     if (m)
@@ -307,9 +329,12 @@ export class Mics {
     this.states = this.states.map((x) => (x.index === i ? { ...x, feedback } : x));
     this.changed();
   }
-  /** 開啟一支麥克風。等待授權時設定又變了或已經離開舞台：立刻停掉，回傳 null。 */
+  /**
+   * Open one microphone. If the settings changed or the stage was left while waiting for
+   * permission, stop it immediately and return null.
+   */
   private async open(i: number, set: MicSetup, job: number): Promise<MicState['status'] | null> {
-    // 不是 HTTPS 也不是本機時，瀏覽器不提供 mediaDevices
+    // Without HTTPS and not on localhost, the browser does not provide mediaDevices.
     if (!navigator.mediaDevices?.getUserMedia) return 'denied';
     const { ctx } = this;
     const dev = matchDevice(set, i, set.foreign ? await micDevices() : []);
@@ -367,7 +392,7 @@ export class Mics {
     this.set(i, 'on', track.label);
     return 'on';
   }
-  /** 加上效果的麥克風串流，給 WebRTC 傳送。 */
+  /** Microphone stream with effects applied, for sending over WebRTC. */
   stream(i: number): MediaStream | null {
     const l = this.live.get(i);
     if (!l) return null;
@@ -380,7 +405,7 @@ export class Mics {
     }
     return l.send.to.stream;
   }
-  /** 瀏覽器回報的收音延遲（秒）。 */
+  /** Capture latency (seconds) reported by the browser. */
   inputLatency(): number {
     for (const l of this.live.values()) {
       const s = l.stream.getAudioTracks()[0]?.getSettings() as MediaTrackSettings & {

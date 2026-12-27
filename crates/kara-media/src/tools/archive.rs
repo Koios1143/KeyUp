@@ -71,7 +71,8 @@ pub fn unpack(archive: &Path, name: &str, dest: &Path, keep: impl Fn(&str) -> bo
         }
         return Ok(());
     }
-    // Some projects publish the bare program: "cloudflared-linux-amd64", "cloudflared-windows-amd64.exe".
+    // Some projects publish the bare program: "cloudflared-linux-amd64",
+    // "cloudflared-windows-amd64.exe".
     if name.ends_with(".exe") || !name.contains('.') {
         let program = format!(
             "{}{}",

@@ -33,7 +33,8 @@ async fn main() {
         c.verification.lines.len(),
         c.verification.conflicts.len()
     );
-    // Optional 5th argument: write the checked lines and the source's own timing for alignment tests.
+    // Optional 5th argument: write the checked lines and the source's own timing for alignment
+    // tests.
     if let (Some(out), Some(i)) = (a.get(4), c.index) {
         let raw = &g.lyrics[i].1;
         let src: Vec<_> = raw.lines.iter().map(|l| serde_json::json!({"start_ms": l.start_ms, "end_ms": l.end_ms, "text": l.text,

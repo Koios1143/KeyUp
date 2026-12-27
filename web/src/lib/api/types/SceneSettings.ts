@@ -5,6 +5,7 @@ import type { MonitorMode } from "./MonitorMode";
 import type { StartPage } from "./StartPage";
 
 /**
- * 屬於情境的設定。值與 `AppSettings` 裡同名的欄位相同。
+ * The settings that belong to a scenario. The values are the same as the fields of the same
+ * name in `AppSettings`.
  */
 export type SceneSettings = { start: StartPage, engine: AudioEngine, monitor: MonitorMode, microphone: boolean, phone_remote: boolean, guests: boolean, approve_accounts: boolean, online_rooms: boolean, public_api: boolean, lan: boolean, https: HttpsMode, fair_queue: boolean, max_per_person?: number | null, autoplay: boolean, show_result_ms: number, };

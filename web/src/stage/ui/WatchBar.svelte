@@ -1,4 +1,6 @@
-<!-- 旁觀時的底部列：選聽誰唱、伴奏音量、送表情。 -->
+<!--
+  Bottom row while watching: choose whose singing to hear, backing track volume, send reactions.
+-->
 <script lang="ts">
   import { Ellipsis, Music2, Smile, Volume2, VolumeX } from '@lucide/svelte';
   import type { Part } from '@/lib/api/types';
@@ -23,7 +25,7 @@
     all = $derived(rtc.hearing === null),
     on = (id: string) => rtc.hearing?.includes(id) ?? true,
     peer = (id: string) => rtc.peers.find((p) => p.id === id);
-  /** 全部都開等於「全部」，之後有人加入也聽得到。 */
+  /** All turned on equals "all", so people who join later are heard too. */
   function toggle(id: string) {
     const now = rtc.hearing ?? ids,
       next = now.includes(id) ? now.filter((x) => x !== id) : [...now, id];

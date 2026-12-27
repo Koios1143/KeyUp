@@ -5,33 +5,51 @@ import { room } from './room.svelte';
 import { session } from './session.svelte';
 import { toast } from './toast.svelte';
 
-/** 這個畫面就開在主機上：桌面程式的視窗，或主機自己的瀏覽器。示範模式加 ?elsewhere 當成別的裝置。 */
+/**
+ * This screen is open on the host itself: the desktop app window or the host's own browser. In demo
+ * mode, add ?elsewhere to act as another device.
+ */
 export const onHost =
   import.meta.env.MODE === 'mock'
     ? !new URLSearchParams(globalThis.location?.search).has('elsewhere')
     : 'karaDesktop' in globalThis ||
       /^(localhost|127(\.\d+){3}|\[::1\]|.*\.localhost)$/.test(globalThis.location?.hostname ?? '');
-/** 演唱的聲音從另一台電腦（主機）的喇叭出來，這台裝置不會有聲音。線上房間的每個人都用自己的裝置播放。 */
+/**
+ * The singing comes out of another computer's (the host's) speakers and this device stays silent.
+ * In online rooms everyone plays on their own device.
+ */
 export const soundElsewhere = () => !onHost && !!session.info?.native_audio && !isOnline(room.room);
-/** 主機的名稱；還沒取過名字時只說「主機」，不然會像是在說這個程式。 */
+/**
+ * Name of the host; says only "the host" if it has not been named, or it would sound like it means
+ * this program.
+ */
 export const hostName = () => {
   const n = session.info?.host_name?.trim();
   return n && n !== 'KeyUp' ? n : t('common.host');
 };
-/** 選歌頁要不要停下試聽：主機在播歌或即將開始。聲音從主機出來時，其他裝置用自己的喇叭試聽，不會蓋過演唱；但是麥克風開著時會收進去，所以要停。 */
+/**
+ * Whether the song selection page should stop previews: the host is playing a song or about to.
+ * With sound coming from the host, other devices preview on their own speakers without covering the
+ * singing; but an open microphone would pick it up, so stop then.
+ */
 export const hushPreview = () =>
   !!room.current &&
   (!!room.transport?.playing || room.room?.phase === 'ready') &&
   !(soundElsewhere() && rtc.mic !== 'on');
 /**
- * 一台電腦同時只有一個聲音：主機在播歌時，開在主機上的畫面不播試聽、錄音或編輯器的聲音，正在播的也停下來。
- * 其他裝置有自己的喇叭，不受影響。
+ * A computer makes only one sound at a time: while the host is playing a song, screens open on the
+ * host play no preview, recording or editor audio, and whatever is playing stops.
+ * Other devices have their own speakers and are unaffected.
  */
 class Quiet {
   private stops = new Set<() => void>();
   private other =
     typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('kara-sound');
-  /** 這個畫面在線上房間時，主機的房間是不是還在播歌。由 `away` 更新。 */ behind = $state(false);
+  /**
+   * While this screen is in an online room, whether the host's room is still playing a song.
+   * Updated by `away`.
+   */
+  behind = $state(false);
   readonly on = $derived(
     onHost &&
       (isOnline(room.room)
@@ -45,7 +63,10 @@ class Quiet {
   constructor() {
     if (this.other) this.other.onmessage = () => this.all();
   }
-  /** 開始播放前呼叫。回傳 false 時不要播放；`stop` 會在主機開始播歌，或別的地方開始出聲時被呼叫。 */
+  /**
+   * Call before playing. Do not play if it returns false; `stop` is called when the host starts
+   * playing a song or something else starts making sound.
+   */
   ask(stop: () => void) {
     if (this.on) {
       toast(t('common.host_playing'));
@@ -63,7 +84,7 @@ class Quiet {
     this.stops.add(stop);
     this.other?.postMessage(1);
   }
-  /** 播完或停止後呼叫。 */
+  /** Call after playback finishes or stops. */
   done(stop: () => void) {
     this.stops.delete(stop);
   }
@@ -77,6 +98,9 @@ class Quiet {
   }
 }
 export const quiet = new Quiet();
-/** 使用者自己按了播放，還是不能試聽的原因：這台就是正在播歌的主機，或麥克風開著（試聽會被收進去）。 */
+/**
+ * Why preview is still unavailable when the user presses play: this is the host that is playing a
+ * song, or a microphone is open (it would pick up the preview).
+ */
 export const noListening = (): 'host' | 'mic' | null =>
   quiet.on ? 'host' : rtc.mic === 'on' ? 'mic' : null;

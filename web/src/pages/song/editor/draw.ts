@@ -4,7 +4,7 @@ import { laneOf, lineText, SURE, type Doc, type ELine, type ENote, type EToken }
 import { columns, type Peaks } from './peaks';
 import { firstVisible, longest, midiOf, msOf, stamp, xOf, yOf, type View } from './time';
 
-/** 時間軸的版面、繪製與點擊判定。只處理看得到的範圍。 */
+/** Timeline layout, drawing and hit testing. Only the visible range is processed. */
 export const GUT = 56,
   BAR = 12;
 export type Lane = { key: string; part: Part; background: boolean; y: number; h: number };
@@ -17,7 +17,9 @@ export type Layout = {
   h: number;
 };
 const ORDER: Part[] = ['a', 'b', 'c', 'd', 'all'];
-/** `roll` 為 false 時不畫音高（簡易模式的歌），波形改用多出來的高度。 */
+/**
+ * With `roll` false, pitch is not drawn (simple mode songs) and the waveform uses the extra height.
+ */
 export function layout(doc: Doc, w: number, h: number, roll = true): Layout {
   const keys = new Map<string, { part: Part; background: boolean }>();
   for (const l of doc.lines) keys.set(laneOf(l), l);
@@ -107,7 +109,10 @@ const round = (
   c.beginPath();
   c.roundRect(x, y, Math.max(1, w), h, Math.max(0, Math.min(r, w / 2, h / 2)));
 };
-/** 稍微放不下就壓窄；長文字從右側截斷，一兩個字則不畫，避免只剩半個字。 */
+/**
+ * Narrow text slightly if it does not quite fit; cut long text off at the right, and skip one or
+ * two characters that do not fit, to avoid showing half a character.
+ */
 function label(
   c: CanvasRenderingContext2D,
   s: string,
@@ -147,7 +152,7 @@ export function draw(c: CanvasRenderingContext2D, s: Scene) {
     X = (ms: number) => GUT + xOf(v, ms);
   c.clearRect(0, 0, L.w, L.h);
   c.textBaseline = 'middle';
-  // 選取的時間範圍
+  // Selected time range
   if (s.range) {
     c.fillStyle = 'rgb(255 255 255 / .09)';
     const a = X(s.range.a);
@@ -157,7 +162,7 @@ export function draw(c: CanvasRenderingContext2D, s: Scene) {
   c.beginPath();
   c.rect(GUT, 0, W, L.h);
   c.clip();
-  // 鋼琴列
+  // Piano roll
   const R = L.roll;
   c.save();
   c.beginPath();
@@ -178,7 +183,7 @@ export function draw(c: CanvasRenderingContext2D, s: Scene) {
     }
   }
   c.restore();
-  // 拍線
+  // Beat lines
   const B = doc.beats_ms;
   if (B.length > 1) {
     let i = 0,
@@ -213,7 +218,7 @@ export function draw(c: CanvasRenderingContext2D, s: Scene) {
     const lane = L.lanes.find((x) => x.key === laneOf(l));
     if (lane) line(c, s, l, lane, X, o, W);
   }
-  // 音符與原唱音高
+  // Notes and the original singer's pitch
   c.beginPath();
   c.rect(GUT, R.y, W, R.h);
   c.clip();
@@ -224,7 +229,8 @@ export function draw(c: CanvasRenderingContext2D, s: Scene) {
     i++
   )
     note(c, s, doc.notes[i], X, o);
-  if (s.f0 && v.scale > 0.008) curve(c, s, s.f0, X, t0, t1); // 看整首歌時曲線會擠成一片，蓋住音符
+  // When viewing the whole song the curve would turn into a solid mass and hide the notes.
+  if (s.f0 && v.scale > 0.008) curve(c, s, s.f0, X, t0, t1);
   if (v.row >= 14)
     for (
       let i = firstVisible(doc.notes, t0 - o, longest(doc.notes));
@@ -390,7 +396,7 @@ function note(
     c.globalAlpha = 1;
   }
 }
-/** 音符上的字畫在音高線上面，加深色描邊才看得清楚。 */
+/** Text on a note is drawn above the pitch line, with a dark outline to keep it legible. */
 function lyric(
   c: CanvasRenderingContext2D,
   s: Scene,
@@ -498,7 +504,10 @@ export type Hit =
   | { kind: 'line'; line: ELine }
   | { kind: 'token'; line: ELine; token: EToken; edge: 'start' | 'end' | null }
   | { kind: 'note'; note: ENote; edge: 'start' | 'end' | null };
-/** 邊緣可以抓的範圍；太窄的項目中間仍留給移動。 */
+/**
+ * The grabbable range of an edge; in items that are too narrow, the middle is still left for
+ * moving.
+ */
 const edge = (x: number, a: number, b: number, grip: number) => {
   const g = Math.min(grip, (b - a) / 3.2);
   return x < a + g ? 'start' : x > b - g ? 'end' : null;

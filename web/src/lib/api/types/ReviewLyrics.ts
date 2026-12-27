@@ -2,26 +2,27 @@
 import type { LyricOrigin } from "./LyricOrigin";
 
 /**
- * 準備採用的歌詞。
+ * The lyrics about to be used.
  */
 export type ReviewLyrics = { origin: LyricOrigin, 
 /**
- * 使用者自己貼上或辨識得到的歌詞為空字串。
+ * Empty string for lyrics pasted by the user or obtained by recognition.
  */
 external_id: string, 
 /**
- * 來源網站上的歌名與歌手。
+ * The title and artist on the source website.
  */
 title: string, artist: string, duration_ms?: number | null, lines: number, 
 /**
- * 第一句開始的時間；沒有時間資訊時為 null。
+ * When the first line starts; null without timing information.
  */
 first_line_ms?: number | null, 
 /**
- * 最前面最多 6 行，以換行分隔。
+ * Up to the first 6 lines, separated by newlines.
  */
 preview: string, has_line_sync: boolean, has_word_sync: boolean, has_translation: boolean, 
 /**
- * 同 `LyricCandidate.match_score`；聽寫的、自己貼上的，以及還沒聽過時為 null。
+ * Same as `LyricCandidate.match_score`; null for transcribed or pasted lyrics, and when
+ * nothing has been heard yet.
  */
 match_score?: number | null, };

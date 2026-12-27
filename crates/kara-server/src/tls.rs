@@ -1,4 +1,5 @@
-//! 自簽憑證機構、葉憑證、自備憑證、Tailscale 憑證。
+//! Self-signed certificate authority, leaf certificates, user-supplied certificates, Tailscale
+//! certificates.
 use crate::{state::App, util::write_atomic};
 use anyhow::{Context, bail};
 use axum_server::tls_rustls::RustlsConfig;
@@ -28,7 +29,7 @@ impl Paths {
 fn write_secret(p: &Path, s: &str) -> std::io::Result<()> {
     write_private(p, s.as_bytes())
 }
-/// 只有執行伺服器的使用者可以讀取。
+/// Readable only by the user running the server.
 pub fn write_private(p: &Path, b: &[u8]) -> std::io::Result<()> {
     write_atomic(p, b)?;
     #[cfg(unix)]
@@ -39,8 +40,9 @@ pub fn write_private(p: &Path, b: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 每次安裝各自產生一組憑證機構。用名稱限制把它鎖在區域網路：
-/// 就算私鑰外流，也不能拿來冒充一般網站。
+/// Each installation generates its own certificate authority. Name constraints lock it to the local
+/// network:
+/// even if the private key leaks, it cannot be used to impersonate ordinary websites.
 fn ca(paths: &Paths, hosts: &[String]) -> anyhow::Result<(String, KeyPair)> {
     if let (Ok(c), Ok(k)) =
         (std::fs::read_to_string(paths.ca()), std::fs::read_to_string(paths.ca_key()))
@@ -88,7 +90,8 @@ fn ca(paths: &Paths, hosts: &[String]) -> anyhow::Result<(String, KeyPair)> {
     write_atomic(&paths.ca(), cert.as_bytes())?;
     Ok((cert, key))
 }
-/// 為目前的位址簽發葉憑證（PEM 鏈與私鑰）。只留在記憶體，每次啟動重發。
+/// Issue a leaf certificate (PEM chain and private key) for the current addresses. Kept only in
+/// memory and reissued on every start.
 pub fn issue(data: &Path, ips: &[IpAddr], hosts: &[String]) -> anyhow::Result<(String, String)> {
     let paths = Paths::new(data);
     let (ca_pem, ca_key) = ca(&paths, hosts)?;
@@ -111,7 +114,7 @@ pub fn issue(data: &Path, ips: &[IpAddr], hosts: &[String]) -> anyhow::Result<(S
     p.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     p.use_authority_key_identifier_extension = true;
     p.not_before = OffsetDateTime::now_utc() - Duration::from_secs(86_400);
-    // Apple 裝置不接受超過 398 天的憑證。
+    // Apple devices do not accept certificates longer than 398 days.
     p.not_after = OffsetDateTime::now_utc() + Duration::from_secs(390 * 86_400);
     let key = KeyPair::generate()?;
     let leaf = p.signed_by(&key, &Issuer::from_ca_cert_pem(&ca_pem, ca_key)?)?;
@@ -150,11 +153,12 @@ async fn tailscale(args: &[&str]) -> anyhow::Result<Vec<u8>> {
 pub fn parse_tailscale_name(status: &[u8]) -> Option<String> {
     let v: serde_json::Value = serde_json::from_slice(status).ok()?;
     let n = v["Self"]["DNSName"].as_str()?.trim_end_matches('.');
-    // CertDomains 為 null 代表管理者還沒開啟 HTTPS 憑證。
+    // CertDomains being null means the administrator has not enabled HTTPS certificates yet.
     (!n.is_empty() && v["CertDomains"].as_array().is_some_and(|a| a.iter().any(|x| x == n)))
         .then(|| n.to_ascii_lowercase())
 }
-/// 這台機器在 Tailscale 上可簽憑證的網域名稱。只讀取狀態，不改變任何設定。
+/// This machine's domain name on Tailscale for which a certificate can be issued. Only reads status
+/// and changes no settings.
 pub async fn tailscale_name() -> Option<String> {
     parse_tailscale_name(&tailscale(&["status", "--json"]).await.ok()?)
 }

@@ -15,7 +15,7 @@
   import { minsOf } from './spots';
   import { queue } from './state.svelte';
 
-  /** 沒有碰它時多久自動收起。 */
+  /** How long before it closes by itself when untouched. */
   const STAY = 10_000;
   const q = $derived(ordered.item),
     at = $derived(q ? room.queue.findIndex((x) => x.id === q.id) + 1 : 0),
@@ -23,7 +23,7 @@
     mins = $derived(q?.job_id ? minsOf(job?.eta_ms) : undefined);
   const keeps = $derived(!!q?.song.temporary && canKeep()),
     always = $derived(!!room.room?.party?.keep_requests);
-  /** 房間裡還有別人時才需要選誰唱。 */
+  /** Choosing who sings is needed only when others are in the room. */
   const others = $derived(
     !!session.me &&
       !!q &&
@@ -48,7 +48,7 @@
     const id = setTimeout(() => ordered.close(), STAY);
     return () => clearTimeout(id);
   });
-  // 換頁後不再跟著：待唱清單與舞台上已經看得到這首。
+  // Do not follow after changing pages: the song is already visible in the queue and on the stage.
   let path = router.path;
   $effect(() => {
     if (router.path !== path) {
@@ -56,7 +56,7 @@
       ordered.close();
     }
   });
-  // 提示與播放列讓出位置，不會疊在一起。
+  // The toast and the player bar make room, so they do not overlap.
   $effect(() => {
     const el = box;
     if (!el) return;

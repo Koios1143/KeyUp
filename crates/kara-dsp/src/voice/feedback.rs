@@ -314,7 +314,8 @@ impl FeedbackGuard {
         }
         std::mem::swap(&mut self.spec, &mut self.last);
         self.fft.forward(&self.work, &mut self.spec);
-        // Three bins hold nearly all of a tone, wherever it lies between them. A full-scale sine is 0 dB.
+        // Three bins hold nearly all of a tone, wherever it lies between them. A full-scale sine is
+        // 0 dB.
         let scale = 16.0 / (n as f32 * n as f32) / 1.5;
         let last = self.spec.len() - 1;
         for k in 1..last {
@@ -443,8 +444,8 @@ impl FeedbackGuard {
                         })
                         .map(|r| (r, w))
                 });
-            // A pure tone that hardly fades: as loud as it can get already, or on the brink. Without a
-            // loop no room rings that long.
+            // A pure tone that hardly fades: as loud as it can get already, or on the brink.
+            // Without a loop no room rings that long.
             let steady = || {
                 t.trend(32, self.frame_s)
                     .filter(|r| level > -50.0 && r.rise > -4.0 && r.rough < 0.6 && r.slip < 0.008)
@@ -597,7 +598,8 @@ impl FeedbackGuard {
                             .for_each(|t| t.cleared = true);
                     }
                 }
-                // 5 s at first, in case it was a note that ended at the wrong moment, then 20, 80 and 160 s.
+                // 5 s at first, in case it was a note that ended at the wrong moment, then 20, 80
+                // and 160 s.
                 Stage::Holding if n.age > hold << (2 * n.strikes.max(1) - 2).min(5) => {
                     (n.stage, n.want, n.age) = (Stage::Leaving, 0.0, 0)
                 }

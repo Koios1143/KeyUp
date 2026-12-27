@@ -7,7 +7,10 @@
   import { bytes } from '@/lib/ui/format';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import { action, langNames, noncommercial, purpose, sum, toGet } from './downloads';
-  /** 下載前的完整清單。按下主要按鈕才開始，關閉則不做任何變更。 */
+  /**
+   * The complete list before downloading. It starts only on the primary button; closing changes
+   * nothing.
+   */
   let {
     open = $bindable(false),
     items,
@@ -28,7 +31,7 @@
     extra = $derived(get.filter((i) => i.kind !== 'model').length),
     models = $derived(get.length - extra),
     full = $derived(size > free);
-  /** 還沒安裝的排在前面。 */
+  /** Items not yet installed come first. */
   const groups = $derived(
     [
       { title: t('settings.dl.models'), list: items.filter((i) => i.kind === 'model') },

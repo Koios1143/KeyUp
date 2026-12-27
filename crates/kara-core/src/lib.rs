@@ -1,14 +1,15 @@
-//! 全系統共用的資料格式。所有時間都是毫秒，欄位名稱以 `_ms` 結尾。
-//! 修改這裡等於修改 API：同步更新 docs/CONTRACTS.md 並重新產生 TypeScript 型別。
+//! Data formats shared by the whole system. All times are in milliseconds, with field names ending
+//! in `_ms`. Changing this changes the API: update docs/CONTRACTS.md at the same time and
+//! regenerate the TypeScript types.
 
-/// 產品名稱只在這裡定義一次（暫名）。
+/// The product name is defined only here .
 pub const PRODUCT_NAME: &str = "KeyUp";
-/// 資料夾、執行檔等用的英文代號。
+/// The ASCII identifier used for folders, executables and so on.
 pub const PRODUCT_SLUG: &str = "karaoke";
-/// 歌曲包格式版本。
+/// Version of the song package format.
 pub const PACKAGE_VERSION: u32 = 1;
 
-/// 所有對外型別共用的 derive。欄位一律 snake_case。
+/// The derives shared by all public types. Fields are always snake_case.
 #[macro_export]
 macro_rules! model {
     ($(#[$m:meta])* pub struct $($rest:tt)*) => {
@@ -63,7 +64,7 @@ pub use settings::*;
 pub use skin::*;
 pub use song::*;
 
-/// 識別碼一律是字串（UUID v7），前端不需要解讀內容。
+/// Identifiers are always strings (UUID v7); the frontend does not need to interpret them.
 pub type Id = String;
-/// Unix 毫秒。
+/// Unix milliseconds.
 pub type UnixMs = f64;

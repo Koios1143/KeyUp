@@ -29,15 +29,15 @@ const CLEAN: &str = "melband-roformer-kim-onnx";
 const SPLIT: &str = "bs-roformer-karaoke-anvuew-cpu";
 const SPLIT_GRAPH: &[u8] = include_bytes!("../../assets/karaoke_split.onnx");
 const F0: &str = "swift-f0-onnx";
-/// Version 2 on purpose: on singing, version 1 answered most windows with nothing but blanks, in full
-/// precision as well. The 1B model in int8 is smaller than the only 300M v2 export.
+/// Version 2 on purpose: on singing, version 1 answered most windows with nothing but blanks, in
+/// full precision as well. The 1B model in int8 is smaller than the only 300M v2 export.
 const CTC: &str = "omnilingual-ctc-1b-v2-onnx";
 
 /// Maps a character to another common spelling of it (traditional → simplified).
 pub type CharVariant = Arc<dyn Fn(char) -> char + Send + Sync>;
 
-/// CPU engine. Separation takes about half the length of the song, with the cleaner model one to three times; telling
-/// lead from backing one to two times.
+/// CPU engine. Separation takes about half the length of the song, with the cleaner model one to
+/// three times; telling lead from backing one to two times.
 pub struct NativeEngine {
     store: Arc<ModelStore>,
     tools: Arc<dyn ToolProvider>,
@@ -137,8 +137,8 @@ impl NativeEngine {
         .map_err(|e| MlError::ModelFailed(format!("inference task: {e}")))?
     }
 
-    /// Lead and backing, or `None` if the lead is the whole voice. The song can be sung without them, so a failure here
-    /// must not throw away the vocals.
+    /// Lead and backing, or `None` if the lead is the whole voice. The song can be sung without
+    /// them, so a failure here must not throw away the vocals.
     async fn lead(
         &self,
         vocals: Arc<Vec<f32>>,
@@ -210,8 +210,8 @@ impl NativeEngine {
     }
 }
 
-/// Choirs, and some solo singers, end up in "backing" as a whole. The lead must sound during at least half of the sung
-/// time to be worth using.
+/// Choirs, and some solo singers, end up in "backing" as a whole. The lead must sound during at
+/// least half of the sung time to be worth using.
 fn no_lead(vocals: &[f32], lead: &[f32]) -> bool {
     let level = |x: &[f32]| {
         energy::rms_db(
@@ -228,7 +228,8 @@ fn no_lead(vocals: &[f32], lead: &[f32]) -> bool {
     !sung.is_empty() && sung.iter().filter(|x| **x).count() * 2 < sung.len()
 }
 
-/// Drops the model some time after the last use, however that ended: a gigabyte is a lot for a small computer.
+/// Drops the model some time after the last use, however that ended: a gigabyte is a lot for a
+/// small computer.
 struct Idle {
     loaded: Arc<Mutex<Option<(&'static str, models::Loaded)>>>,
     used: Arc<AtomicU64>,

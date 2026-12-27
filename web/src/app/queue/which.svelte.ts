@@ -11,12 +11,16 @@ const read = (): string[] => {
   }
 };
 /**
- * 點歌後確認是哪首歌。只在送出點歌的這台裝置詢問，歌還在下載時就出現；不回答也會照常處理。
- * 一次加入很多首時不問，一首一首跳出來會妨礙使用。
+ * Confirm which song it is after a request. Only asked on the device that sent the request,
+ * appearing while the song is still downloading; processing continues without an answer.
+ * Not asked when many songs are added at once, because popping up one by one would get in the way.
  */
 class WhichSong {
   now = $state.raw<ImportJob | null>(null);
-  /** 開始選擇或輸入之後，歌先處理完也不關掉畫面。 */
+  /**
+   * Once choosing or typing has started, do not close the screen even if the song finishes
+   * processing.
+   */
   held = false;
   private mine = new Set(read());
   private seen = new Map<string, ImportJob>();
@@ -24,7 +28,7 @@ class WhichSong {
     try {
       sessionStorage.setItem(KEY, JSON.stringify([...this.mine].slice(-30)));
     } catch {
-      /* 略 */
+      /* Ignore */
     }
   }
   expect(j: ImportJob) {
@@ -32,7 +36,7 @@ class WhichSong {
     this.save();
     this.take(j);
   }
-  /** 歌名已經確定：曲庫裡原本就有，或已經處理完。 */
+  /** The title is settled: it was already in the library, or processing has finished. */
   take(j: ImportJob) {
     if (!this.mine.has(j.id)) return;
     if (j.asks_name) this.seen.set(j.id, j);
@@ -60,7 +64,7 @@ class WhichSong {
     this.now = null;
     this.next();
   }
-  /** 之後再說。歌名照目前讀到的，匯入頁仍然可以改。 */
+  /** Later. The title stays as read for now and can still be changed on the import page. */
   later() {
     const j = this.now;
     if (!j) return;
@@ -73,7 +77,7 @@ class WhichSong {
     await api.nameImport(j.id, { title, artist });
     this.close(j.id);
   }
-  /** 重新整理或斷線期間送出的詢問。 */
+  /** Questions sent during a reload or disconnect. */
   sync() {
     if (this.mine.size)
       api

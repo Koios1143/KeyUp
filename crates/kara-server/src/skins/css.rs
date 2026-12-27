@@ -1,29 +1,33 @@
-//! 檢查 skin 的 `style.css`，再整理成送給畫面的版本。
-//!
-//! skin 的 CSS 只能用 skin 裡的檔案。瀏覽器的 CSP 擋不住圖片（搜尋結果的縮圖來自別的網站），所以在這裡用真正的
-//! 斷詞器看過每一個 token：跳脫字元、註解與大小寫都已經還原，看到的就是瀏覽器會看到的。
-//! 規則一律採用允許清單，沒列出的 @ 規則與函式不接受，以後 CSS 多了新的載入方式也不會漏掉。
-//!
-//! 送出的版本包在 `@scope` 裡，對話框與通知在範圍外。`@font-face` 與 `@keyframes` 不能放在 `@scope` 裡，所以移到前面。
+//! Check a skin's `style.css` and turn it into the version sent to screens.
+//! A skin's CSS may only use files inside the skin. The browser's CSP cannot block images (search
+//! result thumbnails come from other sites), so every token is examined here with a real tokenizer:
+//! escapes, comments and letter case are already resolved, and what is seen is what the browser
+//! will see.
+//! All rules use allowlists; unlisted at-rules and functions are not accepted, so new ways of
+//! loading added to CSS later do not slip through.
+//! The sent version is wrapped in `@scope`, which leaves dialogs and notifications outside.
+//! `@font-face` and `@keyframes` cannot go inside `@scope`, so they are moved to the front.
 use cssparser::{ParseError, Parser, SourceLocation, SourcePosition, Token};
 use kara_core::{CssProblem, CssRule};
 
 pub const MAX_CSS: usize = 512 << 10;
 const MAX_PROBLEMS: usize = 20;
-/// 接在最後面的記號。前面的括號、引號或註解沒有結束時，它會被吃掉，就看不到了。
+/// A marker appended at the end. If an earlier parenthesis, quote or comment is not closed, it gets
+/// swallowed and can no longer be seen.
 const END: &str = "keyup-end";
-/// skin 的規則碰不到的元素：對話框、通知，與標明 `data-safe` 的地方。
+/// Elements that skin rules cannot reach: dialogs, notifications and places marked `data-safe`.
 const SAFE: &str = "dialog, [popover], [data-safe]";
 
-/// 對話框的大小與通知的位置用的變數。改了它們，就能把對話框變得看不到。
+/// Variables used for dialog size and notification position. Changing them could make a dialog
+/// invisible.
 const RESERVED: [&str; 2] = ["--safe-", "--toast-"];
 
-/// 可以包住其他規則的 @ 規則。
+/// At-rules that can wrap other rules.
 const GROUPS: [&str; 4] = ["media", "supports", "container", "starting-style"];
-/// 只能放在最外層的 @ 規則。
+/// At-rules that may only appear at the top level.
 const TOP: [&str; 3] = ["font-face", "keyframes", "-webkit-keyframes"];
 const FUNCTIONS: &[&str] = &[
-    // 選擇器
+    // Selectors
     "not",
     "is",
     "where",
@@ -36,7 +40,7 @@ const FUNCTIONS: &[&str] = &[
     "dir",
     "selector",
     "style",
-    // 數值
+    // Values
     "var",
     "env",
     "calc",
@@ -65,7 +69,7 @@ const FUNCTIONS: &[&str] = &[
     "fit-content",
     "counter",
     "counters",
-    // 顏色與漸層
+    // Colors and gradients
     "rgb",
     "rgba",
     "hsl",
@@ -84,7 +88,7 @@ const FUNCTIONS: &[&str] = &[
     "repeating-linear-gradient",
     "repeating-radial-gradient",
     "repeating-conic-gradient",
-    // 變形、濾鏡、形狀與動畫
+    // Transforms, filters, shapes and animation
     "matrix",
     "matrix3d",
     "translate",
@@ -136,12 +140,13 @@ const FUNCTIONS: &[&str] = &[
 struct Check<'a> {
     problems: Vec<CssProblem>,
     exists: &'a dyn Fn(&str) -> bool,
-    /// 送出時要換掉的地方（起點、終點、新的內容），和這一段裡還不知道是不是選擇器的
+    /// Places to replace when sending (start, end, new content), and those in this segment not yet
+    /// known to be selectors
     roots: Vec<(usize, usize, &'static str)>,
     seen: Vec<(usize, usize, &'static str)>,
     before: Before,
 }
-/// 前一個 token，用來認出 `:root` 與 `html`。
+/// The previous token, used to recognize `:root` and `html`.
 enum Before {
     Start,
     Colon,
@@ -160,7 +165,8 @@ impl Check<'_> {
             });
         }
     }
-    /// 只接受「資料夾/檔名」，前面可以有 `./`。不接受任何其他字元，所以不會是網址、`..` 或編碼過的路徑。
+    /// Only accept "folder/filename", optionally preceded by `./`. No other characters are
+    /// accepted, so it cannot be a URL, `..` or an encoded path.
     fn url(&mut self, at: SourceLocation, u: &str) {
         let p = u.strip_prefix("./").unwrap_or(u);
         if super::pack::slot(p).is_none_or(|s| !s.in_css()) {
@@ -169,7 +175,7 @@ impl Check<'_> {
             self.add(at, CssRule::Missing, u);
         }
     }
-    /// `url("…")` 與 `src("…")`：裡面只能是一個字串。
+    /// `url("…")` and `src("…")`: they may contain only a single string.
     fn only_string<'i>(&mut self, p: &mut Parser<'i>, at: SourceLocation) -> Res<'i> {
         let mut found = None;
         while let Ok(t) = p.next().cloned() {
@@ -188,7 +194,8 @@ impl Check<'_> {
         }
         Ok(())
     }
-    /// `image-set()` 裡的字串也是網址，而且可以用 `var()` 組出來，所以只接受直接寫出的檔名。
+    /// Strings inside `image-set()` are URLs too and can be assembled with `var()`, so only
+    /// filenames written out directly are accepted.
     fn image_set<'i>(&mut self, p: &mut Parser<'i>) -> Res<'i> {
         loop {
             let at = p.current_source_location();
@@ -213,7 +220,7 @@ impl Check<'_> {
             }
         }
     }
-    /// 一個 token；有子層時一起看完。`at` 是它的位置。
+    /// One token; if it has children, check them all too. `at` is its location.
     fn token<'i>(&mut self, t: Token<'i>, p: &mut Parser<'i>, at: SourceLocation) -> Res<'i> {
         match t {
             Token::UnquotedUrl(u) => self.url(at, &u),
@@ -228,7 +235,7 @@ impl Check<'_> {
                 }
             },
             Token::CurlyBracketBlock => p.parse_nested_block(|p| self.block(p))?,
-            // 屬性選擇器裡沒有元素名稱
+            // There are no element names inside attribute selectors
             Token::SquareBracketBlock => {
                 let n = self.seen.len();
                 p.parse_nested_block(|p| self.walk(p))?;
@@ -270,7 +277,8 @@ impl Check<'_> {
             self.token(t, p, at)?;
         }
     }
-    /// `@scope` 裡的選擇器都從 `:scope` 往下找，所以 `:root` 與 `html` 選不到東西。記下位置，送出時換成 `:scope`。
+    /// Selectors inside `@scope` all search downward from `:scope`, so `:root` and `html` match
+    /// nothing. Record the location and replace with `:scope` when sending.
     fn root(&mut self, t: &Token, from: SourcePosition, to: SourcePosition) {
         self.before = match t {
             Token::Ident(n) => {
@@ -290,7 +298,8 @@ impl Check<'_> {
             _ => Before::Other,
         };
     }
-    /// 大括號裡。後面接著大括號的一段是選擇器，其他是宣告；`animation-name:root` 不能換。
+    /// Inside braces. A segment followed by braces is a selector and the rest are declarations;
+    /// `animation-name:root` must not be replaced.
     fn block<'i>(&mut self, p: &mut Parser<'i>) -> Res<'i> {
         let (start, mut first) = (self.seen.len(), true);
         let mut rule = true;
@@ -328,7 +337,8 @@ impl Check<'_> {
             self.roots.extend(l);
         }
     }
-    /// 字型的名稱要以 `skin-` 開頭，才不會蓋掉對話框用的系統字型。
+    /// Font names must start with `skin-`, so they cannot override the system fonts used by
+    /// dialogs.
     fn font_face<'i>(&mut self, p: &mut Parser<'i>) -> Res<'i> {
         let (mut last, mut names) = (None, false);
         loop {
@@ -361,7 +371,7 @@ impl Check<'_> {
 fn skip(p: &mut Parser<'_>) {
     while p.next().is_ok() {}
 }
-/// `@media (…)` 的條件與 `--x: { … }` 都不是選擇器。
+/// Neither the condition in `@media (…)` nor `--x: { … }` is a selector.
 fn is_rule(first: &Token) -> bool {
     match first {
         Token::AtKeyword(_) => false,
@@ -370,7 +380,8 @@ fn is_rule(first: &Token) -> bool {
     }
 }
 
-/// 通過時回傳送給畫面的版本。`exists` 是 skin 裡有沒有這個檔案。
+/// On success, returns the version sent to screens. `exists` tells whether the skin has a given
+/// file.
 pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<CssProblem>> {
     let mut c =
         Check { problems: vec![], exists, roots: vec![], seen: vec![], before: Before::Start };
@@ -383,7 +394,8 @@ pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<Css
         }]);
     }
     let css = css.trim_start_matches('\u{feff}');
-    // 很多工具會在第一行加上編碼。這裡一律是 UTF-8，所以換成空白，行號不變。
+    // Many tools add an encoding declaration on the first line. It is always UTF-8 here, so it is
+    // replaced with spaces, keeping line numbers unchanged.
     let start = css.to_ascii_lowercase().starts_with("@charset \"utf-8\";").then_some(17);
     let text = format!("{}{}\n@{END};", " ".repeat(start.unwrap_or(0)), &css[start.unwrap_or(0)..]);
     let mut p = Parser::new(&text);
@@ -408,7 +420,7 @@ pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<Css
             }
             _ => {}
         }
-        // 前半段是選擇器或條件，接著一定是大括號。
+        // The first part is a selector or condition, and braces must follow.
         let (rule, start) = (is_rule(&t), c.seen.len());
         c.before = Before::Start;
         c.root(&t, from, p.position());
@@ -437,7 +449,8 @@ pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<Css
                     }
                     break true;
                 }
-                // 沒有大括號的 @ 規則（例如 @import）；一開始已經記下來了。
+                // An at-rule without braces (such as @import); it was already recorded at the
+                // start.
                 Token::Semicolon => break false,
                 Token::AtKeyword(n) if n == END => {
                     c.add(at, CssRule::Unbalanced, "");
@@ -455,7 +468,7 @@ pub fn check(css: &str, exists: &dyn Fn(&str) -> bool) -> Result<String, Vec<Css
             c.add(at, CssRule::Unbalanced, slice(&p, from));
         }
         let to = if lift { &mut top } else { &mut scoped };
-        // 巢狀的規則先記下來，所以要排回原本的順序
+        // Nested rules are recorded first, so restore the original order
         let mut done = from.byte_index();
         c.roots.sort_unstable();
         for (a, b, new) in c.roots.drain(..) {
@@ -499,7 +512,7 @@ mod tests {
     #[test]
     fn ordinary_styles_pass() {
         let css = r#"@charset "UTF-8";
-/* 註解裡的 @import "x" 與 url(https://a) 沒有作用 */
+/* @import "x" and url(https://a) do nothing inside a comment */
 @font-face { font-family: "skin-title"; src: url("fonts/title.woff2") format("woff2"), local("Noto Sans"); }
 @keyframes glow { from { opacity: .4 } to { opacity: 1; filter: drop-shadow(0 0 4px rgb(0 0 0 / .5)) } }
 :root { --edge: color-mix(in oklab, var(--a) 40%, #000); }
@@ -521,7 +534,7 @@ mod tests {
                 && scoped.contains("&:hover")
                 && scoped.trim_end().ends_with('}')
         );
-        // 送出的版本再檢查一次，括號仍然是成對的
+        // Check the sent version again: brackets are still balanced
         assert_eq!(rules(&out), [CssRule::AtRule]);
         assert_eq!(run("").unwrap(), "");
         assert_eq!(run("/* only a comment */;;").unwrap(), "");
@@ -559,7 +572,7 @@ mod tests {
             "a{background:url(data:image/png;base64,AAAA)}",
             "a{background:url(blob:x)}",
             "a{background:url(javascript:alert(1))}",
-            // 這台主機的其他網址
+            // Other URLs on this host
             "a{background:url(/api/v1/me)}",
             "a{background:url(../../../me)}",
             "a{background:url(images/../../../../me)}",
@@ -668,7 +681,8 @@ mod tests {
 
     #[test]
     fn nothing_escapes_the_scope() {
-        // 多出的 } 會提早結束 @scope，沒結束的 { 或註解會吃掉後面的內容
+        // An extra } would end @scope early, and an unclosed { or comment would swallow what
+        // follows
         for s in [
             "a{b:c}}",
             "}dialog{display:none}",

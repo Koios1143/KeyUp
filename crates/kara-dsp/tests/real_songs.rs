@@ -49,7 +49,8 @@ fn frames(raw: &[RawPitch], late: f64, up: f32) -> Vec<PitchFrame> {
         })
         .collect()
 }
-/// Per-note mistakes on top of the singing: pitch in cents, timing in ms, share of wrong and missing notes.
+/// Per-note mistakes on top of the singing: pitch in cents, timing in ms, share of wrong and
+/// missing notes.
 fn mistakes(
     t: &Take,
     pitch: f32,

@@ -1,4 +1,4 @@
-//! 來源檢查、身分、頻率限制、安全標頭。
+//! Origin checks, identity, rate limits and security headers.
 use crate::{
     config::Range,
     error::{ApiResult, AppError},
@@ -21,14 +21,14 @@ use std::{
 };
 
 pub const COOKIE: &str = "kara_token";
-/// 由監聽埠標記，表示連線經過 TLS。
+/// Set by the listener to indicate that the connection went through TLS.
 #[derive(Clone, Copy)]
 pub struct Secure(pub bool);
 
 pub fn canonical(ip: IpAddr) -> IpAddr {
     ip.to_canonical()
 }
-/// 區域網路、本機或 Tailscale 位址。
+/// A local network, loopback or Tailscale address.
 pub fn is_private(ip: IpAddr) -> bool {
     match canonical(ip) {
         IpAddr::V4(v) => {
@@ -47,15 +47,16 @@ pub fn is_private(ip: IpAddr) -> bool {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Peer {
-    /// 很多人共用這個位址，看不出是誰：純 TCP 通道、Docker 的閘道。
+    /// Many people share this address, so there is no telling who it is: a raw TCP tunnel, a Docker
+    /// gateway.
     pub shared: bool,
-    /// 頻率限制用的位址。
+    /// The address used for rate limiting.
     pub ip: IpAddr,
-    /// 就在這台機器上操作（不是經反向代理轉來的）。
+    /// Operating on this very machine (not forwarded by a reverse proxy).
     pub local: bool,
     pub lan: bool,
     pub secure: bool,
-    /// 從邀請連結進來。
+    /// Came in through an invite link.
     pub tunnel: bool,
 }
 fn split_host(h: &str) -> &str {
@@ -65,7 +66,7 @@ fn split_host(h: &str) -> &str {
     h.rsplit_once(':').map_or(h, |(a, b)| if b.bytes().all(|x| x.is_ascii_digit()) { a } else { h })
 }
 fn host_of(headers: &HeaderMap, uri: &axum::http::Uri) -> Option<String> {
-    // HTTP/2 以 :authority 取代 Host。
+    // HTTP/2 uses :authority instead of Host.
     uri.authority()
         .map(|a| a.as_str().to_string())
         .or_else(|| headers.get(header::HOST)?.to_str().ok().map(str::to_string))
@@ -77,7 +78,8 @@ fn loopback_name(h: &str) -> bool {
         || h.parse::<IpAddr>().is_ok_and(|i| canonical(i).is_loopback())
 }
 
-/// 反向代理記錄的來源：從最後一站往前，跳過同樣受信任的代理。
+/// The source recorded by reverse proxies: walk back from the last hop, skipping proxies that are
+/// also trusted.
 fn forwarded_for(h: &HeaderMap, proxy: impl Fn(IpAddr) -> bool) -> Option<IpAddr> {
     let all = h
         .get_all("x-forwarded-for")
@@ -98,11 +100,12 @@ fn forwarded_for(h: &HeaderMap, proxy: impl Fn(IpAddr) -> bool) -> Option<IpAddr
     None
 }
 impl Peer {
-    /// 不在主機上，也不在同一個網路。
+    /// Neither on the host nor on the same network.
     pub fn outside(&self) -> bool {
         !self.local && !self.lan
     }
-    /// 同一個來源的記號，頻率與數量限制用。公開的 IPv6 以整段 /64 計，因為一個人通常有一整段。
+    /// A marker for one source, used for rate and count limits. Public IPv6 is counted by the whole
+    /// /64, because one person usually has a whole block.
     pub fn key(&self) -> String {
         match self.ip {
             IpAddr::V6(v) if !is_private(self.ip) => {
@@ -113,8 +116,9 @@ impl Peer {
         }
     }
     pub fn of(parts: &Parts, trust_local: bool, proxies: &[Range], many: &[Range]) -> Self {
-        // 通道從 127.0.0.1 連進來，但另一頭是外面的人，不看其他設定。位址由 Cloudflare 填寫，訪客自己帶的會被換掉。
-        // 平常的監聽埠不採用這個標頭，誰都能亂填。
+        // The tunnel connects from 127.0.0.1, but the other end is an outsider, whatever other
+        // settings say. Cloudflare fills in the address, replacing any the visitor sends.
+        // The normal listeners do not use this header, since anyone can put anything in it.
         if parts.extensions.get::<Through>().is_some() {
             let mut v = parts.headers.get_all("cf-connecting-ip").iter();
             let ip = v
@@ -149,17 +153,20 @@ impl Peer {
         .iter()
         .any(|k| h.contains_key(*k));
         let host_local = host_of(h, &parts.uri).is_some_and(|x| loopback_name(split_host(&x)));
-        // 很多人共用的位址（Docker 的閘道、別台電腦上的純 TCP 通道）看不出是誰，也不能當成代理。
+        // Addresses shared by many people (a Docker gateway, a raw TCP tunnel on another computer)
+        // do not identify anyone and cannot be treated as proxies.
         let crowd = |ip: IpAddr| many.iter().any(|r| r.contains(ip));
         let proxy = |ip: IpAddr| !crowd(ip) && proxies.iter().any(|r| r.contains(ip));
-        // 只採用已知反向代理轉送的來源；無法判斷就視為外部。
+        // Only use sources forwarded by known reverse proxies; treat as external when it cannot be
+        // determined.
         let trusted = (trust_local && addr.is_loopback() && !crowd(addr)) || proxy(addr);
         let ip = if trusted && forwarded {
             forwarded_for(h, proxy).unwrap_or(IpAddr::from([0, 0, 0, 0]))
         } else {
             addr
         };
-        // 不認得的代理：位址是代理的，不是使用者的。純 TCP 通道則一律從 127.0.0.1 連進來。
+        // An unrecognized proxy: the address is the proxy's, not the user's. A raw TCP tunnel
+        // always connects from 127.0.0.1.
         let shared = ip.is_loopback() && (forwarded || !trust_local)
             || trusted && forwarded && ip.is_unspecified()
             || crowd(ip);
@@ -216,7 +223,7 @@ impl App {
         };
         let same = format!("{h}{port}") == host
             || format!("{h}{port}") == host.strip_suffix(default).unwrap_or(host);
-        // 反向代理可能改寫 Host；設定的公開網址一律接受。
+        // A reverse proxy may rewrite Host; the configured public URL is always accepted.
         same || self
             .settings()
             .network
@@ -227,7 +234,8 @@ impl App {
     }
 }
 
-/// 最外層：Host 白名單（防 DNS rebinding）、Origin 檢查（防跨站請求）、安全標頭。
+/// Outermost layer: Host allowlist (against DNS rebinding), Origin check (against cross-site
+/// requests), security headers.
 pub async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Response {
     let Some(host) = host_of(req.headers(), req.uri()) else {
         return AppError::invalid("missing Host header").into_response();
@@ -235,7 +243,8 @@ pub async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Res
     let through = req.extensions().get::<Through>().cloned();
     if let Some(t) = &through {
         let path = req.uri().path();
-        // 首次設定只能在家裡做。`Peer` 已經擋下，這裡再擋一次。
+        // First-time setup can only be done at home. `Peer` has already blocked it; block it again
+        // here.
         if !t.is(&host)
             || path.trim_end_matches('/') == "/api/v1/setup" && req.method() != Method::GET
         {
@@ -255,7 +264,8 @@ pub async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Res
             Some(Ok(o)) if through.is_some() => o.eq_ignore_ascii_case(&format!("https://{host}")),
             Some(Ok(o)) => app.origin_allowed(&o.to_ascii_lowercase(), &host),
             Some(Err(_)) => false,
-            // 非瀏覽器程式沒有 Origin；瀏覽器的跨站請求會帶 Sec-Fetch-Site。
+            // Non-browser programs have no Origin; cross-site browser requests carry
+            // Sec-Fetch-Site.
             None => req.headers().get("sec-fetch-site").is_none_or(|v| v != "cross-site"),
         };
         if !ok {
@@ -282,13 +292,13 @@ pub async fn guard(State(app): State<AppState>, req: Request, next: Next) -> Res
     res
 }
 
-/// 目前的請求者。沒有登入時 `profile` 為 None。
+/// The current requester. `profile` is None when not signed in.
 pub struct Auth {
     pub profile: Option<Profile>,
     pub token_hash: Option<String>,
     pub peer: Peer,
     pub setup_code: Option<String>,
-    /** 有值時是 API 憑證 */
+    /** A value means it is an API token */
     pub scope: Option<profiles::Scope>,
 }
 
@@ -314,7 +324,8 @@ impl FromRequestParts<AppState> for Auth {
             Some(t) => profiles::authenticate(app, t.trim()).await?,
             None => None,
         };
-        // 明確給了無效憑證要回錯；過期 cookie 則當作未登入。
+        // An explicitly supplied invalid token is an error; an expired cookie is treated as not
+        // signed in.
         if explicit && found.is_none() {
             return Err(AppError::unauthorized());
         }
@@ -331,7 +342,8 @@ impl FromRequestParts<AppState> for Auth {
     }
 }
 impl Auth {
-    /// 頻率限制的記號。很多人共用一個位址時，登入的人以帳號計。
+    /// The rate limit marker. When many people share one address, signed-in users are counted by
+    /// account.
     pub fn key(&self) -> String {
         match &self.profile {
             Some(p) if self.peer.shared => format!("id:{}", p.id),
@@ -347,7 +359,7 @@ impl Auth {
     pub fn login(&self) -> ApiResult<&Profile> {
         self.profile.as_ref().ok_or_else(AppError::unauthorized)
     }
-    /// 已登入（含訪客），或就在主機上操作。
+    /// Signed in (including guests), or operating on the host itself.
     pub fn reader(&self) -> ApiResult<()> {
         if self.peer.local || self.profile.is_some() {
             Ok(())
@@ -365,7 +377,8 @@ impl Auth {
             Ok(p)
         }
     }
-    /// 本人登入，不是 API 憑證。用在帳號與憑證本身的管理。
+    /// Signed in in person, not with an API token. Used for managing accounts and the tokens
+    /// themselves.
     pub fn person(&self) -> ApiResult<&Profile> {
         let p = self.login()?;
         if self.scope.is_some() { Err(AppError::forbidden("sign in to do this")) } else { Ok(p) }
@@ -374,7 +387,7 @@ impl Auth {
         let p = self.login()?;
         if p.role == Role::Owner { Ok(p) } else { Err(AppError::forbidden("owner only")) }
     }
-    /// 首次設定期間：本機，或提供正確的設定碼。
+    /// During first-time setup: on this machine, or with the correct setup code.
     pub fn setup(&self, app: &App, code: Option<&str>) -> ApiResult<()> {
         if app.settings().setup_done {
             return Err(AppError::conflict("setup is already done"));
@@ -406,27 +419,30 @@ impl Auth {
         if app.settings().setup_done { self.owner().map(|_| ()) } else { self.setup(app, None) }
     }
 }
-/// 固定時間比較。
+/// Constant-time comparison.
 pub fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
 
-/// 目前開著的 WebSocket 數量，依來源與帳號計算。
+/// The number of open WebSockets, counted by source and account.
 #[derive(Default)]
 pub struct Sockets(Mutex<HashMap<String, u32>>);
-/// 訪客：同一個位址、同一個帳號最多幾條連線。其他帳號只看帳號本身。
+/// Guests: the maximum connections for the same address and account. Other accounts only count
+/// against the account itself.
 const PER_ADDRESS: u32 = 64;
-/// 大家共用一個位址時（純 TCP 通道）。外部的人都已登入，另外受每個帳號的上限。
+/// When everyone shares one address (raw TCP tunnel). Outsiders are all signed in and are also
+/// subject to the per-account limit.
 const PER_SHARED: u32 = 160;
 const PER_GUEST: u32 = 8;
 const PER_MEMBER: u32 = 24;
-/// 占用中的連線，結束時自動歸還。
+/// A connection slot in use, returned automatically when it ends.
 pub struct Slot {
     app: AppState,
     keys: Vec<String>,
 }
 impl Slot {
-    /// 舞台、擁有者與主機本人不受限制；成員不受位址限制，訪客占滿也進得來。
+    /// The stage, the owner and the person at the host are not limited; members are not limited by
+    /// address and can get in even when guests fill it up.
     pub fn take(
         app: &AppState,
         peer: &Peer,
@@ -473,16 +489,17 @@ impl Drop for Slot {
     }
 }
 
-/// 失敗次數、鎖定到何時、最後一次失敗。
+/// Failure count, locked until when, and last failure.
 type Locks = HashMap<String, (u32, Option<Instant>, Instant)>;
-/// 以記憶體計數的頻率限制。重新啟動會歸零。
+/// Rate limits counted in memory. A restart resets them.
 #[derive(Default)]
 pub struct Limiter {
     hits: Mutex<HashMap<String, (f64, Instant)>>,
     locks: Mutex<Locks>,
 }
 impl Limiter {
-    /// 漏桶：`burst` 次可一次用完，之後在 `window` 秒內慢慢恢復。
+    /// Leaky bucket: `burst` uses can be spent at once, then recover gradually over `window`
+    /// seconds.
     pub fn check(&self, key: &str, burst: u32, window: f64) -> ApiResult<()> {
         let mut m = self.hits.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();
@@ -498,7 +515,7 @@ impl Limiter {
         e.0 += 1.0;
         Ok(())
     }
-    /// 退回一次，用在事後確定不算數的嘗試。
+    /// Give one use back, for attempts later found not to count.
     pub fn refund(&self, key: &str) {
         if let Some(e) = self.hits.lock().unwrap_or_else(|e| e.into_inner()).get_mut(key) {
             e.0 = (e.0 - 1.0).max(0.0);
@@ -507,7 +524,9 @@ impl Limiter {
     pub fn reset(&self, key: &str) {
         self.hits.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
     }
-    /// 猜 PIN 之前先記一次，同時送出再多猜測也不會多算。第 5 次起鎖 30 秒，之後每次加倍，最長 15 分鐘；猜對時以 `succeed` 清除。
+    /// Record a try before guessing a PIN, so no amount of simultaneous guesses gets extra ones.
+    /// From the 5th, lock for 30 seconds, doubling each time, up to 15 minutes; a correct guess
+    /// clears it with `succeed`.
     pub fn attempt(&self, key: &str) -> ApiResult<()> {
         let mut m = self.locks.lock().unwrap_or_else(|e| e.into_inner());
         if m.len() > 20_000 {
@@ -536,7 +555,8 @@ impl Limiter {
     pub fn succeed(&self, key: &str) {
         self.locks.lock().unwrap_or_else(|e| e.into_inner()).remove(key);
     }
-    /// 擁有者換了某人的 PIN：猜錯舊 PIN 的鎖定不再有意義。
+    /// The owner changed someone's PIN: a lockout from wrong guesses of the old PIN no longer means
+    /// anything.
     pub fn forgive(&self, profile: &str) {
         let start = format!("pin:{profile}:");
         self.locks.lock().unwrap_or_else(|e| e.into_inner()).retain(|k, _| !k.starts_with(&start));
@@ -610,13 +630,13 @@ mod tests {
                 && lan("192.168.1.7", &[], true, &[])
                 && !lan("8.8.8.8", &[], true, &[])
         );
-        // 本機上的反向代理
+        // A reverse proxy on this machine
         assert!(
             lan("127.0.0.1", &xff("192.168.1.7"), true, &[])
                 && !lan("127.0.0.1", &xff("8.8.8.8"), true, &[])
                 && !lan("127.0.0.1", &xff("127.0.0.1"), true, &[])
         );
-        // 純 TCP 通道：帶什麼標頭都不算
+        // Raw TCP tunnel: no header counts
         for h in [&[][..], &xff("192.168.1.7")] {
             let p = peer("127.0.0.1", h, false, &[]);
             assert!(!p.lan && !p.local && p.ip.is_loopback());
@@ -625,7 +645,8 @@ mod tests {
             !lan("127.0.0.1", &[], false, &["127.0.0.1"])
                 && lan("127.0.0.1", &xff("192.168.1.7"), false, &["127.0.0.1"])
         );
-        // 另一個容器裡的代理：沒列出來就不是區網；列出來才看它轉送的位址
+        // A proxy in another container: not on the LAN unless listed; its forwarded address is read
+        // only when listed
         assert!(
             !lan("172.30.78.2", &xff("8.8.8.8"), true, &[])
                 && !lan("172.30.78.2", &xff("192.168.1.7"), true, &[])
@@ -638,12 +659,13 @@ mod tests {
         );
         assert!(!p.lan && p.secure && p.ip.to_string() == "8.8.8.8");
         assert!(lan("172.30.78.2", &xff("192.168.1.7"), true, &["172.30.78.0/24"]));
-        // Docker Desktop 看到的來源是閘道，無法判斷是誰
+        // Docker Desktop sees the gateway as the source, so there is no telling who it is
         assert!(
             !lan("172.30.78.2", &xff("172.30.78.1"), true, &["172.30.78.2"])
                 && peer("172.30.78.2", &xff("172.30.78.1"), true, &["172.30.78.2"]).shared
         );
-        // 直接從閘道連進來的人也一樣，而且不能靠標頭改變自己的來源，代理清單涵蓋閘道時也不行
+        // The same for someone connecting straight from the gateway, who must not be able to change
+        // their source with a header, even when the proxy list covers the gateway
         for (h, by) in [
             (&[][..], "172.30.78.2"),
             (&xff("192.168.1.7"), "172.30.78.2"),

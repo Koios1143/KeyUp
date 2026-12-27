@@ -1,5 +1,5 @@
 <script lang="ts">
-  /** 音量表。0–1，超過 0.92 視為過大。 */
+  /** Level meter. 0 to 1; above 0.92 counts as too loud. */
   let { level, label }: { level: number; label: string } = $props();
 </script>
 

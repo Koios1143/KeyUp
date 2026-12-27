@@ -1,4 +1,4 @@
-//! 主視窗、舞台視窗、手機加入視窗，以及螢幕的選擇。
+//! The main window, the stage window, the phone join window, and the choice of display.
 use crate::{
     handover,
     prefs::{DisplayId, Geometry},
@@ -68,7 +68,8 @@ pub fn displays(app: &AppHandle) -> Vec<Display> {
     v.sort_by_key(|d| (!d.primary, d.x, d.y));
     v
 }
-/// 先找使用者選的（名稱與位置都相同，其次名稱相同），再找主視窗以外的，優先選非主要螢幕。
+/// First look for the display the user chose (same name and position, then same name), then one
+/// other than the main window's, preferring non-primary displays.
 fn pick<'a>(
     all: &'a [Display],
     saved: Option<&DisplayId>,
@@ -92,7 +93,7 @@ fn centre(w: &WebviewWindow) -> Option<(i32, i32)> {
     Some((p.x + s.width as i32 / 2, p.y + s.height as i32 / 2))
 }
 
-/// 另外開一個舞台視窗，還是直接用主視窗。
+/// Whether to open a separate stage window or just use the main window.
 pub fn separate(app: &AppHandle) -> bool {
     app.get_webview_window(STAGE).is_some()
         || get(app).prefs().stage_separate.unwrap_or_else(|| displays(app).len() > 1)
@@ -114,7 +115,8 @@ fn same_origin(a: &Url, b: &Url) -> bool {
     a.origin() == b.origin()
 }
 
-/// 介面視窗共用的設定：只能停留在自己的伺服器，其他連結交給系統瀏覽器。
+/// Settings shared by the UI windows: they can only stay on the app's own server; other links are
+/// handed to the system browser.
 fn base<'a>(
     app: &'a AppHandle,
     label: &str,
@@ -131,7 +133,8 @@ fn base<'a>(
         .background_color(BLACK)
         .theme(Some(tauri::Theme::Dark))
         .visible(false)
-        // 介面自己處理拖放（資料夾、歌詞配對）；開著 Tauri 的處理器會讓網頁收不到。
+        // The UI handles drag and drop itself (folders, lyrics pairing); with Tauri's handler
+        // enabled the page would not receive the events.
         .disable_drag_drop_handler()
         .initialization_script(format!("window.__lang = '{}';", text::code()))
         .data_directory(get(app).data.path.join("webview"))
@@ -155,7 +158,9 @@ fn base<'a>(
             }
             true
         })
-        // 收音是唯一需要的權限；頁面只可能來自自己的伺服器，所以不必再問一次。作業系統的麥克風隱私設定仍然有效。
+        // Audio capture is the only permission needed; pages can only come from the app's own
+        // server, so there is no need to ask again. The microphone privacy settings of the
+        // operating system still apply.
         .on_permission_request(|w, kind| {
             let ours = w.url().is_ok_and(|u| {
                 lock(&get(w.app_handle()).origin).as_ref().is_some_and(|o| same_origin(o, &u))
@@ -172,7 +177,8 @@ fn base<'a>(
                 .replace("%SEPARATE%", if separate(app) { "true" } else { "false" }),
         );
     }
-    // 舞台要能自動播放。指定參數會取代預設值，所以把 wry 的預設值一併帶上。
+    // The stage has to be able to autoplay. Specifying arguments replaces the defaults, so wry's
+    // defaults are included as well.
     #[cfg(windows)]
     {
         b = b.additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required --disable-background-timer-throttling --disable-renderer-backgrounding");
@@ -180,7 +186,8 @@ fn base<'a>(
     b
 }
 
-/// 一開始主視窗的樣子。登入時啟動不打擾使用者，但沒有系統匣圖示時一定要在工作列看得到。
+/// How the main window looks at first. A launch at login does not disturb the user, but without a
+/// tray icon it must be visible in the taskbar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Start {
     Shown,
@@ -197,7 +204,7 @@ impl Start {
     }
 }
 
-/// 程式一開始就建立，先顯示啟動畫面。
+/// Created as soon as the app starts, showing the startup screen first.
 pub fn create_main(app: &AppHandle, start: Start) -> tauri::Result<()> {
     let s = get(app);
     let w = base(app, MAIN, WebviewUrl::App("index.html".into()))
@@ -221,7 +228,7 @@ pub fn create_main(app: &AppHandle, start: Start) -> tauri::Result<()> {
         move |e| {
             let WindowEvent::CloseRequested { api, .. } = e else { return };
             api.prevent_close();
-            // 舞台還開著時關主視窗，不應該讓歌停下來。
+            // Closing the main window while the stage is still open should not stop the song.
             if get(&app).prefs().tray || app.get_webview_window(STAGE).is_some() {
                 remember(&app);
                 if let Some(w) = app.get_webview_window(MAIN) {
@@ -252,7 +259,7 @@ pub fn show_main(app: &AppHandle) {
     let _ = w.set_focus();
 }
 fn place(app: &AppHandle, w: &WebviewWindow, g: Geometry) {
-    // 螢幕拔掉後，不要把視窗放回看不到的地方。
+    // After a display is unplugged, do not put the window back where it cannot be seen.
     let (cx, cy) = (g.x + g.w as i32 / 2, g.y + g.h as i32 / 2);
     if g.w < 200 || g.h < 200 || !displays(app).iter().any(|d| d.holds(cx, cy)) {
         return;
@@ -270,7 +277,7 @@ pub fn remember(app: &AppHandle) {
             return old;
         }
         let maximized = w.is_maximized().unwrap_or(false);
-        // 最大化時保留還原後的大小。
+        // When maximized, keep the restored size.
         if maximized && let Some(o) = old {
             return Some(Geometry { maximized, ..o });
         }
@@ -285,7 +292,8 @@ pub fn remember(app: &AppHandle) {
     });
 }
 
-/// 只讓這一個來源的這兩個視窗呼叫桌面功能；其他網頁一律沒有權限。
+/// Lets only these two windows of this one origin call desktop functions; no other page gets any
+/// permission.
 fn grant(app: &AppHandle, origin: &Url) {
     let port = origin.port().unwrap_or(80);
     let host = origin.host_str().unwrap_or("127.0.0.1");
@@ -296,7 +304,8 @@ fn grant(app: &AppHandle, origin: &Url) {
         tracing::error!("grant desktop commands: {e}");
     }
 }
-/// 伺服器有了（新的）位址：開放權限並把視窗帶過去，保留目前所在的頁面。
+/// The server has a (new) address: grant permissions and take the windows there, keeping the
+/// current page.
 pub fn attach(app: &AppHandle, origin: Url) {
     let s = get(app);
     grant(app, &origin);
@@ -317,7 +326,7 @@ pub fn attach(app: &AppHandle, origin: Url) {
     }
 }
 
-/// 在主視窗切換頁面；介面還沒好就先記著。
+/// Switches the page in the main window; if the UI is not ready yet, remember it for later.
 pub fn go(app: &AppHandle, path: &str) {
     let ready = matches!(*lock(&get(app).boot), Boot::Ready);
     if ready && let Some(w) = app.get_webview_window(MAIN) {
@@ -326,7 +335,8 @@ pub fn go(app: &AppHandle, path: &str) {
         lock(&get(app).pending).page = Some(path.into());
     }
 }
-/// 從檔案總管開啟的檔案。影音檔直接以路徑匯入，不複製；`.kara` 交給匯入頁確認內容。
+/// Files opened from the file manager. Media files are imported directly by path without copying;
+/// `.kara` files go to the import page to confirm the content.
 pub fn import(app: &AppHandle, files: Vec<PathBuf>) {
     if files.is_empty() {
         return;
@@ -360,8 +370,9 @@ fn flush(app: &AppHandle) {
     let files = std::mem::take(&mut lock(&get(app).pending).files);
     import(app, files);
 }
-/// 依偏好或螢幕數量另開舞台視窗，否則主視窗直接切到舞台。
-/// 必須在背景執行緒呼叫：Windows 不能在主執行緒的事件裡建立網頁視窗。
+/// Opens a separate stage window depending on the preferences or the number of displays; otherwise
+/// switches the main window to the stage. Must be called on a background thread: Windows cannot
+/// create a web view window inside an event on the main thread.
 pub fn open_stage(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(STAGE) {
         let _ = w.unminimize();
@@ -421,7 +432,8 @@ pub fn open_stage(app: &AppHandle) {
             WindowEvent::Destroyed => {
                 lock(&get(&app).routes).remove(STAGE);
                 after_stage(&app);
-                // 主視窗已經收起來又沒有常駐，代表使用者要結束。
+                // The main window is already hidden and the app does not stay resident, which means
+                // the user wants to quit.
                 let hidden =
                     app.get_webview_window(MAIN).is_none_or(|m| !m.is_visible().unwrap_or(true));
                 if hidden && !get(&app).prefs().tray {
@@ -447,7 +459,7 @@ pub fn close_stage(app: &AppHandle) {
         go(app, "/");
     }
 }
-/// Wayland 不讓程式決定視窗的位置，只有全螢幕能指定螢幕。
+/// Wayland does not let programs decide window positions; only fullscreen can specify a display.
 fn fill(w: &WebviewWindow, on: Option<&Display>) {
     let _ = match on {
         Some(d) if cfg!(target_os = "linux") => {
@@ -469,7 +481,7 @@ pub fn route_changed(app: &AppHandle, label: &str, path: String) {
         after_stage(app);
     }
 }
-/// 改了舞台螢幕：開著的舞台視窗立即搬過去。
+/// The stage display was changed: move an open stage window there immediately.
 pub fn move_stage(app: &AppHandle) {
     let Some(w) = app.get_webview_window(STAGE) else { return };
     let p = get(app).prefs();
@@ -512,7 +524,8 @@ pub fn show_join(app: &AppHandle) {
     }
 }
 
-/// 桌面程式選項。必須在背景執行緒呼叫，原因同 `open_stage`。
+/// The desktop app options. Must be called on a background thread, for the same reason as
+/// `open_stage`.
 pub fn show_options(app: &AppHandle) {
     if let Some(w) = app.get_webview_window(OPTIONS) {
         let _ = w.unminimize();
@@ -544,7 +557,7 @@ pub struct JoinInfo {
     qr: String,
     firewall: crate::firewall::Firewall,
 }
-/// 手機加入視窗的內容，向自己的伺服器查詢。
+/// The content of the phone join window, queried from the app's own server.
 pub async fn join_info(app: &AppHandle) -> anyhow::Result<JoinInfo> {
     let origin =
         lock(&get(app).origin).clone().ok_or_else(|| anyhow::anyhow!("server is not running"))?;

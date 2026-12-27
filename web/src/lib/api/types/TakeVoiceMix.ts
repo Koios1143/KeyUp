@@ -3,14 +3,14 @@ import type { VoiceFx } from "./VoiceFx";
 
 export type TakeVoiceMix = { performance_id: string, 
 /**
- * 倍率，1 是原本的音量，0 是靜音。
+ * Multiplier, 1 is the original volume, 0 is mute.
  */
 gain: number, 
 /**
- * 正值讓歌聲晚一點，-500..=500。
+ * Positive values make the voice later, -500..=500.
  */
 delay_ms: number, 
 /**
- * null 沿用演唱時的效果。
+ * null keeps the effects used during the performance.
  */
 fx?: VoiceFx | null, };

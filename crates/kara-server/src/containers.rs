@@ -1,6 +1,8 @@
-//! 看內容判斷檔案格式，並讀出 MP4 與 WebM 的畫面大小與長度。只讀檔頭，不解碼。
+//! Determines the file format from its content, and reads the picture size and length of MP4 and
+//! WebM. Reads only the headers, without decoding.
 //!
-//! 只有這裡認得的格式才會交給 FFmpeg：播放清單之類的文字檔會讓它去讀別的檔案。
+//! Only formats recognized here are given to FFmpeg: text files such as playlists would make it
+//! read other files.
 use std::{
     fs::File,
     io::{self, Read, Seek, SeekFrom},
@@ -14,7 +16,7 @@ pub enum Kind {
     WebP,
     Mp4,
     WebM,
-    /** iPhone 的 .mov；瀏覽器多半不能播 */
+    /** iPhone .mov; browsers mostly cannot play it. */
     Mov,
     Mkv,
 }
@@ -25,9 +27,10 @@ pub struct Video {
     pub duration_ms: Option<f64>,
 }
 
-/// 目錄資訊最多讀這麼多；正常的檔案遠小於此。
+/// Read at most this much index information; normal files are far smaller.
 const MAX_INDEX: u64 = 64 << 20;
-/// 最多看幾個區塊，免得刻意做壞的檔案讓迴圈跑不完。
+/// Look at no more than this many boxes, so that a deliberately broken file cannot keep the loop
+/// running forever.
 const MAX_PARTS: usize = 100_000;
 
 pub fn sniff(path: &Path) -> io::Result<Option<Kind>> {
@@ -50,7 +53,7 @@ pub fn sniff(path: &Path) -> io::Result<Option<Kind>> {
     } else if b.get(4..8) == Some(b"ftyp") {
         match b.get(8..12).unwrap_or_default() {
             b"qt  " => Some(Kind::Mov),
-            // HEIC 與 AVIF 是圖片，外殼相同。
+            // HEIC and AVIF are images with the same container.
             b"heic" | b"heix" | b"hevc" | b"hevx" | b"heim" | b"heis" | b"mif1" | b"msf1"
             | b"avif" | b"avis" => None,
             _ => Some(Kind::Mp4),
@@ -71,7 +74,7 @@ pub fn sniff(path: &Path) -> io::Result<Option<Kind>> {
         None
     })
 }
-/// 沒有畫面，或檔案不完整時是 None。
+/// None when there is no picture or the file is incomplete.
 pub fn video(path: &Path, kind: Kind) -> io::Result<Option<Video>> {
     let mut f = File::open(path)?;
     let v = match kind {
@@ -91,7 +94,7 @@ fn at(b: &[u8], from: usize, n: usize) -> Option<u64> {
 }
 
 // ---- MP4 ----
-/// 一層裡的每個區塊：名稱與內容。長度不合理就停止。
+/// Each box in one level: name and content. Stops when a length is implausible.
 fn boxes(mut b: &[u8]) -> impl Iterator<Item = (&[u8], &[u8])> {
     std::iter::from_fn(move || {
         let (head, size) = match at(b, 0, 4)? {
@@ -155,13 +158,14 @@ fn moov(b: &[u8]) -> Option<Video> {
     let unknown = if h[0] == 1 { u64::MAX } else { u32::MAX as u64 };
     let duration_ms = (scale > 0 && dur != unknown).then(|| dur as f64 * 1000.0 / scale as f64);
     boxes(b).filter(|x| x.0 == b"trak").find_map(|(_, t)| {
-        // hdlr：版本 4、保留 4，接著是種類。
+        // hdlr: 4 bytes of version, 4 reserved, then the type.
         if inside(inside(t, b"mdia")?, b"hdlr")?.get(8..12)? != b"vide" {
             return None;
         }
         let k = inside(t, b"tkhd")?;
         let m = if *k.first()? == 1 { 52 } else { 40 };
-        // 矩陣的 a 與 b；a 是 0 代表轉了 90 度，手機直拍的影片都是這樣。
+        // a and b of the matrix; a being 0 means rotated 90 degrees, as all videos shot vertically
+        // on phones are.
         let turned = at(k, m, 4)? == 0 && at(k, m + 4, 4)? != 0;
         let (w, h) = ((at(k, m + 36, 4)? >> 16) as u32, (at(k, m + 40, 4)? >> 16) as u32);
         let (width, height) = if turned { (h, w) } else { (w, h) };
@@ -170,7 +174,8 @@ fn moov(b: &[u8]) -> Option<Video> {
 }
 
 // ---- WebM ----
-/// 變動長度的數字。回傳值與用掉的位元組；`keep` 保留長度標記（元素代號）。全部是 1 代表長度未知。
+/// Variable-length number. Returns the value and the bytes used; `keep` keeps the length marker
+/// (element ID). All ones means unknown length.
 fn vint(b: &[u8], keep: bool) -> Option<(u64, usize)> {
     let n = b.first()?.leading_zeros() as usize + 1;
     if n > 8 {
@@ -211,7 +216,7 @@ fn webm(f: &mut File) -> io::Result<Option<Video>> {
         let Some((id, i)) = vint(&h, true) else { break };
         let Some((size, s)) = vint(&h[i..], false) else { break };
         let body = pos + (i + s) as u64;
-        // Segment：進到裡面看，長度可能未知。
+        // Segment: look inside; the length may be unknown.
         if id == 0x1853_8067 && !inside_segment {
             inside_segment = true;
             pos = body;
@@ -258,7 +263,7 @@ fn webm(f: &mut File) -> io::Result<Option<Video>> {
     Ok(size_of.map(|(width, height)| Video { width, height, duration_ms: length.flatten() }))
 }
 
-/// 測試用的最小檔案，只有檔頭。
+/// Minimal files for testing, headers only.
 pub mod samples {
     fn boxed(name: &[u8; 4], body: &[u8]) -> Vec<u8> {
         [&(body.len() as u32 + 8).to_be_bytes()[..], name, body].concat()
@@ -283,13 +288,13 @@ pub mod samples {
             ]
             .concat(),
         );
-        // moov 在最後，和剪輯軟體輸出的一樣。
+        // moov comes last, as in the output of editing software.
         [boxed(b"ftyp", b"isom\0\0\0\0isommp42"), boxed(b"mdat", &[7; 5000]), moov].concat()
     }
     fn el(id: &[u8], body: &[u8]) -> Vec<u8> {
         [id, &(0x1000_0000 | body.len() as u32).to_be_bytes(), body].concat()
     }
-    /// `ms` 是 None 時沒有長度，和瀏覽器錄下來的一樣。
+    /// When `ms` is None there is no length, as with browser recordings.
     pub fn webm(doc: &[u8], w: u16, h: u16, ms: Option<f64>) -> Vec<u8> {
         let head = [
             &[
@@ -338,7 +343,7 @@ mod tests {
         let p = std::env::temp_dir().join(format!("kara-box-{}", crate::util::new_id()));
         std::fs::write(&p, b).unwrap();
         let k = sniff(&p).unwrap();
-        // 不完整的檔案可以是錯誤，也可以是 None，但不能當掉
+        // An incomplete file may give an error or None, but must not crash
         let v = k.and_then(|k| video(&p, k).ok().flatten());
         std::fs::remove_file(p).unwrap();
         (k, v)
@@ -373,7 +378,7 @@ mod tests {
             for cut in 0..200 {
                 let _ = read(&full[..full.len() * cut / 200]);
             }
-            // 逐一改掉檔頭附近的位元組
+            // Change the bytes near the header one by one
             for i in (0..full.len()).filter(|i| *i < 300 || *i + 500 > full.len()).step_by(3) {
                 let mut b = full.clone();
                 b[i] = 0xFF;

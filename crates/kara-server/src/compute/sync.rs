@@ -1,4 +1,5 @@
-//! 出門前同步：把處理主機開放的歌單下載到這台。可以中斷，下次接著抓；已有的歌略過。
+//! Sync before going out: downloads the playlists shared by the processing host to this machine. It
+//! can be interrupted and resumes next time; songs already present are skipped.
 use super::{
     SharedPlaylist, SongRef,
     client::{self, Host, temporary},
@@ -20,21 +21,22 @@ const META: &str = "compute_sync";
 struct Rec {
     view: ComputeSync,
     by: Id,
-    /** 對方的歌單 → 這台的歌單 */
+    /** Playlist on the other side → playlist on this machine. */
     lists: HashMap<Id, Id>,
 }
 #[derive(Default)]
 pub struct Sync {
     rec: Mutex<Option<Rec>>,
     cancel: Mutex<Option<CancellationToken>>,
-    /** 換新的同步前，等舊的真的停下 */
+    /** Before starting a new sync, wait for the old one to actually stop. */
     one: tokio::sync::Mutex<()>,
 }
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// 這台已有的同一首歌。規則與匯入 `.kara` 時相同：同編號、同來源，或同名且長度相近。
+/// The same song already on this machine. The rules are the same as when importing `.kara`: same
+/// id, same source, or same name with a similar length.
 pub(super) fn have(c: &Connection, s: &SongRef) -> ApiResult<Option<Id>> {
     let by_id = c
         .prepare_cached("SELECT id FROM songs WHERE id=?1 AND temporary=0 AND away=0")?
@@ -76,7 +78,7 @@ impl Remote {
         })
         .await
     }
-    /// 對方開放的歌單，以及這台還缺多少。
+    /// The playlists the other side shares, and how much this machine is still missing.
     pub async fn host_playlists(&self) -> SvcResult<Vec<ComputePlaylist>> {
         let hosts = self.hosts();
         if hosts.is_empty() {
@@ -105,7 +107,7 @@ impl Remote {
             Ok::<_, ApiError>(out)
         }))
         .await;
-        // 一台連不上時，其他台的照樣列出來。
+        // When one machine is unreachable, the others are still listed.
         if all.iter().any(Result::is_ok) {
             return Ok(all.into_iter().flatten().flatten().collect());
         }
@@ -158,7 +160,7 @@ impl Remote {
         };
         {
             let mut g = lock(&self.sync.rec);
-            // 之前同步過的歌單繼續用同一張。
+            // Playlists synced before keep using the same one.
             let lists = g.take().map(|r| r.lists).unwrap_or_default();
             *g = Some(Rec { view: view.clone(), by, lists });
         }
@@ -216,7 +218,7 @@ impl Remote {
             }
         });
     }
-    /// 停止並保留已下載的歌。
+    /// Stops and keeps the songs already downloaded.
     pub async fn stop_sync(&self) {
         if let Some(c) = lock(&self.sync.cancel).take() {
             c.cancel();
@@ -249,7 +251,7 @@ impl Remote {
         }
         let (mut lists, mut all, mut seen) = (vec![], vec![], HashSet::new());
         for id in &rec.view.playlist_ids {
-            // 可能在連不上的那一台。
+            // It may be on the machine that is unreachable.
             let Some((name, h)) = names.get(id) else {
                 return Err(away.unwrap_or_else(|| {
                     ApiError::new(ErrorCode::NotFound, "this playlist is not shared any more")
@@ -282,7 +284,7 @@ impl Remote {
         self.fill(&lists, &local, &rec.by).await?;
         let (start, mut before, mut failed) = (now_ms(), 0.0, None);
         for (s, h) in missing {
-            // 兩台都有同一首時只抓一次。
+            // When both machines have the same song, fetch it only once.
             let x = s.clone();
             if let Some(id) = self.read(move |c| have(c, &x)).await? {
                 before += s.bytes;
@@ -294,7 +296,8 @@ impl Remote {
             let first = std::sync::OnceLock::new();
             let got = h
                 .download(&format!("/songs/{}/archive", s.id), &file, |a, b| {
-                    // 用這次真正傳輸的量估計剩餘時間；接續的部分不算。
+                    // Estimate the remaining time from what was actually transferred this time;
+                    // resumed parts do not count.
                     let at = *first.get_or_init(|| a as f64);
                     self.update(|r| {
                         r.view.bytes_done = before + s.bytes * a as f64 / b.max(1) as f64;
@@ -339,7 +342,7 @@ impl Remote {
                 {
                     return Err(e);
                 }
-                // 一首有問題不影響其他首，最後再回報。
+                // A problem with one does not affect the others; report at the end.
                 Err(e) => {
                     tracing::warn!("sync {}: {e}", s.title);
                     failed = Some(e);
@@ -349,7 +352,8 @@ impl Remote {
         self.update(|r| (r.view.error, r.view.bytes_done) = (failed, total));
         Ok(())
     }
-    /// 在這台建立同名的歌單，放入已經有的歌，順序與對方相同。自己加進去的歌留在後面。
+    /// Creates a playlist with the same name on this machine and puts in the songs already present,
+    /// in the same order as the other side. Songs one added oneself stay at the end.
     async fn fill(
         &self,
         lists: &[(Id, String, Vec<Id>)],

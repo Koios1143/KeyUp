@@ -1,4 +1,7 @@
-/** 名片圖樣。純函式：同一個人（seed）永遠畫出同一張。輸出 SVG 字串，名片、個人頁、分享圖共用。 */
+/**
+ * Card pattern. A pure function: the same person (seed) always gets the same drawing. Outputs an
+ * SVG string, shared by the card, profile page and share images.
+ */
 import { tones, type Tones } from './color';
 
 export const PATTERNS = [
@@ -13,7 +16,7 @@ export const PATTERNS = [
   'discs',
 ] as const;
 export type PatternId = (typeof PATTERNS)[number];
-/** 名片所有斜切共用的角度：高度 1 對應水平 0.24。 */
+/** The angle shared by all slants on the card: a height of 1 corresponds to 0.24 horizontally. */
 export const SLANT = 0.24;
 
 type Ctx = { w: number; h: number; c: Tones; r: () => number };
@@ -220,7 +223,10 @@ const DRAW: Record<PatternId, (x: Ctx) => string> = {
 };
 export const isPattern = (s: string): s is PatternId => (PATTERNS as readonly string[]).includes(s);
 
-/** `ratio` = 寬／高。圖樣以高度為單位，任何比例都不變形。 */
+/**
+ * `ratio` = width / height. The pattern uses the height as its unit and is not distorted at any
+ * ratio.
+ */
 export function patternSvg(id: string, color: string, seed: string, ratio = 3.4): string {
   const h = 200,
     w = Math.round(h * ratio),

@@ -7,12 +7,19 @@ in groups of bands, so that a small computer has the memory for it.
     python scripts/export_karaoke_graph.py karaoke_bs_roformer_anvuew.ckpt   (needs torch, onnx, onnxruntime)
 """
 
-import io, struct, sys, zipfile
+import io
+import struct
+import sys
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "workers" / "ml"))
-import numpy as np, onnx, onnxruntime as ort, torch, torch.nn.functional as F
+import numpy as np
+import onnx
+import onnxruntime as ort
+import torch
+import torch.nn.functional as F
 from kara_worker.nets.roformer import BandRoformer
 from kara_worker.tasks.separate import ARCH
 

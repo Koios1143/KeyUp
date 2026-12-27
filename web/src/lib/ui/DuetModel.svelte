@@ -7,7 +7,10 @@
   import Button from './Button.svelte';
   import { bytes } from './format';
 
-  /** 看起來是對唱，但還沒有能分開兩個人的模型。`onredo` 是歌已經做好時的重新處理；沒有給就是還在匯入。 */
+  /**
+   * Looks like a duet but there is no model yet that can separate the two singers. `onredo`
+   * reprocesses a finished song; without it the song is still importing.
+   */
   let {
     id,
     onredo,

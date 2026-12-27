@@ -1,4 +1,5 @@
-//! 出狀況時不能丟資料、不能亂出聲：睡眠、重新整理、讀不到檔案、匯入失敗、磁碟寫不進去。
+//! When things go wrong, no data may be lost and no unwanted sound made: sleep, page reload,
+//! unreadable files, failed imports, a disk that cannot be written.
 mod common;
 use common::*;
 use kara_core::*;
@@ -31,7 +32,7 @@ fn queue(r: &Value) -> Vec<&str> {
 async fn local(s: &Server) -> Value {
     s.get("/rooms/local", None).await.1
 }
-/// 只改播放狀態時不會送出整個房間，直接讀取。
+/// When only the playback state changes, the whole room is not sent, so read it directly.
 async fn becomes(s: &Server, what: &str, f: impl Fn(&Value) -> bool) {
     for _ in 0..200 {
         if f(&local(s).await) {
@@ -48,7 +49,7 @@ async fn singing(s: &Server, w: &mut Ws, song: &str) {
     assert!(s.app().rooms.local().lock().room.transport.playing);
 }
 
-// ---- 1 睡眠與校時 ----
+// ---- 1 Sleep and clock adjustment ----
 #[test]
 fn sleep_and_clock_corrections_are_told_apart_from_a_busy_host() {
     assert_eq!(clock_gap(100.0, 100.0), None);
@@ -91,7 +92,7 @@ async fn a_corrected_clock_does_not_move_the_song() {
     s.stop().await;
 }
 
-// ---- 2 載入失敗、6 新歌手的麥克風、7 找不到裝置 ----
+// ---- 2 Load failure, 6 new singer's microphone, 7 device not found ----
 struct Engine {
     log: Mutex<Vec<String>>,
     broken: Mutex<HashSet<String>>,
@@ -179,7 +180,7 @@ async fn a_song_that_fails_to_load_waits_in_silence() {
     audio.take();
     w.send(json!({"type": "skip"})).await;
     assert_eq!(w.error().await, "internal");
-    // 自動播放的倒數不會開始，也不會跳到下一首
+    // The autoplay countdown does not start, and it does not jump to the next song
     sleep(5000).await;
     let r = local(&s).await;
     assert_eq!(
@@ -189,14 +190,14 @@ async fn a_song_that_fails_to_load_waits_in_silence() {
     let log = audio.take();
     let after = &log[log.iter().position(|x| x == "load song-1").unwrap()..];
     assert_eq!(after, ["load song-1", "stop"], "the previous song is unloaded and nothing plays");
-    // 按播放再試一次
+    // Press play to try again
     audio.broken.lock().unwrap().clear();
     w.send(json!({"type": "play"})).await;
     audio.wait("playing").await;
     assert_eq!(audio.take()[..2], ["load song-1", "playing"]);
     s.stop().await;
 }
-// 沒有前奏的歌：畫面先開始，聲音等四秒的空檔過了才出來
+// A song without an intro: the screen starts first, and the sound comes after the four-second gap
 #[tokio::test]
 async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     let audio = Engine::new();
@@ -225,11 +226,11 @@ async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     w.room("singing", |r| r["phase"] == "singing").await;
     let (_, playing, at) = position();
     assert!(playing && (-1500.0..-1000.0).contains(&at), "{at}");
-    // 引擎停在開頭的回報不會讓空檔提早結束
+    // The engine reporting that it is stopped at the start does not end the gap early
     audio.tx.send(AudioEvent::Position { position_ms: 0.0, playing: false }).unwrap();
     sleep(300).await;
     assert!(position().2 < -500.0 && !audio.log.lock().unwrap().contains(&"playing".into()));
-    // 空檔裡也能暫停，再按播放時接著數
+    // It can be paused during the gap, and counting continues on play
     w.send(json!({"type": "pause"})).await;
     becomes(&s, "paused", |r| r["transport"]["playing"] == false).await;
     let at = position().2;
@@ -240,14 +241,15 @@ async fn a_song_without_an_intro_leaves_time_to_get_ready() {
     w.send(json!({"type": "play"})).await;
     audio.wait("playing").await;
     assert!((0.0..200.0).contains(&position().2), "{}", position().2);
-    // 重唱也有空檔；直接跳到後面就不等
+    // Singing again has the gap too; seeking further ahead does not wait
     w.send(json!({"type": "restart"})).await;
     becomes(&s, "restarted", |r| r["transport"]["position_ms"] == -1500.0).await;
     audio.take();
     w.send(json!({"type": "seek", "position_ms": 5000.0})).await;
     audio.wait("playing").await;
     assert!(position().2 >= 5000.0);
-    // 前奏夠長的歌照常開始。再按一次切歌，不等上一首的成績
+    // A song with a long enough intro starts as usual. Skip once more without waiting for the
+    // previous score
     w.send(Ws::enqueue("song-1")).await;
     w.send(json!({"type": "skip"})).await;
     w.send(json!({"type": "skip"})).await;
@@ -309,7 +311,7 @@ async fn a_missing_microphone_does_not_block_other_settings() {
     s.stop().await;
 }
 
-// ---- 3、4 自動點歌的登記 ----
+// ---- 3, 4 Registering automatic requests ----
 fn import(url: &str) -> Value {
     json!({"source": {"type": "url", "url": url}, "title": "歌", "artist": null, "lang": null, "keep_video": null, "lyrics": null, "enqueue_room": "local"})
 }
@@ -368,7 +370,7 @@ async fn everyone_who_shares_a_link_gets_the_song() {
         s.post("/imports", Some(&t), import("https://www.youtube.com/watch?v=fail")).await;
     let id = job["id"].as_str().unwrap().to_string();
     w.until("failed", |m| m["type"] == "job" && m["job"]["state"] == "failed").await;
-    // 示範的匯入程式不會合併相同的連結，所以直接登記第二個人。
+    // The demo importer does not merge identical links, so register the second person directly.
     let (b2, room) = (b.clone(), s.app().rooms.local().id.clone());
     let by = s.app().db.read(move |c| kara_server::profiles::need(c, &b2)).await.unwrap();
     s.app().waiting().get_mut(&id).unwrap().push(Waiting {
@@ -411,7 +413,7 @@ async fn failed_imports_do_not_use_up_the_limit_of_a_guest() {
     s.stop().await;
 }
 
-// ---- 5 讀不到不等於刪除 ----
+// ---- 5 Unreadable does not mean deleted ----
 async fn songs(s: &Server) -> Vec<(String, u32)> {
     let mut v = s
         .app()
@@ -429,7 +431,7 @@ async fn songs(s: &Server) -> Vec<(String, u32)> {
 #[tokio::test]
 async fn songs_stay_when_the_library_cannot_be_read() {
     let s = start(Opts::default()).await;
-    // 首次掃描完成後才有記號檔
+    // The marker file exists only after the first scan finishes
     let (lib, away) = (s.dir.join("library"), s.dir.join("unplugged"));
     for _ in 0..200 {
         if lib.join(".kara-library").exists() {
@@ -450,7 +452,7 @@ async fn songs_stay_when_the_library_cannot_be_read() {
     let all: Vec<(String, u32)> = (0..3).map(|i| (format!("song-{i}"), 1)).collect();
     let scan = async || library::scan(&s.app().db, &lib, false).await;
 
-    // 一個檔案壞掉或被占用
+    // One file is broken or in use
     let file = lib.join("song-0/song.json");
     let good = std::fs::read(&file).unwrap();
     std::fs::write(&file, b"{").unwrap();
@@ -458,7 +460,8 @@ async fn songs_stay_when_the_library_cannot_be_read() {
     assert_eq!(songs(&s).await, all, "unreadable file");
     std::fs::write(&file, good).unwrap();
 
-    // 硬碟沒接：資料夾不見、變成空的、或只有剛匯入的一首
+    // Drive disconnected: the folder is missing, has become empty, or holds only one newly imported
+    // song
     std::fs::rename(&lib, &away).unwrap();
     assert!(scan().await.is_err());
     assert!(library::reindex(&s.app().db, &lib, "song-1").await.is_err());
@@ -471,7 +474,7 @@ async fn songs_stay_when_the_library_cannot_be_read() {
     assert!(scan().await.unwrap().removed.is_empty());
     assert_eq!(songs(&s).await, all, "another folder in the same place");
 
-    // 接回來之後一切照舊；真的刪掉的才移除
+    // Everything is as before after reconnecting; only songs really deleted are removed
     std::fs::remove_dir_all(&lib).unwrap();
     std::fs::rename(&away, &lib).unwrap();
     std::fs::remove_dir_all(lib.join("song-2")).unwrap();
@@ -509,7 +512,7 @@ async fn an_empty_folder_at_start_keeps_the_library() {
     s.stop().await;
 }
 
-// ---- 8 清單裡已經不在的歌 ----
+// ---- 8 Songs in the queue that no longer exist ----
 #[tokio::test]
 async fn songs_removed_by_a_scan_leave_the_queue() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
@@ -522,7 +525,7 @@ async fn songs_removed_by_a_scan_leave_the_queue() {
     std::fs::remove_dir_all(s.dir.join("library/song-1")).unwrap();
     assert_eq!(s.post("/library/rescan", Some(&o), Value::Null).await.0, 200);
     w.room("song-1 is gone", |r| queue(r) == ["song-0", "song-2"]).await;
-    // 換到另一個曲庫資料夾
+    // Switch to another library folder
     let other = s.dir.join("other");
     copy(&s.dir.join("library/song-2"), &other.join("song-2"));
     let r = s
@@ -538,7 +541,7 @@ async fn songs_removed_by_a_scan_leave_the_queue() {
     s.stop().await;
 }
 
-// ---- 9 主畫面重新整理 ----
+// ---- 9 Main screen reload ----
 async fn stage(s: &Server, code: &str) -> Ws {
     s.ws_as(json!({"kind": "stage"}), Some(code), &[]).await
 }
@@ -567,7 +570,8 @@ async fn a_refreshed_stage_keeps_the_sound_and_its_position() {
     sleep(2000).await;
     let mut main = stage(&s, "client-key-main").await;
     assert_eq!((&main.id, &main.room["host"]), (&id, &json!(id)));
-    // 聲音沒有停過：主畫面回報的位置優先，不會被拉回離線時的位置
+    // The audio never stopped: the position reported by the main screen wins, and it is not pulled
+    // back to the position at disconnect
     main.send(json!({"type": "position", "position_ms": left + 2400.0, "playing": true})).await;
     sleep(200).await;
     let p = s.app().rooms.local().lock().room.transport.position_at(now_ms());
@@ -613,7 +617,7 @@ async fn another_stage_takes_over_when_asked_or_when_the_main_one_stays_away() {
     );
     main.send(json!({"type": "make_main_stage"})).await;
     becomes(&s, "and back", |r| r["host"] == json!(a)).await;
-    // 換一個分頁重開：新開的舞台不用等
+    // Reopen in another tab: the newly opened stage does not have to wait
     drop(main);
     phone
         .room("offline", |r| {
@@ -626,7 +630,7 @@ async fn another_stage_takes_over_when_asked_or_when_the_main_one_stays_away() {
         .await;
     let third = s.ws(json!({"kind": "stage"})).await;
     assert_eq!(third.room["host"], json!(third.id));
-    // 主畫面沒有回來：過了等待時間才換
+    // The main screen did not come back: switch only after the waiting time
     let t = third.id.clone();
     drop(third);
     second
@@ -647,7 +651,7 @@ async fn another_stage_takes_over_when_asked_or_when_the_main_one_stays_away() {
     s.stop().await;
 }
 
-// ---- 10 設定檔 ----
+// ---- 10 Settings file ----
 #[tokio::test]
 async fn bad_settings_do_not_keep_the_server_from_starting() {
     let s = start(Opts::default()).await;
@@ -655,7 +659,7 @@ async fn bad_settings_do_not_keep_the_server_from_starting() {
     assert_eq!(s.call(Method::PATCH, "/settings", Some(&o), json!({"locale": "ja"})).await.0, 200);
     let dir = s.pause().await;
     let file = dir.join("settings.json");
-    // 憑證檔不見，另一個值不合理
+    // The certificate files are missing, and another value is unreasonable
     let mut v: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     v["network"]["https"] = json!("custom");
     (v["network"]["cert_path"], v["network"]["key_path"]) =
@@ -672,7 +676,7 @@ async fn bad_settings_do_not_keep_the_server_from_starting() {
         "the certificate setting is kept"
     );
     let dir = s.pause().await;
-    // 寫到一半斷電
+    // Power cut midway through writing
     let good = std::fs::read(&file).unwrap();
     std::fs::write(&file, &good[..good.len() / 2]).unwrap();
     let s = start(Opts { dir: Some(dir), ..Default::default() }).await;
@@ -686,10 +690,10 @@ fn damaged_settings_without_a_backup_stop_with_an_explanation() {
     let dir = temp();
     std::fs::write(dir.join("settings.json"), b"{").unwrap();
     let e = settings::load(&kara_server::ServerConfig::new(&dir)).unwrap_err().to_string();
-    assert!(e.contains("settings.json") && e.contains("首次設定"), "{e}");
+    assert!(e.contains("settings.json") && e.contains("first setup"), "{e}");
 }
 
-// ---- 11 導唱與補唱調過就記住 ----
+// ---- 11 Adjusted guide vocals and vocal assist are remembered ----
 #[tokio::test]
 async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     let s = start(Opts { patch: json!({"party": {"autoplay": false, "fair_queue": false, "singer_defaults": {"guide_level": 0.25}}}), ..Default::default() }).await;
@@ -707,7 +711,7 @@ async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     let is = |r: &Value, v: (f64, bool)| {
         r["transport"]["mix"]["lead"] == v.0 && r["transport"]["fill_in"] == v.1
     };
-    // 主機上的人幫忙調，算在這首歌的歌手身上
+    // Someone at the host adjusts it for them; it counts for this song's singer
     let tune = async |host: &mut Ws, v: (f64, bool)| {
         let mut m = mix.clone();
         (m["lead"], m["instrumental"]) = (json!(v.0), json!(0.5));
@@ -733,7 +737,7 @@ async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     sings(&mut b, "song-1", (0.5, false)).await;
     tune(&mut host, (0.0, false)).await;
     skip(&mut host).await;
-    // 沒有登入的人用預設值，不拿別人的
+    // Someone not signed in gets the defaults, not anyone else's
     sings(&mut host, "song-2", (0.25, false)).await;
     assert_eq!(
         local(&s).await["transport"]["mix"]["instrumental"],
@@ -767,7 +771,7 @@ async fn guide_vocals_are_kept_for_the_person_or_for_the_stage() {
     s.stop().await;
 }
 
-// ---- 12 搜尋次數依帳號計算 ----
+// ---- 12 Search attempts counted per account ----
 #[tokio::test]
 async fn friends_behind_one_address_do_not_share_the_search_limit() {
     let s = start(Opts::default()).await;
@@ -786,7 +790,7 @@ async fn friends_behind_one_address_do_not_share_the_search_limit() {
     s.stop().await;
 }
 
-// ---- 13 等成績時回頭再唱 ----
+// ---- 13 Singing again while waiting for scores ----
 #[tokio::test]
 async fn going_back_while_results_arrive_does_not_end_the_song() {
     let s = start(Opts::default()).await;
@@ -811,7 +815,7 @@ async fn going_back_while_results_arrive_does_not_end_the_song() {
         a.send(what).await;
         sleep(200).await;
         s.app().with_room(&room, |r, ctx, _| {
-            // 歌曲至少還有這麼久才會自己結束
+            // The song runs at least this much longer before ending by itself
             r.tick(&Ctx { now: ctx.now + 20_000.0, ..ctx.clone() }, &mut vec![]);
             assert_eq!((r.room.phase, r.room.transport.playing), (RoomPhase::Singing, playing));
         });
@@ -819,7 +823,7 @@ async fn going_back_while_results_arrive_does_not_end_the_song() {
     s.stop().await;
 }
 
-// ---- 14 存檔失敗會再試 ----
+// ---- 14 A failed save is retried ----
 #[tokio::test]
 async fn a_failed_save_is_repeated() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
@@ -850,7 +854,7 @@ async fn a_failed_save_is_repeated() {
     s.stop().await;
 }
 
-// ---- 舊版存下的房間 ----
+// ---- Rooms saved by old versions ----
 #[tokio::test]
 async fn a_room_saved_with_a_retired_option_still_loads() {
     let s = start(Opts { patch: quiet(), ..Default::default() }).await;
@@ -866,7 +870,7 @@ async fn a_room_saved_with_a_retired_option_still_loads() {
     s.stop().await;
 }
 
-// ---- 注音搜尋 ----
+// ---- Zhuyin search ----
 #[tokio::test]
 async fn songs_are_found_by_zhuyin() {
     let s = start(Opts::default()).await;

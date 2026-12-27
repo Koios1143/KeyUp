@@ -1,7 +1,7 @@
 import type zh from '../zh-Hant/common';
 import type { Same } from '../index';
 export default {
-  /** 組合文字時用的標點。 */
+  /** Punctuation used when joining text. */
   sep: { and: ', ', comma: ' · ', colon: ': ', stop: '. ', open: ' (', close: ')' },
   nav: 'Main menu',
   songs: 'Songs',

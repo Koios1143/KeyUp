@@ -99,7 +99,8 @@ impl WorkerEngine {
             Work::Align(l) => Some(vec![(lang_task("align", l), self.for_lang("align", l)?)]),
         }
     }
-    /// The same for a task that starts now, all installed. Nothing is downloaded here: see [`MlEngine::needs`].
+    /// The same for a task that starts now, all installed. Nothing is downloaded here: see
+    /// [`MlEngine::needs`].
     fn ready(&self, w: Work, ctx: &TaskCtx) -> Result<Vec<ModelSpec>> {
         self.wanted(w)
             .ok_or_else(|| MlError::ModelMissing(format!("no model for {w:?}")))?
@@ -140,8 +141,8 @@ impl WorkerEngine {
         self.store.manifest().for_lang(task, lang, &s, &|id| self.store.is_ready(id)).cloned()
     }
 
-    /// The model that tells the language, and how much it is worth. One made for this is used whenever it is there,
-    /// see [`crate::models::Manifest::lid_model`] for when it is wanted.
+    /// The model that tells the language, and how much it is worth. One made for this is used
+    /// whenever it is there, see [`crate::models::Manifest::lid_model`] for when it is wanted.
     fn lid(&self) -> Option<(ModelSpec, Quality)> {
         let s = self.settings.lock().unwrap_or_else(|e| e.into_inner());
         let own = self
@@ -157,7 +158,8 @@ impl WorkerEngine {
         Some((m, q))
     }
 
-    /// Models the current settings use for a song in `lang`, so that they can be fetched ahead of time.
+    /// Models the current settings use for a song in `lang`, so that they can be fetched ahead of
+    /// time.
     pub fn models_for(&self, lang: Lang) -> Vec<String> {
         let tasks = ["separation", "separation.karaoke", "f0", "notes", "beats"];
         let mut ids = Vec::new();
@@ -194,8 +196,8 @@ impl WorkerEngine {
         }
         r
     }
-    /// Prepares a new installation of the Python environment; [`WorkerEnv::ensure`] then does it. False while a song
-    /// is being worked on or the environment is being installed.
+    /// Prepares a new installation of the Python environment; [`WorkerEnv::ensure`] then does it.
+    /// False while a song is being worked on or the environment is being installed.
     pub async fn begin_repair(&self) -> Result<bool> {
         if self.sup.is_busy() || self.env.is_installing() {
             return Ok(false);
@@ -246,7 +248,8 @@ impl WorkerEngine {
                 self.unload().await?;
                 own = None;
             }
-            // A model that is not loaded yet also has to leave room for other programs, or the worker refuses.
+            // A model that is not loaded yet also has to leave room for other programs, or the
+            // worker refuses.
             let reserve = if own.is_none() { reserve_mb() } else { 0 };
             let _gpu = turn.room(start + reserve, own.map_or(0, |(_, mb)| mb), ctx).await?;
             // The user said how much is enough: the worker then does not refuse either.
@@ -258,7 +261,8 @@ impl WorkerEngine {
                 self.set_resident(Some((family.clone(), vram)))
             }
             match r {
-                // The worker already tried smaller chunks. Another program took the memory: release ours and queue again.
+                // The worker already tried smaller chunks. Another program took the memory: release
+                // ours and queue again.
                 Err(MlError::OutOfMemory(e))
                     if attempt < OOM_RETRIES && self.gate.config().wait =>
                 {
@@ -486,8 +490,8 @@ impl MlEngine for WorkerEngine {
         if w.no_lead
             && let Some(v) = out.get(StemKind::Vocals).cloned()
         {
-            // The model could not tell lead from backing, which happens with choirs and with some solo singers.
-            // The worker then wrote a copy of the vocals and a silent file.
+            // The model could not tell lead from backing, which happens with choirs and with some
+            // solo singers. The worker then wrote a copy of the vocals and a silent file.
             for k in [StemKind::Lead, StemKind::Backing] {
                 if let Some(f) = out.files.remove(k.key())
                     && f != v
@@ -728,7 +732,8 @@ impl MlEngine for WorkerEngine {
     async fn unload(&self) -> Result<()> {
         if self.sup.is_running() {
             let ctx = TaskCtx::detached();
-            // A worker that cannot even unload is stuck; ending the process frees the memory as well.
+            // A worker that cannot even unload is stuck; ending the process frees the memory as
+            // well.
             if !matches!(
                 tokio::time::timeout(
                     Duration::from_secs(30),

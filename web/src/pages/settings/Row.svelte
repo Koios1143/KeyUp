@@ -1,7 +1,10 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { hint, label, type ItemId } from './sections';
-  /** 一項設定：左邊名稱與說明，右邊控制項。`stack` 讓控制項放在下方並佔滿寬度。 */
+  /**
+   * One setting: name and description on the left, control on the right. `stack` puts the control
+   * below at full width.
+   */
   let {
     id,
     stack = false,

@@ -1,17 +1,18 @@
-//! 檢查並安裝新版本。只在使用者按下更新後才下載，安裝檔的簽章與版本不符就不會執行。
+//! Checks for and installs new versions. Downloads only after the user clicks update, and does not
+//! run an installer whose signature or version does not match.
 use crate::shell::{self, get, lock};
 use std::{sync::Mutex, time::Duration};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Error, Update, UpdaterExt};
 
-/// 不能自己更新的安裝方式，由使用者到這裡下載。
+/// Installations that cannot update themselves are downloaded from here by the user.
 const PAGE: &str = "https://github.com/owenliu0924/KeyUp/releases/latest";
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum Status {
-    /// 還沒檢查過。
+    /// Not checked yet.
     #[default]
     Unknown,
     Checking,
@@ -27,7 +28,7 @@ pub enum Status {
     Installing {
         version: String,
     },
-    /// 沒有連上，或下載的檔案不對。
+    /// Could not connect, or the downloaded file is wrong.
     Failed {
         offline: bool,
     },
@@ -41,7 +42,7 @@ pub struct Updates {
 #[derive(Debug, serde::Serialize)]
 pub struct UpdateState {
     auto: bool,
-    /** false：只能開啟下載頁面 */
+    /** false: can only open the download page. */
     can_install: bool,
     #[serde(flatten)]
     status: Status,
@@ -57,7 +58,7 @@ fn working(s: &Status) -> bool {
     matches!(s, Status::Checking | Status::Downloading { .. } | Status::Installing { .. })
 }
 
-/// 免安裝版、deb 套件與開發中的版本不能自己更新。
+/// Portable builds, deb packages and development builds cannot update themselves.
 fn can_install(portable: bool) -> bool {
     if portable || cfg!(debug_assertions) {
         return false;
@@ -66,7 +67,8 @@ fn can_install(portable: bool) -> bool {
     if cfg!(windows) {
         exe.with_file_name("uninstall.exe").is_file()
     }
-    // 直接從磁碟映像或隔離的位置執行時，程式所在的地方不能寫入。
+    // When run directly from a disk image or a quarantined location, the place the app is in is not
+    // writable.
     else if cfg!(target_os = "macos") {
         let p = exe.to_string_lossy();
         p.contains(".app/Contents/MacOS/")
@@ -101,11 +103,12 @@ pub async fn check(app: &AppHandle) {
             tracing::info!("version {} is available", u.version);
             Status::Available { version: u.version.clone() }
         }
-        // 這個版本沒有提供給這種電腦。
+        // This version is not provided for this kind of computer.
         Ok(None) | Err(Error::TargetNotFound(_) | Error::TargetsNotFound(_)) => Status::Latest,
         Err(e) => {
             tracing::warn!("check for updates: {e}");
-            // 已經找到的新版本不會因為一次斷線就消失。
+            // A new version that was already found does not disappear because of one lost
+            // connection.
             set(
                 app,
                 if matches!(before, Status::Available { .. }) {
@@ -124,7 +127,8 @@ fn offline(e: &Error) -> bool {
     matches!(e, Error::Reqwest(_) | Error::Network(_))
 }
 
-/// 下載、確認、關閉伺服器，再交給安裝程式。成功時程式會結束並由新版本接手。
+/// Downloads, verifies, shuts down the server, then hands over to the installer. On success the app
+/// exits and the new version takes over.
 pub async fn install(app: &AppHandle) -> Result<(), &'static str> {
     if !can_install(get(app).data.portable) {
         return Err("manual");
@@ -142,7 +146,7 @@ pub async fn install(app: &AppHandle) -> Result<(), &'static str> {
         }
         *now = Status::Downloading { version: version.clone(), done: 0, total: None };
     }
-    // 檢查用的時限太短，不能用來下載。
+    // The time limit used for checking is too short for downloading.
     u.timeout = Some(Duration::from_secs(60 * 60));
     let mut done = 0;
     let got = u
@@ -162,7 +166,7 @@ pub async fn install(app: &AppHandle) -> Result<(), &'static str> {
             return Ok(());
         }
     };
-    // 下載期間可能有人開始唱了。
+    // Someone may have started singing during the download.
     if shell::busy(app).await {
         set(app, Status::Available { version });
         return Err("busy");
@@ -172,7 +176,7 @@ pub async fn install(app: &AppHandle) -> Result<(), &'static str> {
     if !shell::close(app).await {
         return Ok(());
     }
-    // Windows 在這裡就會結束；其他系統與安裝失敗時重新啟動。
+    // On Windows the app exits here; on other systems, and when installation fails, it restarts.
     if let Err(e) = u.install(bytes) {
         tracing::error!("install update: {e}")
     }
@@ -185,13 +189,14 @@ pub fn page(app: &AppHandle) {
     }
 }
 
-/// 啟動後馬上檢查一次，主視窗才來得及詢問；之後每天一次。
+/// Checks once right after startup, so that the main window can ask in time; then once a day.
 pub async fn watch(app: AppHandle) {
     if cfg!(debug_assertions) || get(&app).args.demo {
         return;
     }
     tokio::time::sleep(Duration::from_secs(3)).await;
-    // 開機後自動啟動時可能還沒連上網路，先隔短一點再試幾次。
+    // When started automatically at boot, the network may not be up yet, so retry a few times at
+    // shorter intervals first.
     for _ in 0..10 {
         if get(&app).prefs().check_updates {
             check(&app).await
@@ -206,7 +211,7 @@ pub async fn watch(app: AppHandle) {
         if !std::mem::take(&mut first) && get(&app).prefs().check_updates {
             check(&app).await
         }
-        // 電腦睡眠的時間不算在內，所以分成小段來等。
+        // Time the computer spends asleep is not counted, so wait in small slices.
         let wait = if matches!(status(&app), Status::Failed { .. }) { 1 } else { 24 };
         let since = std::time::SystemTime::now();
         while since.elapsed().is_ok_and(|d| d < Duration::from_secs(wait * 3600)) {
@@ -236,8 +241,8 @@ mod tests {
     fn a_copy_that_was_not_installed_cannot_replace_itself() {
         assert!(!can_install(true) && !can_install(false));
     }
-    /// 發佈前後都要執行：`cargo test published -- --ignored --nocapture`。
-    /// `KARAOKE_UPDATE_URL` 可以指到還沒公開的 latest.json。
+    /// Run both before and after a release: `cargo test published -- --ignored --nocapture`.
+    /// `KARAOKE_UPDATE_URL` can point to a latest.json that is not public yet.
     #[tokio::test]
     #[ignore = "downloads the published installer"]
     async fn published_update_is_valid() {
@@ -266,7 +271,8 @@ mod tests {
             assert!(renamed.verify(&got).is_err(), "the signature belongs to one version");
         }
     }
-    /// 金鑰與網址只能在設定檔裡，簽章一定要帶版本號。
+    /// The key and the URL may only be in the config file, and the signature must always include
+    /// the version.
     #[test]
     fn only_signed_versions_from_our_page() {
         let conf: serde_json::Value =

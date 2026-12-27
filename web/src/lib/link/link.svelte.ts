@@ -1,7 +1,10 @@
 import { ApiFail, link as calls, type ErrorCode, type LinkStatus } from '@/lib/api';
 import { session } from '@/lib/state/session.svelte';
 
-/** 邀請連結的狀態，房間頁與設定頁共用。有畫面在看時才讀取。 */
+/**
+ * State of the invite link, shared by the room page and the settings page. Read only while a view
+ * is showing it.
+ */
 class Invite {
   s = $state.raw<LinkStatus | null>(null);
   error = $state<ErrorCode | null>(null);
@@ -12,17 +15,17 @@ class Invite {
     if (JSON.stringify(s) === JSON.stringify(this.s)) return;
     const url = this.s?.url;
     this.s = s;
-    // 房間的 QR 碼用的是伺服器資訊裡的網址。
+    // The room's QR code uses the URL in the server info.
     if ((s.url ?? null) !== (session.info?.link ?? null) || s.url !== url) void session.reload();
   }
   async read() {
     try {
       this.take(await calls.status());
     } catch {
-      /* 下一次再讀 */
+      /* Read on the next round */
     }
   }
-  /** 還在準備時每秒看一次進度。 */
+  /** Check progress every second while still preparing. */
   private next = () => {
     clearTimeout(this.timer);
     if (!this.viewers) return;

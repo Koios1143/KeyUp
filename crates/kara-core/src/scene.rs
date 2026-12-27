@@ -1,9 +1,11 @@
-//! 使用情境：一組會一起換的設定。每個情境記得自己上次的樣子，切回來就恢復。
-//! 只有 [`SceneSettings`] 列出的項目屬於情境；麥克風、裝置、資料夾、模型等跟著這台電腦，切換時不動。
+//! Usage scenarios: a group of settings that change together. Each scenario remembers how it was
+//! last left and restores that when switched back. Only the items listed in [`SceneSettings`]
+//! belong to a scenario; microphones, devices, folders, models and so on follow this computer and
+//! do not change on switching.
 use crate::*;
 
 model! {
-    /// 打開 KeyUp 時先看到哪一頁。
+    /// Which page is shown first when KeyUp is opened.
     #[derive(Default)]
     pub enum StartPage {
         #[default]
@@ -13,7 +15,8 @@ model! {
     }
 }
 model! {
-    /// 屬於情境的設定。值與 `AppSettings` 裡同名的欄位相同。
+    /// The settings that belong to a scenario. The values are the same as the fields of the same
+    /// name in `AppSettings`.
     #[serde(default)]
     pub struct SceneSettings {
         pub start: StartPage,
@@ -34,15 +37,15 @@ model! {
     }
 }
 model! {
-    /// 切換到這個情境之後的樣子。
+    /// How things look after switching to this scenario.
     pub struct Scene {
         pub id: Scenario,
-        /// 以前用過，`settings` 是上次離開時的設定。
+        /// It has been used before, and `settings` holds the settings from when it was last left.
         pub used: bool,
-        /// 由這台電腦播放，不是打開舞台的瀏覽器。
+        /// Played by this computer, not by the browser that opens the stage.
         pub native: bool,
         pub settings: SceneSettings,
-        /// 這個情境的預設值。
+        /// The default values of this scenario.
         pub preset: SceneSettings,
         pub preset_native: bool,
     }
@@ -98,7 +101,8 @@ impl SceneSettings {
         }
     }
     pub fn put(&self, s: &mut AppSettings) {
-        // 逐項拆開：以後增加欄位卻忘了寫回去時，這裡會編譯失敗。
+        // Destructured item by item: adding a field later and forgetting to write it back fails to
+        // compile here.
         let Self {
             start,
             engine,
@@ -135,11 +139,12 @@ impl SceneSettings {
 impl Scenario {
     pub const ALL: [Self; 5] =
         [Self::Personal, Self::Console, Self::Party, Self::Friends, Self::Server];
-    /// 接著喇叭，由這台電腦播放。
+    /// Speakers are connected and this computer plays through them.
     pub fn speakers(self) -> bool {
         matches!(self, Self::Console | Self::Party)
     }
-    /// 第一次使用這個情境時的設定。沒有理由改的項目維持 `now` 的值。
+    /// The settings for the first use of this scenario. Items with no reason to change keep their
+    /// value in `now`.
     pub fn preset(self, now: &SceneSettings) -> SceneSettings {
         let mut s = SceneSettings {
             start: StartPage::Songs,
@@ -160,7 +165,8 @@ impl Scenario {
                 (s.start, s.max_per_person, s.autoplay, s.show_result_ms) =
                     (StartPage::Stage, Some(3), true, 8000)
             }
-            // 朋友從邀請連結進來，不需要開放區域網路；已經開放的也不必關。
+            // Friends come in through the invitation link, so the local network does not need to be
+            // opened; if it is already open, there is no need to close it.
             Self::Friends => {
                 (s.start, s.engine, s.monitor) =
                     (StartPage::Room, AudioEngine::Browser, MonitorMode::Software)
@@ -177,7 +183,8 @@ impl Scenario {
     }
 }
 impl AppSettings {
-    /// 切換到 `to` 之後的設定。`fresh`：不用上次的，回到預設值。
+    /// The settings after switching to `to`. `fresh`: ignore the last ones and return to the
+    /// defaults.
     pub fn scene(&self, to: Scenario, fresh: bool) -> SceneSettings {
         let mut now = SceneSettings::of(self);
         if !fresh {
@@ -189,7 +196,9 @@ impl AppSettings {
             }
         }
         if to != self.scenario {
-            // 目前情境自己指定的項目不能帶到別的情境：戴耳機時的監聽放到喇叭上會嘯叫。改用沒有指定的情境留下的值。
+            // Items specified by the current scenario itself must not be carried into other
+            // scenarios: monitoring used with headphones would howl on speakers. Use the value left
+            // by a scenario that does not specify it.
             let from = |x: &[Scenario]| {
                 x.iter().find_map(|x| self.scenes.get(x)).cloned().unwrap_or_default()
             };
@@ -209,13 +218,13 @@ impl AppSettings {
         }
         to.preset(&now)
     }
-    /// 換成 `to`，並記住離開前的設定。
+    /// Switches to `to` and remembers the settings from before leaving.
     pub fn switch(&mut self, to: Scenario, scene: &SceneSettings) {
         if to != self.scenario {
             let old = SceneSettings::of(self);
             self.scenes.insert(self.scenario, old);
         }
-        // 使用中的情境以設定本身為準，不留舊的一份。
+        // For the scenario in use, the settings themselves are authoritative; no old copy is kept.
         self.scenes.remove(&to);
         self.scenario = to;
         scene.put(self);
@@ -292,18 +301,19 @@ mod tests {
     }
     #[test]
     fn headphone_monitoring_never_reaches_the_speakers() {
-        // 直接裝成「跟遠方朋友」，沒有別的情境可以參考。
+        // Installed directly as "with friends far away", with no other scenario to refer to.
         let mut a = s(Scenario::Friends);
         go(&mut a, Scenario::Console);
         assert_eq!((a.audio.monitor, a.audio.engine), (MonitorMode::Hardware, AudioEngine::Auto));
-        // 接擴大機的人關掉了監聽，繞一圈回到沒用過的情境也要維持關閉。
+        // Someone connected to an amplifier turned monitoring off; after a round trip through an
+        // unused scenario it must stay off.
         let mut a = s(Scenario::Console);
         a.audio.monitor = MonitorMode::Off;
         go(&mut a, Scenario::Friends);
         assert_eq!(a.audio.monitor, MonitorMode::Software);
         go(&mut a, Scenario::Party);
         assert_eq!(a.audio.monitor, MonitorMode::Off);
-        // 派對的短結算畫面也不帶走。
+        // The short results screen of parties is not carried over either.
         go(&mut a, Scenario::Personal);
         assert_eq!(a.party.show_result_ms, 12_000);
     }

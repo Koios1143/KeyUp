@@ -11,7 +11,11 @@
   import Blur from './Blur.svelte';
   import Rotator from './Rotator.svelte';
   import { shade } from './shade';
-  /** 背景：影片、封面、單色或黑色。影片靜音，跟著音訊時鐘走。`quiet` 時（準備與成績畫面）只用模糊封面。歌曲沒有影片與封面，或載不出來時，輪播房主準備的背景。 */
+  /**
+   * Background: video, cover, solid color or black. The video is muted and follows the audio clock.
+   * When `quiet` (preparing and result screens), only the blurred cover is used. When the song has
+   * no video or cover, or they fail to load, rotate the backgrounds prepared by the owner.
+   */
   let {
     song,
     stage,
@@ -24,20 +28,39 @@
     song: Song | null;
     stage: Stage;
     quiet?: boolean;
-    /** 效果降低的等級：1 起輪播不淡入，2 起輪播的影片只顯示靜態畫面 */ level?: number;
-    /** 音高區的位置，有顯示時局部壓暗 */ lane?: { y: number; h: number } | null;
-    /** 歌詞的上緣（畫面比例）；壓暗影片字幕時從這裡開始 */ words?: number;
-    /** 歌曲自己的影片在播放；輪播的影片不算 */ playing?: boolean;
+    /**
+     * Effect reduction level: from 1 the slideshow does not fade, from 2 slideshow videos show only
+     * a still image
+     */
+    level?: number;
+    /** Position of the pitch area, dimmed locally when shown */
+    lane?: {
+      y: number;
+      h: number;
+    } | null;
+    /**
+     * Top edge of the lyrics (fraction of the screen); dimming of burned-in video subtitles starts
+     * here
+     */
+    words?: number;
+    /** The song's own video is playing; slideshow videos do not count */
+    playing?: boolean;
   } = $props();
   let video = $state<HTMLVideoElement>(),
     bad = $state(false),
     shown = $state(false),
     noCover = $state(false);
-  /** 主機關閉影片時，歌曲當成沒有影片，輪播也只剩圖片。 */ const videos = $derived(
-      session.info?.features.video !== false,
-    ),
+  /**
+   * When the host has videos turned off, songs are treated as having no video, and the slideshow
+   * keeps only images.
+   */
+  const videos = $derived(session.info?.features.video !== false),
     clip = $derived(videos ? (song?.video ?? null) : null),
-    /** skin 帶來的舞台背景：蓋過封面與單色，但歌曲自己的影片照常播放 */ art = $derived(
+    /**
+     * Stage background brought by a skin: covers the cover art and solid color, but the song's own
+     * video still plays
+     */
+    art = $derived(
       skin.look.draw.stage.map((url): BackgroundItem => ({
         id: url,
         kind: 'image',
@@ -67,7 +90,8 @@
         strip: covered && skin.look.stage.subtitles === 'dim' ? words : null,
       }),
     );
-  // 輪播的進度放在這裡：換歌或改設定都接著播，不從頭開始
+  // The slideshow progress is kept here: it continues across song changes and setting changes
+  // instead of starting over.
   const rotation = new Rotation<BackgroundItem>(),
     calm = new MediaQuery('(prefers-reduced-motion: reduce)');
   let filled = $state(false);
@@ -99,7 +123,7 @@
     void cover;
     noCover = false;
   });
-  // 每 120 毫秒比對一次；不需要每個畫面都改速度
+  // Compare every 120 ms; there is no need to change speed every frame.
   $effect(() => {
     const v = video;
     if (!v || quiet) {
@@ -126,7 +150,8 @@
       if (v.seeking) return;
       const rate = stage.rate,
         s = videoSync(v.currentTime * 1000, want, rate, nudge);
-      // 不能微調時，跳完先等畫面穩定，才不會連續跳
+      // When speed cannot be nudged, wait for the picture to settle after a jump, to avoid jumping
+      // repeatedly.
       if (
         s.seek !== null &&
         (nudge ||

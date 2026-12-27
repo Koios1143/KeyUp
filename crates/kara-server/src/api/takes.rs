@@ -1,5 +1,6 @@
-//! 唱完之後：回放、分軌與匯出用的混音。
-//! 算好的檔案放在 `takes` 資料夾，檔名以 `key` 開頭，錄音刪除時一起刪；只是暫存，隨時可以重算。
+//! After singing: playback, separate tracks and the mix used for export. Computed files are kept in
+//! the `takes` folder, with names starting with `key` and deleted together with the recording; they
+//! are only a cache and can be recomputed at any time.
 use super::{
     Body,
     performances::{listenable, recording_file},
@@ -22,18 +23,18 @@ use kara_core::*;
 use std::{path::PathBuf, time::Duration};
 use tokio_util::sync::CancellationToken;
 
-/// 沒有人再用的暫存留多久，以及最多佔多少空間。
+/// How long an unused cache file is kept, and the maximum space it may take.
 const KEEP: Duration = Duration::from_secs(6 * 3600);
 const MAX_BYTES: u64 = 4 << 30;
 
-/// 同一次演唱的檔名開頭。
+/// The file name prefix of one performance.
 pub fn key(p: &Performance) -> String {
     p.take.clone().filter(|t| crate::util::is_id(t)).unwrap_or_else(|| p.id.clone())
 }
 fn dir(app: &App) -> PathBuf {
     app.cfg.data_dir.join("takes")
 }
-/// 有人刪除錄音：混音裡也有他的聲音，全部丟掉。
+/// Someone deleted a recording: their voice is also in the mixes, so discard them all.
 pub async fn forget(app: &App, key: &str) {
     let (d, start) = (dir(app), format!("{key}~"));
     let _ = tokio::task::spawn_blocking(move || {
@@ -45,7 +46,7 @@ pub async fn forget(app: &App, key: &str) {
     })
     .await;
 }
-/// 清掉太久沒用的，總量仍然太大時從最舊的開始刪。
+/// Removes the ones unused for too long; if the total is still too large, deletes from the oldest.
 pub fn prune(app: &App) {
     let mut v: Vec<_> = std::fs::read_dir(dir(app))
         .into_iter()
@@ -65,7 +66,8 @@ pub fn prune(app: &App) {
         }
     }
 }
-/// 來源檔案的大小與修改時間：換過檔案就要重算。不存在的檔案也算一種狀態。
+/// Size and modification time of the source files: recompute when a file has changed. A missing
+/// file is also a state.
 async fn stamp(files: &[PathBuf]) -> String {
     let mut out = String::new();
     for f in files {
@@ -78,7 +80,7 @@ async fn stamp(files: &[PathBuf]) -> String {
     }
     out
 }
-/// 這首歌用來混音的檔案。
+/// The files this song uses for mixing.
 fn sources(t: &TakeSong) -> Vec<PathBuf> {
     t.song
         .stems
@@ -88,7 +90,8 @@ fn sources(t: &TakeSong) -> Vec<PathBuf> {
         .map(|f| t.dir.join(f))
         .collect()
 }
-/// 算過的直接用，否則算好再改名，沒算完的檔案不會被讀到。用戶端中途離開時停止。`files` 是用到的檔案。
+/// Uses what has already been computed; otherwise computes and then renames, so unfinished files
+/// are never read. Stops when the client leaves midway. `files` are the files used.
 async fn cached<F: Future<Output = ApiResult<bool>>>(
     app: &AppState,
     key: &str,
@@ -120,7 +123,8 @@ async fn cached<F: Future<Output = ApiResult<bool>>>(
     if !r? {
         return Ok(None);
     }
-    // 算的時候可能有人刪掉或換掉錄音。改名後再看一次，才不會漏掉剛好在這中間刪除的。
+    // Someone may delete or replace the recording while it is being computed. Check again after
+    // renaming, so that a deletion that happened in between is not missed.
     let gone = || AppError::conflict("the recording has changed");
     if stamp(files).await != from {
         let _ = tokio::fs::remove_file(&tmp).await;
@@ -134,13 +138,13 @@ async fn cached<F: Future<Output = ApiResult<bool>>>(
     Ok(Some(name))
 }
 
-/// 這次演唱的歌曲與譜面。
+/// The song and chart of this performance.
 struct Sung {
     song: Song,
     chart: Option<Chart>,
 }
 async fn sung(app: &AppState, p: &Performance) -> ApiResult<Option<Sung>> {
-    // 正在聽或匯出的歌，不要被自動清理移除。
+    // A song being listened to or exported must not be removed by automatic cleanup.
     app.remote.library.touch(&p.song_id);
     let (id, plan, lib) = (p.song_id.clone(), p.relay.clone(), app.library());
     app.db
@@ -166,7 +170,7 @@ fn song_of(app: &App, s: Sung, meta: VoiceMeta) -> ApiResult<TakeSong> {
 fn need_voice(p: &Performance) -> ApiResult<VoiceMeta> {
     p.voice.clone().ok_or_else(|| AppError::not_found("voice"))
 }
-/// 同一次演唱的所有成績。
+/// All scores of the same performance.
 async fn all(app: &AppState, p: &Performance) -> ApiResult<Vec<Performance>> {
     let Some(t) = p.take.clone() else {
         return Ok(vec![Performance {
@@ -176,9 +180,9 @@ async fn all(app: &AppState, p: &Performance) -> ApiResult<Vec<Performance>> {
     };
     app.db.read(move |c| performances::of_take(c, &t)).await
 }
-/// 歌曲裡的幾段時間（毫秒）。
+/// Several time spans within a song (milliseconds).
 type Spans = Vec<(f64, f64)>;
-/// 每個人出聲的時間，以及輪到的人沒有錄音的時間。
+/// The times each person is heard, and the times when the person whose turn it is has no recording.
 fn timing(
     s: Option<&Sung>,
     list: &[Performance],
@@ -226,7 +230,7 @@ pub async fn take(
                 v.meta.rate,
             ));
         }
-        // 算不出來時用原本的音量，還是能聽、能調整。
+        // When it cannot be computed, use the original volume; it can still be heard and adjusted.
         match app
             .services
             .takes
@@ -261,11 +265,14 @@ pub struct VoiceQuery {
     fx: Option<String>,
     #[serde(default)]
     mono: u8,
-    /** 要放進誰的伴奏：同一次演唱裡的另一份成績。每個人的 Key 不同時，移到那一份的 Key */
+    /**
+     * Whose backing track to put it into: another score of the same performance. When each person's
+     * Key differs, it is shifted to that one's Key.
+     */
     #[serde(default)]
     with: Option<Id>,
 }
-/// 一個人的歌聲，已加上效果。
+/// One person's voice with effects applied.
 pub async fn voice(
     State(app): State<AppState>,
     auth: Auth,
@@ -313,7 +320,7 @@ pub async fn voice(
     .await?;
     send(&app, name.ok_or_else(|| AppError::not_found("voice"))?, &method, &headers).await
 }
-/// 演唱當時的 Key 與速度的伴奏、和聲或原唱。
+/// Backing track, backing vocals or original vocals at the Key and speed used when singing.
 pub async fn stem(
     State(app): State<AppState>,
     auth: Auth,
@@ -343,7 +350,7 @@ pub async fn stem(
     .await?;
     send(&app, name.ok_or_else(|| AppError::not_found("stem"))?, &method, &headers).await
 }
-/// 這份錄音和歌曲差多少，不必自己拖曳對齊。
+/// How far this recording is off from the song, so there is no need to drag to align.
 pub async fn delay(
     State(app): State<AppState>,
     auth: Auth,
@@ -363,12 +370,13 @@ pub async fn delay(
 pub struct Mixed {
     download_url: String,
 }
-/// 剪輯最短的長度。
+/// Minimum length of a cut.
 const MIN_CUT: f64 = 1000.0;
-/// 要歌曲的哪一段；整首時是 None，和沒有給範圍共用同一個暫存。
+/// Which part of the song is wanted; None for the whole song, sharing the same cache as when no
+/// range is given.
 fn cut_of(m: &TakeMix, duration: f64) -> ApiResult<Option<MixCut>> {
     let (from, to) = (m.start_ms.unwrap_or(0.0), m.end_ms.unwrap_or(duration));
-    // 瀏覽器量到的長度可能多幾毫秒。
+    // The length measured by the browser may be a few milliseconds longer.
     if !(from.is_finite() && to.is_finite() && from >= 0.0 && to <= duration + 1000.0) {
         return Err(AppError::invalid("the range is outside the song"));
     }
@@ -400,7 +408,7 @@ pub async fn mix(
             .iter()
             .find(|p| p.id == v.performance_id)
             .ok_or_else(|| AppError::invalid("not the same take"))?;
-        // 速度不同的錄音無法和這份伴奏對齊。
+        // A recording at a different speed cannot be aligned with this backing track.
         let Some(own) = x.voice.as_ref().filter(|x| x.rate == meta.rate) else { continue };
         if gain(v.gain) <= 0.0 {
             continue;

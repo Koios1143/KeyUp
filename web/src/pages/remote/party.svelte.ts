@@ -2,10 +2,16 @@ import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
 import { permissions } from './permissions';
 
-/** 目前房間裡這台裝置能做什麼。規則由伺服器放在 `Room.party`，設定改變時會跟著更新。 */
+/**
+ * What this device can do in the current room. The server puts the rules in `Room.party`, and they
+ * update when settings change.
+ */
 class Party {
   can = $derived(permissions(room.room, room.memberId));
-  /** 有地方可以播放：主畫面或歌手的裝置開著舞台，或由主機直接輸出聲音。 */
+  /**
+   * There is somewhere to play: the main screen or a singer's device has the stage open, or the
+   * host outputs the sound directly.
+   */
   stage = $derived(
     !!room.room?.members.some((m) => m.connected && (m.kind === 'stage' || m.kind === 'singer')) ||
       !!session.info?.native_audio,

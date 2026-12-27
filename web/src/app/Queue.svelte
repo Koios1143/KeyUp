@@ -39,7 +39,10 @@
   import { queue } from './queue/state.svelte';
   import { picker } from './lyrics/picker.svelte';
 
-  /** `count`：外面沒有寫首數時自己寫；`item`：一開始就打開哪一首的設定。 */
+  /**
+   * `count`: show the song count itself when none is written outside; `item`: whose settings to
+   * open at the start.
+   */
   let { count = true, item: first = null }: { count?: boolean; item?: string | null } = $props();
   let menu = $state(false),
     root = $state<HTMLElement>(),
@@ -80,7 +83,7 @@
     left = leftMs(room.room, room.position());
   };
 
-  /** 評級是自己的成績，只在自己演唱的歌上顯示。 */
+  /** The rank is your own result, shown only on songs you sang. */
   const rankOf = (q: QueueItem) =>
     isMine(q, session.me?.profile.id) ? mine.rank(q.song.id) : null;
   onMount(() => {
@@ -97,12 +100,15 @@
     void [list, cur?.id, room.transport?.playing];
     clockTick();
   });
-  // 設定中的歌已開始播或被刪除時回到清單。
+  // Return to the list when the song whose settings are open starts playing or is deleted.
   $effect(() => {
     if (open && !item) open = null;
   });
 
-  /** 誰點的、多長，以及和平常不同的設定。開始時間放在單首設定裡。 */
+  /**
+   * Who requested it, how long it is and settings that differ from usual. The start time is in the
+   * song's settings.
+   */
   const by = (q: QueueItem) => q.requested_by?.name ?? '',
     cast = (q: QueueItem) => {
       const n = singerNames(q);
@@ -129,7 +135,7 @@
     open = null;
     toast(t('queue.removed', { title: q.song.title }));
   }
-  /** 只有擁有者能改設定。伺服器會立刻重排，可以復原。 */
+  /** Only the owner can change settings. The server reorders immediately, and it can be undone. */
   async function order(fair_queue: boolean) {
     try {
       await api.patchSettings({ party: { fair_queue } });
@@ -141,7 +147,7 @@
   }
   const move = spatial(() => root);
   function onkeydown(e: KeyboardEvent) {
-    // 先關閉面板內的設定或確認，再關閉整個面板。
+    // Close the settings or confirmation inside the panel first, then the whole panel.
     if (
       e.key === 'Escape' &&
       (item || ask) &&

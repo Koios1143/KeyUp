@@ -10,7 +10,8 @@ async fn setup_from_host_and_remote() {
     let s = start(Opts { setup: true, ..Default::default() }).await;
     let body = json!({"scenario": "personal", "owner": {"name": "Ann", "pin": "432100"}, "library_path": s.dir.join("library"), "tier": "standard"});
     assert_eq!(s.get("/info", None).await.1["setup_done"], false);
-    // 其他裝置：沒有設定碼、設定碼錯誤都不行，也看不到設定碼
+    // Other devices: neither a missing nor a wrong setup code works, and they cannot see the code
+    // either
     let remote = |b: Value| s.req(Method::POST, "/setup").header(LAN.0, LAN.1).json(&b);
     assert_eq!(send(remote(body.clone())).await.0, 401);
     let mut wrong = body.clone();
@@ -46,7 +47,7 @@ async fn permissions_by_role() {
     let (owner, _) = s.owner().await;
     let (member, _) = s.account("Mem", Role::Member).await;
     let (guest, _) = s.guest("Guest").await;
-    // (方法, 路徑, 內容, 訪客, 成員, 擁有者)
+    // (method, path, body, guest, member, owner)
     let table = [
         (Method::GET, "/settings", Value::Null, 403, 403, 200),
         (Method::PATCH, "/settings", json!({"party": {"fair_queue": false}}), 403, 403, 200),
@@ -74,7 +75,7 @@ async fn permissions_by_role() {
             assert_eq!(st.as_u16(), want, "{who} {m} {p}: {v}");
         }
     }
-    // 沒登入又不在主機上：什麼都看不到
+    // Not signed in and not on the host: sees nothing
     for p in [
         "/songs",
         "/songs/song-0/chart",
@@ -85,7 +86,7 @@ async fn permissions_by_role() {
         assert_eq!(send(s.req(Method::GET, p).header(LAN.0, LAN.1)).await.0, 401, "{p}");
     }
     assert_eq!(s.get("/me", Some(&"0".repeat(64))).await.0, 401);
-    // 其他網站與主機上的檔案只有擁有者能匯入
+    // Only the owner can import from other sites and files on the host
     let other = json!({"source": {"type": "url", "url": "https://vimeo.com/1"}});
     let file =
         json!({"source": {"type": "file", "path": s.dir.join("library/song-0/instrumental.flac")}});
@@ -94,7 +95,7 @@ async fn permissions_by_role() {
             assert_eq!(s.post("/imports", Some(t), b.clone()).await.0.as_u16(), want, "{b}");
         }
     }
-    // 訪客匯入可由設定關閉
+    // Guest imports can be turned off in settings
     let url = json!({"source": {"type": "url", "url": "https://www.youtube.com/watch?v=x"}});
     let once = json!({"source": url["source"], "temporary": true});
     assert_eq!(
@@ -147,7 +148,7 @@ async fn settings_patch_is_validated_and_applied_live() {
     ] {
         assert_eq!(patch(bad.clone()).await.0, 400, "{bad}");
     }
-    // 沒有 PIN 的擁有者不能開放區域網路
+    // An owner without a PIN cannot open the local network
     assert_eq!(patch(json!({"network": {"lan": true}})).await.0, 400);
     let (st, v) = patch(
         json!({"features": {"guests": false}, "network": {"public_url": "https://sing.example"}}),
@@ -204,12 +205,12 @@ async fn host_and_origin_checks() {
         .0,
         403
     );
-    // 不回任何 CORS 標頭
+    // No CORS headers are returned
     let r =
         s.req(Method::GET, "/info").header("origin", "https://evil.example").send().await.unwrap();
     assert!(r.headers().get("access-control-allow-origin").is_none());
     assert_eq!(r.headers()["x-content-type-options"], "nosniff");
-    // WebSocket 也檢查
+    // WebSocket is checked too
     use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     let mut q = format!("ws://localhost:{}/api/v1/ws", s.port).into_client_request().unwrap();
     q.headers_mut().insert("origin", "https://evil.example".parse().unwrap());
@@ -235,7 +236,7 @@ async fn login_pin_cookie_and_lockout() {
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"), "{cookie}");
     let pair = cookie.split(';').next().unwrap().to_string();
     assert_eq!(send(s.req(Method::GET, "/me").header("cookie", &pair)).await.0, 200);
-    // 資料庫只有雜湊
+    // The database has only the hash
     let token = pair.split('=').nth(1).unwrap().to_string();
     let n: u32 = s
         .app()
@@ -254,7 +255,8 @@ async fn login_pin_cookie_and_lockout() {
         assert_eq!(send(login(json!("0000"))).await.0, 401);
     }
     assert_eq!(send(login(json!("1357"))).await.0, 429);
-    // 沒有 PIN 的擁有者不能從別的裝置登入；沒有 PIN 的成員不能從網際網路登入
+    // An owner without a PIN cannot sign in from another device; a member without a PIN cannot sign
+    // in from the internet
     let (_, owner) = s.owner().await;
     let (_, m) = s.account("NoPin", Role::Member).await;
     let try_ = |id: &str, h: (&'static str, &'static str)| {
@@ -326,7 +328,7 @@ async fn library_search_filters_and_paging() {
             .map(|x| x["id"].as_str().unwrap().to_string())
             .collect::<Vec<_>>()
     };
-    // 繁體、簡體、拼音、首字母、假名、羅馬字、歌手、日文新字體
+    // Traditional, Simplified, pinyin, initials, kana, romaji, artist, Japanese shinjitai
     for (q, want) in [
         ("末班車", "song-0"),
         ("末班车", "song-0"),
@@ -358,7 +360,7 @@ async fn library_search_filters_and_paging() {
     assert_eq!(ids(&s.get("/songs?filter=favorites", Some(&t)).await.1), ["song-1"]);
     assert_eq!(s.get("/me", Some(&t)).await.1["favorites"], json!(["song-1"]));
     assert_eq!(s.get("/songs?sort=bogus", None).await.0, 400);
-    // 編輯：標題改了馬上搜得到；譜面會檢查
+    // Editing: a changed title is searchable at once; the chart is checked
     s.call(Method::PATCH, "/songs/song-1", Some(&t), json!({"title": "新標題"})).await;
     assert_eq!(ids(&s.get("/songs?q=xinbiaoti", None).await.1), ["song-1"]);
     let (_, mut ch) = s.get("/songs/song-1/chart", None).await;
@@ -375,7 +377,7 @@ async fn library_search_filters_and_paging() {
 async fn images_are_reencoded_and_uploads_checked() {
     let s = start(Opts::default()).await;
     let (t, id) = s.account("Pic", Role::Member).await;
-    // 帶 EXIF 標記的 JPEG
+    // A JPEG with EXIF tags
     let mut jpg = vec![];
     image::codecs::jpeg::JpegEncoder::new(&mut jpg)
         .encode_image(&image::RgbImage::from_pixel(900, 300, image::Rgb([200, 40, 40])))
@@ -459,7 +461,7 @@ async fn me_card_badges_and_private_scores() {
     assert_eq!(s.get(&format!("/profiles/{id}/stats"), Some(&t)).await.0, 200);
     let b = s.get(&format!("/profiles/{id}/badges"), Some(&t)).await.1;
     assert!(b.as_array().unwrap().len() >= 25);
-    // 改 PIN 會登出其他裝置，但保留自己
+    // Changing the PIN signs out other devices but keeps your own
     let (_, l) = s.post("/auth/login", None, json!({"profile_id": id})).await;
     assert_eq!(me(json!({"pin": "2468"})).await.1["profile"]["has_pin"], true);
     assert_eq!(s.get("/me", l["token"].as_str()).await.0, 401);
@@ -538,7 +540,8 @@ async fn https_with_local_ca() {
     s.stop().await;
 }
 
-/// 換網路設定時要關掉再打開。埠號被別的程式拿走也要自己恢復，不必重新啟動。
+/// Changing network settings closes and reopens. Even if another program takes the port, it must
+/// recover by itself without a restart.
 #[tokio::test]
 async fn the_server_comes_back_on_the_same_port_after_a_network_change() {
     let s = start(Opts::default()).await;
@@ -550,7 +553,7 @@ async fn the_server_comes_back_on_the_same_port_after_a_network_change() {
         200
     );
     let port = s.port;
-    // 伺服器一放開就搶走，過一會兒才還
+    // Grab it as soon as the server releases it, and give it back after a while
     let thief = tokio::task::spawn_blocking(move || {
         let end = std::time::Instant::now() + Duration::from_secs(2);
         while std::time::Instant::now() < end {

@@ -1,4 +1,5 @@
-//! 下載清單：把模型、工具與 Python 環境合在一起，讓使用者下載前看到全部內容。
+//! Download list: combines models, tools and the Python environment, so that the user sees
+//! everything before downloading.
 use kara_core::{ErrorCode, ModelState, PlanItem, PlanKind};
 use kara_media::Tool;
 use kara_ml::{
@@ -80,7 +81,8 @@ pub fn python(
         error,
     }
 }
-/// 已經下載、但這份清單用不到的模型。自己選擇加裝的不算。
+/// Models already downloaded that this list does not use. Those the user chose to install
+/// additionally are not counted.
 pub fn unused(m: &Manifest, items: &[PlanItem], ready: impl Fn(&str) -> bool) -> Vec<String> {
     m.models
         .iter()

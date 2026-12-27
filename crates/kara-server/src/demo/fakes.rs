@@ -1,4 +1,5 @@
-//! 模擬的匯入、搜尋、模型服務。介面行為與正式版相同，結果全部標示為示範。
+//! Simulated import, search and model services. The interface behaves the same as in the real
+//! version, and all results are marked as demo.
 use super::{song_id, songs::SONGS};
 use crate::{
     library,
@@ -19,7 +20,7 @@ const SIMPLE: [Stage; 3] = [Stage::Fetch, Stage::Lyrics, Stage::Package];
 fn stages_of(m: ImportMode) -> Vec<Stage> {
     if m == ImportMode::Simple { SIMPLE.to_vec() } else { STAGES.to_vec() }
 }
-/// 只列出會執行的階段。
+/// Lists only the stages that will run.
 fn pending(stages: &[Stage]) -> Vec<StageStatus> {
     stages
         .iter()
@@ -42,7 +43,7 @@ const STAGES: [Stage; 8] = [
     Stage::Melody,
     Stage::Package,
 ];
-/// 網址含 confirm 或 unknown 的示範匯入會請人核對。
+/// Demo imports whose URL contains confirm or unknown ask for a check.
 fn asks(req: Option<&ImportRequest>) -> bool {
     req.is_some_and(|r| !r.temporary && matches!(&r.source, ImportSource::Url { url } if url.contains("confirm") || url.contains("unknown")))
 }
@@ -121,12 +122,12 @@ struct Work {
 }
 pub struct DemoImports {
     me: std::sync::Weak<Self>,
-    /** 修正前的 song.json 與 chart.json */
+    /** song.json and chart.json before the fix. */
     former: Mutex<std::collections::HashMap<Id, (Song, Option<Chart>)>>,
     library: RwLock<PathBuf>,
     work: Mutex<Vec<Work>>,
     events: broadcast::Sender<ImportEvent>,
-    /** 每一步的時間；測試時調小 */
+    /** Time of each step; reduced in tests. */
     step: Duration,
 }
 
@@ -235,12 +236,12 @@ impl DemoImports {
         else {
             return;
         };
-        // 網址含 fail 會失敗，方便開發錯誤畫面。
+        // A URL containing fail fails, to help develop error screens.
         let fail = req.as_ref().is_some_and(
             |r| matches!(&r.source, ImportSource::Url { url } if url.contains("fail")),
         );
         let simple = req.as_ref().is_some_and(|r| r.mode == ImportMode::Simple);
-        // 網址含 long 當成 20 分鐘的歌。
+        // A URL containing long is treated as a 20-minute song.
         if let Some(n) = req
             .as_ref()
             .filter(|r| matches!(&r.source, ImportSource::Url { url } if url.contains("long")))
@@ -270,7 +271,8 @@ impl DemoImports {
                             * stages.len() as f64,
                     );
                 });
-                // 替房間點的歌，下載到一半就先問是哪一首。
+                // For a song requested for a room, ask which song it is halfway through the
+                // download.
                 if k == 1
                     && *stage == Stage::Fetch
                     && req.as_ref().is_some_and(|r| r.for_room && r.title.is_none())
@@ -305,7 +307,7 @@ impl DemoImports {
                     tokio::select! { _ = cancel.cancelled() => return, _ = tokio::time::sleep(self.step) => {} }
                 }
             }
-            // 網址含 nomodel 會停下來詢問缺少的模型。
+            // A URL containing nomodel stops to ask about missing models.
             if *stage == Stage::Separate
                 && req.as_ref().is_some_and(
                     |r| matches!(&r.source, ImportSource::Url { url } if url.contains("nomodel")),
@@ -343,7 +345,7 @@ impl DemoImports {
                     j.review = Some(demo_review(j, unsure, *stage == Stage::Verify))
                 });
             }
-            // 網址含 unknown 當成認不出是哪首歌。
+            // A URL containing unknown is treated as a song that cannot be identified.
             let unknown = req.as_ref().is_some_and(|r| {
                 r.title.is_none()
                     && matches!(&r.source, ImportSource::Url { url } if url.contains("unknown"))
@@ -399,7 +401,8 @@ impl DemoImports {
             j.finished_at = Some(now_ms());
         });
     }
-    /// 複製一首合成歌曲當作匯入結果。分離完先開放播放，最後補上歌詞與音高。
+    /// Copies a synthetic song as the import result. Opens it for playback after separation, and
+    /// adds lyrics and pitch at the end.
     async fn package(
         &self,
         job: &str,
@@ -430,7 +433,7 @@ impl DemoImports {
                 .ok()
                 .and_then(|t| t.parse().ok())
                 .unwrap_or(template);
-            // 合成還沒做到這一首時，改用已完成的。
+            // When synthesis has not reached this song yet, use a completed one instead.
             let src = (0..SONGS.len())
                 .map(|k| lib.join(song_id((template + k) % SONGS.len())))
                 .find(|p| p.join("backing.flac").exists())
@@ -493,7 +496,7 @@ impl DemoImports {
             (s.play_count, s.last_played_at, s.video) = (0, None, None);
             (s.readiness.lyrics, s.readiness.timing, s.readiness.melody, s.readiness.video) =
                 (full, full, full, false);
-            // 處理到一半時，可能已經有人決定把這首歌留下來。
+            // Halfway through processing, someone may already have decided to keep this song.
             let kept = library::read_json::<Song>(&dst.join("song.json"))
                 .ok()
                 .flatten()
@@ -873,7 +876,7 @@ impl ImportService for DemoImports {
         by: Option<Id>,
     ) -> SvcResult<ImportJob> {
         let s = self.song(song)?;
-        // 簡易的歌重新處理就是升級成完整製作。
+        // Reprocessing a simple song upgrades it to full production.
         if s.mode == ImportMode::Simple && stages.iter().any(|x| !SIMPLE.contains(x)) {
             let req = ImportRequest {
                 source: ImportSource::Url { url: s.source.url.unwrap_or_default() },
@@ -997,7 +1000,7 @@ impl MediaSearch for DemoSearch {
     async fn resolve(&self, text: &str) -> SvcResult<Resolved> {
         tokio::time::sleep(Duration::from_millis(350)).await;
         let mut r = Resolved::default();
-        // 網址含 list 當成 24 首的播放清單，含 fail 當成失效。
+        // A URL containing list is treated as a 24-song playlist, and fail as a dead link.
         for u in kara_media::sources::find_links(text) {
             let (list, bad) = (u.contains("list"), u.contains("fail"));
             let platform = if u.contains("bilibili") || u.starts_with("BV") {
@@ -1048,7 +1051,7 @@ impl MediaSearch for DemoSearch {
     }
 }
 
-/// 第二個欄位是工具與 Python 環境。
+/// The second field is the tools and the Python environment.
 pub struct DemoModels(Arc<Mutex<Vec<ModelInfo>>>, Arc<Mutex<Vec<ModelInfo>>>);
 impl Default for DemoModels {
     fn default() -> Self {
@@ -1198,7 +1201,7 @@ impl Default for DemoModels {
         )
     }
 }
-/// 6 秒內跑完進度，不下載任何東西。
+/// Runs the progress to the end within 6 seconds without downloading anything.
 fn pretend(list: &Arc<Mutex<Vec<ModelInfo>>>, id: &str) -> SvcResult<ModelInfo> {
     let set = |list: &Mutex<Vec<ModelInfo>>, id: &str, state, p: f32| {
         let mut a = list.lock().unwrap_or_else(|e| e.into_inner());

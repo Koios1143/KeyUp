@@ -2,18 +2,21 @@ import { getToken } from '@/lib/api/client';
 import { concat, flacInfo, lastFrame, type FlacInfo } from './flac';
 import { SR } from './timeline';
 
-/** 每個音軌固定大小的一塊，與 player.worklet 相同。 */
+/** A fixed-size block of each track, the same as in player.worklet. */
 export const CHUNK = 65536;
 export type Sink = {
   pcm(index: number, data: Int16Array, upto: number): void;
   end(frames: number): void;
   progress(ratio: number): void;
 };
-/** 約 15–20 秒的 FLAC；太小會浪費解碼次數，太大要等比較久才能開始。 */
+/**
+ * About 15–20 seconds of FLAC; too small wastes decode calls, too large means a longer wait before
+ * playback can start.
+ */
 const SLICE = 1_600_000,
   FIRST = 500_000;
 
-/** 把任意長度的 PCM 重新切成固定大小並轉成 16-bit。 */
+/** Re-cut PCM of any length into fixed sizes and convert it to 16-bit. */
 export class Writer {
   private buf = new Int16Array(CHUNK * 2);
   private at = 0;
@@ -22,7 +25,7 @@ export class Writer {
   get frames() {
     return this.index * CHUNK + this.at;
   }
-  /** l、r 為 −1…1 的浮點，或已是 16-bit 的交錯資料。 */
+  /** l and r are floats from −1 to 1, or already 16-bit interleaved data. */
   float(l: Float32Array, r: Float32Array) {
     for (let i = 0; i < l.length;) {
       const n = Math.min(l.length - i, CHUNK - this.at),
@@ -70,7 +73,7 @@ export class Writer {
 }
 
 type Wav = { start: number; channels: number };
-/** 只認 48 kHz 16-bit PCM，其餘交給瀏覽器解碼。 */
+/** Only recognizes 48 kHz 16-bit PCM; everything else is left to the browser to decode. */
 export function wavInfo(b: Uint8Array): Wav | 'more' | null {
   if (b.length < 44) return 'more';
   const v = new DataView(b.buffer, b.byteOffset, b.length),
@@ -95,7 +98,10 @@ export function wavInfo(b: Uint8Array): Wav | 'more' | null {
   return 'more';
 }
 
-/** 下載並解碼一個音軌。邊下載邊送出；`ctx` 必須是 48 kHz，否則分段會有接縫。 */
+/**
+ * Download and decode one track, sending data while downloading; `ctx` must be 48 kHz, otherwise
+ * the chunks have seams.
+ */
 export async function decodeStem(
   url: string,
   ctx: BaseAudioContext,
@@ -119,7 +125,8 @@ export async function decodeStem(
     flac: FlacInfo | null = null,
     wav: Wav | null = null,
     sample = 0;
-  const whole: Uint8Array[] = []; // 分段失敗時改成整檔解碼，因此保留壓縮資料
+  // The compressed data is kept so that the whole file can be decoded if chunked decoding fails.
+  const whole: Uint8Array[] = [];
   const join = () => {
     if (parts.length === 1) return parts[0];
     const o = new Uint8Array(held);

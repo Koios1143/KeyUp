@@ -2,14 +2,15 @@
 import type { DelayBy } from "./DelayBy";
 
 /**
- * 自動對齊的結果。
+ * The result of automatic alignment.
  */
 export type TakeDelay = { 
 /**
- * 填進 `TakeVoiceMix.delay_ms` 就會對齊。null 是看不出來，或沒有明顯的延遲。
+ * Putting this into `TakeVoiceMix.delay_ms` aligns it. null means it cannot be determined,
+ * or there is no noticeable delay.
  */
 delay_ms?: number | null, 
 /**
- * 可以直接套用。false 時只能當作建議。
+ * Can be applied directly. When false it is only a suggestion.
  */
 sure: boolean, by?: DelayBy | null, };

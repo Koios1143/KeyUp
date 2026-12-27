@@ -1,6 +1,8 @@
-//! 分段上傳。大檔（尤其是 `.kara`）斷線後從已收到的位置繼續。
+//! Chunked upload. Large files (especially `.kara`) resume from the received position after a
+//! disconnection.
 //!
-//! 已收到多少以暫存檔的長度為準，所以伺服器重新啟動後也能續傳。
+//! How much has been received is determined by the length of the temporary file, so uploads can
+//! also resume after a server restart.
 use super::{
     Body, Q,
     imports::{can_import, is_media, limit as rate, safe_name},
@@ -24,23 +26,25 @@ use tokio::io::AsyncWriteExt;
 
 const MAX_MEDIA: u64 = 4 << 30;
 const MAX_ARCHIVE: u64 = 64 << 30;
-/// 建議的分段大小；最後一段可以更小。
+/// Suggested chunk size; the last chunk may be smaller.
 const CHUNK: u64 = 16 << 20;
 const MAX_CHUNK: u64 = 256 << 20;
-/// 上傳後至少留這麼多空間，資料庫與錄音才不會寫不進去。
+/// Leave at least this much space after an upload, so the database and recordings can still be
+/// written.
 const SPARE: u64 = 1 << 30;
-/// 每個人的上傳檔合計上限。歌曲製作完成後檔案會刪除，額度跟著釋放。
+/// Total limit of upload files per person. Files are deleted once the song is produced, which frees
+/// the quota.
 const GUEST_TOTAL: u64 = 1 << 30;
 const MEMBER_TOTAL: u64 = 100 << 30;
-/// 所有訪客合計，因為要當訪客很容易。
+/// Total for all guests, because becoming a guest is easy.
 const GUESTS_TOTAL: u64 = 20 << 30;
-/// 寫入時每隔這麼多就再看一次剩餘空間。
+/// While writing, check the free space again every this many bytes.
 const CHECK_EVERY: u64 = 64 << 20;
-/// 沒傳完的上傳保留多久。
+/// How long an unfinished upload is kept.
 pub const UNFINISHED: Duration = Duration::from_secs(86_400);
-/// 預告之後什麼都沒傳的，只保留這麼久。
+/// One that was announced but sent nothing is kept only this long.
 const UNSTARTED: Duration = Duration::from_secs(3600);
-/// 一段時間沒有資料就放棄這次連線，讓用戶端可以重新接續。
+/// Give up on a connection after a period without data, so the client can resume.
 pub const STALL: Duration = Duration::from_secs(30);
 
 pub fn is_archive(p: &std::path::Path) -> bool {
@@ -56,7 +60,7 @@ pub fn dir(app: &App, id: &str) -> ApiResult<PathBuf> {
         Err(AppError::not_found("upload"))
     }
 }
-/// 已完成的上傳檔。
+/// A completed upload file.
 pub fn find(app: &App, id: &str, archive: bool) -> ApiResult<PathBuf> {
     let ok = |p: &PathBuf| p.is_file() && if archive { is_archive(p) } else { is_media(p) };
     std::fs::read_dir(dir(app, id)?)
@@ -65,7 +69,7 @@ pub fn find(app: &App, id: &str, archive: bool) -> ApiResult<PathBuf> {
         .ok_or_else(|| AppError::not_found("upload"))
 }
 
-// 副檔名 .part 的檔案不會被當成上傳內容。
+// Files with the .part extension are not treated as uploaded content.
 const META: &str = "meta.part";
 const DATA: &str = "data.part";
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -86,7 +90,7 @@ pub struct Status {
     chunk: u64,
 }
 
-/// 只有開始上傳的人能繼續。`by` 是使用者編號，或 `compute:<編號>`。
+/// Only the person who started the upload can continue it. `by` is a user id, or `compute:<id>`.
 pub fn open(app: &App, by: &str, id: &str) -> ApiResult<(PathBuf, Meta)> {
     let d = dir(app, id)?;
     let m: Meta = crate::library::read_json(&d.join(META))?
@@ -94,7 +98,7 @@ pub fn open(app: &App, by: &str, id: &str) -> ApiResult<(PathBuf, Meta)> {
         .ok_or_else(|| AppError::not_found("upload"))?;
     Ok((d, m))
 }
-/// 這個人自己上傳的檔案。
+/// A file this person uploaded.
 pub fn own(app: &App, by: &str, id: &str, archive: bool) -> ApiResult<PathBuf> {
     open(app, by, id)?;
     find(app, id, archive)
@@ -106,7 +110,7 @@ pub fn too_large() -> AppError {
 fn full() -> AppError {
     AppError::new(ErrorCode::DiskFull, "not enough disk space")
 }
-/// 寫入時的空間檢查，錄音也用。
+/// Space check while writing, also used for recordings.
 pub struct Space<'a> {
     app: &'a App,
     next: u64,
@@ -115,7 +119,7 @@ impl<'a> Space<'a> {
     pub fn new(app: &'a App) -> Self {
         Self { app, next: 0 }
     }
-    /// `written` 是這次已寫入的長度。
+    /// `written` is the length written so far this time.
     pub fn check(&mut self, written: u64) -> ApiResult<()> {
         if written < self.next {
             return Ok(());
@@ -127,12 +131,12 @@ impl<'a> Space<'a> {
 fn free(app: &App) -> Option<u64> {
     (app.cfg.disk_free)(&app.cfg.data_dir)
 }
-/// 已經用掉與預留的空間。
+/// Space used and reserved.
 #[derive(Default)]
 struct Used {
     mine: u64,
     guests: u64,
-    /** 預留但還沒寫入的 */
+    /** Reserved but not yet written. */
     open: u64,
 }
 fn used_by_uploads(app: &App, by: &str) -> Used {
@@ -155,10 +159,11 @@ fn used_by_uploads(app: &App, by: &str) -> Used {
     }
     u
 }
-/// 決定要預留多少。沒有預告長度時預留上限，所以同時送出再多也不會超過。
+/// Decides how much to reserve. Without an announced length the maximum is reserved, so however
+/// many are sent at once the limit is not exceeded.
 fn reserve(app: &App, announced: Option<u64>, most: u64, left: u64, open: u64) -> ApiResult<u64> {
     let quota = || AppError::new(ErrorCode::UploadQuota, "too much stored data");
-    // 其他還沒傳完的部分也算用掉了。
+    // The unsent parts of other uploads also count as used.
     let room = free(app).map_or(u64::MAX, |f| f.saturating_sub(open).saturating_sub(SPARE));
     if left == 0 {
         return Err(quota());
@@ -171,8 +176,9 @@ fn reserve(app: &App, announced: Option<u64>, most: u64, left: u64, open: u64) -
         None => Ok(most.min(left).min(room)),
     }
 }
-/// 檢查總量與剩餘空間，再登記新的上傳；兩件事一次做完，同時送出的請求才不會各自通過。
-/// 登記的長度就是這次最多能寫的長度。
+/// Checks the total and the free space, then registers the new upload; both are done in one step,
+/// so that simultaneous requests cannot each pass. The registered length is the most that can be
+/// written this time.
 fn admit(
     app: &App,
     by: Id,
@@ -200,12 +206,12 @@ fn admit(
     Ok((id, d, m))
 }
 
-// ---- 錄音 ----
+// ---- Recordings ----
 pub const MAX_RECORDING: u64 = 300 << 20;
 const GUEST_RECORDINGS: u64 = 500 << 20;
 const GUESTS_RECORDINGS: u64 = 20 << 30;
 const MEMBER_RECORDINGS: u64 = 20 << 30;
-/// 正在接收的錄音預留的空間。
+/// Space reserved for recordings being received.
 pub struct Held {
     by: Id,
     guest: bool,
@@ -218,7 +224,8 @@ fn held(app: &App) -> Used {
         .values()
         .fold(Used::default(), |u, h| Used { open: u.open + h.bytes, ..u })
 }
-/// 預留到這個值消失為止，暫存檔也一起刪除。要等資料庫寫完才能放掉，否則中間的請求會少算這一份。
+/// The reservation lasts until this value is dropped, and the temporary file is deleted with it.
+/// Release only after the database is written, or requests in between would undercount this one.
 pub struct Hold {
     app: AppState,
     key: u64,
@@ -231,7 +238,8 @@ impl Drop for Hold {
         sweep(self.part.clone());
     }
 }
-/// 為一份錄音預留空間。`by` 是 None 時不限制個人總量（主機本人與擁有者）。`except` 是即將被取代的那一份。
+/// Reserves space for a recording. When `by` is None, there is no personal total limit (the host
+/// itself and the owner). `except` is the one about to be replaced.
 pub async fn hold_recording(
     app: &AppState,
     by: Option<Profile>,
@@ -246,7 +254,8 @@ pub async fn hold_recording(
     app.db.read(move |c| {
         let _gate = a.upload_gate.lock().unwrap_or_else(|e| e.into_inner());
         let (id, guest) = by.as_ref().map_or((String::new(), false), |p| (p.id.clone(), p.role == Role::Guest));
-        // 先看預留再讀資料庫：剛寫完的那一份至少會出現在其中一邊。
+        // Look at reservations before reading the database: one that has just been written appears
+        // in at least one of the two.
         let (mut mine, mut guests, mut open) = (0, 0, used_by_uploads(&a, "").open);
         for h in a.recordings.lock().unwrap_or_else(|e| e.into_inner()).values() {
             open += h.bytes;
@@ -255,7 +264,8 @@ pub async fn hold_recording(
         }
         let left = if by.is_none() { u64::MAX } else {
             let dir = a.cfg.data_dir.join("recordings");
-            // 合唱共用同一個檔案，只算一次。訪客帳號到期後，錄音仍算在訪客的總量裡。
+            // Singing together shares one file, counted once. After a guest account expires, its
+            // recordings still count toward the guest total.
             let mut q = c.prepare("SELECT recording,MAX(p.profile_id IS ?1),MAX(p.profile_id IS NULL OR x.role='guest' OR x.pending=1) FROM performances p LEFT JOIN profiles x ON x.id=p.profile_id WHERE recording IS NOT NULL AND p.id!=?2 GROUP BY recording")?;
             for r in q.query_map([&id, &except], |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?, r.get::<_, bool>(2)?)))? {
                 let (file, own, by_guest) = r?;
@@ -274,7 +284,8 @@ pub async fn hold_recording(
     }).await
 }
 
-/// 刪除沒傳完的檔案或資料夾。用戶端中途離開時，寫入可能還沒停，所以多試幾次。
+/// Deletes an unfinished file or folder. When the client leaves midway, writing may not have
+/// stopped yet, so try several times.
 pub fn sweep(p: PathBuf) {
     if !p.exists() {
         return;
@@ -294,7 +305,7 @@ pub fn sweep(p: PathBuf) {
         }
     });
 }
-/// 沒有完成就離開時，整個刪除，額度才會釋放。
+/// On leaving without completing, delete the whole thing so that the quota is released.
 struct Unfinished(Option<PathBuf>);
 impl Drop for Unfinished {
     fn drop(&mut self) {
@@ -303,7 +314,7 @@ impl Drop for Unfinished {
         }
     }
 }
-/// 一次送完的上傳（multipart）。失敗就整個刪除。
+/// An upload sent in one go (multipart). Deleted entirely on failure.
 pub async fn whole(
     app: &App,
     by: Id,
@@ -356,7 +367,7 @@ pub async fn whole(
     undo.0 = None;
     Ok(id)
 }
-/// 只在這次請求裡用的上傳：這個值消失時刪除。
+/// An upload used only within this request: deleted when this value is dropped.
 pub struct Temporary {
     dir: Unfinished,
     name: &'static str,
@@ -374,12 +385,13 @@ pub async fn hold(
     announced: Option<u64>,
     body: impl futures_util::Stream<Item = ApiResult<axum::body::Bytes>>,
 ) -> ApiResult<Temporary> {
-    // 沒有副檔名，所以不會被當成可以匯入的上傳。
+    // There is no extension, so it is not treated as an upload that can be imported.
     let name = "file";
     let id = whole(app, by, role, name.into(), most, announced, body).await?;
     Ok(Temporary { dir: Unfinished(Some(dir(app, &id)?)), name })
 }
-/// 工作完成後刪除用掉的上傳檔；同一個檔案還有別的工作在用時留著。
+/// Deletes the used upload file after a job finishes; kept while another job still uses the same
+/// file.
 pub async fn used(app: &App, job: &str) {
     let d = {
         let mut g = app.job_uploads.lock().unwrap_or_else(|e| e.into_inner());
@@ -393,7 +405,8 @@ pub async fn used(app: &App, job: &str) {
         let _ = tokio::fs::remove_dir_all(d).await;
     }
 }
-/// 每小時：刪除一天沒有進展或一小時還沒開始的上傳、放了七天的檔案，以及 `kept` 以外的錄音。
+/// Hourly: deletes uploads with no progress for a day or not started within an hour, files kept for
+/// seven days, and recordings not in `kept`.
 pub fn clean(app: &App, kept: Option<std::collections::HashSet<String>>) {
     let old = |m: std::io::Result<std::fs::Metadata>, d: Duration| {
         m.and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|e| e > d)
@@ -405,7 +418,8 @@ pub fn clean(app: &App, kept: Option<std::collections::HashSet<String>>) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
-    // 收到一半時程式中斷，或成績已經刪除的錄音。剛寫好的可能還沒登記，所以等一小時。
+    // Recordings where the program was interrupted halfway, or whose score has been deleted. One
+    // just written may not be registered yet, so wait an hour.
     for e in std::fs::read_dir(app.cfg.data_dir.join("recordings")).into_iter().flatten().flatten()
     {
         let part = e.path().extension().is_some_and(|x| x == "part");
@@ -469,7 +483,7 @@ pub async fn get(
     Ok(Json(state(&app, &auth.login()?.id, &id)?))
 }
 
-/// 同一個上傳一次只有一條連線能寫。
+/// Only one connection at a time can write to the same upload.
 struct Writing<'a>(&'a App, Id);
 impl<'a> Writing<'a> {
     fn start(app: &'a App, id: &str) -> ApiResult<Self> {
@@ -531,7 +545,7 @@ pub async fn write(app: &App, by: &str, id: &str, at: At, body: Raw) -> ApiResul
         }
     }
     .await;
-    // 中斷時已寫入的部分仍然有效，下次從那裡繼續。
+    // What has been written before an interruption remains valid; continue from there next time.
     f.flush().await?;
     got?;
     if n == m.bytes {

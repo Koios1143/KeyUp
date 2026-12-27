@@ -14,7 +14,10 @@
   import Cover from '@/lib/ui/Cover.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
-  /** 演唱中選下一首歌與調整待唱清單。不離開舞台，正在播放的歌不受影響。 */
+  /**
+   * Choose the next song and adjust the queue while singing. Does not leave the stage, and the
+   * playing song is unaffected.
+   */
   let { open = $bindable(false) }: { open?: boolean } = $props();
   let tab = $state<'pick' | 'queue'>('pick'),
     q = $state(''),
@@ -52,7 +55,10 @@
     const id = setTimeout(() => void load(), q ? 220 : 0);
     return () => clearTimeout(id);
   });
-  /** 清單裡「前往歌曲」的連結改成切到選歌，不離開舞台。 */
+  /**
+   * "Go to song" links in the list are changed to switch to song selection without leaving the
+   * stage.
+   */
   const stay = (e: MouseEvent) => {
     if ((e.target as Element).closest('a[href="/"]')) {
       e.preventDefault();

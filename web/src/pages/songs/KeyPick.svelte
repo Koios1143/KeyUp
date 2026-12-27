@@ -1,4 +1,4 @@
-<!-- Key、上次唱的 Key，與依音域算出的建議。 -->
+<!-- Key, the key used last time, and a suggestion based on vocal range. -->
 <script lang="ts">
   import type { Song } from '@/lib/api';
   import { t } from '@/lib/i18n';

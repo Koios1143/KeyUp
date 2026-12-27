@@ -1,4 +1,4 @@
-//! 曲庫：歌曲包資料夾是內容來源，SQLite 是可重建的索引。
+//! The library: song package folders are the source of truth, and SQLite is a rebuildable index.
 use crate::{
     db::{Db, enum_str},
     error::{ApiResult, AppError},
@@ -26,7 +26,7 @@ pub fn write_json<T: serde::Serialize>(path: &Path, v: &T) -> ApiResult<()> {
     Ok(write_atomic(path, &serde_json::to_vec(v)?)?)
 }
 
-/// song.json 的外層：多一個版本號，日後升級格式用。
+/// The outer layer of song.json: adds a version number for upgrading the format later.
 #[derive(serde::Serialize)]
 pub struct SongFile {
     pub version: u32,
@@ -52,7 +52,8 @@ pub fn need(c: &Connection, id: &str) -> ApiResult<Song> {
     get(c, id)?.ok_or_else(|| AppError::not_found("song"))
 }
 
-/// 寫入索引。演唱次數以資料庫為準，不被 song.json 覆蓋。
+/// Write to the index. The play count in the database is authoritative and is not overwritten by
+/// song.json.
 pub fn upsert(c: &Connection, s: &Song) -> ApiResult<()> {
     let ix = search::index(s);
     let sort = |reading: &Option<String>, folded: &str| {
@@ -78,7 +79,7 @@ pub fn mark_played(c: &Connection, id: &str) -> ApiResult<()> {
     )?;
     Ok(())
 }
-/// 找出已匯入的線上影片，回傳歌曲 id。
+/// Find an already imported online video and return the song id.
 pub fn by_source(c: &Connection, platform: Platform, external_id: &str) -> ApiResult<Option<Id>> {
     Ok(c.prepare_cached("SELECT id FROM songs WHERE json_extract(json,'$.source.external_id')=?1 AND json_extract(json,'$.source.platform')=?2 AND temporary=0 ORDER BY away LIMIT 1")?
         .query_row(params![external_id, enum_str(&platform)], |r| r.get(0)).optional()?)
@@ -120,7 +121,7 @@ pub fn paging(limit: Option<u32>, cursor: &Option<String>) -> ApiResult<(u32, u3
 
 pub fn list(c: &Connection, q: &SongQuery, me: Option<&str>) -> ApiResult<Page<Song>> {
     let (limit, offset) = paging(q.limit, &q.cursor)?;
-    // 一次性點歌與匯入的人還沒核對的歌不出現在曲庫。
+    // One-off requests and songs the importer has not reviewed yet do not appear in the library.
     let mut wheres: Vec<String> = vec!["temporary=0".into(), "confirmed=1".into()];
     let mut args: Vec<Box<dyn ToSql>> = vec![];
     let terms = q.q.as_deref().map(search::terms).unwrap_or_default();
@@ -130,7 +131,7 @@ pub fn list(c: &Connection, q: &SongQuery, me: Option<&str>) -> ApiResult<Page<S
     for t in &terms {
         args.push(Box::new(search::like(t)));
         let n = args.len();
-        // 首字母只比對字首，避免兩個字母就命中一大堆歌。
+        // Initials match only at the start, so two letters do not hit a huge number of songs.
         args.push(Box::new(format!("% {}", &search::like(t)[1..])));
         let m = args.len();
         let zhuyin = if search::has_zhuyin(t) {
@@ -181,7 +182,8 @@ pub fn list(c: &Connection, q: &SongQuery, me: Option<&str>) -> ApiResult<Page<S
     let total: u32 = c
         .prepare_cached(&format!("SELECT COUNT(*) FROM songs {filter}"))?
         .query_row(rusqlite::params_from_iter(args.iter()), |r| r.get(0))?;
-    // 有關鍵字而沒指定排序時，標題完全符合、字首、包含的順序優先。
+    // With search terms and no sort specified, rank exact title matches first, then prefixes, then
+    // substrings.
     if q.sort.as_deref().is_none_or(str::is_empty) && !terms.is_empty() {
         let whole = terms.join(" ");
         args.push(Box::new(whole.clone()));
@@ -203,7 +205,8 @@ pub fn list(c: &Connection, q: &SongQuery, me: Option<&str>) -> ApiResult<Page<S
     Ok(Page::new(items, offset, total))
 }
 
-/// 曲庫資料夾裡的記號檔。外接硬碟沒接上時，同一個位置會出現空的資料夾，靠它分辨。
+/// Marker file in the library folder. When an external drive is disconnected, an empty folder
+/// appears at the same location; this file tells them apart.
 const MARKER: &str = ".kara-library";
 const LIBRARY_ID: &str = "library_id";
 fn marker(library: &Path) -> Option<String> {
@@ -212,7 +215,8 @@ fn marker(library: &Path) -> Option<String> {
         .map(|s| s.trim().to_string())
         .filter(|s| is_id(s))
 }
-/// 刪除歌曲包。先改名再刪除：檔案還在串流時，也能立刻從曲庫消失。
+/// Delete a song package. Rename first, then delete: it disappears from the library at once even
+/// while its files are still streaming.
 pub fn drop_folder(library: &Path, id: &str) -> ApiResult<()> {
     let dir = dir(library, id)?;
     if !dir.exists() {
@@ -226,12 +230,13 @@ pub fn drop_folder(library: &Path, id: &str) -> ApiResult<()> {
         Ok(std::fs::remove_dir_all(&dir)?)
     }
 }
-/// 確定檔案不存在；權限不足、磁碟出錯都不算。
+/// The file is confirmed to not exist; lack of permission or a disk error does not count.
 fn gone(p: &Path) -> bool {
     matches!(std::fs::metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
 }
 
-/// 從歌曲包重新讀取並更新索引；包不存在時移除索引並回傳 None。
+/// Reread the song package and update the index; if the package does not exist, remove the index
+/// entry and return None.
 pub async fn reindex(db: &Db, library: &Path, id: &str) -> ApiResult<Option<Song>> {
     let d = dir(library, id)?;
     let (library, id) = (library.to_path_buf(), id.to_string());
@@ -243,7 +248,7 @@ pub async fn reindex(db: &Db, library: &Path, id: &str) -> ApiResult<Option<Song
             if !ours {
                 return Err(AppError::internal("the library folder is not available"));
             }
-            // 歌曲庫主機裡的歌本來就沒有歌曲包。
+            // Songs that live on a library host have no song package in the first place.
             if let Some(s) = get(c, &id)?.filter(|s| s.away) {
                 return Ok(Some(s));
             }
@@ -254,7 +259,7 @@ pub async fn reindex(db: &Db, library: &Path, id: &str) -> ApiResult<Option<Song
             return Err(AppError::invalid("song.json id does not match its folder"));
         }
         s.away = false;
-        // 舊包可能沒有位元組數；補上給介面顯示。
+        // Old packages may lack byte counts; fill them in for the interface to show.
         for a in s.stems.values_mut().chain(s.video.iter_mut()).chain(s.cover.iter_mut()) {
             if a.bytes <= 0.0
                 && let Ok(m) = std::fs::metadata(d.join(&a.path))
@@ -272,9 +277,11 @@ pub struct Scanned {
     pub songs: usize,
     pub removed: Vec<Id>,
 }
-/// 掃描整個曲庫資料夾：補上新的包，移除確定已經刪掉的包。
-/// 移除索引會失去演唱次數，也會讓歌從清單消失，所以讀不到檔案、資料夾不見、變空或換成別的，一律不移除。
-/// `moved`：使用者剛改了曲庫位置，以新的資料夾為準。
+/// Scan the whole library folder: add new packages and remove packages that are confirmed deleted.
+/// Removing an index entry loses the play count and also drops the song from playlists, so nothing
+/// is removed when a file cannot be read or the folder is missing, has become empty or has been
+/// replaced by a different one.
+/// `moved`: the user just changed the library location, so the new folder is authoritative.
 pub async fn scan(db: &Db, library: &Path, moved: bool) -> ApiResult<Scanned> {
     let library = library.to_path_buf();
     db.write(move |c| {
@@ -304,7 +311,8 @@ pub async fn scan(db: &Db, library: &Path, moved: bool) -> ApiResult<Scanned> {
         let same = if stored.is_some() && stored == found {
             true
         } else if moved || missing.is_empty() || (stored.is_none() && missing.len() < known.len()) {
-            // 第一次使用、使用者換了位置，或歌曲全都在：認定就是這個資料夾。
+            // On first use, when the user has changed the location, or when all songs are present:
+            // accept that this is the folder.
             let id = found.clone().or(stored).unwrap_or_else(crate::util::new_id);
             let written = found.is_some()
                 || write_atomic(&library.join(MARKER), id.as_bytes())
@@ -324,7 +332,8 @@ pub async fn scan(db: &Db, library: &Path, moved: bool) -> ApiResult<Scanned> {
             .collect();
         let mut removed = vec![];
         if !gone.is_empty() {
-            // 最後再確認一次資料夾還在：硬碟可能在掃描途中被拔掉。
+            // Check once more that the folder is still there: the drive may have been unplugged
+            // during the scan.
             if same && (moved || !seen.is_empty()) && std::fs::read_dir(&library).is_ok() {
                 for id in &gone {
                     c.execute("DELETE FROM songs WHERE id=?1", [id])?;
@@ -343,7 +352,9 @@ pub async fn scan(db: &Db, library: &Path, moved: bool) -> ApiResult<Scanned> {
     .await
 }
 
-/// 替較早匯入的歌補上旋律輪廓與難度的原因，各補一次。難度的數字不變；手動改過難度的歌沒有原因，因為原因說明的是算出來的難度。
+/// Fill in the melody contour and difficulty reasons for songs imported earlier, once each. The
+/// difficulty number does not change; a song whose difficulty was set by hand gets no reasons,
+/// because the reasons explain the computed difficulty.
 pub async fn complete_songs(app: &crate::state::AppState) -> ApiResult<usize> {
     let old = app.db.read(|c| Ok(c.prepare("SELECT id FROM songs WHERE json_extract(json,'$.contour') IS NULL AND json_extract(json,'$.readiness.melody')=1")?.query_map([], |r| r.get::<_, Id>(0))?.collect::<Result<Vec<_>, _>>()?)).await?;
     let mut n = 0;
@@ -373,9 +384,9 @@ pub async fn complete_songs(app: &crate::state::AppState) -> ApiResult<usize> {
     Ok(n)
 }
 
-/// 一次性點歌離開清單後保留多久，供再次點歌。
+/// How long a one-off request is kept after it leaves the queue, so it can be requested again.
 const TEMPORARY_MS: f64 = 86_400_000.0;
-/// 刪除過期的一次性點歌。
+/// Delete expired one-off requests.
 pub async fn remove_expired(app: &crate::state::AppState, now: f64) -> ApiResult<usize> {
     let songs = app
         .db
@@ -415,8 +426,9 @@ pub async fn remove_expired(app: &crate::state::AppState, now: f64) -> ApiResult
     Ok(n)
 }
 
-/// 編輯器存檔前的檢查。
-/// 貼上的歌詞：只看總大小，行數與每行長度由解析器檢查。上限與解析器相同。
+/// The check before the editor saves.
+/// Pasted lyrics: only the total size is checked here; the parser checks the number of lines and
+/// the length of each. The limit is the same as the parser's.
 pub fn check_lyrics(text: &str) -> ApiResult<()> {
     let max = kara_lyrics::formats::limits::MAX_BYTES;
     if text.len() > max {
@@ -451,7 +463,7 @@ pub fn validate_chart(ch: &Chart, song: &Song) -> ApiResult<()> {
         if l.start_ms > l.end_ms || l.end_ms > max {
             return bad(format!("line {i}: bad time range"));
         }
-        // 兩個時間都是 0 代表還沒對時，可以夾在已對時的句子之間。
+        // Both times being 0 means not yet timed; such a line may sit between timed lines.
         if (l.start_ms, l.end_ms) != (0, 0) {
             if l.start_ms < last {
                 return bad(format!("line {i}: lines must be sorted by start_ms"));

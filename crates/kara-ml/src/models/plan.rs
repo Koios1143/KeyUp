@@ -1,4 +1,5 @@
-//! Which models a tier needs for the chosen singing languages. Shown to the user before anything is downloaded.
+//! Which models a tier needs for the chosen singing languages. Shown to the user before anything is
+//! downloaded.
 
 use super::{EngineKind, Manifest, ModelSpec, lang_task};
 use kara_core::{Lang, ModelSettings, ModelTier};
@@ -13,7 +14,8 @@ pub struct Planned {
 }
 
 impl Manifest {
-    /// Every model once, in the order of use. `s.tier` must already be resolved; `Auto` counts as `Max`.
+    /// Every model once, in the order of use. `s.tier` must already be resolved; `Auto` counts as
+    /// `Max`.
     pub fn plan(&self, s: &ModelSettings) -> Vec<Planned> {
         let mut out: Vec<Planned> = vec![];
         let mut add = |m: &ModelSpec, task: &str, lang: Option<Lang>| {

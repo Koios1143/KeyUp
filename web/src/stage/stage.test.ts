@@ -382,7 +382,8 @@ describe('Stage', () => {
         up = s.open(room.current);
       for (let i = 0; i < 20 && st.item.id !== 'q2'; i++) await Promise.resolve();
       st.consent();
-      /* 房間狀態在譜面下載完之前就到了 */ await up;
+      /* The room state arrives before the chart has finished downloading. */
+      await up;
       await flush();
       expect(e.loads.at(-1)!.src.song.id).toBe('s2');
       expect(e.recorded.at(-1)).toEqual({

@@ -1,4 +1,4 @@
-//! Skin 的清單、匯入、修改與檔案。內容的規則在 [`crate::skins`]。
+//! Skin list, import, modification and files. The content rules are in [`crate::skins`].
 use super::{Body, uploads};
 use crate::{
     error::{ApiResult, AppError},
@@ -23,7 +23,7 @@ async fn blocking<T: Send + 'static>(
 ) -> ApiResult<T> {
     tokio::task::spawn_blocking(f).await.map_err(AppError::internal)?
 }
-/// 收下表單裡的 `file`，放在暫存檔。
+/// Receives the `file` of the form into a temporary file.
 async fn receive(
     app: &App,
     me: &Profile,
@@ -53,7 +53,7 @@ pub async fn list(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Ski
     auth.reader()?;
     Ok(Json(app.skin_list()))
 }
-/// 解壓縮與重新編碼要幾秒。畫面關掉時仍然做完。
+/// Unpacking and re-encoding takes a few seconds. It still finishes when the screen is closed.
 async fn change<F: Future<Output = ApiResult<Skin>> + Send + 'static>(
     app: &AppState,
     f: F,
@@ -146,7 +146,7 @@ pub struct Edit {
     author: Option<String>,
     version: Option<String>,
     theme: Option<SkinTheme>,
-    /** 空字串是刪除 */
+    /** Empty string deletes. */
     css: Option<String>,
 }
 pub async fn patch(
@@ -200,7 +200,7 @@ fn has(s: &Skin, path: &str) -> bool {
     s.files.iter().any(|f| pack::stem(&f.path) == k)
 }
 
-/// 檔案的位置：固定的資料夾與檔名，副檔名不影響。
+/// Location of a file: fixed folders and file names; the extension does not matter.
 fn place(folder: &str, name: &str) -> ApiResult<(String, Slot)> {
     let p = format!("{folder}/{name}");
     pack::slot(&p)
@@ -279,7 +279,8 @@ pub async fn remove(
     auth.owner()?;
     let _one = app.skins.gate.lock().await;
     let gone = app.skins.remove(&id)?;
-    // 主機正在用的話改回內建的外觀；帳號自己選的留著編號，畫面找不到時用內建的。
+    // If the host is using it, switch back to the built-in appearance; accounts that chose it keep
+    // the id, and screens that cannot find it use the built-in one.
     let used = {
         let _g = app.settings_lock.lock().await;
         let mut s = (*app.settings()).clone();
@@ -311,7 +312,8 @@ fn mime(path: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
-/// skin 的檔案。`rev` 只用來換網址，內容改變時瀏覽器才會重新讀取；`style.css` 裡的相對網址也會落在同一個 `rev` 下面。
+/// A skin file. `rev` only changes the URL, so the browser reloads when the content changes;
+/// relative URLs in `style.css` also fall under the same `rev`.
 pub async fn file(
     State(app): State<AppState>,
     auth: Auth,
@@ -326,7 +328,8 @@ pub async fn file(
             return Err(AppError::not_found("file"));
         }
         let (from, css) = (app.skins.folder(&id).join(pack::STYLE), s.clone());
-        // 每次都重新檢查，所以檢查的規則改進後，以前匯入的也適用。
+        // Checked again every time, so improvements to the checks also apply to previously imported
+        // skins.
         let out = blocking(move || {
             let t = std::fs::read_to_string(from)?;
             pack::check_css(&t, &|p| has(&css, p) || pack::slot(p).is_some_and(Slot::in_css))
@@ -350,7 +353,7 @@ pub async fn file(
         )
         .await?
     };
-    // 直接用網址打開時也不能載入任何東西或執行程式。
+    // Even when the URL is opened directly, it must not load anything or run scripts.
     let h = r.headers_mut();
     h.insert(
         header::CONTENT_SECURITY_POLICY,
@@ -359,7 +362,7 @@ pub async fn file(
     h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
     Ok(r)
 }
-/// 作者寫的 `style.css`，編輯時使用。
+/// The `style.css` written by the author, used when editing.
 pub async fn css(
     State(app): State<AppState>,
     auth: Auth,
@@ -374,7 +377,7 @@ pub async fn css(
     };
     Ok(Json(serde_json::json!({ "css": text })))
 }
-/// 一次只打包一個，因為整個檔案會放在記憶體裡。
+/// Only one packing at a time, because the whole file is held in memory.
 static PACKING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 pub async fn export(
     State(app): State<AppState>,

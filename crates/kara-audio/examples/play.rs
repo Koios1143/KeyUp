@@ -1,7 +1,8 @@
 //! Plays a folder with `instrumental/lead/backing/original.(flac|wav|m4a|ogg|mp3)` and prints the
 //! pitch heard by the microphone.
 //!
-//! play <folder> [--key N] [--rate X] [--from SECONDS] [--seconds N] [--lead LEVEL] [--master LEVEL]
+//! play <folder> [--key N] [--rate X] [--from SECONDS] [--seconds N] [--lead LEVEL] [--master
+//! LEVEL]
 //!               [--out DEVICE] [--mic DEVICE | --default-mic] [--exclusive]
 
 use anyhow::{Context, bail};

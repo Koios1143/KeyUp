@@ -68,7 +68,8 @@ fn right_lyrics_survive_heavy_noise() {
                             .zip(&s.lines)
                             .filter(|(a, b)| a.start_ms.abs_diff(b.start_ms.unwrap()) > 2000)
                             .count();
-                        // Without source timing, a line nobody heard next to a break can only be guessed.
+                        // Without source timing, a line nobody heard next to a break can only be
+                        // guessed.
                         let limit =
                             if raw.lines[0].start_ms.is_some() { 1 } else { s.lines.len() / 6 };
                         assert!(

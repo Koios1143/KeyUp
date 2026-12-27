@@ -13,7 +13,10 @@
   import { stageOn } from '../remote/start';
   import SideMics from './SideMics.svelte';
 
-  /** 選歌頁左側的面板：滑鼠移到把手上就展開，移開就收起。按把手（或用觸控、鍵盤）會固定展開。 */
+  /**
+   * The panel on the left of the song selection page: expands when the mouse moves onto the handle
+   * and collapses when it leaves. Pressing the handle (or using touch or keyboard) pins it open.
+   */
   type Tab = 'mic' | 'phone' | 'join';
   let open = $state(false),
     pinned = $state(false),
@@ -21,7 +24,7 @@
     tab = $state<Tab>('mic'),
     el = $state<HTMLElement>(),
     wait: ReturnType<typeof setTimeout> | undefined;
-  /** 線上房間的人各自用自己的裝置播放與收音。 */
+  /** People in an online room each play and record on their own device. */
   const online = $derived(isOnline(room.room)),
     mics = $derived(session.microphone),
     elsewhere = $derived(!online && (!!session.info?.native_audio || stageOn(room.room))),
@@ -32,7 +35,8 @@
     ),
     now = $derived(tabs.some((x) => x.value === tab) ? tab : 'join');
   const hosted = $derived(!!room.room?.mics.some((m) => m.enabled));
-  // 收起的動畫結束才移除內容，試音中的麥克風同時關閉
+  // Remove the content only after the collapse animation ends; a microphone being tested closes at
+  // the same time.
   $effect(() => {
     if (open) {
       shown = true;
@@ -51,7 +55,9 @@
     if (open) clearTimeout(wait);
     else if (!e.buttons) later(() => (open = true), 70);
   }
-  /** 正在拖滑桿或開著下拉選單時，滑鼠離開也不收起。 */
+  /**
+   * Do not collapse when the mouse leaves while a slider is being dragged or a dropdown is open.
+   */
   function leave(e: PointerEvent) {
     if (e.pointerType !== 'mouse') return;
     if (!open) {

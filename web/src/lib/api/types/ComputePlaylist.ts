@@ -2,6 +2,6 @@
 
 export type ComputePlaylist = { id: string, name: string, 
 /**
- * 在哪一台主機 
+ * On which host. 
  */
 host: string, count: number, missing: number, missing_bytes: number, };

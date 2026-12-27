@@ -19,7 +19,10 @@
     from: number | null;
     onseek: (ms: number) => void;
   } = $props();
-  /** 拖曳中先顯示手上的位置，放開才跳。鍵盤則立即跳。 */
+  /**
+   * While dragging, show the position in hand and jump only on release. The keyboard jumps
+   * immediately.
+   */
   let drag = $state<number | null>(null),
     hover = $state<number | null>(null),
     w = $state(1);

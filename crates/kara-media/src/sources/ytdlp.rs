@@ -400,7 +400,8 @@ pub(crate) fn classify(stderr: &str) -> MediaError {
     } else if t.contains("unable to download video data")
         && has(&["http error 403", "http error 567"])
     {
-        // The page was read, only the file was refused: the video is there, but this yt-dlp asks in an old way.
+        // The page was read, only the file was refused: the video is there, but this yt-dlp asks in
+        // an old way.
         ErrorCode::SourceToolOutdated
     } else if has(&["http error 5", "http error 403", "forbidden"]) {
         ErrorCode::SourceUnavailable
@@ -681,7 +682,8 @@ impl Shared {
                     break;
                 }
             }
-            // Sites also change how files are served, so a page that reads well does not mean that yt-dlp still works.
+            // Sites also change how files are served, so a page that reads well does not mean that
+            // yt-dlp still works.
             let broken = if audio.is_none() {
                 is(&last, OTHER_CLIENT_MAY_HELP)
             } else {
@@ -708,7 +710,8 @@ impl Shared {
             () = cancel.cancelled() => return Err(MediaError::cancelled()),
         };
         let mut m = if video_error.is_some() {
-            // Stored without video; `get` will not serve it when video is wanted, so the next import tries again.
+            // Stored without video; `get` will not serve it when video is wanted, so the next
+            // import tries again.
             tracing::warn!("video of {} is missing: {video_error:?}", info.external_id);
             self.cache
                 .store(

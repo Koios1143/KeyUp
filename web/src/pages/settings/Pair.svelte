@@ -6,7 +6,10 @@
   import Field from '@/lib/ui/Field.svelte';
   import { hostUrl } from './hostUrl';
   import { errorText, store } from './store.svelte';
-  /** 連接另一台電腦。`known` 是已經配對、目前負責其他工作的電腦，可以直接沿用。 */
+  /**
+   * Connect another computer. `known` is a computer already paired and handling other work, which
+   * can be reused directly.
+   */
   let {
     job,
     known = [],

@@ -25,7 +25,7 @@
   import { queue } from './state.svelte';
   import Who from './Who.svelte';
 
-  /** 單首設定。取代清單顯示在同一個面板內。 */
+  /** Settings for one song. Shown in the same panel in place of the queue. */
   let {
     q,
     index,
@@ -41,7 +41,7 @@
     gone = $derived(can.remove(q)),
     off = $derived(session.info?.features.scoring === false),
     score = $derived(!off && canScore(q.song));
-  /** 相同的原因只說一次。 */
+  /** Say each identical reason only once. */
   const why = $derived([
     ...new Set([edit, gone, can.playNow, index > 0 ? can.reorder : null].filter((x) => x !== null)),
   ]);

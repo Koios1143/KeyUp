@@ -6,7 +6,9 @@ import { toast } from '@/lib/state/toast.svelte';
 import { badgeText } from '@/lib/ui/card/badges';
 import { collect } from './notice';
 
-/** 取得徽章時在任何頁面顯示通知（舞台除外）。由 App 啟動一次。 */
+/**
+ * Shows a notification on any page (except the stage) when a badge is earned. Started once by App.
+ */
 export function watchBadges() {
   const c = collect((names) =>
     toast(

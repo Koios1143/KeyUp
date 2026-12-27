@@ -1,4 +1,4 @@
-/** 文字寬度估計（單位 em）：中日韓全形 1，拉丁 0.56，窄字元 0.3。 */
+/** Estimated text width (in em): 1 for fullwidth CJK, 0.56 for Latin, 0.3 for narrow characters. */
 export const ems = (s: string) => {
   let n = 0;
   for (const ch of s)
@@ -14,7 +14,10 @@ export const ems = (s: string) => {
             : 0.58;
   return n;
 };
-/** 名字放不下時先縮小，再換成兩行，最後才由樣式截斷。`room` 是基準字級下一行能放的 em 數。 */
+/**
+ * When a name does not fit, first shrink it, then split into two lines, and only then let the style
+ * truncate it. `room` is how many em fit on a line at the base font size.
+ */
 export function fitName(
   name: string,
   room: number,

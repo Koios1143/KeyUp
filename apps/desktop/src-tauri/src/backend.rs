@@ -1,4 +1,5 @@
-//! 桌面程式與伺服器的邊界。正式版把 kara-server 跑在同一個程序內；開發時可以改接已經在執行的伺服器。
+//! The boundary between the desktop app and the server. Release builds run kara-server in the same
+//! process; during development the app can attach to a server that is already running.
 use async_trait::async_trait;
 use std::{
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
@@ -10,7 +11,7 @@ use url::Url;
 #[cfg_attr(not(feature = "embedded"), allow(dead_code))]
 pub struct StartOptions {
     pub data: PathBuf,
-    /** 覆寫設定檔；0 為自動選擇 */
+    /** Overrides the config file; 0 picks one automatically. */
     pub port: Option<u16>,
     pub demo: bool,
 }
@@ -21,9 +22,10 @@ pub trait Backend: Send + Sync {
 }
 #[async_trait]
 pub trait Running: Send + Sync {
-    /// 介面的來源，例如 `http://127.0.0.1:7800`。使用者在設定改埠號後會變。
+    /// The origin of the UI, e.g. `http://127.0.0.1:7800`. It changes when the user changes the
+    /// port in the settings.
     fn origin(&self) -> Option<Url>;
-    /// 正在匯入、同步或演唱。
+    /// Importing, syncing or singing right now.
     async fn busy(&self) -> bool {
         false
     }
@@ -34,7 +36,8 @@ pub fn local(port: u16) -> Option<Url> {
     Url::parse(&format!("http://127.0.0.1:{port}/")).ok()
 }
 
-/// `KARAOKE_DESKTOP_URL`（只接受本機位址）用於前端開發，否則用內嵌伺服器。
+/// `KARAOKE_DESKTOP_URL` (local addresses only) is for frontend development; otherwise the embedded
+/// server is used.
 pub fn select() -> anyhow::Result<Box<dyn Backend>> {
     if let Some(u) = std::env::var("KARAOKE_DESKTOP_URL").ok().filter(|u| !u.is_empty()) {
         return Ok(Box::new(External(external(&u)?)));
@@ -114,7 +117,7 @@ impl Running for InProcess {
         if s.remote.sync_state().is_some_and(|c| c.state == SyncState::Running) {
             return true;
         }
-        // 連不上運算主機時可能等上好幾天，不為它保持清醒。
+        // An unreachable compute host can mean waiting for days, so do not stay awake for it.
         s.services.imports.jobs().await.iter().any(|j| {
             matches!(
                 j.state,
@@ -130,10 +133,11 @@ impl Running for InProcess {
     }
 }
 
-/// 設定的埠號被其他程式占用時回 0，讓系統挑一個。
+/// Returns 0 when another program holds the configured port, so that the system picks one.
 pub fn usable_port(want: u16) -> u16 {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, want));
-    // Windows 允許在別人占用 0.0.0.0 時綁定 127.0.0.1，所以還要確認沒有人回應。
+    // Windows allows binding 127.0.0.1 while another program holds 0.0.0.0, so also make sure that
+    // nothing answers.
     let taken = TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok()
         || TcpListener::bind(addr).is_err();
     if taken { 0 } else { want }

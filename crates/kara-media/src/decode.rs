@@ -16,7 +16,8 @@ pub const TARGET_LUFS: f32 = -16.0;
 /// Gain never pushes the true peak above this.
 pub const PEAK_LIMIT_DB: f32 = -1.0;
 
-/// Containers we accept. Playlists (m3u8, concat, …) are left out because they can point at other files.
+/// Containers we accept. Playlists (m3u8, concat, …) are left out because they can point at other
+/// files.
 pub const FORMATS: &str = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,flac,wav,w64,ogg,aac,ac3,eac3,avi,asf,mpegts,mpeg,mpegvideo,flv,aiff,ape,wv,tta,tak,caf,dsf,amr,opus,h264,hevc,ivf";
 
 pub type ProgressFn<'a> = &'a (dyn Fn(f32) + Send + Sync);
@@ -57,7 +58,8 @@ pub struct FileProbe {
     pub tags: std::collections::BTreeMap<String, String>,
 }
 
-/// `file:` keeps names such as `concat:x` or `http://…` from being read as something other than a file.
+/// `file:` keeps names such as `concat:x` or `http://…` from being read as something other than a
+/// file.
 fn file_arg(p: &Path) -> Result<OsString> {
     let abs = std::path::absolute(p)?;
     let mut s = OsString::from("file:");
@@ -85,15 +87,17 @@ pub const MAX_PIXELS: u64 = 36_000_000;
 /// DSD512 has 2.8 MHz. Converting from higher rates takes ever larger tables.
 const MAX_RATE: u32 = 3_000_000;
 const MAX_CHANNELS: u32 = 64;
-/// Second barrier behind the limits above. A song with a gap of 28 minutes needs 0.8 GB, everything else far less.
+/// Second barrier behind the limits above. A song with a gap of 28 minutes needs 0.8 GB, everything
+/// else far less.
 const MEMORY: u64 = 1536 << 20;
 /// Converting 8K to 4K needs 3.4 GB with the number of threads we allow.
 const VIDEO_MEMORY: u64 = 5 << 30;
 /// Each one that decodes holds pictures of its own.
 const DECODE_THREADS: &str = "4";
 
-/// Ends the output a second after the limit. A file may state a wrong length or none at all, and hours of silence
-/// take next to no space. `skipped_s` is the time before the first picture when timestamps are kept.
+/// Ends the output a second after the limit. A file may state a wrong length or none at all, and
+/// hours of silence take next to no space. `skipped_s` is the time before the first picture when
+/// timestamps are kept.
 fn capped(c: &mut Command, skipped_s: f64) {
     c.args(["-t", &format!("{:.3}", f64::from(MAX_LENGTH_MS) / 1000.0 + 1.0 + skipped_s.max(0.0))]);
 }
@@ -113,7 +117,8 @@ fn too_large(v: &VideoStream) -> Result<()> {
 /// Maps an ffmpeg failure to a code. Text comes from ffmpeg's stderr.
 fn check(out: Output, what: &str) -> Result<Output> {
     let text = out.stderr.to_ascii_lowercase();
-    // Without enough memory for a gap, ffmpeg leaves it out and goes on. Everything after it would be too early.
+    // Without enough memory for a gap, ffmpeg leaves it out and goes on. Everything after it would
+    // be too early.
     if out.success && !text.contains("failed to compensate for timestamp") {
         return Ok(out);
     }
@@ -377,19 +382,22 @@ fn decode_command(
     zero_s: Option<f64>,
 ) -> Result<Command> {
     let mut c = ffmpeg(f, true);
-    // Keep source timestamps, otherwise ffmpeg shifts the file so that its earliest stream is at zero.
+    // Keep source timestamps, otherwise ffmpeg shifts the file so that its earliest stream is at
+    // zero.
     c.arg("-copyts");
     input(&mut c, src)?;
     let shift = match zero_s {
-        // Plain audio files have no timeline of their own; an MP3 "starting" at 25 ms is encoder delay.
+        // Plain audio files have no timeline of their own; an MP3 "starting" at 25 ms is encoder
+        // delay.
         Some(z) => format!(
             "asetpts=PTS-({:.6})/TB",
             if plain_audio(format) { z + audio.start_s } else { z }
         ),
         None => "asetpts=PTS-STARTPTS".to_owned(),
     };
-    // async=1 only fills gaps and trims overlaps; it never stretches the sound. It keeps the whole filling in memory,
-    // so everything beyond the limit goes first, and the sound has its final, smaller format by then.
+    // async=1 only fills gaps and trims overlaps; it never stretches the sound. It keeps the whole
+    // filling in memory, so everything beyond the limit goes first, and the sound has its final,
+    // smaller format by then.
     let end = f64::from(MAX_LENGTH_MS) / 1000.0 + 1.0;
     let filter = format!(
         "{shift},atrim=end={end},aresample={SAMPLE_RATE},aformat=sample_fmts=s16:channel_layouts=stereo,aresample={SAMPLE_RATE}:async=1:first_pts=0"
@@ -434,7 +442,8 @@ fn plain_audio(format: &str) -> bool {
     )
 }
 
-/// AAC in MP4, ready to be copied into a video. The edit list says how much of the start belongs to the encoder.
+/// AAC in MP4, ready to be copied into a video. The edit list says how much of the start belongs to
+/// the encoder.
 pub async fn encode_aac(
     f: &Ffmpeg,
     src: &Path,
@@ -512,8 +521,9 @@ pub fn browser_playable(v: &VideoStream) -> bool {
     }
 }
 
-/// Copies the video stream into an MP4 that starts playing before it is fully loaded, without sound.
-/// Converts to H.264 only when browsers cannot play the original. `max_height` applies to conversions.
+/// Copies the video stream into an MP4 that starts playing before it is fully loaded, without
+/// sound. Converts to H.264 only when browsers cannot play the original. `max_height` applies to
+/// conversions.
 pub async fn remux_video(
     f: &Ffmpeg,
     src: &Path,
@@ -528,9 +538,9 @@ pub async fn remux_video(
     make_mp4(f, src, dest, &info, &v, copy, max_height, progress, cancel).await
 }
 
-/// A looping background from any video that ffmpeg can read, e.g. HEVC in the `.mov` file of a phone:
-/// H.264 in MP4, without sound, at most 1080 pixels on the shorter side. H.264 that already fits is copied,
-/// which takes no time. Longer than [`MAX_LENGTH_MS`] is refused.
+/// A looping background from any video that ffmpeg can read, e.g. HEVC in the `.mov` file of a
+/// phone: H.264 in MP4, without sound, at most 1080 pixels on the shorter side. H.264 that already
+/// fits is copied, which takes no time. Longer than [`MAX_LENGTH_MS`] is refused.
 pub async fn background_video(
     f: &Ffmpeg,
     src: &Path,
@@ -607,7 +617,8 @@ async fn make_mp4(
     let mut ways: Vec<_> = encoders.iter().map(|e| (&plain, e)).collect();
     let sdr = format!("{scale},{SDR}");
     if v.hdr && has_filters(f, &["zscale", "tonemap"]).await? {
-        // Files with incomplete colour information cannot be converted; then the plain way has to do.
+        // Files with incomplete colour information cannot be converted; then the plain way has to
+        // do.
         ways.splice(0..0, encoders.iter().map(|e| (&sdr, e)));
     }
     let mut last = MediaError::unsupported("this ffmpeg has no H.264 encoder");
@@ -643,7 +654,8 @@ async fn make_mp4(
     Err(last)
 }
 
-/// From HLG or PQ to the colours and brightness of ordinary screens. Without it the picture looks grey.
+/// From HLG or PQ to the colours and brightness of ordinary screens. Without it the picture looks
+/// grey.
 const SDR: &str = "zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=mobius:param=0.6:desat=0:peak=4.93,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
 
 async fn has_filters(f: &Ffmpeg, names: &[&str]) -> Result<bool> {
@@ -934,7 +946,8 @@ mod tests {
         let f = Ffmpeg { ffmpeg: "ffmpeg".into(), ffprobe: "ffprobe".into() };
         let never = CancellationToken::new();
         let out = d.path().join("out.flac");
-        // The same command with far less memory than usual. Half the hour in the final format would be 340 MB.
+        // The same command with far less memory than usual. Half the hour in the final format would
+        // be 340 MB.
         let within = async |src: &Path, zero_s, mb: u64| {
             let p = probe(&f, src).await.unwrap();
             let c = decode_command(&f, src, &p.format, p.audio.as_ref().unwrap(), zero_s).unwrap();

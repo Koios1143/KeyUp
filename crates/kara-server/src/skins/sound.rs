@@ -1,4 +1,5 @@
-//! 音效：解碼、限制長度，再存成 FLAC。重新編碼後不會留下歌名、封面之類的附加資料。
+//! Sound effects: decode, limit the length and save as FLAC. Re-encoding leaves no metadata such as
+//! title or cover art.
 use crate::error::{ApiResult, AppError};
 use kara_core::ErrorCode;
 use std::io::Cursor;
@@ -9,9 +10,9 @@ use symphonia::core::{
     io::MediaSourceStream,
 };
 
-/// 最長幾秒。
+/// Maximum length in seconds.
 pub const MAX_S: f64 = 10.0;
-/// 一個 FLAC 區塊：4096 個取樣，兩個聲道。
+/// One FLAC block: 4096 samples, two channels.
 const BLOCK: usize = 4096 * 2;
 fn bad(m: impl std::fmt::Display) -> AppError {
     AppError::new(
@@ -20,7 +21,7 @@ fn bad(m: impl std::fmt::Display) -> AppError {
     )
 }
 
-/// 回傳 FLAC 與毫秒數。
+/// Returns the FLAC and its length in milliseconds.
 pub fn encode(bytes: Vec<u8>) -> ApiResult<(Vec<u8>, f64)> {
     let mss = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
     let mut format = symphonia::default::get_probe()
@@ -40,7 +41,7 @@ pub fn encode(bytes: Vec<u8>) -> ApiResult<(Vec<u8>, f64)> {
     let most = (MAX_S * rate as f64) as usize + rate as usize / 10;
     let (mut raw, mut pcm): (Vec<f32>, Vec<i32>) = (vec![], vec![]);
     loop {
-        // 檔案尾端少了一點時，前面解得出來的照樣用。
+        // When the end of the file is slightly truncated, use what decodes before it.
         let packet = match format.next_packet() {
             Ok(Some(p)) => p,
             Ok(None) => break,
@@ -61,7 +62,7 @@ pub fn encode(bytes: Vec<u8>) -> ApiResult<(Vec<u8>, f64)> {
         }
         raw.resize(audio.samples_interleaved(), 0.0);
         audio.copy_to_slice_interleaved(&mut raw);
-        // 單聲道變成兩邊一樣，多聲道只留前兩個。
+        // Mono is copied to both sides; multichannel keeps only the first two.
         for f in raw.chunks_exact(ch) {
             for s in [f[0], f[1.min(ch - 1)]] {
                 pcm.push((s.clamp(-1.0, 1.0) * 32767.0) as i32);
@@ -71,7 +72,7 @@ pub fn encode(bytes: Vec<u8>) -> ApiResult<(Vec<u8>, f64)> {
             break;
         }
     }
-    // 先去掉尾端的無聲，匯出再匯入才不會越來越長。
+    // Trim trailing silence first, so repeated export and import does not keep making it longer.
     while pcm.ends_with(&[0, 0]) {
         pcm.truncate(pcm.len() - 2);
     }
@@ -82,7 +83,8 @@ pub fn encode(bytes: Vec<u8>) -> ApiResult<(Vec<u8>, f64)> {
         return Err(bad("no audio"));
     }
     let ms = pcm.len() as f64 / 2.0 * 1000.0 / rate as f64;
-    // 只有一個區塊的 FLAC 有些解碼器讀不出來，所以尾端補上無聲，湊滿整個區塊。
+    // Some decoders cannot read a FLAC with only one block, so pad the end with silence to fill
+    // whole blocks.
     pcm.resize((pcm.len().div_ceil(BLOCK) + 1) * BLOCK, 0);
     Ok((crate::demo::synth::flac(&pcm, rate).map_err(AppError::internal)?, ms))
 }

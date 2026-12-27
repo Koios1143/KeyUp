@@ -3,19 +3,31 @@
   import { fileUrl, type Song } from '@/lib/api';
   import { motion } from '@/lib/ui/motion';
   import { skin } from '@/lib/state/skin.svelte';
-  /** 選中歌曲的封面。換歌時新的淡入，舊的留在下面，畫面不會變黑。畫面會跟著滑鼠稍微移動，不跟拍子動。 */
+  /**
+   * Cover of the selected song. On a song change the new one fades in over the old one, so the
+   * screen never goes black. The image moves slightly with the mouse, not with the beat.
+   */
   let {
     song,
     quiet = false,
     el = $bindable(),
-  }: { el?: HTMLElement; song: Song | null; /** 效能不足時不移動 */ quiet?: boolean } = $props();
+  }: {
+    el?: HTMLElement;
+    song: Song | null;
+    /** Do not move when performance is insufficient */
+    quiet?: boolean;
+  } = $props();
   type Layer = {
     id: string;
     url: string | null;
     color: string;
-    /** 亮的封面先壓暗，上面的文字才看得清楚 */ dim: number;
+    /** Bright covers are dimmed so the text on top stays legible */
+    dim: number;
   };
-  /** 封面平均有多亮（0 到 1）；別的網站的圖讀不到像素，當成偏亮來壓暗。 */
+  /**
+   * Average brightness of the cover (0 to 1); pixels of images from other sites cannot be read, so
+   * treat them as bright and dim them.
+   */
   function bright(i: HTMLImageElement) {
     try {
       const c = document.createElement('canvas');
@@ -33,7 +45,8 @@
   }
   let layers = $state.raw<Layer[]>([]),
     made = 0;
-  /** skin 有自己的列表背景時，換歌不換背景 */ const own = $derived(skin.look.draw.list);
+  /** When the skin has its own list background, the background does not change with the song */
+  const own = $derived(skin.look.draw.list);
   const id = $derived(own ?? song?.id ?? '');
   $effect(() => {
     if (!id) return;
@@ -53,7 +66,8 @@
         );
       }
       if (!on) return;
-      // 沒有封面時這裡會同步執行，不能讓 effect 依賴 layers，否則會一直重跑
+      // Without a cover this runs synchronously, so the effect must not depend on layers, otherwise
+      // it reruns forever.
       layers = [
         ...untrack(() => layers).slice(-1),
         { id: `${++made}`, url, color: (!mine && s?.color) || '#141418', dim },
@@ -63,7 +77,9 @@
       on = false;
     };
   });
-  // 滑鼠離中心越遠，背景往同方向移動越多，最多約畫面的百分之一；放大百分之二，邊緣不會露出來。
+  // The farther the mouse is from the center, the more the background moves in the same direction,
+  // at most about one percent of the screen; it is scaled up by two percent so the edges do not
+  // show.
   $effect(() => {
     const e = el;
     if (!e || quiet) return;

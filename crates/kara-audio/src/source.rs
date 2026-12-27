@@ -71,7 +71,8 @@ impl SongPaths {
             bpm: song.bpm,
         }
     }
-    /// Looks for `original`, `instrumental`, `vocals`, `lead`, `backing`, `male` and `female` files by name.
+    /// Looks for `original`, `instrumental`, `vocals`, `lead`, `backing`, `male` and `female` files
+    /// by name.
     pub fn from_dir(dir: &Path) -> Self {
         let find = |stem: &str| {
             ["flac", "wav", "m4a", "ogg", "mp3"]
@@ -142,7 +143,8 @@ impl StemBuffer {
     fn ready(&self, end: i64) -> bool {
         self.decoded.load(Acquire) as i64 >= end || self.finished()
     }
-    /// Adds `gain`-scaled stereo frames to channels `ch` and `ch + 1` of `out`. Silent outside the file.
+    /// Adds `gain`-scaled stereo frames to channels `ch` and `ch + 1` of `out`. Silent outside the
+    /// file.
     fn mix_into(
         &self,
         start: i64,
@@ -267,8 +269,8 @@ pub(crate) fn open(path: &Path) -> Result<Decoder> {
     })
 }
 impl Decoder {
-    /// Appends the next piece to `out`; false when that was the last one. After an error `out` still
-    /// got everything before it.
+    /// Appends the next piece to `out`; false when that was the last one. After an error `out`
+    /// still got everything before it.
     pub fn next(&mut self, out: &mut Vec<f32>) -> std::result::Result<bool, String> {
         if self.done {
             return Ok(false);
@@ -414,7 +416,8 @@ pub struct SongAudio {
     pub slots: [Option<Stem>; 3],
     /// Man and woman of a duet, to be heard in place of lead and backing.
     voices: Option<[Stem; 2]>,
-    /// 0 for everybody, 1 for the man, 2 for the woman: what is wanted, and what the last block had.
+    /// 0 for everybody, 1 for the man, 2 for the woman: what is wanted, and what the last block
+    /// had.
     guide: AtomicU8,
     heard: AtomicU8,
 }

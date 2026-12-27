@@ -1,5 +1,7 @@
-// 教學頁的圖：從示範畫面截取 KeyUp 自己的介面，四種語言各一份。
-// 先執行 npm run mock，再執行 node scripts/help-shots.mjs [網址]。畫面改過時重新產生。
+// Images for the help page: captured from KeyUp's own interface on demo screens, one set for each
+// of the four languages.
+// Run npm run mock first, then node scripts/help-shots.mjs [URL]. Regenerate after the screens
+// change.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 const base = process.argv[2] ?? 'http://127.0.0.1:5390',
@@ -10,7 +12,10 @@ const b = await chromium.launch({
   channel: 'chrome',
   args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
 });
-/** 每張圖以 `at` 的左上角為準，往外留一點邊，截成固定比例。`zoom` 讓小圖裡的字仍看得清楚。 */
+/**
+ * Each image is anchored at the top left of `at`, padded slightly and cropped to a fixed ratio.
+ * `zoom` keeps text readable in small images.
+ */
 const shots = [
   { id: 'create', url: '/room', at: 'main .two > div', hide: 'main > p', pad: [32, 24], zoom: 1.2 },
   { id: 'friends', url: '/room?online=together', at: 'main .top > div', pad: [28, 18], zoom: 1.15 },
@@ -72,7 +77,7 @@ for (const lang of ['zh-Hant', 'zh-Hans', 'en', 'ja']) {
       height: h,
     };
     const png = await p.screenshot({ clip });
-    // Chrome 只會存 PNG，借頁面轉成 WebP。
+    // Chrome only saves PNG, so use the page to convert to WebP.
     const webp = await p.evaluate(
       async ([d, w, h]) => {
         const i = await createImageBitmap(await (await fetch(`data:image/png;base64,${d}`)).blob()),

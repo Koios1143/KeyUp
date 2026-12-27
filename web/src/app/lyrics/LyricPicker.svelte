@@ -27,7 +27,10 @@
   import { picker } from './picker.svelte';
   import { choices, gapOf, keyOf, type Choice } from './rank';
 
-  /** 依照和歌聲的相符程度列出歌詞，按一下就換。正在唱的歌也會馬上換上。 */
+  /**
+   * List lyrics by how well they match the singing; one tap switches. The song being sung switches
+   * at once too.
+   */
   const id = $derived(picker.song?.id),
     stage = $derived(router.path.startsWith('/stage'));
   let song = $state.raw(picker.song),
@@ -76,7 +79,7 @@
     busy = null;
     void load(x);
   });
-  // 要重新對時的歌詞在背景處理，好了才換上。
+  // Lyrics that need retiming are processed in the background and swapped in when ready.
   $effect(() => {
     const j = job;
     if (!j || !picker.shown) return;

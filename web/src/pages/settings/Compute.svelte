@@ -19,11 +19,17 @@
   import Row from './Row.svelte';
   import { errorText, store } from './store.svelte';
   import Switch from './Switch.svelte';
-  /** 由其他電腦處理：配對、各台的狀態、出門前下載。同一台換了網址時，重新配對就會取代原本的。 */
+  /**
+   * Processing by other computers: pairing, each one's status, and downloading before going out.
+   * When the same computer changes its URL, pairing again replaces the old entry.
+   */
   const MAX = 8;
   const hosts = $derived(store.s!.models.compute_hosts),
     other = $derived(store.s!.library_host ?? null);
-  /** 已經配對成歌曲庫、還沒有替這台處理新歌的電腦。 */
+  /**
+   * A computer already paired as the library host that is not yet processing new songs for this
+   * one.
+   */
   const spare = $derived(other && !hosts.some((h) => h.url === other.url) ? [other] : []);
   let ask = $state(false),
     who = $state.raw<{ url: string; name: string } | null>(null),
@@ -85,7 +91,7 @@
       toast(errorText(e), 'bad');
     }
   }
-  /** 一行說明：顯示卡、正在做幾首、版本。 */
+  /** One-line description: GPU, number of songs being processed, version. */
   const about = ({ jobs, status: s }: ComputeHostState) => {
     const rest = Math.max(0, (s.busy ?? s.queued) - jobs);
     return [
@@ -99,7 +105,7 @@
       t('settings.compute.version', { v: s.version }),
     ].join(t('common.sep.comma'));
   };
-  /** 不只是連不上時，說明原因。 */
+  /** Explain the reason when it is more than a failure to connect. */
   const why = (s?: ComputeHostState) => {
     const c = s?.status.error?.code;
     return c && c !== 'offline' ? t(`error.${c}`) : null;
@@ -126,14 +132,17 @@
   }
   let timer: ReturnType<typeof setTimeout>,
     alive = true;
-  /** 下載中每 1.5 秒更新，結束時重新讀取各歌單還缺幾首。 */
+  /**
+   * Update every 1.5 seconds while downloading; when finished, reload how many songs each playlist
+   * still lacks.
+   */
   async function poll() {
     clearTimeout(timer);
     const was = active;
     try {
       sync = await compute.sync();
     } catch {
-      /* 下一輪再試 */
+      /* Try again next round. */
     }
     if (!alive) return;
     if (active) timer = setTimeout(poll, 1500);

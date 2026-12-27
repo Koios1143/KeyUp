@@ -4,7 +4,7 @@ import { fingerprint } from './draft';
 import * as L from './lyrics';
 import { Editor } from './store.svelte';
 
-/** 與伺服器相同的規則：帶了版本而版本不同時回 409，不寫入。 */
+/** Same rules as the server: when a version is given and differs, return 409 without writing. */
 class Server {
   chart: Chart | null = {
     song_id: 's',
@@ -29,7 +29,7 @@ class Server {
     },
   ];
   log: string[] = [];
-  /** 在下一個要求到達前執行，模擬別人剛好存檔。 */
+  /** Runs before the next request arrives, simulating someone else saving at that moment. */
   before: ((what: string) => void) | null = null;
   tag = () => (this.chart ? `"${fingerprint(this.chart)}"` : '""');
   someoneElse(text: string) {

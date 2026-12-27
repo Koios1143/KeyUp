@@ -1,7 +1,7 @@
 use crate::{Id, UiPrefs, UnixMs, VocalRange, VoiceFx};
 
 model! {
-    /// 擁有者能改伺服器設定；成員有紀錄；訪客不保留紀錄。
+    /// The owner can change server settings; members have records; no records are kept for guests.
     pub enum Role {
         Owner,
         Member,
@@ -18,16 +18,17 @@ model! {
     }
 }
 model! {
-    /// 名片：唱歌時顯示在舞台，也用在個人頁與成績分享圖。
+    /// The singer card: shown on the stage while singing, and also used on the profile page and
+    /// score share images.
     pub struct ProfileCard {
         pub layout: CardLayout,
         /// "#rrggbb"
         pub color: String,
-        /// 內建圖樣代號；有自訂橫幅圖時忽略。
+        /// Built-in pattern code; ignored when there is a custom banner image.
         pub pattern: String,
-        /// 展示的徽章 id，最多 3 個。
+        /// Ids of the badges on display, at most 3.
         pub badges: Vec<Id>,
-        /// 展示的歌曲 id。
+        /// Id of the song on display.
         pub favorite_song: Option<Id>,
     }
 }
@@ -39,14 +40,15 @@ model! {
         pub avatar: Option<String>,
         pub banner: Option<String>,
         pub bio: String,
-        /// 顯示在名字下方的稱號 id。
+        /// Id of the title shown below the name.
         pub title: Option<Id>,
         pub card: ProfileCard,
         pub has_pin: bool,
-        /// 等房主核准。這段期間 `role` 是訪客。
+        /// Waiting for the owner's approval. `role` is guest during this period.
         #[serde(default)]
         pub pending: bool,
-        /// 這個帳號的待唱上限，取代 `party.max_per_person`：沒有值用一般規則，0 是不限。只有房主與本人看得到。
+        /// This account's queue limit, replacing `party.max_per_person`: no value uses the general
+        /// rule, 0 is unlimited. Visible only to the owner and the account itself.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "ts", ts(optional))]
         pub queue_limit: Option<u32>,
@@ -60,9 +62,10 @@ model! {
         pub guide_level: f32,
         pub fill_in: bool,
         pub save_recordings: bool,
-        /// 成績是否讓同伺服器的人看到。
+        /// Whether others on the same server can see the scores.
         pub public_scores: bool,
-        /// 自己的麥克風效果；登入後唱歌時自動套用，null 用麥克風原本的設定。
+        /// One's own microphone effects; applied automatically when singing while signed in. null
+        /// uses the microphone's own settings.
         #[serde(default)]
         pub fx: Option<VoiceFx>,
     }
@@ -79,23 +82,24 @@ impl Default for SingerPrefs {
     }
 }
 model! {
-    /// 上次確認之後，用這個帳號登入失敗的次數。
+    /// Number of failed sign-in attempts on this account since the last acknowledgment.
     pub struct FailedLogins {
         pub count: u32,
         pub last_at: UnixMs,
     }
 }
 model! {
-    /// 本人才看得到的完整資料。
+    /// The full data visible only to the account itself.
     pub struct Me {
         pub profile: Profile,
         pub singer: SingerPrefs,
         pub ui: UiPrefs,
         pub favorites: Vec<Id>,
-        /// 有人輸入錯誤的 PIN。以 `PATCH /me {failed_logins_seen: true}` 清除。
+        /// Someone entered a wrong PIN. Cleared with `PATCH /me {failed_logins_seen: true}`.
         #[serde(default)]
         pub failed_logins: Option<FailedLogins>,
-        /// 擁有者的 PIN 少於 6 個字，而其他裝置能連到這台。
+        /// The owner's PIN is shorter than 6 characters while other devices can connect to this
+        /// computer.
         #[serde(default)]
         pub pin_weak: bool,
     }
@@ -111,10 +115,10 @@ model! {
         pub xp_next_level: f64,
         pub streak_days: u32,
         pub range: Option<VocalRange>,
-        /// 音準、穩定度、抑揚、節奏、長音、技巧的平均。
+        /// Averages of pitch, stability, expression, rhythm, long notes and technique.
         pub averages: Option<crate::ScoreBreakdown>,
         pub top_artists: Vec<NamedCount>,
-        /// 近 12 週每週演唱首數。
+        /// Number of songs sung per week over the last 12 weeks.
         pub weekly: Vec<u32>,
     }
 }

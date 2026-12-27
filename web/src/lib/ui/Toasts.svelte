@@ -1,7 +1,7 @@
 <script lang="ts">
   import { toasts } from '@/lib/state/toast.svelte';
   let el = $state<HTMLElement>();
-  // 有新訊息時重新移到最上層，才不會被後來開啟的對話框蓋住。
+  // Move to the top layer again on a new message, so dialogs opened later do not cover it.
   $effect(() => {
     if (!toasts.items.length || !el?.showPopover) return;
     if (el.matches(':popover-open')) el.hidePopover();
@@ -23,7 +23,9 @@
 </div>
 
 <style>
-  /* 舞台用 --toast-bottom 與 --toast-size 避開下方按鈕列並放大文字 */
+  /*
+   * The stage uses --toast-bottom and --toast-size to clear the bottom button bar and enlarge text
+   */
   div {
     position: fixed;
     inset: auto 0
@@ -44,7 +46,10 @@
     pointer-events: none;
     overflow: visible;
   }
-  /* iOS 會把外框拉得比畫面還高：訊息維持自己的高度並靠下，文字才不會跑到畫面外 */
+  /*
+   * iOS can stretch the box taller than the screen: the message keeps its own height and sits at
+   * the bottom, so text does not go off screen
+   */
   p {
     flex: none;
     background: rgb(245 245 247 / 0.96);

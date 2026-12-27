@@ -4,9 +4,9 @@
 //! grid, so loops and seeks need no special bookkeeping. A line is judged once its last note is
 //! over; `finish` judges everything again with full knowledge of the singer's level.
 //!
-//! With `Part::All` one voice sings everything. Where two parts sing something different at the same
-//! time, their lines are rivals (`SLine::rivals`): the one sung better counts, the others are treated
-//! as if they were not in the chart.
+//! With `Part::All` one voice sings everything. Where two parts sing something different at the
+//! same time, their lines are rivals (`SLine::rivals`): the one sung better counts, the others are
+//! treated as if they were not in the chart.
 
 use crate::technique;
 use crate::util::{falloff, mean, median, smooth_box, std_dev};
@@ -146,7 +146,8 @@ struct NoteEval {
     /// Pitch credit of the first and second part, for the tips.
     head: f32,
     tail_lost: bool,
-    /// Offset in ms when the note has an onset that can be measured; `None` inside also when unsung.
+    /// Offset in ms when the note has an onset that can be measured; `None` inside also when
+    /// unsung.
     onset: Option<Option<f32>>,
     steady: Option<f32>,
     held: Option<f32>,
@@ -804,8 +805,8 @@ impl Scorer {
         Some(LineEval { notes, chunks, techniques, octave, score })
     }
 
-    /// Said words: is there a voice where the words are, and does it start with them after a pause? The pitch does
-    /// not matter.
+    /// Said words: is there a voice where the words are, and does it start with them after a pause?
+    /// The pitch does not matter.
     fn judge_said(&self, line: &SLine, index: usize, fed: f32, track: &Track) -> NoteEval {
         let n = &line.notes[index];
         let (a, b) = (((n.start / SLOT_MS).round()) as i64, ((n.end / SLOT_MS).round()) as i64);
@@ -1313,7 +1314,8 @@ impl Scorer {
         })
         .unwrap_or(pitch);
 
-        // A constant offset is more likely a calibration error than a singer's; forgive up to 40 ms.
+        // A constant offset is more likely a calibration error than a singer's; forgive up to 40
+        // ms.
         let offsets: Vec<f32> = notes().filter_map(|(_, e)| e.onset.flatten()).collect();
         let bias = if offsets.len() >= 8 { median(&offsets).clamp(-40.0, 40.0) } else { 0.0 };
         let rhythm = avg(&|n, e| {
@@ -1497,8 +1499,8 @@ impl Track {
             }
         }
         clean_runs(&mut v, &|a, b| {
-            // Most of every note touched has to be free of it: whoever sings a whole note in another
-            // octave means it. Nor may the melody itself leap here.
+            // Most of every note touched has to be free of it: whoever sings a whole note in
+            // another octave means it. Nor may the melody itself leap here.
             let (start, end) =
                 ((from + a as i64) as f64 * SLOT_MS, (from + b as i64) as f64 * SLOT_MS);
             let (mut low, mut high) = (f32::MAX, f32::MIN);
@@ -1542,8 +1544,8 @@ impl Track {
     }
 }
 
-/// Longest octave slip in slots. Voices with a weak fundamental make the detector jump up by exactly
-/// an octave and back within a frame each, which no singer does.
+/// Longest octave slip in slots. Voices with a weak fundamental make the detector jump up by
+/// exactly an octave and back within a frame each, which no singer does.
 const SLIP: usize = 30;
 /// Detectors slip now and then. More than this share of the singing is somebody trying their luck.
 const SLIPS: f32 = 0.12;

@@ -1,4 +1,8 @@
-<!-- 桌機清單的一列，有四種樣式：難度是染色的封面、純色塊、放大的數字，或封面在左、難度在右。鍵盤操作由整個清單處理。 -->
+<!--
+  One row of the desktop list, in four styles: the difficulty is a tinted cover, a solid block or a
+  large number, or the cover is on the left and the difficulty on the right. Keyboard handling is
+  done by the whole list.
+-->
 <script lang="ts">
   import { Check, CloudDownload, Heart, ListMusic } from '@lucide/svelte';
   import { fileUrl, type Song } from '@/lib/api';
@@ -21,9 +25,18 @@
     x: number;
     y: number;
     h: number;
-    /** 離選取多遠，0 到 1 */ far: number;
-    /** 離中央多近，1 是正中央；大小跟著它連續變化，不會突然跳一下 */ near: number;
-    /** 右邊要往左讓開多少 px，不被右下角的按鈕蓋住 */ dodge?: number;
+    /** How far from the selection, 0 to 1 */
+    far: number;
+    /**
+     * How close to the center, 1 being dead center; the size follows it continuously, without
+     * sudden jumps
+     */
+    near: number;
+    /**
+     * How many px the right side must give way to the left, so the bottom-right button does not
+     * cover it
+     */
+    dodge?: number;
   };
   let {
     song: s,
@@ -41,14 +54,17 @@
   }: {
     song: Song;
     on: boolean;
-    /** 選中的列展開 */ open: boolean;
+    /** The selected row is expanded */
+    open: boolean;
     narrow: boolean;
     place: Place;
     rem: number;
-    /** 待唱第幾首，0 是正在播放 */ at: number | undefined;
+    /** Position in the queue, 0 meaning now playing */
+    at: number | undefined;
     today: number;
     look?: SongRow;
-    /** 設定頁的預覽，不是清單的選項 */ sample?: boolean;
+    /** A preview on the settings page, not a list option */
+    sample?: boolean;
     onclick?: () => void;
     cover?: HTMLElement;
   } = $props();
@@ -62,7 +78,8 @@
     tone = $derived(levelColor(s.difficulty ?? 1)),
     yes = $derived(lib.picking && lib.picked.has(s.id)),
     big = $derived(p.near > 0.5);
-  // 外框與焦點框用同一條線。寬度往右超出畫面。
+  // The outline and the focus ring use the same line. The width extends past the right of the
+  // screen.
   const h = $derived(Math.round(p.h * 10) / 10),
     slant = $derived(h * 0.2),
     radius = $derived(skin.look.theme.radius_px * rem),
@@ -244,7 +261,10 @@
       transparent 80%
     );
   }
-  /* 左邊的圓角與斜邊由整列的外框切出來；右邊是一條直的斜線，直接接上列的底色 */
+  /*
+   * The left rounded corner and slant are cut by the row's outline; the right is a straight slanted
+   * line that joins the row background directly.
+   */
   .lv {
     position: absolute;
     left: 0;
@@ -348,7 +368,7 @@
   li:has(.ck) .txt {
     padding-left: calc(34px * var(--u));
   }
-  /* 滑過時馬上亮，離開後慢慢暗下來 */
+  /* Lights up immediately on hover, and fades slowly after leaving. */
   .hv,
   .fl {
     position: absolute;
@@ -369,7 +389,10 @@
     text-underline-offset: 4px;
     text-decoration-thickness: 1px;
   }
-  /* 線的外半邊會被外框切掉，留下 3px 沿著圓角與斜邊 */
+  /*
+   * The outer half of the line is clipped by the outline, leaving 3px along the rounded corner and
+   * slant.
+   */
   .ring {
     position: absolute;
     inset: 0;
@@ -424,7 +447,7 @@
   .narrow .em {
     left: 66%;
   }
-  /* 網路上的標題通常很長，也沒有評級要讓位 */
+  /* Titles from the web are usually long, and there is no rank to make room for. */
   .web .txt,
   .web.open.on .txt {
     width: calc(74% - var(--l) - var(--s));
@@ -448,7 +471,10 @@
     }
   }
 
-  /* 看得見的寬度：右邊有一截在畫面外，離中央越遠推得越多。窄的時候文字與評級都從這裡算 */
+  /*
+   * Visible width: part of the right side is off screen, pushed farther the farther from the
+   * center. When narrow, both text and rank are computed from this.
+   */
   li {
     --see: calc(100% - 56px * var(--u) - var(--x));
   }
@@ -463,7 +489,10 @@
     max-width: calc(var(--see) - var(--l) - var(--s) - (28px + 62px) * var(--u));
   }
 
-  /* 染色封面：整列鋪滿封面，難度那一塊是同一張封面染上難度的顏色 */
+  /*
+   * Tinted cover: the cover fills the whole row, and the difficulty block is the same cover tinted
+   * with the difficulty color.
+   */
   .tinted .art {
     left: 0;
   }
@@ -523,7 +552,7 @@
     right: calc((56px + 40px) * var(--u) + var(--x) + var(--dodge));
   }
 
-  /* 大數字：深色底，封面沿著斜線切齊 */
+  /* Large number: dark background, with the cover cut along the slant. */
   .number {
     --cut: 58%;
   }
@@ -572,7 +601,10 @@
     width: calc(var(--cut) - var(--l) - var(--s) - 26px * var(--u));
   }
 
-  /* 封面在左：難度與刻度靠右對齊，底色帶一點封面的顏色 */
+  /*
+   * Cover on the left: difficulty and ticks are right-aligned, and the background takes a hint of
+   * the cover's color.
+   */
   .cover {
     background: color-mix(in oklab, var(--c, #2a2a30) 15%, #0c0c0f);
   }

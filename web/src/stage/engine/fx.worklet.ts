@@ -1,6 +1,8 @@
 /**
- * 麥克風效果：kara-dsp 的 VoiceChain。只處理「聽到的聲音」，評分用的原聲走另一條路（kara-mic）。
- * 播放位置由主執行緒轉來的 Mark 換算，修音、和聲與節拍回音才會對準歌曲。
+ * Microphone effects: the VoiceChain from kara-dsp. It only processes the audio that is heard; the
+ * raw voice used for scoring takes a separate path (kara-mic).
+ * The playback position is converted from the Mark forwarded by the main thread, so pitch
+ * correction, harmony and tempo echo line up with the song.
  */
 import { initSync, VoiceChain } from './wasm/kara.js';
 import { Timeline, type Mark } from './clock';
@@ -54,7 +56,7 @@ class Fx extends AudioWorkletProcessor {
       } catch (err) {
         this.port.postMessage({ t: 'rejected', message: String(err) } satisfies FromFx);
       }
-    }; // 一個不合格的設定只略過它，保留目前的效果
+    }; // An invalid setting is just skipped, keeping the current effects.
   }
   private fail(e: unknown) {
     this.chain = null;
@@ -106,7 +108,7 @@ class Fx extends AudioWorkletProcessor {
         break;
     }
   }
-  /** 嘯叫開始或結束時通知一次。 */
+  /** Notify once when howling starts or ends. */
   private heard(active = this.chain?.feedbackActive ?? false) {
     if (active === this.howl) return;
     this.howl = active;
@@ -128,7 +130,9 @@ class Fx extends AudioWorkletProcessor {
     this.last = currentFrame;
     if (!x) s.silent++;
     if (!this.on) return true;
-    // 歌手唱出這個取樣時聽到的位置＝一個來回延遲之前播放的位置；之後 VoiceChain 自己往前走，換段才需要再說
+    // The position the singer heard when producing this sample is the one played one round-trip
+    // latency earlier; after that VoiceChain advances on its own, and only needs telling again when
+    // the section changes.
     const at = currentFrame / sampleRate - this.rt,
       m = this.time.mark(at),
       rate = this.time.rate(at),

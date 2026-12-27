@@ -59,11 +59,16 @@
     onpractice,
   }: {
     onsongs: () => void;
-    /** 換一份歌詞 */ onwords?: () => void;
-    /** 說明聲音在主機那邊 */ told?: boolean;
+    /** Choose different lyrics */
+    onwords?: () => void;
+    /** Explain that the sound is on the host */
+    told?: boolean;
     onsingers?: (() => void) | null;
-    /** 第一次播放歌曲自己的影片時，問裡面有沒有字幕；null 為不用問 */ onsubs?:
-      ((v: VideoSubtitles) => void) | null;
+    /**
+     * The first time the song's own video is played, ask whether it has subtitles; null means no
+     * need to ask
+     */
+    onsubs?: ((v: VideoSubtitles) => void) | null;
     onlead: () => void;
     stage: Stage;
     panel?: Panel;
@@ -427,7 +432,7 @@
       z-index: 8;
     }
   }
-  /* 直向手機固定三列：播放、Key 與速度、工具。 */
+  /* Portrait phones always use three rows: playback, key and speed, tools. */
   @media (max-width: 599px) and (orientation: portrait) {
     .main {
       justify-content: space-between;

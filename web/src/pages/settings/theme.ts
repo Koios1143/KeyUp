@@ -4,7 +4,7 @@ import { LOOKS } from '../songs/look';
 import { rubyLangs } from '@/lib/ui/reading';
 
 const HEX = /^#[0-9a-f]{6}$/i;
-/** 數值範圍與 kara-server 的檢查一致或更窄。 */
+/** Value ranges match the kara-server checks or are narrower. */
 export const LIMITS = {
   glass_opacity: [0.2, 0.95],
   glass_blur_px: [0, 60],
@@ -43,7 +43,10 @@ export const exportTheme = (ui: UiPrefs, name: string) =>
     null,
     2,
   );
-/** 讀取主題檔。不認識或超出範圍的值忽略，沿用 `base`；整個檔案不對就回傳 null。 */
+/**
+ * Read a theme file. Unknown or out-of-range values are ignored and `base` is kept; returns null if
+ * the whole file is wrong.
+ */
 export function importTheme(text: string, base: UiPrefs): { name: string; ui: UiPrefs } | null {
   let d: { format?: unknown; name?: unknown; ui?: Record<string, Record<string, unknown>> };
   try {

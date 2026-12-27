@@ -67,8 +67,8 @@ impl FillIn {
         phrases.sort_by(|a, b| a.0.total_cmp(&b.0));
         Self { phrases, ..Default::default() }
     }
-    /// `voiced(part)` is `None` when no microphone is assigned to the part: then it is always filled
-    /// in, which also turns any duet into a playable solo. Returns the level, 0–1.
+    /// `voiced(part)` is `None` when no microphone is assigned to the part: then it is always
+    /// filled in, which also turns any duet into a playable solo. Returns the level, 0–1.
     pub fn update(
         &mut self,
         pos_ms: f64,

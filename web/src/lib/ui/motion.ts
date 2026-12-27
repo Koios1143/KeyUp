@@ -2,7 +2,10 @@ import type { Motion } from '../api/types/Motion';
 export type { Motion };
 const quiet =
   typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)');
-/** 目前的動態效果。full 全部；calm 只留短淡入，沒有節拍與視差；off 沒有動態。系統要求減少動態時一律是 off。 */
+/**
+ * Current motion level. full: everything; calm: only short fade-ins, no beat effects or parallax;
+ * off: no motion. Always off when the system asks to reduce motion.
+ */
 export const motion = (): Motion => {
   const c = document.documentElement.classList;
   return quiet?.matches || c.contains('reduce-motion')
@@ -11,13 +14,19 @@ export const motion = (): Motion => {
       ? 'calm'
       : 'full';
 };
-/** 捲動方式：系統或外觀設定要求減少動態時直接跳到位置（CSS 管不到 JS 指定的平滑捲動）。 */
+/**
+ * Scroll behavior: jump straight to the position when the system or appearance settings ask to
+ * reduce motion (CSS cannot control smooth scrolling requested by JS).
+ */
 export const glide = (): ScrollBehavior => (motion() === 'off' ? 'instant' : 'smooth');
 
 const EASE = 'cubic-bezier(.22, 1, .36, 1)';
 /**
- * 換頁時帶著封面與歌名走：複製的畫面淡入到最上層，蓋住換頁與載入的過程，下一頁送出 `event` 後移到同名的位置再消失。
- * 目的地用 CSS 的 `view-transition-name` 標示（`within` 底下）。不接收點按，最多等 `wait` 毫秒；不是「完整」動態時直接換頁。
+ * Carry the cover and title across a page change: a clone fades in on the top layer, covering the
+ * change and loading, then after the next page sends `event` it moves to the element of the same
+ * name and disappears.
+ * The destination is marked with CSS `view-transition-name` (under `within`). It takes no clicks
+ * and waits at most `wait` milliseconds; without "full" motion the page changes directly.
  */
 export function carry(
   marks: Record<string, HTMLElement | null | undefined>,
@@ -82,7 +91,7 @@ export function carry(
           easing: EASE,
           fill: 'forwards',
         });
-        // 目的地的版面可能還在變動，移動途中跟著修正。
+        // The destination layout may still be changing, so correct along the way.
         const follow = () => {
           if (!root.isConnected) return;
           const x = end();
@@ -120,7 +129,10 @@ export function carry(
   addEventListener(event, land);
 }
 
-/** 舞台各階段（準備、演唱、成績）之間的進出：新的稍微放大到定位，舊的縮小淡出。兩者會重疊一小段時間。 */
+/**
+ * Transitions between stage phases (preparing, singing, result): the new one scales up slightly
+ * into place while the old one shrinks and fades out. The two overlap briefly.
+ */
 export function stageIn(
   _: Element,
   { from = 0.94, delay = 120 }: { from?: number; delay?: number } = {},
@@ -137,7 +149,10 @@ export function stageIn(
         },
       };
 }
-/** 浮出與收回的工具列。收回到一半又需要時，從目前的位置回來。 */
+/**
+ * A toolbar that rises and retracts. If needed again halfway through retracting, it returns from
+ * its current position.
+ */
 export function rise(_: Element) {
   const m = motion();
   return m === 'off'
@@ -164,7 +179,10 @@ export function stageOut(_: Element, { to = 0.9 }: { to?: number } = {}) {
 const TABS = ['/', '/playlists', '/queue', '/import', '/remote', '/room', '/settings', '/me'],
   tab = (p: string) =>
     TABS.findLastIndex((t) => (t === '/' ? p === '/' || p.startsWith('/songs') : p.startsWith(t)));
-/** 換頁方向：往導覽列右邊或往裡面走是 1，往左或往外是 -1，進出舞台是 0。 */
+/**
+ * Page change direction: 1 for moving right in the navigation bar or going deeper, -1 for left or
+ * outward, 0 for entering or leaving the stage.
+ */
 export function heading(from: string, to: string): -1 | 0 | 1 {
   if (from === '/stage' || to === '/stage') return 0;
   const a = tab(from),
@@ -177,7 +195,10 @@ export function heading(from: string, to: string): -1 | 0 | 1 {
       ? -1
       : 1;
 }
-/** 換頁：舊頁面淡出、新頁面從前進的方向滑進來。導覽列不動。瀏覽器不支援或關閉動態時直接換。 */
+/**
+ * Page change: the old page fades out and the new one slides in from the direction of travel. The
+ * navigation bar stays. Switches directly when the browser does not support it or motion is off.
+ */
 export function turn(from: string, to: string, swap: () => Promise<void>) {
   const d = document as Document & {
     startViewTransition?: (f: () => Promise<void>) => {
@@ -195,7 +216,8 @@ export function turn(from: string, to: string, swap: () => Promise<void>) {
   const once = () => (done ??= swap()),
     v = d.startViewTransition(once),
     quiet = () => {};
-  // 視窗被蓋住時瀏覽器不繪製，轉場會一直等下去。換頁不能跟著等
+  // While the window is covered the browser does not paint and the transition waits forever. The
+  // page change must not wait with it
   setTimeout(() => {
     if (!done) {
       void once();

@@ -59,7 +59,8 @@ impl Eta {
         }
     }
 
-    /// Overall progress 0–1 and remaining milliseconds. Fetch and lyrics search overlap with others, which is ignored.
+    /// Overall progress 0–1 and remaining milliseconds. Fetch and lyrics search overlap with
+    /// others, which is ignored.
     pub fn overall(&self, stages: &[StageStatus], song_ms: Option<u32>) -> (f32, Option<f64>) {
         let (mut all, mut done) = (0.0f32, 0.0f32);
         for s in stages.iter().filter(|s| s.state != StageState::Skipped) {

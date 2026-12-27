@@ -1,10 +1,13 @@
-/** 遙控器、手把與方向鍵共用的焦點移動。 */
+/** Focus movement shared by remotes, gamepads and arrow keys. */
 export type Dir = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
 export const isDir = (k: string): k is Dir => /^Arrow(Up|Down|Left|Right)$/.test(k);
 const PICK =
   'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex="0"]';
 export type Rect = { left: number; right: number; top: number; bottom: number };
-/** 在指定方向上最近的矩形。優先同一列（或欄）有重疊的。 */
+/**
+ * The nearest rectangle in the given direction. Those overlapping in the same row (or column) come
+ * first.
+ */
 export function nearest(from: Rect, list: Rect[], dir: Dir): number {
   const x = dir === 'ArrowLeft' || dir === 'ArrowRight',
     s = dir === 'ArrowLeft' || dir === 'ArrowUp' ? -1 : 1,
@@ -34,7 +37,10 @@ export function focusables(root: ParentNode) {
     (e) => e.offsetParent !== null || e.getClientRects().length > 0,
   );
 }
-/** 滑桿的左右鍵改變數值。手把送來的是合成事件，瀏覽器不會自己處理。 */
+/**
+ * Left and right keys change a slider's value. Gamepads send synthetic events, which the browser
+ * does not handle itself.
+ */
 export function nudge(el: EventTarget | null, dir: Dir): boolean {
   if (
     !(el instanceof HTMLInputElement) ||

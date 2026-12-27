@@ -1,4 +1,7 @@
-/** 管理頁與預覽框架之間的訊息。兩邊都是自己的頁面，只接受同一個來源。 */
+/**
+ * Messages between the management page and the preview frame. Both are our own pages, so only the
+ * same origin is accepted.
+ */
 import type { Skin, SkinPart, UiPrefs } from '@/lib/api/types';
 export type ToPreview = { ku: 'skin-show'; skin: Skin | null; off: SkinPart[]; ui: UiPrefs };
 export type FromPreview = { ku: 'skin-ready' } | { ku: 'skin-size'; height: number };

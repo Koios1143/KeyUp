@@ -1,4 +1,4 @@
-//! 備份與還原的端點。格式、檢查與套用在 `crate::backup`。
+//! Backup and restore endpoints. The format, checks and applying are in `crate::backup`.
 use super::{
     Body,
     uploads::{STALL, Space, too_large},
@@ -29,10 +29,10 @@ use std::{
 };
 use tokio::io::AsyncWriteExt;
 
-/// 上傳後等擁有者確認多久。
+/// How long to wait for the owner's confirmation after uploading.
 const WAIT: Duration = Duration::from_secs(3600);
 const MAX_WAITING: usize = 3;
-/// 離開時刪除的檔案或資料夾。
+/// A file or folder that is deleted on leaving.
 struct Temp(PathBuf);
 impl Drop for Temp {
     fn drop(&mut self) {
@@ -50,7 +50,7 @@ struct Uploaded {
 }
 #[derive(Default)]
 pub struct State {
-    /** 還原與預覽一次只做一件 */
+    /** Only one restore or preview at a time. */
     busy: tokio::sync::Mutex<()>,
     waiting: Mutex<HashMap<Id, Uploaded>>,
 }
@@ -58,7 +58,7 @@ impl State {
     fn list(&self) -> std::sync::MutexGuard<'_, HashMap<Id, Uploaded>> {
         self.waiting.lock().unwrap_or_else(|e| e.into_inner())
     }
-    /// 過期或太多時丟掉最舊的。
+    /// Discards the oldest when expired or too many.
     fn tidy(&self, most: usize) {
         let mut g = self.list();
         g.retain(|_, u| u.at.elapsed() < WAIT);
@@ -89,11 +89,12 @@ fn room(app: &AppState, need: u64) -> ApiResult<()> {
     }
 }
 
-/// 下載。先寫成暫存檔：內容是同一個時間點，下載很慢也不會一直佔著資料庫。
+/// Download. Written to a temporary file first: the content is from a single point in time, and a
+/// slow download does not keep the database occupied.
 pub async fn download(Of(app): Of<AppState>, auth: Auth) -> ApiResult<Response> {
     owner(&app, &auth, "download", 20)?;
     room(&app, 0)?;
-    // 唱歌時調整、還沒存檔的效果與音量。
+    // Effects and volumes adjusted while singing that have not been saved yet.
     app.save_voices().await;
     if let Ok(_g) = app.settings_lock.try_lock() {
         app.save_mics();
@@ -108,7 +109,8 @@ pub async fn download(Of(app): Of<AppState>, auth: Auth) -> ApiResult<Response> 
         })?;
         let f = std::fs::File::open(&tmp.0)?;
         let n = f.metadata()?.len();
-        // 開著就能先刪：讀完或連線中斷後，系統會收回空間。
+        // It can be deleted while open; the system reclaims the space once it has been read or the
+        // connection drops.
         drop(tmp);
         Ok((f, n))
     })
@@ -139,9 +141,9 @@ pub async fn copies(Of(app): Of<AppState>, auth: Auth) -> ApiResult<Json<Vec<Cop
 
 #[derive(serde::Serialize)]
 pub struct Changed {
-    /** 換一台電腦也適用 */
+    /** Also applies on another computer. */
     party: Vec<String>,
-    /** 屬於這台電腦，預設不還原 */
+    /** Belongs to this computer, not restored by default. */
     machine: Vec<String>,
 }
 #[derive(serde::Serialize)]
@@ -199,12 +201,13 @@ pub async fn upload(
     drop(f);
     let id = new_id();
     let p = look(&app, &me, id.clone(), tmp.0.clone(), false, auth.peer.local).await?;
-    // 檢查過才留下，等擁有者確認。
+    // Kept only after passing the checks, pending the owner's confirmation.
     app.backups.list().insert(id, Uploaded { by: me.id, file: tmp, at: Instant::now() });
     app.backups.tidy(MAX_WAITING);
     Ok((StatusCode::CREATED, Json(p)))
 }
-/// 自己上傳的，或留在這台電腦上的。後者是這台寫的，可以信任。
+/// Ones you uploaded yourself, or ones left on this computer. The latter were written by this
+/// computer and can be trusted.
 fn find(app: &AppState, me: &str, id: &str) -> ApiResult<(PathBuf, bool)> {
     if let Some(p) = backup::copy_path(&app.cfg.data_dir, id) {
         return Ok((p, true));
@@ -245,7 +248,7 @@ async fn look(
                 party: backup::new_settings(&set, &s, take(false))?.1,
                 machine: backup::new_settings(&set, &s, take(true))?.1,
             };
-            // 真的套用一次再退回，不另外估算。
+            // Actually apply it once and roll back, rather than estimating separately.
             b.db.write_sync(|c| {
                 let you = backup::who_am_i(c, &s, &me, None)?;
                 let accounts = backup::accounts(c, &s)?;
@@ -294,7 +297,10 @@ pub struct Restore {
     settings: Option<bool>,
     #[serde(default)]
     machine_settings: bool,
-    /** 沒有這個欄位時採用預覽的建議，null 是都不是我 */
+    /**
+     * When the field is absent, the suggestion of the preview is used; null means none of them is
+     * me.
+     */
     #[serde(default, deserialize_with = "given")]
     you: Option<Option<Id>>,
     pin: Option<String>,
@@ -305,13 +311,14 @@ fn given<'d, D: serde::Deserializer<'d>>(d: D) -> Result<Option<Option<Id>>, D::
 #[derive(serde::Serialize)]
 pub struct Restored {
     effect: Effect,
-    /** 變動的設定 */
+    /** Settings that change. */
     settings: Vec<String>,
-    /** 可以復原的那一份 */
+    /** The copy that can be undone to. */
     undo: Option<Copy>,
 }
 
-/// 換掉所有人的資料之前再確認一次本人。猜錯的額度與登入一樣。
+/// Confirm the person's identity once more before replacing everyone's data. The quota for wrong
+/// guesses is the same as for signing in.
 async fn confirm(app: &AppState, me: &str, pin: Option<String>) -> ApiResult<()> {
     let id = me.to_string();
     let Some(h) = app.db.read(move |c| profiles::pin_hash(c, &id)).await? else { return Ok(()) };
@@ -348,7 +355,7 @@ pub async fn restore(
 pub struct Undo {
     pin: Option<String>,
 }
-/// 復原也會先留一份，所以再按一次就是重做。
+/// Undo also keeps a copy first, so pressing it again redoes.
 pub async fn undo(
     Of(app): Of<AppState>,
     auth: Auth,
@@ -373,7 +380,7 @@ struct Job {
     you: Option<Option<Id>>,
     take: Take,
 }
-/// 中途關掉網頁也會做完，不會停在一半。
+/// It finishes even if the page is closed midway and never stops halfway.
 async fn run(app: &AppState, j: Job) -> ApiResult<Restored> {
     let a = app.clone();
     app.tasks.spawn(async move { work(&a, j).await }).await.map_err(AppError::internal)?
@@ -387,7 +394,7 @@ async fn work(app: &AppState, j: Job) -> ApiResult<Restored> {
     let _settings = app.settings_lock.lock().await;
     app.save_voices().await;
     app.save_mics();
-    // 還原前的那一份與資料庫各要一些空間。
+    // The pre-restore copy and the database each need some space.
     let size = |p: &std::path::Path| std::fs::metadata(p).map_or(0, |m| m.len());
     room(app, size(&j.path) * 4 + size(&app.cfg.data_dir.join("karaoke.db")) * 2)?;
     let old = app.settings();
@@ -405,7 +412,8 @@ async fn work(app: &AppState, j: Job) -> ApiResult<Restored> {
     if new.network == old.network {
         names.retain(|n| !n.starts_with("network."));
     }
-    // 設定先換：它可能因為磁碟等原因失敗，這時什麼都還沒動。資料庫失敗時再換回來。
+    // Switch the settings first: that can fail because of the disk and so on, and nothing has been
+    // touched at that point. Switch them back if the database fails.
     app.apply_settings(new).await?;
     let (a, before) = (app.clone(), old.clone());
     let done = blocking(move || {
@@ -437,7 +445,7 @@ async fn work(app: &AppState, j: Job) -> ApiResult<Restored> {
                 backup::prune(data, now_ms());
                 Ok((r, kept))
             }
-            // 圖片先搬回去，才刪除暫存的資料夾。
+            // Move the images back first, then delete the temporary folder.
             Err(e) => {
                 drop(swap);
                 if let Some(id) = kept {
@@ -457,14 +465,16 @@ async fn work(app: &AppState, j: Job) -> ApiResult<Restored> {
             return Err(e);
         }
     };
-    // 資料已經換好了，通知失敗不算還原失敗。
+    // The data has already been replaced, so a failed notification does not count as a failed
+    // restore.
     if let Err(e) = announce(app, &r).await {
         tracing::error!("announce the restored accounts: {}", e.0.message);
     }
     let undo = backup::copies(&app.cfg.data_dir).into_iter().find(|x| kept.as_ref() == Some(&x.id));
     Ok(Restored { effect: r.effect, settings: names, undo })
 }
-/// 與設定頁同樣的規則：擁有者沒有夠長的 PIN 時，不能讓其他裝置連進來。不符合時網路設定維持原狀。
+/// The same rule as the settings page: when the owner has no long enough PIN, other devices must
+/// not be allowed to connect. If not satisfied, the network settings stay as they are.
 async fn allowed(
     app: &AppState,
     old: &AppSettings,
@@ -487,7 +497,7 @@ async fn allowed(
     settings::validate(&mut new)?;
     Ok(new)
 }
-/// 讓已經連線的人看到新的內容，被移除的人立即斷線。
+/// Shows the new content to people already connected, and disconnects removed people immediately.
 async fn announce(app: &AppState, r: &Applied) -> ApiResult<()> {
     for h in &r.revoked {
         let _ = app.revoked.send(h.clone());

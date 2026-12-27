@@ -42,12 +42,15 @@ const pref = (k: string, v?: string) => {
     if (v === undefined) return localStorage.getItem(`kara_ed_${k}`);
     localStorage.setItem(`kara_ed_${k}`, v);
   } catch {
-    /* 略 */
+    /* Ignore */
   }
   return null;
 };
 export type Panel = 'lyrics' | 'conflicts' | 'offset';
-/** 別人存的版本與不同處。`again`：仍要套用自己的內容時執行；省略時是儲存。 */
+/**
+ * The version someone else saved and how it differs. `again`: run to apply your own content anyway;
+ * when omitted it means saving.
+ */
 export type Clash = {
   chart: Chart;
   tag: string | null;
@@ -55,11 +58,11 @@ export type Clash = {
   notes: number;
   again?: () => Promise<unknown>;
 };
-/** 壓縮後的回應可能帶弱 ETag。 */
+/** Compressed responses may carry a weak ETag. */
 const same = (a: string | null, b: string | null) =>
   a?.replace(/^W\//, '') === b?.replace(/^W\//, '');
 
-/** 編輯器狀態。所有修改都經過 `run()`，因此都能復原。 */
+/** Editor state. All changes go through `run()`, so all of them can be undone. */
 export class Editor {
   phase = $state<'loading' | 'ready' | 'missing' | 'failed'>('loading');
   error = $state<ErrorCode>('internal');
@@ -113,11 +116,14 @@ export class Editor {
   );
   readonly pending = $derived(this.doc.conflicts.filter((c) => !c.resolved));
   readonly odd = $derived(suspects(this.doc.notes));
-  /** 簡易模式：沒有分離與音高，只編輯文字與時間。 */
+  /** Simple mode: no separation or pitch, so only text and timing are edited. */
   readonly simple = $derived(this.song?.mode === 'simple');
   readonly untimed = $derived(untimed(this.doc));
   readonly duration = $derived(this.song?.duration_ms ?? 0);
-  /** 波形跟著目前的音軌；沒有時退回主唱、原曲、音量。 */
+  /**
+   * The waveform follows the current track; without it, fall back to lead vocals, the original,
+   * then volume.
+   */
   readonly shownPeaks = $derived(
     this.peaks[
       this.player.source === 'instrumental' || this.player.source === 'backing'
@@ -186,7 +192,7 @@ export class Editor {
       this.phase = 'failed';
     }
   }
-  /** 以伺服器版本為起點，清空復原紀錄。 */
+  /** Start from the server version and clear the undo history. */
   private adopt(chart: Chart, tag: string | null, conflicts: readonly LyricConflict[]) {
     this.base = fingerprint(chart);
     this.version = chart.version;
@@ -222,11 +228,14 @@ export class Editor {
       const p = await loadPeaks(song, stem, this.abort.signal);
       if (p && !this.dead) this.peaks = { ...this.peaks, [stem === 'vocals' ? 'lead' : stem]: p };
     } catch {
-      /* 保留以音量畫出的波形 */
+      /* Keep the waveform drawn from volume. */
     }
     this.peaksBusy = false;
   }
-  /** 初始畫面：第一句開始的 12 秒，音高範圍涵蓋大部分音符。 */
+  /**
+   * Initial view: 12 seconds from the start of the first line, with a pitch range covering most
+   * notes.
+   */
   private frame() {
     const m = this.doc.notes.map((n) => n.midi).sort((a, b) => a - b),
       hi = m[Math.floor(m.length * 0.99)] ?? 72,
@@ -239,7 +248,7 @@ export class Editor {
     this.player.seek(Math.max(0, first));
   }
 
-  // ── 修改與復原 ──
+  // ── Changes and undo ──
   private sel = (): Sel => ({ line: this.line, toks: this.toks, notes: this.notes });
   private labels() {
     this.undoLabel = this.history.undoLabel;
@@ -256,7 +265,7 @@ export class Editor {
     this.dragging = false;
     return this.push(label, untimed(this.history.present) ? flatten(doc) : doc, key);
   }
-  /** 拖曳中：只換畫面，不留紀錄。 */
+  /** While dragging: update only the screen, without recording. */
   preview(doc: Doc) {
     this.dragging = true;
     this.doc = doc;
@@ -292,7 +301,7 @@ export class Editor {
     this.prune();
     this.changed();
   }
-  /** 去掉已經不存在的選取。 */
+  /** Drop selections that no longer exist. */
   prune() {
     if (this.line && !this.doc.lines.some((l) => l.id === this.line)) {
       this.line = null;
@@ -314,7 +323,7 @@ export class Editor {
     clearTimeout(this.draftTimer);
     this.draftTimer = setTimeout(() => this.keep(), 700);
   }
-  /** 把未儲存的變更寫進這台裝置。 */
+  /** Write unsaved changes to this device. */
   keep() {
     clearTimeout(this.draftTimer);
     if (this.phase !== 'ready' || this.stale) return;
@@ -336,7 +345,7 @@ export class Editor {
     }
   }
 
-  // ── 選取與畫面 ──
+  // ── Selection and view ──
   pickLine(id: string | null, reveal = true) {
     this.line = id;
     this.toks = NONE;
@@ -351,7 +360,7 @@ export class Editor {
     this.toks = s;
     if (!add) this.notes = NONE;
   }
-  /** 從目前選取延伸到這個字。 */
+  /** Extend the current selection to this word. */
   extend(tok: number) {
     const T = this.current?.tokens ?? [],
       at = T.flatMap((x, i) => (this.toks.has(x.id) ? [i] : [])),
@@ -382,7 +391,7 @@ export class Editor {
   zoom(k: number, x = this.width / 2) {
     this.view = zoomAt(this.view, x, k, this.width, this.duration);
   }
-  /** 目前選取的時間範圍（原曲時間）。 */
+  /** Time range of the current selection (original song time). */
   span(): { a: number; b: number } | null {
     const o = this.doc.offset_ms,
       over = (l: readonly { start_ms: number; end_ms: number }[]) =>
@@ -402,7 +411,7 @@ export class Editor {
     const s = this.span();
     if (s) this.view = show(this.view, s.a, s.b, this.width, this.duration);
   }
-  /** 選取不在畫面內時捲過去。 */
+  /** Scroll to the selection when it is out of view. */
   reveal(at?: number) {
     const s = at === undefined ? this.span() : { a: at, b: at };
     if (!s) return;
@@ -421,13 +430,16 @@ export class Editor {
     else void this.player.play();
   }
   looping = $state(false);
-  // ── 只演奏音符 ──
-  /** 正在用提示音演奏音符，不播放音樂。 */
+  // ── Playing notes only ──
+  /** Playing the notes with guide tones, without music. */
   humming = $state(false);
   private hum = 0;
   private humTurn = 0;
   private hushNotes = () => this.stopNotes();
-  /** 演奏選取的音符，沒有選取時演奏這一句，都沒有就從播放位置開始。邊聽邊改會立刻反映。再按一次停止。 */
+  /**
+   * Play the selected notes, or this line when nothing is selected, or from the playback position
+   * when there is neither. Edits made while listening take effect immediately. Press again to stop.
+   */
   async playNotes() {
     if (this.humming) {
       this.stopNotes();
@@ -449,7 +461,7 @@ export class Editor {
     const turn = ++this.humTurn;
     await this.synth.wake();
     if (!this.humming || turn !== this.humTurn || this.dead) return;
-    // 稍微提早開始，第一個音才不會漏掉
+    // Start slightly early so the first note is not lost.
     let at = from - 60,
       last = performance.now(),
       mark = -1,
@@ -508,7 +520,7 @@ export class Editor {
     pref('with', on ? '1' : '0');
   }
 
-  // ── 敲拍對時 ──
+  // ── Tap timing ──
   startTap() {
     const plain = this.untimed,
       l = plain ? this.doc.lines[0] : (this.current ?? this.doc.lines[0]);
@@ -572,21 +584,23 @@ export class Editor {
     pref('latency', String(ms));
   }
 
-  // ── 儲存 ──
+  // ── Saving ──
   async save(force = false): Promise<boolean> {
     if (this.saving || !this.song || this.tap) return false;
     if (!this.dirty) return true;
     this.saving = true;
     const doc = this.history.present;
     try {
-      // 強制覆蓋只針對對話框裡顯示的那個版本；之後又有人存檔時會再問一次。
+      // A forced overwrite applies only to the version shown in the dialog; if someone saves again
+      // after that, ask again.
       const seen = force ? this.clash : null;
       let now = seen ? { data: seen.chart, tag: seen.tag } : await api.chartAt(this.id);
       if (!seen && fingerprint(now.data) !== this.base) {
         this.conflict(now);
         return false;
       }
-      // 先回報衝突的選擇（伺服器會改寫那一句），最後才以編輯器的完整內容覆蓋。
+      // Report the conflict choices first (the server rewrites that line), and only then overwrite
+      // with the editor's full content.
       const before = new Map(this.savedConflicts.map((c) => [c.id, c])),
         todo = doc.conflicts.filter((c) => {
           const o = before.get(c.id);
@@ -647,7 +661,7 @@ export class Editor {
       ...difference(this.history.present, fromChart(now.data)),
     };
   }
-  /** 仍然採用自己的內容：儲存，或繼續剛才的更換歌詞。 */
+  /** Use your own content anyway: save, or continue the lyric replacement in progress. */
   async takeMine() {
     const c = this.clash;
     if (!c?.again) {
@@ -657,7 +671,7 @@ export class Editor {
     this.clash = null;
     await c.again();
   }
-  /** 改用別人的版本；自己的內容仍可用復原找回。 */
+  /** Switch to the other person's version; your own content can still be recovered with undo. */
   async takeTheirs() {
     const c = this.clash;
     if (!c) return;
@@ -686,8 +700,8 @@ export class Editor {
     this.line ??= doc.lines[0]?.id ?? null;
   }
 
-  // ── 處理中的歌 ──
-  /** 追蹤重新對時的進度，完成後載入新的譜面。 */
+  // ── Songs being processed ──
+  /** Track realignment progress and load the new chart when done. */
   track(job: ImportJob) {
     this.job = job;
     clearTimeout(this.poll);

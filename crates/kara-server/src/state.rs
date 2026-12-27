@@ -17,75 +17,82 @@ use std::{
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-/// 整個伺服器共用的狀態。
+/// State shared by the whole server.
 pub struct App {
     pub cfg: ServerConfig,
     pub db: Db,
     settings: RwLock<Arc<AppSettings>>,
-    /// 設定修改一次只處理一個，避免互相覆蓋。
+    /// Settings changes are processed one at a time, so they do not overwrite each other.
     pub settings_lock: tokio::sync::Mutex<()>,
-    /// 沒有匯入程式時，song.json 一次只改一份。
+    /// Without an importer, only one song.json is changed at a time.
     pub package_lock: tokio::sync::Mutex<()>,
-    /// 歌詞存檔一次一份：先比對版本再寫入。
+    /// Lyrics are saved one at a time: compare versions, then write.
     pub chart_lock: tokio::sync::Mutex<()>,
     pub rooms: Rooms,
     pub voices: Arc<crate::rooms::Voices>,
     pub services: Services,
-    /// 把匯入交給運算主機的那一層，也就是 `services.imports`。
+    /// The layer that hands imports to a compute host, which is `services.imports`.
     pub remote: Arc<crate::compute::remote::Remote>,
-    /// 替別台電腦處理時的狀態。
+    /// State while processing for another computer.
     pub share: crate::compute::share::Share,
     pub limiter: Limiter,
     setup_code: Mutex<Option<String>>,
     pub net: Net,
-    /// 給外面的朋友用的邀請連結。
+    /// Invitation links for friends outside.
     pub tunnel: crate::tunnel::Tunnel,
-    /// 匯入完成後要自動加入的房間。
+    /// The rooms to add to automatically once an import finishes.
     pub pending_enqueue: Arc<Mutex<Queued>>,
-    /// 匯入工作用掉的上傳檔，歌曲完成後刪除。
+    /// Uploaded files used by import jobs, deleted once the song is done.
     pub job_uploads: Mutex<HashMap<Id, Id>>,
-    /// 檢查空間與登記新上傳要一次完成。
+    /// Checking space and registering a new upload must happen as one step.
     pub upload_gate: Mutex<()>,
-    /// 正在接收的錄音保留的空間。
+    /// Space reserved for recordings being received.
     pub recordings: Mutex<HashMap<u64, crate::api::uploads::Held>>,
-    /// 設定改過或網址可能變了，見 `events::info`。
+    /// Settings changed or the URL may have changed, see `events::info`.
     pub info: tokio::sync::Notify,
-    /// 演唱中關閉麥克風功能時，這首歌（待唱項目）唱完才關。
+    /// When the microphone feature is turned off during singing, it turns off only after this song
+    /// (queue item) ends.
     pub mic_held: Mutex<Option<Id>>,
-    /// 輪播背景的檔案。
+    /// Slideshow background files.
     pub background_files: crate::api::backgrounds::Store,
     pub skins: crate::skins::Store,
     pub sockets: crate::security::Sockets,
-    /// 登出或改 PIN 時送出憑證雜湊，對應的 WebSocket 會立即斷線。
+    /// Token hashes are sent on sign-out or PIN change, and the matching WebSockets disconnect
+    /// immediately.
     pub revoked: tokio::sync::broadcast::Sender<String>,
-    /// 歌單項目正在等的匯入工作，值是上次寫入的 (歌曲, 狀態)。
+    /// Import jobs that playlist items are waiting on; the value is the (song, state) last written.
     pub list_jobs: Mutex<HashMap<Id, (Option<Id>, JobState)>>,
     pub uploading: Mutex<std::collections::HashSet<Id>>,
     pub exports: Mutex<HashMap<String, crate::api::archives::Ready>>,
     pub exporting: tokio::sync::Semaphore,
-    /// 混音與加效果很吃處理器，同時只做幾份，唱歌的評分才不會被拖慢。
+    /// Mixing and adding effects are CPU-heavy, so only a few run at once to keep scoring during
+    /// singing from slowing down.
     pub rendering: tokio::sync::Semaphore,
     pub backups: crate::api::backup::State,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
 pub type AppState = Arc<App>;
-/// 匯入完成後要點的歌：哪個房間、誰點的、是否不受訪客的限制。
+/// A song to add once its import finishes: which room, who requested it and whether guest
+/// restrictions are waived.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Waiting {
     pub room: Id,
-    /** 在舞台上點歌的人可能沒有登入 */
+    /** Someone requesting on the stage may not be signed in */
     pub by: Option<Profile>,
     pub trusted: bool,
     pub since: f64,
-    /** 在待唱清單裡佔的位置。舊版存下來的沒有，完成時照一般規則加入 */
+    /**
+     * The place held in the queue. Entries saved by old versions have none and are added by the
+     * normal rules when done
+     */
     #[serde(default)]
     pub item: Option<Id>,
-    /** 點歌曲庫裡還沒下載的歌時才有 */
+    /** Present only when requesting a library song not yet downloaded */
     #[serde(flatten)]
     pub wish: Wish,
 }
-/// 點歌時的選擇。
+/// The choices made at request time.
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct Wish {
@@ -102,9 +109,11 @@ impl Waiting {
         self.by.as_ref().map(|p| &p.id)
     }
 }
-/// 以匯入工作編號查詢。好幾個人貼同一個連結時共用一個工作，每個人各有一筆。
+/// Looked up by import job id. When several people paste the same link they share one job, with an
+/// entry for each.
 pub type Queued = HashMap<Id, Vec<Waiting>>;
-/// 存在資料庫裡，匯入到一半重新啟動時仍會自動點歌。
+/// Stored in the database, so songs are still added automatically after a restart midway through an
+/// import.
 const WAITING: &str = "pending_enqueue";
 
 impl App {
@@ -159,7 +168,7 @@ impl App {
             tasks: TaskTracker::new(),
         }
     }
-    /// 其他裝置有沒有可能連到這台。
+    /// Whether other devices could possibly reach this computer.
     pub fn reachable(&self, n: &NetworkSettings) -> bool {
         n.lan
             || n.public_url.is_some()
@@ -172,7 +181,8 @@ impl App {
     pub fn waiting(&self) -> std::sync::MutexGuard<'_, Queued> {
         self.pending_enqueue.lock().unwrap_or_else(|e| e.into_inner())
     }
-    /// 改過 `waiting` 之後呼叫。輪到寫入時才讀取內容，先後順序不會顛倒。
+    /// Call after changing `waiting`. The content is read only when its turn to write comes, so the
+    /// order is never reversed.
     pub async fn save_waiting(&self) {
         let q = self.pending_enqueue.clone();
         let r = self
@@ -186,7 +196,8 @@ impl App {
             tracing::error!("save waiting songs: {e}");
         }
     }
-    /// 重新讀取曲庫資料夾，並讓各房間拿掉已經不在的歌。`moved` 是使用者換了資料夾。回傳歌曲數。
+    /// Reread the library folder and have each room remove songs that are gone. `moved` means the
+    /// user changed folders. Returns the number of songs.
     pub async fn scan_library(self: &Arc<Self>, moved: bool) -> ApiResult<usize> {
         let found = crate::library::scan(&self.db, &self.library(), moved).await?;
         let queued: std::collections::HashSet<Id> = self
@@ -204,7 +215,7 @@ impl App {
                     .collect::<Vec<_>>()
             })
             .collect();
-        // 上次關閉後才消失的歌，還留在存檔的清單裡。
+        // Songs that disappeared after the last shutdown are still in the saved queue.
         let mut gone = self
             .db
             .read(move |c| {
@@ -226,7 +237,8 @@ impl App {
     pub fn settings(&self) -> Arc<AppSettings> {
         self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
-    /// 存檔並立即套用。呼叫者需持有 `settings_lock` 並已檢查內容。
+    /// Save and apply immediately. The caller must hold `settings_lock` and have checked the
+    /// content.
     pub async fn apply_settings(self: &Arc<Self>, new: AppSettings) -> ApiResult<()> {
         let old = self.settings();
         if *old == new {
@@ -235,7 +247,8 @@ impl App {
         if old.library_path != new.library_path {
             settings::check_library(&new.library_path)?;
         }
-        // 先確定網路設定可行；新埠號被占用時整個修改不生效。
+        // Make sure the network settings work first; if a new port is taken, none of the change
+        // takes effect.
         if old.network != new.network {
             self.net.reserve(&old.network, &new.network).map_err(AppError::from)?;
         }
@@ -263,7 +276,7 @@ impl App {
                 r.lock().close_api();
             }
         }
-        // 單房間模式：線上房間全部關閉，裡面的人會收到通知。
+        // Single-room mode: all online rooms close, and the people in them are notified.
         if old.features.online_rooms && !new.features.online_rooms {
             for r in self.rooms.all() {
                 if !r.is_local
@@ -287,7 +300,7 @@ impl App {
         }
         if old.network != new.network || old.setup_done != new.setup_done {
             let app = self.clone();
-            // 等這次回應送出後再換監聽埠。
+            // Change the listening port only after this response has been sent.
             self.spawn(async move {
                 tokio::time::sleep(std::time::Duration::from_millis(300)).await;
                 crate::net::reapply(&app).await;
@@ -300,17 +313,19 @@ impl App {
     fn held(&self) -> std::sync::MutexGuard<'_, Option<Id>> {
         self.mic_held.lock().unwrap_or_else(|e| e.into_inner())
     }
-    /// 本機房間正在唱的項目。
+    /// The item being sung in the local room.
     fn singing(&self) -> Option<Id> {
         let r = self.rooms.local();
         let g = r.lock();
         g.room.current.as_ref().filter(|_| g.room.phase == RoomPhase::Singing).map(|i| i.id.clone())
     }
-    /// 現在能不能用麥克風。功能關閉時，正在唱的歌還能用到唱完。
+    /// Whether microphones can be used now. When the feature is off, the song being sung can still
+    /// use them until it ends.
     pub fn mics_on(&self) -> bool {
         self.settings().features.microphone || self.held().is_some()
     }
-    /// 手機現在能不能當麥克風。關閉時不再接受新的手機，正在唱的歌還能用到唱完。
+    /// Whether a phone can be used as a microphone now. When off, new phones are not accepted, and
+    /// the song being sung can still use them until it ends.
     pub fn phone_mics_on(&self, connected: bool) -> bool {
         self.mics_on()
             && (self.settings().features.phone_mic || (connected && self.singing().is_some()))
@@ -319,7 +334,8 @@ impl App {
         let mics = if self.mics_on() { self.settings().audio.mics.clone() } else { vec![] };
         self.rooms.local().lock().sync_mics(&mics);
         if self.native_active() {
-            // 少一支麥克風不算設定失敗：其他部分照常套用，`GET /audio/status` 會列出找不到的裝置。
+            // One missing microphone does not make the settings fail: the rest apply as usual, and
+            // `GET /audio/status` lists the devices not found.
             if let Err(e) = self.services.audio.configure(&self.live_audio()).await {
                 tracing::error!("audio settings: {e}");
             }
@@ -328,7 +344,8 @@ impl App {
         }
         self.rooms.local().poke.notify_one();
     }
-    /// 那首歌唱完了，關閉麥克風。開關裝置可能很久，不讓房間的時鐘等。
+    /// That song has ended; turn the microphones off. Opening and closing devices can take a long
+    /// time, so the room clock does not wait for it.
     pub fn release_mics(self: &Arc<Self>) {
         let now = self.held().is_some().then(|| self.singing());
         if now.is_none_or(|n| {
@@ -348,7 +365,8 @@ impl App {
             app.apply_audio().await;
         });
     }
-    /// 音訊設定，麥克風用房間目前的狀態（包含歌手自己的效果）。
+    /// Audio settings, with microphones in the room's current state (including singers' own
+    /// effects).
     pub fn live_audio(&self) -> AudioSettings {
         let a = self.settings().audio.clone();
         AudioSettings {
@@ -357,7 +375,7 @@ impl App {
             ..a
         }
     }
-    /// 只更新效果與音量，不重開裝置。
+    /// Only update effects and volume, without reopening the devices.
     pub fn store_mics(&self, list: &[MicConfig]) {
         let mut s = (*self.settings()).clone();
         for m in &mut s.audio.mics {
@@ -374,12 +392,12 @@ impl App {
     pub fn library(&self) -> PathBuf {
         PathBuf::from(&self.settings().library_path)
     }
-    /// 這台主機的 Rust 音訊引擎是否負責播放與收音。
+    /// Whether this host's Rust audio engine handles playback and capture.
     pub fn native_active(&self) -> bool {
         let s = self.settings();
         self.native_for(s.scenario, s.audio.engine)
     }
-    /// 換成這樣設定時是不是由主機播放。
+    /// Whether the host would play the audio with these settings.
     pub fn native_for(&self, scenario: Scenario, engine: AudioEngine) -> bool {
         let want = match engine {
             AudioEngine::Native => true,
@@ -391,7 +409,7 @@ impl App {
     pub fn setup_code(&self) -> Option<String> {
         self.setup_code.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
-    /// 猜錯太多次就換一組。
+    /// Replace the code after too many wrong guesses.
     pub fn rotate_setup_code(&self) {
         let mut c = self.setup_code.lock().unwrap_or_else(|e| e.into_inner());
         if c.is_some() {
@@ -411,6 +429,6 @@ fn new_setup_code() -> String {
 }
 pub fn print_setup_code(code: &str) {
     println!(
-        "\n  Setup code 首次設定碼：{code}\n  Enter it when you open the setup page on another device. 從其他裝置開啟網頁設定時需要輸入。\n"
+        "\n  Setup code: {code}\n  Enter it when you open the setup page on another device.\n"
     );
 }

@@ -31,7 +31,8 @@ type Opts = {
   role?: string | null;
   rooms?: boolean;
   host?: string;
-  /** 進新房間後的結果 */ enter?: 'ok' | 'never' | 'refused';
+  /** The result after entering the new room */
+  enter?: 'ok' | 'never' | 'refused';
 };
 async function setup(o: Opts = {}) {
   vi.resetModules();
@@ -142,7 +143,8 @@ it('this device: opens a room, waits for it, adds the song and opens the stage',
   expect(go).toHaveBeenCalledExactlyOnceWith('/stage');
   expect(host).not.toHaveBeenCalled();
   expect([listen.busy, listen.now]).toEqual([false, null]);
-  // 房間關閉後再點歌：不再問，原本的房間還在就用同一間
+  // Requesting again after the room closed: do not ask again, and reuse the previous room if it
+  // still exists
   room.room = local();
   const again = vi.spyOn(api, 'room').mockResolvedValue(online());
   listen.gate(want, host);

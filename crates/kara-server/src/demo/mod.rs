@@ -1,5 +1,5 @@
-//! 示範模式：合成歌曲、虛構帳號與成績、模擬的匯入流程。
-//! 只在 `--demo` 啟用，資料放在獨立的 `<data>/demo`，不會碰到正式曲庫。
+//! Demo mode: synthetic songs, fictional accounts and scores, and a simulated import flow. Enabled
+//! only with `--demo`, with data in a separate `<data>/demo` that never touches the real library.
 pub mod audio;
 pub mod fakes;
 pub mod songs;
@@ -143,7 +143,8 @@ fn conflicts(ch: &Chart) -> Vec<LyricConflict> {
         .collect()
 }
 
-/// 寫入歌曲的文字資料與帳號。很快，啟動時同步執行；已存在就跳過。
+/// Writes the text data of the songs and the accounts. Fast, so it runs synchronously at startup;
+/// skipped if already present.
 pub fn seed(db: &crate::db::Db, lib: &Path, setup: bool) -> anyhow::Result<()> {
     std::fs::create_dir_all(lib)?;
     let mut all = vec![];
@@ -180,7 +181,7 @@ pub fn seed(db: &crate::db::Db, lib: &Path, setup: bool) -> anyhow::Result<()> {
     Ok(())
 }
 fn people(c: &rusqlite::Connection, all: &[(Song, Chart)]) -> crate::error::ApiResult<()> {
-    // (名字, 角色, PIN, 演唱次數, 平均水準, 顏色, 音域位移, 介紹)
+    // (name, role, PIN, performance count, average skill, color, range shift, bio)
     #[allow(clippy::type_complexity)]
     let list: [(&str, Role, Option<&str>, u32, f32, &str, f32, &str); 5] = [
         ("主人", Role::Owner, None, 34, 84.0, "#9ccaff", 0.0, "示範帳號：伺服器擁有者"),
@@ -206,7 +207,7 @@ fn people(c: &rusqlite::Connection, all: &[(Song, Chart)]) -> crate::error::ApiR
         for n in 0..count {
             let (song, chart) =
                 &all[(rng.below(all.len() as u64) as usize + n as usize % 3) % all.len()];
-            // 最近比較常唱，最後幾天連續。
+            // Sings more often recently, with a streak over the last few days.
             let ago =
                 if n + 6 > count { (count - n - 1) as f32 } else { rng.unit().powf(1.6) * 82.0 };
             let sung_at = now_ms() - ago as f64 * DAY - rng.unit() as f64 * 3_600_000.0 * 3.0;
@@ -241,7 +242,7 @@ fn people(c: &rusqlite::Connection, all: &[(Song, Chart)]) -> crate::error::ApiR
     }
     Ok(())
 }
-/// 依程度產生一份合理的虛構成績。
+/// Generates a plausible fictional score according to skill level.
 pub fn score(ch: &Chart, skill: f32, shift: f32, rng: &mut Rng) -> ScoreResult {
     let g = |rng: &mut Rng, base: f32, sd: f32| (base + rng.normal() * sd).clamp(20.0, 99.6);
     let lines: Vec<LineScore> = ch
@@ -325,7 +326,8 @@ pub fn score(ch: &Chart, skill: f32, shift: f32, rng: &mut Rng) -> ScoreResult {
     }
 }
 
-/// 合成音軌與背景影片。第一次啟動約需一分鐘，完成一首就能唱一首。
+/// Synthesizes the audio tracks and background videos. The first start takes about a minute, and
+/// each song can be sung as soon as it is done.
 pub async fn render_media(app: AppState) {
     let ffmpeg = tokio::process::Command::new("ffmpeg")
         .arg("-version")
@@ -391,7 +393,7 @@ pub async fn render_media(app: AppState) {
         }
         if pass == 0 {
             fill_queue(&app).await;
-            // 一首認不出來的歌，用來看補資訊的畫面。
+            // A song that cannot be identified, for viewing the fill-in-information screen.
             let r: ImportRequest = serde_json::from_value(serde_json::json!({"source": {"type": "url", "url": "https://www.youtube.com/watch?v=unknown"}})).unwrap_or_else(|e| unreachable!("{e}"));
             if let Err(e) = app.services.imports.submit(r, None).await {
                 tracing::warn!("demo import: {e}");
@@ -400,7 +402,8 @@ pub async fn render_media(app: AppState) {
     }
     tracing::info!("示範資料已就緒");
 }
-/// 放幾首歌進待唱清單。只在清單是空的時候做，並且不自動開始。
+/// Puts a few songs into the queue. Only done when the queue is empty, and nothing starts
+/// automatically.
 async fn fill_queue(app: &AppState) {
     let room = app.rooms.local().clone();
     if app.settings().party.autoplay && !room.lock().room.queue.is_empty()

@@ -1,4 +1,6 @@
-<!-- 演唱的人可以不要別人的反應。房主整個關閉時不顯示。 -->
+<!--
+  Singers can turn off others' reactions. Hidden when the room owner has turned them off entirely.
+-->
 <script lang="ts">
   import type { QueueItem } from '@/lib/api';
   import { t } from '@/lib/i18n';

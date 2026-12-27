@@ -1,36 +1,49 @@
-/** 影片裡什麼時候出現誰的名片、歌名與結尾。全部只由歌曲時間決定，預覽和匯出一定相同。時間都是歌曲毫秒；`rate` 是演唱的速度，動畫的長度要乘上它，看起來才一樣快。 */
+/**
+ * When each singer card, the title and the ending appear in the video. Determined only by song
+ * time, so preview and export are always identical. All times are song milliseconds; `rate` is the
+ * performance speed, and animation durations are multiplied by it so they look equally fast.
+ */
 import type { Judge, Part, ScoreResult } from '@/lib/api/types';
 import { LEAD_MS } from '@/stage/chart/lyrics';
 import { GAP_MS, type Prepared } from '@/stage/chart/prepare';
 
 export type Mode =
-  /** 一個人 */ 'solo' | /** 輪流，一次一張名片 */ 'relay' | /** 一起唱，排成一列 */ 'group';
-/** `who` 是歌手的順序編號。 */
+  | /** One person */ 'solo'
+  | /** Taking turns, one card at a time */ 'relay'
+  | /** Singing together, in a row */ 'group';
+/** `who` holds the singers' order numbers. */
 export type Shown = { who: number[]; from: number; to: number };
 export type Cards = { mode: Mode; cards: Shown[]; next: Shown[] };
 export type Intro = {
   from: number;
   to: number;
-  /** 前奏夠長，歌名放在歌詞的位置；否則只在角落顯示小字 */ big: boolean;
+  /**
+   * The intro is long enough for the title to take the lyrics position; otherwise only small text
+   * in the corner
+   */
+  big: boolean;
 };
 
 export const IN_MS = 460,
   OUT_MS = 300;
-/** 換人最多提早這麼久，讓下一位先被看到。 */
+/** Switch singers at most this early, so the next one is seen first. */
 const EARLY = 1500;
-/** 「下一位」提早多久出現，與至少要停留多久。 */
+/** How early "Next" appears and the minimum time it stays. */
 const NEXT = 4000,
   NEXT_MIN = 1200;
 const clamp = (v: number, a = 0, z = 1) => Math.max(a, Math.min(z, v));
-/** 開頭與結尾都放慢。 */
+/** Slows at both the start and the end. */
 export const ease = (x: number) => {
   const k = clamp(x);
   return k * k * (3 - 2 * k);
 };
-/** 很快到位，慢慢停下。 */
+/** Gets there quickly, then stops slowly. */
 export const settle = (x: number) => 1 - (1 - clamp(x)) ** 4;
 
-/** `start` 是影片從歌曲的哪裡開始；從中間開始時，歌名與名片在那裡進場。 */
+/**
+ * `start` is where in the song the video begins; when starting partway, the title and cards enter
+ * there.
+ */
 export function introOf(p: Prepared, end: number, rate = 1, start = 0): Intro {
   const from = start + 300 * rate,
     q = p.paragraphs.find((x) => x.end > start),
@@ -41,7 +54,7 @@ export function introOf(p: Prepared, end: number, rate = 1, start = 0): Intro {
     : { from, to: Math.min(start + 5000 * rate, end), big: false };
 }
 type Turn = { part: Part; start: number; end: number };
-/** 同一個人連續的句子算一輪；中間隔著間奏時分開。 */
+/** Consecutive lines by the same person are one turn; split when a break lies between. */
 export function turns(p: Prepared): Turn[] {
   const out: Turn[] = [];
   for (const l of p.lines) {
@@ -52,7 +65,7 @@ export function turns(p: Prepared): Turn[] {
   }
   return out;
 }
-/** `parts` 是每位歌手的聲部。 */
+/** `parts` is each singer's part. */
 export function cardsOf(
   p: Prepared,
   parts: Part[],
@@ -83,7 +96,7 @@ export function cardsOf(
     }
     return { mode, cards, next };
   }
-  // 歌名出現時先讓大家看到有誰
+  // Show everyone who is there first when the title appears
   if (intro.big) cards.push({ who: all, from: enter, to: intro.to });
   if (mode === 'group') {
     let last = cards[0];
@@ -123,9 +136,12 @@ export function cardsOf(
 }
 export type Now = {
   who: number[];
-  /** 進場 0–1 */ k: number;
-  /** 退場後剩下的不透明度 */ alpha: number;
-  /** 直接接著上一位時，被蓋過去的那張 */ over: number[] | null;
+  /** Entrance, 0 to 1 */
+  k: number;
+  /** Opacity remaining after the exit */
+  alpha: number;
+  /** The card being covered when the next follows the previous one directly */
+  over: number[] | null;
 };
 export function shownAt(list: Shown[], t: number, rate = 1): Now | null {
   const i = list.findIndex((c) => t >= c.from && t < c.to);
@@ -142,7 +158,7 @@ export function shownAt(list: Shown[], t: number, rate = 1): Now | null {
     over: q && c.from - q.to < 1 && k < 1 ? q.who : null,
   };
 }
-/** 這個聲部現在是不是在唱（或馬上要唱）。 */
+/** Whether this part is singing now (or about to). */
 export const singingAt = (p: Prepared, part: Part, t: number) =>
   p.lines.some(
     (l) =>
@@ -152,7 +168,10 @@ export const singingAt = (p: Prepared, part: Part, t: number) =>
       t < l.end_ms + 200,
   );
 
-/** 結尾成績從什麼時候開始。`last` 是最後一句結束的時間。尾奏很長時只用最後 10 秒；幾乎沒有尾奏時早一點出現，至少留 2.5 秒。 */
+/**
+ * When the ending results start. `last` is when the last line ends. With a long outro use only the
+ * last 10 seconds; with almost none, appear earlier and keep at least 2.5 seconds.
+ */
 export function endFrom(last: number, end: number, rate = 1): number {
   const a = last + 1000 * rate,
     z = end - 4000 * rate;
@@ -165,10 +184,15 @@ export function endFrom(last: number, end: number, rate = 1): number {
 export type Mark = {
   at: number;
   judge: Judge;
-  /** 連續第幾個 PERFECT */ run: number;
-  /** 唱到這裡的分數 */ score: number;
+  /** Which consecutive PERFECT this is */
+  run: number;
+  /** Score up to this point */
+  score: number;
 };
-/** 每句結束時的判定與分數。中途的分數是到目前為止的平均，最後會剛好等於正式的總分。 */
+/**
+ * Judgement and score at the end of each line. Intermediate scores are the average so far, and the
+ * last equals the official total exactly.
+ */
 export function marksOf(score: ScoreResult | null | undefined, p: Prepared): Mark[] {
   if (!score?.lines.length) return [];
   const ends = new Map(p.chart.lines.map((l) => [l.id, l.end_ms])),
@@ -190,7 +214,10 @@ export function marksOf(score: ScoreResult | null | undefined, p: Prepared): Mar
     };
   });
 }
-/** 正在顯示的分數；換一句時用 400 毫秒過渡。還沒唱完第一句時是 null。 */
+/**
+ * The score being shown; transitions over 400 ms on each new line. null until the first line has
+ * been sung.
+ */
 export function scoreAt(m: Mark[], t: number, rate = 1): number | null {
   let i = -1;
   while (i + 1 < m.length && m[i + 1].at <= t) i++;

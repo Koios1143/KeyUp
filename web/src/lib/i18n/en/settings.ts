@@ -1043,7 +1043,10 @@ export default {
       tailscale_not_ready:
         'Tailscale isn’t signed in, or HTTPS certificates aren’t turned on in its admin console',
     },
-    /** 每個步驟一行。引號內是系統畫面上的名稱，請用該語言的系統實際顯示的文字。 */
+    /**
+     * One line per step. The quoted names are those on system screens; use the text the system
+     * actually shows in that language.
+     */
     steps: {
       ios: 'Open the download link in Safari and allow the configuration profile\nOpen “Settings” → “Profile Downloaded” → “Install”\nGo to “Settings” → “General” → “About” → “Certificate Trust Settings” and turn on this certificate\nOpen the https address again',
       android:

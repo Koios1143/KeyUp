@@ -1,6 +1,9 @@
 <script lang="ts">
   import { badgeLook, GLYPH, SHAPE } from './badges';
-  /** 徽章圖形。大小由外層 font-size 決定（1em）。沒取得時只有外框，沿外框畫出進度。 */
+  /**
+   * Badge graphic. Size is set by the outer font-size (1em). Before it is earned, only the outline
+   * shows, with progress drawn along it.
+   */
   let {
     id,
     progress = 1,

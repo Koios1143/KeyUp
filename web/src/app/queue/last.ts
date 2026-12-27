@@ -1,4 +1,7 @@
-/** 上次一起唱的人與唱法，記在這台裝置。下次加第二個人時沿用唱法，也可以一次選回同一群人。 */
+/**
+ * Who sang together last time and how, remembered on this device. Adding a second person next time
+ * reuses the mode, and the same group can be picked again at once.
+ */
 import type { Relay, RelayOrder, SingerSlot } from '@/lib/api/types';
 
 const KEY = 'kara_cast';
@@ -13,7 +16,7 @@ export function lastCast(): Last {
           v.order && ['line', 'section', 'random', 'custom'].includes(v.order) ? v.order : null,
       };
   } catch {
-    /* 略 */
+    /* Ignore */
   }
   return { people: [], order: null };
 }
@@ -28,6 +31,6 @@ export function rememberCast(singers: readonly SingerSlot[], relay: Relay | null
       } satisfies Last),
     );
   } catch {
-    /* 私密瀏覽 */
+    /* Private browsing */
   }
 }

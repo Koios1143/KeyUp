@@ -7,12 +7,15 @@
   import { clock } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Confirm from '../../settings/Confirm.svelte';
-  /** 一個匯出：進度、取消，完成後下載或分享。`more` 是後面還有幾個在排隊。 */
+  /**
+   * One export: progress and cancel, then download or share when done. `more` is how many are
+   * queued behind it.
+   */
   let {
     item,
     more = 0,
     named = true,
-  }: { item: Item; more?: number; /** 寫出歌名 */ named?: boolean } = $props();
+  }: { item: Item; more?: number; /** Show the song title */ named?: boolean } = $props();
   let ask = $state(false);
   const p = $derived(item.progress),
     r = $derived(item.result),

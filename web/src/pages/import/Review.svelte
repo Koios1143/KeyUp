@@ -15,21 +15,27 @@
   } from './confirm.svelte';
   import ReviewSong from './ReviewSong.svelte';
   import { reviews } from './reviews.svelte';
-  /** 加入歌曲庫前大致核對歌名、歌手與歌詞。一次展開一首，確認後展開下一首。 */
+  /**
+   * Roughly check the title, artist and lyrics before adding to the library. One song is expanded
+   * at a time; after confirming, the next one opens.
+   */
   const LIMIT = 12,
     list = $derived(reviews.mine);
   let all = $state(false),
     busy = $state(false),
     root = $state<HTMLElement>();
-  /** undefined：還沒選過，展開第一首；null：全部收合。 */
+  /** undefined: not chosen yet, expand the first; null: all collapsed. */
   let opened = $state<string | null | undefined>(undefined);
   const cur = $derived(
     opened === null ? null : ((list.find((j) => j.id === opened) ?? list[0])?.id ?? null),
   );
-  /** 有疑點的歌不預先選取。改過勾選的以使用者為準。 */
+  /**
+   * Songs with doubts are not preselected. Once a tick has been changed, the user's choice wins.
+   */
   let picks = $state.raw<Map<string, boolean>>(new Map());
   const on = (j: ImportJob) => picks.get(j.id) ?? !j.review!.doubts.length,
-    /** 沒有歌名或歌手的要先展開填寫。 */ ok = (j: ImportJob) => sendable(j.review!, editOf(j.id)),
+    /** Those without a title or artist must be expanded and filled in first. */
+    ok = (j: ImportJob) => sendable(j.review!, editOf(j.id)),
     able = $derived(list.filter(ok)),
     picked = $derived(able.filter(on));
   const pick = (l: ImportJob[], v: boolean) =>
@@ -60,7 +66,10 @@
       : j.state === 'queued'
         ? t('import.queued')
         : t('import.review.processing', { n: Math.round(j.progress * 100) });
-  /** 展開後把焦點放在歌名；觸控裝置會跳出鍵盤，改放在收合按鈕。 */
+  /**
+   * After expanding, put focus on the title; on touch devices that would open the keyboard, so use
+   * the collapse button instead.
+   */
   async function show(id: string | null, back?: string) {
     opened = id;
     await tick();
@@ -75,7 +84,7 @@
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
       });
   }
-  /** 這首確認或移除之前先記住下一首。 */
+  /** Remember the next one before this one is confirmed or removed. */
   async function then(j: ImportJob, act: (j: ImportJob) => Promise<boolean>) {
     const i = list.findIndex((x) => x.id === j.id),
       next = (list[i + 1] ?? list[i - 1])?.id;

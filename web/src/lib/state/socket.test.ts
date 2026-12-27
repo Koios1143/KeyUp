@@ -56,7 +56,7 @@ describe('connection', () => {
     expect(FakeWs.all.length).toBe(1);
     vi.setSystemTime(Date.now() + 3_600_000);
     vi.advanceTimersByTime(5000);
-    expect(room.online).toBe(true); // 睡眠一小時後的第一次計時
+    expect(room.online).toBe(true); // The first timer tick after sleeping for an hour
   });
   it('gives up on a connection that never opens', () => {
     FakeWs.last.drop();

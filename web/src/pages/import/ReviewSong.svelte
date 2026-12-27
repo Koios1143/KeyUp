@@ -33,7 +33,10 @@
   import { readText } from './files';
   import { listening } from './listening.svelte';
   import { LANGS } from './parse';
-  /** 核對一首歌。`fix`：這首歌已經在歌曲庫裡，改好後套用。`edited`：手動修改過；`listed`：列在「待檢查」。 */
+  /**
+   * Check one song. `fix`: the song is already in the library; apply when done. `edited`: edited by
+   * hand; `listed`: listed for review.
+   */
   let {
     job,
     onsend,
@@ -42,7 +45,8 @@
   }: {
     job: Subject;
     onsend: () => Promise<unknown>;
-    /** 不加入歌曲庫 */ ondrop?: () => void;
+    /** Do not add to the library */
+    ondrop?: () => void;
     fix?: { edited: boolean; listed: boolean };
   } = $props();
   const id = $props.id(),
@@ -90,7 +94,7 @@
           ? 'editor.sync.line'
           : 'editor.sync.none',
     );
-  /** 差 2 秒以上才說明。 */
+  /** Explain only when the difference is 2 seconds or more. */
   const gap = (c: Shown) => {
     const s =
       c.duration_ms && r.duration_ms ? Math.round((c.duration_ms - r.duration_ms) / 1000) : 0;
@@ -102,7 +106,10 @@
     [t(`editor.origin.${c.origin}`), sync(c), c.duration_ms ? clock(c.duration_ms) : '']
       .filter(Boolean)
       .join(t('common.sep.comma'));
-  /** 還沒搜尋時列出目前的與其他找到的；搜尋後只列結果。 */
+  /**
+   * Before searching, list the current one and the others found; after searching, list only the
+   * results.
+   */
   const options = $derived<Shown[]>([
     ...new Map(
       (e.found
@@ -125,7 +132,10 @@
   const again = $derived(renamed(r, e) && namesOf(r, e) !== e.names && !!title.trim()),
     panel = $derived(e.panel ?? (r.lyrics || e.candidate || e.text.trim() ? null : 'search'));
 
-  /** 簡易模式不聽寫。其他運算主機處理時，這台有沒有模型不重要。 */
+  /**
+   * Simple mode does not transcribe. When another compute host does the processing, whether this
+   * computer has a model does not matter.
+   */
   const lang = $derived(e.lang ?? r.lang),
     listens = $derived(job.mode === 'full'),
     need = $derived(job.host ? [] : listening.need(lang)),
@@ -150,7 +160,10 @@
       has_word_sync: false,
       preview: '',
     });
-  /** 選好歌詞後回到歌詞預覽，下一個按鍵就能試聽或確認。 */
+  /**
+   * After choosing lyrics, return to the lyrics preview so the next key press can preview or
+   * confirm.
+   */
   async function back() {
     await tick();
     const at = box?.querySelector<HTMLElement>('.ly');
@@ -170,7 +183,7 @@
       behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
     });
   }
-  /** 按住 Enter 時不會連續確認下一首。 */
+  /** Holding Enter does not keep confirming the following songs. */
   const once = (x: KeyboardEvent) => {
     if (x.key === 'Enter' && x.repeat) x.preventDefault();
   };
@@ -180,10 +193,10 @@
       if (can && !e.busy) void onsend();
     };
 
-  // ---- 試聽 ----
+  // ---- Preview ----
   let audio: HTMLAudioElement | null = null,
     playing = $state(false);
-  /** 目前的歌詞沒有時間時，用原本那份的第一句。 */
+  /** When the current lyrics have no timing, use the first line of the original ones. */
   const from = $derived(firstTime(e.text) ?? r.lyrics?.first_line_ms ?? r.first_voice_ms ?? null);
   function stop() {
     quiet.done(stop);

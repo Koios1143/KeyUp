@@ -1,6 +1,9 @@
 import type { Chart, Part } from '@/lib/api/types';
 
-/** 句子到了卻沒人唱時，由原唱補上。規則與 kara-audio/fillin.rs 相同。 */
+/**
+ * When a line arrives and nobody sings it, the original singer fills in. Same rules as
+ * kara-audio/fillin.rs.
+ */
 const PATIENCE = 480,
   CONFIRM = 60,
   ATTACK = 90,
@@ -30,7 +33,10 @@ export class FillIn {
     }
     this.phrases.sort((x, y) => x.a - y.a);
   }
-  /** voiced 回傳 null 表示這個分部沒有麥克風，一律補唱。回傳 0–1 的補唱程度。 */
+  /**
+   * voiced returning null means this part has no microphone, so it is always filled in. Returns the
+   * fill-in level from 0 to 1.
+   */
   update(pos: number, dt: number, voiced: (p: Part) => boolean | null): number {
     const active = this.phrases.filter((p) => p.a <= pos && pos < p.b);
     for (const p of PARTS) {

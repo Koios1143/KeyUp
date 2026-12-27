@@ -6,7 +6,7 @@
   import { today } from './format';
   import { queue } from './state.svelte';
 
-  /** 把待唱清單或演唱紀錄存成歌單。 */
+  /** Save the queue or performance history as a playlist. */
   let { history, onclose }: { history: boolean; onclose: () => void } = $props();
   let name = $state(
       untrack(() =>

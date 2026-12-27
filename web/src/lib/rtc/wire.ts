@@ -1,19 +1,25 @@
 import type { LiveScore, Part, PitchFrame } from '../api/types';
 
-/** 經伺服器 `signal` 轉送的內容。`s` 是送方這次連線的代號，`r` 是送方所知的收方代號，用來分辨重新整理前後的舊訊息。 */
+/**
+ * Content relayed through the server `signal`. `s` is the id of the sender's current connection and
+ * `r` is the recipient id the sender knows, used to tell apart stale messages from before a reload.
+ */
 export type Signal = { s: string; r: string | null } & (
   | { t: 'hi' }
   | { t: 'bye' }
   | { t: 'sdp'; d: { type: RTCSdpType; sdp: string } }
   | { t: 'ice'; c: RTCIceCandidateInit[] }
 );
-/** 主持人請對方開啟麥克風。只能請求；靜音與順序走 `set_member`，由伺服器執行。 */
+/**
+ * The room host asks the other side to turn on their microphone. It can only ask; muting and order
+ * go through `set_member`, which the server carries out.
+ */
 export type Ask = { t: 'ask'; do: 'unmute' };
 const isStr = (x: unknown, max = 80): x is string => typeof x === 'string' && x.length <= max;
 const finite = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 const TYPES = ['offer', 'answer', 'pranswer', 'rollback'];
 
-/** 解析並檢查。對方的資料不可信，不合格就丟掉。 */
+/** Parse and validate. Data from the other side is untrusted, so drop anything invalid. */
 export function parseSignal(data: string): Signal | Ask | null {
   let m: Record<string, unknown>;
   try {
@@ -43,11 +49,14 @@ export function parseSignal(data: string): Signal | Ask | null {
   return null;
 }
 
-/** 資料通道內容。欄位名稱短，因為每秒會送很多次。 */
+/** Data channel content. Field names are short because it is sent many times a second. */
 export type PeerData =
-  /** 自己的狀態：伴奏延遲 d、收音延遲 c、靜音 m、對時用的伺服器時間 t 與當時聽到的歌曲位置 p */
+  /**
+   * Own state: backing track delay d, capture latency c, muted m, server time t used for clock sync
+   * and the song position p heard at that time
+   */
   | { k: 'st'; d: number; c: number; m: boolean; t: number; p: number | null }
-  /** 我量到的「你開口到我聽見」 */
+  /** This side's measurement of "from the peer singing to it being heard here" */
   | { k: 'lat'; ms: number }
   | { k: 'p'; part: Part; f: PitchFrame[] }
   | { k: 's'; score: LiveScore };

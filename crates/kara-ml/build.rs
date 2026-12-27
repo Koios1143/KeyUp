@@ -1,5 +1,5 @@
-//! Embeds the Python worker (sources, lock file, models.json) so that one executable can install it.
-//! Falls back to `assets/models.fallback.json` when the worker is not in the tree.
+//! Embeds the Python worker (sources, lock file, models.json) so that one executable can install
+//! it. Falls back to `assets/models.fallback.json` when the worker is not in the tree.
 
 use std::{
     env, fs,

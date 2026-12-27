@@ -161,7 +161,7 @@
     key = 0;
     void load(id);
   });
-  // 處理中時更新進度，完成後重新載入。
+  // Update progress while processing, and reload when done.
   $effect(() => {
     const j = job;
     if (!j) return;
@@ -234,7 +234,7 @@
     }
     busy = false;
   }
-  /** 簡易模式的歌補做分離、辨識與音高。 */
+  /** Add separation, recognition and pitch to a simple mode song. */
   async function upgrade() {
     if (!song) return;
     busy = true;
@@ -362,7 +362,7 @@
           /><LastKey
             last={mine[0]?.key}
             bind:key
-          />{#if simple}<!-- 沒有音域資料 -->{:else if fit === null}<span class="dim">
+          />{#if simple}<!-- No vocal range data -->{:else if fit === null}<span class="dim">
               {t('songs.key_unknown')}
             </span>{:else if fit === 0}<span class="dim">{t('songs.key_ok')}</span>{:else}<Button
               pressed={key === fit}

@@ -11,18 +11,27 @@ export type Choice = Pick<
   | 'has_word_sync'
   | 'match_score'
   | 'preview'
-> & { /** 目前使用的這份 */ now: boolean };
+> & { /** The one currently in use */ now: boolean };
 export const keyOf = (c: Pick<Choice, 'origin' | 'external_id'>) => `${c.origin}:${c.external_id}`;
-/** 目前這份不是從網站來的（貼上、聽寫或檔案內附）時沒有編號。 */
+/**
+ * The current one has no id when it did not come from a website (pasted, transcribed or bundled
+ * with the file).
+ */
 const current = (l: ReviewLyrics): Choice => ({ ...l, now: true });
-/** 秒數，正的是比歌曲長。差不到 2 秒當作相同；不知道長度時是 null。 */
+/**
+ * Seconds; positive means longer than the song. Under 2 seconds counts as the same; null when the
+ * length is unknown.
+ */
 export const gapOf = (c: Pick<Choice, 'duration_ms'>, song: number) => {
   if (!c.duration_ms || !song) return null;
   const s = Math.round((c.duration_ms - song) / 1000);
   return Math.abs(s) < 2 ? 0 : s;
 };
 
-/** 可以換的歌詞，最像的排前面：聽過歌聲的照相符程度，還沒聽過的照長度差多少。目前使用的那份也照同樣的順序排。 */
+/**
+ * Lyrics that can be switched to, closest first: ones checked against the singing by match, others
+ * by length difference. The one in use is sorted the same way.
+ */
 export function choices(
   r: Pick<SongReview, 'lyrics' | 'others' | 'duration_ms'>,
   found: readonly LyricCandidate[] = [],

@@ -1,7 +1,8 @@
-//! 有好幾台處理主機時，決定每首新歌交給哪一台。
+//! Decides which host gets each new song when there are several processing hosts.
 //!
-//! 一首歌從頭到尾在同一台做。哪一台有空就給哪一台；都在忙時在這裡排隊，不先堆到某一台。
-//! 只有一台時不查詢狀態，直接送過去。
+//! A song is processed on the same machine from start to finish. Whichever host is free gets it;
+//! when all are busy it queues here rather than piling up on one of them. With only one, the status
+//! is not queried and songs are sent straight away.
 use super::{
     client,
     remote::{Remote, WORK},
@@ -18,33 +19,36 @@ use std::{
 };
 use tokio::sync::Notify;
 
-/// 一台電腦最多配對幾台處理主機。
+/// The maximum number of processing hosts one computer can pair with.
 pub const MAX_HOSTS: usize = 8;
-/// 只有一台時同時送出的首數。主機一次只跑一兩首，多送沒有好處。
+/// Number of songs sent at once when there is only one host. A host runs only one or two at a time,
+/// so sending more gains nothing.
 const ALONE: usize = 4;
-/// 排隊時，狀態多久重新問一次。
+/// While queuing, how often the status is asked again.
 const FRESH: Duration = Duration::from_secs(3);
-/// 每台都在忙別人的工作時，等這麼久就先排到最閒的那台，免得一直輪不到。
+/// When every host is busy with other people's work, after waiting this long queue at the idlest
+/// one, so the turn does not keep passing by.
 const CROWDED: Duration = Duration::from_secs(30);
-/// 連得上卻做不了的主機，先讓其他台做這麼久。
+/// For a host that is reachable but cannot do the work, let the others work for this long first.
 const REST: Duration = Duration::from_secs(60);
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// 上次問到的狀態。`others` 是不屬於這台的工作數。
+/// The status from the last query. `others` is the number of jobs that do not belong to this
+/// machine.
 #[derive(Clone)]
 struct Seen {
     status: SvcResult<ComputeStatus>,
     others: usize,
     at: Instant,
 }
-/// 排隊的順序：替房間點的先，其餘依加入時間。
+/// Queue order: room requests first, the rest by time added.
 type Place = (bool, u64, Id);
 #[derive(Default)]
 pub(super) struct Pool {
-    /// 正在各台進行的工作。
+    /// Jobs in progress on each host.
     seats: Mutex<HashMap<u64, (Id, String)>>,
     line: Mutex<BTreeSet<Place>>,
     seen: Mutex<HashMap<String, Seen>>,
@@ -53,7 +57,7 @@ pub(super) struct Pool {
     turn: Notify,
     next: AtomicU64,
 }
-/// 占用一台主機的一個位置，丟掉時讓給下一首。
+/// Occupies one slot on a host, and gives it to the next song when dropped.
 pub(super) struct Seat {
     pool: Arc<Pool>,
     n: u64,
@@ -86,7 +90,7 @@ impl Pool {
             .is_some_and(|s| matches!(&s.status, Err(e) if e.code == ErrorCode::Unauthorized))
     }
 }
-/// 等級高的、有顯示卡的先做。舊版沒有回報等級。
+/// Higher tiers and hosts with graphics cards go first. Older versions do not report a tier.
 fn speed(s: &ComputeStatus) -> (u8, bool) {
     let gpu = s.gpu.is_some() || s.hosts.iter().chain(&s.path).any(|h| h.gpu.is_some());
     (
@@ -117,7 +121,7 @@ impl Remote {
     pub(super) fn host_at(&self, url: &str) -> Option<ComputeHost> {
         self.settings().models.compute_hosts.iter().find(|h| h.url == url).cloned()
     }
-    /// 新歌會不會交給別台。
+    /// Whether new songs are handed to another machine.
     pub async fn hands_out(&self) -> bool {
         let prefer = {
             let s = self.settings();
@@ -128,7 +132,8 @@ impl Remote {
         };
         prefer || !self.capable().await
     }
-    /// 一次能處理幾首，以及用哪個等級。把新歌分給別台時，以那幾台為準。
+    /// How many songs can be processed at once, and at what tier. When new songs are handed to
+    /// other machines, theirs apply.
     pub async fn capacity(&self, auto: Option<ModelTier>) -> (u32, Option<ModelTier>) {
         let m = self.settings().models.clone();
         if !self.hands_out().await {
@@ -145,7 +150,7 @@ impl Remote {
             known.iter().flatten().max_by_key(|s| speed(s)).and_then(|s| s.tier),
         )
     }
-    /// 問一台主機的狀態，順便記下來給排隊用。
+    /// Asks a host for its status and records it for queuing.
     pub async fn ask_host(&self, h: &ComputeHost, hops: usize) -> SvcResult<ComputeStatus> {
         let r = client::status(h, hops).await;
         self.note(&h.url, r.clone());
@@ -157,7 +162,7 @@ impl Remote {
             status.as_ref().map_or(0, |s| s.busy.unwrap_or(s.queued).saturating_sub(ours)) as usize;
         lock(&self.pool.seen).insert(url.into(), Seen { status, others, at: Instant::now() });
     }
-    /// 那台伺服器的編號，問過才知道。
+    /// That server's id, known only after asking.
     pub fn seen_id(&self, url: &str) -> Option<Id> {
         lock(&self.pool.seen)
             .get(url)?
@@ -169,7 +174,7 @@ impl Remote {
             .map(|h| h.id.clone())
             .filter(|i| !i.is_empty())
     }
-    /// 做到一半卻回報做不了，先讓其他台做。
+    /// It reported midway that it cannot do the work, so let others do it first.
     pub(super) fn rest(&self, url: &str) {
         lock(&self.pool.rest).insert(url.into(), Instant::now() + REST);
     }
@@ -182,19 +187,20 @@ impl Remote {
         futures_util::future::join_all(old.into_iter().map(|h| self.ask_host(h, super::MAX_HOPS)))
             .await;
     }
-    /// 除了 `url` 以外，還有沒有能處理新歌的主機。
+    /// Whether there is any host other than `url` that can process new songs.
     pub(super) async fn others_up(&self, url: &str) -> bool {
         let rest: Vec<ComputeHost> = self.hosts().into_iter().filter(|h| h.url != url).collect();
         self.look(&rest).await;
         let g = lock(&self.pool.seen);
         rest.iter().any(|h| g.get(&h.url).is_some_and(|s| usable(s).is_ok()))
     }
-    /// 除了 `url` 以外，還有沒有配對仍然有效的主機，不論現在連不連得上。
+    /// Whether there is any host other than `url` whose pairing is still valid, reachable or not.
     pub(super) fn others_paired(&self, url: &str) -> bool {
         self.hosts().iter().any(|h| h.url != url && !self.pool.refused(&h.url))
     }
 
-    /// 找一台做這首歌，都在忙就等。已經送出的接著在同一台做。
+    /// Finds a host for this song and waits if all are busy. Ones already sent continue on the same
+    /// host.
     pub(super) async fn seat(&self, id: &str) -> SvcResult<(ComputeHost, Seat)> {
         let gone = || ApiError::new(ErrorCode::Offline, "job is gone");
         let rec = self.get(id).ok_or_else(gone)?.rec;
@@ -235,7 +241,7 @@ impl Remote {
                     }
                     return Ok((h, seat));
                 }
-                // 有主機能用，只是還沒輪到。
+                // There is a usable host, it just is not this song's turn yet.
                 self.heard(id);
             }
             tokio::select! { _ = turn => {} _ = tokio::time::sleep(Duration::from_secs(2)) => {} }
@@ -253,7 +259,8 @@ impl Remote {
         }
         let mut seats = lock(&self.pool.seats);
         let on = self.occupied(&seats, hosts.len() > 1);
-        // 房間點的歌不等只加入曲庫的歌：主機會讓它先做。
+        // Room requests do not wait for songs only being added to the library: the host does them
+        // first.
         let count = |u: &str| {
             let v = on.values().filter(|x| x.0 == u);
             let all = v.clone().count();
@@ -269,7 +276,7 @@ impl Remote {
         for (n, h) in hosts.iter().enumerate() {
             match seen.get(&h.url).map(|s| (usable(s), s.others)) {
                 Some((Ok(s), others)) => up.push((n, h, s, others)),
-                // 可能自己恢復的優先：這首歌值得等。
+                // Ones that may recover on their own come first: this song is worth waiting for.
                 Some((Err(e), _))
                     if down
                         .as_ref()
@@ -303,7 +310,9 @@ impl Remote {
             .min_by_key(|x| x.0);
         Ok(best.map(|(_, h)| (h.clone(), self.pool.sit(&mut seats, id, &h.url))))
     }
-    /// 工作 → 在哪一台、是不是替房間點的。等使用者決定模型的不佔位置。`waiting` 時包含已經送出、正在等對方恢復連線的。
+    /// Job → which host, and whether it was requested for a room. Jobs waiting for the user's model
+    /// decision take no slot. With `waiting`, includes those already sent and waiting for the other
+    /// side to reconnect.
     fn occupied(
         &self,
         seats: &HashMap<u64, (Id, String)>,
@@ -326,12 +335,13 @@ impl Remote {
         }
         on
     }
-    /// 那台正在替這台做的歌曲數。
+    /// Number of songs that host is processing for this machine.
     pub fn jobs_at(&self, url: &str) -> usize {
         self.lock().values().filter(|w| w.rec.host_url == url && w.rec.working()).count()
     }
 
-    /// 這台主機不行了，換一台從頭做。回傳 false 代表留在原本那台等。
+    /// This host is no good; start over on another. Returning false means staying and waiting on
+    /// the original one.
     pub(super) async fn pass_on(&self, id: &str, e: &ApiError, patient: bool) -> bool {
         let Some(rec) = self.get(id).map(|w| w.rec).filter(|r| self.host_at(&r.host_url).is_some())
         else {
@@ -353,7 +363,8 @@ impl Remote {
         } else if rec.placed() && patient || !self.others_up(&rec.host_url).await {
             return false;
         }
-        // 對方恢復連線後不要再做同一首。配對取消時，那台已經自己停了。
+        // The other side should not process the same song again after reconnecting. When unpaired,
+        // that machine has already stopped on its own.
         if rec.placed() && !refused {
             self.cancel_remote(&rec);
         }
@@ -361,7 +372,7 @@ impl Remote {
         self.change(id, |r| r.unplace(), true).await;
         true
     }
-    /// 主機的清單改了：交給已移除的那幾台的歌，換一台做。
+    /// The host list changed: songs given to the removed hosts move to another.
     pub(super) async fn hosts_changed(&self, gone: Vec<String>) {
         for u in &gone {
             lock(&self.pool.seen).remove(u);
@@ -385,13 +396,13 @@ impl Remote {
             self.change(&id, |r| r.unplace(), true).await;
             self.restart(&id);
         }
-        // 等著恢復連線的，新加入的主機可能可以做。
+        // Ones waiting to reconnect may be doable by a newly added host.
         for w in self.lock().values().filter(|w| w.rec.job.state == JobState::WaitingForHost) {
             w.poke.notify_one();
         }
         self.pool.turn.notify_waiters();
     }
-    /// 給設定畫面的清單。
+    /// The list for the settings screen.
     pub async fn host_states(&self) -> Vec<ComputeHostState> {
         let all = self.hosts();
         let st = futures_util::future::join_all(all.iter().map(|h| self.ask_host(h, 0))).await;
@@ -407,11 +418,11 @@ impl Remote {
     }
 }
 impl super::remote::Rec {
-    /// 已經送到某一台，或正在上傳。
+    /// Already sent to a host, or being uploaded.
     pub(super) fn placed(&self) -> bool {
         self.sent || self.remote_id.is_some() || self.upload_id.is_some()
     }
-    /// 正由那台處理。做完、只差抓回來的不算。
+    /// Being processed by that host. Finished ones only waiting to be fetched do not count.
     fn working(&self) -> bool {
         active(&self.job)
             && self.inner_id.is_none()
@@ -419,7 +430,8 @@ impl super::remote::Rec {
             && self.job.progress < WORK
             && self.job.state != JobState::WaitingForModels
     }
-    /// 回到還沒交給任何一台的樣子。使用者回答過的內容留著，之後再送一次。
+    /// Returns to the state of not yet given to any host. What the user answered is kept and sent
+    /// again later.
     pub(super) fn unplace(&mut self) {
         (self.host_url, self.key) = (String::new(), crate::util::new_id());
         (self.sent, self.upload_id, self.remote_id, self.remote_song) = (false, None, None, None);

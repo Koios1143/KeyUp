@@ -1,6 +1,6 @@
-//! Where the chorus is, from everything that is known: returning melody and harmony, returning words,
-//! loudness of the mix and height of the voice. Words alone mislead: later choruses often have new
-//! words, and a quiet opening may repeat its own.
+//! Where the chorus is, from everything that is known: returning melody and harmony, returning
+//! words, loudness of the mix and height of the voice. Words alone mislead: later choruses often
+//! have new words, and a quiet opening may repeat its own.
 
 use kara_core::{F0Track, Line, Section, SectionKind};
 use std::{cell::RefCell, collections::HashMap};
@@ -53,8 +53,9 @@ struct Choice {
     parts: Vec<Span>,
 }
 impl Choice {
-    /// A single passage has to stand out on its own, one that returns only a little. One that returns with
-    /// its words may be as loud and as high as the rest of the song, but not a quiet opening.
+    /// A single passage has to stand out on its own, one that returns only a little. One that
+    /// returns with its words may be as loud and as high as the rest of the song, but not a quiet
+    /// opening.
     fn is_chorus(&self) -> bool {
         self.stands_out
             >= if self.parts.len() < 2 {
@@ -153,8 +154,8 @@ impl<'a> Song<'a> {
         Self { lines: sung, curve, voice, sums: Default::default() }
     }
 
-    /// How alike the `len` steps from `a` and from `b` are, 1 = the same. The later passage is `shift`
-    /// semitones higher.
+    /// How alike the `len` steps from `a` and from `b` are, 1 = the same. The later passage is
+    /// `shift` semitones higher.
     fn alike(&self, a: usize, b: usize, len: usize, shift: usize) -> f32 {
         let c = &self.curve.chroma;
         let (a, lag) = (a.min(b), a.abs_diff(b));
@@ -190,7 +191,8 @@ impl<'a> Song<'a> {
         0.5 * harmony + 0.5 * melody
     }
 
-    /// The same for two times in the song; words and beats of a repetition are never exactly in step.
+    /// The same for two times in the song; words and beats of a repetition are never exactly in
+    /// step.
     fn returns(&self, a: u32, b: u32, len_ms: u32) -> f32 {
         let (a, b, len) =
             ((a / STEP_MS) as usize, (b / STEP_MS) as i64, (len_ms / STEP_MS) as usize);
@@ -236,7 +238,8 @@ impl<'a> Song<'a> {
                         .sum();
                     let same = same as f32 / words.max(1) as f32;
                     let sound = self.returns(l[i].start, l[q].start, len);
-                    // How much of the passage counts as repeated: all of it by its sound, otherwise the lines with the same words.
+                    // How much of the passage counts as repeated: all of it by its sound, otherwise
+                    // the lines with the same words.
                     let (alike, share) = if sound < SAME && same > 0.5 {
                         (0.5 + 0.5 * same, same)
                     } else {
@@ -304,8 +307,9 @@ fn bar_before(start: u32, before: u32, bars: &[u32]) -> u32 {
         .min(start)
 }
 
-/// Parts of the song and where a preview should start. There is a chorus among the parts only if there is
-/// good evidence for one; the preview then starts at the best guess. `bars` are bar lines or beats.
+/// Parts of the song and where a preview should start. There is a chorus among the parts only if
+/// there is good evidence for one; the preview then starts at the best guess. `bars` are bar lines
+/// or beats.
 pub fn sections(
     lines: &[Line],
     duration_ms: u32,
@@ -402,8 +406,8 @@ mod tests {
     use super::*;
     use kara_core::{Part, Token};
 
-    /// Passages of 20 s with four lines each, a pause of `rest` before each: (tune, level in dB, words).
-    /// A tune is a chord progression and a melody around a certain height.
+    /// Passages of 20 s with four lines each, a pause of `rest` before each: (tune, level in dB,
+    /// words). A tune is a chord progression and a melody around a certain height.
     struct Made {
         lines: Vec<Line>,
         curve: Curve,
@@ -485,7 +489,8 @@ mod tests {
 
     #[test]
     fn choruses_with_new_words_are_found_by_their_melody() {
-        // Verse, chorus, verse, chorus; every line has its own words. Passages start at 10, 30, 50, 70 s.
+        // Verse, chorus, verse, chorus; every line has its own words. Passages start at 10, 30, 50,
+        // 70 s.
         let (s, preview) =
             made(&[(0, -14.0, ""), (2, -10.0, ""), (0, -14.0, ""), (2, -10.0, "")]).run();
         assert_eq!(choruses(&s), [30, 70]);

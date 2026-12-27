@@ -1,4 +1,4 @@
-<!-- 正在錄音的紅點，跟著旁邊文字的大小。 -->
+<!-- Red recording dot, sized with the text next to it. -->
 <script lang="ts">
   import { t } from '@/lib/i18n';
 </script>

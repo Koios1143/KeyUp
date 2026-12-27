@@ -1,4 +1,5 @@
-//! 假的原生音訊引擎：不發出聲音，只依譜面模擬有人在唱。用來開發與測試舞台橋接。
+//! Fake native audio engine: makes no sound and only simulates someone singing according to the
+//! chart. Used to develop and test the stage bridge.
 use super::synth::Rng;
 use crate::{services::*, util::now_ms};
 use async_trait::async_trait;
@@ -97,7 +98,7 @@ async fn sing(
         downbeats_ms: vec![],
     };
     let mut ch = s.chart.unwrap_or(empty);
-    // 實際時間 = 存檔時間 + offset_ms
+    // Actual time = stored time + offset_ms
     let at = |t: u32| (t as i64 + ch.offset_ms as i64).max(0) as u32;
     for n in &mut ch.notes {
         (n.start_ms, n.end_ms) = (at(n.start_ms), at(n.end_ms));

@@ -1,9 +1,12 @@
 import type { Performance } from '@/lib/api/types';
 
-/** 伺服器列入排行的最低演唱比例。 */
+/** Minimum fraction sung for the server to rank a performance. */
 export const MIN_COVERAGE = 0.3;
 export type Place = { perf: Performance; place: number };
-/** 每人最高分，由高到低。同分時先唱的在前、名次相同。 */
+/**
+ * Each person's highest score, from high to low. Ties list the earlier one first with the same
+ * placing.
+ */
 export function board(list: Performance[]): Place[] {
   const best = new Map<string, Performance>();
   for (const p of list) {
@@ -25,10 +28,10 @@ export function board(list: Performance[]): Place[] {
     return { perf, place };
   });
 }
-/** 畫面顯示到小數兩位，名次也以此為準。 */
+/** Scores are shown to two decimals, and placing follows that too. */
 const same = (p: Performance) => p.score!.total.toFixed(2);
 export const monthStart = (now: Date) => new Date(now.getFullYear(), now.getMonth(), 1).getTime();
-/** 依序最多同時跑 `n` 個；個別失敗回傳 null。 */
+/** Runs at most `n` at a time, in order; an individual failure returns null. */
 export async function pool<T, R>(
   list: T[],
   n: number,
@@ -43,14 +46,14 @@ export async function pool<T, R>(
         try {
           out[k] = await f(list[k]);
         } catch {
-          /* 留 null */
+          /* Leave it null. */
         }
       }
     }),
   );
   return out;
 }
-/** 自己與前一名的差距。第一名或不在榜上為 null。 */
+/** The gap between the user and the next rank up. Null for first place or when not ranked. */
 export function gapAbove(
   list: Place[],
   me: string | null | undefined,

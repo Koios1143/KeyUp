@@ -67,7 +67,7 @@
       ed.setView({ ...ed.view, scale: (w - GUT) / 12000 });
     });
   });
-  /** 讓大部分音符剛好放進畫面。 */
+  /** Make most notes just fit on screen. */
   function autoRows() {
     const m = ed.doc.notes.map((n) => n.midi).sort((a, b) => a - b);
     if (!m.length) return;
@@ -80,7 +80,8 @@
       m1: (hi + lo) / 2 + lay.roll.h / Math.min(row, 22) / 2,
     };
   }
-  // 底層只在內容或畫面改變時重畫；播放線與框選畫在上層。
+  // The bottom layer is redrawn only when content or view changes; the playhead and box selection
+  // are drawn on the upper layer.
   let raf = 0,
     rafTop = 0;
   const size = (c: HTMLCanvasElement) => {
@@ -154,7 +155,7 @@
     }
   }
 
-  // ── 指標操作 ──
+  // ── Pointer handling ──
   type Drag = {
     kind: string;
     x0: number;
@@ -179,7 +180,7 @@
   };
   const reach = $derived(7 / ed.view.scale);
   const at = (x: number) => msOf(ed.view, x - GUT);
-  /** 吸附到格線、字、音符與播放線。Alt 暫停吸附。 */
+  /** Snap to the grid, words, notes and the playhead. Alt suspends snapping. */
   function snapper(skip: ReadonlySet<number>) {
     const d = ed.committed,
       near = edges(d, ed.view.t0 - 500, at(w) + 500, skip);
@@ -468,7 +469,7 @@
             : H.kind === 'gutter'
               ? 'pointer'
               : 'default';
-  /** 拖曳時顯示時間與長度。 */
+  /** Show time and length while dragging. */
   function readout(p: { x: number; y: number }) {
     if (!drag || ['pan', 'box', 'none'].includes(drag.kind)) {
       tip = null;

@@ -8,7 +8,10 @@
   import { patternUrl } from './card/pattern';
   import Rank from './Rank.svelte';
 
-  /** 歌手名片。`size="stage"` 供舞台介紹歌手，依螢幕寬度縮放並帶進場動畫；`color` 可改用分部顏色。 */
+  /**
+   * Singer card. `size="stage"` is for introducing singers on the stage, scaling with screen width
+   * with an entrance animation; `color` can use the part color instead.
+   */
   type Props = {
     profile: Profile;
     layout?: CardLayout;
@@ -107,7 +110,11 @@
 </article>
 
 <style>
-  /* 內部一律用 cqi，名片縮放時比例不變；小尺寸用 max() 保住 14px 下限。舞台用 --floor 提高下限，讓電視上看得清楚；其他頁面不設定。 */
+  /*
+   * Everything inside uses cqi, so proportions hold as the card scales; small sizes use max() to
+   * keep a 14px floor. The stage raises the floor with --floor so it is readable on a TV; other
+   * pages leave it unset.
+   */
   .card {
     position: relative;
     isolation: isolate;
@@ -374,7 +381,7 @@
   }
   .compact.s-sm .meta {
     grid-row: 1;
-  } /* 沒有稱號時名字置中 */
+  } /* Center the name when there is no title */
   .compact:not(.s-sm) .who:not(:has(.title)) .name {
     grid-row: 1 / span 2;
   }
@@ -446,7 +453,10 @@
     font-size: 8cqi;
   }
 
-  /* 進場：沿著斜切線把名片拉開，文字接著到位。只有舞台使用。 */
+  /*
+   * Entrance: pull the card open along the slant, then the text settles into place. Only used on
+   * the stage.
+   */
   .enter {
     animation: open 0.7s var(--ease) both;
   }

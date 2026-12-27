@@ -364,7 +364,8 @@ mod tests {
         let src = "他說：別再等了\n歌聲飄過長街\nI said: hold on to me\nbridge over the river\nmusic plays all night\n我們的歌\n词不达意";
         assert_eq!(cleaned(src).lines.len(), 7);
     }
-    /// Words of adverts and notices are ordinary words too. Alone they count only where notices stand.
+    /// Words of adverts and notices are ordinary words too. Alone they count only where notices
+    /// stand.
     #[test]
     fn remark_words_inside_a_song() {
         let song = "窗外的燈一盞一盞熄滅\n你的微信頭像還是那片海\n我在訂閱別人的快樂\n沒有人替我點讚\n掃碼付了兩杯咖啡\nI see you singing live tonight\nyou might also like the rain\nembed\nThe End\n他對著鋼琴說：別走\nThe music said: stay a while\n街角又換了招牌\n最後一班車開走\n剩下我和影子";

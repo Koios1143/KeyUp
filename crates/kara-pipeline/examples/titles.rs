@@ -1,15 +1,18 @@
-//! How often title and artist are read correctly out of real video titles: rules alone, and with the title model.
+//! How often title and artist are read correctly out of real video titles: rules alone, and with
+//! the title model.
 //!
 //!     cargo run -p kara-pipeline --example titles -- [--cpu] [--rules] [--search <folder>] [set.json]
 //!
-//! The model comes from KARAOKE_MODELS and must be installed. Groups in `titles.json`: `a` and `b` were looked at while
-//! the prompt was written, `c` was added after that, `d` after the prompt was final and the rules were last changed.
-//! With `--search <folder>` the names are looked up at the lyrics sources, as an import does before it listens to
-//! anything: how often is the right song found, how often is it first, and how often is the first of the three
-//! suggestions right. Results are kept in the folder, searches are 6 s apart, and the first rate limit ends the run.
-//! Then: for how many titles would the import store a wrong artist, whatever the length of the recording?
-//! QQ Music is not asked: it refuses after a handful of searches.
-//! In `artists`, `null` means that naming nobody is right too; an empty list means that the text names nobody.
+//! The model comes from KARAOKE_MODELS and must be installed. Groups in `titles.json`: `a` and `b`
+//! were looked at while the prompt was written, `c` was added after that, `d` after the prompt was
+//! final and the rules were last changed. With `--search <folder>` the names are looked up at the
+//! lyrics sources, as an import does before it listens to anything: how often is the right song
+//! found, how often is it first, and how often is the first of the three suggestions right. Results
+//! are kept in the folder, searches are 6 s apart, and the first rate limit ends the run. Then: for
+//! how many titles would the import store a wrong artist, whatever the length of the recording? QQ
+//! Music is not asked: it refuses after a handful of searches.
+//! In `artists`, `null` means that naming nobody is right too; an empty list means that the text
+//! names nobody.
 
 use anyhow::ensure;
 use futures_util::{StreamExt, stream};
@@ -266,7 +269,8 @@ async fn search(
         }
         rows.push((&c.g, row));
         kept.push(serde_json::json!({ "title": c.title, "uploader": c.uploader, "read": [read.title, read.artist], "artists": singers, "found": found.candidates.iter().map(|x| (x.origin, &x.title, &x.artist, x.duration_ms)).collect::<Vec<_>>() }));
-        // The recording is as long as any of the entries: is there one for which a wrong artist would be stored?
+        // The recording is as long as any of the entries: is there one for which a wrong artist
+        // would be stored?
         let mut stored: Vec<(u32, String, String)> = vec![];
         for d in found.candidates.iter().filter_map(|x| x.duration_ms) {
             if let Some((t, a, _)) = naming::confirmed(&port, &about, &read, &found.candidates, d)
