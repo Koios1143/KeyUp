@@ -1,5 +1,5 @@
 import { BASE, del, get, patch, post, put, request, tagged, type Page } from './client';
-import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelOptions, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, SearchHit, ServerInfo, Song, Stage } from './types';
+import type { ApiError, AppSettings, ArchiveInfo, AudioDevice, Backgrounds, Badge, Chart, ConfirmRequest, ConfirmResult, ExportOptions, F0Track, HardwareInfo, ImportJob, ImportMode, DownloadPlan, Lang, ImportRequest, LyricConflict, LyricSearch, LyricSearchResult, Me, ModelAnswer, ModelInfo, ModelOptions, OnDuplicate, Performance, PlanRequest, Playlist, PlaylistItem, Profile, ProfileStats, Room, RoomMode, Scenario, Scenes, SceneSettings, SearchHit, ServerInfo, Song, Stage } from './types';
 import type { Take } from './types/Take';
 import type { TakeDelay } from './types/TakeDelay';
 import type { TakeMix } from './types/TakeMix';
@@ -29,6 +29,9 @@ export const api = {
   info: () => get<ServerInfo>('/info'),
   hardware: () => get<HardwareInfo>('/hardware'),
   settings: () => get<AppSettings>('/settings'),
+  scenes: () => get<Scenes>('/settings/scenes'),
+  /** `adjust`：切換時順便改的項目；`reset`：用預設值，不用上次的。 */
+  switchScene: (scenario: Scenario, o: { adjust?: Partial<SceneSettings>; reset?: boolean } = {}) => post<AppSettings>('/settings/scenes', { scenario, ...o }),
   patchSettings: (p: unknown) => patch<AppSettings>('/settings', p),
   setup: (b: { scenario: Scenario; owner: { name: string; pin?: string }; library_path?: string; tier: string; languages?: Lang[]; setup_code?: string }) => post<{ token: string; settings: AppSettings }>('/setup', b),
 

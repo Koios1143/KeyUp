@@ -5,6 +5,7 @@
   import { session } from '@/lib/state/session.svelte';
   import { socket } from '@/lib/state/socket';
   import { glide } from '@/lib/ui/motion';
+  import Current from '@/lib/scene/Current.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import { markOf } from '@/lib/ui/card/color';
   import { patternUrl } from '@/lib/ui/card/pattern';
@@ -73,7 +74,7 @@
             {#if stats.songs_sung}<p class="facts num"><span>{t('profile.page.songs', { n: stats.songs_sung })}</span><span>{t('profile.page.unique', { n: stats.unique_songs })}</span><span>{time}</span>{#if stats.average_score}<span>{t('profile.page.average', { n: stats.average_score.toFixed(1) })}</span>{/if}{#if stats.streak_days > 1}<span><Flame size={17} />{t('profile.page.streak', { n: stats.streak_days })}</span>{/if}</p>{/if}{/if}
           {#if p.bio}<p class="bio">{p.bio}</p>{/if}
           {#if loved}<a class="love" href="/songs/{loved.id}"><Heart size={17} fill="currentColor" aria-label={t('profile.page.favorite')} /><span class="cut">{loved.title}　{loved.artist}</span></a>{/if}
-          {#if mine}<div class="act"><Button onclick={() => { editing = true; scrollTo({ top: 0 }); }}><Pencil size={18} />{t('profile.page.edit')}</Button><Button variant="ghost" onclick={() => document.getElementById('prefs')?.scrollIntoView({ behavior: glide() })}>{t('profile.page.settings')}</Button></div>{/if}
+          {#if mine}<div class="act"><Button onclick={() => { editing = true; scrollTo({ top: 0 }); }}><Pencil size={18} />{t('profile.page.edit')}</Button><Button variant="ghost" onclick={() => document.getElementById('prefs')?.scrollIntoView({ behavior: glide() })}>{t('profile.page.settings')}</Button></div>{#if session.isOwner}<div class="scene"><Current /></div>{/if}{/if}
         </div></header>
 
       <div class="wrap body">
@@ -118,6 +119,7 @@
   header { display: grid; grid-template-columns: minmax(0, calc(640px * var(--scale))) minmax(280px, 1fr); align-items: center; gap: clamp(28px, 4.5vw, 72px); padding-top: calc(var(--nav-h) + clamp(32px, 8dvh, 96px)); } header :global(.card) { width: 100%; box-shadow: 0 24px 60px rgb(0 0 0 / .45); } .intro { display: grid; gap: 14px; justify-items: start; text-shadow: 0 1px 14px rgb(0 0 0 / .7); }
   .xp { width: 100%; max-width: 440px; } .xp p { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; } .xp b { font-size: var(--t-lg); font-weight: 900; } .xp span { color: var(--ink-2); } .track { display: block; height: 6px; border-radius: 3px; background: var(--fill-3); overflow: hidden; } .track i { display: block; height: 100%; border-radius: 3px; background: var(--me); }
   .facts { display: flex; flex-wrap: wrap; gap: 4px 20px; color: var(--ink); } .facts span, .love { display: flex; align-items: center; gap: 6px; } .bio { max-width: 56ch; color: rgb(255 255 255 / .84); overflow-wrap: anywhere; white-space: pre-line; } .love { max-width: 100%; font-weight: 700; min-height: 44px; margin: -6px 0; } .act { display: flex; gap: 8px; margin-top: 6px; }
+  .scene { display: none; } @media (max-width: 759px) { .scene { display: block; } }
   .edit { padding-top: calc(var(--nav-h) + 48px); } .body { padding-top: clamp(48px, 8dvh, 88px); } section + section { margin-top: 56px; padding-top: 48px; border-top: 1px solid var(--line); } h2 { margin-bottom: 18px; } .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 56px clamp(40px, 6vw, 96px); }
   .more { margin: 8px 0 0 -20px; } .rt { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-top: 16px; } .rt b { font-size: var(--t-lg); } .none > :global(div) { min-height: 26vh; } .wait { min-height: 60vh; }
   .guest { display: flex; align-items: center; justify-content: space-between; gap: 24px 48px; } .guest h2 { margin-bottom: 6px; } .guest p { max-width: 62ch; }

@@ -13,6 +13,7 @@
   import { canKeep } from '@/pages/import/allowed';
   import { reviews } from '@/pages/import/reviews.svelte';
   import { exports } from '@/lib/take/exports.svelte';
+  import Current from '@/lib/scene/Current.svelte';
   import ExportRow from './ExportRow.svelte';
   import NowBar from './NowBar.svelte';
   import UpdateSheet from './UpdateSheet.svelte';
@@ -58,6 +59,7 @@
     </nav>
     <div class="right">
       {#if !room.online && import.meta.env.MODE !== 'mock'}<span class="dim" role="status">{room.refused ? room.why : t('common.offline')}</span>{/if}
+      <Current />
       <Button href="/stage" variant="soft"><MicVocal size={20} />{t('common.open_stage')}</Button>
       {#if session.me}<a class="who" href="/me"><Avatar profile={session.me.profile} size={36} /><span class="cut">{session.me.profile.name}</span></a>
       {:else}<Button href="/login" variant="ghost">{t('common.sign_in')}</Button>{/if}
@@ -86,6 +88,7 @@
   i.dot { min-width: 8px; width: 8px; height: 8px; padding: 0; background: var(--accent); vertical-align: 6px; }
   .right { display: flex; align-items: center; gap: 16px; }
   .who { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; max-width: 200px; }
+  /* 導覽列不夠寬時只留圖示，名稱仍會朗讀。 */ @media (min-width: 760px) and (max-width: 1119px) { .right :global(.nm) { display: none; } } @media (min-width: 760px) and (max-width: 959px) { .who span { display: none; } }
   .logo { display: none; } @media (min-width: 1024px) { .logo { display: grid; place-items: center; margin: 0 14px; } }
   .tabs { display: none; }
   @media (max-width: 759px) {

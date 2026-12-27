@@ -5,6 +5,7 @@
   import { api, ApiFail, compute, extraHeaders, get, post, setToken, type AppSettings, type ComputeJob, type DownloadPlan, type HardwareInfo, type Lang, type ModelOptions, type PresetId, type Scenario } from '@/lib/api';
   import { monitorFor, uses, wiringPatch, type EffectsBy, type Wiring } from '@/lib/audio/wiring';
   import { lang as language, LANGUAGES, t } from '@/lib/i18n';
+  import { SCENES } from '@/lib/scene/scene';
   import { prefs } from '@/lib/state/prefs.svelte';
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
@@ -80,7 +81,7 @@
   /** 配對要等帳號建立後才能進行，這裡只檢查格式。兩欄都留空表示之後再連。 */
   function hostOk(h: Host, used: boolean) { h.addrError = h.codeError = null; if (!used || (!h.addr.trim() && !h.code.trim())) return true; const u = hostUrl(h.addr); h.addrError = 'error' in u ? t(`settings.compute.url_${u.error}`) : null; h.codeError = /^\d{6}$/.test(h.code.trim()) ? null : t('settings.compute.code_bad'); return !h.addrError && !h.codeError; }
   async function join(h: Host, jobs: ComputeJob[]) { const u = hostUrl(h.addr); if (!h.addr.trim() || 'error' in u) return; try { paired.push((await compute.pair(u.url, h.code.trim(), jobs)).name); } catch { pairFailed = true; } }
-  const native = $derived(d.scenario === 'console' ? !!session.info?.native_audio || status?.scenario !== 'console' : !!session.info?.native_audio && status?.scenario === 'personal'), web = $derived(devices.access === 'granted' ? devices.webId(d.mic || devices.inputs[0]?.id) : null);
+  const native = $derived(d.scenario === 'friends' ? false : d.scenario === 'console' || d.scenario === 'party' ? !!session.info?.native_audio || status?.scenario !== 'console' : !!session.info?.native_audio && status?.scenario === 'personal'), web = $derived(devices.access === 'granted' ? devices.webId(d.mic || devices.inputs[0]?.id) : null);
   const urls = $derived([...(session.info?.secure_urls ?? []), ...(session.info?.urls ?? [])].filter((u) => !u.includes('//localhost'))), phoneUrl = $derived((session.info?.urls.find((u) => !u.includes('//localhost')) ?? urls[0] ?? '') + (room.room?.code ? `/r/${room.room.code}` : ''));
 
   $effect(() => { const s = { ...$state.snapshot(d), hadPin: d.hadPin || !!pin }; try { sessionStorage.setItem(KEY, JSON.stringify(s)); } catch { /* 無法保存時重新整理會從頭開始 */ } });
@@ -172,7 +173,7 @@
         <div class="narrow code"><Field label={t('setup.code.label')} bind:value={d.setupCode} error={wrong} maxlength={12} autocapitalize="characters" autocomplete="one-time-code" spellcheck="false" /><Button variant="primary" {busy} disabled={!d.setupCode.trim()} onclick={enter}>{t('setup.code.go')}</Button></div>
       {:else if d.step === 'scenario'}
         {@render title(t('setup.scenario.title'), t('setup.scenario.hint'))}
-        <div class="big"><Choice label={t('setup.scenario.title')} value={d.scenario} options={(['console', 'personal', 'server'] as Scenario[]).map((v) => ({ value: v, label: t(`setup.scenario.${v}.l`), hint: t(`setup.scenario.${v}.h`) }))} onchange={(v) => (d.scenario = v)}>{#snippet extra(v)}<small class="need"><span>{t('setup.scenario.needs')}</span>{t(`setup.scenario.${v}.n`)}</small>{/snippet}</Choice></div>
+        <div class="big five"><Choice label={t('setup.scenario.title')} value={d.scenario} options={SCENES.map((v) => ({ value: v, label: t(`scene.name.${v}`), hint: t(`scene.about.${v}`) }))} onchange={(v) => (d.scenario = v)}>{#snippet extra(v)}<small class="need"><span>{t('setup.scenario.needs')}</span>{t(`scene.needs.${v}`)}</small>{/snippet}</Choice></div>
         {#if status?.code && urls.length}<details><summary>{t('setup.code.other')}</summary><p class="dim">{t('setup.code.other_hint', { url: urls[0], code: status.code })}</p></details>{/if}
       {:else if d.step === 'split'}
         {@render title(t('setup.split.title'), t('setup.split.hint'))}
@@ -209,7 +210,7 @@
         {#if urls.length}<div class="qr"><Qr text={phoneUrl} size={220} /><div><p>{t('setup.done.hint')}</p><p class="dim">{t('setup.done.url')}</p><p class="url num">{phoneUrl}</p><Button onclick={() => copy(phoneUrl)}><Copy size={18} />{t('settings.copy')}</Button></div></div>{/if}
         {#each paired as name (name)}<p class="ok">{t('settings.compute.paired', { name })}</p>{/each}{#if d.split && (d.openLibrary || d.openWork)}<p>{t('setup.done.open')} <a href="/settings/share?f=share_code" onclick={(e) => { e.preventDefault(); leave('/settings/share?f=share_code'); }}>{t('settings.section.share')}</a></p>{/if}{#if pairFailed}<p class="warn">{t('setup.done.pair_failed')} <a href="/settings/share" onclick={(e) => { e.preventDefault(); leave('/settings/share'); }}>{t('settings.section.share')}</a></p>{/if}
         {#if d.ids.length}<Getting ids={d.ids} onleave={leave} />{/if}
-        <div class="end">{#if songs}<Button variant="primary" onclick={() => leave('/')}>{t('setup.done.songs')}</Button><Button onclick={() => leave('/import')}>{t('setup.done.import')}</Button>{:else}<Button variant="primary" onclick={() => leave('/import')}>{t('setup.done.import')}</Button><Button onclick={() => leave('/')}>{t('setup.done.songs')}</Button>{/if}</div>
+        <div class="end">{#if songs}<Button variant="primary" onclick={() => leave('/')}>{t('setup.done.songs')}</Button><Button onclick={() => leave('/import')}>{t('setup.done.import')}</Button>{:else}<Button variant="primary" onclick={() => leave('/import')}>{t('setup.done.import')}</Button><Button onclick={() => leave('/')}>{t('setup.done.songs')}</Button>{/if}{#if d.scenario === 'friends'}<Button onclick={() => leave('/room')}>{t('link.friends.to_room')}</Button>{/if}</div>
       {/if}
     </div>{/key}
 
@@ -226,6 +227,7 @@
   .logo { display: flex; align-items: center; gap: 14px; justify-content: space-between; margin-bottom: 14px; } .more { margin-right: auto; }
   h1 { font-size: clamp(28px, 4.4vw, 40px); outline: 0; } h2 { font-size: var(--t-lg); } .hint, .warn { text-wrap: pretty; } .hint { color: var(--ink-2); max-width: 56ch; margin-bottom: 10px; } .small { font-size: var(--t-xs); margin: 2px 0 8px; }
   .big { font-size: 18px; } .big :global(b) { font-size: 20px; } .big :global(small) { font-size: 16px; } .big :global(label) { padding-block: 18px; } .need { color: var(--ink) !important; margin-top: 6px; } .need span { color: var(--ink-2); margin-right: 10px; }
+  .five :global(label) { padding-block: 9px; } .five .need { margin-top: 0; }
   .wire { display: grid; gap: 6px; margin-bottom: 10px; } .wire > :global([role='radiogroup']) { margin: 0; } .narrow { display: grid; gap: 24px; max-width: 460px; } .code { justify-items: start; } .code > :global(div) { width: 100%; } .code :global(input) { font-size: 24px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; } .f { display: grid; gap: 10px; justify-items: start; } .f > :global(.m) { width: 100%; } .f b { font-weight: 700; } details p { padding: 8px 0; } summary { cursor: pointer; color: var(--ink-2); min-height: 44px; display: flex; align-items: center; text-decoration: underline; text-underline-offset: 4px; }
   .job { display: grid; gap: 10px; justify-items: start; } .job > :global(.narrow) { width: 100%; } .job > :global(label), .job > :global(.row) { width: 100%; } .job .small { margin: 0; }
   .hw { font-weight: 700; display: flex; flex-wrap: wrap; gap: 2px 18px; } section { margin-top: 18px; padding-top: 22px; border-top: 1px solid var(--line); } .chips { display: flex; flex-wrap: wrap; gap: 8px; } .chips :global([aria-pressed='false']) { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink-3); } .ok { color: var(--good); } .warn { color: var(--warn); margin-top: 6px; max-width: 60ch; }
@@ -233,7 +235,7 @@
   .qr { display: flex; flex-wrap: wrap; align-items: center; gap: 28px; margin: 8px 0 14px; } .url { font-size: 22px; font-weight: 700; overflow-wrap: anywhere; margin: 2px 0 14px; } .end { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
   footer { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 10px; padding: 16px 0 calc(20px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 26%); } .err { flex: 1 1 100%; color: var(--bad); }
   @media (min-width: 2200px) { main { zoom: 1.6; min-height: calc(100dvh / 1.6); } }
-  /* 手機橫放：三個用途並排，不用捲動就能比較。 */
+  /* 手機橫放：用途三個一列，不用捲動就能比較。 */
   @media (min-width: 620px) and (max-height: 520px) { main { max-width: 1000px; padding: calc(8px + env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 0 max(20px, env(safe-area-inset-left)); } .body { position: relative; padding: 8px 0 12px; gap: 6px; } .logo { position: absolute; right: 0; top: 14px; margin: 0; } h1 { font-size: 26px; } .hint { margin-bottom: 4px; } .big :global([role='radiogroup']) { grid-template-columns: repeat(3, minmax(0, 1fr)); } .big { font-size: 16px; } .big :global(b) { font-size: 17px; } .big :global(small) { font-size: 14px; } .big :global(label) { padding-block: 12px; gap: 10px; } footer { padding: 10px 0 calc(10px + env(safe-area-inset-bottom)); } }
   @media (max-width: 759px) { footer > :global(button) { flex: 1; } .end > :global(button) { flex: 1 1 100%; } }
 </style>

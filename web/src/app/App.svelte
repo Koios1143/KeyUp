@@ -20,6 +20,7 @@
   import { watchExports } from '@/lib/take/exports.svelte';
   import { watchSwitches } from './switches.svelte';
   import { go, router } from './router.svelte';
+  import { firstPage } from './start';
   import Shell from './Shell.svelte';
 
   let Page = $state.raw<Component<{ params: Record<string, string> }> | null>(null);
@@ -33,7 +34,7 @@
   $effect.pre(() => { document.documentElement.lang = words.id; document.querySelector('link[rel="manifest"]')?.setAttribute('href', manifest(words.id)); });
   const boot = () => session.load().then(() => {
     if (session.failed) return;
-    if (session.info && !session.info.setup_done && router.path !== '/setup') go('/setup', true);
+    if (session.info && !session.info.setup_done && router.path !== '/setup') go('/setup', true); else firstPage();
     if (import.meta.env.MODE !== 'mock') room.start();
   });
   boot();
