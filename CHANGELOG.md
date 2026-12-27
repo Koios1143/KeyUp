@@ -4,6 +4,8 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-28
+
 ### Added
 - Guides for contributors and maintainers, a security policy, this changelog and a [list of all models](docs/MODELS.md).
 
@@ -160,7 +162,8 @@ Most of 0.2.7 was made by [@Koios1143].
 
 The first public release.
 
-[Unreleased]: https://github.com/owenliu0924/KeyUp/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/owenliu0924/KeyUp/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/owenliu0924/KeyUp/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/owenliu0924/KeyUp/compare/v0.2.7...v0.3.0
 [0.2.7]: https://github.com/owenliu0924/KeyUp/compare/v0.2.6...v0.2.7
 [0.2.6]: https://github.com/owenliu0924/KeyUp/compare/v0.2.5...v0.2.6

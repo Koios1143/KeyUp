@@ -148,7 +148,7 @@ Bug reports, fixes, translations and skins are welcome. [CONTRIBUTING.md](CONTRI
 Pitch detection, scoring, echo cancelling and howling suppression were measured with recordings and simulated rooms. Not tested yet:
 
 - Amplifiers, mixers and speakers in a real room
-- Phones as microphones
+- Phones as microphones, and iPhones in general
 - The macOS desktop app, Linux distributions other than Arch, and the Docker image
 - A complete install on a clean computer
 
