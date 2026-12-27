@@ -1,5 +1,5 @@
 /** 設定、模型、裝置、匯入、首次設定的示範資料。網址可加 ?setup（首次設定）、?code（需要設定碼，正確值 ABCD2345）、?native（原生音訊）、?nogpu、?sysfail（設定讀取失敗）、?many（56 個匯入工作）、?confirm（等待核對的歌，見 mock-confirm）、?host（已連接運算主機；配對碼正確值 123456）、?tools（搜尋前要先下載工具）、?need（3 首缺少模型的歌）、?hostdown（運算主機連不上）、?hosts（三台處理主機，其中一台連不上）、?library（已連接歌曲庫；加 =on_demand 為點歌時才下載）。 */
-import { ApiFail, type AppSettings, type ArchiveInfo, type ComputeLibrary, type ComputeShare, type ComputeStatus, type ComputeSync, type LibraryDownload, type ConfirmRequest, type LyricSearch, type AudioDevice, type ErrorCode, type HardwareInfo, type ImportJob, type ImportRequest, type Me, type ModelInfo, type PlanRequest, type Playlist, type PlaylistItem, type Profile, type SearchHit, type ServerInfo, type Song, type Stage } from '@/lib/api';
+import { ApiFail, type AppSettings, type ArchiveInfo, type ComputeLibrary, type ComputeShare, type ComputeStatus, type ComputeSync, type LibraryDownload, type LinkStatus, type ConfirmRequest, type LyricSearch, type AudioDevice, type ErrorCode, type HardwareInfo, type ImportJob, type ImportRequest, type Me, type ModelInfo, type PlanRequest, type Playlist, type PlaylistItem, type Profile, type SearchHit, type ServerInfo, type Song, type Stage } from '@/lib/api';
 import { DEFAULT_PREFS } from '@/lib/state/prefs.svelte';
 import { room } from '@/lib/state/room.svelte';
 import { socket } from '@/lib/state/socket';
@@ -28,7 +28,10 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
     models: { tier: 'auto', languages: ['zh', 'ja', 'ko', 'en'], overrides: {}, start_vram_mb: null, wait_for_vram: true, parallel_jobs: 1, mirror: null, split_backing: true, read_titles: true, compute_hosts: [], prefer_hosts: true }, network: { port: 7800, lan: true, https: 'self_signed', https_port: 7843, cert_path: null, key_path: null, public_url: null, ice_servers: [] },
     import: { max_video_height: 1080, keep_original_audio: true, lyric_providers: ['lrclib', 'amll', 'netease', 'qq', 'kugou'], cookies_file: null, proxy: null, storage_limit_gb: null, confirm: 'always', mode: 'full' }, party: { fair_queue: true, can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_sing: 'everyone', can_clear: 'members', can_lock: 'members', can_once: 'everyone', can_import: 'members', start_countdown_s: 4, host_name: 'KeyUp', singer_defaults: { guide_level: 0.15, fill_in: false }, allow_duplicates: true, max_per_person: null, max_queue: 20, max_list_songs: 5, max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: 'full', stage_tuning: 'person' },
   };
-  let cur = s;
+  let cur = s, invite: LinkStatus = { state: 'off', changed: false };
+  // ?link：邀請連結已建立；?linkfail：建立失敗；?own：設定了自己的網址
+  if (flag('link')) { invite = { state: 'ready', url: 'https://quiet-river-song-lamp.trycloudflare.com', changed: false }; info.link = invite.url; } if (flag('linkfail')) invite = { state: 'failed', problem: 'blocked', changed: false };
+  if (flag('own')) { cur.network.public_url = 'https://sing.example.com'; if (!flag('ownwait')) info.own_url = cur.network.public_url; }
   /** 像伺服器一樣把設定的改變通知每個開著的頁面，其他分頁也收得到。?far：這個分頁當作手機，主機關閉遙控時會被請出。 */
   const spread = () => {
     info.features = cur.features; info.urls = cur.network.lan ? ['http://192.168.1.20:7800', 'http://karaoke.local:7800'] : ['http://localhost:7800']; info.secure_urls = cur.network.lan && cur.network.https !== 'off' ? ['https://192.168.1.20:7843'] : [];
@@ -107,6 +110,8 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
 
   return async (method: string, p: string, q: URLSearchParams, body: unknown): Promise<unknown> => {
     const id = decodeURIComponent(p.split('/')[2] ?? '');
+    if (p === '/link') { if (method === 'POST') invite = (body as { download?: boolean }).download ? { state: 'ready', url: 'https://quiet-river-song-lamp.trycloudflare.com', changed: false } : { state: 'needs_download', changed: false, tool: { id: 'cloudflared', kind: 'tool', name: 'cloudflared', tasks: [], languages: [], bytes: 56006800, approximate: false, license: 'Apache-2.0', commercial_use: true, homepage: 'https://github.com/cloudflare/cloudflared', state: 'missing', progress: 0 } }; else if (method === 'DELETE') invite = { state: 'off', changed: false }; info.link = invite.url ?? null; return invite; }
+    if (p === '/link/check') return { url: cur.network.public_url ?? '', latency_ms: 48 };
     if (p === '/setup' && method === 'GET') return { setup_done: info.setup_done, allowed: !code, code: code ? null : 'ABCD2345', scenario: 'personal', library_path: null };
     if (p === '/setup') { const b = body as { scenario: AppSettings['scenario']; owner: { name: string }; tier: AppSettings['models']['tier']; overrides?: Record<string, string>; split_backing?: boolean; languages?: AppSettings['models']['languages'] }; cur = apply(cur, { ...preset(b.scenario), setup_done: true, models: { tier: b.tier, ...(b.overrides ? { overrides: b.overrides } : {}), ...(b.split_backing === undefined ? {} : { split_backing: b.split_backing }), ...(b.languages ? { languages: b.languages } : {}) } } as Patch<AppSettings>); info.setup_done = true; info.features = cur.features; me.profile = { ...me.profile, name: b.owner.name, role: 'owner' }; return { token: 'mock', settings: cur }; }
     if (p === '/hardware') { if (code) { const h = (await import('@/lib/api/client')).extraHeaders['x-setup-code']; if (h !== 'ABCD2345') throw fail('forbidden', 403); code = false; } await new Promise((r) => setTimeout(r, 500)); return hw; }

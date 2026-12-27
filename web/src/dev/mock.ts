@@ -3,6 +3,7 @@ import { ApiFail, useMock } from '@/lib/api/client';
 import type { ImportJob, Me, Performance, Profile, ProfileStats, Room, SearchHit, ServerInfo, Song } from '@/lib/api/types';
 import { DEFAULT_PREFS } from '@/lib/state/prefs.svelte';
 import { room } from '@/lib/state/room.svelte';
+import { session } from '@/lib/state/session.svelte';
 import { roomApi, roomSend, setupRoom } from './mock-room';
 import { editorMock } from './mock-editor';
 import { mockChart, profileMock, rankOf, UNHANDLED } from './mock-profile';
@@ -97,6 +98,8 @@ export function install() {
   const r: Room = { id: 'r', code: '482715', is_local: true, shared_mic: new URLSearchParams(location.search).has('shared'), name: '客廳', history: [], queue_locked: false, can_undo: false, party: { fair_queue: true, can_skip: 'members', can_insert: 'members', can_reorder: 'members', can_control: 'members', can_sing: 'everyone', can_clear: 'members', can_lock: 'members', can_once: 'everyone', can_import: 'members', start_countdown_s: 4, host_name: 'KeyUp', singer_defaults: { guide_level: 0.15, fill_in: false }, allow_duplicates: true, max_per_person: null, max_queue: 20, max_list_songs: 5, max_song_minutes: 30, keep_requests: false, autoplay: true, show_result_ms: 12000, reactions: 'full', stage_tuning: 'person' }, mode: 'local', phase: 'singing', host: 'm1', members: profiles.map((x, i) => ({ id: `m${i + 1}`, kind: i ? 'remote' : 'stage', profile: x, mic: i < 2, connected: true, order: i }) as Room['members'][number]), queue: [item(3, profiles[1]), item(7, profiles[2]), item(12, profiles[0])], current: item(1, profiles[2]), transport: { playing: true, position_ms: 41000, at: now, rate: 1, key: 0, mix: { instrumental: 1, lead: 0.2, backing: 0.7, mic: 1 }, fill_in: true }, mics: [], phone_mics: [], feedback: { setting: null, active: [] }, revision: 1 };
   if (location.search.includes('idle')) { r.queue = []; r.current = null; r.phase = 'idle'; }
   room.room = r; room.memberId = 'm1'; room.online = true;
+  // ?new：還沒登入的朋友打開邀請連結
+  if (new URLSearchParams(location.search).has('new')) setTimeout(() => { session.me = null; }, 300);
   setupRoom(profiles, me, item); setupQueue(songs, profiles, me, item);
   if (flags.has('begin')) room.room!.members = room.room!.members.map((m) => (m.kind === 'stage' ? { ...m, kind: 'remote' } : m));
   room.send = (m) => {

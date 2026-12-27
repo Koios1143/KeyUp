@@ -11,6 +11,7 @@ export * from './compute';
 export * from './upkeep';
 export * from './backup';
 export * from './fix';
+export * from './link';
 export type * from './types';
 
 export type SongQuery = { q?: string; lang?: string; sort?: 'recent' | 'title' | 'artist' | 'played' | 'added' | 'difficulty'; filter?: 'favorites' | 'review' | 'unsung'; limit?: number; cursor?: string | null };

@@ -10,10 +10,12 @@
   import Field from '@/lib/ui/Field.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Segmented from '@/lib/ui/Segmented.svelte';
+  import Friends from '@/lib/link/Friends.svelte';
   import Renew from '../room/Renew.svelte';
   import Choice from './Choice.svelte';
   import { copy } from './copy';
   import Ice from './Ice.svelte';
+  import OwnAddress from './OwnAddress.svelte';
   import PinSheet from './PinSheet.svelte';
   import Qr from './Qr.svelte';
   import Row from './Row.svelte';
@@ -69,8 +71,9 @@
 </Row>
 
 <h3>{t('settings.net.outside_title')}</h3>
+<div class="row"><Friends quiet /></div>
 <TextRow id="public_url" value={n.public_url ?? ''} placeholder={t('settings.net.public_ph')} inputmode="url" check={(v) => (v && !/^https?:\/\/[^\s/]+/.test(v) ? t('error.invalid_input') : null)} onsave={(v) => store.save({ network: { public_url: v || null } })} />
-<details><summary>{t('settings.net.tunnel')}</summary><ol><li>{t('settings.net.tunnel_1')}</li><li>{t('settings.net.tunnel_2', { url: `http://localhost:${n.port}` })}</li><li>{t('settings.net.tunnel_3')}</li><li>{t('settings.net.tunnel_4')}</li></ol></details>
+<OwnAddress />
 
 <Ice />
 
@@ -84,5 +87,5 @@
   .join { display: flex; flex-wrap: wrap; gap: 28px; align-items: flex-start; } .join ul { flex: 1 1 260px; } li { display: flex; align-items: center; } label { flex: 1; min-height: var(--ctl); display: grid; align-items: center; padding: 0 14px; border-radius: 12px; cursor: pointer; color: var(--ink-2); } label:hover { background: var(--fill); } .on { color: var(--ink); font-weight: 700; background: var(--fill); } label:has(:focus-visible) { outline: 2px solid #fff; }
   form { display: grid; gap: 16px; margin-top: 16px; max-width: 560px; } .more { margin-top: 12px; max-width: 60ch; } .cert { margin-top: 24px; display: grid; gap: 14px; justify-items: start; } h4 { font-size: var(--t); }
   .how { display: flex; flex-wrap: wrap; gap: 24px 40px; } ol { list-style: decimal; padding-left: 1.4em; display: grid; gap: 8px; align-content: start; } ol li { display: list-item; } .how ol { flex: 1 1 300px; } .q { display: grid; gap: 8px; } .q small { font-size: var(--t-xs); color: var(--ink-2); max-width: 16em; }
-  .dl { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl); padding: 0 18px; border-radius: 99px; background: var(--fill-2); font-weight: 700; } .dl:hover { background: var(--fill-3); } summary { cursor: pointer; font-weight: 700; padding: 10px 0; } details ol { padding-bottom: 8px; }
+  .dl { display: inline-flex; align-items: center; gap: 8px; min-height: var(--ctl); padding: 0 18px; border-radius: 99px; background: var(--fill-2); font-weight: 700; } .dl:hover { background: var(--fill-3); } .row { padding: 6px 0 20px; }
 </style>
