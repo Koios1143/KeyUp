@@ -19,10 +19,10 @@ class AskAdd {
     // 聲音不在這台裝置：先問要從哪裡出來，留在主機的才接著確認與選人
     const want = { song: { id: song.id, title: song.title, away: song.away }, key: opts.key }; if (listen.unasked) { listen.gate(want, () => this.want(song, opts, run)); return; }
     const add: Ask['run'] = (who) => listen.gate(want, () => run(who));
-    if (prefs.ui.confirm_add) this.now = { song, next: !!opts.next, key: opts.key ?? null, run: add }; else { const at = performance.now(), again = this.last.id === song.id && at - this.last.at < REPEAT_MS; this.last = { id: song.id, at }; if (!again) add(); }
+    if (prefs.ui.confirm_first) this.now = { song, next: !!opts.next, key: opts.key ?? null, run: add }; else { const at = performance.now(), again = this.last.id === song.id && at - this.last.at < REPEAT_MS; this.last = { id: song.id, at }; if (!again) add(); }
   }
   /** `always` 為 true 時，以後不再詢問。 */
-  yes(always: boolean, who?: Who) { const a = this.now; if (!a) return; this.now = null; if (always) { prefs.ui.confirm_add = false; prefs.save(); } a.run(who); }
+  yes(always: boolean, who?: Who) { const a = this.now; if (!a) return; this.now = null; if (always) { prefs.ui.confirm_first = false; prefs.save(); } a.run(who); }
   no() { this.now = null; }
 }
 export const askAdd = new AskAdd();

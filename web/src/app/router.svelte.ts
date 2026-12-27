@@ -11,6 +11,7 @@ const ROUTES: [string, Loader, Chrome][] = [
   ['/songs/:id/ranking', () => import('@/pages/leaderboard/Page.svelte') as never, 'full'],
   ['/playlists', () => import('@/pages/playlists/Page.svelte') as never, 'full'],
   ['/playlists/:id', () => import('@/pages/playlists/Detail.svelte') as never, 'full'],
+  ['/queue', () => import('@/pages/queue/Page.svelte') as never, 'full'],
   ['/import', () => import('@/pages/import/Page.svelte') as never, 'full'],
   ['/room', () => import('@/pages/room/Page.svelte') as never, 'full'],
   ['/r/:code', () => import('@/pages/join/Page.svelte') as never, 'bare'],
@@ -57,7 +58,7 @@ class Router {
     this.at = replace ? this.at : Math.random().toString(36).slice(2); history[replace ? 'replaceState' : 'pushState']({ k: this.at }, '', to); this.top = true; this.read();
   }
   /** 換好頁面後才捲到最上面，舊頁面淡出時不會先跳一下。 */ private top = false;
-  settle() { if (!this.top) return; this.top = false; const y = this.lists.get(this.path) ?? 0; if (y) this.restore(y); else scrollTo(0, 0); }
+  settle() { if (!this.top) return; this.top = false; /* 帶著搜尋字詞進來的是另一份清單，從頭看 */ const y = location.search ? 0 : this.lists.get(this.path) ?? 0; if (y) this.restore(y); else scrollTo(0, 0); }
   back(fallback = '/') { if (history.length > 1) history.back(); else this.go(fallback, true); }
 }
 export const router = new Router();

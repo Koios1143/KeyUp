@@ -157,7 +157,7 @@ async fn one_time_songs_leave_no_trace() {
     let body = |u: &str| { let mut b = url(u); (b["mode"], b["temporary"], b["enqueue_room"]) = (json!("simple"), json!(true), json!("local")); b };
     let job = s.post("/imports", Some(&g), body("once")).await.1;
     assert_eq!((&job["mode"], &job["temporary"], job["stages"].as_array().unwrap().iter().map(|x| x["stage"].as_str().unwrap()).collect::<Vec<_>>()), (&json!("simple"), &json!(true), vec!["fetch", "lyrics", "package"]));
-    let r = w.room("queued", |r| r["queue"].as_array().unwrap().len() == 1).await;
+    let r = w.room("queued", ready(1)).await;
     let (song, item) = (r["queue"][0]["song"].clone(), r["queue"][0]["id"].clone());
     let id = song["id"].as_str().unwrap().to_string();
     assert_eq!((&song["mode"], &song["temporary"], &r["queue"][0]["scoring"], &song["readiness"]["melody"]), (&json!("simple"), &json!(true), &json!(false), &json!(false)));
@@ -386,7 +386,7 @@ async fn sung_requests_stay_when_the_owner_says_so() {
         let job = s.post("/imports", Some(&g), b).await.1;
         ids.push(settled(&s, &job, &o).await["song_id"].as_str().unwrap().to_string());
     }
-    let r = w.room("both queued", |r| r["queue"].as_array().unwrap().len() == 2).await;
+    let r = w.room("both queued", ready(2)).await;
     let last = r["queue"].as_array().unwrap().iter().find(|i| i["song"]["id"] == ids[1].as_str()).unwrap()["id"].clone();
     // 會留下來的歌可以錄音
     w.send(json!({"type": "set_record", "item_id": last, "on": true})).await;

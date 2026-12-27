@@ -14,10 +14,10 @@ export const THEMES: Record<string, { colors: string[] }> = {
 };
 export const DEFAULT_PREFS: UiPrefs = {
   theme: { preset: 'mono', colors: THEMES.mono.colors, glass_opacity: 0.54, glass_blur_px: 34, radius_px: 10, font: 'noto-sans', density: 'normal', reduce_motion: false },
-  pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_judge: true, seconds_ahead: 6, technique_style: 'color', show_techniques: true, show_technique_count: true },
+  pitch: { style: 'line', height: 0.27, show_tail: true, show_grid: false, show_start: false, show_judge: true, seconds_ahead: 6, technique_style: 'color', show_techniques: true, show_technique_count: true },
   lyrics: { layout: 'karaoke', scale: 1, ruby: ['ja'], chinese_reading: 'zhuyin', roman: false, translation: 'zh-Hant', outline: 0, idle_opacity: 0.6 },
   stage: { backdrop: 'video', dim: 0.35, items: [], clean_video: true, subtitles: 'keep' },
-  confirm_add: true, language: null,
+  confirm_first: false, language: null,
 };
 const dark = (hex: string) => { const n = parseInt(hex.slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) < 120; };
 
@@ -49,11 +49,11 @@ class Prefs {
     this.timer = setTimeout(() => { const ui = $state.snapshot(this.ui); try { localStorage.setItem('kara_ui', JSON.stringify(ui)); } catch { /* 略 */ } if (getToken()) api.patchMe({ ui }).catch(() => {}); }, 400);
   }
   /** 還原外觀。點歌確認與語言不屬於外觀，維持原樣。 */
-  reset() { this.ui = { ...structuredClone(DEFAULT_PREFS), confirm_add: this.ui.confirm_add, language: this.ui.language }; this.save(); }
+  reset() { this.ui = { ...structuredClone(DEFAULT_PREFS), confirm_first: this.ui.confirm_first, language: this.ui.language }; this.save(); }
 }
 /** 從沒選過語言、裝置又是簡體中文時，讀音用拼音。 */
 function local(ui: UiPrefs): UiPrefs { if (!ui.language && ui.lyrics.chinese_reading === 'zhuyin' && guess(globalThis.navigator?.languages ?? []) === 'zh-Hans') ui.lyrics.chinese_reading = 'pinyin'; return ui; }
 function merge(base: UiPrefs, over: Partial<UiPrefs>): UiPrefs {
-  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics, ruby: rubyLangs(over.lyrics?.ruby) ?? [...base.lyrics.ruby] }, stage: { ...base.stage, ...over.stage }, confirm_add: over.confirm_add ?? base.confirm_add, language: over.language ?? base.language };
+  return { theme: { ...base.theme, ...over.theme }, pitch: { ...base.pitch, ...over.pitch }, lyrics: { ...base.lyrics, ...over.lyrics, ruby: rubyLangs(over.lyrics?.ruby) ?? [...base.lyrics.ruby] }, stage: { ...base.stage, ...over.stage }, confirm_first: over.confirm_first ?? base.confirm_first, language: over.language ?? base.language };
 }
 export const prefs = new Prefs();

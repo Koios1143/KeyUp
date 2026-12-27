@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ArrowLeft, ArrowUpToLine, BookmarkPlus, LibraryBig, Play, Trash2 } from '@lucide/svelte';
+  import { ArrowLeft, ArrowUpToLine, BookmarkPlus, FileMusic, Play, Trash2 } from '@lucide/svelte';
   import type { ClientMessage, QueueItem, SingerSlot } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
   import { room } from '@/lib/state/room.svelte';
@@ -11,7 +11,8 @@
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Stepper from '@/lib/ui/Stepper.svelte';
   import Toggle from '@/lib/ui/Toggle.svelte';
-  import { keepSong, mayKeep } from '@/pages/import/keep';
+  import { mayKeep } from '@/pages/import/keep';
+  import { picker } from '../lyrics/picker.svelte';
   import { hhmm } from './format';
   import { rememberCast } from './last';
   import { canScore, maxSingers, whyText } from './queue';
@@ -19,6 +20,7 @@
   import Record from './Record.svelte';
   import Relay from './Relay.svelte';
   import SharedMic from './SharedMic.svelte';
+  import KeepToggle from './KeepToggle.svelte';
   import { queue } from './state.svelte';
   import Who from './Who.svelte';
 
@@ -35,16 +37,16 @@
 </script>
 
 <div class="top" bind:this={head}><IconButton label={t('common.back')} onclick={onback}><ArrowLeft /></IconButton><h3>{t('queue.settings')}</h3></div>
-<div class="song"><Cover song={q.song} size={72} /><div><b>{q.song.title}</b><small>{q.song.artist}</small><small class="num">{[start ? t('queue.at_label', { t: hhmm(start) }) : '', q.requested_by ? t('queue.requested', { name: q.requested_by.name }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small></div></div>
+<div class="song"><Cover song={queue.songOf(q)} size={72} /><div><b>{q.song.title}</b><small>{q.song.artist}</small><small class="num">{[start ? t('queue.at_label', { t: hhmm(start) }) : '', q.requested_by ? t('queue.requested', { name: q.requested_by.name }) : ''].filter(Boolean).join(t('common.sep.comma'))}</small></div></div>
 
 <div class="act">
-  <Button disabled={!!can.playNow} onclick={() => { queue.playNow(q.id); onback(); }}><Play size={20} />{t('queue.play_now')}</Button>
+  <Button disabled={!!can.playNow || !!q.job_id} onclick={() => { queue.playNow(q.id); onback(); }}><Play size={20} />{t('queue.play_now')}</Button>
   <Button disabled={!!can.reorder || index === 0} onclick={() => { queue.move(q.id, 0); onback(); }}><ArrowUpToLine size={20} />{index === 0 ? t('queue.is_next') : t('queue.play_next')}</Button>
-  <Button variant="ghost" onclick={() => (adding = true)}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button>
+  {#if !q.job_id && !can.view}<Button variant="ghost" onclick={() => picker.open(q.song)}><FileMusic size={20} />{t('order.lyrics.title')}</Button>{/if}
+  <Button variant="ghost" disabled={!!q.job_id} onclick={() => (adding = true)}><BookmarkPlus size={20} />{t('playlists.add_to')}</Button>
   <Button variant="ghost" disabled={!!gone} onclick={onremove}><Trash2 size={20} />{t('queue.remove')}</Button>
-  <!-- 放最後：按了之後會消失，不能讓刪除移到手指底下 -->
-  {#if mayKeep(q.song)}<Button variant="ghost" onclick={() => keepSong(q.song)}><LibraryBig size={20} />{t('songs.web.keep_now')}</Button>{/if}
 </div>
+{#if mayKeep(q.song) && !room.room?.party?.keep_requests}<div class="keep"><KeepToggle {q} /></div>{/if}
 {#if why.length}<p class="why">{why.map((w) => whyText(w, room.room)).join('')}</p>{/if}
 
 <fieldset disabled={!!edit}>
@@ -66,7 +68,7 @@
 
 <style>
   .top { display: flex; align-items: center; gap: 6px; margin-left: -10px; } h3 { font-size: var(--t); font-weight: 700; } .song { display: flex; align-items: center; gap: 16px; margin: 10px 0 18px; } .song b { display: block; font-size: var(--t-lg); line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } small { display: block; font-size: var(--t-xs); color: var(--ink-2); }
-  .act { display: flex; flex-wrap: wrap; gap: 8px; } .why { margin-top: 12px; font-size: var(--t-sm); color: var(--warn); }
+  .keep { margin-top: 12px; } .act { display: flex; flex-wrap: wrap; gap: 8px; } .why { margin-top: 12px; font-size: var(--t-sm); color: var(--warn); }
   fieldset { border: 0; margin: 0; padding: 0; } fieldset:disabled { opacity: .5; } section { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); } section p { font-size: var(--t-sm); }
   .tune > div { display: flex; align-items: center; justify-content: space-between; padding: 6px 0; }
 </style>

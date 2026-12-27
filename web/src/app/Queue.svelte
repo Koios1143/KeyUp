@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { ArrowUpToLine, BookmarkPlus, Ellipsis, Lock, LockOpen, Shuffle, Trash2, Undo2, X } from '@lucide/svelte';
-  import { onMount, tick } from 'svelte';
-  import { api, ApiFail, fileUrl } from '@/lib/api';
+  import { ArrowUpToLine, BookmarkPlus, Ellipsis, Lock, LockOpen, RotateCw, Shuffle, Trash2, Undo2, X } from '@lucide/svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { api, ApiFail } from '@/lib/api';
   import type { QueueItem } from '@/lib/api/types';
   import { t } from '@/lib/i18n';
   import { mine } from '@/lib/songs/best.svelte';
@@ -17,19 +17,23 @@
   import { spatial } from '@/lib/ui/spatial';
   import Sortable from '@/pages/remote/Sortable.svelte';
   import QueueOrder from '@/pages/settings/QueueOrder.svelte';
-  import { hhmm, jobText, span } from './queue/format';
+  import { hhmm, span } from './queue/format';
   import History from './queue/History.svelte';
   import Item from './queue/Item.svelte';
   import { levelOf } from '@/pages/remote/permissions';
   import { isMine, leftMs, schedule, singerNames, whyText } from './queue/queue';
+  import { statusOf } from './queue/spots';
   import SaveForm from './queue/SaveForm.svelte';
+  import StatusLine from './queue/StatusLine.svelte';
   import { queue } from './queue/state.svelte';
+  import { picker } from './lyrics/picker.svelte';
 
-  let menu = $state(false), root = $state<HTMLElement>(), tab = $state<'waiting' | 'history'>('waiting'), open = $state<string | null>(null), ask = $state<'clear' | 'save' | null>(null), now = $state(Date.now()), left = $state(0);
+  /** `count`：外面沒有寫首數時自己寫；`item`：一開始就打開哪一首的設定。 */
+  let { count = true, item: first = null }: { count?: boolean; item?: string | null } = $props();
+  let menu = $state(false), root = $state<HTMLElement>(), tab = $state<'waiting' | 'history'>('waiting'), open = $state<string | null>(untrack(() => first)), ask = $state<'clear' | 'save' | null>(null), now = $state(Date.now()), left = $state(0);
   const list = $derived(room.queue), cur = $derived(room.room?.phase === 'result' ? null : room.current), can = $derived(queue.can), locked = $derived(room.room?.queue_locked ?? false);
   const plan = $derived(schedule(list, now, left, room.room?.party?.show_result_ms, (room.room?.party?.start_countdown_s ?? 4) * 1000)), item = $derived(open ? list.find((q) => q.id === open) : undefined), at = $derived(item ? list.indexOf(item) : -1), undoable = $derived(!!room.room?.can_undo && room.online && ((!can.reorder && !can.clear) || (!can.view && queue.acted)));
-  /** 替房間點的歌：可以唱時才會排入清單。 */
-  const coming = $derived(queue.jobs.filter((j) => (j.for_room || j.temporary || j.library_song) && !list.some((q) => q.song.id === j.song_id)));
+  const max = $derived(room.room?.party?.max_queue ?? null), full = $derived(max !== null && list.length >= max), total = $derived(max === null ? t('common.songs_count', { n: list.length }) : t('order.count', { n: list.length, m: max }));
   const clockTick = () => { now = Date.now(); left = leftMs(room.room, room.position()); };
 
   /** 評級是自己的成績，只在自己演唱的歌上顯示。 */
@@ -39,7 +43,9 @@
   // 設定中的歌已開始播或被刪除時回到清單。
   $effect(() => { if (open && !item) open = null; });
 
-  const tags = (q: QueueItem) => [plan.starts[q.id] ? hhmm(plan.starts[q.id]) : '', singerNames(q), q.relay ? t('queue.cast.relay') : '', q.key ? t('queue.key_tag', { k: keyText(q.key) }) : '', q.rate !== 1 ? t('queue.rate_tag', { n: Math.round(q.rate * 100) }) : '', q.scoring ? '' : t('queue.no_score_tag')].filter(Boolean);
+  /** 誰點的、多長，以及和平常不同的設定。開始時間放在單首設定裡。 */
+  const by = (q: QueueItem) => q.requested_by?.name ?? '', cast = (q: QueueItem) => { const n = singerNames(q); return n === by(q) ? '' : n; };
+  const tags = (q: QueueItem) => [by(q) ? t('queue.requested', { name: by(q) }) : '', q.song.duration_ms > 0 ? clock(q.song.duration_ms) : '', cast(q), q.relay ? t('queue.cast.relay') : '', q.key ? t('queue.key_tag', { k: keyText(q.key) }) : '', q.rate !== 1 ? t('queue.rate_tag', { n: Math.round(q.rate * 100) }) : '', q.scoring ? '' : t('queue.no_score_tag')].filter(Boolean);
   async function back() { const id = open; open = null; await tick(); root?.querySelector<HTMLElement>(`[data-item="${id}"]`)?.focus(); }
   function remove(q: QueueItem) { queue.remove(q.id); open = null; toast(t('queue.removed', { title: q.song.title })); }
   /** 只有擁有者能改設定。伺服器會立刻重排，可以復原。 */
@@ -64,7 +70,7 @@
     {#if tab === 'history'}<div class="hist"><History /></div>
     {:else}
       <div class="bar">
-        <p class="num">{#if list.length}<b>{t('queue.total', { n: list.length, t: span(plan.total) })}</b><small>{t('queue.ends', { t: hhmm(plan.end) })}</small>{/if}</p>
+        <p class="num">{#if list.length}{#if count}<b>{total}</b>{/if}<small>{span(plan.total)}{t('common.sep.comma')}{t('queue.ends', { t: hhmm(plan.end) })}</small>{/if}</p>
         <IconButton label={t('queue.undo')} disabled={!undoable} onclick={() => queue.undo()}><Undo2 size={21} /></IconButton>
         {#if !can.reorder}<IconButton label={t('queue.shuffle')} disabled={list.length < 2} onclick={() => room.send({ type: 'shuffle_queue' })}><Shuffle size={21} /></IconButton>{/if}
         {#if !can.save || !can.lock || !can.clear || session.isOwner}<IconButton label={t('queue.more')} onclick={() => (menu = true)}><Ellipsis size={21} /></IconButton>{/if}
@@ -78,21 +84,18 @@
       {#if cur}<div class="now"><SongLine song={cur.song} rank={rankOf(cur)} length={false} note={[room.room?.phase === 'ready' ? t('queue.ready') : room.transport?.playing ? t('queue.now') : t('queue.paused'), singerNames(cur), t('queue.left', { t: clock(left) })].filter(Boolean).join(t('common.sep.comma'))} /></div>{/if}
       {#if list.length}
         <Sortable items={list} label={(q) => t('remote.move', { title: q.song.title })} canMove={() => !can.reorder && list.length > 1} onmove={(q, to) => queue.move(q.id, to)} canRemove={(q) => !can.remove(q)} onremove={remove}>
-          {#snippet row(q, i)}{const job = $derived(queue.jobOf(q.song.id))}
+          {#snippet row(q, i)}{const job = $derived(queue.jobOf(q))}{const unsure = $derived(statusOf(q, job).kind === 'unsure')}
             <button type="button" class="open" data-item={q.id} aria-label="{t('queue.open_item', { title: q.song.title })}{t('common.sep.comma')}{tags(q).join(t('common.sep.comma'))}" onclick={() => (open = q.id)}>
-              <SongLine song={q.song} rank={rankOf(q)} note={tags(q).join(t('common.sep.comma'))} length={false}>{#if job || !q.song.readiness.playable}<small class="job num">{job ? jobText(job) : t('queue.processing')}{#if job}<i style:--p={job.progress}></i>{/if}</small>{/if}</SongLine>
+              <SongLine song={queue.songOf(q)} rank={rankOf(q)} size={56} note={tags(q).join(t('common.sep.comma'))} length={false} level={false}><StatusLine {q} {job} /></SongLine>
             </button>
+            {#if job?.state === 'failed' && q.job_id}<IconButton label={t('common.retry')} onclick={() => void queue.retry(job)}><RotateCw size={20} /></IconButton>{:else if unsure && !can.view}<span class="pick"><Button onclick={() => picker.open(q.song)}>{t('order.lyrics.title')}</Button></span>{/if}
             {#if !can.reorder && i > 0}<span class="wide"><IconButton label="{t('queue.play_next')}{t('common.sep.colon')}{q.song.title}" onclick={() => queue.move(q.id, 0)}><ArrowUpToLine size={20} /></IconButton></span>{:else if !can.reorder && list.length > 1}<span class="wide hold"></span>{/if}
             {#if !can.remove(q)}<span class="wide"><IconButton label="{t('queue.remove')}{t('common.sep.colon')}{q.song.title}" onclick={() => remove(q)}><X size={20} /></IconButton></span>{/if}
-            <span class="slim"><IconButton label={t('queue.open_item', { title: q.song.title })} onclick={() => (open = q.id)}><Ellipsis size={20} /></IconButton></span>
+            <span class={['slim', { gone: unsure }]}><IconButton label={t('queue.open_item', { title: q.song.title })} onclick={() => (open = q.id)}><Ellipsis size={20} /></IconButton></span>
           {/snippet}
         </Sortable>
-      {:else if !coming.length}<div class="none"><b>{t('queue.empty')}</b><p class="dim">{t('queue.empty_hint')}</p><Button href="/">{t('queue.to_songs')}</Button></div>{/if}
-
-      {#if coming.length}
-        <h3 class={{ first: !list.length }}>{t('queue.processing')}</h3><p class="dim hint">{t('queue.joining')}</p>
-        <ul>{#each coming as j (j.id)}<li>{#if j.thumbnail}<img src={/^(data|https?):/.test(j.thumbnail) ? j.thumbnail : fileUrl(j.song_id ?? '', j.thumbnail)} alt="" referrerpolicy="no-referrer" />{:else}<span class="ph"></span>{/if}<span class="txt"><b class="cut">{j.title}</b><small class="job num">{jobText(j)}<i style:--p={j.progress}></i></small></span></li>{/each}</ul>
-      {/if}
+      {:else}<div class="none"><b>{t('queue.empty')}</b><p class="dim">{t('queue.empty_hint')}</p></div>{/if}
+      {#if !can.view && !can.add}<div class="dock"><p class="num">{queue.left === null ? '' : queue.left ? t('order.left', { n: queue.left }) : full ? t('order.full') : t('order.left_none')}</p><Button variant="primary" href="/">{t('songs.add')}</Button></div>{/if}
     {/if}
   {/if}
 </div>
@@ -116,10 +119,10 @@
   .note { display: flex; align-items: center; gap: 12px; padding: 8px 0; font-size: var(--t-sm); color: var(--ink-2); } .note span { flex: 1; } .note b { display: block; color: var(--ink); } .note :global(svg) { flex: none; }
   .now { display: flex; align-items: center; gap: 12px; padding: 10px 0 14px; margin-bottom: 6px; border-bottom: 1px solid var(--line); }
   .open { flex: 1; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 52px; } .open:hover :global(.txt > b) { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
-  .txt { flex: 1; } .txt b, .txt small { display: block; } .job { position: relative; padding-bottom: 5px; } .job i { position: absolute; left: 0; bottom: 0; width: 100%; height: 2px; border-radius: 1px; background: linear-gradient(90deg, var(--ink) calc(var(--p) * 100%), var(--fill-2) 0); }
+
   .hold { flex: none; width: var(--ctl); }
   .queue :global(.in) { gap: 6px; } .queue :global(.grip) { margin-right: 2px; }
-  h3 { margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); font-size: var(--t); } h3.first { margin-top: 0; padding-top: 6px; border: 0; } .hint { font-size: var(--t-sm); } li { display: flex; align-items: center; gap: 12px; padding: 8px 0; } img, .ph { width: 48px; height: 48px; border-radius: var(--radius); object-fit: cover; background: var(--fill-2); flex: none; }
+  .pick :global(.b) { color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); padding: 0 16px; } .dock { position: sticky; z-index: 3; bottom: var(--dock, -24px); display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 14px calc(var(--dock-out, 24px) * -1) 0; padding: 12px var(--dock-out, 24px); background: var(--dock-bg, #111114); box-shadow: var(--dock-under, none); border-top: 1px solid var(--line); } .dock p { font-weight: 700; }
   .none { display: grid; justify-items: center; gap: 4px; padding: 48px 0; text-align: center; } .none :global(.b) { margin-top: 14px; }
-  @media (max-width: 759px) { .wide { display: none; } .queue { min-height: 62dvh; } }
+  @media (max-width: 759px) { .wide, .gone { display: none; } .queue { min-height: 62dvh; } }
 </style>

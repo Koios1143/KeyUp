@@ -22,7 +22,7 @@ fn device_of(h: &HeaderMap) -> Option<String> {
 /// 加了 Secure 的 cookie 會讓 http 那邊無法登入。
 fn proxied(app: &App, auth: &Auth) -> bool { auth.peer.secure && app.settings().network.public_url.as_deref().is_some_and(|u| u.starts_with("https")) }
 /// 只有其他裝置連得到時，才需要提醒 PIN 太短。
-fn shown(app: &App, mut me: Me) -> Me { me.pin_weak &= app.reachable(&app.settings().network); me }
+fn shown(app: &App, mut me: Me) -> Me { me.pin_weak &= app.reachable(&app.settings().network); me.profile.queue_limit = app.voices.limit(&me.profile.id); me }
 /// 登入成功：記住這台裝置。
 async fn trust_device(app: &App, h: &HeaderMap, id: &str) -> ApiResult<String> {
     let raw = device_of(h).unwrap_or_else(|| crate::util::hex(&crate::util::random_bytes::<32>()));

@@ -15,7 +15,7 @@
 6. **匯入第一首歌**：按「匯入歌曲」，貼上 YouTube 或 Bilibili 網址，或選擇電腦裡的音檔。第一次要等模型與 Python 環境下載完成，依網速可能很久。
 7. **手機點歌**：手機連到同一個 Wi-Fi，掃描畫面上的 QR 碼。
 
-不想等下載時，匯入可以選「簡易模式」：不去人聲、不評分，也不需要模型。
+不想等下載，或電腦跑不動模型時，在設定 →「匯入」開啟「簡易模式」：新加入的歌不去人聲、不評分，也不需要模型。
 
 遇到問題請看 [README 的常見問題](../README.zh-TW.md#常見問題)。
 
@@ -153,20 +153,20 @@ Wi-Fi 如果設定為「公用網路」，允許私人網路的規則不會生�
 | Arch Linux | 從原始碼建置 | 見下方 |
 | 其他 Linux | `.AppImage` | `chmod +x` 後執行；需要 WebKitGTK 4.1 |
 
-**Arch Linux**：從這份原始碼建置套件並安裝，之後由 pacman 管理。更新時先 `git pull`，再執行一次相同的指令。
+**Arch Linux**：從這份原始碼建置套件並安裝，之後由 pacman 管理，播放歌曲影片需要的 GStreamer 外掛也會一併安裝。更新時先 `git pull`，再執行一次相同的指令。
 
 ```sh
 cd packaging/arch
 makepkg -si
 ```
 
-套件會一併安裝 WebKitGTK 播放歌曲影片需要的 GStreamer 外掛。用其他方式安裝時，請自行安裝 `gst-libav` 和 `gst-plugins-bad`（Debian、Ubuntu 為 `gstreamer1.0-libav` 和 `gstreamer1.0-plugins-bad`）。找不到 H.264 解碼器時，KeyUp 會提醒。
+Arch 套件已在一台電腦（Hyprland、NVIDIA 顯示卡）上建置、安裝並實際唱過。其他版本由 GitHub Actions 設定檔產生，**尚未在實機上測試**。系統需求與畫面操作依文件撰寫，實際情況可能不同。Linux 的網頁元件對影片與音訊的支援較弱，遇到問題時請改用伺服器版加 Chromium。
 
-Wayland 不讓程式決定視窗的位置，所以舞台只有在全螢幕時才會開在你選的螢幕。
+在 Linux 上：
 
-KeyUp 不會修改防火牆。手機連不上而且 ufw 開著時，執行 `sudo ufw allow 7800/tcp` 和 `sudo ufw allow 7843/tcp`。QR 碼視窗會列出 ufw 和 firewalld 的指令。
-
-已在 Arch Linux（Hyprland）上建置並啟動，舞台也能開在第二個螢幕，但還沒有人在 Linux 上實際唱過。`.dmg`、`.deb` 和 `.AppImage` 由 GitHub Actions 設定檔產生，**尚未在實機上測試**。系統需求與畫面操作依文件撰寫，實際情況可能不同。Linux 的網頁元件對影片與音訊的支援較弱，遇到問題時請改用伺服器版加 Chromium。
+- WebKitGTK 需要 GStreamer 外掛才能播放歌曲影片：Arch 為 `gst-libav` 和 `gst-plugins-bad`，Debian、Ubuntu 為 `gstreamer1.0-libav` 和 `gstreamer1.0-plugins-bad`。找不到 H.264 解碼器時，KeyUp 會提醒。
+- Wayland 不讓程式決定視窗的位置，所以舞台只有在全螢幕時才會開在你選的螢幕。
+- KeyUp 不會修改防火牆。手機連不上而且 ufw 或 firewalld 開著時，QR 碼視窗會列出要執行的指令。
 
 ## 伺服器版
 
@@ -235,7 +235,6 @@ docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker
 
 | 方法 | 適合 | 做法 |
 |---|---|---|
-| 固定憑證 | 不想在手機安裝任何東西 | 在設定 →「網路與手機」→「HTTPS 模式」選「固定憑證」。只在第一次啟用時產生，重開或換網路都不會改變，到期（約兩年）才換。手機第一次開啟時略過瀏覽器的警告；也可以安裝憑證。要重新產生時，關閉程式並刪除 `tls/fixed.json` |
 | 內建自簽憑證 | 只在家裡使用 | 「主機接電視」與「架設伺服器」預設開啟，「自己使用」要到設定 →「網路與手機」→「HTTPS 模式」開啟。網址是 `https://<IP>:7843`。每支手機要安裝一次憑證，畫面上有步驟 |
 | Tailscale | 不想安裝憑證，或要在外面連回家 | 主機與手機都加入 Tailscale，在設定選擇 Tailscale。憑證由 Tailscale 提供 |
 | Caddy | 有自己的網域 | 見下方 |
@@ -351,7 +350,7 @@ sudo reboot
 用瀏覽器開啟就能使用。要像 App 一樣使用：
 
 - **iPhone**：Safari → 分享 → 加入主畫面。
-- **Android**：Chrome → 選單 → 加到主畫面。使用 https 網址時會安裝成 App，並出現在「分享」清單，可以從 YouTube 直接分享網址來匯入。
+- **Android**：Chrome → 選單 → 加到主畫面。使用 https 網址時會安裝成 App，並出現在「分享」清單，可以從 YouTube 直接分享網址來點歌。
 
 目前沒有 Android 或 iOS 安裝檔。原因與之後的做法見 [apps/desktop/README.md](../apps/desktop/README.md#手機-app)。
 

@@ -1,7 +1,7 @@
 # 從這份原始碼目前的 commit 建置：cd packaging/arch && makepkg -si
 # 還沒 commit 的修改不會包含在內。
 pkgname=keyup-karaoke
-pkgver=0.1.3
+pkgver=0.2.7
 pkgrel=1
 pkgdesc="Self-hosted karaoke: removes vocals, times lyrics and scores singing"
 arch=(x86_64)

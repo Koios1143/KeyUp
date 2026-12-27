@@ -54,6 +54,14 @@ host_name: string, singer_defaults: SingerDefaults, stage_tuning: StageTuning,
  */
 allow_duplicates: boolean, max_per_person?: number | null, 
 /**
+ * 待唱清單最多幾首，1–200；null 是不限。擁有者不受限制。
+ */
+max_queue?: number | null, 
+/**
+ * 一次貼上或加入整份歌單時最多幾首，1–50；null 是不限。擁有者不受限制。
+ */
+max_list_songs?: number | null, 
+/**
  * 點歌與加入新歌的長度上限，5–30 分鐘。擁有者不受限制。
  */
 max_song_minutes: number, 

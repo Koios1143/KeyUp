@@ -47,7 +47,7 @@
   let chart = $state.raw<Chart | null>(null), chartState = $state<'loading' | 'ok' | 'failed' | 'signin'>('loading'), full = $state(false), dlg = $state<HTMLDialogElement>(), micOpen = $state(router.query.get('mic') === '1'), more = $state(false), singers = $state(false), drag = $state<number | null>(null), box = $state<HTMLElement>(), lock = $state(readFlag('kara_lockscreen')), /** 這支手機要不要顯示表情按鈕 */ emoji = $state(readFlag('kara_reactions'));
   /** 接力時每個人連續的句子；分配和歌詞對不上時沒有。 */
   const turns = $derived.by(() => { const c = chart && applyPlan(chart, cur?.relay?.plan); return c && c !== chart ? turnsOf(c) : []; });
-  const lines = $derived(readable(chart)), ms = $derived(drag ?? head.ms), stage = $derived(party.stage);
+  const lines = $derived(song?.hide_lyrics ? [] : readable(chart)), ms = $derived(drag ?? head.ms), stage = $derived(party.stage);
   const phoneOn = $derived(rtc.use.phoneMic && rtc.mic === 'on' && !rtc.muted && (!rtc.direct || (rtc.direct.phase === 'live' && !rtc.direct.muted)));
   const reason = (k: 'adjust' | 'disrupt') => t(`remote.reason.${k}`, { who: t(`settings.party.level.${levelOf(room.room, k === 'adjust' ? 'can_control' : 'can_skip')}`) });
   const why = $derived(!live ? t('remote.reason.offline') : !can.control ? t('remote.reason.viewer') : null), whyTune = $derived(why ?? (can.adjust || !cur ? null : reason('adjust'))), whyPlay = $derived(why ?? (can.play ? null : reason(phase === 'result' ? 'disrupt' : 'adjust'))), whyCut = $derived(why ?? (can.disrupt ? null : reason('disrupt'))), whySing = $derived(why ?? (!cur || can.edit(cur) ? null : reason('adjust')));
@@ -101,7 +101,7 @@
       {#if song && cur && tr}
         {#if chartState === 'signin'}<div class="ly"><div class="ask"><p class="dim">{t('remote.lyrics_sign_in')}</p><Button href="/login?next=/remote">{t('common.sign_in')}</Button></div></div>
         {:else}<button type="button" class="ly" aria-label={t('remote.lyrics_open')} disabled={!lines.length} onclick={() => (full = true)}>
-          {#if lines.length}<Lyrics {lines} {ms} lang={song.lang} />{:else if chartState !== 'loading'}<p class="dim">{chartState === 'failed' ? t('remote.lyrics_failed') : t('remote.no_lyrics')}</p>{/if}
+          {#if lines.length}<Lyrics {lines} {ms} lang={song.lang} />{:else if chartState !== 'loading'}<p class="dim">{chartState === 'failed' ? t('remote.lyrics_failed') : song.hide_lyrics ? t('order.lyrics.hidden') : t('remote.no_lyrics')}</p>{/if}
         </button>{/if}
         {#if rest}<div class="jump"><Button onclick={() => cut({ type: 'seek', position_ms: rest.to })}><FastForward size={20} />{t(`common.skip_rest.${rest.kind}`)}</Button></div>{/if}
         <div class="ctl">
@@ -128,10 +128,10 @@
           {#if whyTune && !why}<p class="why dim">{whyTune}</p>{:else if whyCut && !why}<p class="why dim">{whyCut}</p>{/if}
         </div>
       {:else}
-        <div class="none"><h1>{t('remote.idle')}</h1><p class="dim">{room.queue.length ? t('remote.idle_queue', { n: room.queue.length }) : t('remote.idle_hint')}</p><div class="go">{#if room.queue.length}<Button variant="primary" disabled={!!why} onclick={() => act({ type: 'play' })}><Play size={20} fill="currentColor" />{t('remote.start_queue')}</Button>{/if}<Button variant={room.queue.length ? 'soft' : 'primary'} href="/">{t('remote.to_songs')}</Button></div></div>
+        <div class="none"><h1>{t('remote.idle')}</h1><p class="dim">{room.queue.length ? t('remote.idle_queue', { n: room.queue.length }) : t('remote.idle_hint')}</p><div class="go">{#if room.next}<Button variant="primary" disabled={!!why} onclick={() => act({ type: 'play' })}><Play size={20} fill="currentColor" />{t('remote.start_queue')}</Button>{/if}<Button variant={room.next ? 'soft' : 'primary'} href="/">{t('remote.to_songs')}</Button></div></div>
       {/if}
     </section>
-    {#if song || room.queue.length || queue.jobs.some((j) => j.temporary)}<div class="more"><section class="qbox" bind:this={box}><header><h2>{t('common.queue')}</h2><Button href="/" variant="ghost">{t('remote.to_songs')}</Button></header><Queue /></section>{#if song}<section><Mix disabled={!!whyTune} /></section>{/if}<Mics /></div>{/if}
+    {#if song || room.queue.length}<div class="more"><section class="qbox" bind:this={box}><header><h2>{t('common.queue')}</h2><Button href="/" variant="ghost">{t('remote.to_songs')}</Button></header><Queue /></section>{#if song}<section><Mix disabled={!!whyTune} /></section>{/if}<Mics /></div>{/if}
   </main>
 
   <dialog bind:this={dlg} class="full" aria-label={t('remote.lyrics')} onclose={() => (full = false)}>
@@ -147,14 +147,14 @@
   .wrong { margin: 0 0 8px calc(-20px * var(--scale)); }
   .hostmics { margin-top: 24px; border-top: 1px solid var(--line); } .hostmics :global(h2) { margin: 18px 0 4px; font-size: var(--t-lg); }
   .remote { position: relative; min-height: 100%; padding: 0 var(--gut) calc(84px + env(safe-area-inset-bottom)); overflow: clip; }
-  .bg { position: absolute; inset: 0 0 auto; height: min(62dvh, 560px); background-size: cover; background-position: center; -webkit-mask: linear-gradient(#000 45%, transparent); mask: linear-gradient(#000 45%, transparent); animation: show .5s var(--ease); } @keyframes show { from { opacity: 0; } }
-  .shade { position: absolute; inset: 0 0 auto; height: min(62dvh, 560px); background: linear-gradient(rgb(6 6 7 / .55), rgb(6 6 7 / .35) 30%, rgb(6 6 7 / .72) 75%, rgb(6 6 7 / 0)); }
-  .now { position: relative; display: flex; flex-direction: column; min-height: calc(100dvh - 72px - env(safe-area-inset-bottom)); padding: calc(8px + env(safe-area-inset-top)) 0 12px; }
+  .bg { position: absolute; inset: 0 0 auto; height: min(62svh, 560px); background-size: cover; background-position: center; -webkit-mask: linear-gradient(#000 45%, transparent); mask: linear-gradient(#000 45%, transparent); animation: show .5s var(--ease); } @keyframes show { from { opacity: 0; } }
+  .shade { position: absolute; inset: 0 0 auto; height: min(62svh, 560px); background: linear-gradient(rgb(6 6 7 / .55), rgb(6 6 7 / .35) 30%, rgb(6 6 7 / .72) 75%, rgb(6 6 7 / 0)); }
+  .now { position: relative; display: flex; flex-direction: column; min-height: calc(100svh - 72px - env(safe-area-inset-bottom)); padding: calc(8px + env(safe-area-inset-top)) 0 12px; }
   header { display: flex; align-items: center; gap: 6px; } header > a { flex: 1; display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; } header > a span { color: var(--ink-2); font-weight: 500; }
   .mic { position: relative; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 99px; background: rgb(255 255 255 / .16); font-weight: 700; overflow: hidden; } .mic i { position: absolute; inset: 0; background: rgb(255 255 255 / .28); transform-origin: bottom; transition: transform .09s linear; } .mic :global(svg), .mic span { position: relative; } .mic.on { background: rgb(143 227 176 / .3); }
   .note { margin-top: 8px; color: var(--warn); font-size: var(--t-sm); }
-  /* 高度只看剩下的空間，不看歌詞長短，換句時整頁才不會跳動。放得下就靠下，放不下時目前這句在最上面 */
-  .ly { flex: 1; display: flex; flex-direction: column; min-height: 150px; padding: 16px 0 20px; text-align: left; overflow: hidden; contain: size; -webkit-mask: linear-gradient(transparent, #000 16px, #000 calc(100% - 24px), transparent); mask: linear-gradient(transparent, #000 16px, #000 calc(100% - 24px), transparent); } .ly:disabled { cursor: default; } .ly > :global(*) { flex: none; margin-top: auto; }
+  /* 歌詞長短不同時，這一塊的高度與目前這句的位置都不能變，否則下面的按鈕會跟著上下跳。 */
+  .ly { --tall: 216px; position: relative; flex: 1; min-height: 160px; text-align: left; } .ly:disabled { cursor: default; } .ly > .dim, .ly > .ask { position: absolute; left: 0; bottom: 20px; } .ly > :global(.near) { position: absolute; inset: auto 0 12px; height: min(100% - 20px, var(--tall)); overflow: hidden; -webkit-mask: linear-gradient(#000 calc(100% - 36px), transparent); mask: linear-gradient(#000 calc(100% - 36px), transparent); }
   .ask { display: grid; justify-items: start; gap: 12px; }
   /* 疊在歌詞區的右下角，不佔高度，出現時其他按鈕才不會移動 */
   .jump { position: relative; z-index: 1; height: 0; } .jump > :global(*) { position: absolute; right: 0; bottom: 8px; background: #2c2c31; }
@@ -168,18 +168,19 @@
   .none { flex: 1; display: grid; align-content: center; justify-items: start; gap: 8px; } .go { display: flex; gap: 10px; margin-top: 14px; }
   .more { position: relative; display: grid; gap: 32px; margin-top: 20px; } .more > :global(section) { scroll-margin-top: 12px; border-top: 1px solid var(--line); padding-top: 24px; } .qbox header { justify-content: space-between; margin-bottom: 8px; } .qbox :global(.queue) { min-height: 0; } .qbox :global(.queue > .now) { display: none; } .idle .now { min-height: 48dvh; }
   .full { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: var(--bg); color: inherit; overflow: hidden; } .full[open] { animation: up .32s var(--ease); } @keyframes up { from { transform: translateY(100%); } } .fbg { position: absolute; inset: 0; opacity: .38; } .fcol { position: relative; height: 100%; max-width: 860px; margin: 0 auto; display: flex; flex-direction: column; padding: calc(8px + env(safe-area-inset-top)) var(--gut) 0; } .fcol header span { flex: 1; } .fcol b, .fcol small { display: block; } .fcol small { font-size: 14px; color: var(--ink-2); } .fly { position: relative; flex: 1; }
-  @media (max-width: 759px) and (max-height: 700px) { .play { width: 64px; height: 64px; } .react { margin-top: 6px; } .keys { margin: 4px 0 8px; } .ly { min-height: 148px; padding: 8px 0 12px; } }
+  /* 手機的分頁就有待唱清單 */ @media (max-width: 759px) { .qbox, .react .q { display: none; } }
+  @media (max-width: 759px) and (max-height: 700px) { .play { width: 64px; height: 64px; } .react { margin-top: 6px; } .keys { margin: 4px 0 8px; } .ly { min-height: 128px; } }
   @media (min-width: 760px) {
     .remote { padding-top: var(--nav-h); padding-bottom: 40px; } .bg, .shade { height: 100%; -webkit-mask: none; mask: none; } .bg { position: fixed; } .shade { position: fixed; background: linear-gradient(90deg, rgb(6 6 7 / .5), rgb(6 6 7 / .82) 60%), linear-gradient(0deg, rgb(6 6 7 / .8), transparent 60%); }
-    .now { min-height: calc(100dvh - var(--nav-h) - 40px); } .title h1 { font-size: var(--t-xl); }
+    .now { min-height: calc(100svh - var(--nav-h) - 40px); } .title h1 { font-size: var(--t-xl); }
   }
   @media (min-width: 1100px) {
     .remote:not(.idle) { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(48px, 6vw, 120px); align-items: start; } .now { position: sticky; top: var(--nav-h); max-width: 720px; } .more { margin-top: 12px; } .more section:first-child { border: 0; padding-top: 0; }
-    .ly :global(.near .l) { font-size: calc(26px * var(--scale)); } .ly :global(.near .l.on) { font-size: calc(40px * var(--scale)); } .tune { max-width: 420px; } .react .q { display: none; } .keys { max-width: 420px; }
+    .ly { --tall: calc(330px * var(--scale)); } .ly :global(.near .l) { font-size: calc(26px * var(--scale)); } .ly :global(.near .l.on) { font-size: calc(40px * var(--scale)); } .tune { max-width: 420px; } .react .q { display: none; } .keys { max-width: 420px; }
   }
   /* 手機橫放 */
   @media (min-width: 560px) and (max-height: 520px) {
     .jump { grid-area: 3 / 1; align-self: end; }
-    .now { display: grid; grid-template: auto auto minmax(0, 1fr) / 1fr 1fr; column-gap: 32px; height: calc(100dvh - var(--nav-h)); min-height: 0; padding: 0 0 8px; } .now > header { grid-area: 1 / 1; } .note { grid-area: 2 / 1; margin-top: 0; } .ly { grid-area: 3 / 1; min-height: 0; padding: 0 0 8px; } .ctl { grid-area: 1 / 2 / -1; align-self: center; } .none { grid-area: 3 / 1 / auto / -1; } .title h1 { font-size: 20px; -webkit-line-clamp: 1; line-clamp: 1; } .play { width: 60px; height: 60px; } .keys { margin: 0 0 6px; } .react { margin-top: 4px; } .tune b { display: none; } .ly :global(.near .l.on) { font-size: 24px; } .ly :global(.near .l) { font-size: 18px; }
+    .now { display: grid; grid-template: auto auto minmax(0, 1fr) / 1fr 1fr; column-gap: 32px; min-height: calc(100svh - var(--nav-h)); padding: 0 0 8px; } .now > header { grid-area: 1 / 1; } .note { grid-area: 2 / 1; margin-top: 0; } .ly { grid-area: 3 / 1; min-height: 0; } .ly > :global(.near) { inset: 0 0 auto; } .ctl { grid-area: 1 / 2 / -1; align-self: start; } .none { grid-area: 3 / 1 / auto / -1; } .title h1 { font-size: 20px; -webkit-line-clamp: 1; line-clamp: 1; } .play { width: 60px; height: 60px; } .keys { margin: 0 0 6px; } .react { margin-top: 4px; } .tune b { display: none; } .ly :global(.near .l.on) { font-size: 24px; } .ly :global(.near .l) { font-size: 18px; }
   }
 </style>

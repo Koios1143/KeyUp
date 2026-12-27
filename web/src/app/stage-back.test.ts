@@ -14,7 +14,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 describe('going back to the stage', () => {
   it('waits for 30 seconds without input', () => { const { go, off } = start(); vi.advanceTimersByTime(29_000); on.get('pointermove')!(); vi.advanceTimersByTime(29_000); expect(go).not.toHaveBeenCalled(); vi.advanceTimersByTime(1500); expect(go).toHaveBeenCalledExactlyOnceWith('/stage'); off(); });
   it('does nothing when switched off', () => { stageBack.set(false); expect(stageBack.watch({ path: () => '/', go: vi.fn() })).toBeUndefined(); expect(stageBack.ready('/')).toBe(false); });
-  it('stays on pages with unsaved work', () => { for (const p of ['/', '/songs/x', '/songs/x/ranking', '/playlists', '/playlists/y', '/remote', '/room', '/me', '/import']) expect(stageBack.ready(p), p).toBe(true); for (const p of ['/settings', '/songs/x/edit', '/stage', '/setup']) expect(stageBack.ready(p), p).toBe(false); });
+  it('stays on pages with unsaved work', () => { for (const p of ['/', '/songs/x', '/songs/x/ranking', '/playlists', '/playlists/y', '/queue', '/remote', '/room', '/me', '/import']) expect(stageBack.ready(p), p).toBe(true); for (const p of ['/settings', '/songs/x/edit', '/stage', '/setup']) expect(stageBack.ready(p), p).toBe(false); });
   it('needs a song, a wide screen and no other stage', () => {
     room.room = make({ queue: [] }); expect(stageBack.ready('/')).toBe(false); room.room = make({ members: [{ id: 'tv', kind: 'stage', connected: true }] }); expect(stageBack.ready('/')).toBe(false); room.room = make(); expect(stageBack.ready('/', false)).toBe(false);
   });

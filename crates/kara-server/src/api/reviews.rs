@@ -83,8 +83,13 @@ pub async fn search(State(app): State<AppState>, auth: Auth, Path(id): Path<Stri
 
 // ---- 曲庫裡的歌：歌詞不對 ----
 
-/// 和編輯譜面相同：成員與擁有者。
-async fn editable(app: &AppState, auth: &Auth, id: &str) -> ApiResult<Id> { let me = auth.member()?; super::songs::song(app, id).await?; Ok(me.id.clone()) }
+/// 和編輯譜面相同：成員與擁有者。訪客可以改自己點的一次性歌，曲庫的歌只能回報。
+async fn editable(app: &AppState, auth: &Auth, id: &str) -> ApiResult<Id> {
+    let me = auth.login()?;
+    let s = super::songs::song(app, id).await?;
+    if me.role == Role::Guest && s.temporary && (s.added_by.as_ref() == Some(&me.id) || app.rooms.all().iter().any(|r| r.lock().requested(id, &me.id))) { return Ok(me.id.clone()); }
+    Ok(auth.member()?.id.clone())
+}
 pub async fn song_review(State(app): State<AppState>, auth: Auth, Path(id): Path<String>) -> ApiResult<Json<SongFix>> {
     editable(&app, &auth, &id).await?;
     Ok(Json(app.services.imports.review_song(&id).await?))
@@ -101,7 +106,9 @@ async fn fixed(app: &AppState, r: FixResult) -> ApiResult<(StatusCode, Json<FixR
 }
 pub async fn fix(State(app): State<AppState>, auth: Auth, Path(id): Path<String>, Body(c): Body<ConfirmRequest>) -> ApiResult<(StatusCode, Json<FixResult>)> {
     let me = editable(&app, &auth, &id).await?;
-    let c = tidy(c)?;
+    let mut c = tidy(c)?;
+    // 接力的分句跟著歌詞；換了歌詞就對不上，等唱完再換。
+    c.now &= !app.rooms.all().iter().any(|r| r.lock().relays(&id));
     let _one = app.chart_lock.lock().await;
     let r = app.services.imports.fix_song(&id, c, Some(me)).await?;
     fixed(&app, r).await

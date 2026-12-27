@@ -1,4 +1,5 @@
 import { askAdd } from '@/app/queue/ask.svelte';
+import { ordered } from '@/app/queue/ordered.svelte';
 import { which } from '@/app/queue/which.svelte';
 import { api, ApiFail, type ErrorCode, type ImportJob, type ArchiveInfo, type ImportSource, type Lang, type ModelAnswer, type NeededItem, type OnDuplicate, type Playlist, type SearchHit, type Song } from '@/lib/api';
 import { errorText } from '@/lib/api/error';
@@ -17,7 +18,7 @@ import { guess, isArchive, listKind, listOf, merge, nameless, pair, platformOf, 
 import { isLive as live, isSimple, ready } from './progress';
 import { reviews } from './reviews.svelte';
 
-export type Draft = { key: string; name: string; kind: Platform | 'local'; url?: string; file?: File; path?: string; title: string; artist: string; lang: Lang | ''; lyrics: string; keep_video: boolean; enqueue: boolean; /** 唱完後刪除，不留在曲庫 */ once: boolean; simple: boolean; thumbnail?: string | null; /** 正在讀取影片的名稱與封面 */ peeking?: boolean; /** 曲庫已經有這首 */ song_id?: string | null; busy: boolean; sent: number; error: string | null; /** 不能匯入，只能移除 */ blocked?: boolean; /** 影片所屬的播放清單 */ list?: string | null; /** 檔名看不出是哪首歌 */ nameless?: boolean; /** 從檔名預填的內容。沒有改動就不送出，讓檔案標籤優先。 */ filled?: { title: string; artist: string } };
+export type Draft = { key: string; name: string; kind: Platform | 'local'; url?: string; file?: File; path?: string; title: string; artist: string; lang: Lang | ''; lyrics: string; keep_video: boolean; /** 處理好就排進待唱清單 */ enqueue: boolean; thumbnail?: string | null; /** 正在讀取影片的名稱與封面 */ peeking?: boolean; /** 曲庫已經有這首 */ song_id?: string | null; busy: boolean; sent: number; error: string | null; /** 不能匯入，只能移除 */ blocked?: boolean; /** 影片所屬的播放清單 */ list?: string | null; /** 檔名看不出是哪首歌 */ nameless?: boolean; /** 從檔名預填的內容。沒有改動就不送出，讓檔案標籤優先。 */ filled?: { title: string; artist: string } };
 /** 多個連結或播放清單展開後的勾選清單。 */
 export type Batch = { urls: string[]; phase: 'loading' | 'ready' | 'sending'; error: string | null; hits: SearchHit[]; missing: number };
 /** 一個 .kara 檔。 */
@@ -26,7 +27,6 @@ export type Pack = { key: string; name: string; file: File; phase: 'upload' | 'r
 export type Target = string;
 export type Site = 'youtube' | 'bilibili';
 export const codeText = errorText;
-const flag = (k: string, v?: boolean) => { try { if (v === undefined) return localStorage.getItem(k) === '1'; localStorage.setItem(k, v ? '1' : '0'); } catch { /* 略 */ } return false; };
 
 /** 匯入頁狀態。離開頁面後搜尋結果與準備清單仍保留。 */
 class Imports {
@@ -34,26 +34,17 @@ class Imports {
   drafts = $state<Draft[]>([]); jobs = $state.raw<ImportJob[]>([]); loaded = $state(false); failed = $state(false);
   /** 影片網址 → 由這個頁面建立的工作。 */
   private started = $state.raw<Record<string, string>>({}); private uploads = new Map<string, AbortController>();
-  /** 簡易模式的預設值；simples 是勾選清單中個別設定的網址。 */
-  simple = $state(flag('kara_import_simple')); simples = $state.raw<Set<string>>(new Set());
   /** 展開步驟的工作。 */
   opened = $state.raw<Set<string>>(new Set()); toggle(id: string) { const s = new Set(this.opened); if (!s.delete(id)) s.add(id); this.opened = s; }
   /** 歌詞不可靠的歌。 */
   doubt = $state.raw<Record<string, boolean>>({});
   batch = $state.raw<Batch | null>(null); picked = $state.raw<Set<string>>(new Set()); target = $state<Target>(''); /** 從歌單進來時，這次匯入的歌都加入這張歌單。 */ into = $state.raw<Playlist | null>(null); listName = $state(''); lists = $state.raw<Playlist[]>([]); packs = $state<Pack[]>([]); tidying = $state(false);
   private reading?: AbortController;
-  autoQueue = $state(flag('kara_import_queue'));
   private abort?: AbortController; private timer?: ReturnType<typeof setTimeout>; private users = 0;
   get shown() { return this.site === 'all' ? this.hits : this.hits.filter((h) => h.platform === this.site); }
   /** 目前篩選範圍內還在搜尋的平台。 */
   get waiting() { return this.pending.filter((p) => this.site === 'all' || p === this.site); }
   jobOf(url: string) { const id = this.started[url]; return id ? this.jobs.find((j) => j.id === id) : undefined; }
-  setAuto(v: boolean) { this.autoQueue = v; flag('kara_import_queue', v); }
-
-  /** 同時套用到還沒送出的歌，之後仍可個別調整。 */
-  setSimple(v: boolean) { this.simple = v; flag('kara_import_simple', v); this.drafts.forEach((d) => { if (!d.busy) d.simple = v; }); this.simples = new Set(v ? this.batch?.hits.map((h) => h.url) : []); }
-  toggleSimple(url: string) { const s = new Set(this.simples); if (!s.delete(url)) s.add(url); this.simples = s; }
-
   /** 最後一個動作是搜尋時，結果排在勾選清單與歌曲檔之前。 */
   searchFirst = $state(false);
   /** 兩個平台分開查詢（Bilibili 約 1 秒、YouTube 約 4 秒），先到的先顯示。 */
@@ -73,7 +64,7 @@ class Imports {
 
   /** 搜尋或讀取連結前要先下載的工具。同意並下載完後，從停下的地方繼續。 */
   need = $state.raw<NeededItem[]>([]); /** 下載進度；沒有在下載時為 null。 */ getting = $state<number | null>(null); /** 已經下載、正在等防毒軟體檢查；會自動繼續。 */ scanning = $state(false); private redo = new Map<string, () => unknown>();
-  private lack(e: unknown, key: string, again: () => unknown) { if (!(e instanceof ApiFail) || e.code !== 'tools_missing') return; this.redo.set(key, again); this.need = [...new Map([...this.need, ...e.items].map((i) => [i.id, i])).values()]; void this.follow(); }
+  lack(e: unknown, key: string, again: () => unknown) { if (!(e instanceof ApiFail) || e.code !== 'tools_missing') return; this.redo.set(key, again); this.need = [...new Map([...this.need, ...e.items].map((i) => [i.id, i])).values()]; void this.follow(); }
   /** 工具已經在下載（首次設定或設定頁開始的）：不必再按一次，跟著進度，完成後自動繼續。 */
   async follow() {
     if (this.getting !== null || !this.need.length) return; const ids = this.need.map((i) => i.id);
@@ -94,7 +85,7 @@ class Imports {
     } catch (e) { toast(codeText(e), 'bad'); } finally { this.getting = null; this.scanning = false; }
   }
 
-  private draft(p: Partial<Draft> & Pick<Draft, 'key' | 'name' | 'kind'>): Draft { return { title: '', artist: '', lang: '', lyrics: '', keep_video: true, enqueue: this.autoQueue, once: !canKeep(), simple: this.simple, busy: false, sent: 0, error: null, ...p }; }
+  private draft(p: Partial<Draft> & Pick<Draft, 'key' | 'name' | 'kind'>): Draft { return { title: '', artist: '', lang: '', lyrics: '', keep_video: true, enqueue: false, busy: false, sent: 0, error: null, ...p }; }
   fromHit(h: SearchHit) { return this.draft({ key: h.url, name: h.title, kind: h.platform === 'local' ? 'other' : h.platform, url: h.url, thumbnail: h.thumbnail }); }
   private push(list: Draft[]) { const seen = new Set(this.drafts.map((d) => d.key)); this.drafts = [...list.filter((d) => !seen.has(d.key)), ...this.drafts]; }
   addUrls(list: string[]) {
@@ -128,14 +119,25 @@ class Imports {
       if (d.file) { const c = new AbortController(); this.uploads.set(d.key, c); source = { type: 'upload', upload_id: (await upload(d.file, (p) => { d.sent = p; }, c.signal)).upload_id }; }
       else source = d.path ? { type: 'file', path: d.path } : { type: 'url', url: d.url! };
       const own = !d.filled || d.title !== d.filled.title || d.artist !== d.filled.artist;
-      const job = await api.importSong({ source, title: (own && d.title.trim()) || null, artist: (own && d.artist.trim()) || null, lang: d.lang || null, keep_video: d.keep_video ? null : false, lyrics: d.lyrics.trim() || null, enqueue_room: d.once ? (room.room?.id ?? 'local') : d.enqueue ? (room.room?.id ?? null) : null, mode: d.simple ? 'simple' : 'full', temporary: d.once, playlist_id: d.once ? null : (this.into?.id ?? null) });
-      if (d.enqueue || d.once) which.expect(job); else reviews.expect(job); this.put(job); if (d.url) this.started = { ...this.started, [d.url]: job.id }; this.drafts = this.drafts.filter((x) => x.key !== d.key); this.poll(); return true;
+      const job = await api.importSong({ source, title: (own && d.title.trim()) || null, artist: (own && d.artist.trim()) || null, lang: d.lang || null, keep_video: d.keep_video ? null : false, lyrics: d.lyrics.trim() || null, enqueue_room: d.enqueue ? (room.room?.id ?? null) : null, mode: 'full', temporary: false, playlist_id: this.into?.id ?? null });
+      if (d.enqueue) which.expect(job); else reviews.expect(job); this.put(job); if (d.url) this.started = { ...this.started, [d.url]: job.id }; this.drafts = this.drafts.filter((x) => x.key !== d.key); this.poll(); return true;
     } catch (e) { d.busy = false; if ((e as Error).name !== 'AbortError') { d.error = codeText(e); if (!this.drafts.some((x) => x.key === d.key)) toast(d.error, 'bad'); } return false; }
     finally { this.uploads.delete(d.key); }
   }
-  /** 點一次：唱完後刪除，可以播放時由伺服器排進目前房間。處理方式照「簡易模式」的設定。 */
+  /** 貼上的影片連結：讀到的影片當成一筆搜尋結果。 */
+  async link(q: string, url: string) {
+    this.search(''); this.searched = q; const site: Site = platformOf(url) === 'bilibili' ? 'bilibili' : 'youtube', a = (this.abort = new AbortController()); this.linkWhy = '';
+    if (platformOf(url) === 'other' && !session.isOwner) { this.linkWhy = t('import.other_owner'); return; }
+    this.pending = [site];
+    try { const r = await api.resolveLinks(url, a.signal); if (a.signal.aborted) return; this.hits = r.slice(0, 1); if (!r.length) this.linkWhy = t('order.list.none'); }
+    catch (e) { if (a.signal.aborted) return; this.lack(e, 'link', () => (a.signal.aborted ? undefined : this.link(q, url))); this.linkWhy = codeText(e); }
+    this.pending = [];
+  }
+  /** 連結讀不到的原因。 */
+  linkWhy = $state('');
+  /** 點歌：馬上排進待唱清單，準備好就能唱。唱完要不要留在曲庫，在點歌後的面板或待唱清單裡改。 */
   async playOnce(h: SearchHit) {
-    try { const job = await api.importSong({ source: { type: 'url', url: h.url }, enqueue_room: room.room?.id ?? 'local', mode: this.simple ? 'simple' : 'full', temporary: true }); this.started = { ...this.started, [h.url]: job.id }; which.expect(job); this.put(job); this.poll(); toast(t('import.once_sent', { title: h.title })); }
+    try { const job = await api.importSong({ source: { type: 'url', url: h.url }, enqueue_room: room.room?.id ?? 'local', mode: 'full', temporary: true, duration_ms: h.duration_ms ?? null, shown_title: h.title, keep: ordered.keep }); this.started = { ...this.started, [h.url]: job.id }; which.expect(job); this.put(job); this.poll(); ordered.expect(job); }
     catch (e) { toast(codeText(e), 'bad'); }
   }
   async keep(j: ImportJob) { try { await api.patchSong(j.song_id!, { temporary: false }); const n = { ...j, temporary: false }; this.put(n); toast(t('import.kept', { title: j.title })); } catch (e) { toast(codeText(e), 'bad'); } }
@@ -171,10 +173,10 @@ class Imports {
     try {
       const r = await api.resolveLinks(ask.join('\n'), a.signal); if (a.signal.aborted) return; const seen = new Set(old.map((h) => h.url)), add = [...new Map(r.filter((h) => !seen.has(h.url)).map((h) => [h.url, h])).values()];
       const single = ask.every((u) => !isList(u)); this.batch = { urls: ask, phase: 'ready', error: r.length ? null : t('import.batch.nothing'), hits: [...old, ...add], missing: single ? Math.max(0, ask.length - r.length) : 0 };
-      this.picked = new Set([...this.picked, ...add.filter((h) => !h.song_id && !tooLong(h.duration_ms)).map((h) => h.url)]); if (this.simple) this.simples = new Set([...this.simples, ...add.map((h) => h.url)]);
+      this.picked = new Set([...this.picked, ...add.filter((h) => !h.song_id && !tooLong(h.duration_ms)).map((h) => h.url)]);
     } catch (e) { if (!a.signal.aborted) this.lack(e, 'resolve', () => (this.batch && !a.signal.aborted ? this.resolve(ask) : undefined)); if (!a.signal.aborted) this.batch = { urls: ask, phase: 'ready', error: codeText(e), hits: old, missing: 0 }; }
   }
-  closeBatch() { this.reading?.abort(); this.batch = null; this.picked = new Set(); this.simples = new Set(); this.target = this.into?.id ?? ''; this.listName = ''; }
+  closeBatch() { this.reading?.abort(); this.batch = null; this.picked = new Set(); this.target = this.into?.id ?? ''; this.listName = ''; }
   /** 讀不到資訊時，單一影片的連結仍可逐一匯入。 */
   batchToDrafts() { const u = (this.batch?.urls ?? []).filter((x) => !isList(x)); this.closeBatch(); this.addUrls(u); }
   async setInto(id: string | null) { this.into = null; if (id && canKeep()) { await this.loadLists(); this.into = this.lists.find((l) => l.id === id) ?? null; } this.target = this.into?.id ?? ''; }
@@ -186,13 +188,13 @@ class Imports {
     try {
       // 建立後立刻改選這張歌單，送出失敗再試時不會重複建立。
       if (this.target === 'new') { const l = await api.createPlaylist({ name: this.listName.trim() }); this.lists = [...this.lists, l]; this.target = l.id; }
-      const once = !canKeep(), enqueue_room = once ? (room.room?.id ?? 'local') : this.autoQueue ? (room.room?.id ?? null) : null, name = this.lists.find((l) => l.id === this.target)?.name;
+      const name = this.lists.find((l) => l.id === this.target)?.name;
       // 伺服器一次最多收 200 首。中途失敗時，已送出的取消勾選，再按一次只送剩下的。
       let sent = 0;
       for (let i = 0; i < chosen.length; i += 200) {
-        const part = chosen.slice(i, i + 200), jobs = await api.importBatch(part.map((h) => ({ source: { type: 'url' as const, url: h.url }, enqueue_room, mode: this.simples.has(h.url) ? ('simple' as const) : ('full' as const), temporary: once })), this.target || null);
+        const part = chosen.slice(i, i + 200), jobs = await api.importBatch(part.map((h) => ({ source: { type: 'url' as const, url: h.url }, mode: 'full' as const, temporary: false })), this.target || null);
         if (jobs.length === part.length) this.started = { ...this.started, ...Object.fromEntries(part.map((h, n) => [h.url, jobs[n].id])) };
-        const gone = new Set(part.map((h) => h.url)); this.picked = new Set([...this.picked].filter((u) => !gone.has(u))); sent += jobs.length; jobs.toReversed().forEach((j) => { if (!enqueue_room) reviews.expect(j); this.put(j); });
+        const gone = new Set(part.map((h) => h.url)); this.picked = new Set([...this.picked].filter((u) => !gone.has(u))); sent += jobs.length; jobs.toReversed().forEach((j) => { reviews.expect(j); this.put(j); });
       }
       this.closeBatch(); this.poll();
       toast(name ? t('import.batch.sent_list', { n: sent, list: name }) : t('import.batch.sent', { n: sent })); if (sent < chosen.length) toast(t('import.batch.some_failed', { n: chosen.length - sent }), 'bad');

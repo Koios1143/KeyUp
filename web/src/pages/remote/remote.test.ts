@@ -3,6 +3,7 @@ import type { Chart, Member, QueueItem, Room } from '@/lib/api/types';
 import { chainDelays, serverIndex } from '../room/order';
 import { inviteUrl, mayRenew, readCode } from '../room/invite';
 import { currentLine, readable, untimed } from './lines';
+import { steady } from './playhead.svelte';
 import { holders } from './mics';
 import { canReact, permissions, reactionLevel } from './permissions';
 
@@ -43,6 +44,7 @@ describe('permissions mirror the server', () => {
 });
 describe('lyrics', () => {
   const line = (id: string, start: number, bg = false) => ({ id, start_ms: start, end_ms: start + 1000, background: bg, tokens: [{ text: id, start_ms: start, end_ms: start + 1000 }] });
+  it('does not go back a little while the clock is corrected', () => { expect(steady(5000, 4700, true)).toBe(5000); expect(steady(5000, 4700, false)).toBe(4700); expect(steady(5000, 4000, true)).toBe(4000); expect(steady(5000, 5040, true)).toBe(5040); expect(steady(5000, 5005, true)).toBe(5000); });
   it('filters, shifts and finds the line', () => { const l = readable({ offset_ms: 100, lines: [line('b', 5000), line('x', 1000, true), line('a', 2000)] } as unknown as Chart); expect(l.map((x) => [x.id, x.start_ms, x.tokens[0].start_ms])).toEqual([['a', 2100, 2100], ['b', 5100, 5100]]); expect([0, 1849, 1850, 4849, 4850, 9e5].map((t) => currentLine(l, t))).toEqual([-1, -1, 0, 0, 1, 1]); expect(readable([] as unknown as Chart)).toEqual([]); });
 });
 describe('untimed lyrics', () => { it('is only plain text', () => { const l = (a: number, b: number) => ({ start_ms: a, end_ms: b }); expect(untimed([l(0, 0), l(0, 0)])).toBe(true); expect(untimed([l(0, 0)])).toBe(true); expect(untimed([l(0, 900)])).toBe(false); expect(untimed([l(0, 5), l(9, 12)])).toBe(false); expect(untimed([])).toBe(false); }); });

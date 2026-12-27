@@ -12,7 +12,7 @@ const MAX_HISTORY: usize = 200;
 const HISTORY_SENT: usize = 30;
 const UNDO_STEPS: usize = 20;
 /// 復原用：操作前的順序，與這次操作拿掉的項目。
-struct Undo { by: Id, order: Vec<Id>, removed: Vec<QueueItem>, pinned: HashSet<Id> }
+struct Undo { by: Id, at: f64, order: Vec<Id>, removed: Vec<QueueItem>, pinned: HashSet<Id> }
 /// 每個人每秒最多送幾個反應，與一次可以連送幾個。
 const REACTIONS_PER_S: f64 = 8.0;
 const REACTION_BURST: f64 = 12.0;
@@ -70,13 +70,13 @@ fn agree(i: &mut QueueItem, p: &ItemPrefs, ctx: &Ctx) {
     let ids: Vec<Id> = i.singers.iter().filter_map(|s| s.profile.as_ref().map(|p| p.id.clone())).collect();
     let asked = |x: &Id| i.relay.is_some() || ctx.notes.agreed.contains(x);
     let may = |x: &Id| !p.refused.contains(x) && !ctx.notes.unknown.contains(x);
-    let record = if p.record_set { i.record } else { ctx.recording && keeps(&i.song, &ctx.party) && ids.iter().any(|x| may(x) && asked(x)) };
+    let record = if p.record_set { i.record } else { ctx.recording && keeps(i, &ctx.party) && ids.iter().any(|x| may(x) && asked(x)) };
     let out = ids.iter().filter(|x| !(may(x) && (asked(x) || p.accepted.contains(*x)))).cloned().collect();
     (i.record, i.unrecorded) = (record, out);
 }
 
-/// 點一次的歌不留紀錄，也就沒有地方放錄音；除非擁有者讓唱過的歌留在曲庫。
-fn keeps(s: &Song, party: &PartySettings) -> bool { !s.temporary || party.keep_requests }
+/// 點一次的歌不留紀錄，也就沒有地方放錄音；除非要留在曲庫。
+fn keeps(i: &QueueItem, party: &PartySettings) -> bool { !i.song.temporary || i.keep || party.keep_requests }
 
 pub type Res<T> = Result<T, ApiError>;
 fn err<T>(code: ErrorCode, m: &str) -> Res<T> { Err(ApiError::new(code, m)) }
@@ -140,6 +140,8 @@ pub struct ItemPrefs {
 pub struct Tuned { was: (Option<f32>, Option<bool>), now: (f32, bool) }
 /// 最多記住幾組歌手的調整。
 const MAX_TUNED: usize = 200;
+/// 拿掉還在準備的歌之後，這段時間內可以復原；過了就停止準備。
+const UNDO_PREPARING_MS: f64 = 60_000.0;
 /// 這首歌是誰在唱；沒有登入的人不分。
 fn who(i: &QueueItem) -> String { i.singers.iter().map(|s| s.profile.as_ref().or(i.requested_by.as_ref()).map_or("", |p| &p.id)).collect::<Vec<_>>().join(",") }
 
@@ -192,6 +194,8 @@ pub struct RoomInner {
     blocked: Vec<(String, f64)>,
     /// 沒有登入的人點的歌：成員編號與來源位址。
     origins: HashMap<Id, (Id, String)>,
+    /// 準備失敗的匯入工作。位置還留著，但是不占點歌的人的名額。
+    stuck: HashSet<Id>,
     /// 換掉的房號。原本就在裡面的人斷線後，仍能以舊房號接回來。
     pub old_codes: Vec<String>,
     /// 每個人的手機麥克風設定 (喇叭, 靜音)，手機重新接上時沿用。
@@ -224,7 +228,7 @@ impl RoomInner {
         Self {
             room: Room { party: Default::default(), feedback: Default::default(), shared_mic: false, is_local, id, code, name, mode, phase: RoomPhase::Idle, host: None, members: vec![], queue: vec![], current: None, history: vec![], queue_locked: false, can_undo: false, transport: Transport::default(), mics, phone_mics: vec![], revision: 1.0 },
             is_local, creator, conns: HashMap::new(), dirty: true, empty_since: Some(0.0), prefs: HashMap::new(), tuned: None, tuned_by: HashMap::new(), counter: 0, timer: None, hold: false, command_at: 0.0,
-            finished: HashSet::new(), results: vec![], last: None, takes: HashMap::new(), last_broadcast: 0.0, sings_at: None, borrowed: HashMap::new(), mics_dirty: false, history: vec![], undo: vec![], sung: false, cut: false, broken: false, rush: None, blocked: vec![], origins: HashMap::new(), old_codes: vec![], phones: HashMap::new(), main_left: 0, main_back: None, pinned: HashSet::new(), fair: None,
+            finished: HashSet::new(), results: vec![], last: None, takes: HashMap::new(), last_broadcast: 0.0, sings_at: None, borrowed: HashMap::new(), mics_dirty: false, history: vec![], undo: vec![], sung: false, cut: false, broken: false, rush: None, blocked: vec![], origins: HashMap::new(), stuck: HashSet::new(), old_codes: vec![], phones: HashMap::new(), main_left: 0, main_back: None, pinned: HashSet::new(), fair: None,
         }
     }
 
@@ -525,8 +529,10 @@ impl RoomInner {
         self.room.phase = RoomPhase::Idle;
         self.prune_prefs();
         let rush = rush.is_some_and(|i| self.room.queue.first().is_some_and(|q| q.id == i));
-        if self.room.queue.is_empty() || !(ctx.party.autoplay || force || rush) { return; }
-        let mut item = self.room.queue.remove(0);
+        if !(ctx.party.autoplay || force || rush) { return; }
+        // 還在準備的歌留在原來的位置，先唱後面的。
+        let Some(at) = self.room.queue.iter().position(|i| i.job_id.is_none()) else { return };
+        let mut item = self.room.queue.remove(at);
         item.scoring &= ctx.scoring;
         for u in &mut self.undo { u.order.retain(|x| *x != item.id); }
         // 導唱音量與補唱：整個舞台共用時沿用最後調的值；否則用這個人自己的，不沿用上一位的。
@@ -583,6 +589,8 @@ impl RoomInner {
         self.history.iter().filter(|h| h.item.song.id == song).map(|h| h.finished_at).reduce(f64::max)
     }
     pub fn sings(&self, song: &str) -> bool { self.room.current.as_ref().is_some_and(|i| i.song.id == song) }
+    /// 這個人點了這首，而且正在唱或在清單裡。
+    pub fn requested(&self, song: &str, who: &str) -> bool { self.room.queue.iter().chain(&self.room.current).any(|i| i.song.id == song && i.requested_by.as_ref().is_some_and(|p| p.id == who)) }
     /// 正在播放，或在待唱清單裡。
     pub fn uses(&self, song: &str) -> bool { self.room.queue.iter().chain(&self.room.current).any(|i| i.song.id == song) }
     /// 包含完整演唱紀錄的房間狀態。
@@ -723,12 +731,13 @@ impl RoomInner {
         if self.room.queue.len() >= MAX_QUEUE { return err(ErrorCode::QueueFull, "queue is full"); }
         let account = profile.is_some_and(|p| p.role == Role::Member);
         if (trusted && !account) || by.is_some_and(|b| self.is_host(b)) || profile.is_some_and(|p| p.role == Role::Owner) { return Ok(()); }
+        if ctx.party.max_queue.is_some_and(|n| self.room.queue.len() + waiting >= n as usize) { return err(ErrorCode::QueueFull, "queue is full"); }
         // 能暫停點歌的人自己不受影響，但是訪客一律要等，否則開放給所有人時等於沒有作用。
         if self.room.queue_locked && (ctx.party.can_lock == PartyLevel::Owner || !(account || by.is_some_and(|b| self.can_manage(b)))) { return err(ErrorCode::QueueLocked, "queue is locked"); }
         let who = profile.map_or("", |p| p.id.as_str());
         // 沒有登入的人可以隨意換名字，所以同一條連線、同一個位址點的都算。
         let origin = by.and_then(|b| Some((b, self.conns.get(b)?.from.as_ref()?)));
-        let mine = self.room.queue.iter().filter(|i| i.requested_by.as_ref().is_some_and(|p| p.id == who) || origin.is_some_and(|(b, from)| self.origins.get(&i.id).is_some_and(|o| o.0 == b || &o.1 == from))).count();
+        let mine = self.room.queue.iter().filter(|i| i.job_id.as_ref().is_none_or(|j| !self.stuck.contains(j))).filter(|i| i.requested_by.as_ref().is_some_and(|p| p.id == who) || origin.is_some_and(|(b, from)| self.origins.get(&i.id).is_some_and(|o| o.0 == b || &o.1 == from))).count();
         let own = ctx.voices.limit(who).filter(|_| account);
         let max = match own { Some(0) => None, Some(n) => Some(n), None => ctx.party.max_per_person };
         if let Some(max) = max && mine + waiting >= max as usize {
@@ -737,6 +746,11 @@ impl RoomInner {
             return Err(ApiError { limit: Some(LimitHit { max, personal: own.is_some(), name }), ..ApiError::new(ErrorCode::QueueLimit, text) });
         }
         Ok(())
+    }
+    /// 能不能把唱過的歌留在曲庫：主機的畫面，或能匯入到曲庫的人。
+    fn may_keep(&self, id: &str, ctx: &Ctx) -> bool {
+        let me = self.member(id).and_then(|m| m.profile.as_ref());
+        match me.map(|p| p.role) { Some(Role::Owner) => true, Some(Role::Member) => ctx.party.can_import != PartyLevel::Owner, _ => ctx.party.can_import == PartyLevel::Everyone || me.is_none() && self.is_local && self.is_host(id) }
     }
     /// 目前在房間裡、而且能點歌的某個人。
     pub fn present(&self, profile: &str) -> Option<&Member> { self.room.members.iter().find(|m| m.connected && m.kind != ClientKind::Viewer && m.profile.as_ref().is_some_and(|p| p.id == profile)) }
@@ -762,10 +776,56 @@ impl RoomInner {
         self.room.queue.insert(at, item);
         Ok(())
     }
+    // ---- 還在準備的歌 ----
+    /// 這個位置還要不要：在清單裡，或剛拿掉、還能復原。
+    pub fn wants(&self, item: &str, now: f64) -> bool {
+        self.queued(item) || self.undo.iter().any(|u| now - u.at < UNDO_PREPARING_MS && u.removed.iter().any(|i| i.id == item))
+    }
+    pub fn queued(&self, item: &str) -> bool { self.room.queue.iter().any(|i| i.id == item) }
+    /// 佔著位置的歌：(清單項目, 匯入工作)。
+    pub fn preparing(&self) -> Vec<(Id, Id)> { self.room.queue.iter().chain(self.undo.iter().flat_map(|u| &u.removed)).filter_map(|i| Some((i.id.clone(), i.job_id.clone()?))).collect() }
+    /// 沒有要準備了：位置一起拿掉，也不能復原。
+    pub fn drop_preparing(&mut self, gone: impl Fn(&QueueItem) -> bool) {
+        let n = self.room.queue.len();
+        let keep = |i: &QueueItem| i.job_id.is_none() || !gone(i);
+        self.room.queue.retain(keep);
+        for u in &mut self.undo { u.removed.retain(keep); }
+        if n != self.room.queue.len() { self.changed(); }
+    }
+    /// 準備到一半知道了更多（歌名、長度、封面），或失敗、重試。
+    pub fn prepared(&mut self, job: &str, song: &Song, failed: bool) {
+        if failed { self.stuck.insert(job.into()); } else { self.stuck.remove(job); }
+        let mut hit = false;
+        for i in self.room.queue.iter_mut().chain(self.undo.iter_mut().flat_map(|u| &mut u.removed)).filter(|i| i.job_id.as_deref() == Some(job)) {
+            // 工作不知道長度與來源時，保留點歌當下寫的。
+            let source = if song.source.url.is_none() { &i.song.source } else { &song.source };
+            let (title, artist) = if song.title.is_empty() { (&i.song.title, &i.song.artist) } else { (&song.title, &song.artist) };
+            let s = Song { title: title.clone(), artist: artist.clone(), duration_ms: if song.duration_ms == 0 { i.song.duration_ms } else { song.duration_ms }, source: source.clone(), ..song.clone() };
+            if i.song != s { i.song = s; hit = true; }
+        }
+        if hit { self.changed(); }
+    }
+    /// 可以唱了：歌放進原本的位置。點歌之後改過的調、歌手等都留著。位置已經不在時回 false。
+    pub fn fill(&mut self, item: &str, song: Song, ctx: &Ctx) -> Res<bool> {
+        let at = self.room.queue.iter().position(|i| i.id == item);
+        let Some(i) = at.map(|i| &self.room.queue[i]).or_else(|| self.undo.iter().flat_map(|u| &u.removed).find(|i| i.id == item)) else { return Ok(false) };
+        let twice = at.is_some() && !ctx.party.allow_duplicates && self.room.queue.iter().any(|x| x.id != item && x.song.id == song.id);
+        let bad = if twice { err(ErrorCode::QueueDuplicate, "song is already in the queue") } else { ctx.party.check_length(i.requested_by.as_ref(), song.duration_ms) };
+        if let Err(e) = bad { self.drop_preparing(|i| i.id == item); return Err(e); }
+        let (prefs, mode) = (self.prefs_of(item), self.room.mode);
+        for i in self.room.queue.iter_mut().chain(self.undo.iter_mut().flat_map(|u| &mut u.removed)).filter(|i| i.id == item) {
+            (i.song, i.job_id) = (song.clone(), None);
+            i.scoring &= song.mode == ImportMode::Full;
+            settle(i, &prefs, if i.singers.len() > 1 { RoomMode::Local } else { mode }, true, ctx);
+        }
+        if at.is_some() && self.room.phase == RoomPhase::Idle && ctx.party.autoplay { self.advance(ctx, false); }
+        self.changed();
+        Ok(true)
+    }
     /// 記下目前的清單，之後可以復原。
     fn remember(&mut self, by: &str, removed: Vec<QueueItem>) {
         if self.undo.len() >= UNDO_STEPS { self.undo.remove(0); }
-        self.undo.push(Undo { by: by.into(), order: self.room.queue.iter().map(|i| i.id.clone()).collect(), removed, pinned: self.pinned.clone() });
+        self.undo.push(Undo { by: by.into(), at: crate::util::now_ms(), order: self.room.queue.iter().map(|i| i.id.clone()).collect(), removed, pinned: self.pinned.clone() });
         self.room.can_undo = true;
         self.prune_prefs();
     }
@@ -834,7 +894,7 @@ impl RoomInner {
                 // 按播放可能是跳過別人的成績，或替別人開始。
                 match self.room.phase { RoomPhase::Idle | RoomPhase::Singing => {} RoomPhase::Ready => self.need_control(id, ctx)?, RoomPhase::Result => self.need_disrupt(id, ctx)? }
                 match self.room.phase {
-                    RoomPhase::Idle | RoomPhase::Result => { self.advance(ctx, true); if self.room.current.is_none() { return err(ErrorCode::NotFound, "queue is empty"); } self.start(now); }
+                    RoomPhase::Idle | RoomPhase::Result => { self.advance(ctx, true); if self.room.current.is_none() { if !self.room.queue.is_empty() { self.changed(); return err(ErrorCode::SongNotReady, "the songs in the queue are still being prepared"); } return err(ErrorCode::NotFound, "queue is empty"); } self.start(now); }
                     RoomPhase::Ready => self.start(now),
                     RoomPhase::Singing => {
                         if self.room.transport.playing { return Ok(()); }
@@ -937,6 +997,7 @@ impl RoomInner {
             M::PlayNow { item_id } => {
                 self.need(id, ctx.party.can_insert, "you cannot put songs first")?;
                 let i = self.find(&item_id)?;
+                if self.room.queue[i].job_id.is_some() { return err(ErrorCode::SongNotReady, "song is still being prepared"); }
                 // 會切掉別人正在唱的歌或成績畫面，要有切歌權限。
                 if self.room.phase != RoomPhase::Idle { self.need_disrupt(id, ctx)?; }
                 let item = self.room.queue.remove(i);
@@ -984,7 +1045,7 @@ impl RoomInner {
                 let item = self.item(&item_id)?;
                 let Some(who) = profile_id else {
                     self.need_item(id, item, ctx.party.can_control)?;
-                    if on && !keeps(&item.song, &ctx.party) { return err(ErrorCode::Conflict, "this song is deleted after singing"); }
+                    if on && !keeps(item, &ctx.party) { return err(ErrorCode::Conflict, "this song is deleted after singing"); }
                     if on && !ctx.recording { return err(ErrorCode::FeatureDisabled, "recording is disabled in settings"); }
                     // 打開的人同意錄自己，也能替他可以決定的人同意。接力裡退出的人不受影響。
                     let me = self.member(id).and_then(|m| m.profile.as_ref()).map(|p| p.id.clone()).filter(|_| item.relay.is_none());
@@ -1013,12 +1074,13 @@ impl RoomInner {
                 agree(self.item_mut(&item_id)?, &p, ctx);
                 self.changed();
             }
-            M::UpdateItem { item_id, key, rate, scoring, singers, reactions } => {
+            M::UpdateItem { item_id, key, rate, scoring, singers, reactions, keep } => {
                 let current = self.room.current.as_ref().is_some_and(|c| c.id == item_id);
                 let item = if current { self.room.current.as_ref() } else { self.room.queue.get(self.find(&item_id)?) };
                 let Some(item) = item else { return err(ErrorCode::NotFound, "queue item not found") };
                 self.need_item(id, item, ctx.party.can_control)?;
                 if rate.is_some_and(|r| !r.is_finite()) { return err(ErrorCode::InvalidInput, "bad rate"); }
+                if keep == Some(true) && !self.may_keep(id, ctx) { return err(ErrorCode::Forbidden, "you can only add songs for one time"); }
                 if let Some(s) = &singers && item.relay.is_some() && self.may_divide(&item_id).is_err() && parts(s) != parts(&item.singers) { return err(ErrorCode::Conflict, SUNG); }
                 let p = self.position(now);
                 let (prefs, mode, open) = (self.prefs_of(&item_id), self.room.mode, self.may_divide(&item_id).is_ok());
@@ -1029,6 +1091,7 @@ impl RoomInner {
                 if let Some(r) = rate { item.rate = r.clamp(0.5, 1.5); }
                 if let Some(s) = scoring { item.scoring = s; }
                 if let Some(r) = reactions { item.reactions = r; }
+                if let Some(k) = keep { item.keep = k && item.song.temporary; }
                 let recast = current && singers.is_some();
                 if let Some(s) = singers { item.singers = s; settle(item, &prefs, if item.relay.is_some() { mode } else { RoomMode::Local }, open, ctx); }
                 if current {

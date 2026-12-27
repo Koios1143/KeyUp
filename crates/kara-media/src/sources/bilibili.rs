@@ -264,6 +264,17 @@ pub(crate) fn is_bv(s: &str) -> bool {
     s.len() == 12 && s.bytes().all(|b| b.is_ascii_alphanumeric()) && s[..3].eq_ignore_ascii_case("bv1")
 }
 
+/// The path without the language in front, as in `/zh-Hant/video/BV…`, where short links can lead.
+fn segments(url: &Url) -> Option<impl Iterator<Item = &str>> {
+    let language = |s: &str| {
+        let (l, region) = s.split_once('-').unwrap_or((s, "xx"));
+        l.len() == 2 && l.bytes().all(|b| b.is_ascii_lowercase()) && (2..=4).contains(&region.len()) && region.bytes().all(|b| b.is_ascii_alphabetic())
+    };
+    let mut path = url.path_segments()?.filter(|s| !s.is_empty()).peekable();
+    path.next_if(|s| language(s));
+    Some(path)
+}
+
 fn link(url: &Url) -> Option<Link> {
     if let Some((bv, page)) = video(url) {
         return Some(Link::Video { bv, page });
@@ -273,7 +284,7 @@ fn link(url: &Url) -> Option<Link> {
     }
     let digits = |s: &str| (!s.is_empty() && s.len() <= 20 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.to_owned());
     let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
-    let path: Vec<&str> = url.path_segments()?.filter(|s| !s.is_empty()).collect();
+    let path: Vec<&str> = segments(url)?.collect();
     if let Some(id) = path.last().and_then(|p| p.strip_prefix("ml")).and_then(digits) {
         return matches!(path[0], "medialist" | "list").then_some(Link::Favourites(id));
     }
@@ -327,7 +338,7 @@ fn target(url: &Url) -> Option<Target> {
     if let Some((bv, page)) = video(url) {
         return Some(Target::new(&bv, page));
     }
-    let mut path = url.path_segments()?.filter(|s| !s.is_empty());
+    let mut path = segments(url)?;
     let id = path.next().filter(|p| *p == "bangumi").and_then(|_| path.nth(1))?;
     let ok = id.strip_prefix("ep").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
     ok.then(|| Target { id: id.to_owned(), url: format!("https://www.bilibili.com/bangumi/play/{id}") })
@@ -335,7 +346,7 @@ fn target(url: &Url) -> Option<Target> {
 
 /// BV id and the part. The app adds `p=1` to every link it shares, so that says nothing.
 fn video(url: &Url) -> Option<(String, Option<u32>)> {
-    let mut path = url.path_segments()?.filter(|s| !s.is_empty());
+    let mut path = segments(url)?;
     let page = url.query_pairs().find(|(k, _)| k == "p").and_then(|(_, v)| v.parse::<u32>().ok()).filter(|p| *p > 1);
     let name = match path.next()? {
         "video" => path.next()?,
@@ -504,6 +515,10 @@ mod tests {
         assert_eq!(t("https://m.bilibili.com/video/av43861136").unwrap().id, "BV1Fb4111732");
         assert_eq!(t("https://www.bilibili.com/video/BV1Fb4111732?p=3").unwrap(), Target { id: "BV1Fb4111732_p3".into(), url: "https://www.bilibili.com/video/BV1Fb4111732?p=3".into() });
         assert_eq!(t("https://www.bilibili.com/bangumi/play/ep12345").unwrap().id, "ep12345");
+        for lang in ["zh-Hant", "zh-CN", "en"] {
+            assert_eq!(t(&format!("https://www.bilibili.com/{lang}/video/BV1Fb4111732?p=1")).unwrap().url, "https://www.bilibili.com/video/BV1Fb4111732");
+            assert_eq!(t(&format!("https://www.bilibili.com/{lang}/bangumi/play/ep12345")).unwrap().id, "ep12345");
+        }
         for bad in ["https://www.bilibili.com/", "https://www.bilibili.com/video/BV1", "https://space.bilibili.com/123", "https://www.bilibili.com/bangumi/play/ep", "https://www.bilibili.com/bangumi/play/ep1;x"] {
             assert_eq!(t(bad), None, "{bad}");
         }
@@ -527,6 +542,8 @@ mod tests {
             ("https://www.bilibili.com/list/34?sid=12&oid=9&bvid=BV1Fb4111732", &either),
             ("https://space.bilibili.com/34/favlist?fid=12&ftype=create", &fav),
             ("https://www.bilibili.com/list/ml12", &fav),
+            ("https://www.bilibili.com/zh-Hant/list/ml12", &fav),
+            ("https://www.bilibili.com/zh-Hant/list/34?sid=12", &either),
             ("https://www.bilibili.com/medialist/detail/ml12?type=3", &fav),
             ("https://space.bilibili.com/34", &None),
             ("https://space.bilibili.com/34/favlist", &None),

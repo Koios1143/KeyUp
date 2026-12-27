@@ -8,7 +8,9 @@
   import { session } from '@/lib/state/session.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
+  import LyricPicker from './lyrics/LyricPicker.svelte';
   import ConfirmAdd from './queue/ConfirmAdd.svelte';
+  import OrderedPanel from './queue/OrderedPanel.svelte';
   import WhereSound from './queue/WhereSound.svelte';
   import WhichSong from './queue/WhichSong.svelte';
   import Toasts from '@/lib/ui/Toasts.svelte';
@@ -59,5 +61,6 @@
   </Shell>
 {/if}
 <ConfirmAdd />
-{#if session.ready}<WhichSong /><WhereSound />{/if}
+{#if session.ready && chrome === 'full'}<OrderedPanel />{/if}
+{#if session.ready}<LyricPicker /><WhichSong /><WhereSound />{/if}
 <Toasts />

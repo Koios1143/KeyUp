@@ -65,4 +65,8 @@ duet?: boolean | null,
 /**
  * 看起來是對唱，但缺少能把兩個人分開的模型：模型 id。沒有它也照樣處理，裝好後重跑 `align` 與 `melody`。
  */
-duet_model?: string | null, };
+duet_model?: string | null, 
+/**
+ * 舞台不顯示歌詞，例如影片本身有字幕。歌詞還在，隨時可以改回來。
+ */
+hide_lyrics: boolean, };

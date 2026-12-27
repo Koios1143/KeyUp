@@ -20,6 +20,7 @@ pub fn load(cfg: &ServerConfig) -> anyhow::Result<AppSettings> {
             // 以情境預設值打底，舊版設定檔缺少的欄位會自動補上。
             let mut v = serde_json::to_value(AppSettings::for_scenario(scenario, default_library(cfg)))?;
             merge(&mut v, &saved);
+            keep_unlimited(&mut v, &saved);
             serde_json::from_value(v).map_err(|e| anyhow::anyhow!("{} 內容有誤：{e}", path.display()))
     };
     match std::fs::read(&path) {
@@ -109,6 +110,10 @@ pub fn merge(target: &mut Value, patch: &Value) {
         if v.is_null() { t.remove(k); } else { merge(t.entry(k.clone()).or_insert(Value::Null), v); }
     }
 }
+/// 這兩個上限的預設值不是空的，null 要留著當成不限，不能像其他欄位一樣變回預設值。
+fn keep_unlimited(target: &mut Value, patch: &Value) {
+    for k in ["max_queue", "max_list_songs"] { if patch["party"].get(k).is_some_and(Value::is_null) { target["party"][k] = Value::Null; } }
+}
 /// 找出 patch 內不存在的欄位，避免打錯字卻以為有生效。
 fn unknown(known: &Value, patch: &Value, path: &str) -> Option<String> {
     let (Value::Object(k), Value::Object(p)) = (known, patch) else { return None };
@@ -123,6 +128,7 @@ pub fn patch<T: serde::Serialize + serde::de::DeserializeOwned>(current: &T, pat
     let mut v = serde_json::to_value(current)?;
     if let Some(k) = unknown(&v, patch, "").filter(|k| !open.iter().any(|o| k.starts_with(o))) { return Err(AppError::invalid(format!("unknown field {k}"))); }
     merge(&mut v, patch);
+    keep_unlimited(&mut v, patch);
     serde_json::from_value(v).map_err(|e| AppError::invalid(e.to_string()))
 }
 
@@ -232,6 +238,8 @@ pub fn validate(s: &mut AppSettings) -> ApiResult<()> {
     if s.party.host_name.is_empty() { s.party.host_name = PRODUCT_NAME.into(); }
     if s.party.show_result_ms > 600_000 { return Err(AppError::invalid("party.show_result_ms must be at most 600000")); }
     if !(5..=30).contains(&s.party.max_song_minutes) { return Err(AppError::invalid("party.max_song_minutes must be 5-30")); }
+    if s.party.max_queue.is_some_and(|n| !(1..=200).contains(&n)) { return Err(AppError::invalid("party.max_queue must be 1-200")); }
+    if s.party.max_list_songs.is_some_and(|n| !(1..=50).contains(&n)) { return Err(AppError::invalid("party.max_list_songs must be 1-50")); }
     if s.party.max_per_person == Some(0) { return Err(AppError::invalid("party.max_per_person must be at least 1")); }
     validate_ui(&s.ui)
 }

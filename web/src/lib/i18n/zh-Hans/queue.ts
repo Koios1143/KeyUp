@@ -2,7 +2,7 @@ import type zh from '../zh-Hant/queue';
 import type { Same } from '../index';
 
 export default {
-  which: { title: '这是哪首歌？', hint: '不回答也会照常处理，可以唱时自动加入待唱列表。', own: '都不是，自己输入', no_artist: '没有读到歌手', artist_h: '不确定可以留空', done: '歌名已设为“{title}”' },
+  which: { title: '这是哪首歌？', hint: '不回答也会照常准备，之后可以再改。', own: '都不是，自己输入', no_artist: '没有读到歌手', artist_h: '不确定可以留空', done: '歌名已设为“{title}”' },
   ask: { add: '点这首歌？', next: '插播这首歌？', always: '以后直接点歌，不再询问' },
   cast: { title: '谁来唱', max: '最多 {n} 人。', same: '和上次相同：{names}', mode: '怎么唱', together: '一起唱', relay: '接力', together_hint: '每个人都唱整首。', duet_hint: '按歌曲原本的声部演唱。', relay_hint: '每个人唱不同的句子，分别计分。', order: '分句方式', orders: { line: '每句换人', section: '每段换人', random: '随机', custom: '自己选' }, assign: '分配句子', assign_hint: '点选句子，再点要唱的人。', give: '已选 {n} 句，点要唱的人。', no_lyrics: '这首歌没有歌词，不能接力。', locked: '开始演唱后不能重新分配句子，可以换人唱同一部分。', will_record: '接力会录音，开唱前可以关闭。' },
   reactions: { label: '显示大家的反应', hint: '演唱时，舞台会出现别人用手机发送的表情。' },

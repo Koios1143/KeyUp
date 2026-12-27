@@ -2,7 +2,11 @@
 import type { PitchStyle } from "./PitchStyle";
 import type { TechniqueStyle } from "./TechniqueStyle";
 
-export type PitchPrefs = { style: PitchStyle, height: number, show_tail: boolean, show_grid: boolean, show_judge: boolean, seconds_ahead: number, technique_style: TechniqueStyle, 
+export type PitchPrefs = { style: PitchStyle, height: number, show_tail: boolean, show_grid: boolean, 
+/**
+ * 在播放位置畫一條直線，音符碰到時開口唱 
+ */
+show_start: boolean, show_judge: boolean, seconds_ahead: number, technique_style: TechniqueStyle, 
 /**
  * 偵測到技巧時，在那個音的上面畫符號。
  */

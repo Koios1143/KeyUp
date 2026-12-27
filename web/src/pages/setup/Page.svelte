@@ -20,7 +20,6 @@
   import { bytes } from '@/lib/ui/format';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import { glide } from '@/lib/ui/motion';
-  import { imports } from '../import/store.svelte';
   import { hostUrl } from '../settings/hostUrl';
   import { DEFAULT_FX } from '@/lib/ui/voice-fx/fx';
   import Choice from '../settings/Choice.svelte';
@@ -140,7 +139,7 @@
         const w = wiringPatch(d.wiring, { features: session.info?.features ?? { microphone: true } }, now), p: SettingsPatch = { ...w, audio: { ...w.audio, ...(uses(d.wiring).effects ? { monitor: monitorFor(d.effects) } : {}), output_device: out?.id ?? null, mics: input ? Array.from({ length: d.wiring === 'channels' ? Math.min(2, input.channels) : 1 }, (_, i) => ({ id: `mic-${i + 1}`, device_id: input.id, channel: i, label: t('settings.audio.mic_n', { n: i + 1 }), gain_db: 0, fx: DEFAULT_FX, enabled: true, profile_id: null })) : [] } };
         const s = await again(() => api.patchSettings(p)); if (!devices.native) mirror(s.audio); if (p.features) await session.reload();
       }
-      if (via === 'simple') imports.setSimple(true);
+      if (via === 'simple') await again(() => api.patchSettings({ import: { mode: 'simple' } }));
       if (songsAt === 'other') await join(hosts.library, workAt === 'library' ? ['library', 'process'] : ['library']);
       if (workAt === 'other') await join(hosts.work, ['process']);
       if (d.split && (d.openLibrary || d.openWork)) await again(() => compute.patchShare({ enabled: true, library: d.openLibrary, process: d.openWork }));

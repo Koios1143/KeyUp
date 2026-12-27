@@ -9,8 +9,8 @@ pub const SCAN: Duration = Duration::from_secs(6 * 60);
 /// For our own small files, which are only touched in passing.
 pub const BRIEF: Duration = Duration::from_secs(3);
 
-/// Access denied, sharing violation and lock violation. Other systems let go of open files.
-pub fn is_held(e: &io::Error) -> bool { cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) }
+/// Access denied, sharing violation and lock violation. Linux refuses to start a program that is still open for writing, which happens for a moment when another child is started while we write it.
+pub fn is_held(e: &io::Error) -> bool { e.kind() == io::ErrorKind::ExecutableFileBusy || cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) }
 
 #[derive(Debug)]
 pub enum Stuck { Cancelled, /** Still held at the end. */ Held(io::Error), Io(io::Error) }
@@ -73,5 +73,23 @@ mod tests {
         tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(300)).await; drop(lock) });
         retry(&CancellationToken::new(), BRIEF, |_| {}, || async { std::fs::rename(&a, &b) }).await.unwrap();
         std::fs::remove_dir_all(&d).unwrap();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn a_program_still_open_for_writing_is_started_later() {
+        let p = std::env::temp_dir().join(format!("kara-held-{}", std::process::id()));
+        std::fs::copy("/bin/true", &p).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let open = std::fs::OpenOptions::new().append(true).open(&p).unwrap();
+        assert!(is_held(&std::process::Command::new(&p).status().unwrap_err()));
+        tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(300)).await; drop(open) });
+        assert!(retry(&CancellationToken::new(), BRIEF, |_| {}, || async { std::process::Command::new(&p).status() }).await.unwrap().success());
+        std::fs::remove_file(&p).unwrap();
     }
 }

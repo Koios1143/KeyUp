@@ -30,9 +30,13 @@ class RoomState {
   ice = $state.raw<IceServer[] | null>(null);
   /** 被請離或房間關閉時呼叫，讓通話與麥克風停止。 */
   ondropped: () => void = () => {};
+  /** 點的歌出現在清單上時先問這裡；回傳 true 代表已經用別的方式說明，不再顯示提示。 */
+  onqueued: (item: QueueItem) => boolean = () => false;
   private closing = false; /** 已開始連線。示範網站沒有伺服器，一直是 false。 */ private live = false;
   get queue(): QueueItem[] { return this.room?.queue ?? []; }
   get current(): QueueItem | null { return this.room?.current ?? null; }
+  /** 接下來會唱的歌。還在準備的會先跳過。 */
+  get next(): QueueItem | null { return this.queue.find((q) => !q.job_id) ?? null; }
   get transport(): Transport | null { return this.room?.transport ?? null; }
   /** 開唱前的空檔算在開頭。 */
   position() { const x = this.transport; if (!x) return 0; return Math.max(0, x.playing ? x.position_ms + (socket.now() - x.at) * x.rate : x.position_ms); }
@@ -49,7 +53,7 @@ class RoomState {
     if (this.room?.members.find((m) => m.id === this.memberId)?.kind === 'viewer') { toast(t('queue.reason.viewer'), 'bad'); return false; }
     if (this.refused === 'left') this.comeBack(); // 離開後又點歌，就是要回來
     if (this.outside) { toast(this.why, 'bad'); return false; }
-    if (song.away) toast(t(this.online ? 'songs.fetching' : 'common.sent_later', { title: song.title })); else this.expect(song.id, song.title, opts.next ? 'songs.queued_next' : 'songs.queued');
+    this.expect(song.id, song.title, opts.next ? 'songs.queued_next' : 'songs.queued');
     this.send({ type: 'enqueue', song_id: song.id, key: opts.key ?? null, next: opts.next ?? false, singers: opts.singers ?? [], relay: opts.relay ?? null, record: opts.record ?? null, reactions: opts.reactions ?? null }); queueMicrotask(() => this.settle()); return true;
   }
   /** 送出但還沒在清單裡看到的點歌。伺服器可能拒絕（已達上限、清單鎖定），看到了才說「已點」。 */
@@ -62,7 +66,7 @@ class RoomState {
   }
   private settle() {
     const now = performance.now(); this.awaited = this.awaited.filter((a) => a.until > now); if (!this.awaited.length) return;
-    for (const x of this.items) if (!this.known.has(x.id)) { this.known.add(x.id); const i = this.awaited.findIndex((a) => a.song === x.song.id); if (i >= 0) { const [a] = this.awaited.splice(i, 1), n = this.queue.findIndex((y) => y.id === x.id) + 1; if (a.first && (location.pathname === '/stage' || document.documentElement?.classList?.contains('no-chrome'))) continue; /* 已在舞台或正要進去，會直接顯示這首歌 */ toast(t(n ? a.key : 'songs.queued_now', { title: a.title, n })); } }
+    for (const x of this.items) if (!this.known.has(x.id)) { this.known.add(x.id); const i = this.awaited.findIndex((a) => a.song === x.song.id); if (i >= 0) { const [a] = this.awaited.splice(i, 1), n = this.queue.findIndex((y) => y.id === x.id) + 1; if (a.first && (location.pathname === '/stage' || document.documentElement?.classList?.contains('no-chrome'))) continue; /* 已在舞台或正要進去，會直接顯示這首歌 */ if (n && this.onqueued(x)) continue; toast(t(n ? a.key : 'songs.queued_now', { title: a.title, n })); } }
   }
   /** 剛連上：斷線期間別人點的歌不算，補送的點歌從現在開始等。 */
   private rejoined() { this.known = new Set(this.items.map((x) => x.id)); const until = performance.now() + CONFIRM_MS; for (const a of this.awaited) a.until = until; }

@@ -55,6 +55,15 @@ model! {
         /// 超過這個長度（分鐘）就不下載。伺服器依派對規則與送出的人填寫，用戶端送的不採用。
         #[serde(default)]
         pub max_minutes: Option<u32>,
+        /// 搜尋結果寫的長度，下載前先顯示在待唱清單。
+        #[serde(default)]
+        pub duration_ms: Option<u32>,
+        /// 搜尋結果寫的歌名。只在下載前顯示，不影響辨識歌名；確定的歌名用 `title`。
+        #[serde(default)]
+        pub shown_title: Option<String>,
+        /// 替房間點的一次性歌曲，唱完後留在曲庫。不能匯入到曲庫的人送的不採用。
+        #[serde(default)]
+        pub keep: Option<bool>,
     }
 }
 model! {
@@ -290,6 +299,9 @@ model! {
         pub has_line_sync: bool,
         pub has_word_sync: bool,
         pub has_translation: bool,
+        /// 同 `LyricCandidate.match_score`；聽寫的、自己貼上的，以及還沒聽過時為 null。
+        #[serde(default)]
+        pub match_score: Option<f32>,
     }
 }
 model! {
@@ -360,9 +372,17 @@ model! {
         /// 純文字或 LRC。
         pub lyrics: Option<String>,
         pub candidate: Option<CandidateRef>,
+        /// 只用在 `/fix`：舞台要不要隱藏歌詞。換另一份歌詞時會自動恢復顯示。
+        pub hide_lyrics: Option<bool>,
+        /// 只用在 `/fix`：歌正在唱也立刻換上，不等唱完。接力中的歌除外。
+        pub now: bool,
         /// 只用在 `/fix`：同意失去手動修正過的歌詞。
         pub discard_edits: bool,
     }
+}
+impl ConfirmRequest {
+    /// 沒有要改歌名、歌手、語言或歌詞。
+    pub fn is_empty(&self) -> bool { self.title.is_none() && self.artist.is_none() && self.lang.is_none() && self.lyrics.is_none() && self.candidate.is_none() }
 }
 model! {
     /// POST /imports/confirm 每一首的結果；`job` 與 `error` 恰有一個。

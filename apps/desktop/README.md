@@ -93,5 +93,5 @@ pnpm tauri android build --apk --target aarch64
 - 安裝檔沒有作業系統的數位簽章。更新檔另外用專案的金鑰簽章（`src/update.rs`）：啟動後與之後每天檢查一次，使用者同意才下載。免安裝版與 `.deb` 只會帶到下載頁面。
 - 當機記錄只包含 Rust 的錯誤。網頁元件或顯示卡驅動造成的當機，請看 Windows 事件檢視器。
 - 更改資料夾不會搬移舊資料。
-- macOS 只有設定檔，沒有在實機上測試。Linux 在 Arch（Hyprland）上啟動過，還沒有實際唱過。
+- macOS 只有設定檔，沒有在實機上測試。Linux 只在 Arch（Hyprland、NVIDIA 顯示卡）上實際唱過。
 - Wayland 不讓程式決定視窗的位置：舞台只有全螢幕時能指定螢幕，也不會記得視窗的位置。

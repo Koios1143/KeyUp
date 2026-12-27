@@ -28,7 +28,7 @@
     <a class="song" href={cur ? '/remote' : '/stage'}>
       {#if cur}<Cover song={cur.song} size={48} />{/if}
       <span><b class="cut">{cur?.song.title ?? t('common.nothing_playing')}</b>
-        <small class="cut">{cur ? cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || cur.song.artist : room.queue.length ? `${t('common.up_next')}${t('common.sep.colon')}${room.queue[0].song.title}` : t('queue.empty')}</small></span>
+        <small class="cut">{cur ? cur.singers.map((s) => s.profile?.name).filter(Boolean).join(t('common.sep.and')) || cur.song.artist : room.queue.length ? `${t('common.up_next')}${t('common.sep.colon')}${(room.next ?? room.queue[0]).song.title}` : t('queue.empty')}</small></span>
     </a>
     {#if cur}
       <IconButton disabled={!(room.transport?.playing ? party.can.adjust : party.can.play)} label={room.transport?.playing ? t('common.pause') : t('common.play')} onclick={() => room.send({ type: room.transport?.playing ? 'pause' : 'play' })}>{#if room.transport?.playing}<Pause fill="currentColor" />{:else}<Play fill="currentColor" />{/if}</IconButton>
@@ -45,5 +45,5 @@
   .bar i { position: absolute; left: 0; top: -1px; width: 100%; height: 2px; background: var(--accent); transform-origin: 0; }
   .song { flex: 1; display: flex; align-items: center; gap: 14px; } .song b, .song small { display: block; } small { font-size: var(--t-xs); color: var(--ink-2); }
   .q { display: flex; align-items: center; gap: 10px; height: var(--ctl); padding: 0 16px; border-radius: 99px; font-weight: 700; } .q:hover { background: var(--fill); }
-  @media (max-width: 759px) { .bar { inset: auto 8px calc(68px + var(--job-h, 0px) + env(safe-area-inset-bottom)); height: 60px; padding: 0 6px 0 8px; border-width: 1px; border-radius: 12px; overflow: hidden; background: rgb(14 14 17 / max(.9, var(--glass-alpha))); } .bar i { top: auto; bottom: 0; } .wide { display: none; } .q { padding: 0 10px; } }
+  @media (max-width: 759px) { .bar { inset: auto 8px calc(68px + var(--job-h, 0px) + env(safe-area-inset-bottom)); height: 60px; padding: 0 6px 0 8px; border-width: 1px; border-radius: 12px; overflow: hidden; background: rgb(14 14 17 / max(.9, var(--glass-alpha))); } .bar i { top: auto; bottom: 0; } /* 手機的分頁就有待唱清單 */ .wide, .q { display: none; } }
 </style>
