@@ -23,7 +23,7 @@
   import { lyricsTooBig } from '@/lib/ui/lyrics';
   import Sheet from '@/lib/ui/Sheet.svelte';
   import WrongLyrics from '@/pages/song/WrongLyrics.svelte';
-  import { router } from '../router.svelte';
+  import { router } from '@/app/router.svelte';
   import { picker } from './picker.svelte';
   import { choices, gapOf, keyOf, type Choice } from './rank';
 

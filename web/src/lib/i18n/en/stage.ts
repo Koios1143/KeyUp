@@ -185,6 +185,7 @@ export default {
     bonus: '+{n} for technique',
     combo: 'Best streak: {n} {n|line|lines}',
     coverage: 'Only {n}% sung, so it won’t be ranked.',
+    get: 'Get KeyUp',
     again: 'Sing again',
     next: 'Next song',
     next_in: 'in {n} sec',

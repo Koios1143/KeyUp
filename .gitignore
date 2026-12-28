@@ -3,6 +3,8 @@ target/
 target-*/
 node_modules/
 dist/
+dist-site/
+/web/site/public/media/
 .venv/
 __pycache__/
 /data/

@@ -7,7 +7,7 @@
   import Button from '@/lib/ui/Button.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import { canKeep } from '@/pages/import/allowed';
-  import { go, router } from '../router.svelte';
+  import { go, router } from '@/app/router.svelte';
   import { guests } from './guests.svelte';
   import KeepToggle from './KeepToggle.svelte';
   import { ordered } from './ordered.svelte';

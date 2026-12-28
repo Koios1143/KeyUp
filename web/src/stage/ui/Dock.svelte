@@ -27,6 +27,7 @@
   import { isOnline } from '@/lib/rtc';
   import CallStrip from '@/lib/rtc/CallStrip.svelte';
   import { room } from '@/lib/state/room.svelte';
+  import { trial } from '@/lib/state/trial';
   import Button from '@/lib/ui/Button.svelte';
   import { keyText } from '@/lib/ui/format';
   import { rise } from '@/lib/ui/motion';
@@ -58,7 +59,7 @@
     onclear,
     onpractice,
   }: {
-    onsongs: () => void;
+    onsongs: (() => void) | null;
     /** Choose different lyrics */
     onwords?: () => void;
     /** Explain that the sound is on the host */
@@ -200,15 +201,15 @@
         >
           <RotateCcw />
         </IconButton>
-      </span><span class="o4">
-        <IconButton
-          disabled={!stage.disrupt}
-          label={t('common.skip')}
-          onclick={() => room.send({ type: 'skip' })}
-        >
-          <SkipForward />
-        </IconButton>
-      </span><i class="br"></i>
+      </span>{#if !trial}<span class="o4">
+          <IconButton
+            disabled={!stage.disrupt}
+            label={t('common.skip')}
+            onclick={() => room.send({ type: 'skip' })}
+          >
+            <SkipForward />
+          </IconButton>
+        </span>{/if}<i class="br"></i>
       <span class="step" role="group" aria-label={t('common.key')}>
         <IconButton
           label={t('stage.dock.key_down')}
@@ -295,12 +296,11 @@
       {#if onsingers}<IconButton label={t('remote.singers')} onclick={onsingers}>
           <UsersRound />
         </IconButton>{/if}
-      <IconButton label={t('stage.dock.mic')} onclick={onmic}><Mic /></IconButton><IconButton
-        label={t('stage.idle.choose')}
-        onclick={onsongs}
-      >
-        <ListMusic />
-      </IconButton>
+      <IconButton label={t('stage.dock.mic')} onclick={onmic}>
+        <Mic />
+      </IconButton>{#if onsongs}<IconButton label={t('stage.idle.choose')} onclick={onsongs}>
+          <ListMusic />
+        </IconButton>{/if}
       <span class="o5">
         <IconButton
           label={full ? t('stage.dock.full_exit') : t('stage.dock.full')}
@@ -464,9 +464,16 @@
     }
     .main > .step {
       order: 7;
-      flex: 1;
+      /* Room for the longest key name between − and +. */
+      flex: 1 1 auto;
       margin: 0;
       justify-content: space-between;
+    }
+    .step .val {
+      min-width: max-content;
+    }
+    .step .val > :global(svg) {
+      display: none;
     }
     .main > .step + .step {
       margin-left: 8px;

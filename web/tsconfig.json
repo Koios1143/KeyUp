@@ -18,5 +18,5 @@
     "paths": { "@/*": ["./src/*"] }
   },
   "contentMappers": [{ "package": "@sveltejs/ts-content-mapper" }],
-  "include": ["src/**/*.ts", "src/**/*.svelte"]
+  "include": ["src/**/*.ts", "src/**/*.svelte", "site/**/*.ts", "site/**/*.svelte"]
 }
