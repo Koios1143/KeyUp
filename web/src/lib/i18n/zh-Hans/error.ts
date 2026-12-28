@@ -48,4 +48,11 @@ export default {
   skin_css: 'style.css 里有不能使用的写法。',
   skin_limit: 'Skin 或文件的数量已达上限。请先删除用不到的。',
   skin_sound: '无法使用这个音效。请用 FLAC、WAV、MP3、M4A 或 Ogg，最长 10 秒。',
+  music_server_offline: '无法连接音乐服务器。请确认网址正确、服务器已开启，并且这台主机能连上它。',
+  music_server_login: '账号、密码或密钥不正确，或登录已失效。',
+  music_server_kind: '这个网址不是所选类型的音乐服务器。',
+  music_server_certificate:
+    '无法验证音乐服务器的证书。请换成有效的证书；在家庭网络中也可以改用 http 网址。',
+  music_server_denied: '音乐服务器不允许这个账号下载歌曲。',
+  music_server_gone: '这个音乐服务器已经移除。',
 } satisfies Same<typeof zh>;

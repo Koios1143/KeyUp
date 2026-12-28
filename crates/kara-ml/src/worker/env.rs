@@ -24,6 +24,8 @@ use tokio_util::sync::CancellationToken;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Accelerator {
     Cuda,
+    /// The GPU of a Mac with Apple silicon.
+    Mps,
     Cpu,
 }
 
@@ -157,6 +159,8 @@ impl WorkerEnv {
         self.fingerprint_for(self.accelerator())
     }
     fn fingerprint_for(&self, accel: Accelerator) -> String {
+        // The same packages: on a Mac there is only one build of PyTorch.
+        let accel = if accel == Accelerator::Mps { Accelerator::Cpu } else { accel };
         let mut h = Sha256::new();
         // The CPU build has a list of its own.
         let own = (accel == Accelerator::Cpu).then_some(CPU_TORCH);
@@ -455,6 +459,16 @@ fn locked_version(lock: &str, package: &str) -> Option<String> {
     Some(v.split('+').next().unwrap_or(v).to_string())
 }
 
+/// What tells the worker which device to use. It finds the best one itself.
+fn device_env(a: Accelerator) -> &'static [(&'static str, &'static str)] {
+    match a {
+        Accelerator::Cuda => &[],
+        // What Metal cannot do yet is computed on the processor.
+        Accelerator::Mps => &[("PYTORCH_ENABLE_MPS_FALLBACK", "1")],
+        Accelerator::Cpu => &[("CUDA_VISIBLE_DEVICES", "-1"), ("KARAOKE_MPS", "0")],
+    }
+}
+
 pub struct PythonLauncher(pub Arc<WorkerEnv>);
 
 #[async_trait]
@@ -482,9 +496,7 @@ impl Launcher for PythonLauncher {
         if let Ok(f) = self.0.tools.ffmpeg(&TaskCtx::detached()).await {
             cmd.env("KARAOKE_FFMPEG", f);
         }
-        if self.0.accelerator() == Accelerator::Cpu {
-            cmd.env("CUDA_VISIBLE_DEVICES", "-1");
-        }
+        cmd.envs(device_env(self.0.accelerator()).iter().copied());
         crate::crt::share(&mut cmd);
         // The caller cancels by dropping this.
         let child = held::retry(
@@ -593,6 +605,22 @@ mod tests {
         assert!(env.is_installed(), "a CUDA environment also serves the CPU");
         std::fs::write(src.join("uv.lock"), "b").unwrap();
         assert!(!env.is_installed());
+        // Macs have installed the packages for the CPU so far, and need nothing else for the GPU.
+        std::fs::write(env.paths.stamp(), env.fingerprint()).unwrap();
+        env.set_accelerator(Accelerator::Mps);
+        assert!(env.is_installed() && env.item().name == "Python、uv、PyTorch");
+        assert_eq!(download_bytes(Accelerator::Mps), download_bytes(Accelerator::Cpu));
+        std::fs::write(env.paths.stamp(), env.fingerprint()).unwrap();
+        env.set_accelerator(Accelerator::Cpu);
+        assert!(env.is_installed());
+    }
+    #[test]
+    fn the_worker_is_kept_off_the_gpu() {
+        let has = |a, k: &str| device_env(a).iter().any(|e| e.0 == k);
+        assert!(
+            has(Accelerator::Cpu, "KARAOKE_MPS") && has(Accelerator::Cpu, "CUDA_VISIBLE_DEVICES")
+        );
+        assert!(!has(Accelerator::Mps, "KARAOKE_MPS") && device_env(Accelerator::Cuda).is_empty());
     }
     #[tokio::test]
     async fn a_damaged_environment_is_installed_from_nothing() {

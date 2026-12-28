@@ -414,6 +414,58 @@ async fn separate_checks_the_reported_files() {
         rig(|_, _, _| Do::Reply(json!({"files": {"instrumental": "missing.flac", "vocals": "v"}})));
     assert!(r.engine.separate(req, &TaskCtx::detached()).await.is_err());
 }
+/// Metal can end the process, or never answer.
+#[tokio::test]
+async fn a_mac_goes_on_with_the_processor() {
+    for bad in [Do::Crash, Do::Ignore] {
+        let seen = Arc::new(Mutex::new(vec![]));
+        let (s, b) = (seen.clone(), bad.clone());
+        let r = rig(move |_, m, p| {
+            let cpu = p["device"] == "cpu";
+            s.lock().unwrap().push((m.to_string(), cpu));
+            if cpu || m != "transcribe" {
+                Do::Reply(json!({"lang": "zh", "confidence": 0.9, "segments": []}))
+            } else {
+                b.clone()
+            }
+        });
+        r.engine.env().set_accelerator(Accelerator::Mps);
+        // Free memory is not asked for, so nothing waits for it.
+        r.vram.0.store(0, Ordering::SeqCst);
+        let ask = || {
+            let q = TranscribeRequest { input: "in".into(), lang: Lang::Zh };
+            async { r.engine.transcribe(q, &TaskCtx::detached()).await }
+        };
+        ask().await.unwrap();
+        let first = seen.lock().unwrap().len();
+        // The supervisor starts a dead worker again once, and a hung one never.
+        assert_eq!(first, if matches!(bad, Do::Crash) { 3 } else { 2 });
+        assert_eq!(seen.lock().unwrap().last(), Some(&("transcribe".into(), true)));
+        ask().await.unwrap();
+        assert_eq!(seen.lock().unwrap().len(), first + 1, "the GPU is not tried again");
+        // Other work still uses it.
+        std::fs::create_dir_all(r.dir.path().join("ears")).unwrap();
+        std::fs::write(r.dir.path().join("ears/m"), "x").unwrap();
+        r.engine.detect_language("in".into(), &TaskCtx::detached()).await.unwrap();
+        assert_eq!(seen.lock().unwrap().last(), Some(&("detect_language".into(), false)));
+    }
+}
+#[test]
+fn the_accelerator_follows_the_hardware() {
+    let g = |cuda, mps| kara_core::GpuInfo {
+        name: "g".into(),
+        vram_total_mb: 10_000,
+        vram_free_mb: 0,
+        cuda,
+        mps,
+    };
+    let of = |gpus: &[kara_core::GpuInfo], t| accelerator_for(gpus, t);
+    assert_eq!(of(&[g(false, true)], ModelTier::Standard), Accelerator::Mps);
+    assert_eq!(of(&[g(false, true)], ModelTier::Light), Accelerator::Cpu);
+    assert_eq!(of(&[g(true, false)], ModelTier::Max), Accelerator::Cuda);
+    assert_eq!(of(&[g(false, false)], ModelTier::Max), Accelerator::Cpu);
+    assert_eq!(of(&[], ModelTier::Max), Accelerator::Cpu);
+}
 #[tokio::test]
 async fn out_of_memory_unloads_waits_and_retries() {
     let tries = Arc::new(AtomicUsize::new(0));

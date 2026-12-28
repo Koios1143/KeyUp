@@ -46,6 +46,7 @@ import { announceBackgrounds, backgroundState } from './mock-backgrounds';
 import { asks, nameless, reviewOf, searchLyrics, settle } from './mock-confirm';
 import { real } from './mock-library';
 import { mockExtra, mockOptions, mockPlan } from './mock-plan';
+import { serversMock } from './mock-servers';
 import { UNHANDLED } from './mock-profile';
 import { mockUpkeep } from './mock-upkeep';
 
@@ -588,6 +589,7 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
             vram_total_mb: 12282,
             vram_free_mb: 1190,
             cuda: true,
+            mps: false,
           },
         ],
     disk_free_gb: 214,
@@ -1164,6 +1166,8 @@ export function systemMock({ info, me, profiles, songs, jobs, hits }: World) {
       };
       return profiles[i];
     }
+    const music = await serversMock(songs, method, p, q, body);
+    if (music !== UNHANDLED) return music;
     if (p === '/search') {
       const site = q.get('platform');
       if (site !== 'bilibili') needTools();

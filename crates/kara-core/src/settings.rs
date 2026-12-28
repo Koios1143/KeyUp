@@ -942,7 +942,11 @@ model! {
         pub name: String,
         pub vram_total_mb: u32,
         pub vram_free_mb: u32,
+        /** An NVIDIA card with CUDA. */
         pub cuda: bool,
+        /** The GPU of a Mac with Apple silicon. Its memory is a share of the RAM. */
+        #[serde(default)]
+        pub mps: bool,
     }
 }
 model! {
@@ -971,7 +975,7 @@ model! {
 model! {
     /// Why this host cannot run it.
     pub union ModelBlock {
-        /// No NVIDIA graphics card with CUDA support.
+        /// Neither an NVIDIA graphics card with CUDA support nor a Mac with Apple silicon.
         NoGpu,
         Vram {
             need_mb: u32,

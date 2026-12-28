@@ -9,6 +9,7 @@ export default {
     keep_now: 'Keep in library',
     open: 'Open in {p}',
     searching: 'Searching YouTube and Bilibili',
+    searching_all: 'Searching YouTube, Bilibili and your music servers',
     failed_h: 'Can’t search {p} right now.',
     none: 'Nothing found for “{q}” in your library or online',
   },

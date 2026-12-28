@@ -358,7 +358,15 @@ export default {
     uploader: '上傳者',
     added: '加入時間',
     open_source: '開啟來源頁面',
-    platform: { youtube: 'YouTube', bilibili: 'Bilibili', local: '本機檔案', other: '其他' },
+    platform: {
+      youtube: 'YouTube',
+      bilibili: 'Bilibili',
+      jellyfin: 'Jellyfin',
+      subsonic: 'Subsonic',
+      plex: 'Plex',
+      local: '本機檔案',
+      other: '其他',
+    },
     state: '製作狀態',
     ready: {
       stems: '伴奏與人聲分離',

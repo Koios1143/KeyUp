@@ -45,4 +45,11 @@ export default {
   skin_css: 'style.css 裡有不能使用的寫法。',
   skin_limit: 'Skin 或檔案的數量已達上限。請先刪除用不到的。',
   skin_sound: '無法使用這個音效。請用 FLAC、WAV、MP3、M4A 或 Ogg，最長 10 秒。',
+  music_server_offline: '連不到音樂伺服器。請確認網址正確、伺服器已開啟，而且這台主機連得到它。',
+  music_server_login: '帳號、密碼或金鑰不正確，或登入已失效。',
+  music_server_kind: '這個網址不是所選種類的音樂伺服器。',
+  music_server_certificate:
+    '無法確認音樂伺服器的憑證。請換成有效的憑證；在家中網路也可以改用 http 網址。',
+  music_server_denied: '音樂伺服器不允許這個帳號下載歌曲。',
+  music_server_gone: '這個音樂伺服器已經移除。',
 };

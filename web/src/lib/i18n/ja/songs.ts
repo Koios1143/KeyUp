@@ -9,6 +9,7 @@ export default {
     keep_now: 'ライブラリに残す',
     open: '{p}で開く',
     searching: 'YouTubeとBilibiliを検索中',
+    searching_all: 'YouTube、Bilibili、音楽サーバーを検索中',
     failed_h: '現在{p}を検索できません。',
     none: '「{q}」はライブラリにもネットにも見つかりませんでした',
   },

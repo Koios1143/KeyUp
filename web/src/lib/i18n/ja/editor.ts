@@ -367,6 +367,9 @@ export default {
     platform: {
       youtube: 'YouTube',
       bilibili: 'Bilibili',
+      jellyfin: 'Jellyfin',
+      subsonic: 'Subsonic',
+      plex: 'Plex',
       local: 'ローカルファイル',
       other: 'その他',
     },

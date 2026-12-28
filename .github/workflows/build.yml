@@ -26,6 +26,19 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
 
+  # The part that uses the GPU. These Macs are virtual; their GPU can return wrong numbers, which the
+  # worker notices. The log says "the worker trusts this GPU" and whether it does.
+  mac-worker:
+    runs-on: macos-15
+    defaults: { run: { working-directory: workers/ml } }
+    steps:
+      - uses: actions/checkout@v5
+      - run: pipx install uv
+      - run: brew list ffmpeg >/dev/null 2>&1 || brew install --quiet ffmpeg
+      - run: uv sync --frozen --link-mode copy
+      - run: uv run pytest
+      - run: KARA_REQUIRE_MPS=1 uv run pytest tests/test_mps.py -v -rA
+
   # Installers are built only on manual runs; after downloading, sign and publish them with
   # scripts/release.py.
   package:

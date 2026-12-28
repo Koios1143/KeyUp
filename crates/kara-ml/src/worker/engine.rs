@@ -17,6 +17,7 @@ use kara_core::{F0Track, Lang, ModelSettings, ModelTier, NeededItem, Note, Part,
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::BTreeSet,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     time::Duration,
@@ -30,6 +31,8 @@ pub struct WorkerEngine {
     settings: Mutex<ModelSettings>,
     /// Model family in VRAM and its size, as long as the process runs.
     resident: Mutex<Option<(String, u32)>>,
+    /// Methods under which the worker died or hung on the GPU of a Mac.
+    off_gpu: Mutex<BTreeSet<String>>,
 }
 
 impl WorkerEngine {
@@ -61,6 +64,7 @@ impl WorkerEngine {
             gate,
             settings: Mutex::new(settings),
             resident: Default::default(),
+            off_gpu: Default::default(),
         }
     }
     pub fn env(&self) -> &WorkerEnv {
@@ -226,6 +230,12 @@ impl WorkerEngine {
         if vram == 0 || self.env.accelerator() == Accelerator::Cpu {
             return self.call(method, params, ctx).await;
         }
+        if self.env.accelerator() == Accelerator::Mps {
+            // Memory is not waited for: it is that of the whole computer, macOS makes room by
+            // itself, and the worker goes to the processor when there is not enough.
+            let _turn = self.gate.turn(ctx).await?;
+            return self.on_mac(method, params, ctx).await;
+        }
 
         let start = models.iter().map(|m| m.vram_to_start()).max().unwrap_or(0);
         let smaller = {
@@ -276,6 +286,30 @@ impl WorkerEngine {
                 r => return r,
             }
         }
+    }
+}
+
+impl WorkerEngine {
+    /// The worker itself repeats on the processor what fails on the GPU of a Mac. Metal can also
+    /// end the process or never answer, and then it cannot.
+    async fn on_mac(&self, method: &str, mut params: Value, ctx: &TaskCtx) -> Result<Value> {
+        let known = || self.off_gpu.lock().unwrap_or_else(|e| e.into_inner());
+        if !known().contains(method) {
+            match self.call(method, params.clone(), ctx).await {
+                Err(e @ (MlError::Worker(_) | MlError::Timeout(_))) => {
+                    tracing::warn!(method, error = %e, "failed on the Apple GPU, using the CPU")
+                }
+                r => return r,
+            }
+        }
+        if let Some(p) = params.as_object_mut() {
+            p.insert("device".into(), "cpu".into());
+        }
+        let r = self.call(method, params, ctx).await;
+        if r.is_ok() {
+            known().insert(method.into());
+        }
+        r
     }
 }
 
@@ -752,8 +786,12 @@ impl MlEngine for WorkerEngine {
 
 /// The default accelerator for this machine.
 pub fn accelerator_for(gpus: &[kara_core::GpuInfo], tier: ModelTier) -> Accelerator {
-    if tier != ModelTier::Light && gpus.iter().any(|g| g.cuda) {
+    if tier == ModelTier::Light {
+        Accelerator::Cpu
+    } else if gpus.iter().any(|g| g.cuda) {
         Accelerator::Cuda
+    } else if gpus.iter().any(|g| g.mps) {
+        Accelerator::Mps
     } else {
         Accelerator::Cpu
     }

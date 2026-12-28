@@ -66,9 +66,35 @@ pub(crate) fn parse_smi(text: &str) -> Vec<GpuInfo> {
                 vram_total_mb: total,
                 vram_free_mb: free,
                 cuda: true,
+                mps: false,
             })
         })
         .collect()
+}
+
+/// Memory of a Mac that is left to the system and to the program itself. The same as `MPS_KEEP_MB`
+/// in runtime.py.
+const MAC_KEEP_MB: u32 = 5 * 1024;
+/// From here on a Mac has room for the largest models beside a browser.
+const MAC_MAX_RAM_MB: u32 = 22_000;
+
+/// The GPU of a Mac with Apple silicon, for PyTorch on Metal (MPS). It shares the RAM, of which it
+/// may take two thirds and never the last [`MAC_KEEP_MB`]: 3 GB of 8, 10.7 GB of 16. PyTorch 2.14
+/// needs macOS 14.
+fn apple_gpu(macos: &str, chip: &str, ram_mb: u32, free_mb: u32) -> Option<GpuInfo> {
+    let major: u32 = macos.split('.').next()?.trim().parse().ok()?;
+    let share = (ram_mb / 3 * 2).min(ram_mb.saturating_sub(MAC_KEEP_MB));
+    (major >= 14 && share > 0).then(|| GpuInfo {
+        name: if chip.is_empty() { "Apple GPU".into() } else { chip.into() },
+        vram_total_mb: share,
+        vram_free_mb: free_mb.min(share),
+        cuda: false,
+        mps: true,
+    })
+}
+/// `KARAOKE_MPS=0` leaves the GPU of a Mac alone.
+fn mps_off(var: Option<&str>) -> bool {
+    var.is_some_and(|v| ["0", "off", "false", "no"].contains(&v.trim().to_lowercase().as_str()))
 }
 
 /// Free space of the volume that holds `path`, which need not exist yet.
@@ -110,12 +136,20 @@ fn starts_with_ci(p: &Path, root: &Path) -> bool {
 
 /// By total rather than free VRAM: other programs come and go, and [`crate::GpuGate`] handles
 /// waiting. The largest model of `Max` needs about 5.5 GB free. On an 8 GB card a game or a browser
-/// is enough to make it wait for hours, so there it has to be chosen.
+/// is enough to make it wait for hours, so there it has to be chosen. On a Mac the RAM decides,
+/// because everything shares it.
 pub fn recommend_tier(gpus: &[GpuInfo], ram_mb: u32, threads: u32) -> ModelTier {
     let vram = gpus.iter().filter(|g| g.cuda).map(|g| g.vram_total_mb).max().unwrap_or(0);
     match vram {
         v if v >= 9_800 && ram_mb >= 15_000 => ModelTier::Max,
         v if v >= 3800 => ModelTier::Standard,
+        _ if gpus.iter().any(|g| g.mps && g.vram_total_mb >= 3800) => {
+            if ram_mb >= MAC_MAX_RAM_MB {
+                ModelTier::Max
+            } else {
+                ModelTier::Standard
+            }
+        }
         _ if ram_mb >= 6_000 && threads >= 4 => ModelTier::Light,
         _ => ModelTier::Off,
     }
@@ -123,9 +157,9 @@ pub fn recommend_tier(gpus: &[GpuInfo], ram_mb: u32, threads: u32) -> ModelTier 
 
 /// `data_dir` decides which disk is reported.
 pub async fn detect_hardware(data_dir: &Path) -> HardwareInfo {
-    let gpus = query_gpus().await;
+    let mut gpus = query_gpus().await;
     let dir = data_dir.to_path_buf();
-    let (cpu, cores, threads, ram_mb, disk) = tokio::task::spawn_blocking(move || {
+    let (cpu, cores, threads, ram_mb, free_mb, disk) = tokio::task::spawn_blocking(move || {
         use sysinfo::{CpuRefreshKind, MemoryRefreshKind, RefreshKind, System};
         let s = System::new_with_specifics(
             RefreshKind::nothing()
@@ -139,6 +173,7 @@ pub async fn detect_hardware(data_dir: &Path) -> HardwareInfo {
             System::physical_core_count().map_or(threads, |n| n as u32),
             threads,
             (s.total_memory() >> 20) as u32,
+            (s.available_memory() >> 20) as u32,
             disk_free_bytes(&dir).unwrap_or(0),
         )
     })
@@ -151,6 +186,12 @@ pub async fn detect_hardware(data_dir: &Path) -> HardwareInfo {
     )
     .trim()
     .to_string();
+    if cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        && !mps_off(std::env::var("KARAOKE_MPS").ok().as_deref())
+    {
+        let version = sysinfo::System::os_version().unwrap_or_default();
+        gpus.extend(apple_gpu(&version, &cpu, ram_mb, free_mb));
+    }
     let recommended_tier = recommend_tier(&gpus, ram_mb, threads);
     HardwareInfo {
         os,
@@ -168,7 +209,7 @@ pub async fn detect_hardware(data_dir: &Path) -> HardwareInfo {
 mod tests {
     use super::*;
     fn gpu(mb: u32) -> GpuInfo {
-        GpuInfo { name: "g".into(), vram_total_mb: mb, vram_free_mb: 0, cuda: true }
+        GpuInfo { name: "g".into(), vram_total_mb: mb, vram_free_mb: 0, cuda: true, mps: false }
     }
     #[test]
     fn parses_smi_and_ignores_garbage() {
@@ -192,6 +233,37 @@ mod tests {
         assert_eq!(recommend_tier(&[gpu(6144)], 16000, 8), ModelTier::Standard);
         assert_eq!(recommend_tier(&[gpu(2048)], 16000, 8), ModelTier::Light);
         assert_eq!(recommend_tier(&[], 2000, 2), ModelTier::Off);
+    }
+    #[test]
+    fn macs_with_apple_silicon() {
+        let mac = |ram: u32| apple_gpu("15.6.1", "Apple M2", ram, 6000).unwrap();
+        let g = mac(16_384);
+        assert_eq!((g.name.as_str(), g.cuda, g.mps), ("Apple M2", false, true));
+        assert_eq!((g.vram_total_mb, g.vram_free_mb), (10_922, 6000));
+        assert_eq!((mac(8_192).vram_total_mb, mac(8_192).vram_free_mb), (3_072, 3_072));
+        assert_eq!(mac(24_576).vram_total_mb, 16_384);
+        let tier = |ram: u32| recommend_tier(&[mac(ram)], ram, 8);
+        assert_eq!(tier(8_192), ModelTier::Light, "as without a graphics card");
+        assert_eq!(tier(16_384), ModelTier::Standard);
+        assert_eq!(tier(18_432), ModelTier::Standard);
+        assert_eq!(tier(24_576), ModelTier::Max);
+        // PyTorch 2.14 does not run on older systems, and an unknown one is not worth the risk.
+        for v in ["13.7.2", "10.15", "", "x"] {
+            assert_eq!(apple_gpu(v, "Apple M1", 16_384, 6000), None, "{v}");
+        }
+        assert!(apple_gpu("26.1", "", 16_384, 0).is_some_and(|g| g.name == "Apple GPU"));
+        assert_eq!(apple_gpu("15.0", "Apple M1", 4_096, 0), None);
+        assert!(mps_off(Some("0")) && mps_off(Some(" Off ")));
+        assert!(!mps_off(None) && !mps_off(Some("1")) && !mps_off(Some("")));
+    }
+    /// Other computers of the household may run an older or newer version.
+    #[test]
+    fn versions_understand_each_other() {
+        let old = r#"{"name":"RTX","vram_total_mb":8192,"vram_free_mb":1,"cuda":true}"#;
+        let g: GpuInfo = serde_json::from_str(old).unwrap();
+        assert!(g.cuda && !g.mps);
+        let new = serde_json::to_value(apple_gpu("15.0", "Apple M4", 16_384, 0)).unwrap();
+        assert_eq!((&new["cuda"], &new["mps"]), (&false.into(), &true.into()));
     }
     #[tokio::test]
     async fn detects_this_machine() {

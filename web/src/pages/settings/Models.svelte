@@ -36,7 +36,7 @@
   } from './downloads';
   import Hardware from './Hardware.svelte';
   import { models } from './modelStore.svelte';
-  import { blockText, patchOf, picks, presetHint, vramLine } from './options';
+  import { blockText, gpuMemory, patchOf, picks, presetHint, vramLine } from './options';
   import Pick from './Pick.svelte';
   import Row from './Row.svelte';
   import { label } from './sections';
@@ -223,12 +223,9 @@
     untrack(() => store.settled().then(() => models.refresh(true)));
   });
   /** Total GPU memory, rounded down to 500 MB. */
-  const card = $derived(
-    Math.floor(
-      (Math.max(0, ...(models.hw?.gpus ?? []).filter((g) => g.cuda).map((g) => g.vram_total_mb)) ||
-        24000) / 500,
-    ) * 500,
-  );
+  const card = $derived(Math.floor((gpuMemory(models.hw) || 24000) / 500) * 500);
+  /** A Mac shares its memory with everything, so nothing waits for free GPU memory there. */
+  const shared = $derived(!!models.hw?.gpus.some((g) => g.mps));
 </script>
 
 {#snippet model(x: ModelInfo)}
@@ -497,12 +494,12 @@
     checked={m.read_titles}
     onchange={(v) => change({ read_titles: v }, { read_titles: v })}
   />
-  <Switch
-    id="wait_vram"
-    checked={m.wait_for_vram}
-    onchange={(v) => store.save({ models: { wait_for_vram: v } })}
-  />
-  {#if m.wait_for_vram}<Row id="min_vram">
+  {#if !shared}<Switch
+      id="wait_vram"
+      checked={m.wait_for_vram}
+      onchange={(v) => store.save({ models: { wait_for_vram: v } })}
+    />{/if}
+  {#if m.wait_for_vram && !shared}<Row id="min_vram">
       <div class="s">
         <Slider
           label={label('min_vram')}
