@@ -136,11 +136,11 @@ ${table(
         [
           [
             'KeyUp',
-            'Any song, from a link or a file. Removes vocals, finds and times lyrics',
+            'Any song, from a link, a file, Jellyfin, Navidrome or Plex. Removes vocals, finds and times lyrics',
             'Pitch, for every line',
             'Request songs, control the stage, use as a microphone',
-            'Windows, Linux; macOS is untested',
-            '0.3.1<br>December 2026',
+            'Windows, Linux, Docker; macOS is untested',
+            '0.3.2<br>December 2026',
             'MIT or Apache-2.0',
           ],
           [
@@ -185,7 +185,7 @@ ${table(
 <h2>Which one to choose</h2>
 <ul>
 <li><b>You want to sing songs that have no karaoke version:</b> KeyUp or Nightingale. Both remove the vocals on your own computer.</li>
-<li><b>Your music is already on Plex, Jellyfin or Navidrome:</b> Nightingale connects to them directly. It is also older and more widely used than KeyUp, and has ready-made Docker images.</li>
+<li><b>Your music is already on Plex, Jellyfin or Navidrome:</b> both Nightingale and KeyUp can import from them. Nightingale is older and more widely used, and KeyUp has not been tried with a real Plex server yet.</li>
 <li><b>You want to sing with friends in other places:</b> KeyUp has online rooms where everyone sings the same song at the same time with a live ranking.</li>
 <li><b>You sing in Mandarin, Cantonese, Taiwanese, Japanese or Korean:</b> KeyUp shows readings such as pinyin, jyutping, Tâi-lô and furigana.</li>
 <li><b>You like a game with hand-made songs:</b> UltraStar Deluxe, which has a large community around its song format.</li>
@@ -193,7 +193,7 @@ ${table(
 <li><b>You host karaoke nights in a bar with a CD+G collection:</b> OpenKJ keeps the rotation of singers.</li>
 </ul>
 <h2>What KeyUp is not good at yet</h2>
-<p>KeyUp was first released in December 2026. It has only been sung with on one Windows PC and one Arch Linux laptop, there is no ready-made Docker image, and it cannot read a media server. Preparing songs is slow without an NVIDIA graphics card.</p>`,
+<p>KeyUp was first released in December 2026. It has only been sung with on one Windows PC and one Arch Linux laptop. Nobody has tried it on a real Mac, on a NAS or with a real Plex server yet. Preparing songs is slow without an NVIDIA graphics card or a Mac with Apple silicon.</p>`,
     },
     zh: {
       search: '免費開源卡拉OK軟體比較（2026）：五套怎麼選 - KeyUp',
@@ -207,11 +207,11 @@ ${table(
         [
           [
             'KeyUp',
-            '任何歌，用連結或檔案。會去人聲、找歌詞並對時',
+            '任何歌，用連結、檔案，或 Jellyfin、Navidrome、Plex。會去人聲、找歌詞並對時',
             '依音高，逐句評分',
             '點歌、控制舞台、當麥克風',
-            'Windows、Linux；macOS 尚未測試',
-            '0.3.1<br>2026 年 12 月',
+            'Windows、Linux、Docker；macOS 尚未測試',
+            '0.3.2<br>2026 年 12 月',
             'MIT 或 Apache-2.0',
           ],
           [
@@ -256,7 +256,7 @@ ${table(
 <h2>怎麼選</h2>
 <ul>
 <li><b>想唱的歌沒有伴唱版：</b>選 KeyUp 或 Nightingale，兩套都在自己的電腦上去除人聲。</li>
-<li><b>音樂已經放在 Plex、Jellyfin 或 Navidrome：</b>Nightingale 可以直接連接。它也比 KeyUp 早推出、使用的人更多，並有做好的 Docker 映像檔。</li>
+<li><b>音樂已經放在 Plex、Jellyfin 或 Navidrome：</b>Nightingale 和 KeyUp 都可以從裡面匯入。Nightingale 比較早推出、使用的人更多；KeyUp 還沒有在真實的 Plex 伺服器上試過。</li>
 <li><b>想和不在現場的朋友一起唱：</b>KeyUp 有線上房間，大家同時唱同一首，並顯示即時排名。</li>
 <li><b>唱華語、粵語、台語、日文或韓文：</b>KeyUp 會標注音、拼音、粵拼、台羅或假名。</li>
 <li><b>喜歡玩家手工製作的歌曲和遊戲感：</b>選 UltraStar Deluxe，它的歌曲格式有很大的社群。</li>
@@ -264,7 +264,7 @@ ${table(
 <li><b>在店裡主持卡拉OK，手上有 CD+G 收藏：</b>OpenKJ 可以管理歌手的輪唱順序。</li>
 </ul>
 <h2>KeyUp 目前的不足</h2>
-<p>KeyUp 在 2026 年 12 月才推出，只在一台 Windows 電腦和一台 Arch Linux 筆電上唱過，還沒有做好的 Docker 映像檔，也不能連接媒體伺服器。沒有 NVIDIA 顯示卡時，準備歌曲會很慢。</p>`,
+<p>KeyUp 在 2026 年 12 月才推出，只在一台 Windows 電腦和一台 Arch Linux 筆電上唱過，還沒有在真實的 Mac、NAS 和 Plex 伺服器上試過。沒有 NVIDIA 顯示卡或 Apple 晶片的 Mac 時，準備歌曲會很慢。</p>`,
     },
   },
   {

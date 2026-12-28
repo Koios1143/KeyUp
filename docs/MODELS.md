@@ -30,7 +30,7 @@ KeyUp's own code is available under [MIT](../LICENSE-MIT) or [Apache-2.0](../LIC
 
 ## Where they run
 
-"GPU" stands for an NVIDIA card with CUDA, or a Mac with Apple silicon, macOS 14 or later and at least 16 GB of memory. On a Mac the models share the memory of the computer: they get two thirds of it, and the last 5 GB are never used. This has not been tested on a real Mac yet.
+"GPU" stands for an NVIDIA card with CUDA, or a Mac with Apple silicon, macOS 14 or later and at least 16 GB of memory. On a Mac the models share the memory of the computer: they get two thirds of it, and the last 5 GB are never used. This has been tested on a virtual Mac, not yet on a real one.
 
 | Mac | Recommended | Also possible |
 |---|---|---|

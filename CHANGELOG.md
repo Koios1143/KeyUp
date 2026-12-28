@@ -9,7 +9,7 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 ### Added
 - Jellyfin, Navidrome (and other servers with the Subsonic API) and Plex: connect your own music server, search it and import songs, albums and playlists. Plex has not been tried with a real server yet.
 - A Docker image, `ghcr.io/owenliu0924/keyup`, for x86-64 and ARM64. NVIDIA graphics cards work with the same image.
-- Macs with Apple silicon, macOS 14 and at least 16 GB of memory prepare songs on their GPU, and fall back to the processor when that fails. Not yet tested on a real Mac.
+- Macs with Apple silicon, macOS 14 and at least 16 GB of memory prepare songs on their GPU, and fall back to the processor when that fails. Tested on a virtual Mac, not yet on a real one.
 
 ### Changed
 - On those Macs, the recommended preset now means a preset for the GPU, so KeyUp asks to download other models. Choose Fast to stay on the processor.
