@@ -110,6 +110,9 @@
   h2 + p {
     margin-top: 12px;
   }
+  p + .two {
+    margin-top: 40px;
+  }
   p + :global(.b) {
     margin-top: 14px;
   }

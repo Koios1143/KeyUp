@@ -17,6 +17,7 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ### Fixed
 - In practice mode, the switch and its label no longer cover the line number and the stop button.
+- On the Rooms page, the note about sound no longer touches the heading below it.
 
 ## [0.3.1] - 2026-12-28
 
