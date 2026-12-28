@@ -12,7 +12,7 @@ use kara_lyrics::{
 };
 use kara_media::{
     FetchOptions, FetchPhase, MediaCache, MediaError, MediaInfo, SourceConfig, Sources, Tool,
-    Tools, ToolsOptions, decode,
+    Tools, ToolsOptions, decode, sources::servers,
 };
 use kara_ml::{
     GateConfig, GpuGate, HeardSegment, MlEngine, MlError, ModelStore, Router, TaskCtx, TaskEvent,
@@ -78,21 +78,29 @@ impl ToolProvider for MediaTools {
 
 // ---- media ----
 
+/// The connected music servers with their sign-ins, in the data folder.
+pub const MUSIC_SERVERS: &str = "music-servers.json";
+
 type SourceKey = (Option<String>, Option<String>);
 /// Sites and local files through kara-media.
 pub struct Media {
     tools: Tools,
     cache: MediaCache,
     cookies: Option<PathBuf>,
+    servers: Option<PathBuf>,
     sources: RwLock<Option<(SourceKey, Arc<Sources>)>>,
 }
 impl Media {
     pub fn new(tools: Tools, cache: MediaCache) -> Self {
-        Self { tools, cache, cookies: None, sources: RwLock::new(None) }
+        Self { tools, cache, cookies: None, servers: None, sources: RwLock::new(None) }
     }
     /// See [`SourceConfig::cookies_dir`].
     pub fn cookies(self, dir: PathBuf) -> Self {
         Self { cookies: Some(dir), ..self }
+    }
+    /// See [`SourceConfig::servers_file`].
+    pub fn servers(self, file: PathBuf) -> Self {
+        Self { servers: Some(file), ..self }
     }
     /// Rebuilt when cookies or proxy change.
     pub fn sources(&self, s: &ImportSettings) -> Result<Arc<Sources>> {
@@ -105,7 +113,11 @@ impl Media {
         let v = Arc::new(Sources::new(
             self.tools.clone(),
             self.cache.clone(),
-            SourceConfig { cookies_dir: self.cookies.clone(), ..SourceConfig::from(s) },
+            SourceConfig {
+                cookies_dir: self.cookies.clone(),
+                servers_file: self.servers.clone(),
+                ..SourceConfig::from(s)
+            },
         )?);
         *self.sources.write().unwrap_or_else(|e| e.into_inner()) = Some((key, v.clone()));
         Ok(v)
@@ -185,7 +197,10 @@ pub(crate) fn meta(mut i: MediaInfo, file: Option<&Path>) -> MediaMeta {
         album: i.album,
         year: i.year,
         duration_ms: i.duration_ms,
-        thumbnail: i.thumbnail.filter(|t| t.starts_with("https://") || t.starts_with("http://")),
+        // Pictures of music servers come through this program.
+        thumbnail: i
+            .thumbnail
+            .filter(|t| ["https://", "http://", servers::COVERS].iter().any(|s| t.starts_with(s))),
         lyrics: i.lyrics.into_iter().map(|l| l.text).collect(),
         aliases,
         about,
@@ -201,12 +216,17 @@ fn local(p: &Path) -> Result<String> {
     Ok(std::path::absolute(p)?.to_string_lossy().into_owned())
 }
 
+/// On one of the user's music servers, which needs no yt-dlp.
+fn on_server(i: &MediaInput) -> bool {
+    matches!(i, MediaInput::Url(u) if servers::is_address(u))
+}
+
 #[async_trait]
 impl MediaPort for Media {
     async fn missing(&self, input: &MediaInput) -> Vec<NeededItem> {
         let need: &[Tool] = match input {
-            MediaInput::File(_) => &[Tool::Ffmpeg],
-            MediaInput::Url(_) => &Tool::ONLINE,
+            MediaInput::Url(_) if !on_server(input) => &Tool::ONLINE,
+            _ => &[Tool::Ffmpeg],
         };
         self.tools.missing(need).await
     }
@@ -221,7 +241,7 @@ impl MediaPort for Media {
         // The user has agreed to these, see `missing`. Some formats work without a JavaScript
         // runtime.
         self.tools.ensure(Tool::Ffmpeg, &|_| {}, cancel).await?;
-        if matches!(input, MediaInput::Url(_)) {
+        if matches!(input, MediaInput::Url(_)) && !on_server(input) {
             self.tools.ensure(Tool::YtDlp, &|_| {}, cancel).await?;
             if let Err(e) = self.tools.ensure(Tool::JsRuntime, &|_| {}, cancel).await {
                 if cancel.is_cancelled() {
@@ -249,7 +269,7 @@ impl MediaPort for Media {
     async fn fetch(
         &self,
         plan: &FetchPlan,
-        known: MediaMeta,
+        mut known: MediaMeta,
         progress: Progress,
         cancel: &CancellationToken,
     ) -> Result<Fetched> {
@@ -276,6 +296,10 @@ impl MediaPort for Media {
         };
         if let Some(e) = &got.video_error {
             tracing::warn!(error = %e, "continuing without video")
+        }
+        // The file may contain lyrics that the music server did not mention.
+        if on_server(&plan.input) && known.lyrics.is_empty() {
+            known.lyrics = got.info.lyrics.iter().map(|l| l.text.clone()).collect();
         }
         let ff = self.tools.ffmpeg().await?;
 
@@ -437,6 +461,11 @@ impl Media {
         }
         if let MediaInput::File(f) = &plan.input
             && let Some(b) = s.local().cover(f).await
+        {
+            return Some(b);
+        }
+        if on_server(&plan.input)
+            && let Some(b) = s.local().cover(&got.audio).await
         {
             return Some(b);
         }
@@ -768,7 +797,8 @@ impl Stack {
         ));
         let media = Arc::new(
             Media::new(tools.clone(), MediaCache::open(data_dir.join("cache"))?)
-                .cookies(data_dir.join("cookies")),
+                .cookies(data_dir.join("cookies"))
+                .servers(data_dir.join(MUSIC_SERVERS)),
         );
         let cfg = PipelineConfig {
             data_dir: data_dir.into(),
@@ -812,5 +842,34 @@ impl Stack {
     pub async fn shutdown(&self) {
         self.pipeline.shutdown().await;
         let _ = tokio::time::timeout(Duration::from_secs(15), self.engine.shutdown()).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn songs_from_a_music_server_keep_what_it_says() {
+        let url = "library://0123456789ab/7";
+        assert!(on_server(&MediaInput::Url(url.into())));
+        assert!(!on_server(&MediaInput::Url("https://a.org/library://x".into())));
+        let info: MediaInfo = serde_json::from_value(serde_json::json!({
+            "platform": "subsonic", "external_id": "0123456789ab-7", "url": url,
+            "title": "夜曲 - 現場 (Live)", "uploader": "樂團", "duration_ms": 1000,
+            "thumbnail": format!("{}0123456789ab/covers/7", servers::COVERS), "views": null,
+            "track": "夜曲 - 現場 (Live)", "artist": "樂團", "album": "專輯", "year": 2001,
+            "guess": kara_media::parse_title("夜曲 - 現場 (Live)", None), "license": null,
+            "videos": [], "audios": [], "lyrics": [],
+        }))
+        .unwrap();
+        let m = meta(info.clone(), None);
+        // The title is not taken apart like the title of a video, and no model is asked.
+        assert_eq!((m.title.as_str(), m.artist.as_str()), ("夜曲 - 現場 (Live)", "樂團"));
+        assert!(m.about.is_none() && !m.from_file_name);
+        assert_eq!((m.album.as_deref(), m.url.as_deref()), (Some("專輯"), Some(url)));
+        assert!(m.thumbnail.is_some());
+        let odd = MediaInfo { thumbnail: Some("/api/v1/me".into()), ..info };
+        assert_eq!(meta(odd, None).thumbnail, None);
     }
 }

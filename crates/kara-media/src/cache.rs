@@ -54,6 +54,9 @@ pub fn platform_dir(p: Platform) -> &'static str {
     match p {
         Platform::Youtube => "youtube",
         Platform::Bilibili => "bilibili",
+        Platform::Jellyfin => "jellyfin",
+        Platform::Subsonic => "subsonic",
+        Platform::Plex => "plex",
         Platform::Local => "local",
         Platform::Other => "other",
     }

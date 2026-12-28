@@ -550,6 +550,8 @@ fn hit(e: &Value, uploader: &str) -> Option<SearchHit> {
             .map(|p| https(p.to_owned())),
         views: e["stat"]["view"].as_f64().or_else(|| e["cnt_info"]["play"].as_f64()),
         song_id: None,
+        album: None,
+        list: None,
     })
 }
 
@@ -633,6 +635,8 @@ fn search_hits(data: &Value, limit: usize) -> Vec<SearchHit> {
                 thumbnail: e["pic"].as_str().filter(|p| !p.is_empty()).map(|p| https(p.to_owned())),
                 views: e["play"].as_f64(),
                 song_id: None,
+                album: None,
+                list: None,
             })
         })
         .take(limit)

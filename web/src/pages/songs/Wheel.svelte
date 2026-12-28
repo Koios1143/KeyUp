@@ -357,9 +357,7 @@
         style:height="{H}px"
         style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"
       >
-        <span><LoaderCircle class="spin" size={24 * rem} /></span>{t(
-          online.link ? 'order.list.reading_link' : 'songs.web.searching',
-        )}
+        <span><LoaderCircle class="spin" size={24 * rem} /></span>{online.doing}
       </p>{/if}{/if}
 </div>
 

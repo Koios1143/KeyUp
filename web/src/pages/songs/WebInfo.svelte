@@ -10,7 +10,8 @@
   import Button from '@/lib/ui/Button.svelte';
   import { clock } from '@/lib/ui/format';
   import Action from './Action.svelte';
-  import { online, siteName } from './online.svelte';
+  import { listFacts, pageOf, siteName, siteOf } from '../import/servers.svelte';
+  import { online } from './online.svelte';
 
   let {
     hit: h,
@@ -25,10 +26,13 @@
     title?: HTMLElement;
   } = $props();
   const spot = $derived(online.spot(h)),
-    long = $derived(online.why(h));
+    long = $derived(online.why(h)),
+    page = $derived(pageOf(h));
   const facts = $derived(
     [
-      siteName(h.platform),
+      siteName(siteOf(h)),
+      ...listFacts(h),
+      h.album,
       h.duration_ms ? clock(h.duration_ms) : '',
       h.views
         ? t('import.views', {
@@ -41,7 +45,7 @@
 
 <article>
   <h1 bind:this={title}>{h.title}</h1>
-  <p class="by">{h.uploader}</p>
+  {#if h.uploader}<p class="by">{h.uploader}</p>{/if}
   <p class="facts num">
     {#each facts as f (f)}<span>{f}</span>{/each}
   </p>
@@ -53,7 +57,7 @@
         />{:else}{t('order.playing')}{/if}
     </div>
   {:else if h.song_id}<p class="note">{t('import.in_library')}</p>
-  {:else}<p class="note">{t('order.web_note')}</p>{/if}
+  {:else if !h.list}<p class="note">{t('order.web_note')}</p>{/if}
   <div class="act">
     {#if main}<Action
         later
@@ -62,12 +66,12 @@
           ? spot.at
             ? t('order.nth', { n: spot.at })
             : t('order.playing')
-          : t('songs.add')}
+          : online.verb(h)}
         onclick={onadd}
       />{/if}
-    <Button variant="ghost" href={h.url}>
-      <ExternalLink size={20} />{t('songs.web.open', { p: siteName(h.platform) })}
-    </Button>
+    {#if page}<Button variant="ghost" href={page}>
+        <ExternalLink size={20} />{t('songs.web.open', { p: siteName(siteOf(h)) })}
+      </Button>{/if}
   </div>
 </article>
 

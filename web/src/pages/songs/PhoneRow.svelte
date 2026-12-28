@@ -9,7 +9,8 @@
   import SongLine from '@/lib/songs/SongLine.svelte';
   import { t } from '@/lib/i18n';
   import { lib } from './library.svelte';
-  import { hitOf, online, siteName } from './online.svelte';
+  import { listFacts, siteName, siteOf } from '../import/servers.svelte';
+  import { hitOf, online } from './online.svelte';
   let { song: s, onclick }: { song: Song; onclick: () => void } = $props();
   const yes = $derived(lib.picked.has(s.id)),
     web = $derived(hitOf(s)),
@@ -30,7 +31,7 @@
       length={!!s.duration_ms}
       note={spot?.at
         ? null
-        : [web.song_id ? t('import.in_library') : siteName(web.platform), long]
+        : [web.song_id ? t('import.in_library') : siteName(siteOf(web)), ...listFacts(web), long]
             .filter(Boolean)
             .join(t('common.sep.comma'))}
     >

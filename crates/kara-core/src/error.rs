@@ -69,6 +69,18 @@ model! {
         /// A file that was just downloaded stays held by another program, usually antivirus
         /// software checking it. The downloaded file is kept.
         FileHeld,
+        /// A music server does not answer.
+        MusicServerOffline,
+        /// The music server refuses the user name, password, key or token.
+        MusicServerLogin,
+        /// Something answers at the address, but not the chosen kind of server.
+        MusicServerKind,
+        /// The certificate of the music server is not trusted, has expired or has another name.
+        MusicServerCertificate,
+        /// The account on the music server is not allowed to download files.
+        MusicServerDenied,
+        /// The song belongs to a music server that is no longer connected.
+        MusicServerGone,
     }
 }
 
@@ -120,6 +132,7 @@ impl ApiError {
                 | ErrorCode::GpuOutOfMemory
                 | ErrorCode::WorkerUnavailable
                 | ErrorCode::FileHeld
+                | ErrorCode::MusicServerOffline
         );
         Self {
             code,

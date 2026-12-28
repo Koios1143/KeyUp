@@ -1,4 +1,4 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, ApiFail, type PlanItem, type SearchHit } from '@/lib/api';
 import { imports as im } from './store.svelte';
 
@@ -18,6 +18,7 @@ const plan = (state: PlanItem['state']) =>
   ({ items: [{ id: 'yt-dlp', state, bytes: 10, progress: 0 }] }) as Awaited<
     ReturnType<typeof api.modelPlan>
   >;
+beforeEach(() => void vi.spyOn(api, 'musicServers').mockResolvedValue([]));
 afterEach(() => {
   vi.restoreAllMocks();
   im.clear();

@@ -15,6 +15,7 @@ What all modules agree on. The types in `crates/kara-core/src` are authoritative
 ```
 <data>/                     Default %LOCALAPPDATA%/karaoke or ~/.local/share/karaoke, KARAOKE_DATA overrides it
   settings.json             AppSettings
+  music-servers.json        Connected music servers and their sign-ins, see "Music servers"
   karaoke.db                SQLite: songs index, profiles, performances, rooms, badges
   tools/                    yt-dlp, ffmpeg, uv, deno (versioned)
   models/                   Model files; KARAOKE_MODELS overrides it
@@ -46,7 +47,8 @@ JSON. Sign in with `Authorization: Bearer <token>` or the cookie `kara_token`. L
 | GET /songs/{id}/files/{name} | Supports Range, ETag and long caching | File |
 | GET /songs/{id}/export?format=lrc|elrc|ass|ttml|ultrastar|srt | | File |
 | GET /songs/{id}/leaderboard?since= | The best performance of each person; `since` (UnixMs) counts only later ones | Performance[] |
-| GET /search?q=&platform= | Online search | SearchHit[] |
+| GET /search?q=&platform=&server= | Online search; `server` searches one connected music server | SearchHit[] |
+| /import/servers, /import/plex | See "Music servers" | |
 | POST /imports ImportRequest | | ImportJob |
 | GET /imports · GET·DELETE /imports/{id} · POST …/{id}/retry | | ImportJob |
 | POST /uploads | multipart `file` | `{upload_id, name}` |
@@ -166,7 +168,7 @@ The client sends `Ping` every 5 seconds and estimates the clock difference to th
 ## Playlists and preparing in advance (2026-12-24)
 - Purpose: put the songs you want to sing in a playlist the day before, and the system downloads and processes them in the background. The next day, add the whole playlist to the queue.
 - `GET·POST /playlists`, `GET·PATCH·DELETE /playlists/{id}`, `POST /playlists/{id}/items {song_id, key?}`, `PATCH /playlists/{id}/items {order:[id]}`, `PATCH·DELETE /playlists/{id}/items/{item}`. Guests can only see shared playlists.
-- `POST /import/resolve {text}` → `SearchHit[]`: expands several links in one text, or a YouTube/Bilibili playlist (at most 200 songs), for the user to select from.
+- `POST /import/resolve {text}` → `SearchHit[]`: expands several links in one text, or a YouTube/Bilibili playlist (at most 200 songs), or an album or playlist of a music server, for the user to select from.
 - `POST /imports/batch {items:[ImportRequest], playlist_id?}` → `ImportJob[]`. One song failing does not affect the others.
 - WS: `enqueue_playlist`, `playlist_changed`.
 
@@ -342,13 +344,29 @@ When the host uses native audio, phones in the local room send uncompressed soun
 - `ClientMessage::SetPhoneMic`: `speaker` is set by the person themselves or by the room host. It is off by default, so the microphone is used only for scoring and recording. When on, the full voice is played at −12 dB; with `MonitorMode::Off` it is still silent. Playing through the speakers applies “Feedback guard” (see below). Only the room host can set `muted`. A muted microphone is neither scored nor recorded.
 - `kara-audio`: `Engine::add_external_mic(id, label, part) -> ExternalMic`, `push(samples, rate, Capture { index, at_ns })`. Dropping it removes the microphone. Adding the same id again continues the score.
 
+## Music servers (2026-12-28)
+Jellyfin, Navidrome and other servers with the Subsonic API, and Plex can be connected (`MusicServerKind`). Their songs are searched and imported like songs from the web.
+
+- `GET /import/servers` → `MusicServer[]`, for everybody who may request songs from the web. `url` and `username` are filled in for the owner only. The other endpoints below are for the owner.
+- `POST /import/servers ConnectMusicServer` → `MusicServer`: signs in, checks the kind of server, then saves. The same server again replaces the sign-in and keeps its id. `DELETE /import/servers/{id}` removes it (and signs out of Jellyfin). `POST /import/servers/{id}/check` tests the address and sign-in (204). At most 20 servers.
+- Plex: `POST /import/plex` → `PlexPin`, a code to enter at plex.tv/link. `GET /import/plex/{id}` → `PlexSignIn`; `machines` is null until the code has been entered. Then `POST /import/servers {kind:"plex", pin, machine}`. An address and a token work as well.
+- `GET /search?q=&server=<id>` → songs, albums and playlists of that server. A hit with `list` is an album or playlist: send its `url` to `POST /import/resolve` to get the songs. `GET /import/servers/{id}/covers/{cover}` is where `thumbnail` points: the picture is fetched by KeyUp and drawn anew as a JPEG.
+- Address of a song: `library://<server id>/<song id, percent-encoded>`, and `library://<server id>/album/<id>` and `/playlist/<id>`. It contains no secret and stays the same when the server is connected again, so duplicates, retries and reprocessing work. `SourceRef.platform` is `jellyfin`, `subsonic` or `plex`. Only addresses of connected servers are accepted (`music_server_gone`).
+- `Platform` values that a version does not know are read as `other`. Versions before 0.3.2 cannot read the new values, so `.kara` files and songs handed to other computers carry `local` without the address.
+- What is kept: the access token (Jellyfin), a salted hash made from the password (Subsonic) or the token of that one server (Plex), in `music-servers.json` with the same file protection as `cookies/`. The password is used once. No endpoint returns any of it, it is not in the settings or backups, and it is never part of an error message.
+- Title, artist, album and year of the server are used as they are; the title rules and the language model are not asked. Synchronised lyrics of Jellyfin and OpenSubsonic servers count as lyrics that came with the file; without them, lyrics inside the file are used.
+- The original file is downloaded (at most 2 GiB), not a converted one. Where the account may not download, the file is read through the streaming address, still unconverted.
+- Private addresses and http are allowed for exactly the address the owner entered. Redirects to another host, port or scheme are not followed. `import.proxy` is used for plex.tv only.
+- With a compute host, this computer downloads the file and uploads it. The other computer does not get the address or the sign-in, nor the lyrics of the server.
+- Errors: `music_server_offline` (503, can be retried), `music_server_login`, `music_server_kind`, `music_server_certificate` (400), `music_server_denied` (502: the account may not have the file), `music_server_gone` (404). Certificates that are not trusted are refused.
+
 ## Maintenance endpoints for the settings page (2026-12-24)
 Owner only unless noted otherwise. For field details see `/api/v1/docs` on a running server.
 - Tools: `GET /tools?check=true` (goes online to look for new versions only with `check`), `POST /tools/{id}/update` (runs in the background, progress in `updating`), `POST /tools/{id}/rollback`. `id` is the identifier listed by `GET /tools`.
 - Processing options: `GET /models/options` (members; during first-time setup the setup code rules apply) returns `ModelOptions`: the `tier`, `overrides` and `split_backing` that each of the three presets (`fast`, `balanced`, `best`) stands for, the models that can be chosen for each task, and the reason `blocked` for those that cannot. The content depends on the hardware. Choosing a preset means saving these three fields with `PATCH /settings`. When settings are updated or during first-time setup, combinations this machine cannot run, unknown models and models that cannot do the task all return `invalid_input` and are not saved.
 - Models: `GET /models/tiers` (members) lists the models used by each tier, the total size and the maximum VRAM. `DELETE /models/{id}/download` stops a download and keeps the part already downloaded.
 - Cookies: `GET /import/cookies` returns `[{platform, added_at, signed_in, expires_at}]` (`youtube`, `bilibili`). The body of `PUT /import/cookies/{platform}` is a cookies.txt in Netscape format; only the part for that site is kept, and if there is none it returns `invalid_input`. `DELETE` removes it. The files are in `cookies/` in the data folder. No endpoint returns their content, and they are not included in backups. The old `import.cookies_file` still works and is used only when nothing has been imported.
-- Waiting for graphics memory: when `models.start_vram_mb` is `null`, the threshold is the model's minimum requirement (`vram_min_mb` in `models.json`, or `vram_mb` if absent) plus 768 MB kept for other programs. When it has a value, work starts once that much is available, even if it is below the requirement. After starting, the amount processed at a time depends on the memory available at that moment. This replaces the old `min_free_vram_mb`, which is converted when the settings file is read.
+- Waiting for graphics memory (NVIDIA only; on a Mac nothing waits): when `models.start_vram_mb` is `null`, the threshold is the model's minimum requirement (`vram_min_mb` in `models.json`, or `vram_mb` if absent) plus 768 MB kept for other programs. When it has a value, work starts once that much is available, even if it is below the requirement. After starting, the amount processed at a time depends on the memory available at that moment. This replaces the old `min_free_vram_mb`, which is converted when the settings file is read.
 - Storage: `GET /storage` returns `{categories:[{id,bytes}], total, library_free, data_free}`. The web page groups the `id` values into songs, models and tools, recordings, rotating backgrounds, temporary files and other. An unknown `id` counts as other.
 - Library: `POST /library/rescan` reads the folder again and returns `{songs}`. It removes only songs that are certain to have been deleted, and also takes them out of the queue of every room. The library folder contains a marker file `.kara-library`: when the folder cannot be read, becomes empty, or another folder takes its place at the same location (for example, an external drive is not connected), all songs are kept. When `library_path` is changed in the settings, the new folder is used as it is.
 - When the settings file is damaged, `settings.json.bak` (the content of the last save) is used instead, and the original is kept as `settings.damaged.json`. At startup, unreasonable values are replaced with the defaults. If a custom certificate cannot be read, the settings stay the same and only HTTPS is not turned on.
@@ -566,7 +584,7 @@ Accounts, avatars and banners, scores, favorites, playlists, party rules and set
 - Other errors: damaged, incomplete or not one of our files `invalid_input`; newer version `unsupported_format`; `file_too_large`, `disk_full`; preview expired `not_found`; another restore is running `conflict`. No error changes any data.
 
 **PINs are not in the downloaded file.** PINs of only 4 to 6 digits are common, so anyone who gets hold of the hash can try them all offline, and many people use the same one everywhere. Backup files also get passed around. So after restoring to another computer, people who had a PIN are listed in `needs_pin` and have to set a new one themselves; until then they can sign in directly on site. For accounts that are already here, the PIN does not change. Backups kept in `<data folder>/backups` are in the same place as the database with the same protection, so they contain the hashes and the PINs come back with a restore. These files are not offered for download, and if one is uploaded its hashes are not used.
-Also not in the file: sign-ins, API tokens, compute host pairings, `ice_servers` (TURN passwords), the paths of certificates and keys, the path of the cookies file, proxy and mirror URLs that contain a user name and password, guests, and anonymous scores.
+Also not in the file: sign-ins, API tokens, music servers, compute host pairings, `ice_servers` (TURN passwords), the paths of certificates and keys, the path of the cookies file, proxy and mirror URLs that contain a user name and password, guests, and anonymous scores.
 
 **Two kinds of restore**
 - `replace`: members, scores, favorites and playlists are replaced with the content of the file. Members who are not in the file are deleted together with their scores and signed out immediately. `merge`: only adds what is missing here and does not change existing content. Duplicate names get a number. Merging the same file twice creates no duplicates.

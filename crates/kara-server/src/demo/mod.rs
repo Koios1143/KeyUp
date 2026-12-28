@@ -145,6 +145,28 @@ fn conflicts(ch: &Chart) -> Vec<LyricConflict> {
 
 /// Writes the text data of the songs and the accounts. Fast, so it runs synchronously at startup;
 /// skipped if already present.
+/// Connects a made-up music server, so the search has one to offer. Nothing answers at its
+/// address; [`fakes::DemoSearch`] makes up what is on it.
+pub fn seed_server(data: &Path) -> anyhow::Result<()> {
+    use kara_media::sources::{StoredServer, servers::Credential};
+    let mut book = crate::music_servers::load(data);
+    if !book.servers.is_empty() {
+        return Ok(());
+    }
+    book.put(StoredServer {
+        id: "de300000de30".into(),
+        kind: MusicServerKind::Jellyfin,
+        name: "示範音樂伺服器".into(),
+        url: "http://demo.invalid:8096".into(),
+        username: Some("demo".into()),
+        credential: Credential::Jellyfin {
+            token: "none".into(),
+            user: "none".into(),
+            session: false,
+        },
+    });
+    crate::music_servers::save(data, &book).map_err(|e| anyhow::anyhow!(e.0.message))
+}
 pub fn seed(db: &crate::db::Db, lib: &Path, setup: bool) -> anyhow::Result<()> {
     std::fs::create_dir_all(lib)?;
     let mut all = vec![];

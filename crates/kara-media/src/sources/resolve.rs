@@ -1,7 +1,7 @@
 //! Turns pasted text into songs that can be queued: finds every link and opens playlists.
 
 use super::ytdlp::media_info;
-use super::{MediaInfo, Sources, bilibili, youtube};
+use super::{MediaInfo, Sources, bilibili, servers, youtube};
 use crate::error::{MediaError, Result};
 use crate::net::{host_is, parse_web_url};
 use futures_util::StreamExt;
@@ -185,6 +185,8 @@ pub(crate) fn hit_from_info(i: MediaInfo) -> SearchHit {
         thumbnail: i.thumbnail,
         views: i.views,
         song_id: None,
+        album: i.album,
+        list: None,
     }
 }
 
@@ -203,7 +205,8 @@ pub(crate) fn hit_from_json(
 
 static START: LazyLock<Regex> = LazyLock::new(|| {
     let hosts = r"(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be|bilibili\.com|b23\.tv)/";
-    Regex::new(&format!(r"(?i)https?://|{hosts}|bv1[a-z0-9]{{9}}")).expect("link pattern")
+    Regex::new(&format!(r"(?i)https?://|library://|{hosts}|bv1[a-z0-9]{{9}}"))
+        .expect("link pattern")
 });
 
 /// Every link in a text, in order and without exact repeats. Links need no separator between them
@@ -238,7 +241,8 @@ pub fn find_links(text: &str) -> Vec<String> {
         let mut link = &rest[..end];
         // These sites only use ASCII; elsewhere letters may be part of the address, CJK punctuation
         // is not.
-        let known = START.find(link).is_some_and(|m| !m.as_str().ends_with("://"))
+        let known = servers::is_address(link)
+            || START.find(link).is_some_and(|m| !m.as_str().ends_with("://"))
             || parse_web_url(link).is_ok_and(|u| {
                 ["youtube.com", "youtu.be", "bilibili.com", "b23.tv"].iter().any(|d| host_is(&u, d))
             });
@@ -268,6 +272,7 @@ pub fn find_links(text: &str) -> Vec<String> {
 enum Target {
     Youtube(youtube::Target),
     Bilibili(bilibili::Link),
+    Server(String),
     Other(String),
 }
 
@@ -276,7 +281,7 @@ impl Target {
         match self {
             Self::Youtube(t) => format!("{t:?}"),
             Self::Bilibili(t) => format!("{t:?}"),
-            Self::Other(u) => u.clone(),
+            Self::Server(u) | Self::Other(u) => u.clone(),
         }
     }
 }
@@ -378,6 +383,8 @@ impl Sources {
             Target::Bilibili(
                 self.bilibili.link(&format!("https://www.bilibili.com/video/{raw}")).await?,
             )
+        } else if servers::is_address(raw) {
+            Target::Server(raw.to_owned())
         } else {
             let url = parse_web_url(raw)?;
             if youtube::is_ours(&url) {
@@ -395,8 +402,9 @@ impl Sources {
         match target {
             Target::Youtube(t) => self.youtube.open(&t, sink).await,
             Target::Bilibili(t) => self.bilibili.open(&t, sink).await,
+            Target::Server(u) => self.servers.open(&u, sink).await,
             Target::Other(u) => {
-                let info = super::MediaSource::probe(&self.generic, &u).await?;
+                let info = super::MediaSource::probe(&*self.generic, &u).await?;
                 sink.add(Some(hit_from_info(info)));
                 Ok(())
             }

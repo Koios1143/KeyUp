@@ -6,6 +6,7 @@ pub mod backup;
 pub mod compute;
 pub mod imports;
 pub mod link;
+pub mod music_servers;
 pub mod openapi;
 pub mod performances;
 pub mod playlists;
@@ -125,6 +126,12 @@ pub fn router() -> Router<AppState> {
             put(upkeep::put_cookies).delete(upkeep::delete_cookies),
         )
         .route("/import/resolve", post(imports::resolve))
+        .route("/import/servers", get(music_servers::list).post(music_servers::connect))
+        .route("/import/servers/{id}", delete(music_servers::remove))
+        .route("/import/servers/{id}/check", post(music_servers::check))
+        .route("/import/servers/{id}/covers/{cover}", get(music_servers::cover))
+        .route("/import/plex", post(music_servers::plex_start))
+        .route("/import/plex/{id}", get(music_servers::plex_poll))
         .route("/uploads", post(imports::upload).layer(DefaultBodyLimit::disable()))
         .route("/uploads/resumable", post(uploads::create))
         .route("/uploads/{id}", get(uploads::get).put(uploads::put).delete(uploads::remove))

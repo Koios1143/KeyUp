@@ -9,6 +9,7 @@ import { ordered } from '@/app/queue/ordered.svelte';
 import { isFor, isHit, spotIn, type Spot } from '@/app/queue/spots';
 import { canImport, tooLong } from '../import/allowed';
 import { listKind, urls } from '../import/parse';
+import { listFacts, servers, siteName } from '../import/servers.svelte';
 import { enqueue, imports as im, isLive } from '../import/store.svelte';
 import { lib } from './library.svelte';
 import { pick } from './pick.svelte';
@@ -28,7 +29,7 @@ export function asSong(h: SearchHit): Song {
   return {
     id,
     title: h.title,
-    artist: h.uploader,
+    artist: h.uploader || listFacts(h).join(t('common.sep.comma')),
     lang: 'unknown',
     duration_ms: h.duration_ms ?? 0,
     tags: [],
@@ -60,14 +61,14 @@ export function asSong(h: SearchHit): Song {
 /** Whether this row is a song from the web; null for library songs. */
 export const hitOf = (s: Pick<Song, 'id'> | null | undefined): SearchHit | null =>
   s?.id.startsWith(PRE) ? (known.get(s.id) ?? null) : null;
-export const siteName = (p: string) =>
-  t(`import.${p === 'youtube' || p === 'bilibili' ? p : 'other'}`);
 /** Nobody can import longer videos, so they are not listed. */
 const LONGEST = 30 * 60_000 + 2000;
 /** Songs already listed above are not listed again. */
 export const fresh = (hits: SearchHit[], items: Song[]) => {
   const has = new Set(items.map((s) => s.id));
-  return hits.filter((h) => (h.duration_ms ?? 0) <= LONGEST && (!h.song_id || !has.has(h.song_id)));
+  return hits.filter(
+    (h) => h.list || ((h.duration_ms ?? 0) <= LONGEST && (!h.song_id || !has.has(h.song_id))),
+  );
 };
 /**
  * The pasted text is a link: a single video is listed directly; a playlist or several links are
@@ -115,6 +116,16 @@ export const online = {
   get linkWhy() {
     return online.link && im.searched === lib.q.trim() && !im.pending.length ? im.linkWhy : '';
   },
+  /** What is being done while waiting. */
+  get doing() {
+    return t(
+      online.link
+        ? 'order.list.reading_link'
+        : servers.list.length
+          ? 'songs.web.searching_all'
+          : 'songs.web.searching',
+    );
+  },
   /**
    * Names of sites that cannot be searched: a tool is missing or the site is unreachable. An empty
    * string when all are fine.
@@ -143,12 +154,15 @@ export const online = {
   busy: (h: SearchHit) =>
     asking.has(h.url) ||
     (!online.spot(h) && ((j) => !!j && (!j.for_room || ordered.waitsFor(j)))(online.job(h))),
-  why: (h: SearchHit): string | null => tooLong(h.duration_ms),
+  why: (h: SearchHit): string | null => (h.list ? null : tooLong(h.duration_ms)),
+  /** Requesting an album or playlist means choosing songs from it. */
+  verb: (h: SearchHit) => t(h.list ? 'import.choose' : 'songs.add'),
   /**
    * Choose this song: add it to the queue immediately and prepare it in the background. For one
    * already requested, open its panel.
    */
   async play(h: SearchHit) {
+    if (h.list) return pick.open([h.url]);
     const at = online.spot(h);
     if (at) {
       if (at.at) ordered.show(at.item, true);

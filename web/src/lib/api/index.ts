@@ -24,6 +24,7 @@ import type {
   ModelAnswer,
   ModelInfo,
   ModelOptions,
+  MusicServer,
   OnDuplicate,
   Performance,
   PlanRequest,
@@ -130,6 +131,10 @@ export const api = {
 
   search: (q: string, platform?: string, signal?: AbortSignal) =>
     get<SearchHit[]>('/search', { q, platform }, signal),
+  /** Songs, albums and playlists on a connected music server. */
+  searchServer: (q: string, server: string, signal?: AbortSignal) =>
+    get<SearchHit[]>('/search', { q, server }, signal),
+  musicServers: () => get<MusicServer[]>('/import/servers'),
   imports: () => get<ImportJob[]>('/imports'),
   importSong: (r: NewImport) => post<ImportJob>('/imports', r),
   /** Answer `asks_name`; `dismiss` keeps the title as currently read. */

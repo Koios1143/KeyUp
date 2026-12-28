@@ -12,6 +12,99 @@ model! {
         pub views: Option<f64>,
         /// The id when the library already has this song.
         pub song_id: Option<Id>,
+        /// Only music servers state the album.
+        #[serde(default)]
+        pub album: Option<String>,
+        /// Set when this is not a song but a list of them on a music server. Its `url` goes to
+        /// `POST /import/resolve`, not into an import.
+        #[serde(default)]
+        pub list: Option<SongList>,
+    }
+}
+model! {
+    pub struct SongList {
+        pub kind: SongListKind,
+        /// Number of songs, when the server says so.
+        pub count: Option<u32>,
+    }
+}
+model! {
+    pub enum SongListKind {
+        Album,
+        Playlist,
+    }
+}
+model! {
+    pub enum MusicServerKind {
+        Jellyfin,
+        /// Navidrome and everything else with the Subsonic API.
+        Subsonic,
+        Plex,
+    }
+}
+impl MusicServerKind {
+    pub fn platform(self) -> Platform {
+        match self {
+            Self::Jellyfin => Platform::Jellyfin,
+            Self::Subsonic => Platform::Subsonic,
+            Self::Plex => Platform::Plex,
+        }
+    }
+}
+model! {
+    /// A connected music server. Songs on it have the address `library://<id>/<song>`. The sign-in
+    /// is never part of any answer.
+    pub struct MusicServer {
+        pub id: Id,
+        pub kind: MusicServerKind,
+        pub name: String,
+        /// Address and user name; only the owner gets them.
+        pub url: Option<String>,
+        pub username: Option<String>,
+    }
+}
+model! {
+    /// For Jellyfin `username` and `password`, or an API key as `token`. For Subsonic `username`
+    /// and `password`. For Plex an address and a `token`, or `pin` and `machine` from the sign-in
+    /// at plex.tv. The password is used once and not kept.
+    pub struct ConnectMusicServer {
+        pub kind: MusicServerKind,
+        #[serde(default)]
+        pub url: Option<String>,
+        #[serde(default)]
+        pub name: Option<String>,
+        #[serde(default)]
+        pub username: Option<String>,
+        #[serde(default)]
+        pub password: Option<String>,
+        #[serde(default)]
+        pub token: Option<String>,
+        #[serde(default)]
+        pub pin: Option<Id>,
+        #[serde(default)]
+        pub machine: Option<String>,
+    }
+}
+model! {
+    /// A code to enter at plex.tv/link.
+    pub struct PlexPin {
+        pub id: Id,
+        pub code: String,
+        pub expires_at: UnixMs,
+    }
+}
+model! {
+    pub struct PlexMachine {
+        pub id: String,
+        pub name: String,
+        /// False for servers that somebody shares with this account.
+        pub owned: bool,
+    }
+}
+model! {
+    /// `machines` is null until the code has been entered.
+    pub struct PlexSignIn {
+        pub machines: Option<Vec<PlexMachine>>,
     }
 }
 model! {

@@ -40,9 +40,17 @@ impl AppError {
     pub fn status(&self) -> StatusCode {
         use ErrorCode::*;
         match self.0.code {
-            NotFound | LyricsNotFound => StatusCode::NOT_FOUND,
-            InvalidInput | UnsupportedFormat | PinTooShort | SkinInvalid | SkinNewer | SkinCss
-            | SkinSound => StatusCode::BAD_REQUEST,
+            NotFound | LyricsNotFound | MusicServerGone => StatusCode::NOT_FOUND,
+            InvalidInput
+            | UnsupportedFormat
+            | PinTooShort
+            | SkinInvalid
+            | SkinNewer
+            | SkinCss
+            | SkinSound
+            | MusicServerLogin
+            | MusicServerKind
+            | MusicServerCertificate => StatusCode::BAD_REQUEST,
             Unauthorized => StatusCode::UNAUTHORIZED,
             Forbidden | FeatureDisabled | RemovedFromRoom | RoomCodeRequired | ApprovalPending => {
                 StatusCode::FORBIDDEN
@@ -53,10 +61,10 @@ impl AppError {
             FileTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             RateLimited | TooManyConnections => StatusCode::TOO_MANY_REQUESTS,
             DiskFull | UploadQuota => StatusCode::INSUFFICIENT_STORAGE,
-            SourceUnavailable | SourceNeedsLogin | SourceGeoBlocked | SourceToolOutdated => {
-                StatusCode::BAD_GATEWAY
-            }
+            SourceUnavailable | SourceNeedsLogin | SourceGeoBlocked | SourceToolOutdated
+            | MusicServerDenied => StatusCode::BAD_GATEWAY,
             Offline
+            | MusicServerOffline
             | GpuOutOfMemory
             | ModelMissing
             | ToolsMissing

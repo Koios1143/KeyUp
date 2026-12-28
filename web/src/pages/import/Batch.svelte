@@ -8,6 +8,7 @@
   import { tooLong } from './allowed';
   import Check from './Check.svelte';
   import { listKind, span } from './parse';
+  import { siteName, siteOf } from './servers.svelte';
   import { imports as im, type Batch } from './store.svelte';
   /** Checklist after expanding several links or a playlist. */
   let { b }: { b: Batch } = $props();
@@ -21,10 +22,7 @@
     b.hits.map((h) => ({
       key: h.url,
       title: h.title,
-      sub: [
-        h.platform === 'youtube' || h.platform === 'bilibili' ? t(`import.${h.platform}`) : '',
-        h.uploader,
-      ]
+      sub: [siteOf(h) === 'other' ? '' : siteName(siteOf(h)), h.uploader, h.album]
         .filter(Boolean)
         .join(t('common.sep.comma')),
       thumb: h.thumbnail ?? null,
@@ -36,7 +34,7 @@
   );
 </script>
 
-<section aria-busy={b.phase !== 'ready'}>
+<section id="batch" aria-busy={b.phase !== 'ready'}>
   <header>
     <h2>{t('import.batch.title')}</h2>
     <IconButton label={t('import.batch.close')} disabled={busy} onclick={() => im.closeBatch()}>
@@ -117,6 +115,7 @@
 
 <style>
   section {
+    scroll-margin-top: calc(var(--nav-h) + 16px);
     display: grid;
     gap: 12px;
   }
