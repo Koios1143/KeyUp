@@ -20,18 +20,41 @@ impl Echo {
     const MAX_MS: f32 = 800.0;
     pub fn new(sr: f32) -> Self {
         let n = (Self::MAX_MS * sr / 1000.0) as usize + 64;
-        Self { sr, l: vec![0.0; n].into(), r: vec![0.0; n].into(), pos: 0, delay: 0, old: None, low: [0.0; 4], cut: [0.0; 2], coef: (coef(1000.0 / (std::f32::consts::TAU * 5000.0), sr), coef(1000.0 / (std::f32::consts::TAU * 150.0), sr)), feedback: 0.0, quiet: usize::MAX }
+        Self {
+            sr,
+            l: vec![0.0; n].into(),
+            r: vec![0.0; n].into(),
+            pos: 0,
+            delay: 0,
+            old: None,
+            low: [0.0; 4],
+            cut: [0.0; 2],
+            coef: (
+                coef(1000.0 / (std::f32::consts::TAU * 5000.0), sr),
+                coef(1000.0 / (std::f32::consts::TAU * 150.0), sr),
+            ),
+            feedback: 0.0,
+            quiet: usize::MAX,
+        }
     }
     pub fn clear(&mut self) {
         self.l.fill(0.0);
         self.r.fill(0.0);
-        (self.low, self.cut, self.old, self.delay, self.quiet) = ([0.0; 4], [0.0; 2], None, 0, usize::MAX);
+        (self.low, self.cut, self.old, self.delay, self.quiet) =
+            ([0.0; 4], [0.0; 2], None, 0, usize::MAX);
     }
     pub fn idle(&self) -> bool {
         self.quiet > self.l.len()
     }
     /// Adds `gain` × repeats to the outputs.
-    pub fn process(&mut self, x: &[f32], ms: f32, feedback: f32, gain: &Ramp, out: (&mut [f32], &mut [f32])) {
+    pub fn process(
+        &mut self,
+        x: &[f32],
+        ms: f32,
+        feedback: f32,
+        gain: &Ramp,
+        out: (&mut [f32], &mut [f32]),
+    ) {
         let cap = self.l.len();
         let want = ((ms.clamp(1.0, Self::MAX_MS) * self.sr / 1000.0).round() as usize).max(x.len());
         if self.delay == 0 {
@@ -56,7 +79,8 @@ impl Echo {
                 }
             }
             for (c, t) in t.iter_mut().enumerate() {
-                let (a, b) = (self.low[c * 2] + (*t - self.low[c * 2]) * self.coef.0, self.low[c * 2 + 1]);
+                let (a, b) =
+                    (self.low[c * 2] + (*t - self.low[c * 2]) * self.coef.0, self.low[c * 2 + 1]);
                 self.low[c * 2] = a;
                 self.low[c * 2 + 1] = b + (a - b) * self.coef.0;
                 self.cut[c] += (self.low[c * 2 + 1] - self.cut[c]) * self.coef.1;
@@ -84,7 +108,13 @@ mod tests {
         let (mut l, mut r) = (vec![0.0; x.len()], vec![0.0; x.len()]);
         for (i, c) in x.chunks(32).enumerate() {
             let a = i * 32;
-            e.process(c, ms, fb, &Ramp::new(1.0, 1.0, SR), (&mut l[a..a + c.len()], &mut r[a..a + c.len()]));
+            e.process(
+                c,
+                ms,
+                fb,
+                &Ramp::new(1.0, 1.0, SR),
+                (&mut l[a..a + c.len()], &mut r[a..a + c.len()]),
+            );
         }
         (l, r)
     }
@@ -102,8 +132,14 @@ mod tests {
             for k in 1..4 {
                 let w = &(if k % 2 == 1 { &l } else { &r })[k * d - 200..k * d + 600];
                 let total: f32 = w.iter().map(|v| v * v).sum();
-                let centre = w.iter().enumerate().map(|(i, v)| i as f32 * v * v).sum::<f32>() / total - 200.0;
-                assert!((centre - 120.0).abs() < 12.0 * k as f32 + 20.0, "{ms} ms, repeat {k} off by {} samples", centre - 120.0);
+                let centre = w.iter().enumerate().map(|(i, v)| i as f32 * v * v).sum::<f32>()
+                    / total
+                    - 200.0;
+                assert!(
+                    (centre - 120.0).abs() < 12.0 * k as f32 + 20.0,
+                    "{ms} ms, repeat {k} off by {} samples",
+                    centre - 120.0
+                );
                 peaks.push(total.sqrt());
             }
             assert!(l[..d - 10].iter().all(|v| *v == 0.0), "nothing before the first repeat");
@@ -118,7 +154,14 @@ mod tests {
         let x = sine(48000, 300.0, 0.3);
         let (a, _) = run(&mut e, &x, 200.0, 0.85);
         let (b, _) = run(&mut e, &x, 330.0, 0.85);
-        let step = a[24000..].iter().chain(&b).copied().collect::<Vec<_>>().windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        let step = a[24000..]
+            .iter()
+            .chain(&b)
+            .copied()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
         // The steepest slope of a sine at the level feedback can build up to.
         assert!(step < 0.3 / (1.0 - 0.85) * 0.0393, "{step}");
         run(&mut e, &noise(48000 * 10, 0.5), 60.0, 0.85);

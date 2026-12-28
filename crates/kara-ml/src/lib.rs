@@ -7,12 +7,12 @@ mod error;
 mod gate;
 mod hardware;
 mod heard;
-mod process;
-mod router;
-mod tools;
 pub mod models;
 pub mod native;
+mod process;
+mod router;
 pub mod titles;
+mod tools;
 pub mod worker;
 
 pub use crt::crt_missing;
@@ -25,4 +25,6 @@ pub use router::Router;
 pub use titles::{TitleAnswer, TitleQuestion, TitleReader};
 pub use tools::{StaticTools, ToolProvider};
 
-pub(crate) fn hex(b: &[u8]) -> String { b.iter().map(|b| format!("{b:02x}")).collect() }
+pub(crate) fn hex(b: &[u8]) -> String {
+    b.iter().map(|b| format!("{b:02x}")).collect()
+}

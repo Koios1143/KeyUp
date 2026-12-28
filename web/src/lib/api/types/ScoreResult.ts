@@ -7,14 +7,14 @@ import type { TechniqueHit } from "./TechniqueHit";
 
 export type ScoreResult = { 
 /**
- * 0–100，含最多 5 分加分但不超過 100。
+ * 0-100, including up to 5 bonus points but never above 100.
  */
 total: number, rank: Rank, bonus: number, breakdown: ScoreBreakdown, lines: Array<LineScore>, techniques: Array<TechniqueHit>, max_combo: number, 
 /**
- * 評分涵蓋的比例；中途切歌會小於 1。
+ * Fraction covered by scoring; below 1 when the song is skipped midway.
  */
 coverage: number, difficulty: Difficulty, 
 /**
- * 每 20 ms 一格的歌聲音高 MIDI×100，0 為沒唱。
+ * Voice pitch as MIDI×100, one frame every 20 ms, 0 for not singing.
  */
 trace_hop_ms: number, trace: Array<number>, };

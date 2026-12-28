@@ -29,7 +29,7 @@ uv run python -m kara_worker.cli melody out/lead.flac --mix song.flac
 
 - Every task also takes `device` (`auto`, `cuda`, `cpu`), `wait_vram_s` and `tier` (`max`, `standard`, `light`, `commercial`; used when no model id is given).
 - `separate` returns `no_lead: true` when the lead/backing model puts most of the voice into backing. `lead` is then the whole vocal track and `backing` is silent. This happens with choirs, but also with some solo singers, so it does not mean that there is nobody to score. If a model finds no vocals although a voice is audible, another installed separation model is tried; `model` names the one used. Without `karaoke_model`, `lead` and `backing` are null.
-- `transcribe` takes token times from the recogniser if it has reliable ones (FireRed), otherwise from an installed alignment model, otherwise it estimates them with confidence at most 0.2. Install an alignment model together with a recogniser.
+- `transcribe` takes token times from the recognizer if it has reliable ones (FireRed), otherwise from an installed alignment model, otherwise it estimates them with confidence at most 0.2. Install an alignment model together with a recognizer.
 - `align` asks every installed alignment model for the language (three at most) and returns the median per token; `models` in the result names them. With only two, close answers are averaged and otherwise the primary one is kept. `second_opinions: false` uses one model. `second_opinions` in `models.json` lists what to install for it.
 - `align` for two singers: lines with `voice` (any name; none means everybody) also get one path per singer over the same audio, and over `voices: {name: stem}` if given. A single path cannot be in two lines at once. Each line keeps the result that fits it best.
 - `split_voices {input, out_dir, model?}` → `{files: {male, female} | null, shares, model}`: a stem for the man and one for the woman, for duets only. `expected: true` (a person says that it is a duet) asks for less proof. Twelve excerpts of 8 s decide first (2–4 s on a GPU), so that other songs do not wait for the rest; see `is_duet` in `tasks/voices.py`. It cannot tell two singers of the same sex apart; `tasks/duet.py` separates those with another optional model, but does not know who is who.
@@ -50,7 +50,7 @@ A cancelled task that cannot stop within 0.8 s is reported as cancelled and its 
 
 `models.json` is the manifest shared with the server; its `about` field explains the format. Change `scripts/make_manifest.py` and run it, not the JSON. Measured choices are in [BENCHMARK.md](BENCHMARK.md).
 
-Licences that matter: BS-RoFormer Leap states no licence, the anvuew karaoke weights are GPL-3.0, MMS-FA is CC-BY-NC-4.0, the duet model (`separation.voices`) is CC-BY-NC-SA-4.0, the one for two similar voices (`separation.duet`) states no licence. They are downloaded by the user and only loaded as data. `defaults.commercial` lists replacements; there is none for lead/backing, which can be switched off (`models.split_backing`), and none for duets, which stay as they are without it. `align` uses every installed aligner, so MMS-FA must not be installed for commercial use. Notices for the code in `nets/` are in [NOTICE.md](NOTICE.md).
+Licenses that matter: BS-RoFormer Leap states no license, the anvuew karaoke weights are GPL-3.0, MMS-FA is CC-BY-NC-4.0, the duet model (`separation.voices`) is CC-BY-NC-SA-4.0, the one for two similar voices (`separation.duet`) states no license. They are downloaded by the user and only loaded as data. `defaults.commercial` lists replacements; there is none for lead/backing, which can be switched off (`models.split_backing`), and none for duets, which stay as they are without it. `align` uses every installed aligner, so MMS-FA must not be installed for commercial use. Notices for the code in `nets/` are in [NOTICE.md](NOTICE.md).
 
 ## Code
 
@@ -70,5 +70,5 @@ Audio used for measurements is listed in [tests/ASSETS.md](tests/ASSETS.md); non
 
 - One sung language per alignment call; other scripts inside a line are handled, other languages in the same script are read as the main one.
 - FireRedASR2 writes simplified Chinese.
-- Choirs and recordings from before about 1950 are recognised poorly. Check the confidence before showing such lyrics.
+- Choirs and recordings from before about 1950 are recognized poorly. Check the confidence before showing such lyrics.
 - Token ends follow loudness, not pitch, so a note held into a long reverb tail ends late.

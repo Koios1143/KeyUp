@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import audio
 from ..context import Ctx
-from ..dsp import mel_filterbank, resample, rms_db, runs
+from ..dsp import mel_filterbank, resample, runs
 from ..errors import GpuOutOfMemory, InvalidInput, ModelFailed, is_oom
 from ..manifest import installed, require, resolve
 from ..runtime import Adaptive, Runtime, apply_weights, load_checkpoint, torch
@@ -73,7 +73,10 @@ def clean_f0(midi: np.ndarray, on: np.ndarray) -> np.ndarray:
             m[a:b] = 0
             continue
         for i, j in runs(np.abs(np.diff(seg, prepend=seg[0])) > 7):
-            stop = next((k for k in range(j, min(j + 8, len(seg))) if abs(seg[k] - seg[max(i - 1, 0)]) < 2), None)
+            stop = next(
+                (k for k in range(j, min(j + 8, len(seg))) if abs(seg[k] - seg[max(i - 1, 0)]) < 2),
+                None,
+            )
             if stop and i > 0:
                 seg[i:stop] = np.linspace(seg[i - 1], seg[stop], stop - i + 2)[1:-1]
     return m
@@ -95,29 +98,67 @@ class Game:
         o = ort.SessionOptions()
         o.log_severity_level = 3
         o.intra_op_num_threads = _threads()
-        cuda = ("CUDAExecutionProvider", {"arena_extend_strategy": "kSameAsRequested", "gpu_mem_limit": self.LIMIT_MB << 20, "cudnn_conv_algo_search": "HEURISTIC"})
-        on = lambda n: [cuda, "CPUExecutionProvider"] if device == "cuda" and "bd" not in n else ["CPUExecutionProvider"]
-        self.s = {n: ort.InferenceSession(str(d / f"{n}.onnx"), o, providers=on(n)) for n in ("encoder", "segmenter", "estimator", "dur2bd", "bd2dur")}
+        cuda = (
+            "CUDAExecutionProvider",
+            {
+                "arena_extend_strategy": "kSameAsRequested",
+                "gpu_mem_limit": self.LIMIT_MB << 20,
+                "cudnn_conv_algo_search": "HEURISTIC",
+            },
+        )
+        on = lambda n: (
+            [cuda, "CPUExecutionProvider"]
+            if device == "cuda" and "bd" not in n
+            else ["CPUExecutionProvider"]
+        )
+        self.s = {
+            n: ort.InferenceSession(str(d / f"{n}.onnx"), o, providers=on(n))
+            for n in ("encoder", "segmenter", "estimator", "dur2bd", "bd2dur")
+        }
         self.device = device
         if device == "cuda" and self.s["segmenter"].get_providers()[0] != cuda[0]:
             log.warning("ONNX Runtime cannot use the GPU; notes run on the CPU")
 
-    def __call__(self, x: np.ndarray, ctx: Ctx, lang: str | None = None) -> list[tuple[float, float, float]]:
+    def __call__(
+        self, x: np.ndarray, ctx: Ctx, lang: str | None = None
+    ) -> list[tuple[float, float, float]]:
         """44.1 kHz mono -> (start s, end s, midi)."""
         b = lambda v, t: np.array([v], t)
         run = lambda n, **k: self.s[n].run(None, k)
         dur = len(x) / self.cfg["samplerate"]
-        seg, est, mask = run("encoder", waveform=x[None].astype(np.float32), duration=b(dur, np.float32))
+        seg, est, mask = run(
+            "encoder", waveform=x[None].astype(np.float32), duration=b(dur, np.float32)
+        )
         known = run("dur2bd", durations=np.array([[dur]], np.float32), maskT=mask)[0]
         bd, code = known, (self.cfg.get("languages") or {}).get(lang or "", 0)
         for i in range(self.STEPS if self.cfg.get("loop") else 1):
             ctx.check()
-            bd = run("segmenter", x_seg=seg, language=b(code, np.int64), known_boundaries=known, prev_boundaries=bd, t=b(i / self.STEPS, np.float32),
-                     maskT=mask, threshold=np.array(0.2, np.float32), radius=np.array(2, np.int64))[0]
+            bd = run(
+                "segmenter",
+                x_seg=seg,
+                language=b(code, np.int64),
+                known_boundaries=known,
+                prev_boundaries=bd,
+                t=b(i / self.STEPS, np.float32),
+                maskT=mask,
+                threshold=np.array(0.2, np.float32),
+                radius=np.array(2, np.int64),
+            )[0]
         d, mask_n = run("bd2dur", boundaries=bd, maskT=mask)
-        ok, pitch = run("estimator", x_est=est, boundaries=bd, maskT=mask, maskN=mask_n, threshold=np.array(0.2, np.float32))
+        ok, pitch = run(
+            "estimator",
+            x_est=est,
+            boundaries=bd,
+            maskT=mask,
+            maskN=mask_n,
+            threshold=np.array(0.2, np.float32),
+        )
         end = np.cumsum(d[0])
-        return [(float(e - l), float(e), float(m)) for l, e, m, p, k in zip(d[0], end, pitch[0], ok[0], mask_n[0]) if p and k and l > 0]
+        return [
+            (float(e - l), float(e), float(m))
+            for l, e, m, p, k in zip(d[0], end, pitch[0], ok[0], mask_n[0])
+            if p and k and l > 0
+        ]
 
 
 def _threads() -> int:
@@ -149,7 +190,9 @@ def notes_from_f0(midi: np.ndarray, min_ms: int = 80) -> list[tuple[float, float
             s = back[i, s]
         for i, j in _constant(path):
             if (j - i) * HOP_MS >= min_ms:
-                out.append(((a + i) * HOP_MS / 1000, (a + j) * HOP_MS / 1000, float(np.median(seg[i:j]))))
+                out.append(
+                    ((a + i) * HOP_MS / 1000, (a + j) * HOP_MS / 1000, float(np.median(seg[i:j])))
+                )
     return out
 
 
@@ -180,7 +223,18 @@ class Beats:
         t = torch()
         with t.inference_mode():
             w = t.hann_window(1024)
-            mag = t.stft(t.from_numpy(x.astype(np.float32))[None], 1024, 441, window=w, center=True, pad_mode="reflect", return_complex=True).abs()[0] / 1024**0.5
+            mag = (
+                t.stft(
+                    t.from_numpy(x.astype(np.float32))[None],
+                    1024,
+                    441,
+                    window=w,
+                    center=True,
+                    pad_mode="reflect",
+                    return_complex=True,
+                ).abs()[0]
+                / 1024**0.5
+            )
             spec = t.log1p(1000 * (t.from_numpy(self.bank).float() @ mag)).T
             n, size, edge = len(spec), 1500, 6
             beat, down = t.full((n,), -1000.0), t.full((n,), -1000.0)
@@ -189,11 +243,16 @@ class Beats:
                 starts[-1] = n - (size - edge)
             for k, a in enumerate(reversed(starts)):  # earlier chunks win where they overlap
                 lo, hi = max(a, 0), min(a + size, n)
-                piece = t.nn.functional.pad(spec[lo:hi], (0, 0, lo - a, max(0, min(edge, a + size - n))))
+                piece = t.nn.functional.pad(
+                    spec[lo:hi], (0, 0, lo - a, max(0, min(edge, a + size - n)))
+                )
                 b, d = self.net(piece[None].to(self.device))
                 b, d = b[0].float().cpu(), d[0].float().cpu()
                 i, j = a + edge, min(a + len(piece) - edge, n)
-                beat[max(i, 0) : j], down[max(i, 0) : j] = b[max(i, 0) - a : j - a], d[max(i, 0) - a : j - a]
+                beat[max(i, 0) : j], down[max(i, 0) : j] = (
+                    b[max(i, 0) - a : j - a],
+                    d[max(i, 0) - a : j - a],
+                )
                 ctx.progress((k + 1) / len(starts))
         return _peaks(beat.numpy()), _peaks(down.numpy())
 
@@ -237,7 +296,11 @@ def second_opinion(x: np.ndarray, n: int, lo: float = 75, hi: float = 1100) -> n
         k, q = (v >= 0.9 * best[:, None]).argmax(1) + 1, np.arange(len(at))
         a, b, e = d[q, k - 1], d[q, k], d[q, k + 1]
         bend = np.minimum(a - 2 * b + e, -1e-9)
-        out[at] = np.where(best > 0.5, 69 + 12 * np.log2(sr / (k + np.clip(0.5 * (a - e) / bend, -0.5, 0.5)) / 440), 0)
+        out[at] = np.where(
+            best > 0.5,
+            69 + 12 * np.log2(sr / (k + np.clip(0.5 * (a - e) / bend, -0.5, 0.5)) / 440),
+            0,
+        )
     return out
 
 
@@ -256,7 +319,9 @@ def _plateaus(v: np.ndarray, sure: np.ndarray, size: int, width: float = 1.0) ->
     return out
 
 
-def refine(found: list[tuple[float, float, float]], midi: np.ndarray, other: np.ndarray) -> list[tuple[float, float, float]]:
+def refine(
+    found: list[tuple[float, float, float]], midi: np.ndarray, other: np.ndarray
+) -> list[tuple[float, float, float]]:
     """Fits notes to what is sung. The note model gives one pitch to passages that move, and sets
     borders early or late. Where a second estimate confirms the pitch curve and the curve stays at
     another pitch, the note is split there or corrected. Slides and ornaments leave it as it is."""
@@ -264,12 +329,18 @@ def refine(found: list[tuple[float, float, float]], midi: np.ndarray, other: np.
     other = other[: len(midi)]
     same = np.abs((midi - other + 6) % 12 - 6) < 0.7
     sure = (midi > 0) & (other > 0) & same
-    line = np.where((midi > 0) & (same | (other == 0)), midi, np.nan)  # without frames that are contradicted
+    line = np.where(
+        (midi > 0) & (same | (other == 0)), midi, np.nan
+    )  # without frames that are contradicted
     out: list[tuple[float, float, float]] = []
     for start, end, pitch in found:
         a, b = round(start * 100), min(round(end * 100), len(midi))
         v = line[a:b]
-        held = [p for p in _plateaus(v, sure[a:b], HELD) if abs(p - pitch) > 1.2 and abs(abs(p - pitch) - 12) > 0.8]
+        held = [
+            p
+            for p in _plateaus(v, sure[a:b], HELD)
+            if abs(p - pitch) > 1.2 and abs(abs(p - pitch) - 12) > 0.8
+        ]
         if not held:
             out.append((start, end, pitch))
             continue
@@ -285,9 +356,14 @@ def refine(found: list[tuple[float, float, float]], midi: np.ndarray, other: np.
         for i in range(len(v) - 1, 0, -1):
             path[i - 1] = back[i, path[i]]
         cuts = [list(c) for c in _constant(path)]
-        while len(cuts) > 1 and min(j - i for i, j in cuts) < SHORT:  # too short for a note: joins the longer neighbour
+        while (
+            len(cuts) > 1 and min(j - i for i, j in cuts) < SHORT
+        ):  # too short for a note: joins the longer neighbour
             k = min(range(len(cuts)), key=lambda k: cuts[k][1] - cuts[k][0])
-            near = max((q for q in (k - 1, k + 1) if 0 <= q < len(cuts)), key=lambda q: cuts[q][1] - cuts[q][0])
+            near = max(
+                (q for q in (k - 1, k + 1) if 0 <= q < len(cuts)),
+                key=lambda q: cuts[q][1] - cuts[q][0],
+            )
             i, j = cuts[k]
             path[i:j] = path[cuts[near][0]]
             cuts = [list(c) for c in _constant(path)]
@@ -297,9 +373,20 @@ def refine(found: list[tuple[float, float, float]], midi: np.ndarray, other: np.
             if path[i]:  # a pitch from the curve: the middle of what is sung there
                 w = v[i:j][np.abs(v[i:j] - level) < 1]
                 level = float(np.median(w)) if len(w) else float(level)
-            parts.append((start if i == 0 else (a + i) / 100, end if j == len(v) else (a + j) / 100, float(level)))
+            parts.append(
+                (
+                    start if i == 0 else (a + i) / 100,
+                    end if j == len(v) else (a + j) / 100,
+                    float(level),
+                )
+            )
         # The border to the note before came too early: the first part belongs to that note.
-        if len(parts) > 1 and out and parts[0][0] - out[-1][1] < 0.02 and abs(parts[0][2] - out[-1][2]) < 0.6:
+        if (
+            len(parts) > 1
+            and out
+            and parts[0][0] - out[-1][1] < 0.02
+            and abs(parts[0][2] - out[-1][2]) < 0.6
+        ):
             out[-1] = (out[-1][0], parts[0][1], out[-1][2])
             parts = parts[1:]
         out += parts
@@ -307,7 +394,9 @@ def refine(found: list[tuple[float, float, float]], midi: np.ndarray, other: np.
     k = 0
     while k + 1 < len(out):
         (s0, e0, p0), (s1, e1, p1) = out[k], out[k + 1]
-        cut_here = not any(abs(s1 - s) < 1e-9 for s, _, _ in found) or not any(abs(s0 - s) < 1e-9 for s, _, _ in found)
+        cut_here = not any(abs(s1 - s) < 1e-9 for s, _, _ in found) or not any(
+            abs(s0 - s) < 1e-9 for s, _, _ in found
+        )
         if cut_here and s1 - e0 < 0.02 and abs(p0 - p1) < 0.6:
             out[k : k + 2] = [(s0, e1, p0 if e0 - s0 > e1 - s1 else p1)]
         else:
@@ -315,7 +404,9 @@ def refine(found: list[tuple[float, float, float]], midi: np.ndarray, other: np.
     return out
 
 
-def _confidence(midi: np.ndarray, note: tuple[float, float, float], strong: bool) -> tuple[float, float]:
+def _confidence(
+    midi: np.ndarray, note: tuple[float, float, float], strong: bool
+) -> tuple[float, float]:
     """Agreement of a note with the pitch curve, and its pitch moved to the curve's octave.
     `UNSURE` when the curve is elsewhere for most of the note, or missing."""
     a, b = int(note[0] * 100), max(int(note[1] * 100), int(note[0] * 100) + 1)
@@ -345,7 +436,13 @@ def overlooked(found: list[tuple[float, float, float]], midi: np.ndarray) -> lis
     for a, b in runs(bare):
         if b - a < 8:  # the edges of notes
             continue
-        if spans and a - spans[-1][1] <= 40 and not any(s * 1000 / HOP_MS < a and e * 1000 / HOP_MS > spans[-1][1] for s, e, _ in found):
+        if (
+            spans
+            and a - spans[-1][1] <= 40
+            and not any(
+                s * 1000 / HOP_MS < a and e * 1000 / HOP_MS > spans[-1][1] for s, e, _ in found
+            )
+        ):
             spans[-1][1] = b
         else:
             spans.append([a, b])
@@ -414,13 +511,19 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         for a, b in overlooked(found, midi):
             lo, hi = max(0, a - PAD), min(n, b + PAD)
             try:
-                got = game(x44[lo * HOP_MS * rate // 1000 : hi * HOP_MS * rate // 1000], sub, p.get("lang"))
+                got = game(
+                    x44[lo * HOP_MS * rate // 1000 : hi * HOP_MS * rate // 1000], sub, p.get("lang")
+                )
             except Exception as e:
                 if not is_oom(e):
                     raise
                 break  # what was found so far is still good
             t0, t1, off = a * HOP_MS / 1000, b * HOP_MS / 1000, lo * HOP_MS / 1000
-            found += [(max(s + off, t0), min(e + off, t1), m) for s, e, m in got if min(e + off, t1) - max(s + off, t0) >= 0.03]
+            found += [
+                (max(s + off, t0), min(e + off, t1), m)
+                for s, e, m in got
+                if min(e + off, t1) - max(s + off, t0) >= 0.03
+            ]
         found.sort()
     if note_id != "none":
         found = refine(found, midi, second_opinion(x16, n))
@@ -428,7 +531,14 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     for note in found:
         c, pitch = _confidence(midi, note, note_id != "none")
         if note[1] - note[0] >= 0.03 and 20 < pitch < 110:
-            notes.append({"start_ms": round(note[0] * 1000), "end_ms": round(note[1] * 1000), "midi": round(pitch, 2), "confidence": round(c, 3)})
+            notes.append(
+                {
+                    "start_ms": round(note[0] * 1000),
+                    "end_ms": round(note[1] * 1000),
+                    "midi": round(pitch, 2),
+                    "confidence": round(c, 3),
+                }
+            )
 
     beats, bpm, down = [], p.get("bpm"), []
     beat_id = p.get("beat_model")
@@ -448,6 +558,15 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
             log.warning("no beats: %s", e)
     ctx.progress(1.0)
     return {
-        "f0": {"hop_ms": HOP_MS, "cents": np.clip(np.round(midi * 100), 0, 12800).astype(int).tolist(), "rms_db": np.clip(np.round(act.db[:n]), -120, 0).astype(int).tolist()},
-        "notes": notes, "bpm": bpm, "beats_ms": beats, "downbeats_ms": down, "talk_ms": act.talk(), "note_model": note_id,
+        "f0": {
+            "hop_ms": HOP_MS,
+            "cents": np.clip(np.round(midi * 100), 0, 12800).astype(int).tolist(),
+            "rms_db": np.clip(np.round(act.db[:n]), -120, 0).astype(int).tolist(),
+        },
+        "notes": notes,
+        "bpm": bpm,
+        "beats_ms": beats,
+        "downbeats_ms": down,
+        "talk_ms": act.talk(),
+        "note_model": note_id,
     }

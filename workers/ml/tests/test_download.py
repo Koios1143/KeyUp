@@ -45,9 +45,38 @@ def web(models, tmp_path, monkeypatch):
     s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{s.server_port}"
-    m = {"version": 1, "defaults": {"max": {}}, "models": [
-        {"id": "one", "tasks": [], "files": [{"path": "one.bin", "url": "https://huggingface.co/r/one.bin", "bytes": len(BLOB), "sha256": hashlib.sha256(BLOB).hexdigest()}]},
-        {"id": "pack", "tasks": [], "files": [{"path": "pack.zip", "url": base + "/pack.zip", "bytes": len(files["/pack.zip"]), "sha256": hashlib.sha256(files["/pack.zip"]).hexdigest(), "extract": "zip", "provides": ["a.txt", "sub/b.txt"]}]}]}
+    m = {
+        "version": 1,
+        "defaults": {"max": {}},
+        "models": [
+            {
+                "id": "one",
+                "tasks": [],
+                "files": [
+                    {
+                        "path": "one.bin",
+                        "url": "https://huggingface.co/r/one.bin",
+                        "bytes": len(BLOB),
+                        "sha256": hashlib.sha256(BLOB).hexdigest(),
+                    }
+                ],
+            },
+            {
+                "id": "pack",
+                "tasks": [],
+                "files": [
+                    {
+                        "path": "pack.zip",
+                        "url": base + "/pack.zip",
+                        "bytes": len(files["/pack.zip"]),
+                        "sha256": hashlib.sha256(files["/pack.zip"]).hexdigest(),
+                        "extract": "zip",
+                        "provides": ["a.txt", "sub/b.txt"],
+                    }
+                ],
+            },
+        ],
+    }
     p = tmp_path / "manifest.json"
     p.write_text(json.dumps(m))
     monkeypatch.setenv("KARAOKE_MANIFEST", str(p))
@@ -113,7 +142,9 @@ def test_shipped_manifest():
                 assert task in d["by_id"][mid]["tasks"], (tier, task, mid)
             if tier == "commercial" and mid:
                 assert d["by_id"][mid]["commercial_use"] is True
-    assert all(task in d["by_id"][i]["tasks"] for task, ids in d["second_opinions"].items() for i in ids)
+    assert all(
+        task in d["by_id"][i]["tasks"] for task, ids in d["second_opinions"].items() for i in ids
+    )
     for m in d["models"]:
         assert m["bytes"] == sum(f["bytes"] for f in m["files"])
         assert m["license"] and m["homepage"].startswith("https://")

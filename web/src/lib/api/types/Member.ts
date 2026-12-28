@@ -4,6 +4,23 @@ import type { Profile } from "./Profile";
 
 export type Member = { id: string, kind: ClientKind, profile?: Profile | null, mic: boolean, latency_ms?: number | null, connected: boolean, 
 /**
- * Chain 模式的順序，0 為領唱 
+ * Order in Chain mode, 0 is the leader.
  */
-order: number, };
+order: number, 
+/**
+ * Has pressed ready. Cleared on song change or disconnect.
+ */
+ready: boolean, 
+/**
+ * Not singing, only watching and listening. Kept across song changes.
+ */
+watching: boolean, 
+/**
+ * What percentage of the current song has loaded on their device. null means not started.
+ */
+loaded?: number | null, 
+/**
+ * How many semitones the backing track they hear is shifted. null follows the room. Reset
+ * on song change.
+ */
+key?: number | null, };

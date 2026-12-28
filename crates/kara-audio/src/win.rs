@@ -9,9 +9,15 @@ use crossbeam_channel::{Sender, bounded};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::*};
 use std::thread::JoinHandle;
-use wasapi::{AudioClient, Device, DeviceEnumerator, Direction, SampleType, ShareMode, StreamMode as WMode, TimingMode, WaveFormat};
+use wasapi::{
+    AudioClient, Device, DeviceEnumerator, Direction, SampleType, ShareMode, StreamMode as WMode,
+    TimingMode, WaveFormat,
+};
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
-use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_TIME_CRITICAL};
+use windows::Win32::System::Threading::{
+    AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW, GetCurrentThread,
+    SetThreadPriority, THREAD_PRIORITY_HIGHEST, THREAD_PRIORITY_TIME_CRITICAL,
+};
 use windows::core::w;
 
 pub(crate) struct Stream {
@@ -67,7 +73,10 @@ fn fail(e: impl std::fmt::Display) -> Error {
 fn device(id: &str) -> Result<Device> {
     let raw = id.strip_prefix("wasapi:").unwrap_or(id);
     let _ = wasapi::initialize_mta().ok();
-    DeviceEnumerator::new().map_err(fail)?.get_device(raw).map_err(|e| Error::DeviceNotFound(format!("{id}: {e}")))
+    DeviceEnumerator::new()
+        .map_err(fail)?
+        .get_device(raw)
+        .map_err(|e| Error::DeviceNotFound(format!("{id}: {e}")))
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +108,9 @@ impl Pcm {
         match self {
             Self::F32 => out.copy_from_slice(&v.to_le_bytes()),
             Self::I16 => out.copy_from_slice(&((v * 32767.0).round() as i16).to_le_bytes()),
-            Self::I24 => out.copy_from_slice(&((v.clamp(-1.0, 1.0) * 8_388_607.0) as i32).to_le_bytes()[..3]),
+            Self::I24 => {
+                out.copy_from_slice(&((v.clamp(-1.0, 1.0) * 8_388_607.0) as i32).to_le_bytes()[..3])
+            }
             // Also right for 24 valid bits, which sit at the top.
             Self::I32 => out.copy_from_slice(&((v as f64 * 2_147_483_647.0) as i32).to_le_bytes()),
         }
@@ -131,11 +142,20 @@ fn low_latency(dev: &Device, want: Option<u32>) -> Result<Client> {
     let pcm = Pcm::of(&f)?;
     let p = client.get_shared_mode_engine_period(&f).map_err(fail)?;
     let step = p.fundamental.max(1);
-    let period = want.map_or(p.min, |w| w.clamp(p.min, p.max).div_ceil(step) * step).clamp(p.min, p.max);
+    let period =
+        want.map_or(p.min, |w| w.clamp(p.min, p.max).div_ceil(step) * step).clamp(p.min, p.max);
     client.initialize_shared_audio_stream(&f, TimingMode::Events, period).map_err(fail)?;
     let buffer = client.get_buffer_size().map_err(fail)?;
     let mode = if period < p.default { StreamMode::LowLatency } else { StreamMode::Shared };
-    Ok(Client { client, pcm, rate: f.get_samplespersec(), channels: f.get_nchannels() as usize, period, buffer, mode })
+    Ok(Client {
+        client,
+        pcm,
+        rate: f.get_samplespersec(),
+        channels: f.get_nchannels() as usize,
+        period,
+        buffer,
+        mode,
+    })
 }
 
 fn exclusive(dev: &Device, want: Option<u32>) -> Result<Client> {
@@ -144,7 +164,13 @@ fn exclusive(dev: &Device, want: Option<u32>) -> Result<Client> {
     let mut format = None;
     'search: for rate in [SAMPLE_RATE, native.get_samplespersec()] {
         for ch in [2, native.get_nchannels() as usize] {
-            for (store, valid, t) in [(32, 32, SampleType::Int), (32, 24, SampleType::Int), (24, 24, SampleType::Int), (32, 32, SampleType::Float), (16, 16, SampleType::Int)] {
+            for (store, valid, t) in [
+                (32, 32, SampleType::Int),
+                (32, 24, SampleType::Int),
+                (24, 24, SampleType::Int),
+                (32, 32, SampleType::Float),
+                (16, 16, SampleType::Int),
+            ] {
                 let f = WaveFormat::new(store, valid, t, rate as usize, ch, None);
                 if let Ok(f) = probe.is_supported_exclusive_with_quirks(&f) {
                     format = Some(f);
@@ -157,19 +183,35 @@ fn exclusive(dev: &Device, want: Option<u32>) -> Result<Client> {
     let rate = f.get_samplespersec();
     let (_, min) = probe.get_device_period().map_err(fail)?;
     // Shorter than 3 ms is more likely to crackle than to be noticed.
-    let mut period = want.map_or(30_000, |w| w as i64 * 10_000_000 / rate as i64).clamp(min, 5_000_000);
+    let mut period =
+        want.map_or(30_000, |w| w as i64 * 10_000_000 / rate as i64).clamp(min, 5_000_000);
     for attempt in 0..2 {
         let mut client = dev.get_iaudioclient().map_err(fail)?;
-        let r = client.initialize_client(&f, Direction::Render, WMode::EventsExclusive { period_hns: period }, None);
+        let r = client.initialize_client(
+            &f,
+            Direction::Render,
+            WMode::EventsExclusive { period_hns: period },
+            None,
+        );
         match r {
             Ok(()) => {
                 let buffer = client.get_buffer_size().map_err(fail)?;
-                return Ok(Client { client, pcm: Pcm::of(&f)?, rate, channels: f.get_nchannels() as usize, period: buffer, buffer, mode: StreamMode::Exclusive });
+                return Ok(Client {
+                    client,
+                    pcm: Pcm::of(&f)?,
+                    rate,
+                    channels: f.get_nchannels() as usize,
+                    period: buffer,
+                    buffer,
+                    mode: StreamMode::Exclusive,
+                });
             }
             Err(e) => {
                 // AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED: the driver now knows the size it wants.
                 match client.get_buffer_size() {
-                    Ok(n) if attempt == 0 && n > 0 => period = (n as i64 * 10_000_000 + rate as i64 / 2) / rate as i64,
+                    Ok(n) if attempt == 0 && n > 0 => {
+                        period = (n as i64 * 10_000_000 + rate as i64 / 2) / rate as i64
+                    }
                     _ => return Err(fail(e)),
                 }
             }
@@ -180,7 +222,13 @@ fn exclusive(dev: &Device, want: Option<u32>) -> Result<Client> {
 
 type Opened<T> = std::result::Result<(StreamInfo, Stream), (Error, Option<T>)>;
 
-pub(crate) fn open_output(req: &OutputRequest, core: Box<RenderCore>, home: &Sender<Box<RenderCore>>, shared: &Arc<Shared>, fault: Fault) -> Opened<Box<RenderCore>> {
+pub(crate) fn open_output(
+    req: &OutputRequest,
+    core: Box<RenderCore>,
+    home: &Sender<Box<RenderCore>>,
+    shared: &Arc<Shared>,
+    fault: Fault,
+) -> Opened<Box<RenderCore>> {
     let (id, want_exclusive, want) = (req.id.to_owned(), req.exclusive, req.buffer_frames);
     let stop = Arc::new(AtomicBool::new(false));
     let (ready_tx, ready) = bounded(1);
@@ -206,7 +254,14 @@ pub(crate) fn open_output(req: &OutputRequest, core: Box<RenderCore>, home: &Sen
                 return;
             }
         };
-        let info = StreamInfo { device_id: id, name, sample_rate: c.rate, channels: c.channels as u16, period_frames: Some(c.period), mode: c.mode };
+        let info = StreamInfo {
+            device_id: id,
+            name,
+            sample_rate: c.rate,
+            channels: c.channels as u16,
+            period_frames: Some(c.period),
+            mode: c.mode,
+        };
         let mut mix = DeviceMix::new(core, home, c.rate);
         let started = std::cell::Cell::new(false);
         let r = pro_audio(|| {
@@ -236,7 +291,13 @@ pub(crate) fn open_output(req: &OutputRequest, core: Box<RenderCore>, home: &Sen
     }
 }
 
-fn render_loop(c: &Client, mix: &mut DeviceMix, stop: &AtomicBool, shared: &Shared, on_start: impl FnOnce()) -> Result<()> {
+fn render_loop(
+    c: &Client,
+    mix: &mut DeviceMix,
+    stop: &AtomicBool,
+    shared: &Shared,
+    on_start: impl FnOnce(),
+) -> Result<()> {
     let event = c.client.set_get_eventhandle().map_err(fail)?;
     let render = c.client.get_audiorenderclient().map_err(fail)?;
     let clock = c.client.get_audioclock().map_err(fail)?;
@@ -301,7 +362,13 @@ fn render_loop(c: &Client, mix: &mut DeviceMix, stop: &AtomicBool, shared: &Shar
     Ok(())
 }
 
-pub(crate) fn open_input(id: &str, want: Option<u32>, rate: u32, taps: Taps, fault: Fault) -> Opened<Taps> {
+pub(crate) fn open_input(
+    id: &str,
+    want: Option<u32>,
+    rate: u32,
+    taps: Taps,
+    fault: Fault,
+) -> Opened<Taps> {
     let id = id.to_owned();
     let stop = Arc::new(AtomicBool::new(false));
     let (ready_tx, ready) = bounded(1);
@@ -315,7 +382,11 @@ pub(crate) fn open_input(id: &str, want: Option<u32>, rate: u32, taps: Taps, fau
                 return Err(fail("sample rate changed"));
             }
             if let Some((ch, _)) = taps.iter().find(|t| t.0 as usize >= c.channels) {
-                return Err(Error::Invalid(format!("channel {} of a {}-channel device", ch + 1, c.channels)));
+                return Err(Error::Invalid(format!(
+                    "channel {} of a {}-channel device",
+                    ch + 1,
+                    c.channels
+                )));
             }
             Ok((c, dev.get_friendlyname().unwrap_or_default()))
         };
@@ -326,7 +397,14 @@ pub(crate) fn open_input(id: &str, want: Option<u32>, rate: u32, taps: Taps, fau
                 return;
             }
         };
-        let info = StreamInfo { device_id: id, name, sample_rate: c.rate, channels: c.channels as u16, period_frames: Some(c.period), mode: c.mode };
+        let info = StreamInfo {
+            device_id: id,
+            name,
+            sample_rate: c.rate,
+            channels: c.channels as u16,
+            period_frames: Some(c.period),
+            mode: c.mode,
+        };
         let started = std::cell::Cell::new(false);
         let r = pro_audio(|| {
             capture_loop(&c, &mut taps, &halt, || {
@@ -354,7 +432,12 @@ pub(crate) fn open_input(id: &str, want: Option<u32>, rate: u32, taps: Taps, fau
     }
 }
 
-fn capture_loop(c: &Client, taps: &mut Taps, stop: &AtomicBool, on_start: impl FnOnce()) -> Result<()> {
+fn capture_loop(
+    c: &Client,
+    taps: &mut Taps,
+    stop: &AtomicBool,
+    on_start: impl FnOnce(),
+) -> Result<()> {
     let event = c.client.set_get_eventhandle().map_err(fail)?;
     let capture = c.client.get_audiocaptureclient().map_err(fail)?;
     debug_assert!(c.client.get_sharemode() == Some(ShareMode::Shared));
@@ -372,10 +455,17 @@ fn capture_loop(c: &Client, taps: &mut Taps, stop: &AtomicBool, on_start: impl F
             let (n, info) = capture.read_from_device(&mut bytes).map_err(fail)?;
             let n = n as usize;
             let length = n as f32 * 1000.0 / c.rate as f32;
-            let age = if info.flags.timestamp_error { 0.0 } else { qpc_hns().saturating_sub(info.timestamp) as f32 / 10_000.0 - length };
+            let age = if info.flags.timestamp_error {
+                0.0
+            } else {
+                qpc_hns().saturating_sub(info.timestamp) as f32 / 10_000.0 - length
+            };
             for (ch, tx) in taps.iter_mut() {
                 let at = *ch as usize * w;
-                tx.push_now(bytes[..n * frame].chunks_exact(frame).map(|f| c.pcm.get(&f[at..at + w])), age);
+                tx.push_now(
+                    bytes[..n * frame].chunks_exact(frame).map(|f| c.pcm.get(&f[at..at + w])),
+                    age,
+                );
             }
         }
     }
@@ -387,7 +477,9 @@ mod tests {
     use super::*;
     #[test]
     fn sample_formats_survive_a_round_trip() {
-        for (p, tolerance) in [(Pcm::F32, 0.0), (Pcm::I16, 7e-5), (Pcm::I24, 3e-7), (Pcm::I32, 1e-7)] {
+        for (p, tolerance) in
+            [(Pcm::F32, 0.0), (Pcm::I16, 7e-5), (Pcm::I24, 3e-7), (Pcm::I32, 1e-7)]
+        {
             for v in [0.0, 0.5, -0.5, 0.97, -0.97] {
                 let mut b = [0u8; 4];
                 p.put(v, &mut b[..p.bytes()]);

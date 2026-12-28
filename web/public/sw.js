@@ -1,5 +1,7 @@
-// 只快取介面本身，讓已安裝的 App 開得快，伺服器關著時也能顯示「無法連線」畫面。
-// 歌曲、影片、API 一律不經過這裡：檔案很大，資料也必須是最新的。
+// Cache only the interface itself, so the installed app opens fast and can show a "cannot connect"
+// screen when the server is off.
+// Songs, videos and the API never go through here: the files are large and the data must be
+// current.
 const SHELL = 'shell-v1';
 const ASSETS = 'assets-v1';
 
@@ -8,7 +10,10 @@ addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== SHELL && k !== ASSETS).map((k) => caches.delete(k)))).then(() => clients.claim()));
 });
 
-/** 存下最新的 index.html。內容不同代表換了版本，舊的程式檔就不再需要。 */
+/**
+ * Store the latest index.html. Different content means a new version, and the old program files are
+ * no longer needed.
+ */
 async function keep(res) {
   const shell = await caches.open(SHELL);
   const old = await shell.match('/');
@@ -34,7 +39,7 @@ async function asset(e) {
   const hit = await c.match(e.request);
   if (hit) return hit;
   const r = await fetch(e.request);
-  // 空間不足時照常使用，只是不快取。
+  // When out of space, keep working normally, just without caching.
   if (r.status === 200) e.waitUntil(c.put(e.request, r.clone()).catch(() => {}));
   return r;
 }
@@ -44,6 +49,6 @@ addEventListener('fetch', (e) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== location.origin || url.pathname.startsWith('/api/') || request.headers.has('range')) return;
   if (request.mode === 'navigate') e.respondWith(page(e));
-  // Vite 的檔名含內容雜湊，同名必同內容。
+  // Vite filenames contain a content hash, so the same name means the same content.
   else if (url.pathname.startsWith('/assets/')) e.respondWith(asset(e));
 });

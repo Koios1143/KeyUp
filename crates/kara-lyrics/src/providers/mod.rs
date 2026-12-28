@@ -45,13 +45,15 @@ pub(crate) fn phrases(q: &SongQuery) -> Vec<String> {
         return vec![q.title.clone()];
     }
     let key = TitleKey::new(&q.title);
-    let mut titles: Vec<String> = key.names.first().map(|n| n.display().to_string()).into_iter().collect();
+    let mut titles: Vec<String> =
+        key.names.first().map(|n| n.display().to_string()).into_iter().collect();
     // The last word may be a remark or part of the name.
     if key.names.first().is_some_and(|n| n.doubtful()) {
         titles.extend(key.names.get(1).map(|n| n.display().to_string()));
     }
     titles.extend(crate::rank::translated(&q.title).map(|t| t.0));
-    let mut v: Vec<String> = q.artist.iter().flat_map(|a| titles.iter().map(move |t| format!("{t} {a}"))).collect();
+    let mut v: Vec<String> =
+        q.artist.iter().flat_map(|a| titles.iter().map(move |t| format!("{t} {a}"))).collect();
     let max = 2 + titles.len();
     v.extend(titles);
     v.extend(q.title_aliases.iter().cloned());
@@ -61,9 +63,12 @@ pub(crate) fn phrases(q: &SongQuery) -> Vec<String> {
     v
 }
 
-/// Asks with one phrase after another until something that may be the song turns up. Most engines answer a phrase
-/// they do not know with songs that have nothing to do with it.
-pub(crate) async fn search_phrases<F>(q: &SongQuery, ask: impl Fn(String) -> F + Send) -> Result<Vec<LyricCandidate>>
+/// Asks with one phrase after another until something that may be the song turns up. Most engines
+/// answer a phrase they do not know with songs that have nothing to do with it.
+pub(crate) async fn search_phrases<F>(
+    q: &SongQuery,
+    ask: impl Fn(String) -> F + Send,
+) -> Result<Vec<LyricCandidate>>
 where
     F: Future<Output = Result<Vec<LyricCandidate>>> + Send,
 {
@@ -91,13 +96,35 @@ where
     Ok(all)
 }
 
-pub(crate) fn candidate(origin: LyricOrigin, id: String, title: String, artist: String, duration_ms: Option<u32>) -> LyricCandidate {
-    LyricCandidate { origin, external_id: id, title, artist, duration_ms: duration_ms.filter(|&d| d > 0), has_line_sync: false, has_word_sync: false, match_score: None, preview: String::new() }
+pub(crate) fn candidate(
+    origin: LyricOrigin,
+    id: String,
+    title: String,
+    artist: String,
+    duration_ms: Option<u32>,
+) -> LyricCandidate {
+    LyricCandidate {
+        origin,
+        external_id: id,
+        title,
+        artist,
+        duration_ms: duration_ms.filter(|&d| d > 0),
+        has_line_sync: false,
+        has_word_sync: false,
+        match_score: None,
+        preview: String::new(),
+    }
 }
 
 /// First lines, for the picker.
 pub(crate) fn preview(raw: &RawLyrics) -> String {
-    raw.lines.iter().filter(|l| !l.background).take(3).map(|l| l.text.as_str()).collect::<Vec<_>>().join("\n")
+    raw.lines
+        .iter()
+        .filter(|l| !l.background)
+        .take(3)
+        .map(|l| l.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[cfg(test)]
@@ -112,18 +139,49 @@ mod tests {
             asked.lock().unwrap().push(p.clone());
             async move {
                 Ok(match p.as_str() {
-                    "Harbour Lights Full Nora Vale" => vec![candidate(LyricOrigin::Qq, "1".into(), "Something Else".into(), "Nobody".into(), None)],
-                    "Harbour Lights Nora Vale" => vec![candidate(LyricOrigin::Qq, "2".into(), "Harbour Lights".into(), "Nora Vale".into(), None)],
+                    "Harbour Lights Full Nora Vale" => vec![candidate(
+                        LyricOrigin::Qq,
+                        "1".into(),
+                        "Something Else".into(),
+                        "Nobody".into(),
+                        None,
+                    )],
+                    "Harbour Lights Nora Vale" => vec![candidate(
+                        LyricOrigin::Qq,
+                        "2".into(),
+                        "Harbour Lights".into(),
+                        "Nora Vale".into(),
+                        None,
+                    )],
                     _ => panic!("{p}"),
                 })
             }
         };
-        let v = search_phrases(&SongQuery::new("Harbour Lights Full", "Nora Vale"), ask).await.unwrap();
+        let v =
+            search_phrases(&SongQuery::new("Harbour Lights Full", "Nora Vale"), ask).await.unwrap();
         assert_eq!(v.iter().map(|c| c.external_id.as_str()).collect::<Vec<_>>(), ["1", "2"]);
         assert_eq!(asked.lock().unwrap().len(), 2);
         // An error after some answers keeps them; before that it is the result.
-        let ask = |p: String| async move { if p.contains("Vale") { Ok(vec![candidate(LyricOrigin::Qq, "1".into(), "Something Else".into(), "Nobody".into(), None)]) } else { Err(LyricsError::Timeout) } };
-        assert_eq!(search_phrases(&SongQuery::new("Harbour Lights", "Nora Vale"), ask).await.unwrap().len(), 1);
+        let ask = |p: String| async move {
+            if p.contains("Vale") {
+                Ok(vec![candidate(
+                    LyricOrigin::Qq,
+                    "1".into(),
+                    "Something Else".into(),
+                    "Nobody".into(),
+                    None,
+                )])
+            } else {
+                Err(LyricsError::Timeout)
+            }
+        };
+        assert_eq!(
+            search_phrases(&SongQuery::new("Harbour Lights", "Nora Vale"), ask)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
         assert!(search_phrases(&SongQuery::new("Harbour Lights", ""), ask).await.is_err());
     }
 
@@ -134,7 +192,11 @@ mod tests {
             asked.lock().unwrap().push(p);
             async { Ok(vec![]) }
         };
-        let q = SongQuery { exact: true, title_aliases: vec!["Alias".into()], ..SongQuery::new("【MV】 harbour (Live) feat. someone / x", "") };
+        let q = SongQuery {
+            exact: true,
+            title_aliases: vec!["Alias".into()],
+            ..SongQuery::new("【MV】 harbour (Live) feat. someone / x", "")
+        };
         assert!(search_phrases(&q, ask).await.unwrap().is_empty());
         assert_eq!(*asked.lock().unwrap(), ["【MV】 harbour (Live) feat. someone / x"]);
     }

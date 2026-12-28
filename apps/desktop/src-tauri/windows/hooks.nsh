@@ -1,14 +1,14 @@
-﻿; 安裝程式的附加步驟。全部寫在目前使用者底下，不需要系統管理員權限。
-; 只把程式加進「開啟檔案」清單，不改變使用者原本的預設播放器。
+﻿; Extra steps of the installer. Everything is written for the current user; no administrator rights needed.
+; The program is only added to the "Open with" list; the user's existing default player is not changed.
 
-; 歌曲檔 .kara 是這個程式自己的格式，沒有其他程式使用時才設為預設。
+; The .kara song file is this program's own format; make it the default only when no other program uses it.
 
 !include "${__FILEDIR__}\look.nsh"
 
 !define KARA_PROGID "Karaoke.Media"
 !define KARA_ARCHIVE "Karaoke.Archive"
 
-; 第一頁說明安裝程式不含什麼、之後會下載什麼。1028 為繁體中文，2052 為簡體中文，1033 為英文，1041 為日文。
+; The first page explains what the installer does not contain and what is downloaded later. 1028 is Traditional Chinese, 2052 Simplified Chinese, 1033 English, 1041 Japanese.
 LangString KaraWelcome 1028 "會安裝到目前的使用者，不需要系統管理員權限，也不會加入開機啟動。$\r$\n$\r$\n安裝檔只包含程式本身。之後使用時才從原作者的網站下載：$\r$\n$\r$\n• WebView2：現在，只在這台電腦沒有時$\r$\n• FFmpeg、yt-dlp、Deno：第一次匯入歌曲時$\r$\n• Python 環境：有 NVIDIA 顯示卡時，約 2.3 GB$\r$\n• 模型：在設定步驟選擇處理方式後，約 1.4 至 17 GB$\r$\n$\r$\n只使用簡易模式時不需要 Python 環境和模型。"
 LangString KaraWelcome 1033 "Installs for the current user only. Administrator rights are not needed, and nothing is added to startup.$\r$\n$\r$\nThis installer contains only the app. The rest is downloaded from its original publishers when needed:$\r$\n$\r$\n• WebView2: now, only if this PC does not have it$\r$\n• FFmpeg, yt-dlp, Deno: on the first import$\r$\n• Python environment: with an NVIDIA graphics card, about 2.3 GB$\r$\n• Models: after you choose how songs are processed, about 1.4 to 17 GB$\r$\n$\r$\nSimple mode needs neither Python nor models."
 LangString KaraWelcome 2052 "会安装到当前用户，不需要管理员权限，也不会加入开机启动。$\r$\n$\r$\n安装包只包含程序本身。之后使用时才从原作者的网站下载：$\r$\n$\r$\n• WebView2：现在，仅在这台电脑没有时$\r$\n• FFmpeg、yt-dlp、Deno：第一次导入歌曲时$\r$\n• Python 环境：有 NVIDIA 显卡时，约 2.3 GB$\r$\n• 模型：在设置步骤选择处理方式后，约 1.4 至 17 GB$\r$\n$\r$\n只使用简易模式时不需要 Python 环境和模型。"
@@ -29,8 +29,8 @@ LangString KaraFileType 1041 "曲ファイル"
   DeleteRegKey /ifempty HKCU "Software\Classes\.${EXT}"
 !macroend
 
-; 更新與解除安裝前，先請執行中的程式正常結束，資料庫才能完整存檔。
-; 程式自己最多用 12 秒收尾，這裡等 20 秒。
+; Before updating or uninstalling, ask the running program to exit normally so that the database is saved completely.
+; The program itself takes at most 12 seconds to clean up; wait 20 seconds here.
 !macro KARA_QUIT_APP
   ${If} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
     nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
@@ -51,7 +51,7 @@ LangString KaraFileType 1041 "曲ファイル"
     !insertmacro KARA_WAIT_FREE "$INSTDIR\${MAINBINARYNAME}.exe"
   ${EndIf}
 !macroend
-; 程式結束後，防毒軟體可能還在掃描執行檔。Tauri 接下來只檢查一次，查到就停在「權限不足」，所以先等檔案沒有人使用，最多 20 秒。
+; After the program exits, antivirus software may still be scanning the executable. Tauri checks only once next and stops at "permission denied" if it is in use, so first wait until nothing uses the file, at most 20 seconds.
 !macro KARA_WAIT_FREE FILE
   StrCpy $R1 0
   ${Do}
@@ -61,7 +61,7 @@ LangString KaraFileType 1041 "曲ファイル"
       !insertmacro RestartManager_RegisterFile $R2 "${FILE}"
       ${If} $0 = 0
         System::Call 'RSTRTMGR::RmGetList(i $R2, *i .r1, *i 0, p 0, *i .r3) i .r0'
-        ; 234 是 ERROR_MORE_DATA：有程式正在使用。
+        ; 234 is ERROR_MORE_DATA: a program is using it.
         ${If} $0 = 234
           StrCpy $R3 1
         ${EndIf}
@@ -161,7 +161,7 @@ LangString KaraFileType 1041 "曲ファイル"
     DeleteRegKey HKCU "Software\Classes\${KARA_PROGID}"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 
-    ; 勾選「刪除應用程式資料」時，刪掉可以重新下載的東西。歌曲、帳號、成績與錄音留給使用者決定。
+    ; When "delete app data" is ticked, delete what can be downloaded again. Songs, accounts, scores and recordings are left for the user to decide.
     ${If} $DeleteAppDataCheckboxState = 1
       StrCpy $R0 "$LOCALAPPDATA\karaoke"
       RMDir /r "$R0\tools"

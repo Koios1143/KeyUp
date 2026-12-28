@@ -1,8 +1,9 @@
-# 反向代理，自動申請憑證。單獨使用：
+# Reverse proxy that obtains certificates automatically. To use it on its own:
 #   KARAOKE_DOMAIN=karaoke.example.com caddy run --config Caddyfile
-# 伺服器要允許這個網域：--allow-host karaoke.example.com，或在設定填寫公開網址。
+# The server must allow this domain: --allow-host karaoke.example.com, or enter the public URL in
+# settings.
 {$KARAOKE_DOMAIN:localhost} {
-	# 歌曲檔案支援分段讀取，不要再壓縮或緩衝
+	# Song files support range requests; do not compress or buffer them again
 	@text not path /api/v1/songs/*/files/*
 	encode @text zstd gzip
 	reverse_proxy {$KARAOKE_UPSTREAM:127.0.0.1:7800} {

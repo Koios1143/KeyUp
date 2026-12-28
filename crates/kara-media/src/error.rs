@@ -38,9 +38,17 @@ impl MediaError {
 /// True when an OS or child process message says the disk is full.
 pub(crate) fn says_disk_full(text: &str) -> bool {
     let t = text.to_ascii_lowercase();
-    ["no space left on device", "[errno 28]", "enospc", "not enough space on the disk", "disk quota exceeded", "磁碟空間不足", "磁盘空间不足"]
-        .iter()
-        .any(|n| t.contains(n))
+    [
+        "no space left on device",
+        "[errno 28]",
+        "enospc",
+        "not enough space on the disk",
+        "disk quota exceeded",
+        "磁碟空間不足",
+        "磁盘空间不足",
+    ]
+    .iter()
+    .any(|n| t.contains(n))
 }
 
 impl From<io::Error> for MediaError {
@@ -96,7 +104,10 @@ mod tests {
     use super::*;
     #[test]
     fn disk_full_is_recognised() {
-        assert_eq!(MediaError::from(io::Error::from(io::ErrorKind::StorageFull)).code, ErrorCode::DiskFull);
+        assert_eq!(
+            MediaError::from(io::Error::from(io::ErrorKind::StorageFull)).code,
+            ErrorCode::DiskFull
+        );
         assert!(says_disk_full("av_interleaved_write_frame(): No space left on device"));
         assert!(says_disk_full("ERROR: unable to write data: [Errno 28] No space"));
         assert!(!says_disk_full("HTTP Error 403"));

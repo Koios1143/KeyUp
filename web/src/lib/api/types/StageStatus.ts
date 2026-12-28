@@ -8,6 +8,6 @@ export type StageStatus = { stage: Stage, state: StageState,
  */
 progress: number, 
 /**
- * 已完成 / 總數，例如第 31 句共 48 句。
+ * Completed / total, e.g. line 31 of 48.
  */
 done?: number | null, total?: number | null, };

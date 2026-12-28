@@ -45,14 +45,26 @@ pub struct Lrclib {
 
 impl Lrclib {
     pub fn new(http: Http) -> Self {
-        Self { http, base: "https://lrclib.net".into(), recent: Mutex::default(), next: AsyncMutex::new(Instant::now()) }
+        Self {
+            http,
+            base: "https://lrclib.net".into(),
+            recent: Mutex::default(),
+            next: AsyncMutex::new(Instant::now()),
+        }
     }
 
     /// One request at a time, at least 250 ms apart: this is a free community service.
-    async fn get<T: serde::de::DeserializeOwned>(&self, path: &str, query: &[(&str, String)]) -> Result<T> {
+    async fn get<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(&str, String)],
+    ) -> Result<T> {
         let mut next = self.next.lock().await;
         tokio::time::sleep_until(*next).await;
-        let r = self.http.json(self.http.client().get(format!("{}{path}", self.base)).query(query)).await;
+        let r = self
+            .http
+            .json(self.http.client().get(format!("{}{path}", self.base)).query(query))
+            .await;
         *next = Instant::now() + Duration::from_millis(250);
         r
     }
@@ -85,7 +97,13 @@ impl LyricProvider for Lrclib {
                 .filter(|r| r.instrumental || r.synced_lyrics.is_some() || r.plain_lyrics.is_some())
                 .map(|r| {
                     let raw = parse(&r).unwrap_or_default();
-                    let mut c = candidate(LyricOrigin::Lrclib, r.id.to_string(), r.track_name, r.artist_name, r.duration.map(|d| (d * 1000.0) as u32));
+                    let mut c = candidate(
+                        LyricOrigin::Lrclib,
+                        r.id.to_string(),
+                        r.track_name,
+                        r.artist_name,
+                        r.duration.map(|d| (d * 1000.0) as u32),
+                    );
                     c.has_line_sync = r.synced_lyrics.is_some();
                     c.has_word_sync = r.has_word_sync;
                     c.preview = preview(&raw);
@@ -110,12 +128,18 @@ impl LyricProvider for Lrclib {
 fn parse(r: &Record) -> Result<RawLyrics> {
     let mut raw = if r.instrumental {
         RawLyrics { instrumental: true, ..Default::default() }
-    } else if let Some(y) = r.lyricsfile.as_deref().filter(|y| r.has_word_sync && y.len() <= MAX_BYTES).and_then(lyricsfile) {
+    } else if let Some(y) = r
+        .lyricsfile
+        .as_deref()
+        .filter(|y| r.has_word_sync && y.len() <= MAX_BYTES)
+        .and_then(lyricsfile)
+    {
         y
     } else if let Some(s) = r.synced_lyrics.as_deref().filter(|s| !s.trim().is_empty()) {
         formats::parse(s, LyricFormat::Lrc)?
     } else {
-        formats::parse(r.plain_lyrics.as_deref().unwrap_or(""), LyricFormat::Plain).map_err(|_| LyricsError::NotFound)?
+        formats::parse(r.plain_lyrics.as_deref().unwrap_or(""), LyricFormat::Plain)
+            .map_err(|_| LyricsError::NotFound)?
     };
     raw.origin = LyricOrigin::Lrclib;
     raw.external_id = Some(r.id.to_string());
@@ -205,7 +229,8 @@ fn respace(l: &mut RawLine) {
         l.words.clear();
         return;
     }
-    let ends: Vec<u32> = l.words.iter().skip(1).map(|w| w.start_ms).chain([l.end_ms.unwrap_or(0)]).collect();
+    let ends: Vec<u32> =
+        l.words.iter().skip(1).map(|w| w.start_ms).chain([l.end_ms.unwrap_or(0)]).collect();
     for (w, e) in l.words.iter_mut().zip(ends) {
         if w.end_ms <= w.start_ms {
             w.end_ms = e.max(w.start_ms + 50);
@@ -220,8 +245,18 @@ mod tests {
     fn reads_word_sync_yaml() {
         let y = "version: '1.0'\nmetadata:\n  title: t\nlines:\n- text: 'it''s raining, again'\n  start_ms: 1000\n  end_ms: 3000\n  words:\n  - text: it's\n    start_ms: 1000\n  - text: raining,\n    start_ms: 1500\n  - text: again\n    start_ms: 2200\n- text: \"你好\"\n  start_ms: 4000\n  end_ms: 5000\n  words:\n  - text: 你\n    start_ms: 4000\n  - text: 好\n    start_ms: 4400\nplain: x\n";
         let r = lyricsfile(y).unwrap();
-        assert_eq!(r.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["it's raining, again", "你好"]);
-        assert_eq!(r.lines[0].words.iter().map(|w| (w.text.as_str(), w.start_ms, w.end_ms)).collect::<Vec<_>>(), [("it's ", 1000, 1500), ("raining, ", 1500, 2200), ("again", 2200, 3000)]);
+        assert_eq!(
+            r.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+            ["it's raining, again", "你好"]
+        );
+        assert_eq!(
+            r.lines[0]
+                .words
+                .iter()
+                .map(|w| (w.text.as_str(), w.start_ms, w.end_ms))
+                .collect::<Vec<_>>(),
+            [("it's ", 1000, 1500), ("raining, ", 1500, 2200), ("again", 2200, 3000)]
+        );
         assert_eq!(r.sync, crate::SyncLevel::Word);
     }
 }

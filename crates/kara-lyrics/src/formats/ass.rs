@@ -6,7 +6,8 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 static BLOCK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\{[^}]*\}").expect("ass block"));
-static K: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\(?:kf|ko|K|k)\s*(\d+(?:\.\d+)?)").expect("ass k"));
+static K: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\\(?:kf|ko|K|k)\s*(\d+(?:\.\d+)?)").expect("ass k"));
 
 fn time(s: &str) -> Option<u32> {
     super::parse_clock(s)
@@ -32,11 +33,17 @@ fn event(rest: &str) -> Option<Event> {
     let body = f[9].replace("\\N", " ").replace("\\n", " ").replace("\\h", " ");
     let mut push = |text: &str, at: f64, len: f64, timed: bool| {
         if !text.is_empty() {
-            words.push(RawWord { text: text.into(), start_ms: at.round() as u32, end_ms: if timed { (at + len).round() as u32 } else { e }, ..Default::default() });
+            words.push(RawWord {
+                text: text.into(),
+                start_ms: at.round() as u32,
+                end_ms: if timed { (at + len).round() as u32 } else { e },
+                ..Default::default()
+            });
         }
     };
     for b in BLOCK.find_iter(&body) {
-        let ks: Vec<f64> = K.captures_iter(b.as_str()).filter_map(|c| c[1].parse::<f64>().ok()).collect();
+        let ks: Vec<f64> =
+            K.captures_iter(b.as_str()).filter_map(|c| c[1].parse::<f64>().ok()).collect();
         if ks.is_empty() {
             // Styling inside a syllable: keep the text, drop the tag.
             if from < b.start() {
@@ -58,7 +65,11 @@ fn event(rest: &str) -> Option<Event> {
     }
     push(&body[from..], at, len, timed);
     settle_spaces(&mut words);
-    let mut line = if timed { RawLine::from_words(words) } else { RawLine::text(words.iter().map(|w| w.text.as_str()).collect::<String>()) };
+    let mut line = if timed {
+        RawLine::from_words(words)
+    } else {
+        RawLine::text(words.iter().map(|w| w.text.as_str()).collect::<String>())
+    };
     line.start_ms = if timed { line.start_ms } else { Some(s) };
     line.end_ms = if timed { line.end_ms } else { Some(e) };
     line.trim();
@@ -100,13 +111,23 @@ pub(super) fn parse(text: &str) -> RawLyrics {
         events.retain(|e| e.effect != "fx");
         events.extend(comments.into_iter().filter(|c| c.effect == "karaoke"));
     }
-    events.sort_by_key(|e| (e.line.start_ms, e.style.contains("trans") || e.style.contains("译") || e.style.contains("譯")));
+    events.sort_by_key(|e| {
+        (
+            e.line.start_ms,
+            e.style.contains("trans") || e.style.contains("译") || e.style.contains("譯"),
+        )
+    });
     for e in events {
         if e.line.text.is_empty() {
             continue;
         }
         let trans = e.style.contains("trans") || e.style.contains("译") || e.style.contains("譯");
-        if trans && let Some(p) = raw.lines.iter_mut().rev().find(|p| p.start_ms.zip(e.line.start_ms).is_some_and(|(a, b)| a.abs_diff(b) <= 50)) {
+        if trans
+            && let Some(p) =
+                raw.lines.iter_mut().rev().find(|p| {
+                    p.start_ms.zip(e.line.start_ms).is_some_and(|(a, b)| a.abs_diff(b) <= 50)
+                })
+        {
             p.translations.insert("und".into(), e.line.text);
             continue;
         }
@@ -126,7 +147,15 @@ pub(super) fn write(raw: &RawLyrics) -> String {
         raw.title.as_deref().unwrap_or(""),
         raw.artist.as_deref().unwrap_or("")
     );
-    for (name, color, size, align) in [("K-A", "&H00FFB45A", 84, 2), ("K-B", "&H00A078FF", 84, 2), ("K-C", "&H0078DC8C", 84, 2), ("K-D", "&H0050C8FF", 84, 2), ("K-All", "&H0050E6FF", 84, 2), ("K-BG", "&H00D0D0D0", 60, 8), ("Translation", "&H00E0E0E0", 48, 2)] {
+    for (name, color, size, align) in [
+        ("K-A", "&H00FFB45A", 84, 2),
+        ("K-B", "&H00A078FF", 84, 2),
+        ("K-C", "&H0078DC8C", 84, 2),
+        ("K-D", "&H0050C8FF", 84, 2),
+        ("K-All", "&H0050E6FF", 84, 2),
+        ("K-BG", "&H00D0D0D0", 60, 8),
+        ("Translation", "&H00E0E0E0", 48, 2),
+    ] {
         out.push_str(&format!("Style: {name},Noto Sans CJK TC,{size},{color},&H00FFFFFF,&H00202020,&H80000000,-1,0,0,0,100,100,0,0,1,4,0,{align},60,60,{},1\n", if name == "Translation" { 40 } else { 100 }));
     }
     out.push_str("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n");
@@ -155,9 +184,18 @@ pub(super) fn write(raw: &RawLyrics) -> String {
             text.push_str(&format!("{{\\kf{}}}{}", b.saturating_sub(a), safe(&w.text)));
             at = b.max(a);
         }
-        out.push_str(&format!("Dialogue: 0,{},{},{style},{part},0,0,0,,{text}\n", clock(s), clock(e)));
+        out.push_str(&format!(
+            "Dialogue: 0,{},{},{style},{part},0,0,0,,{text}\n",
+            clock(s),
+            clock(e)
+        ));
         for t in l.translations.values() {
-            out.push_str(&format!("Dialogue: 0,{},{},Translation,,0,0,0,,{}\n", clock(s), clock(e), safe(t)));
+            out.push_str(&format!(
+                "Dialogue: 0,{},{},Translation,,0,0,0,,{}\n",
+                clock(s),
+                clock(e),
+                safe(t)
+            ));
         }
     }
     out

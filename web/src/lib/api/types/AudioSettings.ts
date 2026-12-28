@@ -6,18 +6,21 @@ import type { MonitorMode } from "./MonitorMode";
 
 export type AudioSettings = { engine: AudioEngine, output_device?: string | null, mics: Array<MicConfig>, exclusive: boolean, buffer_frames?: number | null, monitor: MonitorMode, 
 /**
- * 校正後的來回延遲。
+ * Round-trip latency after calibration.
  */
 round_trip_ms?: number | null, video_offset_ms: number, 
 /**
- * 畫面比聲音晚出現的時間。影片、歌詞與音高一起提前這麼多，例如聲音接擴大機、畫面接電視。
+ * How much later the picture appears than the sound. Video, lyrics and pitch are all
+ * advanced by this much, e.g. with sound through an amplifier and picture on a TV.
  */
 screen_delay_ms: number, cancel_bleed: boolean, master: number, 
 /**
- * 防嘯叫。null 為自動：麥克風聲音從喇叭播出時開啟，耳機與硬體監聽時關閉。
+ * Howling prevention. null is automatic: on when the microphone is played through
+ * speakers, off with headphones and hardware monitoring.
  */
 feedback_guard?: boolean | null, 
 /**
- * 麥克風怎麼接；null 為還沒選，等同每人一支麥克風。
+ * How the microphones are connected; null means not chosen yet, equivalent to one
+ * microphone per person.
  */
 mic_wiring?: MicWiring | null, };

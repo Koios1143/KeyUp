@@ -5,10 +5,11 @@ import type { LyricLayout } from "./LyricLayout";
 
 export type LyricPrefs = { layout: LyricLayout, scale: number, 
 /**
- * 顯示讀音的語言 
+ * Languages for which readings are shown. 
  */
 ruby: Array<Lang>, roman: boolean, translation?: string | null, outline: number, idle_opacity: number, 
 /**
- * 中文讀音的寫法：注音或漢語拼音。譜面存的是拼音，由網頁轉換。
+ * How Chinese readings are written: Zhuyin or Hanyu Pinyin. Charts store pinyin, converted
+ * by the web app.
  */
 chinese_reading: ChineseReading, };

@@ -99,7 +99,10 @@ def voice_probability(rt: Runtime, x: np.ndarray) -> np.ndarray | None:
     if len(feats) == 0:
         return None
     with t.inference_mode():
-        p = [net(t.from_numpy(feats[i : i + 30000])[None])[0].numpy() for i in range(0, len(feats), 30000)]
+        p = [
+            net(t.from_numpy(feats[i : i + 30000])[None])[0].numpy()
+            for i in range(0, len(feats), 30000)
+        ]
     return np.concatenate(p)[:, :2]
 
 
@@ -119,7 +122,9 @@ def activity(rt: Runtime | None, x: np.ndarray, sr: int = 16000) -> Activity:
     voice, kind = voice_probability(rt, x) if rt else None, None
     if voice is not None:
         both = np.pad(voice, ((0, max(0, len(db) - len(voice))), (0, 0)), mode="edge")[: len(db)]
-        kind = np.stack([np.convolve(both[:, i], np.ones(31) / 31, "same") for i in range(2)], axis=1)
+        kind = np.stack(
+            [np.convolve(both[:, i], np.ones(31) / 31, "same") for i in range(2)], axis=1
+        )
         voice = both.max(axis=1)
         smooth = np.convolve(voice, np.ones(31) / 31, "same")
         for a, b in runs(on):
@@ -134,7 +139,9 @@ def activity(rt: Runtime | None, x: np.ndarray, sr: int = 16000) -> Activity:
     return Activity(db, on, voice, kind)
 
 
-def phrases(act: Activity, max_ms: int = 28000, join_ms: int = 700, min_ms: int = 2500, pad_ms: int = 200) -> list[tuple[int, int]]:
+def phrases(
+    act: Activity, max_ms: int = 28000, join_ms: int = 700, min_ms: int = 2500, pad_ms: int = 200
+) -> list[tuple[int, int]]:
     """Chunks for recognition: cut at pauses, no longer than max_ms, short ones merged."""
     parts = [list(s) for s in act.spans()]
     if not parts:
@@ -142,7 +149,9 @@ def phrases(act: Activity, max_ms: int = 28000, join_ms: int = 700, min_ms: int 
     out = [parts[0]]
     for s in parts[1:]:
         gap, joined = s[0] - out[-1][1], s[1] - out[-1][0]
-        if joined <= max_ms and (gap < join_ms or (gap < 2500 and min(s[1] - s[0], out[-1][1] - out[-1][0]) < min_ms)):
+        if joined <= max_ms and (
+            gap < join_ms or (gap < 2500 and min(s[1] - s[0], out[-1][1] - out[-1][0]) < min_ms)
+        ):
             out[-1][1] = s[1]
         else:
             out.append(s)

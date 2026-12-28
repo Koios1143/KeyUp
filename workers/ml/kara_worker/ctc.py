@@ -17,14 +17,24 @@ class Spans:
     total: float  # mean log-probability of the whole path
 
 
-def extend(logp: np.ndarray, blank: int, star_penalty: float = 1.5, filler_penalty: float = 2.5) -> np.ndarray:
+def extend(
+    logp: np.ndarray, blank: int, star_penalty: float = 1.5, filler_penalty: float = 2.5
+) -> np.ndarray:
     """Adds two columns: STAR (id V) and a gap filler (id V+1) that is blank or, at a price, any sound."""
     best = np.delete(logp, blank, axis=1).max(axis=1)
     star = best - star_penalty
     return np.column_stack((logp, star, np.maximum(logp[:, blank], best - filler_penalty)))
 
 
-def align(logp: np.ndarray, labels: list[int], blank: int, lo: np.ndarray | None = None, hi: np.ndarray | None = None, gaps: set[int] | None = None, check=None) -> Spans | None:
+def align(
+    logp: np.ndarray,
+    labels: list[int],
+    blank: int,
+    lo: np.ndarray | None = None,
+    hi: np.ndarray | None = None,
+    gaps: set[int] | None = None,
+    check=None,
+) -> Spans | None:
     """Best monotonic path. logp: output of `extend`, (frames, V + 2).
 
     lo/hi: half-open frame window per label. gaps: indices of labels that begin a line;
@@ -53,7 +63,9 @@ def align(logp: np.ndarray, labels: list[int], blank: int, lo: np.ndarray | None
         first[2::2], last[:-1:2] = lo, hi  # blanks reach from the previous label to the next
         last[-1], first[0] = t_n, 0
     neg = np.float32(-1e9)
-    score = np.full(s_n + 2, neg, np.float32)  # two unreachable states in front, so score[s + 2] is state s
+    score = np.full(
+        s_n + 2, neg, np.float32
+    )  # two unreachable states in front, so score[s + 2] is state s
     back = np.zeros((t_n, s_n), np.uint8)
     score[2] = logp[0, col[0]]
     if first[1] <= 0:

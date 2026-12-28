@@ -1,11 +1,15 @@
-//! Finding and opening devices. cpal everywhere; on Windows `win.rs` goes first for shorter buffers.
+//! Finding and opening devices. cpal everywhere; on Windows `win.rs` goes first for shorter
+//! buffers.
 
 use crate::mic::MicTx;
 use crate::render::{DeviceMix, RenderCore};
 use crate::shared::Shared;
 use crate::{Error, Result, SAMPLE_RATE};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{BufferSize, DeviceType, ErrorKind, FromSample, I24, Sample, SampleFormat, SizedSample, StreamConfig};
+use cpal::{
+    BufferSize, DeviceType, ErrorKind, FromSample, I24, Sample, SampleFormat, SizedSample,
+    StreamConfig,
+};
 use crossbeam_channel::Sender;
 use kara_core::AudioDevice;
 use std::sync::Arc;
@@ -13,8 +17,9 @@ use std::sync::atomic::Ordering::*;
 
 const RATES: [u32; 6] = [44_100, 48_000, 88_200, 96_000, 176_400, 192_000];
 
-/// ALSA lists a dozen names for each card, most of them converters or parts of a surround set. The system mixer and
-/// the cards themselves are enough. The other names still open when they are in the settings.
+/// ALSA lists a dozen names for each card, most of them converters or parts of a surround set. The
+/// system mixer and the cards themselves are enough. The other names still open when they are in
+/// the settings.
 fn worth_listing(id: &str) -> bool {
     id.strip_prefix("alsa:").is_none_or(|pcm| pcm == "default" || pcm.starts_with("hw:"))
 }
@@ -25,7 +30,8 @@ pub fn list_devices() -> Vec<AudioDevice> {
     for host_id in cpal::available_hosts() {
         let Ok(host) = cpal::host_from_id(host_id) else { continue };
         let main = host_id == cpal::default_host().id();
-        let defaults = [host.default_output_device(), host.default_input_device()].map(|d| d.and_then(|d| d.id().ok()));
+        let defaults = [host.default_output_device(), host.default_input_device()]
+            .map(|d| d.and_then(|d| d.id().ok()));
         let Ok(devices) = host.devices() else { continue };
         for d in devices {
             let (Ok(id), Ok(desc)) = (d.id(), d.description()) else { continue };
@@ -37,11 +43,21 @@ pub fn list_devices() -> Vec<AudioDevice> {
                 if if input { !desc.supports_input() } else { !desc.supports_output() } {
                     continue;
                 }
-                let ranges: Vec<_> = if input { d.supported_input_configs().map(|c| c.collect()).unwrap_or_default() } else { d.supported_output_configs().map(|c| c.collect()).unwrap_or_default() };
-                let mut channels = ranges.iter().map(|r: &cpal::SupportedStreamConfigRange| r.channels()).max().unwrap_or(0);
-                // The ALSA mixer claims 64 channels, but streams are opened with the default configuration.
+                let ranges: Vec<_> = if input {
+                    d.supported_input_configs().map(|c| c.collect()).unwrap_or_default()
+                } else {
+                    d.supported_output_configs().map(|c| c.collect()).unwrap_or_default()
+                };
+                let mut channels = ranges
+                    .iter()
+                    .map(|r: &cpal::SupportedStreamConfigRange| r.channels())
+                    .max()
+                    .unwrap_or(0);
+                // The ALSA mixer claims 64 channels, but streams are opened with the default
+                // configuration.
                 if cfg!(target_os = "linux")
-                    && let Ok(c) = if input { d.default_input_config() } else { d.default_output_config() }
+                    && let Ok(c) =
+                        if input { d.default_input_config() } else { d.default_output_config() }
                 {
                     channels = channels.min(c.channels());
                 }
@@ -53,7 +69,14 @@ pub fn list_devices() -> Vec<AudioDevice> {
                     name: desc.name().to_owned(),
                     input,
                     channels,
-                    sample_rates: RATES.into_iter().filter(|r| ranges.iter().any(|x| (x.min_sample_rate()..=x.max_sample_rate()).contains(r))).collect(),
+                    sample_rates: RATES
+                        .into_iter()
+                        .filter(|r| {
+                            ranges
+                                .iter()
+                                .any(|x| (x.min_sample_rate()..=x.max_sample_rate()).contains(r))
+                        })
+                        .collect(),
                     host: host_id.name().to_owned(),
                     is_default: main && defaults[input as usize].as_ref() == Some(&id),
                 });
@@ -72,7 +95,10 @@ fn default_id(input: bool) -> Option<String> {
 fn find(id: &str) -> Result<cpal::Device> {
     let missing = || Error::DeviceNotFound(id.into());
     let parsed: cpal::DeviceId = id.parse().map_err(|_| missing())?;
-    cpal::host_from_id(parsed.host()).map_err(|_| missing())?.device_by_id(&parsed).ok_or_else(missing)
+    cpal::host_from_id(parsed.host())
+        .map_err(|_| missing())?
+        .device_by_id(&parsed)
+        .ok_or_else(missing)
 }
 
 fn exists(id: &str, input: bool) -> bool {
@@ -81,12 +107,37 @@ fn exists(id: &str, input: bool) -> bool {
 
 fn headphones(id: &str) -> bool {
     let Some(d) = find(id).ok().and_then(|d| d.description().ok()) else { return false };
-    matches!(d.device_type(), DeviceType::Headphones | DeviceType::Headset | DeviceType::Earpiece | DeviceType::HearingAid) || named_headphones(d.name())
+    matches!(
+        d.device_type(),
+        DeviceType::Headphones
+            | DeviceType::Headset
+            | DeviceType::Earpiece
+            | DeviceType::HearingAid
+    ) || named_headphones(d.name())
 }
 /// Many drivers only say so in the name.
 fn named_headphones(name: &str) -> bool {
     let name = name.to_lowercase();
-    ["headphone", "headset", "earphone", "earbud", "airpods", "耳機", "耳麥", "耳机", "耳麦", "ヘッドホン", "ヘッドフォン", "ヘッドセット", "イヤホン", "이어폰", "헤드폰", "헤드셋"].iter().any(|w| name.contains(w))
+    [
+        "headphone",
+        "headset",
+        "earphone",
+        "earbud",
+        "airpods",
+        "耳機",
+        "耳麥",
+        "耳机",
+        "耳麦",
+        "ヘッドホン",
+        "ヘッドフォン",
+        "ヘッドセット",
+        "イヤホン",
+        "이어폰",
+        "헤드폰",
+        "헤드셋",
+    ]
+    .iter()
+    .any(|w| name.contains(w))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,19 +237,32 @@ macro_rules! by_format {
 }
 
 /// Prefers our own rate; otherwise whatever the device runs at.
-fn pick(ranges: Vec<cpal::SupportedStreamConfigRange>, default: cpal::SupportedStreamConfig, low_latency_host: bool) -> cpal::SupportedStreamConfig {
-    let same = |r: &&cpal::SupportedStreamConfigRange| r.channels() == default.channels() && r.sample_format() == default.sample_format();
+fn pick(
+    ranges: Vec<cpal::SupportedStreamConfigRange>,
+    default: cpal::SupportedStreamConfig,
+    low_latency_host: bool,
+) -> cpal::SupportedStreamConfig {
+    let same = |r: &&cpal::SupportedStreamConfigRange| {
+        r.channels() == default.channels() && r.sample_format() == default.sample_format()
+    };
     // On WASAPI the system converts capture only at the mix rate, and any rate on playback.
     if low_latency_host || default.sample_rate() == SAMPLE_RATE {
         return default;
     }
-    ranges.iter().find(|r| same(r) && r.contains_rate(SAMPLE_RATE)).map_or(default, |r| r.with_sample_rate(SAMPLE_RATE))
+    ranges
+        .iter()
+        .find(|r| same(r) && r.contains_rate(SAMPLE_RATE))
+        .map_or(default, |r| r.with_sample_rate(SAMPLE_RATE))
 }
 
 fn buffer(want: Option<u32>, range: &cpal::SupportedBufferSize) -> BufferSize {
     match (want, range) {
-        (Some(n), cpal::SupportedBufferSize::Range { min, max }) => BufferSize::Fixed(n.clamp(*min, *max)),
-        (None, cpal::SupportedBufferSize::Range { min, max }) if cfg!(not(windows)) => BufferSize::Fixed(256.clamp(*min, *max)),
+        (Some(n), cpal::SupportedBufferSize::Range { min, max }) => {
+            BufferSize::Fixed(n.clamp(*min, *max))
+        }
+        (None, cpal::SupportedBufferSize::Range { min, max }) if cfg!(not(windows)) => {
+            BufferSize::Fixed(256.clamp(*min, *max))
+        }
         _ => BufferSize::Default,
     }
 }
@@ -211,8 +275,23 @@ pub(crate) trait Backend: Send {
     /// Whether this playback device is worn on the head and so cannot cause feedback.
     fn headphones(&self, id: &str) -> bool;
     /// On failure the core still comes back through `home`.
-    fn open_output(&self, req: &OutputRequest, core: Box<RenderCore>, home: Sender<Box<RenderCore>>, shared: &Arc<Shared>, fault: Fault) -> Result<Open>;
-    fn open_input(&self, id: &str, buffer_frames: Option<u32>, rate: u32, taps: Taps, shared: &Arc<Shared>, fault: Fault) -> Result<Open>;
+    fn open_output(
+        &self,
+        req: &OutputRequest,
+        core: Box<RenderCore>,
+        home: Sender<Box<RenderCore>>,
+        shared: &Arc<Shared>,
+        fault: Fault,
+    ) -> Result<Open>;
+    fn open_input(
+        &self,
+        id: &str,
+        buffer_frames: Option<u32>,
+        rate: u32,
+        taps: Taps,
+        shared: &Arc<Shared>,
+        fault: Fault,
+    ) -> Result<Open>;
 }
 pub(crate) struct Hardware;
 impl Backend for Hardware {
@@ -228,19 +307,46 @@ impl Backend for Hardware {
     fn headphones(&self, id: &str) -> bool {
         headphones(id)
     }
-    fn open_output(&self, req: &OutputRequest, core: Box<RenderCore>, home: Sender<Box<RenderCore>>, shared: &Arc<Shared>, fault: Fault) -> Result<Open> {
+    fn open_output(
+        &self,
+        req: &OutputRequest,
+        core: Box<RenderCore>,
+        home: Sender<Box<RenderCore>>,
+        shared: &Arc<Shared>,
+        fault: Fault,
+    ) -> Result<Open> {
         open_output(req, core, home, shared, fault)
     }
-    fn open_input(&self, id: &str, buffer_frames: Option<u32>, rate: u32, taps: Taps, shared: &Arc<Shared>, fault: Fault) -> Result<Open> {
+    fn open_input(
+        &self,
+        id: &str,
+        buffer_frames: Option<u32>,
+        rate: u32,
+        taps: Taps,
+        shared: &Arc<Shared>,
+        fault: Fault,
+    ) -> Result<Open> {
         open_input(id, buffer_frames, rate, taps, shared, fault)
     }
 }
 
-fn open_output(req: &OutputRequest, core: Box<RenderCore>, home: Sender<Box<RenderCore>>, shared: &Arc<Shared>, fault: Fault) -> Result<Open> {
+fn open_output(
+    req: &OutputRequest,
+    core: Box<RenderCore>,
+    home: Sender<Box<RenderCore>>,
+    shared: &Arc<Shared>,
+    fault: Fault,
+) -> Result<Open> {
     let token = fault.token;
     #[cfg(windows)]
     let core = if req.id.starts_with("wasapi:") {
-        match crate::win::open_output(req, core, &home, shared, Fault { tx: fault.tx.clone(), token }) {
+        match crate::win::open_output(
+            req,
+            core,
+            &home,
+            shared,
+            Fault { tx: fault.tx.clone(), token },
+        ) {
             Ok((info, s)) => return Ok(Open { info, token, _handle: Handle::Win(s) }),
             Err((e, core)) => {
                 tracing::info!("low-latency playback not available, using the normal path: {e}");
@@ -267,11 +373,20 @@ fn open_output(req: &OutputRequest, core: Box<RenderCore>, home: Sender<Box<Rend
         mix = Some(m.at_rate(rate));
     }
     let Some(mut mix) = mix else { return Err(Error::Stopped) };
-    let stream_config = StreamConfig { channels: config.channels(), sample_rate: rate, buffer_size: buffer(req.buffer_frames, config.buffer_size()) };
+    let stream_config = StreamConfig {
+        channels: config.channels(),
+        sample_rate: rate,
+        buffer_size: buffer(req.buffer_frames, config.buffer_size()),
+    };
     let shared = shared.clone();
     macro_rules! run {
         ($t:ty) => {{
-            fn write<T: SizedSample + FromSample<f32>>(mix: &mut DeviceMix, data: &mut [T], ch: usize, latency: f32) {
+            fn write<T: SizedSample + FromSample<f32>>(
+                mix: &mut DeviceMix,
+                data: &mut [T],
+                ch: usize,
+                latency: f32,
+            ) {
                 mix.render(data.len() / ch, latency, |i, l, r| {
                     let f = &mut data[i * ch..(i + 1) * ch];
                     match f {
@@ -289,7 +404,8 @@ fn open_output(req: &OutputRequest, core: Box<RenderCore>, home: Sender<Box<Rend
                     stream_config,
                     move |data, info| {
                         let t = info.timestamp();
-                        let latency = t.playback.saturating_duration_since(t.callback).as_secs_f32() * 1000.0;
+                        let latency =
+                            t.playback.saturating_duration_since(t.callback).as_secs_f32() * 1000.0;
                         write(&mut mix, data, ch, latency)
                     },
                     on_error(fault, shared),
@@ -319,11 +435,24 @@ fn input_rate(id: &str) -> Result<u32> {
     Ok(pick(ranges, default, cfg!(windows) && id.starts_with("wasapi:")).sample_rate())
 }
 
-fn open_input(id: &str, buffer_frames: Option<u32>, rate: u32, taps: Taps, shared: &Arc<Shared>, fault: Fault) -> Result<Open> {
+fn open_input(
+    id: &str,
+    buffer_frames: Option<u32>,
+    rate: u32,
+    taps: Taps,
+    shared: &Arc<Shared>,
+    fault: Fault,
+) -> Result<Open> {
     let token = fault.token;
     #[cfg(windows)]
     let taps = if id.starts_with("wasapi:") {
-        match crate::win::open_input(id, buffer_frames, rate, taps, Fault { tx: fault.tx.clone(), token }) {
+        match crate::win::open_input(
+            id,
+            buffer_frames,
+            rate,
+            taps,
+            Fault { tx: fault.tx.clone(), token },
+        ) {
             Ok((info, s)) => return Ok(Open { info, token, _handle: Handle::Win(s) }),
             Err((e, taps)) => {
                 tracing::info!("low-latency capture not available, using the normal path: {e}");
@@ -343,13 +472,21 @@ fn open_input(id: &str, buffer_frames: Option<u32>, rate: u32, taps: Taps, share
     let config = if default.sample_rate() == rate {
         default
     } else {
-        ranges.iter().find(|r| r.contains_rate(rate) && r.channels() == default.channels()).map(|r| r.with_sample_rate(rate)).ok_or_else(|| Error::DeviceUnavailable("sample rate changed".into()))?
+        ranges
+            .iter()
+            .find(|r| r.contains_rate(rate) && r.channels() == default.channels())
+            .map(|r| r.with_sample_rate(rate))
+            .ok_or_else(|| Error::DeviceUnavailable("sample rate changed".into()))?
     };
     let ch = config.channels() as usize;
     if let Some((c, _)) = taps.iter().find(|t| t.0 as usize >= ch) {
         return Err(Error::Invalid(format!("channel {} of a {ch}-channel device", c + 1)));
     }
-    let stream_config = StreamConfig { channels: config.channels(), sample_rate: rate, buffer_size: buffer(buffer_frames, config.buffer_size()) };
+    let stream_config = StreamConfig {
+        channels: config.channels(),
+        sample_rate: rate,
+        buffer_size: buffer(buffer_frames, config.buffer_size()),
+    };
     let shared = shared.clone();
     macro_rules! run {
         ($t:ty) => {
@@ -359,10 +496,14 @@ fn open_input(id: &str, buffer_frames: Option<u32>, rate: u32, taps: Taps, share
                     move |data, info| {
                         let t = info.timestamp();
                         // `capture` is the first frame of the buffer; the link wants the newest.
-                        let first = t.callback.saturating_duration_since(t.capture).as_secs_f32() * 1000.0;
+                        let first =
+                            t.callback.saturating_duration_since(t.capture).as_secs_f32() * 1000.0;
                         let age = first - (data.len() / ch) as f32 * 1000.0 / rate as f32;
                         for (c, tx) in &mut taps {
-                            tx.push_now(data.chunks_exact(ch).map(|f| f32::from_sample(f[*c as usize])), age);
+                            tx.push_now(
+                                data.chunks_exact(ch).map(|f| f32::from_sample(f[*c as usize])),
+                                age,
+                            );
                         }
                     },
                     on_error(fault, shared),
@@ -390,20 +531,39 @@ mod tests {
 
     #[test]
     fn alsa_converters_are_not_listed() {
-        for id in ["alsa:default", "alsa:hw:CARD=1,DEV=0", "wasapi:{0.0.0.00000000}.{abc}", "coreaudio:BuiltInSpeakerDevice"] {
+        for id in [
+            "alsa:default",
+            "alsa:hw:CARD=1,DEV=0",
+            "wasapi:{0.0.0.00000000}.{abc}",
+            "coreaudio:BuiltInSpeakerDevice",
+        ] {
             assert!(worth_listing(id), "{id}");
         }
-        for id in ["alsa:null", "alsa:jack", "alsa:pulse", "alsa:plughw:CARD=1,DEV=0", "alsa:sysdefault:CARD=PCH", "alsa:hdmi:CARD=NVidia,DEV=0"] {
+        for id in [
+            "alsa:null",
+            "alsa:jack",
+            "alsa:pulse",
+            "alsa:plughw:CARD=1,DEV=0",
+            "alsa:sysdefault:CARD=PCH",
+            "alsa:hdmi:CARD=NVidia,DEV=0",
+        ] {
             assert!(!worth_listing(id), "{id}");
         }
     }
 
     #[test]
     fn headphones_are_recognised_by_name() {
-        for n in ["耳機 (WH-1000XM5)", "Headset Earphone (HyperX)", "AirPods Pro", "ヘッドホン (Realtek)", "헤드폰"] {
+        for n in [
+            "耳機 (WH-1000XM5)",
+            "Headset Earphone (HyperX)",
+            "AirPods Pro",
+            "ヘッドホン (Realtek)",
+            "헤드폰",
+        ] {
             assert!(named_headphones(n), "{n}");
         }
-        for n in ["喇叭 (Realtek(R) Audio)", "Speakers (USB Audio CODEC)", "LG TV", "Line Out", ""] {
+        for n in ["喇叭 (Realtek(R) Audio)", "Speakers (USB Audio CODEC)", "LG TV", "Line Out", ""]
+        {
             assert!(!named_headphones(n), "{n}");
         }
     }

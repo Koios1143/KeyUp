@@ -13,8 +13,9 @@ from .dsp import resample
 from .errors import InvalidInput, NotFound, UnsupportedFormat
 
 OUT_SR = 48000
-# Containers that hold songs. Playlists and the like could make ffmpeg open other files or addresses.
-# The same list as in crates/kara-media/src/decode.rs; a test in kara-pipeline compares them.
+# Containers that hold songs. Playlists and the like could make ffmpeg open other files or
+# addresses. The same list as in crates/kara-media/src/decode.rs; a test in kara-pipeline compares
+# them.
 FORMATS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,mp3,flac,wav,w64,ogg,aac,ac3,eac3,avi,asf,mpegts,mpeg,mpegvideo,flv,aiff,ape,wv,tta,tak,caf,dsf,amr,opus,h264,hevc,ivf"
 # Longer recordings are refused, whatever length the file states.
 MAX_SECONDS = 30 * 60
@@ -56,12 +57,32 @@ def _read_ffmpeg(p: Path) -> tuple[np.ndarray, int]:
     """Containers libsndfile cannot open. ffmpeg runs as a separate program."""
     exe = _ffmpeg()
     if not exe:
-        raise UnsupportedFormat(f"cannot decode {p.name}; use FLAC, WAV, OGG or MP3, or install ffmpeg")
-    cmd = [exe, "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe", "-format_whitelist", FORMATS, "-i", f"file:{p.absolute()}"]
+        raise UnsupportedFormat(
+            f"cannot decode {p.name}; use FLAC, WAV, OGG or MP3, or install ffmpeg"
+        )
+    cmd = [
+        exe,
+        "-v",
+        "error",
+        "-nostdin",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-format_whitelist",
+        FORMATS,
+        "-i",
+        f"file:{p.absolute()}",
+    ]
     cmd += ["-vn", "-t", str(MAX_SECONDS + 1), "-f", "f32le", "-ac", "2", "-ar", str(OUT_SR), "-"]
-    r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    r = subprocess.run(
+        cmd,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
     if r.returncode or not r.stdout:
-        raise UnsupportedFormat(f"ffmpeg cannot decode {p.name}: {r.stderr.decode('utf-8', 'replace')[-300:]}")
+        raise UnsupportedFormat(
+            f"ffmpeg cannot decode {p.name}: {r.stderr.decode('utf-8', 'replace')[-300:]}"
+        )
     return np.frombuffer(r.stdout, np.float32).reshape(-1, 2).T.copy(), OUT_SR
 
 

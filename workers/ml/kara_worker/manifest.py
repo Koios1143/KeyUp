@@ -17,13 +17,21 @@ def models_dir() -> Path:
     if p := os.environ.get("KARAOKE_DATA"):
         return Path(p) / "models"
     if sys.platform == "win32":
-        return Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "karaoke" / "models"
+        return (
+            Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+            / "karaoke"
+            / "models"
+        )
     return Path.home() / ".local/share/karaoke/models"
 
 
 @lru_cache(1)
 def manifest() -> dict:
-    for p in (os.environ.get("KARAOKE_MANIFEST"), Path(__file__).resolve().parents[1] / "models.json", Path(__file__).with_name("models.json")):
+    for p in (
+        os.environ.get("KARAOKE_MANIFEST"),
+        Path(__file__).resolve().parents[1] / "models.json",
+        Path(__file__).with_name("models.json"),
+    ):
         if p and Path(p).is_file():
             d = json.loads(Path(p).read_text("utf-8"))
             d["by_id"] = {m["id"]: m for m in d["models"]}
@@ -78,6 +86,10 @@ def resolve(task: str, model: str | None = None, tier: str | None = None) -> str
     only_commercial = tier == "commercial"
     want = defaults[tier].get(task) if task in defaults[tier] else defaults["max"].get(task)
     for m in ([entry(want)] if want else []) + manifest()["models"]:
-        if task in m["tasks"] and (m["commercial_use"] or not only_commercial) and installed(m["id"]):
+        if (
+            task in m["tasks"]
+            and (m["commercial_use"] or not only_commercial)
+            and installed(m["id"])
+        ):
             return m["id"]
     raise ModelMissing(f"no model installed for {task}", ids=[want] if want else [])

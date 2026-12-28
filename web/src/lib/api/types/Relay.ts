@@ -2,7 +2,9 @@
 import type { RelayOrder } from "./RelayOrder";
 
 /**
- * 接力。`plan` 一句一個字，順序和 `Chart.lines` 相同：`a`–`h` 是那個聲部的人唱，`*` 是一起唱。
- * 由伺服器填寫；只有 `Custom` 採用用戶端送來的內容。長度和歌詞不同時當作沒有接力。
+ * Relay. `plan` has one character per line, in the same order as `Chart.lines`: `a`-`h` means
+ * the person with that part sings, `*` means singing together. Filled in by the server; only
+ * `Custom` uses what the client sends. A length that differs from the lyrics is treated as no
+ * relay.
  */
 export type Relay = { order: RelayOrder, plan: string, };

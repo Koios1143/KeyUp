@@ -1,2 +1,8 @@
-/** 觸覺回饋。iOS Safari 不支援，會直接略過。 */
-export const tick = (ms: number | number[] = 10) => { try { navigator.vibrate?.(ms); } catch { /* 略 */ } };
+/** Haptic feedback. iOS Safari does not support it and is silently skipped. */
+export const tick = (ms: number | number[] = 10) => {
+  try {
+    navigator.vibrate?.(ms);
+  } catch {
+    /* Ignore */
+  }
+};

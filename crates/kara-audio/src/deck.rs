@@ -64,26 +64,37 @@ struct Made {
 }
 
 fn split(six: &[f32], inst: &mut [f32], vocal: &mut [f32]) {
-    for ((f, i), v) in six.chunks_exact(6).zip(inst.chunks_exact_mut(2)).zip(vocal.chunks_exact_mut(4)) {
+    for ((f, i), v) in
+        six.chunks_exact(6).zip(inst.chunks_exact_mut(2)).zip(vocal.chunks_exact_mut(4))
+    {
         i.copy_from_slice(&f[..2]);
         v.copy_from_slice(&f[2..]);
     }
 }
 
 impl Stretched {
-    fn start(song: &SongAudio, tl: &mut Timeline, v0: f64, rate: f64, key: f32, pool: &mut Vec<(Stretch, Stretch)>) -> Option<Self> {
+    fn start(
+        song: &SongAudio,
+        tl: &mut Timeline,
+        v0: f64,
+        rate: f64,
+        key: f32,
+        pool: &mut Vec<(Stretch, Stretch)>,
+    ) -> Option<Self> {
         // Avoid building a voice over and over while the decoder catches up.
         if !song.ready(tl.song_frame(v0) as i64 + SAMPLE_RATE as i64 / 2) {
             return None;
         }
         let sr = SAMPLE_RATE as f32;
-        let (mut inst, mut vocal) = pool.pop().unwrap_or_else(|| (Stretch::new(2, sr), Stretch::new(4, sr)));
+        let (mut inst, mut vocal) =
+            pool.pop().unwrap_or_else(|| (Stretch::new(2, sr), Stretch::new(4, sr)));
         inst.set_pitch(key, false, sr);
         vocal.set_pitch(key, true, sr);
         let has_vocal = song.slots[1].is_some() || song.slots[2].is_some();
         let (delay, lead) = (inst.output_latency(), inst.input_latency() as i64);
-        // Output sample `k` after `seek` is centred on `c0 + (k - delay) * rate`. Dropping the first
-        // `2 * delay` leaves only samples with complete overlap, the first of them centred on `v0`.
+        // Output sample `k` after `seek` is centred on `c0 + (k - delay) * rate`. Dropping the
+        // first `2 * delay` leaves only samples with complete overlap, the first of them centred on
+        // `v0`.
         let c0 = (v0 - delay as f64 * rate).round();
         let history = inst.history();
         let fed = c0 as i64 + lead;
@@ -98,7 +109,11 @@ impl Stretched {
         if has_vocal {
             vocal.seek(&b, rate);
         }
-        let centers = VecDeque::from([Center { at: -(delay as i64), v: c0 - delay as f64 * rate, step: rate }]);
+        let centers = VecDeque::from([Center {
+            at: -(delay as i64),
+            v: c0 - delay as f64 * rate,
+            step: rate,
+        }]);
         let mut s = Self { inst, vocal, has_vocal, fed, frac: 0.0, made: 0, centers, key };
         let mut out = [0.0; BLOCK * 6];
         let mut left = 2 * delay;
@@ -109,7 +124,13 @@ impl Stretched {
         }
         Some(s)
     }
-    fn make(&mut self, song: &SongAudio, tl: &mut Timeline, rate: f64, out: &mut [f32]) -> Option<Made> {
+    fn make(
+        &mut self,
+        song: &SongAudio,
+        tl: &mut Timeline,
+        rate: f64,
+        out: &mut [f32],
+    ) -> Option<Made> {
         let n = out.len() / 6;
         let want = self.frac + n as f64 * rate;
         let take = (want.floor() as usize).min(MAX_IN);
@@ -129,7 +150,11 @@ impl Stretched {
             f[2..].copy_from_slice(v);
         }
         let lead = self.inst.input_latency() as f64;
-        self.centers.push_back(Center { at: self.made, v: self.fed as f64 + self.frac - lead, step: rate });
+        self.centers.push_back(Center {
+            at: self.made,
+            v: self.fed as f64 + self.frac - lead,
+            step: rate,
+        });
         let k = self.made - self.inst.output_latency() as i64;
         while self.centers.len() > 1 && self.centers[1].at <= k {
             self.centers.pop_front();
@@ -267,7 +292,9 @@ impl Deck {
     /// What the callback is reading now, or where it will start.
     fn head(&self) -> (f64, f64) {
         match self.shared.head.read() {
-            Some([g, v, ms]) if g == self.generation as u64 => (f64::from_bits(v), f64::from_bits(ms)),
+            Some([g, v, ms]) if g == self.generation as u64 => {
+                (f64::from_bits(v), f64::from_bits(ms))
+            }
             _ => (0.0, frames_to_ms(self.tl.song_frame(0.0))),
         }
     }
@@ -284,7 +311,13 @@ impl Deck {
         }
         Pump::Idle
     }
-    fn make(voice: &mut Voice, tune: Tune, song: &SongAudio, tl: &mut Timeline, out: &mut [f32]) -> Option<Made> {
+    fn make(
+        voice: &mut Voice,
+        tune: Tune,
+        song: &SongAudio,
+        tl: &mut Timeline,
+        out: &mut [f32],
+    ) -> Option<Made> {
         match voice {
             Voice::Direct(v) => {
                 let at = *v;
@@ -314,7 +347,14 @@ impl Deck {
             let new = if self.tune.plain() {
                 Voice::Direct(self.v.round() as i64)
             } else {
-                Voice::Stretched(Box::new(Stretched::start(song, &mut self.tl, self.v, self.tune.rate, self.tune.key, &mut self.pool)?))
+                Voice::Stretched(Box::new(Stretched::start(
+                    song,
+                    &mut self.tl,
+                    self.v,
+                    self.tune.rate,
+                    self.tune.key,
+                    &mut self.pool,
+                )?))
             };
             let prev = self.old.take().map(|o| o.0);
             if let Some(p) = prev {

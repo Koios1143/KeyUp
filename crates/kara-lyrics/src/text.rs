@@ -24,7 +24,26 @@ pub fn is_kana(c: char) -> bool {
     matches!(c, 'ぁ'..='ゖ' | 'ァ'..='ヺ' | 'ー' | 'ゝ' | 'ゞ' | 'ヽ' | 'ヾ') && c != 'ヶ'
 }
 pub fn is_small_kana(c: char) -> bool {
-    matches!(c, 'ゃ' | 'ゅ' | 'ょ' | 'ぁ' | 'ぃ' | 'ぅ' | 'ぇ' | 'ぉ' | 'ゎ' | 'ャ' | 'ュ' | 'ョ' | 'ァ' | 'ィ' | 'ゥ' | 'ェ' | 'ォ' | 'ヮ')
+    matches!(
+        c,
+        'ゃ' | 'ゅ'
+            | 'ょ'
+            | 'ぁ'
+            | 'ぃ'
+            | 'ぅ'
+            | 'ぇ'
+            | 'ぉ'
+            | 'ゎ'
+            | 'ャ'
+            | 'ュ'
+            | 'ョ'
+            | 'ァ'
+            | 'ィ'
+            | 'ゥ'
+            | 'ェ'
+            | 'ォ'
+            | 'ヮ'
+    )
 }
 pub fn is_hangul(c: char) -> bool {
     matches!(c, '가'..='힣' | '\u{1100}'..='\u{11FF}' | '\u{3130}'..='\u{318F}')
@@ -54,14 +73,51 @@ pub(crate) fn is_word_joiner(c: char) -> bool {
 }
 /// Punctuation that belongs to the following token.
 pub(crate) fn is_opening(c: char) -> bool {
-    matches!(c, '(' | '（' | '「' | '『' | '【' | '[' | '［' | '《' | '〈' | '“' | '‘' | '«' | '¿' | '¡' | '♪' | '〝' | '<' | '＜' | '{' | '"')
+    matches!(
+        c,
+        '(' | '（'
+            | '「'
+            | '『'
+            | '【'
+            | '['
+            | '［'
+            | '《'
+            | '〈'
+            | '“'
+            | '‘'
+            | '«'
+            | '¿'
+            | '¡'
+            | '♪'
+            | '〝'
+            | '<'
+            | '＜'
+            | '{'
+            | '"'
+    )
 }
 
 pub fn to_hiragana(s: &str) -> String {
-    s.chars().map(|c| if ('ァ'..='ヶ').contains(&c) { char::from_u32(c as u32 - 0x60).unwrap_or(c) } else { c }).collect()
+    s.chars()
+        .map(|c| {
+            if ('ァ'..='ヶ').contains(&c) {
+                char::from_u32(c as u32 - 0x60).unwrap_or(c)
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 pub fn to_katakana(s: &str) -> String {
-    s.chars().map(|c| if ('ぁ'..='ゖ').contains(&c) { char::from_u32(c as u32 + 0x60).unwrap_or(c) } else { c }).collect()
+    s.chars()
+        .map(|c| {
+            if ('ぁ'..='ゖ').contains(&c) {
+                char::from_u32(c as u32 + 0x60).unwrap_or(c)
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// Number of sung units: one per CJK character, one per Latin word.
@@ -93,7 +149,9 @@ static S2TWP: LazyLock<Option<OpenCC>> = LazyLock::new(|| load(BuiltinConfig::S2
 static S2HK: LazyLock<Option<OpenCC>> = LazyLock::new(|| load(BuiltinConfig::S2hk));
 
 fn load(c: BuiltinConfig) -> Option<OpenCC> {
-    OpenCC::from_config(c).inspect_err(|e| tracing::error!("embedded OpenCC table failed to load: {e}")).ok()
+    OpenCC::from_config(c)
+        .inspect_err(|e| tracing::error!("embedded OpenCC table failed to load: {e}"))
+        .ok()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -191,12 +249,44 @@ pub(crate) fn similarity_slice<T: PartialEq>(a: &[T], b: &[T]) -> f32 {
 
 /// Characters that appear in written Cantonese but practically never in standard written Chinese.
 const YUE_CHARS: &str = "嘅咗哋係唔冇喺嚟嘢佢啲嗰咁噉俾畀睇瞓諗攞嗌噃啱乜揾搵掟嚿嘥冧惗";
-const YUE_WORDS: &[&str] = &["點解", "邊個", "邊度", "幾時", "而家", "依家", "鍾意", "好耐", "唔該", "返嚟", "傾偈"];
+const YUE_WORDS: &[&str] =
+    &["點解", "邊個", "邊度", "幾時", "而家", "依家", "鍾意", "好耐", "唔該", "返嚟", "傾偈"];
 /// Written Taiwanese Hokkien.
 const NAN_CHARS: &str = "袂毋佇佮阮恁攏欲啥𪜶咧咱擱嘛遮遐囝佗";
 const NAN_WORDS: &[&str] = &[
-    "無法度", "代誌", "按怎", "按呢", "遮爾", "遐爾", "這爾", "囡仔", "查某", "查埔", "目屎", "歹勢", "予人", "心酸酸", "啥物", "敢會", "暗暝", "一世人", "甲意", "搬厝", "今仔日", "明仔載", "思念你", "乎人",
-    "呷", "歸暝", "天光", "青春夢", "阿母", "細漢", "鬧熱", "無人知", "思慕",
+    "無法度",
+    "代誌",
+    "按怎",
+    "按呢",
+    "遮爾",
+    "遐爾",
+    "這爾",
+    "囡仔",
+    "查某",
+    "查埔",
+    "目屎",
+    "歹勢",
+    "予人",
+    "心酸酸",
+    "啥物",
+    "敢會",
+    "暗暝",
+    "一世人",
+    "甲意",
+    "搬厝",
+    "今仔日",
+    "明仔載",
+    "思念你",
+    "乎人",
+    "呷",
+    "歸暝",
+    "天光",
+    "青春夢",
+    "阿母",
+    "細漢",
+    "鬧熱",
+    "無人知",
+    "思慕",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -232,7 +322,10 @@ pub fn detect_language(text: &str) -> LangGuess {
     if total < 1.0 {
         return LangGuess { lang: Lang::Unknown, confidence: 0.0 };
     }
-    let guess = |lang, share: f32, floor: f32| LangGuess { lang, confidence: (floor + (1.0 - floor) * share).clamp(0.0, 1.0) };
+    let guess = |lang, share: f32, floor: f32| LangGuess {
+        lang,
+        confidence: (floor + (1.0 - floor) * share).clamp(0.0, 1.0),
+    };
     if hangul / total > 0.2 && hangul >= kana {
         return guess(Lang::Ko, hangul / total, 0.5);
     }
@@ -242,7 +335,8 @@ pub fn detect_language(text: &str) -> LangGuess {
     if han / total > 0.3 {
         let trad: String = convert_chinese(text, ChineseScript::Traditional);
         let count = |chars: &str, words: &[&str]| {
-            trad.chars().filter(|c| chars.contains(*c)).count() as f32 + words.iter().map(|w| trad.matches(w).count() as f32 * 2.0).sum::<f32>()
+            trad.chars().filter(|c| chars.contains(*c)).count() as f32
+                + words.iter().map(|w| trad.matches(w).count() as f32 * 2.0).sum::<f32>()
         };
         let (yue, nan) = (count(YUE_CHARS, YUE_WORDS), count(NAN_CHARS, NAN_WORDS));
         let need = (han * 0.02).max(2.0);
@@ -255,10 +349,15 @@ pub fn detect_language(text: &str) -> LangGuess {
         return guess(Lang::Zh, han / total, 0.4);
     }
     let lower = text.to_lowercase();
-    let toks: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric() && !is_word_joiner(c)).filter(|w| !w.is_empty()).collect();
+    let toks: Vec<&str> = lower
+        .split(|c: char| !c.is_alphanumeric() && !is_word_joiner(c))
+        .filter(|w| !w.is_empty())
+        .collect();
     const EN: &[&str] = &[
-        "the", "you", "i", "and", "a", "to", "me", "my", "in", "of", "it", "is", "we", "i'm", "your", "on", "that", "for", "be", "with", "all", "so", "don't", "it's", "are", "this", "but", "was", "just", "know", "love",
-        "when", "what", "not", "if", "can", "oh", "yeah", "will", "never",
+        "the", "you", "i", "and", "a", "to", "me", "my", "in", "of", "it", "is", "we", "i'm",
+        "your", "on", "that", "for", "be", "with", "all", "so", "don't", "it's", "are", "this",
+        "but", "was", "just", "know", "love", "when", "what", "not", "if", "can", "oh", "yeah",
+        "will", "never",
     ];
     let hits = toks.iter().filter(|w| EN.contains(w)).count() as f32 / toks.len().max(1) as f32;
     if hits > 0.18 {

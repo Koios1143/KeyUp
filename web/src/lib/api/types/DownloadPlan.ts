@@ -4,18 +4,18 @@ import type { ModelTier } from "./ModelTier";
 import type { PlanItem } from "./PlanItem";
 
 /**
- * 某個等級與語言組合需要的全部檔案，包含已經安裝的。
+ * All the files needed for a tier and language combination, including those already installed.
  */
 export type DownloadPlan = { 
 /**
- * 不會是 auto。
+ * Never auto.
  */
 tier: ModelTier, languages: Array<Lang>, items: Array<PlanItem>, free_bytes: number, 
 /**
- * 已下載、但這個組合用不到的模型 id。
+ * Ids of models that are downloaded but not used by this combination.
  */
 unused: Array<string>, 
 /**
- * 各工作在這個等級的預設模型，不受個別指定影響。
+ * The default model of each task at this tier, unaffected by individual overrides.
  */
 defaults: { [key in string]: string }, };

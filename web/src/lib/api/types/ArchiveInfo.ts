@@ -2,6 +2,6 @@
 import type { ArchiveSong } from "./ArchiveSong";
 
 /**
- * 讀取 .kara 後、正式匯入前的內容。
+ * The content of a .kara as read, before it is actually imported.
  */
 export type ArchiveInfo = { upload_id: string, playlist_name?: string | null, songs: Array<ArchiveSong>, bytes: number, };

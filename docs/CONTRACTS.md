@@ -148,7 +148,7 @@ The client sends `Ping` every 5 seconds and estimates the clock difference to th
 - After changing `kara-dsp`, run `scripts/build-wasm` again.
 - `<data>/cache`: the media cache, managed by `kara-media`. The server calls `prune` once at startup and once every day.
 - Import order: run `remux_video` first and pass the resulting `zero_s` to `decode_to_flac`. Only then are audio and video in sync.
-- `dominant_color` may be `None`; the UI uses a neutral grey by default.
+- `dominant_color` may be `None`; the UI uses a neutral gray by default.
 - Thumbnails from online search always get `referrerpolicy="no-referrer"`.
 - Local files use `sources.local()`, not `for_url`. The server lets only the owner read them and must check the path.
 - Importing from general URLs (anything other than YouTube and Bilibili) is open to the owner only; redirects followed by yt-dlp are not covered by the internal network check.
@@ -218,8 +218,8 @@ The client sends `Ping` every 5 seconds and estimates the clock difference to th
 
 ## Simple mode and play once (2026-12-24)
 - `settings.import.mode` (`full` by default): `simple` makes every new song simple, whatever the request asks for. It is a setting of the host for computers that cannot run the models. People who request songs do not choose a mode.
-- `ImportMode::Simple`: runs no models. The steps are only Fetch → search for lyrics → Package. For songs that cannot be recognised or do not need scoring.
-  - Lyrics are only used if they are synchronised by line or by word and their duration matches; the times of the source are used directly. If there is only plain text, it is shown as static lyrics that can be scrolled. If there is nothing, only the video plays. The user can adjust the overall offset or choose other lyrics.
+- `ImportMode::Simple`: runs no models. The steps are only Fetch → search for lyrics → Package. For songs that cannot be recognized or do not need scoring.
+  - Lyrics are only used if they are synchronized by line or by word and their duration matches; the times of the source are used directly. If there is only plain text, it is shown as static lyrics that can be scrolled. If there is nothing, only the video plays. The user can adjust the overall offset or choose other lyrics.
   - Key change, speed change, microphone effects and recording work as usual. The lead vocals/instrumental volumes are not available (nothing was separated), pitch and score are not shown, and the song does not enter leaderboards.
   - The library marks it "Simple". It can be upgraded to Full later with `reprocess`. A Full song can also be added to the queue without scoring this time (`QueueItem.scoring=false`).
 - `ImportRequest.temporary=true` (**play once**): search for online videos directly on the screen for adding to the queue and put one in the queue, without adding it to the library first. The page always asks for `full`. The song can be sung as soon as enough is downloaded to play. Songs with `Song.temporary` do not appear in the library or count in statistics. Their files are deleted once they have left the queue and the history (kept for 24 hours so they can be requested again). `PATCH /songs/{id} {temporary:false}` = "Keep in library".
@@ -266,7 +266,7 @@ Each computer decides two things for itself: whether songs are stored on this co
 
 ### Limiting downloaded songs (2026-12-25)
 `library_host.keep_gb` (number of GB, `null` or missing = no limit) applies only with `download=on_demand`. It is 20 when a library computer is newly connected; installations that already used one keep no limit. `ComputeLibrary.used_bytes` is the space taken by songs that the library also has.
-- It is checked after a download and every hour. Files are removed until the total is under the limit, starting with the songs sung longest ago; for songs never sung, the time of the download counts. The song goes back to `away`, as if it had never been downloaded. Play counts, scores, favourites, playlists and recordings stay. A recording that is mixed with the song's accompaniment when played needs the song to be downloaded again.
+- It is checked after a download and every hour. Files are removed until the total is under the limit, starting with the songs sung longest ago; for songs never sung, the time of the download counts. The song goes back to `away`, as if it had never been downloaded. Play counts, scores, favorites, playlists and recordings stay. A recording that is mixed with the song's accompaniment when played needs the song to be downloaded again.
 - Never removed: songs in a room (current, queued, restorable with undo, or sung in the last hour), played or downloaded recently, with a running job or an open question, changed on this computer, waiting for a newer version, being processed on the library computer, missing from the library, or not confirmed to be the same as the copy there. The list of the library is read again before each removal, so nothing is removed while it cannot be reached.
 
 ## Lead vocals separated as backing vocals (2026-12-24)
@@ -287,7 +287,7 @@ The karaoke model leaves two equally loud singers together in the lead. With the
 - Neither model is in the download plan or in `unused`.
 
 ### Two singers of the same sex
-The optional model `melband-roformer-duet` (task `separation.duet`, 630 MB, needs a graphics card, no stated licence) separates any two voices, but it does not know whose they are, and after a long solo the voices may come out exchanged.
+The optional model `melband-roformer-duet` (task `separation.duet`, 630 MB, needs a graphics card, no stated license) separates any two voices, but it does not know whose they are, and after a long solo the voices may come out exchanged.
 - It is only tried if no man and woman were found and there is a hint, see above. It then listens to at most twenty excerpts of the lead, without harmonies, and separates the whole song only if two different notes are sung at once in them. The result is in `work/pair.json`, the voices in `work/voice-1.flac` and `work/voice-2.flac`. They are not in `song.stems`, so there is no guide voice to choose and archives do not contain them.
 - Parts from the source of the lyrics or from a person are kept. For each of their lines the voice in which it is found more clearly gives the notes.
 - Without such parts nobody is guessed: lines are `all`. Only lines with different words at the same time get `a` (whoever starts) and `b`, each with its own times and notes. A voice keeps its part in later overlaps for as long as it is certainly the same one; otherwise the next overlap starts with `a` again. `song.parts` is 1 if there is no such overlap.
@@ -310,7 +310,7 @@ Furigana and romaji come from a dictionary, which gives the everyday reading: �
 ## Queue error codes, party rules and playlist covers (2026-12-24)
 - Error codes: song already in the queue `queue_duplicate`, limit per person `queue_limit`, queue full `queue_full`, requests paused `queue_locked`, song not finished `song_not_ready`, room full `room_full`. The HTTP status is 409 for all of them. `conflict` is used only for real version conflicts.
 - `Room.party`: the party rules, broadcast with `room_state`. When the settings change, all rooms are updated at once.
-- `Playlist.covers`: the covers and main colours of the first four songs. Both the list API and the content API provide it.
+- `Playlist.covers`: the covers and main colors of the first four songs. Both the list API and the content API provide it.
 
 ## Files without song information (2026-12-24)
 For example, the file name is `audio.mp3` or `aaa.mp3` and there are no tags.
@@ -390,11 +390,27 @@ Only the models needed for the chosen languages are downloaded. Before any downl
 - `pitch` and `live` sent by the server carry `member_id`; for the host's native audio it is null.
 - ICE: configured in `network.ice_servers: IceServer[]`. TURN must have a user name and password. `ServerInfo.ice_servers` contains only the entries that need no password. The complete list is in `welcome.ice_servers` and is given only to people who sign in to an online room with an account or a guest token.
 
+## Invite link and connection check (2026-12-27)
+- `GET /link`, `POST /link {download?}`, `DELETE /link` (owner): `LinkStatus {state, url?, problem?, detail?, tool?, changed}`. `state`: `off, needs_download, downloading, starting, ready, failed`. `POST` returns at once; read the progress with `GET`. Without the tool it answers `needs_download` with `tool: PlanItem` (name, size, license, origin) and downloads nothing until `download: true`.
+- It needs an open online room (`conflict` otherwise) and refuses an owner's PIN that is too short (`pin_too_short`). It is never started by itself. It ends when the last online room closes, with `DELETE`, or when KeyUp exits; the child process is tied to KeyUp by the operating system.
+- `ready` means the server reached itself through the public address. It keeps checking every 30 seconds: `failed` with `url` means the address still belongs to us but does not answer at the moment; without `url` it has given up. After a restart the address is a different one and `changed` is true.
+- `POST /link/check` (owner): asks the saved `network.public_url` from this computer and returns `AddressCheck {url, problem?, latency_ms}`. 404 without an address.
+- `ServerInfo.own_url` is the saved public address, `ServerInfo.link` the current invite link. Invitations of online rooms use the own address, the link, the https address in use, the https address of the host, then the local network.
+- `GET /ping?n=` (anybody) returns `{proof}`, a keyed hash of `n`, so that the server recognizes itself. `GET /speed?bytes=` (anybody, at most 4 MB) returns random bytes for measuring: 10 times in 5 minutes per person, strangers from outside 40 times in 10 minutes together.
+
+## Usage scenarios (2026-12-27)
+- `Scenario`: `personal`, `console`, `party`, `friends`, `server`. The settings that belong to a scenario are exactly the fields of `SceneSettings` (`kara-core/src/scene.rs`): first screen, audio engine, monitoring, this computer's microphones on or off, requests by phone, guests, account approval, online rooms, API, LAN, HTTPS, queue order, songs per person, next song on its own, result time. Devices, folders, models, ports, addresses and everything else never change with it.
+- `GET /settings/scenes` (owner) returns `Scenes { current, scenes: [Scene] }`: for each scenario what the settings would be after switching (`settings`, `native`), whether it was used before (`used`) and its defaults (`preset`, `preset_native`).
+- `POST /settings/scenes {scenario, adjust?, reset?}` (owner) switches and returns `AppSettings`. The settings of the scenario being left go to `AppSettings.scenes`, those of the new one come from there, or from the defaults the first time or with `reset`. `adjust` holds `SceneSettings` fields to change at the same time. Everything is validated first and saved in one file write. The PIN rules of `PATCH /settings` apply when LAN is turned on. Undo is a second switch with the old settings as `adjust`.
+- Values that a scenario fixes do not leak into the next one: the headphone monitoring of `friends` is not carried to a scenario with speakers. The value of the last scenario that did not fix it is used, otherwise the default.
+- `AppSettings.start` is `songs`, `stage` or `room`: what the host shows when KeyUp is opened on that computer. `ServerInfo.scenario` and `.start` are only filled in for the owner. `scenes` cannot be changed with `PATCH /settings`. Changing only `scenario` with PATCH changes no other setting. Scenario, `scenes` and `start` are not restored from a backup made on another computer.
+
 ## Origins, accounts and permissions (2026-12-24)
 There are three kinds of origin: the host itself (connected directly from a loopback address), the local network, and outside.
 - Reverse proxies: a proxy on this machine is trusted directly. Proxies at other addresses must be listed in `--trusted-proxy` (`KARAOKE_TRUSTED_PROXY`) before `X-Forwarded-For` and `X-Forwarded-Proto` are used. Connections from a proxy that is not listed always count as outside. List only the address of the proxy itself, not a whole subnet: anyone in the list can choose their own source address.
 - `--shared-address` (`KARAOKE_SHARED_ADDRESS`): an address shared by many people, such as the Docker gateway or a plain TCP tunnel running on another computer. Connections from these addresses always count as outside, whether they come in directly or through a proxy, and the address is never treated as a proxy. On Docker Desktop, phones at home also appear to be the gateway, so they have to enter the room code too.
 - `--untrusted-loopback`: connections from a loopback address count neither as the host itself nor as the local network.
+- Invite link: requests through it arrive on a listener of their own (random loopback port, used only by the tunnel), so they never pass for the host or the local network, whatever headers they carry. `outside` is always true, `secure` is always true, and the address is the single `CF-Connecting-IP` that Cloudflare sets; if it is missing or repeated, the visitor is counted together with all others without one. On the normal ports that header is ignored. The listener answers only for the current host name, needs `Origin: https://<host>` where a page sends one, refuses `POST /setup`, and sends HSTS and `noindex`. `GET /info` leaves out the home addresses for people who are not signed in.
 - Rate and quantity limits are counted by address, and public IPv6 by /64. When many people share one address (a plain TCP tunnel, `--shared-address`), signed-in people are counted by account, and people who are not signed in share one allowance.
 
 **Rooms**
@@ -402,6 +418,7 @@ There are three kinds of origin: the host itself (connected directly from a loop
 - Looking up a room by its code requires signing in first (a guest is enough), otherwise `unauthorized`. Looking up by room id is limited to people currently in the room, its creator and the owner.
 - Room codes always have 6 digits. Old 4-digit codes are replaced at startup, and old QR codes stop working. Wrong room codes are limited to 20 per minute; correct ones are not counted. Outside also has a combined limit (600 in 10 minutes). Strangers are counted separately from devices that have joined before (cookie `kara_device`) or signed-in guests. Members are not affected by the combined limit.
 - All rooms receive `host_playing { playing }` when the local room starts or stops playing, so a screen of the host that is in an online room knows that the speakers are in use.
+- Every member of an online room plays the music on their own device, so an online room is never in `local` mode: `POST /rooms`, `set_mode` and rooms saved by older versions turn `local` into `turns`.
 - `POST /rooms/{code}/pause` pauses the local room without joining it, for people who are in an online room while the host is still playing. The host itself can always do this; other people follow `party.can_control`, or are the singer or requester of the song. Returns 204, or `forbidden` for an online room.
 - `POST /rooms/{code}/code` replaces the room code of the local room and returns `Room`. Available to the host itself and to members and above, 10 times in 10 minutes. People inside are not affected and get the new room code from `room_state`.
 - A person who loses the connection can come back within two minutes with the original reconnect code and the same account. This does not count as a room code guess, and works even if the room code has been replaced.
@@ -453,6 +470,20 @@ When a song has neither a video nor a cover, the stage rotates through images an
 - Playback: each image is shown for `seconds` seconds, a video plays to its end before the next item, and a single video loops. Videos are always muted and do not follow the song clock. When the song pauses, the video pauses too. Files that cannot be loaded are skipped. When the list is empty, the original plain background stays.
 - There is no rotation when the user's `ui.stage.backdrop` is `color` or `black`. With `prefers-reduced-motion`, items switch without fading in.
 
+## Skins (2026-12-27, requested by the owner)
+How to write one is in [SKINS.md](SKINS.md). A skin is an overlay: `UiPrefs` stays the user's own, and turning a skin or one part of it off restores everything.
+- `Skins { active: SkinChoice, items: Skin[] }`; `Skin { id, name, author, version, theme: SkinTheme, files: SkinFile[], css, bytes, rev, updated_at }`; `SkinFile { path, bytes, width, height, duration_ms }`; `SkinChoice { id, off: SkinPart[] }`; `SkinPart = ranks | judges | stage_backgrounds | list_background | lyric_font | sounds | colors | song_row | lyrics | pitch | css`. Files are in `<data>/skins/<id>/`.
+- Which one: `AppSettings.skin: SkinChoice` is the choice of the host (`PATCH /settings`, owner), part of `settings` in a backup. `UiPrefs.skin: SkinChoice | null` is the choice of one account (`PATCH /me {ui}`): null follows the host, `{id: null}` is always the own look. An id that no longer exists means no skin.
+- `GET /skins` → `Skins`, with the permissions of the rotating backgrounds, and so is `GET /skins/{id}/export` → the `.kuskin`. The rest is owner only:
+  - `POST /skins` (multipart `file`, a `.kuskin`) and `POST /skins/new {name, author?, theme?}` → `Skin`; `PATCH /skins/{id} {name?, author?, version?, theme?, css?}` → `Skin` (`theme` is replaced as a whole, `css: ""` removes it); `DELETE /skins/{id}`; `GET /skins/{id}/css` → `{css}` as written.
+  - `PUT /skins/{id}/files/{folder}/{name}` (multipart `file`) and `DELETE` of the same → `Skin`. The name has no ending; one place holds one file.
+- `GET /skins/{id}/at/{rev}/{path}` serves the files, with the permissions of `GET /skins`. `rev` changes with every edit, so the answer is cached for good. An older `rev` answers with the present file. Answers carry `nosniff` and their own `Content-Security-Policy` that allows nothing.
+- `skins_changed` on `/ws`, without other fields, when a skin or the choice of the host changes. Read `GET /skins` again after a random wait of up to a second, also after `welcome`.
+- Errors: `skin_invalid` (not a skin, or damaged), `skin_newer` (made with a newer KeyUp), `skin_css` (`ApiError.css: CssProblem[] {line, column, rule, text}`), `skin_limit` (50 skins), `skin_sound` (cannot be read, or longer than 10 seconds), besides `file_too_large` and `unsupported_format`. `ApiError.file` names the file inside an imported skin.
+- Safety: like `.kara`, with an allow-list of names, checks of size and ratio before and while unpacking, and a temporary folder first. Pictures are drawn again as PNG or JPEG, sounds are stored as FLAC, fonts are only recognized by their first bytes. `style.css` goes through a CSS tokenizer (`crates/kara-server/src/skins/css.rs`), not a search for text; it is served inside `@scope (:root) to (dialog, [popover], [data-safe])`, with `:root` and `html` in selectors rewritten to `:scope`.
+- The interface puts its own CSS in `@layer app`, so a skin wins without `!important`. `/settings`, `/login`, `/setup` and `/r/` never load a skin's CSS (`bare` in `web/src/lib/skin/overlay.ts`). Anything that asks for permission or confirms something outside a `<dialog>` or popover needs `data-safe`.
+- All looks are read from `skin.look` (`web/src/lib/state/skin.svelte.ts`), never from `prefs.ui`, except where the user edits their own settings. New elements that skins may style get a `data-skin` name, listed in SKINS.md. Names are never renamed.
+
 ## Microphone wiring and shared input (2026-12-24)
 
 - `audio.mic_wiring`: `direct`, `channels`, `mixed`, `room`; null means not chosen yet. Only `mixed` and `room` change what the server does. Monitoring, bleed removal and so on are written once by the interface according to the wiring (`web/src/lib/audio/wiring.ts`) and can be adjusted individually afterwards. “Playback only, no mics” is `features.microphone=false` plus `features.scoring=false`; the host opens no microphone.
@@ -483,6 +514,7 @@ When a song has neither a video nor a cover, the stage rotates through images an
 - `Song.contour`: 64 characters; the whole song is divided into 64 equal segments. `0`–`z` (base 36) is where the median pitch of the segment lies between the lowest and highest notes of the song, and `.` means no notes. It is null when there is no melody. It is recomputed when the chart changes. For songs imported earlier it is filled in once at startup, together with `difficulty_parts`. The difficulty number does not change, and if it differs from the one calculated from the chart (it was changed by hand), the reasons are not filled in.
 - `Chart.downbeats_ms`: the first beat of each bar, from melody recognition. It is empty for songs imported earlier and for songs whose beats the host estimated itself. If `PUT /songs/{id}/chart` does not carry it and the beats have not changed, the original is kept.
 - `GET /songs/{id}/beats` → `Beats { beats_ms, downbeats_ms }`, with the same permissions as reading the song, in the time of the original recording, without adding `offset_ms`. It can be cached and supports `If-None-Match`. Both are empty when there is no chart.
+- `ThemePrefs.song_row`: how a song looks in the song list on computers and TVs. `tinted` (default), `block`, `number`, `cover`.
 - `ThemePrefs.motion`: `full`, `calm`, `off`. null is old data: it equals `off` when `reduce_motion` is true, otherwise `full`.
 
 ## Confirming imports (2026-12-24, requested by the owner)
@@ -511,7 +543,7 @@ After the request is sent, processing runs all the way to the queue and **waits 
 - **If the compute host cannot be reached** for more than 45 seconds, processing moves to another compute host, or to this machine if there is none. If this machine cannot run the models, simple mode is used.
 - Lyrics not found: full mode transcribes automatically. Simple mode uses no models, and the song is queued even without lyrics.
 - **Order of processing**: songs use the models in the order they were requested, and one song is finished before the next one starts. Songs requested for a room go before songs that are only imported into the library; a song that is already being processed gives way between two steps, not in the middle of one. Downloads and lyrics searches of later songs still run at the same time.
-- **The song takes its place in the queue at once** (2026-12-27). `QueueItem.job_id` is the import job while the song is being prepared, and null once it can be sung. `QueueItem.song` is a stand-in until the download is finished: only the title, artist, length and source are known, and `song.id` is the job id. The stand-in shows `ImportRequest.shown_title` and `duration_ms`, which come from the search result and do not affect how the song is recognised.
+- **The song takes its place in the queue at once** (2026-12-27). `QueueItem.job_id` is the import job while the song is being prepared, and null once it can be sung. `QueueItem.song` is a stand-in until the download is finished: only the title, artist, length and source are known, and `song.id` is the job id. The stand-in shows `ImportRequest.shown_title` and `duration_ms`, which come from the search result and do not affect how the song is recognized.
   - Songs that are not ready are skipped when their turn comes: the next song that can be sung starts, and the skipped one keeps its place. `play_now` on such a song returns `song_not_ready`.
   - Removing it stops the preparation after one minute if nobody else is waiting for the same song; until then it can be undone. When the job fails or is cancelled, its places are removed.
   - `QueueItem.keep`: the one-off song stays in the library after it has been sung. Set it with `ImportRequest.keep` or `update_item {keep}`, by people whom `party.can_import` allows. Others get `forbidden` from `update_item`, and `ImportRequest.keep` is ignored.
@@ -526,7 +558,7 @@ After the request is sent, processing runs all the way to the queue and **waits 
 - `POST /songs/{id}/fix/undo { discard_edits? }` goes back to before the last fix, including manual edits. `POST /songs/{id}/report` can also be used by guests, and the song is listed under “To check”.
 
 ## Backup and restore (2026-12-24)
-Accounts, avatars and banners, scores, favourites, playlists, party rules and settings are saved in one file (`.karabackup`). Songs use `.kara` separately, and recordings are not backed up. Everything is limited to the owner in person; API tokens are not accepted. For the fields see `web/src/lib/api/backup.ts` and `/api/v1/docs`.
+Accounts, avatars and banners, scores, favorites, playlists, party rules and settings are saved in one file (`.karabackup`). Songs use `.kara` separately, and recordings are not backed up. Everything is limited to the owner in person; API tokens are not accepted. For the fields see `web/src/lib/api/backup.ts` and `/api/v1/docs`.
 
 - `GET /backup` downloads it. The content is from a single point in time, and others can keep singing while it is made.
 - `POST /backup/preview` (the body is the file itself, not multipart) returns a preview, whose id is valid for one hour. `GET /backup/copies` lists the backups kept on this computer, and `GET /backup/preview/{id}` previews one of them. The preview really applies the backup in the database once and rolls it back, so the numbers are the same as for the actual restore.
@@ -537,10 +569,10 @@ Accounts, avatars and banners, scores, favourites, playlists, party rules and se
 Also not in the file: sign-ins, API tokens, compute host pairings, `ice_servers` (TURN passwords), the paths of certificates and keys, the path of the cookies file, proxy and mirror URLs that contain a user name and password, guests, and anonymous scores.
 
 **Two kinds of restore**
-- `replace`: members, scores, favourites and playlists are replaced with the content of the file. Members who are not in the file are deleted together with their scores and signed out immediately. `merge`: only adds what is missing here and does not change existing content. Duplicate names get a number. Merging the same file twice creates no duplicates.
+- `replace`: members, scores, favorites and playlists are replaced with the content of the file. Members who are not in the file are deleted together with their scores and signed out immediately. `merge`: only adds what is missing here and does not change existing content. Duplicate names get a number. Merging the same file twice creates no duplicates.
 - The owner cannot be locked out: the owner currently signed in, other owners here and guests are always kept, and the PIN and role here take precedence. When moving to a new computer, the earliest owner in the file is the person currently signed in (`you`, which can be changed or passed as null). Other owners in the file become members first and are listed in `demoted`.
 - Settings are in two groups. `settings` (on by default for replace, off by default for merge) covers language, features, party rules, backgrounds, interface and others that also apply on another computer. `machine_settings` (off by default) covers audio devices, the library location, the model tier, proxies and the network. The network is restored only when the host itself does it, and must meet the same PIN rules as the settings page. The library location accepts only a local folder that already exists on this machine. Values this version cannot use are skipped.
-- Songs that are not here (`missing_songs`): their scores, favourites and playlist entries are kept for now and are linked when a song with the same id or from the same video is added to the library.
+- Songs that are not here (`missing_songs`): their scores, favorites and playlist entries are kept for now and are linked when a song with the same id or from the same video is added to the library.
 
 **Backups kept on this computer**: at most one per day, 7 are kept, none is made when the content has not changed, and they are small because they do not contain pitch traces. Before each restore a complete one is saved separately; 3 are kept, for at most 30 days. The recordings it refers to are cleaned up only then. Both are in `<data folder>/backups` and would be lost together if the drive fails, so it is still necessary to download one yourself. None is made when less than 1 GB of space is left.
 
@@ -557,7 +589,7 @@ Also not in the file: sign-ins, API tokens, compute host pairings, `ice_servers`
 ## Several singers on the stage (2026-12-24, requested by the owner)
 
 - Each microphone has its own pitch detection, line and score. When a microphone is shared, there is only one pitch and one score.
-- With two or more singers, if the first singer's theme colour is close to white, `#ffae7d` is used instead so that it is not the same colour as notes that have not been sung yet. When a song has no parts, the lyrics use the “Everyone” colour.
+- With two or more singers, if the first singer's theme color is close to white, `#ffae7d` is used instead so that it is not the same color as notes that have not been sung yet. When a song has no parts, the lyrics use the “Everyone” color.
 - When two dots overlap, they are shifted left and right, and their height does not change. With three or more singers, or when two sing different notes at the same time, the pitch display is split into several rows.
 - A phone can turn on its microphone before the stage is opened, and it connects automatically once the stage opens. This does not work in online rooms, because each person there connects only to their own stage. “Use a phone as a mic” on the ready screen and the idle screen shows the QR of `/r/{code}?mic=1`.
 
@@ -596,3 +628,24 @@ Also not in the file: sign-ins, API tokens, compute host pairings, `ice_servers`
 - `delay_ms` is null when neither says anything reliable, or when both contradict each other.
 
 **Video** is drawn and encoded in the browser with the stage's own lyric renderer (WebCodecs, H.264, BT.709 in limited range on every device), the sound comes from `/mix`. The file never leaves the device that exports it. A clip is drawn from the same schedule as the whole song, so pictures, sound and running score match that part of it; nothing is scored again. A sound-only export is the file from `/mix`. Exports run one after another in the tab that started them, also while other pages are open, and wait while a song plays on a stage in the same browser.
+
+## Singing the same song together online (0.3, requested by the owner)
+`RoomMode::Together` is the default of new online rooms. Everybody sings the whole song at the same time on their own device, singers do not hear each other, and the scores are compared. `turns`, `split` and `chain` stay available as other ways to sing. The mode can only be changed between songs.
+
+**Waiting room** (`phase` = `ready`):
+- The singers are everybody who is connected, not a `viewer` and not `watching`, at most `MAX_TOGETHER` (8) people. Somebody with several devices counts once, on the device with the stage. Others watch. The server writes the list into `current.singers` and gives everybody a part, which is only a color here.
+- `set_member` carries `ready`, `watching`, `loaded` (0-100) and `key`; fields that are left out do not change. Everybody sets their own. The host can only make somebody watch.
+- When everybody is ready and has loaded the song, the server sets `Room.starts_at` 4 seconds ahead (server clock). It is cleared when somebody takes it back, joins or loses the song. `play` of the host starts with those who are ready.
+- `Room.round` counts the songs of the evening.
+
+**While singing:**
+- `Member.key` is the key of one person: `set_key` changes only the sender, or the stage of the same person when it comes from a phone. `Transport.key` stays 0. The mix, the guide voice and filling in are kept on the device and ignored by the server.
+- Only the host (or the owner) can pause, seek, repeat, skip and change the speed. The person who requested the song can skip it in the waiting room.
+- `pitch` goes only to those who watch, `live` to everybody. The server replaces the part with the one it gave the sender.
+- `watching: true` during the song leaves it. Reloading the page or a lost connection does not: the place is kept and the song goes on.
+
+**Results:** `Room.tonight` (`Standing[]`) adds up the scores of the evening; `was` is the rank before this song. They are shown for at least 20 seconds. `dismiss_result` counts for the sender only; the next waiting room opens when everybody is back or the time is over.
+
+**Voices:** a singer sends their voice to those who watch (at most 6 listeners, about 165 kbit/s each), only while the song plays. Nobody is heard in the waiting room. Somebody who watches chooses whom to hear; the music plays in the key most of them use and the other voices are moved to it.
+
+**Listening to it afterwards:** when the singers used different keys, `/voice?with={performance id}` returns the voice moved to the key of that performance, and `/mix` does the same, so a take always sounds in one key.

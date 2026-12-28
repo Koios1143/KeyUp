@@ -15,7 +15,9 @@ fn long_songs(lang: Lang, n: usize) -> Vec<RawLyrics> {
         .map(|i| {
             let (a, b) = (&generated[i * 2], &generated[i * 2 + 1]);
             let chorus = &a[6..10];
-            let lines: Vec<String> = [&a[..10], &a[10..17], chorus, &b[..6], chorus, &b[10..17], chorus, chorus].concat();
+            let lines: Vec<String> =
+                [&a[..10], &a[10..17], chorus, &b[..6], chorus, &b[10..17], chorus, chorus]
+                    .concat();
             timed(&lines, lang, i as u64 + 40)
         })
         .collect()
@@ -29,7 +31,8 @@ fn cut(s: &RawLyrics, parts: &[std::ops::Range<usize>]) -> (RawLyrics, u32) {
         let from = s.lines[r.start].start_ms.unwrap();
         for l in &s.lines[r.clone()] {
             let mut l = l.clone();
-            (l.start_ms, l.end_ms) = (l.start_ms.map(|t| t - from + at), l.end_ms.map(|t| t - from + at));
+            (l.start_ms, l.end_ms) =
+                (l.start_ms.map(|t| t - from + at), l.end_ms.map(|t| t - from + at));
             out.lines.push(l);
         }
         at = out.lines.last().unwrap().end_ms.unwrap() + 700;
@@ -40,7 +43,14 @@ fn cut(s: &RawLyrics, parts: &[std::ops::Range<usize>]) -> (RawLyrics, u32) {
 fn text(l: &kara_core::Line) -> String {
     l.tokens.iter().map(|t| t.text.as_str()).collect()
 }
-fn check(s: &RawLyrics, sung: &RawLyrics, len: u32, lang: Lang, noise: f32, seed: u64) -> Verification {
+fn check(
+    s: &RawLyrics,
+    sung: &RawLyrics,
+    len: u32,
+    lang: Lang,
+    noise: f32,
+    seed: u64,
+) -> Verification {
     let heard = hear(sung, lang, Asr { lost_lines: 0.0, ..Asr::noisy(noise) }, seed);
     verify_with(s, &heard, lang, &VerifyOptions { duration_ms: Some(len), ..Default::default() })
 }
@@ -65,13 +75,20 @@ fn only_the_sung_lines_remain() {
                 for noise in [0.0, 0.25, 0.4] {
                     for raw in [full.clone(), untimed(full)] {
                         let v = check(&raw, &sung, len, lang, noise, i as u64 + 3);
-                        let (want, got): (Vec<String>, Vec<String>) = (sung.lines.iter().map(|l| l.text.clone()).collect(), v.lines.iter().map(text).collect());
+                        let (want, got): (Vec<String>, Vec<String>) = (
+                            sung.lines.iter().map(|l| l.text.clone()).collect(),
+                            v.lines.iter().map(text).collect(),
+                        );
                         // A chorus is the same text wherever it is taken from.
                         let extra = got.iter().filter(|g| !want.contains(g)).count();
                         let lost = want.iter().filter(|w| !got.contains(w)).count();
                         low = low.min(v.score);
                         let tolerated = if noise == 0.0 { 0 } else { 1 };
-                        if v.verdict == Verdict::Reject || extra > tolerated || lost > tolerated || got.len().abs_diff(want.len()) > tolerated {
+                        if v.verdict == Verdict::Reject
+                            || extra > tolerated
+                            || lost > tolerated
+                            || got.len().abs_diff(want.len()) > tolerated
+                        {
                             bad.push(format!("{lang:?} {i} {name}, noise {noise}, timed {}: {:?} score {:.2} density {:.2} heard {:.2}, {} lines of {}, {lost} lost, {extra} extra, order {:?}", raw.lines[0].start_ms.is_some(), v.verdict, v.score, v.density, v.heard_coverage, got.len(), want.len(), got.iter().map(|g| full.lines.iter().position(|l| l.text == *g)).collect::<Vec<_>>()));
                         }
                     }
@@ -80,7 +97,8 @@ fn only_the_sung_lines_remain() {
         }
     }
     println!("lowest score of a right cut: {low:.2}; {} of {} bad", bad.len(), 5 * 5 * 3 * 3 * 2);
-    // With four of ten words misheard, two lines of a chorus can be too garbled to tell that they were sung.
+    // With four of ten words misheard, two lines of a chorus can be too garbled to tell that they
+    // were sung.
     assert!(bad.len() <= 3 && bad.iter().all(|b| b.contains("noise 0.4")), "{bad:#?}");
 }
 
@@ -96,10 +114,18 @@ fn a_part_of_another_song_is_rejected() {
                 for noise in [0.0, 0.3, 0.4] {
                     let heard = hear(&sung, lang, Asr::noisy(noise), i as u64 + 5);
                     for (j, raw) in all.iter().enumerate().filter(|(j, _)| *j != i) {
-                        let v = verify_with(raw, &heard, lang, &VerifyOptions { duration_ms: Some(len), ..Default::default() });
+                        let v = verify_with(
+                            raw,
+                            &heard,
+                            lang,
+                            &VerifyOptions { duration_ms: Some(len), ..Default::default() },
+                        );
                         n += 1;
-                        (top, dense, ears) = (top.max(v.score), dense.max(v.density), ears.max(v.heard_coverage));
-                        if v.verdict != Verdict::Reject { bad.push(format!("{lang:?}: {name} of {i}, lyrics {j}, noise {noise}: score {:.2} density {:.2} heard {:.2}", v.score, v.density, v.heard_coverage)) }
+                        (top, dense, ears) =
+                            (top.max(v.score), dense.max(v.density), ears.max(v.heard_coverage));
+                        if v.verdict != Verdict::Reject {
+                            bad.push(format!("{lang:?}: {name} of {i}, lyrics {j}, noise {noise}: score {:.2} density {:.2} heard {:.2}", v.score, v.density, v.heard_coverage))
+                        }
                     }
                 }
             }
@@ -109,7 +135,8 @@ fn a_part_of_another_song_is_rejected() {
     assert!(bad.is_empty(), "{bad:#?}");
 }
 
-/// A choir over the lead: a few lines are not understood, and the words of the first turn up much later, all at once.
+/// A choir over the lead: a few lines are not understood, and the words of the first turn up much
+/// later, all at once.
 #[test]
 fn a_line_heard_in_the_wrong_place_stays_where_the_source_has_it() {
     for lang in [Lang::Ja, Lang::En, Lang::Zh] {
@@ -117,17 +144,28 @@ fn a_line_heard_in_the_wrong_place_stays_where_the_source_has_it() {
             let mut wrong = s.clone();
             let at = s.lines[25].start_ms.unwrap() - 1400;
             (wrong.lines[20].start_ms, wrong.lines[20].end_ms) = (Some(at), Some(at + 1200));
-            for w in &mut wrong.lines[20].words { (w.start_ms, w.end_ms) = (at, at + 1200) }
+            for w in &mut wrong.lines[20].words {
+                (w.start_ms, w.end_ms) = (at, at + 1200)
+            }
             let mut sung = RawLyrics { lines: vec![], ..s.clone() };
             sung.lines.extend(wrong.lines[..20].iter().cloned());
             sung.lines.push(wrong.lines[20].clone());
             sung.lines.extend(wrong.lines[25..].iter().cloned());
-            let v = verify_with(&s, &hear(&sung, lang, Asr::noisy(0.1), 5), lang, &VerifyOptions::default());
+            let v = verify_with(
+                &s,
+                &hear(&sung, lang, Asr::noisy(0.1), 5),
+                lang,
+                &VerifyOptions::default(),
+            );
             assert_eq!(v.verdict, Verdict::Accept, "{lang:?}");
             let offset = v.pieces[0].offset_ms as i64;
             for l in &s.lines[19..27] {
                 let want = l.start_ms.unwrap() as i64 + offset;
-                assert!(v.lines.iter().any(|x| (x.start_ms as i64 - want).abs() < 900), "{lang:?} {want} {:?}", v.lines.iter().map(|x| x.start_ms).collect::<Vec<_>>());
+                assert!(
+                    v.lines.iter().any(|x| (x.start_ms as i64 - want).abs() < 900),
+                    "{lang:?} {want} {:?}",
+                    v.lines.iter().map(|x| x.start_ms).collect::<Vec<_>>()
+                );
             }
         }
     }

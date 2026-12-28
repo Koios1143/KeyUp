@@ -4,10 +4,11 @@ import type { ModelTier } from "./ModelTier";
 import type { PresetId } from "./PresetId";
 
 /**
- * 選用時把 `tier`、`overrides`、`split_backing` 存進設定。內容依硬體而不同。
+ * When selected, saves `tier`, `overrides` and `split_backing` into the settings. The content
+ * differs with the hardware.
  */
 export type ModelPreset = { id: PresetId, tier: ModelTier, overrides: { [key in string]: string }, split_backing: boolean, bytes: number, vram_mb: number, 
 /**
- * 四分鐘的歌在測試機器上處理的秒數。
+ * Seconds to process a four-minute song on the test machine.
  */
 seconds?: number | null, blocked?: ModelBlock | null, recommended: boolean, };

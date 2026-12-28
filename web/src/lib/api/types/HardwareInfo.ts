@@ -4,10 +4,10 @@ import type { ModelTier } from "./ModelTier";
 
 export type HardwareInfo = { os: string, cpu: string, 
 /**
- * 實體核心 
+ * Physical cores. 
  */
 cores: number, 
 /**
- * 執行緒（邏輯處理器） 
+ * Threads (logical processors). 
  */
 threads: number, ram_mb: number, gpus: Array<GpuInfo>, disk_free_gb: number, recommended_tier: ModelTier, };

@@ -33,7 +33,19 @@ struct Way {
 }
 impl Default for Way {
     fn default() -> Self {
-        Self { seconds: 30.0, rate: 48_000, ppm: 0.0, packet: 384, block: 480, delay: 4.0, jitter: 0.0, loss: 0.0, ordered: true, stalls: vec![], compare: false }
+        Self {
+            seconds: 30.0,
+            rate: 48_000,
+            ppm: 0.0,
+            packet: 384,
+            block: 480,
+            delay: 4.0,
+            jitter: 0.0,
+            loss: 0.0,
+            ordered: true,
+            stalls: vec![],
+            compare: false,
+        }
     }
 }
 struct Heard {
@@ -80,8 +92,15 @@ fn send(w: &Way, voice: impl Fn(f64) -> f64) -> Heard {
         // Callbacks wake up to half a millisecond late.
         let now = due + rng.next() * 0.5;
         while let Some((at, first, sung)) = next.next_if(|p| p.0 <= now) {
-            let s: Vec<f32> = (0..w.packet).map(|i| voice((first + i as u64) as f64 / real) as f32).collect();
-            mic.push_at(&s, w.rate, Capture { index: first, at_ns: Some(ns(sung * 1000.0)) }, ns(at)).unwrap();
+            let s: Vec<f32> =
+                (0..w.packet).map(|i| voice((first + i as u64) as f64 / real) as f32).collect();
+            mic.push_at(
+                &s,
+                w.rate,
+                Capture { index: first, at_ns: Some(ns(sung * 1000.0)) },
+                ns(at),
+            )
+            .unwrap();
         }
         rx.begin(ns(now), w.block);
         let l = rx.latency_ms() as f64;
@@ -97,11 +116,31 @@ fn send(w: &Way, voice: impl Fn(f64) -> f64) -> Heard {
         }
         if rx.running && w.compare {
             // `begin` speaks about the sample that is pulled first, at `now`.
-            let shift = |d: f64| (0..QUANTUM * 4).step_by(3).filter(|i| from + i < out.len()).map(|i| (out[from + i] as f64 - voice((now + i as f64 / 48.0 - l + d) / 1000.0)).powi(2)).sum::<f64>();
-            error.push((-20..=20).map(|d| d as f64 * 0.1).min_by(|a, b| shift(*a).total_cmp(&shift(*b))).unwrap());
+            let shift = |d: f64| {
+                (0..QUANTUM * 4)
+                    .step_by(3)
+                    .filter(|i| from + i < out.len())
+                    .map(|i| {
+                        (out[from + i] as f64 - voice((now + i as f64 / 48.0 - l + d) / 1000.0))
+                            .powi(2)
+                    })
+                    .sum::<f64>()
+            };
+            error.push(
+                (-20..=20)
+                    .map(|d| d as f64 * 0.1)
+                    .min_by(|a, b| shift(*a).total_cmp(&shift(*b)))
+                    .unwrap(),
+            );
         }
     }
-    Heard { out, latency, status: net.status("x".into(), String::new(), ns(w.seconds * 1000.0)), resyncs: rx.resyncs, error }
+    Heard {
+        out,
+        latency,
+        status: net.status("x".into(), String::new(), ns(w.seconds * 1000.0)),
+        resyncs: rx.resyncs,
+        error,
+    }
 }
 /// A voice that glides, so that a wrong position cannot go unnoticed.
 fn song(t: f64) -> f64 {
@@ -128,7 +167,12 @@ fn latency_is_low_and_reported_correctly() {
         let l = &h.latency[h.latency.len() / 2..];
         let e = &h.error[h.error.len() / 2..];
         let worst = e.iter().fold(0.0f64, |a, v| a.max(v.abs()));
-        println!("{name}: {:.1} ms from mouth to mixer, reported within {worst:.1} ms, jitter {:.1} ms, made up {:.0} ms", mean(l), h.status.jitter_ms, h.status.concealed_ms);
+        println!(
+            "{name}: {:.1} ms from mouth to mixer, reported within {worst:.1} ms, jitter {:.1} ms, made up {:.0} ms",
+            mean(l),
+            h.status.jitter_ms,
+            h.status.concealed_ms
+        );
         assert!(mean(l) < most, "{name}: {}", mean(l));
         assert!(worst < 0.75, "{name}: reported latency is off by {worst} ms");
         assert_eq!(h.resyncs, 0);
@@ -141,7 +185,12 @@ fn clocks_drift_for_ten_minutes() {
         let h = send(&Way { seconds: 600.0, ppm, jitter: 1.0, ..Way::default() }, song);
         let n = h.latency.len();
         let (early, late) = (mean(&h.latency[n / 10..n / 5]), mean(&h.latency[n * 9 / 10..]));
-        println!("{ppm:+} ppm: {early:.1} ms after 1.5 min, {late:.1} ms after 10 min (uncorrected: {:+.0} ms), measured {:+.0} ppm, made up {:.0} ms", ppm * 0.6, h.status.drift_ppm, h.status.concealed_ms);
+        println!(
+            "{ppm:+} ppm: {early:.1} ms after 1.5 min, {late:.1} ms after 10 min (uncorrected: {:+.0} ms), measured {:+.0} ppm, made up {:.0} ms",
+            ppm * 0.6,
+            h.status.drift_ppm,
+            h.status.concealed_ms
+        );
         assert!((late - early).abs() < 4.0);
         assert!((h.status.drift_ppm as f64 - ppm).abs() < 60.0, "{}", h.status.drift_ppm);
         assert!(h.status.concealed_ms < 600.0, "{}", h.status.concealed_ms);
@@ -151,14 +200,21 @@ fn clocks_drift_for_ten_minutes() {
 
 #[test]
 fn lost_packets_are_covered() {
-    let plain = |t: f64| (1..6).map(|h| (TAU * 220.0 * h as f64 * t).sin() / h as f64).sum::<f64>() * 0.2;
+    let plain =
+        |t: f64| (1..6).map(|h| (TAU * 220.0 * h as f64 * t).sin() / h as f64).sum::<f64>() * 0.2;
     for loss in [0.01, 0.05] {
         let h = send(&Way { loss, ordered: false, jitter: 1.0, ..Way::default() }, plain);
         let tail = &h.out[96_000..];
         let level = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
         let whole = level(&tail[..4800]);
         let hole = tail.chunks(384).map(level).fold(f32::MAX, f32::min);
-        println!("{:.0} % lost: made up {:.0} ms of 30 s, quietest 8 ms at {:.0} % of the level, late {}", loss * 100.0, h.status.concealed_ms, hole / whole * 100.0, h.status.late_packets);
+        println!(
+            "{:.0} % lost: made up {:.0} ms of 30 s, quietest 8 ms at {:.0} % of the level, late {}",
+            loss * 100.0,
+            h.status.concealed_ms,
+            hole / whole * 100.0,
+            h.status.late_packets
+        );
         assert!(h.status.concealed_ms > loss * 30_000.0 * 0.6, "loss is noticed");
         assert!(hole > 0.4 * whole, "holes: {hole} of {whole}");
         assert_eq!(clicks(tail, 0.12), 0);
@@ -167,10 +223,23 @@ fn lost_packets_are_covered() {
 
 #[test]
 fn a_stall_is_short_and_does_not_leave_delay() {
-    let h = send(&Way { seconds: 40.0, jitter: 1.0, stalls: vec![(15.0, 15.3)], ..Way::default() }, song);
+    let h = send(
+        &Way { seconds: 40.0, jitter: 1.0, stalls: vec![(15.0, 15.3)], ..Way::default() },
+        song,
+    );
     let at = |s: f64| mean(&h.latency[(s * 100.0) as usize - 50..(s * 100.0) as usize + 50]);
-    let quiet = h.out[(14.9 * 48000.0) as usize..(16.0 * 48000.0) as usize].chunks(480).filter(|c| c.iter().all(|v| v.abs() < 0.01)).count() * 10;
-    println!("300 ms stall: silent for {quiet} ms, latency {:.1} ms before, {:.1} ms 2 s after, {:.1} ms 15 s after; late {}", at(12.0), at(17.5), at(32.0), h.status.late_packets);
+    let quiet = h.out[(14.9 * 48000.0) as usize..(16.0 * 48000.0) as usize]
+        .chunks(480)
+        .filter(|c| c.iter().all(|v| v.abs() < 0.01))
+        .count()
+        * 10;
+    println!(
+        "300 ms stall: silent for {quiet} ms, latency {:.1} ms before, {:.1} ms 2 s after, {:.1} ms 15 s after; late {}",
+        at(12.0),
+        at(17.5),
+        at(32.0),
+        h.status.late_packets
+    );
     assert!(quiet < 330);
     assert!(at(17.5) < at(12.0) + 25.0 && at(32.0) < at(12.0) + 5.0);
     assert_eq!(clicks(&h.out[48_000..], 0.12), 0, "covered without clicks");
@@ -179,10 +248,21 @@ fn a_stall_is_short_and_does_not_leave_delay() {
 #[test]
 fn waiting_time_follows_the_network() {
     // Bad for ten seconds, then good again.
-    let w = Way { seconds: 40.0, jitter: 0.5, stalls: (0..20).map(|k| (10.0 + k as f64 * 0.5, 10.035 + k as f64 * 0.5)).collect(), ..Way::default() };
+    let w = Way {
+        seconds: 40.0,
+        jitter: 0.5,
+        stalls: (0..20).map(|k| (10.0 + k as f64 * 0.5, 10.035 + k as f64 * 0.5)).collect(),
+        ..Way::default()
+    };
     let h = send(&w, song);
     let at = |s: f64| mean(&h.latency[(s * 100.0) as usize - 50..(s * 100.0) as usize + 50]);
-    println!("hiccups of 35 ms: {:.1} ms before, {:.1} ms during, {:.1} ms after; made up {:.0} ms", at(8.0), at(19.0), at(38.0), h.status.concealed_ms);
+    println!(
+        "hiccups of 35 ms: {:.1} ms before, {:.1} ms during, {:.1} ms after; made up {:.0} ms",
+        at(8.0),
+        at(19.0),
+        at(38.0),
+        h.status.concealed_ms
+    );
     assert!(at(19.0) > at(8.0) + 15.0 && at(38.0) < at(8.0) + 6.0);
     // Only until it has adapted, not at each of the twenty hiccups.
     assert!(h.status.concealed_ms < 20.0 * 35.0 * 0.4, "{}", h.status.concealed_ms);
@@ -193,23 +273,25 @@ fn a_new_sender_and_nonsense_are_handled() {
     let (mut mic, mut rx, _) = external_link("x", None);
     let ms = 1_000_000u64;
     let mut q = [0.0; QUANTUM];
-    let mut play = |rx: &mut NetRx, mic: &mut ExternalMic, from: u64, t0: u64, rate: u32, send: bool| {
-        let mut loudest = 0.0f32;
-        for k in 0..60u64 {
-            let t = (t0 + k * 10) * ms;
-            if send {
-                let n = rate as u64 / 100;
-                let s: Vec<f32> = (0..n).map(|i| ((k * n + i) as f32 * 0.05).sin() * 0.5).collect();
-                mic.push_at(&s, rate, Capture { index: from + k * n, at_ns: None }, t).unwrap();
+    let mut play =
+        |rx: &mut NetRx, mic: &mut ExternalMic, from: u64, t0: u64, rate: u32, send: bool| {
+            let mut loudest = 0.0f32;
+            for k in 0..60u64 {
+                let t = (t0 + k * 10) * ms;
+                if send {
+                    let n = rate as u64 / 100;
+                    let s: Vec<f32> =
+                        (0..n).map(|i| ((k * n + i) as f32 * 0.05).sin() * 0.5).collect();
+                    mic.push_at(&s, rate, Capture { index: from + k * n, at_ns: None }, t).unwrap();
+                }
+                rx.begin(t + 1, 480);
+                for _ in 0..7 + k % 2 {
+                    rx.pull(&mut q);
+                }
+                loudest = q.iter().fold(0.0, |a, v| a.max(v.abs()));
             }
-            rx.begin(t + 1, 480);
-            for _ in 0..7 + k % 2 {
-                rx.pull(&mut q);
-            }
-            loudest = q.iter().fold(0.0, |a, v| a.max(v.abs()));
-        }
-        loudest
-    };
+            loudest
+        };
     assert!(play(&mut rx, &mut mic, 0, 1000, 48_000, true) > 0.4);
     assert_eq!(play(&mut rx, &mut mic, 0, 1600, 48_000, false), 0.0, "silent without a sender");
     assert!(play(&mut rx, &mut mic, 0, 2200, 48_000, true) > 0.4, "numbers start over");
@@ -231,8 +313,15 @@ fn a_phone_that_paused_is_heard_again() {
             let now = c as f64 * 0.01;
             while (k + 1) as f64 * 0.008 + if k >= 250 { pause } else { 0.0 } + 0.004 <= now {
                 let sung = k as f64 * 0.008 + if k >= 250 { pause } else { 0.0 };
-                let x: Vec<f32> = (0..384).map(|i| song((k * 384 + i) as f64 / 48000.0) as f32).collect();
-                mic.push_at(&x, 48_000, Capture { index: k * 384, at_ns: Some(ns(sung)) }, ns(sung + 0.012)).unwrap();
+                let x: Vec<f32> =
+                    (0..384).map(|i| song((k * 384 + i) as f64 / 48000.0) as f32).collect();
+                mic.push_at(
+                    &x,
+                    48_000,
+                    Capture { index: k * 384, at_ns: Some(ns(sung)) },
+                    ns(sung + 0.012),
+                )
+                .unwrap();
                 k += 1;
             }
             rx.begin(ns(now), 480);
@@ -245,7 +334,8 @@ fn a_phone_that_paused_is_heard_again() {
             loud.push(peak);
         }
         let back = 2.0 + pause + 2.0;
-        let heard = loud[(back * 100.0) as usize..].iter().filter(|p| **p > 0.01).count() as f64 / (2500.0 - back * 100.0);
+        let heard = loud[(back * 100.0) as usize..].iter().filter(|p| **p > 0.01).count() as f64
+            / (2500.0 - back * 100.0);
         assert!(heard > 0.95, "pause of {pause} s: heard {heard:.2}");
     }
 }

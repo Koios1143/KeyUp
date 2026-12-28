@@ -12,9 +12,20 @@ unsafe extern "C" {
     fn kara_stretch_reset(s: *mut Raw);
     fn kara_stretch_input_latency(s: *const Raw) -> c_int;
     fn kara_stretch_output_latency(s: *const Raw) -> c_int;
-    fn kara_stretch_set_pitch(s: *mut Raw, factor: c_float, tonality_limit: c_float, keep_formants: c_int);
+    fn kara_stretch_set_pitch(
+        s: *mut Raw,
+        factor: c_float,
+        tonality_limit: c_float,
+        keep_formants: c_int,
+    );
     fn kara_stretch_seek(s: *mut Raw, input: *const c_float, frames: c_int, rate: f64);
-    fn kara_stretch_process(s: *mut Raw, input: *const c_float, in_frames: c_int, out: *mut c_float, out_frames: c_int);
+    fn kara_stretch_process(
+        s: *mut Raw,
+        input: *const c_float,
+        in_frames: c_int,
+        out: *mut c_float,
+        out_frames: c_int,
+    );
 }
 
 pub struct Stretch {
@@ -55,14 +66,29 @@ impl Stretch {
         // SAFETY: the slice holds exactly `len / channels` interleaved frames.
         unsafe {
             kara_stretch_reset(self.raw);
-            kara_stretch_seek(self.raw, history.as_ptr(), (history.len() / self.channels) as c_int, rate)
+            kara_stretch_seek(
+                self.raw,
+                history.as_ptr(),
+                (history.len() / self.channels) as c_int,
+                rate,
+            )
         }
     }
     /// Consumes all of `input` and fills all of `out` (interleaved); their ratio is the speed.
     pub fn process(&mut self, input: &[f32], out: &mut [f32]) {
-        assert!(input.len().is_multiple_of(self.channels) && out.len().is_multiple_of(self.channels));
+        assert!(
+            input.len().is_multiple_of(self.channels) && out.len().is_multiple_of(self.channels)
+        );
         // SAFETY: lengths are passed in whole frames of `channels` samples.
-        unsafe { kara_stretch_process(self.raw, input.as_ptr(), (input.len() / self.channels) as c_int, out.as_mut_ptr(), (out.len() / self.channels) as c_int) }
+        unsafe {
+            kara_stretch_process(
+                self.raw,
+                input.as_ptr(),
+                (input.len() / self.channels) as c_int,
+                out.as_mut_ptr(),
+                (out.len() / self.channels) as c_int,
+            )
+        }
     }
 }
 impl Drop for Stretch {

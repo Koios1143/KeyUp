@@ -60,7 +60,8 @@ fn detector_and_canceller_do_not_allocate_and_are_fast() {
 
     let (chart, f0) = song(1, 40);
     let frames = sing(&chart, &f0, &AMATEUR, 1);
-    let mut s = Scorer::new(&chart, kara_core::Part::A, 0, kara_core::Difficulty::Normal).with_reference(&f0);
+    let mut s = Scorer::new(&chart, kara_core::Part::A, 0, kara_core::Difficulty::Normal)
+        .with_reference(&f0);
     let t = Instant::now();
     let mut worst = 0.0f64;
     for f in &frames {
@@ -68,7 +69,11 @@ fn detector_and_canceller_do_not_allocate_and_are_fast() {
         s.push(f.clone());
         worst = worst.max(t.elapsed().as_secs_f64() * 1e6);
     }
-    println!("Scorer: {:.1} µs per frame, worst {worst:.0} µs, {} frames", t.elapsed().as_secs_f64() * 1e6 / frames.len() as f64, frames.len());
+    println!(
+        "Scorer: {:.1} µs per frame, worst {worst:.0} µs, {} frames",
+        t.elapsed().as_secs_f64() * 1e6 / frames.len() as f64,
+        frames.len()
+    );
 
     // Generous in debug builds and on busy machines; the printed numbers are the real result.
     if !cfg!(debug_assertions) {
@@ -84,8 +89,19 @@ fn voice_chain(x: &[f32]) {
     use kara_dsp::voice::*;
     let guide = std::sync::Arc::new(VoiceGuide::new(None, Some("C"), Some(96.0)));
     let mut worst_case = FxPreset::Robot.fx();
-    (worst_case.harmony, worst_case.echo, worst_case.echo_sync, worst_case.treble_db, worst_case.mid_db, worst_case.bass_db, worst_case.reverb_kind) = (HarmonyKind::Both, 0.5, true, 3.0, 2.0, 1.0, ReverbKind::Spring);
-    let cases = FxPreset::ALL.iter().map(|p| (format!("{p:?}"), p.fx())).chain([("everything".into(), worst_case)]);
+    (
+        worst_case.harmony,
+        worst_case.echo,
+        worst_case.echo_sync,
+        worst_case.treble_db,
+        worst_case.mid_db,
+        worst_case.bass_db,
+        worst_case.reverb_kind,
+    ) = (HarmonyKind::Both, 0.5, true, 3.0, 2.0, 1.0, ReverbKind::Spring);
+    let cases = FxPreset::ALL
+        .iter()
+        .map(|p| (format!("{p:?}"), p.fx()))
+        .chain([("everything".into(), worst_case)]);
     let (mut l, mut r) = ([0.0f32; 128], [0.0f32; 128]);
     let silence = [0.0f32; 128];
     for (name, fx) in cases {
@@ -116,7 +132,9 @@ fn voice_chain(x: &[f32]) {
         assert_eq!(ALLOCS.load(Relaxed), before, "VoiceChain allocated with {name}");
         let share = |us: f64, n: f64| us / (n * 128.0 / 0.048) * 100.0;
         let (busy, quiet) = (share(busy, (x.len() / 128) as f64), share(quiet, 750.0));
-        println!("VoiceChain {name}: {busy:.2} % of one core, worst block {worst:.0} µs of 2667, silence {quiet:.2} %");
+        println!(
+            "VoiceChain {name}: {busy:.2} % of one core, worst block {worst:.0} µs of 2667, silence {quiet:.2} %"
+        );
         assert!(quiet < busy * 1.5 + 0.3, "slow on silence: {quiet} against {busy}");
     }
 }
@@ -127,7 +145,11 @@ fn feedback_guard(x: &[f32]) {
     let mut g = FeedbackGuard::new(48000.0);
     g.set_on(true);
     // A howl next to the voice, so that notches are at work.
-    let x: Vec<f32> = x.iter().enumerate().map(|(i, v)| v + 1e-3 * 1.00002f32.powi((i as i32).min(300_000)) * (i as f32 * 0.31).sin()).collect();
+    let x: Vec<f32> = x
+        .iter()
+        .enumerate()
+        .map(|(i, v)| v + 1e-3 * 1.00002f32.powi((i as i32).min(300_000)) * (i as f32 * 0.31).sin())
+        .collect();
     let before = ALLOCS.load(Relaxed);
     let (mut busy, mut times) = (0.0f64, [0.0f64; 8192]);
     let mut b = [0.0f32; 32];
@@ -141,5 +163,9 @@ fn feedback_guard(x: &[f32]) {
     }
     assert_eq!(ALLOCS.load(Relaxed), before, "FeedbackGuard allocated");
     times.sort_by(f64::total_cmp);
-    println!("FeedbackGuard: {:.2} % of one core, analysis {:.0} µs (99.5th percentile)", busy / (x.len() as f64 / 0.048) * 100.0, times[8192 - 41]);
+    println!(
+        "FeedbackGuard: {:.2} % of one core, analysis {:.0} µs (99.5th percentile)",
+        busy / (x.len() as f64 / 0.048) * 100.0,
+        times[8192 - 41]
+    );
 }

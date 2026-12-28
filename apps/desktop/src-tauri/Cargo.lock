@@ -3005,7 +3005,7 @@ dependencies = [
 
 [[package]]
 name = "kara-audio"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "cc",
  "cpal",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "kara-core"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -3037,14 +3037,14 @@ dependencies = [
 
 [[package]]
 name = "kara-dsp"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "kara-core",
 ]
 
 [[package]]
 name = "kara-lyrics"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "kara-media"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3099,7 +3099,7 @@ dependencies = [
 
 [[package]]
 name = "kara-ml"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "async-trait",
  "flate2",
@@ -3126,7 +3126,7 @@ dependencies = [
 
 [[package]]
 name = "kara-pipeline"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "async-trait",
  "crc32fast",
@@ -3151,7 +3151,7 @@ dependencies = [
 
 [[package]]
 name = "kara-server"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -3162,6 +3162,7 @@ dependencies = [
  "bytes",
  "chrono",
  "clap",
+ "cssparser",
  "ferrous-opencc",
  "flacenc",
  "flate2",
@@ -3192,6 +3193,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "symphonia",
  "syn 2.0.119",
  "thiserror 2.0.24",
  "time",
@@ -3207,11 +3209,12 @@ dependencies = [
  "wana_kana",
  "webbrowser",
  "windows-sys 0.61.2",
+ "zip",
 ]
 
 [[package]]
 name = "karaoke-desktop"
-version = "0.2.7"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "async-trait",

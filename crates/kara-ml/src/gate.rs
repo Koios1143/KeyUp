@@ -3,24 +3,38 @@
 
 use crate::{MlError, Result, TaskCtx, TaskEvent};
 use async_trait::async_trait;
-use std::{sync::{Arc, Mutex, atomic::{AtomicBool, Ordering::Relaxed}}, time::Duration};
+use std::{
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
+    time::Duration,
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
 /// `(total_mb, free_mb)` of the GPU used for ML, `None` without one.
 #[async_trait]
-pub trait VramProbe: Send + Sync { async fn vram(&self) -> Option<(u32, u32)>; }
+pub trait VramProbe: Send + Sync {
+    async fn vram(&self) -> Option<(u32, u32)>;
+}
 
 pub struct SystemVram;
 #[async_trait]
 impl VramProbe for SystemVram {
     // CUDA orders by speed and nvidia-smi by bus, so with several GPUs assume the largest is used.
-    async fn vram(&self) -> Option<(u32, u32)> { crate::hardware::query_gpus().await.into_iter().max_by_key(|g| g.vram_total_mb).map(|g| (g.vram_total_mb, g.vram_free_mb)) }
+    async fn vram(&self) -> Option<(u32, u32)> {
+        crate::hardware::query_gpus()
+            .await
+            .into_iter()
+            .max_by_key(|g| g.vram_total_mb)
+            .map(|g| (g.vram_total_mb, g.vram_free_mb))
+    }
 }
 
 #[derive(Debug, Clone)]
 pub struct GateConfig {
-    /// Start as soon as this much is free, whatever the model asks for. `None` follows the model. From
-    /// `ModelSettings::start_vram_mb`.
+    /// Start as soon as this much is free, whatever the model asks for. `None` follows the model.
+    /// From `ModelSettings::start_vram_mb`.
     pub start_mb: Option<u32>,
     /// `false`: fail at once with `OutOfMemory` so that a CPU engine can take over.
     pub wait: bool,
@@ -29,45 +43,88 @@ pub struct GateConfig {
     pub max_wait: Option<Duration>,
 }
 impl Default for GateConfig {
-    fn default() -> Self { Self { start_mb: None, wait: true, poll: Duration::from_secs(4), max_wait: None } }
+    fn default() -> Self {
+        Self { start_mb: None, wait: true, poll: Duration::from_secs(4), max_wait: None }
+    }
 }
 
 #[derive(Clone)]
-pub struct GpuGate { sem: Arc<Semaphore>, /** Tasks that wait for their turn. */ queue: Arc<watch::Sender<u32>>, probe: Arc<dyn VramProbe>, cfg: Arc<Mutex<GateConfig>>, /** The GPU answered once. */ seen: Arc<AtomicBool> }
+pub struct GpuGate {
+    sem: Arc<Semaphore>,
+    /** Tasks that wait for their turn. */
+    queue: Arc<watch::Sender<u32>>,
+    probe: Arc<dyn VramProbe>,
+    cfg: Arc<Mutex<GateConfig>>,
+    /** The GPU answered once. */
+    seen: Arc<AtomicBool>,
+}
 
 /// Readings of the free VRAM that may fail one after another, about a minute.
 const MISSES: u32 = 15;
 
 /// Holds the GPU until dropped.
 #[derive(Debug)]
-pub struct GpuPermit { _permit: OwnedSemaphorePermit }
+pub struct GpuPermit {
+    _permit: OwnedSemaphorePermit,
+}
 
 impl GpuGate {
-    pub fn new(cfg: GateConfig) -> Self { Self::with_probe(cfg, Arc::new(SystemVram)) }
-    pub fn with_probe(cfg: GateConfig, probe: Arc<dyn VramProbe>) -> Self { Self { sem: Arc::new(Semaphore::new(1)), queue: Arc::new(watch::channel(0).0), probe, cfg: Arc::new(Mutex::new(cfg)), seen: Default::default() } }
-    pub fn configure(&self, cfg: GateConfig) { *self.cfg.lock().unwrap_or_else(|e| e.into_inner()) = cfg }
-    pub fn config(&self) -> GateConfig { self.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone() }
-    pub async fn vram(&self) -> Option<(u32, u32)> { let v = self.probe.vram().await; if v.is_some() { self.seen.store(true, Relaxed) } v }
+    pub fn new(cfg: GateConfig) -> Self {
+        Self::with_probe(cfg, Arc::new(SystemVram))
+    }
+    pub fn with_probe(cfg: GateConfig, probe: Arc<dyn VramProbe>) -> Self {
+        Self {
+            sem: Arc::new(Semaphore::new(1)),
+            queue: Arc::new(watch::channel(0).0),
+            probe,
+            cfg: Arc::new(Mutex::new(cfg)),
+            seen: Default::default(),
+        }
+    }
+    pub fn configure(&self, cfg: GateConfig) {
+        *self.cfg.lock().unwrap_or_else(|e| e.into_inner()) = cfg
+    }
+    pub fn config(&self) -> GateConfig {
+        self.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    pub async fn vram(&self) -> Option<(u32, u32)> {
+        let v = self.probe.vram().await;
+        if v.is_some() {
+            self.seen.store(true, Relaxed)
+        }
+        v
+    }
 
-    /// The GPU if it is free right now. For small work that can use the CPU instead of waiting, so a low limit set by
-    /// the user does not squeeze it in.
+    /// The GPU if it is free right now. For small work that can use the CPU instead of waiting, so
+    /// a low limit set by the user does not squeeze it in.
     pub async fn try_acquire(&self, model_mb: u32) -> Option<GpuPermit> {
         let permit = self.sem.clone().try_acquire_owned().ok()?;
         let (total, free) = self.vram().await?;
-        (free >= model_mb.max(needed(model_mb, &self.config(), total))).then_some(GpuPermit { _permit: permit })
+        (free >= model_mb.max(needed(model_mb, &self.config(), total)))
+            .then_some(GpuPermit { _permit: permit })
     }
 
-    /// Returns when a task waits for the GPU. Whoever keeps a model there just in case should then leave.
-    pub async fn wanted(&self) { let mut q = self.queue.subscribe(); let _ = q.wait_for(|n| *n > 0).await; }
+    /// Returns when a task waits for the GPU. Whoever keeps a model there just in case should then
+    /// leave.
+    pub async fn wanted(&self) {
+        let mut q = self.queue.subscribe();
+        let _ = q.wait_for(|n| *n > 0).await;
+    }
 
-    /// Waits for the turn, then for `model_mb` of free VRAM. `own_mb` is what our own worker already
-    /// holds and will reuse or release itself, so it counts as free.
-    pub async fn acquire(&self, model_mb: u32, own_mb: u32, ctx: &TaskCtx) -> Result<GpuPermit> { self.turn(ctx).await?.room(model_mb, own_mb, ctx).await }
+    /// Waits for the turn, then for `model_mb` of free VRAM. `own_mb` is what our own worker
+    /// already holds and will reuse or release itself, so it counts as free.
+    pub async fn acquire(&self, model_mb: u32, own_mb: u32, ctx: &TaskCtx) -> Result<GpuPermit> {
+        self.turn(ctx).await?.room(model_mb, own_mb, ctx).await
+    }
 
     /// Waits until no other task of ours uses the GPU. Only then may a loaded model be replaced.
     pub async fn turn(&self, ctx: &TaskCtx) -> Result<GpuTurn> {
         struct Queued<'a>(&'a watch::Sender<u32>);
-        impl Drop for Queued<'_> { fn drop(&mut self) { self.0.send_modify(|n| *n -= 1) } }
+        impl Drop for Queued<'_> {
+            fn drop(&mut self) {
+                self.0.send_modify(|n| *n -= 1)
+            }
+        }
         self.queue.send_modify(|n| *n += 1);
         let queued = Queued(&self.queue);
         let permit = tokio::select! {
@@ -81,7 +138,12 @@ impl GpuGate {
 }
 
 /// See [`GpuGate::turn`].
-pub struct GpuTurn { gate: GpuGate, permit: OwnedSemaphorePermit, /** Passed on with [`TaskEvent::WaitingForGpu`]. */ pub smaller: bool }
+pub struct GpuTurn {
+    gate: GpuGate,
+    permit: OwnedSemaphorePermit,
+    /** Passed on with [`TaskEvent::WaitingForGpu`]. */
+    pub smaller: bool,
+}
 impl GpuTurn {
     /// The second half of [`GpuGate::acquire`].
     pub async fn room(self, model_mb: u32, own_mb: u32, ctx: &TaskCtx) -> Result<GpuPermit> {
@@ -93,33 +155,59 @@ impl GpuTurn {
             // Read every round so that a settings change takes effect while waiting.
             let cfg = gate.config();
             let Some((total, free)) = gate.vram().await else {
-                // The driver answers late or not at all now and then. A GPU that never answered is not there.
+                // The driver answers late or not at all now and then. A GPU that never answered is
+                // not there.
                 missed += 1;
-                if !gate.seen.load(Relaxed) || missed > if cfg.wait { MISSES } else { 2 } { return Err(MlError::OutOfMemory("no usable GPU".into())) }
+                if !gate.seen.load(Relaxed) || missed > if cfg.wait { MISSES } else { 2 } {
+                    return Err(MlError::OutOfMemory("no usable GPU".into()));
+                }
                 tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), _ = tokio::time::sleep(cfg.poll) => {} }
                 continue;
             };
             missed = 0;
-            if model_mb > total { return Err(MlError::OutOfMemory(format!("model needs {model_mb} MB, the GPU has {total} MB"))) }
+            if model_mb > total {
+                return Err(MlError::OutOfMemory(format!(
+                    "model needs {model_mb} MB, the GPU has {total} MB"
+                )));
+            }
             let needed = needed(model_mb, &cfg, total);
             let available = free.saturating_add(own_mb).min(total);
             if available >= needed {
-                if waited { ctx.emit(TaskEvent::GpuAcquired) }
+                if waited {
+                    ctx.emit(TaskEvent::GpuAcquired)
+                }
                 return Ok(GpuPermit { _permit: permit });
             }
-            if !cfg.wait { return Err(MlError::OutOfMemory(format!("{available} MB free, {needed} MB needed"))) }
-            if cfg.max_wait.is_some_and(|m| started.elapsed() >= m) { return Err(MlError::OutOfMemory(format!("waited {} s, {available} of {needed} MB free", started.elapsed().as_secs()))) }
-            if !waited { tracing::info!(needed, available, "waiting for VRAM") }
+            if !cfg.wait {
+                return Err(MlError::OutOfMemory(format!(
+                    "{available} MB free, {needed} MB needed"
+                )));
+            }
+            if cfg.max_wait.is_some_and(|m| started.elapsed() >= m) {
+                return Err(MlError::OutOfMemory(format!(
+                    "waited {} s, {available} of {needed} MB free",
+                    started.elapsed().as_secs()
+                )));
+            }
+            if !waited {
+                tracing::info!(needed, available, "waiting for VRAM")
+            }
             waited = true;
             // Other models do not change a limit set by the user.
-            ctx.emit(TaskEvent::WaitingForGpu { needed_mb: needed, free_mb: available, smaller: smaller && cfg.start_mb.is_none() });
+            ctx.emit(TaskEvent::WaitingForGpu {
+                needed_mb: needed,
+                free_mb: available,
+                smaller: smaller && cfg.start_mb.is_none(),
+            });
             tokio::select! { _ = ctx.cancel.cancelled() => return Err(MlError::Cancelled), _ = tokio::time::sleep(cfg.poll) => {} }
         }
     }
 }
 
 /// A threshold above what the desktop leaves free on this card would wait forever.
-fn needed(model_mb: u32, cfg: &GateConfig, total: u32) -> u32 { cfg.start_mb.map_or(model_mb, |mb| mb.min(total * 85 / 100)) }
+fn needed(model_mb: u32, cfg: &GateConfig, total: u32) -> u32 {
+    cfg.start_mb.map_or(model_mb, |mb| mb.min(total * 85 / 100))
+}
 
 #[cfg(test)]
 mod tests {
@@ -129,12 +217,22 @@ mod tests {
 
     struct Fake(AtomicU32);
     #[async_trait]
-    impl VramProbe for Fake { async fn vram(&self) -> Option<(u32, u32)> { Some((12000, self.0.load(Ordering::SeqCst))) } }
+    impl VramProbe for Fake {
+        async fn vram(&self) -> Option<(u32, u32)> {
+            Some((12000, self.0.load(Ordering::SeqCst)))
+        }
+    }
     struct NoGpu;
     #[async_trait]
-    impl VramProbe for NoGpu { async fn vram(&self) -> Option<(u32, u32)> { None } }
+    impl VramProbe for NoGpu {
+        async fn vram(&self) -> Option<(u32, u32)> {
+            None
+        }
+    }
 
-    fn cfg(wait: bool) -> GateConfig { GateConfig { start_mb: Some(6500), wait, poll: Duration::from_millis(5), max_wait: None } }
+    fn cfg(wait: bool) -> GateConfig {
+        GateConfig { start_mb: Some(6500), wait, poll: Duration::from_millis(5), max_wait: None }
+    }
     fn recording() -> (TaskCtx, Arc<Mutex<Vec<TaskEvent>>>) {
         let ev = Arc::new(Mutex::new(vec![]));
         let e = ev.clone();
@@ -152,34 +250,69 @@ mod tests {
         probe.0.store(9000, Ordering::SeqCst);
         h.await.unwrap().unwrap();
         let ev = ev.lock().unwrap();
-        assert_eq!(ev[0], TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600, smaller: false });
+        assert_eq!(
+            ev[0],
+            TaskEvent::WaitingForGpu { needed_mb: 6500, free_mb: 600, smaller: false }
+        );
         assert_eq!(ev.last(), Some(&TaskEvent::GpuAcquired));
     }
     #[tokio::test]
     async fn fails_fast_when_waiting_is_off_or_impossible() {
         let gate = GpuGate::with_probe(cfg(false), Arc::new(Fake(AtomicU32::new(600))));
-        assert!(matches!(gate.acquire(1, 0, &TaskCtx::detached()).await, Err(MlError::OutOfMemory(_))));
-        assert!(gate.acquire(1, 6000, &TaskCtx::detached()).await.is_ok(), "memory held by our own worker counts");
+        assert!(matches!(
+            gate.acquire(1, 0, &TaskCtx::detached()).await,
+            Err(MlError::OutOfMemory(_))
+        ));
+        assert!(
+            gate.acquire(1, 6000, &TaskCtx::detached()).await.is_ok(),
+            "memory held by our own worker counts"
+        );
         let gate = GpuGate::with_probe(cfg(true), Arc::new(Fake(AtomicU32::new(12000))));
-        assert!(matches!(gate.acquire(20000, 0, &TaskCtx::detached()).await, Err(MlError::OutOfMemory(_))));
-        assert!(GpuGate::with_probe(cfg(true), Arc::new(NoGpu)).acquire(1, 0, &TaskCtx::detached()).await.is_err());
+        assert!(matches!(
+            gate.acquire(20000, 0, &TaskCtx::detached()).await,
+            Err(MlError::OutOfMemory(_))
+        ));
+        assert!(
+            GpuGate::with_probe(cfg(true), Arc::new(NoGpu))
+                .acquire(1, 0, &TaskCtx::detached())
+                .await
+                .is_err()
+        );
     }
     /// nvidia-smi times out now and then, above all while a game loads.
     #[tokio::test]
     async fn a_missed_reading_does_not_end_the_wait() {
         struct Flaky(AtomicU32, u32);
         #[async_trait]
-        impl VramProbe for Flaky { async fn vram(&self) -> Option<(u32, u32)> { let n = self.0.fetch_add(1, Ordering::SeqCst); match n { 0 => Some((12000, 600)), _ if n <= self.1 => None, _ => Some((12000, 9000)) } } }
+        impl VramProbe for Flaky {
+            async fn vram(&self) -> Option<(u32, u32)> {
+                let n = self.0.fetch_add(1, Ordering::SeqCst);
+                match n {
+                    0 => Some((12000, 600)),
+                    _ if n <= self.1 => None,
+                    _ => Some((12000, 9000)),
+                }
+            }
+        }
         let gate = GpuGate::with_probe(cfg(true), Arc::new(Flaky(AtomicU32::new(0), 4)));
         gate.acquire(4000, 0, &TaskCtx::detached()).await.unwrap();
         // A card that is gone for good is an error in the end.
         let gate = GpuGate::with_probe(cfg(true), Arc::new(Flaky(AtomicU32::new(0), u32::MAX)));
-        assert!(matches!(gate.acquire(4000, 0, &TaskCtx::detached()).await, Err(MlError::OutOfMemory(_))));
+        assert!(matches!(
+            gate.acquire(4000, 0, &TaskCtx::detached()).await,
+            Err(MlError::OutOfMemory(_))
+        ));
     }
-    /// A limit below what the model asks for used to be ignored, so an 8 GB card could wait forever.
+    /// A limit below what the model asks for used to be ignored, so an 8 GB card could wait
+    /// forever.
     #[tokio::test]
     async fn the_user_decides_when_to_start() {
-        let at = |start_mb, free| GpuGate::with_probe(GateConfig { start_mb, max_wait: Some(Duration::ZERO), ..cfg(true) }, Arc::new(Fake(AtomicU32::new(free))));
+        let at = |start_mb, free| {
+            GpuGate::with_probe(
+                GateConfig { start_mb, max_wait: Some(Duration::ZERO), ..cfg(true) },
+                Arc::new(Fake(AtomicU32::new(free))),
+            )
+        };
         let ctx = TaskCtx::detached();
         assert!(at(None, 4000).acquire(5000, 0, &ctx).await.is_err());
         assert!(at(None, 5000).acquire(5000, 0, &ctx).await.is_ok());
@@ -219,7 +352,8 @@ mod tests {
         let gate = GpuGate::with_probe(cfg(true), Arc::new(Fake(AtomicU32::new(12000))));
         let first = gate.acquire(1, 0, &TaskCtx::detached()).await.unwrap();
         let g = gate.clone();
-        let h = tokio::spawn(async move { g.acquire(1, 0, &TaskCtx::detached()).await.map(|_| ()) });
+        let h =
+            tokio::spawn(async move { g.acquire(1, 0, &TaskCtx::detached()).await.map(|_| ()) });
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(!h.is_finished());
         drop(first);

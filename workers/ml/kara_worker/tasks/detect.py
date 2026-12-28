@@ -14,6 +14,7 @@ from ..runtime import Runtime, apply_weights, half, load_checkpoint, torch
 from ..vad import activity, kaldi_fbank, phrases
 from .asr import SR, load_asr
 
+
 def vote(items: list[tuple[str | None, float]]) -> tuple[str, float]:
     """Weighted majority. English inside an Asian-language song does not outvote it."""
     w: dict[str, float] = defaultdict(float)
@@ -38,18 +39,32 @@ class FireRedLid:
         from ..nets.firered import FireRedAed
 
         path = require(model_id)
-        self.path, self.device, self.dtype = path, device, half(device) if device == "cuda" else torch().float32
+        self.path, self.device, self.dtype = (
+            path,
+            device,
+            half(device) if device == "cuda" else torch().float32,
+        )
         ck = load_checkpoint(path / "model.pth.tar")
         net = FireRedAed(ck["args"], lid=True)
-        apply_weights(net, ck["model_state_dict"], ("encoder.positional", "lid_decoder.positional", "decoder.", "ctc."))
+        apply_weights(
+            net,
+            ck["model_state_dict"],
+            ("encoder.positional", "lid_decoder.positional", "decoder.", "ctc."),
+        )
         self.net = net.eval().to(device, self.dtype)
-        self.index = {line.split()[0]: i for i, line in enumerate((path / "dict.txt").read_text("utf-8").splitlines()) if line.strip()}
+        self.index = {
+            line.split()[0]: i
+            for i, line in enumerate((path / "dict.txt").read_text("utf-8").splitlines())
+            if line.strip()
+        }
 
     def __call__(self, clip: np.ndarray) -> dict[str, float]:
         """Probability of each language we handle; the rest belongs to others. Singing pulls the
         model towards rare languages, so the sum over clips is what counts, not its first choice."""
         t, dec = torch(), self.net.lid_decoder
-        f = t.from_numpy(kaldi_fbank(clip, self.path / "cmvn.ark"))[None].to(self.device, self.dtype)
+        f = t.from_numpy(kaldi_fbank(clip, self.path / "cmvn.ark"))[None].to(
+            self.device, self.dtype
+        )
         with t.inference_mode():
             enc, _ = self.net.encoder(f, t.tensor([f.shape[1]], device=self.device))
             lang, dialect = dec.probabilities(enc, [dec.sos, self.index["zh"]]).cpu().numpy()

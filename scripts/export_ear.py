@@ -5,6 +5,7 @@
 Layout, little endian: for the FFT sizes 512, 1024 and 2048, 128 times (first bin, bins) as u16 and then all mel weights
 as f32; then weight and bias of each convolution as f32, in the order in which they run.
 """
+
 import sys
 
 import numpy as np
@@ -41,7 +42,10 @@ def main(source: str, target: str) -> None:
     if [known[n.input[1]].shape for n in convs] != SHAPES:
         raise SystemExit("this is not the expected version of the model")
     for node in convs:
-        out += known[node.input[1]].astype("<f4").tobytes() + known[node.input[2]].astype("<f4").tobytes()
+        out += (
+            known[node.input[1]].astype("<f4").tobytes()
+            + known[node.input[2]].astype("<f4").tobytes()
+        )
     with open(target, "wb") as f:
         f.write(out)
     print(len(out), "bytes")

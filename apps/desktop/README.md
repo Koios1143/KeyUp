@@ -1,97 +1,98 @@
-# 桌面程式
+# Desktop app
 
-Tauri 2。把 `kara-server` 跑在同一個程序內，視窗載入 `http://127.0.0.1:<埠>`。畫面全部來自 `web/`，這裡只有啟動畫面、手機加入視窗和桌面程式選項（`ui/`）。
+Tauri 2. Runs `kara-server` inside the same process, and the window loads `http://127.0.0.1:<port>`. All screens come from `web/`; this folder has only the splash screen, the window for joining with a phone and the desktop app options (`ui/`).
 
-| 檔案 | 內容 |
+| File | Contents |
 |---|---|
-| `src/shell.rs` | 啟動、收尾、防睡眠、監看埠號與螢幕變化 |
-| `src/windows.rs` | 主視窗、舞台視窗、螢幕選擇、權限 |
-| `src/backend.rs` | 與伺服器的邊界（`Backend`、`Running`） |
-| `src/bridge.js` | 注入網頁的 `window.karaDesktop` |
-| `src/links.rs`、`src/firewall.rs`、`src/paths.rs`、`src/prefs.rs`、`src/logs.rs` | 連結與檔案、防火牆狀態、資料夾、偏好、記錄 |
-| `src/handover.rs` | 把點兩下的 `.kara` 交給匯入頁：Windows 用唯讀檔案代號，Linux 由程式回答網頁的選檔要求 |
-| `src/tray.rs` | 系統匣圖示，預設關閉 |
-| `windows/hooks.nsh` | 安裝與移除的附加步驟 |
+| `src/shell.rs` | Startup, shutdown, sleep prevention, watching for port number and display changes |
+| `src/windows.rs` | Main window, stage window, display selection, permissions |
+| `src/backend.rs` | The boundary with the server (`Backend`, `Running`) |
+| `src/bridge.js` | The `window.karaDesktop` injected into web pages |
+| `src/links.rs`, `src/firewall.rs`, `src/paths.rs`, `src/prefs.rs`, `src/logs.rs` | Links and files, firewall status, folders, preferences, logs |
+| `src/handover.rs` | Hands a double-clicked `.kara` to the Import page: with a read-only file handle on Windows; on Linux the app answers the page's request to choose a file |
+| `src/tray.rs` | System tray icon, off by default |
+| `windows/hooks.nsh` | Extra installation and uninstallation steps |
 
-## 網頁可以使用的功能
+## Features available to web pages
 
-只在桌面程式裡存在，使用前先檢查 `'karaDesktop' in window`。全部回傳 Promise。
+They exist only in the desktop app, so check `'karaDesktop' in window` before use. All functions return a Promise.
 
-| 方法 | 說明 |
+| Method | Description |
 |---|---|
-| `window` | `"main"` 或 `"stage"`（字串，不是方法） |
-| `state()` | 版本、資料夾、`displays`、`stage_display`、`stage_fullscreen`、`stage_separate`、`stage_on_start`、`stage_open`、`keep_awake`、`tray`、`autostart`、`firewall`（`allowed`、`blocked`、`undecided`、`ufw`、`firewalld`、`unknown`） |
-| `set(patch)` | 修改上面 `stage_*`、`keep_awake`、`tray`、`autostart`。`stage_display` 為螢幕 id 或 `"auto"`。不認得的欄位會失敗 |
-| `openStage()`、`closeStage()` | |
-| `setFullscreen(on)` | 目前這個視窗 |
-| `showJoin()`、`showOptions()` | 手機加入 QR 碼視窗、桌面程式選項視窗 |
-| `pickFolder(start?)`、`pickFiles()` | 系統選擇視窗。取消時為 `null`、`[]` |
-| `importFiles(paths)` | 以路徑匯入，不複製檔案。回傳 `{ done, failed, code }` |
+| `window` | `"main"` or `"stage"` (a string, not a method) |
+| `state()` | Version, platform, `portable`, folders, `displays`, `stage_display`, `stage_fullscreen`, `stage_separate`, `stage_on_start`, `stage_open`, `keep_awake`, `tray`, `autostart`, `firewall` (`allowed`, `blocked`, `undecided`, `ufw`, `firewalld`, `unknown`) |
+| `set(patch)` | Changes `stage_*`, `keep_awake`, `tray` and `autostart` above. `stage_display` is a display id or `"auto"`. Unrecognized fields fail |
+| `openStage()`, `closeStage()` | |
+| `setFullscreen(on)` | The current window |
+| `showJoin()`, `showOptions()` | The window with the QR code for joining by phone, and the desktop app options window |
+| `pickFolder(start?)`, `pickFiles()` | System picker dialogs. `null` and `[]` when canceled |
+| `importFiles(paths)` | Imports by path without copying the files. Returns `{ done, failed, code }` |
 | `openFolder('library' \| 'data' \| 'logs')` | |
-| `changeDataFolder()` | 選資料夾、確認、重新啟動。取消回 `false`；`data_dir_fixed` 時會失敗 |
-| `firewallSettings()`、`restart()` | |
+| `changeDataFolder()` | Choose a folder, confirm, restart. Returns `false` when canceled; fails when `data_dir_fixed` |
+| `firewallSettings()`, `restart()` | |
+| `update.state()`, `update.check()`, `update.install()`, `update.page()` | App update state, check, installation and download page |
 
-不需要改網頁就有的行為：
+Behavior that needs no changes to the web pages:
 
-- 有兩個以上的螢幕或開啟「舞台使用獨立視窗」時，主視窗前往 `/stage` 會改為開啟舞台視窗，主視窗留在原頁。
-- 網頁的 `requestFullscreen()` 會讓整個視窗全螢幕。F11 切換。
-- 在匯入頁以外放下檔案，會切到匯入頁並交給它處理。
-- 匯入、從運算主機下載歌單、歌曲播放時，電腦不會睡眠，結束後再等 5 分鐘。桌面程式不阻止螢幕關閉；舞台頁在演唱時會用網頁的 Wake Lock 讓螢幕保持開啟。
-- 點兩下 `.kara` 會開啟匯入頁並列出內容，由使用者確認後才匯入。還沒登入時會先留著。
-- Ctrl+, 或 `karaoke://options` 開啟桌面程式選項。
-- 系統匣圖示、登入時啟動、啟動後開啟舞台預設都關閉。
-- 外部連結用系統瀏覽器開啟。
+- With two or more displays, or with "Separate window" turned on, going to `/stage` in the main window opens the stage window instead, and the main window stays on its page.
+- A web page's `requestFullscreen()` makes the whole window fullscreen. F11 toggles it.
+- Files dropped outside the Import page switch to the Import page, which then handles them.
+- The computer does not sleep while importing, downloading playlists from a compute host or playing a song, and for another 5 minutes afterwards. The desktop app does not stop the display from turning off; the stage page keeps the screen on during singing with the web Wake Lock.
+- Double-clicking a `.kara` file opens the Import page and lists its contents; it is imported only after the user confirms. If the user has not signed in yet, the file is kept until then.
+- Ctrl+, or `karaoke://options` opens the desktop app options.
+- The system tray icon, starting at login and opening the stage at startup are all off by default.
+- External links open in the system browser.
 
-## 安全
+## Security
 
-- 命令只授權給伺服器目前的來源（`windows::grant`），而且只有 `main`、`stage` 兩個視窗。視窗不能導向其他網站。
-- 網頁不能指定資料夾路徑來更改資料位置或開啟資料夾；都經過系統視窗或固定選項。
-- `karaoke://` 連結只能開啟列出的頁面。
-- 不修改防火牆，不要求系統管理員權限。
+- Commands are granted only to the current origin of the server (`windows::grant`), and only to the `main` and `stage` windows. Windows cannot navigate to other sites.
+- Web pages cannot pass folder paths to change the data location or open folders; both go through a system dialog or fixed options.
+- `karaoke://` links can open only the listed pages.
+- The firewall is not modified, and no administrator rights are requested.
 
-## 開發與測試
+## Development and testing
 
 ```powershell
 ../../scripts/dev.ps1 -Demo -Desktop
-cargo test --manifest-path src-tauri/Cargo.toml --no-default-features   # 不編譯伺服器，較快
+cargo test --manifest-path src-tauri/Cargo.toml --no-default-features   # Does not compile the server, faster
 cargo run --manifest-path src-tauri/Cargo.toml -- --data-dir ../../.cache/desktop-dev --port 0 --demo
 ```
 
-編譯輸出和其他套件共用根目錄的 `target/`（`.cargo/config.toml`）。桌面程式有自己的 `Cargo.lock`；伺服器的相依改變後，第一次編譯會自動更新它。
+Build output goes to the root `target/`, shared with the other packages (`.cargo/config.toml`). The desktop app has its own `Cargo.lock`; after the server's dependencies change, the first build updates it automatically.
 
-`KARAOKE_DESKTOP_URL=http://127.0.0.1:5173` 讓視窗改接已經在執行的伺服器，只接受本機位址。`KARAOKE_LOG` 為記錄等級。
+`KARAOKE_DESKTOP_URL=http://127.0.0.1:5173` makes the window connect to an already running server instead; only local addresses are accepted. `KARAOKE_LOG` is the log level.
 
-圖示由 `web/public/icon.svg` 產生：`pnpm tauri icon ../../web/public/icon.svg -o src-tauri/icons`，然後刪除 `ios`、`android`、`Square*`、`StoreLogo.png`。
+Icons are generated from `web/public/icon.svg`: `pnpm tauri icon ../../web/public/icon.svg -o src-tauri/icons`, then delete `ios`, `android`, `Square*` and `StoreLogo.png`.
 
-產品名稱在 `kara-core::PRODUCT_NAME`。改名時還要改 `tauri.conf.json` 的 `productName` 和 `web/public/manifest.webmanifest`；前者有測試檢查。
+The product name is in `kara-core::PRODUCT_NAME`. When renaming, also change `productName` in `tauri.conf.json` and `web/public/manifest.webmanifest` together with `manifest.zh-Hant.webmanifest`, `manifest.zh-Hans.webmanifest` and `manifest.ja.webmanifest` next to it; a test checks `productName`.
 
-## 手機 App
+## Phone app
 
-目前以網頁版（PWA）為主，沒有建置 Android 或 iOS 版。這台開發機沒有 Android SDK 與 NDK，所以沒有實際建置過 APK。
+For now the web version (PWA) is the main option, and no Android or iOS version is built. This development machine has no Android SDK or NDK, so an APK has never actually been built.
 
-評估結果：
+Findings of the evaluation:
 
-- 手機不適合執行伺服器與匯入流程，手機 App 只會是連到主機的外殼。相較於 PWA，多出來的是：不需要安裝憑證就能收音、自動尋找主機（mDNS）、分享選單。
-- 桌面程式不能直接編譯成手機版：系統匣、單一執行、全域視窗管理都不存在。要另外建立 `apps/mobile`，只放啟動畫面（輸入網址、掃描 QR、列出找到的主機）與同一份 `web/dist`。
-- 網頁從 `http://tauri.localhost` 載入，不是主機的來源。需要讓 `web/src/lib/api/client.ts` 的 `BASE` 與 WebSocket 位址可以設定，並在主機加上 `--allow-origin http://tauri.localhost`。
-- iOS 的 WKWebView 收音有尚未解決的問題回報，需要付費的開發者帳號才能安裝到手機。
+- A phone is not suited to running the server and the import flow, so a phone app would only be a shell that connects to the host. Compared with the PWA, it would add: recording without installing a certificate, finding the host automatically (mDNS), and the share menu.
+- The desktop app cannot be compiled directly into a phone version: the system tray, single instance and global window management do not exist there. A separate `apps/mobile` would have to be created, holding only a splash screen (enter a URL, scan a QR code, list the hosts found) and the same `web/dist`.
+- The web pages would load from `http://tauri.localhost`, which is not the origin of the host. `BASE` in `web/src/lib/api/client.ts` and the WebSocket address would have to be configurable, and the host would need `--allow-origin http://tauri.localhost`.
+- There are reports of unresolved problems with recording in WKWebView on iOS, and installing on a phone requires a paid developer account.
 
-Android 需要的環境：
+Environment needed for Android:
 
 ```sh
-# JDK 17、Android SDK Platform 36、Build-Tools、Platform-Tools、NDK（side by side）、CMake
-export JAVA_HOME=... ANDROID_HOME=... NDK_HOME="$ANDROID_HOME/ndk/<版本>"
+# JDK 17, Android SDK Platform 36, Build-Tools, Platform-Tools, NDK (side by side), CMake
+export JAVA_HOME=... ANDROID_HOME=... NDK_HOME="$ANDROID_HOME/ndk/<version>"
 rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 pnpm tauri android init
 pnpm tauri android build --apk --target aarch64
 ```
 
-`AndroidManifest.xml` 要加 `RECORD_AUDIO`、`MODIFY_AUDIO_SETTINGS`、`INTERNET`；連到區網的 http 主機要在 `network_security_config` 允許明文連線；`minSdkVersion` 24。
+`AndroidManifest.xml` needs `RECORD_AUDIO`, `MODIFY_AUDIO_SETTINGS` and `INTERNET`; connecting to an http host on the local network requires allowing cleartext traffic in `network_security_config`; `minSdkVersion` 24.
 
-## 已知限制
+## Known limitations
 
-- 安裝檔沒有作業系統的數位簽章。更新檔另外用專案的金鑰簽章（`src/update.rs`）：啟動後與之後每天檢查一次，使用者同意才下載。免安裝版與 `.deb` 只會帶到下載頁面。
-- 當機記錄只包含 Rust 的錯誤。網頁元件或顯示卡驅動造成的當機，請看 Windows 事件檢視器。
-- 更改資料夾不會搬移舊資料。
-- macOS 只有設定檔，沒有在實機上測試。Linux 只在 Arch（Hyprland、NVIDIA 顯示卡）上實際唱過。
-- Wayland 不讓程式決定視窗的位置：舞台只有全螢幕時能指定螢幕，也不會記得視窗的位置。
+- The installers have no operating system code signature. Update files are signed separately with the project's key (`src/update.rs`): a check runs after startup and then daily, and a download starts only with the user's consent. The portable version and the `.deb` only lead to the download page.
+- Crash logs contain only Rust errors. For crashes caused by web components or graphics drivers, see Windows Event Viewer.
+- Changing folders does not move the old data.
+- macOS has only the configuration files and has not been tested on real hardware. Linux has been used for actual singing only on Arch (Hyprland, NVIDIA graphics card).
+- Wayland does not let programs set window positions: the display of the stage can be chosen only in fullscreen, and window positions are not remembered.

@@ -30,7 +30,8 @@ unsafe impl Sync for Tree {}
 impl Tree {
     fn attach(child: &Child, memory: Option<u64>) -> std::io::Result<Self> {
         use windows_sys::Win32::System::JobObjects::*;
-        // SAFETY: plain Win32 calls; every handle and pointer is valid for the duration of the call.
+        // SAFETY: plain Win32 calls; every handle and pointer is valid for the duration of the
+        // call.
         unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if job.is_null() {
@@ -112,10 +113,15 @@ impl Output {
         if self.success {
             return Ok(self);
         }
-        let mut tail: Vec<&str> = self.stderr.lines().filter(|l| !l.trim().is_empty()).rev().take(4).collect();
+        let mut tail: Vec<&str> =
+            self.stderr.lines().filter(|l| !l.trim().is_empty()).rev().take(4).collect();
         tail.reverse();
-        let code = if says_disk_full(&self.stderr) { ErrorCode::DiskFull } else { ErrorCode::Internal };
-        Err(MediaError::new(code, format!("{what} exited with {:?}: {}", self.code, tail.join(" | "))))
+        let code =
+            if says_disk_full(&self.stderr) { ErrorCode::DiskFull } else { ErrorCode::Internal };
+        Err(MediaError::new(
+            code,
+            format!("{what} exited with {:?}: {}", self.code, tail.join(" | ")),
+        ))
     }
 }
 
@@ -127,10 +133,12 @@ pub struct RunOptions<'a> {
     pub idle_timeout: Option<Duration>,
     /// Runs below normal priority so that playback on the same machine is not disturbed.
     pub background: bool,
-    /// Bytes that the child and everything it starts may use together. Beyond that it gets no more memory, and
-    /// programs then usually give up. Windows and Linux; on Linux it holds for each process.
+    /// Bytes that the child and everything it starts may use together. Beyond that it gets no more
+    /// memory, and programs then usually give up. Windows and Linux; on Linux it holds for each
+    /// process.
     pub memory: Option<u64>,
-    /// Fails at once when the program cannot be started because another one, usually a virus scanner, holds it.
+    /// Fails at once when the program cannot be started because another one, usually a virus
+    /// scanner, holds it.
     pub impatient: bool,
     /// Hears `true` when that takes longer than a moment, `false` when it is over.
     pub waiting: Option<&'a (dyn Fn(bool) + Send + Sync)>,
@@ -142,8 +150,12 @@ pub fn command(program: impl AsRef<OsStr>, background: bool) -> Command {
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     #[cfg(windows)]
     {
-        use windows_sys::Win32::System::Threading::{BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW};
-        c.creation_flags(CREATE_NO_WINDOW | if background { BELOW_NORMAL_PRIORITY_CLASS } else { 0 });
+        use windows_sys::Win32::System::Threading::{
+            BELOW_NORMAL_PRIORITY_CLASS, CREATE_NO_WINDOW,
+        };
+        c.creation_flags(
+            CREATE_NO_WINDOW | if background { BELOW_NORMAL_PRIORITY_CLASS } else { 0 },
+        );
     }
     #[cfg(unix)]
     {
@@ -177,7 +189,11 @@ pub async fn run(cmd: Command, opts: RunOptions<'_>) -> Result<Output> {
 }
 
 /// Runs to completion and calls `on_line` for each stdout line.
-pub async fn run_lines(cmd: Command, opts: RunOptions<'_>, mut on_line: impl FnMut(&str) + Send) -> Result<Output> {
+pub async fn run_lines(
+    cmd: Command,
+    opts: RunOptions<'_>,
+    mut on_line: impl FnMut(&str) + Send,
+) -> Result<Output> {
     let mut pending: Vec<u8> = Vec::new();
     let out = run_with(cmd, opts, |chunk: &[u8]| {
         for &b in chunk {
@@ -200,28 +216,42 @@ pub async fn run_lines(cmd: Command, opts: RunOptions<'_>, mut on_line: impl FnM
 }
 
 /// Runs to completion and hands raw stdout to `sink`.
-pub async fn run_with(mut cmd: Command, opts: RunOptions<'_>, mut sink: impl FnMut(&[u8]) -> Result<()> + Send) -> Result<Output> {
+pub async fn run_with(
+    mut cmd: Command,
+    opts: RunOptions<'_>,
+    mut sink: impl FnMut(&[u8]) -> Result<()> + Send,
+) -> Result<Output> {
     if opts.cancel.is_some_and(CancellationToken::is_cancelled) {
         return Err(MediaError::cancelled());
     }
     #[cfg(target_os = "linux")]
     if let Some(m) = opts.memory {
-        // RLIMIT_DATA counts what is really writable, unlike RLIMIT_AS, but also 8 MB for the stack of every thread.
+        // RLIMIT_DATA counts what is really writable, unlike RLIMIT_AS, but also 8 MB for the stack
+        // of every thread.
         let m = (m + (512 << 20)) as libc::rlim_t;
         // SAFETY: `setrlimit` is async-signal-safe and touches only the new process.
         unsafe {
-            cmd.pre_exec(move || match libc::setrlimit(libc::RLIMIT_DATA, &libc::rlimit { rlim_cur: m, rlim_max: m }) {
-                0 => Ok(()),
-                _ => Err(std::io::Error::last_os_error()),
+            cmd.pre_exec(move || {
+                match libc::setrlimit(libc::RLIMIT_DATA, &libc::rlimit { rlim_cur: m, rlim_max: m })
+                {
+                    0 => Ok(()),
+                    _ => Err(std::io::Error::last_os_error()),
+                }
             })
         };
     }
     let never = CancellationToken::new();
     let cancel = opts.cancel.unwrap_or(&never);
     let patience = if opts.impatient { Duration::ZERO } else { held::SCAN };
-    let waiting = |w| if let Some(f) = opts.waiting { f(w) };
+    let waiting = |w| {
+        if let Some(f) = opts.waiting {
+            f(w)
+        }
+    };
     let started = held::retry(cancel, patience, waiting, || std::future::ready(cmd.spawn())).await;
-    let mut child = started.map_err(|e| MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program())))?;
+    let mut child = started.map_err(|e| {
+        MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program()))
+    })?;
     let mut tree = Tree::attach(&child, opts.memory)?;
     let (Some(mut stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         return Err(MediaError::internal("child pipes missing"));
@@ -280,6 +310,61 @@ pub async fn run_with(mut cmd: Command, opts: RunOptions<'_>, mut sink: impl FnM
         _ => String::new(),
     };
     Ok(Output { success: status.success(), code: status.code(), stdout: Vec::new(), stderr })
+}
+
+/// Runs a program that stays open until `cancel` and calls `on_line` for each line of its log
+/// (stderr). Returns when it ends; dropping the future or this process ends it too.
+pub async fn run_service(
+    mut cmd: Command,
+    cancel: &CancellationToken,
+    mut on_line: impl FnMut(&str) + Send,
+) -> Result<Output> {
+    cmd.stdout(Stdio::null());
+    #[cfg(target_os = "linux")]
+    // SAFETY: `prctl` is async-signal-safe and touches only the new process.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
+    let started = held::retry(cancel, held::SCAN, |_| {}, || std::future::ready(cmd.spawn())).await;
+    let mut child = started.map_err(|e| {
+        MediaError::from(e).context(&format!("cannot start {:?}", cmd.as_std().get_program()))
+    })?;
+    let mut tree = Tree::attach(&child, None)?;
+    let Some(stderr) = child.stderr.take() else {
+        return Err(MediaError::internal("child pipes missing"));
+    };
+    let work = async {
+        let (mut r, mut line) = (BufReader::new(stderr), Vec::new());
+        // Bounded, so that a program that never ends a line cannot fill the memory.
+        while (&mut r).take(16 * 1024).read_until(b'\n', &mut line).await? > 0 {
+            on_line(String::from_utf8_lossy(&line).trim_end());
+            line.clear();
+        }
+        Ok(child.wait().await?)
+    };
+    let ended = tokio::select! {
+        r = work => r,
+        () = cancel.cancelled() => Err(MediaError::cancelled()),
+    };
+    match ended {
+        Ok(s) => {
+            tree.release();
+            Ok(Output {
+                success: s.success(),
+                code: s.code(),
+                stdout: Vec::new(),
+                stderr: String::new(),
+            })
+        }
+        Err(e) => {
+            tree.kill();
+            let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
+            Err(e)
+        }
+    }
 }
 
 struct AbortOnDrop(tokio::task::JoinHandle<String>);

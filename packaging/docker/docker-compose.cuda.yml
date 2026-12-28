@@ -1,5 +1,6 @@
-# 疊在 docker-compose.yml 上使用：
-# docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d
+# Use on top of docker-compose.yml:
+# docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml
+# up -d
 services:
   karaoke:
     image: karaoke-server:cuda

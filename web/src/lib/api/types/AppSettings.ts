@@ -9,14 +9,25 @@ import type { ModelSettings } from "./ModelSettings";
 import type { NetworkSettings } from "./NetworkSettings";
 import type { PartySettings } from "./PartySettings";
 import type { Scenario } from "./Scenario";
+import type { SceneSettings } from "./SceneSettings";
+import type { SkinChoice } from "./SkinChoice";
+import type { StartPage } from "./StartPage";
 import type { UiPrefs } from "./UiPrefs";
 
-export type AppSettings = { setup_done: boolean, scenario: Scenario, library_path: string, locale: string, features: Features, audio: AudioSettings, models: ModelSettings, 
+export type AppSettings = { setup_done: boolean, scenario: Scenario, 
 /**
- * 有值時，歌曲存放在這台主機。
+ * The settings of the other scenarios from when they were last left.
  */
-library_host?: LibraryHost | null, network: NetworkSettings, import: ImportSettings, party: PartySettings, backgrounds: BackgroundSettings, difficulty: Difficulty, 
+scenes: { [key in Scenario]?: SceneSettings }, start: StartPage, library_path: string, locale: string, features: Features, audio: AudioSettings, models: ModelSettings, 
 /**
- * 新使用者與訪客的介面預設。
+ * When set, songs are stored on this host.
+ */
+library_host?: LibraryHost | null, network: NetworkSettings, import: ImportSettings, party: PartySettings, backgrounds: BackgroundSettings, 
+/**
+ * Which skin the stage of this host uses.
+ */
+skin: SkinChoice, difficulty: Difficulty, 
+/**
+ * UI defaults for new users and guests.
  */
 ui: UiPrefs, };

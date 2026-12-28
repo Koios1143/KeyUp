@@ -5,18 +5,18 @@ import type { ModelPreset } from "./ModelPreset";
 import type { PresetId } from "./PresetId";
 
 /**
- * 這台主機能選的處理方式，以及目前設定的需求。
+ * The processing options this host can choose, and the requirements of the current settings.
  */
 export type ModelOptions = { presets: Array<ModelPreset>, 
 /**
- * 目前的設定和哪一個預設相同；自訂時是 null。
+ * Which preset the current settings match; null when customized.
  */
 current?: PresetId | null, 
 /**
- * 工作代號 → 可以選的模型。只有一個可選的工作不列出。
+ * Task code → models that can be chosen. Tasks with only one option are not listed.
  */
 choices: { [key in string]: Array<ModelChoice> }, bytes: number, vram_mb: number, 
 /**
- * 目前的設定在這台不能執行。
+ * The current settings cannot run on this machine.
  */
 blocked?: ModelBlock | null, };

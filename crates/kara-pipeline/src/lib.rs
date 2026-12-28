@@ -2,18 +2,20 @@
 
 pub mod adapters;
 mod analysis;
-mod duet;
 pub mod archive;
+mod duet;
 mod error;
 mod eta;
 mod jobs;
 mod lang;
+mod library;
+mod names;
 #[doc(hidden)]
 pub mod naming;
-mod library;
+#[cfg(test)]
+mod party_tests;
 mod pipeline;
 pub mod ports;
-mod names;
 mod post;
 #[doc(hidden)]
 pub mod sections;
@@ -22,11 +24,9 @@ mod stages;
 mod testing;
 #[cfg(test)]
 mod tests;
+mod turns;
 #[cfg(test)]
 mod version_tests;
-#[cfg(test)]
-mod party_tests;
-mod turns;
 
 pub use adapters::Stack;
 pub use analysis::{Analysis, RATE as ANALYSIS_RATE, analyze};

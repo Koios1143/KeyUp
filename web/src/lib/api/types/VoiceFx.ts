@@ -5,7 +5,7 @@ import type { ReverbKind } from "./ReverbKind";
 
 export type VoiceFx = { 
 /**
- * 只供介面顯示；手動改過任何數值就是 Custom。
+ * For display in the UI only; it is Custom once any value has been changed by hand.
  */
 preset: FxPreset, 
 /**
@@ -13,46 +13,46 @@ preset: FxPreset,
  */
 reverb: number, reverb_kind: ReverbKind, 
 /**
- * 回音音量，0–1。
+ * Echo volume, 0-1.
  */
 echo: number, 
 /**
- * 回音間隔，40–800 ms。
+ * Echo interval, 40-800 ms.
  */
 echo_ms: number, 
 /**
- * 回音重複量，0–0.85。
+ * Amount of echo repetition, 0-0.85.
  */
 echo_feedback: number, 
 /**
- * 依歌曲節拍決定回音間隔，忽略 echo_ms。
+ * Set the echo interval from the song's tempo, ignoring echo_ms.
  */
 echo_sync: boolean, 
 /**
- * 等化，−12..12 dB。
+ * Equalizer, -12..12 dB.
  */
 bass_db: number, mid_db: number, treble_db: number, 
 /**
- * 音量平衡（壓縮），0–1。
+ * Volume leveling (compression), 0-1.
  */
 compressor: number, 
 /**
- * 消除齒音，0–1。
+ * De-essing, 0-1.
  */
 deesser: number, 
 /**
- * 音準修正，0–1；依歌曲音符或音階。
+ * Pitch correction, 0-1; follows the song's notes or scale.
  */
 tune: number, 
 /**
- * 和聲，依歌曲調性產生。
+ * Harmony, generated from the key of the song.
  */
 harmony: HarmonyKind, harmony_level: number, 
 /**
- * 變聲：音高半音，−12..12。
+ * Voice changer: pitch in semitones, -12..12.
  */
 voice_shift: number, 
 /**
- * 變聲：共鳴（男聲／女聲），−6..6 半音。
+ * Voice changer: formant (male/female), -6..6 semitones.
  */
 voice_formant: number, };

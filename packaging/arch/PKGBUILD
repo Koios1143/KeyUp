@@ -1,13 +1,13 @@
-# 從這份原始碼目前的 commit 建置：cd packaging/arch && makepkg -si
-# 還沒 commit 的修改不會包含在內。
+# Builds from the current commit of this source: cd packaging/arch && makepkg -si
+# Uncommitted changes are not included.
 pkgname=keyup-karaoke
-pkgver=0.2.7
+pkgver=0.3.1
 pkgrel=1
 pkgdesc="Self-hosted karaoke: removes vocals, times lyrics and scores singing"
 arch=(x86_64)
 url="https://github.com/owenliu0924/KeyUp"
 license=('MIT OR Apache-2.0')
-# gst-*：WebKitGTK 用來播放 H.264、VP9、AV1 影片。
+# gst-*: used by WebKitGTK to play H.264, VP9 and AV1 video.
 depends=(alsa-lib gcc-libs glib2 glibc gst-libav gst-plugins-bad gst-plugins-good gtk3 hicolor-icon-theme libayatana-appindicator webkit2gtk-4.1)
 makedepends=(cargo clang git nodejs pnpm)
 optdepends=('ffmpeg: use the system FFmpeg instead of downloading one'
@@ -16,7 +16,7 @@ optdepends=('ffmpeg: use the system FFmpeg instead of downloading one'
             'uv: use the system uv instead of downloading one'
             'nvidia-utils: process songs on an NVIDIA graphics card'
             'pipewire-alsa: sound through PipeWire')
-# LTO 會讓 Rust 連結不到 C++ 的部分。
+# LTO stops Rust from linking the C++ parts.
 options=(!lto !debug)
 source=("keyup::git+file://${startdir%/packaging/arch}")
 sha256sums=(SKIP)
@@ -28,7 +28,7 @@ pkgver() {
 
 build() {
   cd keyup
-  # wasm 已經在版本庫裡。
+  # The wasm is already in the repository.
   CARGO_TARGET_DIR="$srcdir/target" scripts/build.sh --skip wasm,server --no-bundle
 }
 

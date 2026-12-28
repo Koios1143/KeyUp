@@ -13,7 +13,11 @@ pub struct Http {
 
 impl Http {
     pub fn new(timeout: Duration) -> Result<Self> {
-        let client = Client::builder().user_agent("karaoke/0.1").connect_timeout(timeout.min(Duration::from_secs(5))).timeout(timeout).build()?;
+        let client = Client::builder()
+            .user_agent("karaoke/0.1")
+            .connect_timeout(timeout.min(Duration::from_secs(5)))
+            .timeout(timeout)
+            .build()?;
         Ok(Self { client })
     }
     pub(crate) fn client(&self) -> &Client {
@@ -27,7 +31,12 @@ impl Http {
             s if s.is_success() || s == StatusCode::NOT_MODIFIED => Ok(r),
             StatusCode::NOT_FOUND => Err(LyricsError::NotFound),
             StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => {
-                let after = r.headers().get(RETRY_AFTER).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok()).map(Duration::from_secs);
+                let after = r
+                    .headers()
+                    .get(RETRY_AFTER)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.trim().parse().ok())
+                    .map(Duration::from_secs);
                 Err(LyricsError::RateLimited(after))
             }
             s if s.is_client_error() => Err(LyricsError::Protocol(format!("status {s}"))),
@@ -51,8 +60,12 @@ impl Http {
         Ok(String::from_utf8_lossy(&Self::body(r).await?).into_owned())
     }
 
-    pub(crate) async fn json<T: serde::de::DeserializeOwned>(&self, req: RequestBuilder) -> Result<T> {
+    pub(crate) async fn json<T: serde::de::DeserializeOwned>(
+        &self,
+        req: RequestBuilder,
+    ) -> Result<T> {
         let r = self.send(req).await?;
-        serde_json::from_slice(&Self::body(r).await?).map_err(|e| LyricsError::Protocol(e.to_string()))
+        serde_json::from_slice(&Self::body(r).await?)
+            .map_err(|e| LyricsError::Protocol(e.to_string()))
     }
 }

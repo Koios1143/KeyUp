@@ -2,10 +2,10 @@
 
 export type ArchiveSong = { index: number, title: string, artist: string, duration_ms: number, bytes: number, has_video: boolean, 
 /**
- * 曲庫已有相同歌曲。
+ * The library already has the same song.
  */
 duplicate_of?: string | null, 
 /**
- * 損壞或版本太新時的原因。
+ * The reason when it is damaged or the version is too new.
  */
 problem?: string | null, };

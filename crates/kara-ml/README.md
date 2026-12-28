@@ -1,54 +1,53 @@
 # kara-ml
 
-模型的下載、選擇與執行。上層只看到 `MlEngine`。
+Downloads, selects and runs models. Layers above see only `MlEngine`.
 
-## 介面
+## Interface
 
-- `detect_hardware(dir)`、`recommend_tier`：CPU、RAM、GPU（nvidia-smi，沒有就視為無 GPU）、磁碟空間與建議等級。
-- `ModelStore`：讀 `workers/ml/models.json`（建置時內嵌；`<models>/models.json` 可覆寫）與 `assets/native_models.json`。
-  下載可續傳、驗 SHA-256、支援 Hugging Face 鏡像、可取消、可刪除。
-- `Router`：依 `ModelTier` 為每個工作選引擎，失敗時改用下一個。需在 Tokio runtime 內建立。
-  - `WorkerEngine`：以 uv 安裝 Python 環境到 `<data>/worker-env`（CPU 版 PyTorch 依 `workers/ml/torch-cpu.txt` 核對雜湊），用 JSON-lines 與 worker 溝通；
-    當掉會重啟（間隔遞增），閒置會結束以釋放顯示記憶體。
-  - `NativeEngine`（feature `native`）：不需要 Python。分離、音高、音符、對齊；辨識品質標為 `Basic`，不分和聲。
-    四分鐘的歌最多用約 2.4 GB 記憶體，閒置一分鐘後放掉模型。`native/graph.rs` 在載入時把分離模型的注意力拆成十份依序算，
-    結果相同；`native/models.rs` 的 `load` 說明其餘設定為什麼不能用 ONNX Runtime 的預設值（會用到 17 GB）。
-- 執行工作時不下載任何東西。`needs(工作)` 回傳缺少的必要項目、只會改善結果的項目，以及已安裝的模型能否代替；
-  缺少必要項目時工作回 `ModelMissing`。`permit(ids)` 記下使用者同意的項目（`<models>/permitted.json`），`install(ids)` 下載。
-- `TaskCtx::installed_only`：缺少慣用模型時，改用任何做得到的已安裝模型。
-- 下載辨識模型時一併下載對時模型；`Max` 等級再加上 `second_opinions`，對時取多個模型的中位數。
-- `ModelSettings.split_backing = false`：不下載也不使用主唱／和聲模型，`lead` 等於完整人聲。
-- 資料夾在 FAT／exFAT 磁碟時，uv 的 Python 改裝在使用者資料夾，因為那些格式不支援連結。
-- `TitleReader`（`MlEngine::read_title`）：用 Qwen3.5-2B 從影片標題、上傳者、檔名、標籤、說明讀出歌名、歌手與搜尋字詞。
-  - 由 llama.cpp 的 `llama-server` 執行，只聽 `127.0.0.1` 的隨機埠，每次啟動產生新的金鑰。閒置 90 秒或程式結束時關閉。
-  - GPU 有空就用 GPU，沒有歌在等就立即釋放；忙碌時改用 CPU，不排隊。
-  - `expect()` 先載入模型並送一次固定的提示。別的工作要用 GPU 時（`GpuGate::wanted`）立刻讓出，改在 CPU 待命，最久 10 分鐘。
-  - 載入與準備最多 90 秒，之後每題最多 15 秒；逾時就中斷連線，伺服器隨之停止這一題。
-  - CPU 上最多用一半的實體核心，Windows 上以低於標準的優先權執行，把運算留給播放。
-  - 輸入都有長度上限。輸入文字裡找不到的名稱一律丟掉；輸出只用來搜尋與建議名稱。
-  - 沒安裝（1.3 GB）、失敗或關閉（`ModelSettings.read_titles`）時由呼叫端改用規則。
-- 語言偵測（`Manifest::lid_model`）：選了粵語和其他語言，或所選的多種語言都沒有會判斷語言的辨識模型時，
-  需要 FireRedLID（`High`）；否則用 Qwen3-ASR（`Basic`）。只選一種語言時不需要。
-  FireRedLID 已安裝時一律優先。
-- `if_installed`（models.json）：粵語在 FireRedASR2 已安裝時用它，否則用 Qwen3-ASR，不為粵語下載。
-- 分不出主唱與和聲時（`no_lead`，獨唱也常見）`lead` 等於完整人聲，不代表合唱。
-- ffmpeg 與 worker 解碼只開本機檔案，格式與長度上限和 kara-media 相同。
-- `GpuGate`：GPU 工作排隊，等到有足夠的顯示記憶體；不會關閉別的程式。
-- `TaskCtx`：進度、等待 GPU、準備步驟與取消。
+- `detect_hardware(dir)`, `recommend_tier`: CPU, RAM, GPU (nvidia-smi; without it there is considered to be no GPU), disk space and the recommended tier.
+- `ModelStore`: reads `workers/ml/models.json` (embedded at build time; `<models>/models.json` can override it) and `assets/native_models.json`.
+  Downloads resume, are verified with SHA-256, support a Hugging Face mirror, and can be canceled and deleted.
+- `Router`: picks an engine for each task by `ModelTier` and falls back to the next one on failure. Must be created inside a Tokio runtime.
+  - `WorkerEngine`: installs a Python environment with uv into `<data>/worker-env` (CPU PyTorch is hash-checked against `workers/ml/torch-cpu.txt`) and talks to the worker over JSON lines;
+    it restarts after a crash (with increasing intervals) and exits when idle to free video memory.
+  - `NativeEngine` (feature `native`): needs no Python. Separation, pitch, notes and alignment; transcription quality is marked `Basic`, and it does not split backing vocals.
+    A four-minute song uses at most about 2.4 GB of memory, and models are released after one idle minute. `native/graph.rs` splits the separation model's attention into ten parts at load time and computes them in turn,
+    with identical results; `load` in `native/models.rs` explains why the other settings cannot use the ONNX Runtime defaults (which would use 17 GB).
+- Running a task downloads nothing. `needs(work)` returns the missing required items, the items that would only improve the result, and whether installed models can stand in;
+  a task with a required item missing returns `ModelMissing`. `permit(ids)` records the items the user agreed to (`<models>/permitted.json`), and `install(ids)` downloads them.
+- `TaskCtx::installed_only`: when the usual model is missing, use any installed model that can do the job.
+- Downloading a transcription model also downloads the alignment models; the `Max` tier adds `second_opinions`, and alignment takes the median of several models.
+- `ModelSettings.split_backing = false`: the lead/backing vocals model is neither downloaded nor used, and `lead` equals the full vocals.
+- When the data folder is on a FAT or exFAT disk, uv's Python is installed in the user's folder instead, because those formats do not support links.
+- `TitleReader` (`MlEngine::read_title`): uses Qwen3.5-2B to read the song title, artist and search terms from the video title, uploader, file name, tags and description.
+  - Run by llama.cpp's `llama-server`, which listens only on a random port on `127.0.0.1`, with a new key on every start. It is shut down after 90 idle seconds or when the program exits.
+  - Uses the GPU when it is free and releases it right away when no song is waiting; when the GPU is busy it uses the CPU instead of queuing.
+  - `expect()` loads the model ahead of time and sends a fixed prompt once. When another task wants the GPU (`GpuGate::wanted`) it yields immediately and stands by on the CPU for up to 10 minutes.
+  - Loading and preparation get at most 90 seconds, then each question at most 15 seconds; on timeout the connection is cut and the server stops that question.
+  - On the CPU it uses at most half of the physical cores and, on Windows, runs below normal priority, leaving the computing power for playback.
+  - All inputs have length limits. Names that cannot be found in the input text are always discarded; the output is only used to search and suggest names.
+  - When it is not installed (1.3 GB), fails or is turned off (`ModelSettings.read_titles`), the caller uses rules instead.
+- Language detection (`Manifest::lid_model`): FireRedLID (`High`) is needed when Cantonese and other languages are selected, or when several languages are selected and none of their transcription models can tell the language;
+  otherwise Qwen3-ASR (`Basic`) is used. It is not needed when only one language is selected. An installed FireRedLID always takes priority.
+- `if_installed` (models.json), applied at the `Max` tier: Cantonese uses FireRedASR2 when it is installed and Qwen3-ASR otherwise; it is not downloaded just for Cantonese.
+- When lead and backing vocals cannot be told apart (`no_lead`, also common for solo singing), `lead` equals the full vocals; it does not mean a choir.
+- ffmpeg and the worker's decoder open only local files, with the same format and length limits as kara-media.
+- `GpuGate`: queues GPU jobs until there is enough video memory; it never closes other programs.
+- `TaskCtx`: progress, waiting for the GPU, preparation steps and cancellation.
 
-環境變數：`KARAOKE_WORKER_DIR`（改用這份 worker 原始碼）、`KARAOKE_WORKER_PYTHON`（改用這個 Python，不安裝）、
-`KARAOKE_ORT_DYLIB`（指定 ONNX Runtime）、`UV_CACHE_DIR`。
+Environment variables: `KARAOKE_WORKER_DIR` (use this copy of the worker source), `KARAOKE_WORKER_PYTHON` (use this Python, without installing),
+`KARAOKE_ORT_DYLIB` (the ONNX Runtime to load), `UV_CACHE_DIR`.
 
-## 測試
+## Tests
 
     cargo test -p kara-ml
-    # 真的模型，會下載到 KARAOKE_MODELS（約 2 GB）
+    # Real models, downloaded to KARAOKE_MODELS (about 2 GB)
     cargo test -p kara-ml --test native_models -- --ignored --nocapture
 
-## 已知限制
+## Known limits
 
-- 顯示記憶體只看 NVIDIA；其他 GPU 會走 CPU。
-- `llama-server` 只在 Windows x64 執行過；Linux、macOS、Windows ARM 的檔案只核對過雜湊與內容清單。
-- ONNX Runtime 在同一個程序只能載入一次，更新後要重啟。
-- 原生辨識（Omnilingual CTC 1B v2）對舊錄音、合唱常常認不出字；沒有收錄的字依前後字內插時間。
-- 不用 v1：對歌聲大多只輸出空白，全精度版也一樣。
+- Video memory is read only for NVIDIA; other GPUs fall back to the CPU.
+- `llama-server` has only been run on Windows x64; the Linux, macOS and Windows ARM files have only been checked by hash and content list.
+- ONNX Runtime can be loaded only once per process, so an update needs a restart.
+- Native transcription (Omnilingual CTC 1B v2) often fails to recognize words in old recordings and choirs; words it did not catch get times interpolated from the words around them.
+- v1 is not used: on singing it mostly outputs only blanks, and so does the full precision version.

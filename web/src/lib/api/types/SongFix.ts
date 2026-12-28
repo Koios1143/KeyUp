@@ -2,18 +2,20 @@
 import type { SongReview } from "./SongReview";
 
 /**
- * GET /songs/{id}/review：曲庫裡的歌目前的歌名、歌手與歌詞，用來修正「歌詞不對」。
+ * GET /songs/{id}/review: the current title, artist and lyrics of a library song, used to fix
+ * "wrong lyrics".
  */
 export type SongFix = { review: SongReview, 
 /**
- * 歌詞有手動修正過，換歌詞時會失去。要先告訴使用者，再以 `discard_edits: true` 送出。
+ * The lyrics have been edited by hand, and changing lyrics would lose the edits. Tell the
+ * user first, then send with `discard_edits: true`.
  */
 edited: boolean, 
 /**
- * 可以回到上一次修正之前。
+ * Can go back to before the last fix.
  */
 can_undo: boolean, 
 /**
- * 還在進行的修正。
+ * A fix that is still running.
  */
 job_id?: string | null, };

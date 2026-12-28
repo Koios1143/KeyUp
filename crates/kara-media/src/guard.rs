@@ -1,8 +1,8 @@
 //! A small HTTP proxy on this computer that only lets connections to the public internet through.
 //!
-//! An address that was checked can still redirect elsewhere, and a name can resolve differently the second time.
-//! Programs that follow links on their own (yt-dlp) go through here, so every connection is checked, and it is made to
-//! the very address that was checked.
+//! An address that was checked can still redirect elsewhere, and a name can resolve differently the
+//! second time. Programs that follow links on their own (yt-dlp) go through here, so every
+//! connection is checked, and it is made to the very address that was checked.
 
 use crate::error::{MediaError, Result};
 use crate::net::{public_addrs, split_proxy};
@@ -76,7 +76,8 @@ async fn read_head(c: &mut TcpStream) -> Result<(String, Vec<u8>)> {
         loop {
             if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
                 let rest = buf.split_off(end + 4);
-                let head = String::from_utf8(buf).map_err(|_| MediaError::invalid("request is not text"))?;
+                let head = String::from_utf8(buf)
+                    .map_err(|_| MediaError::invalid("request is not text"))?;
                 return Ok((head, rest));
             }
             if buf.len() > MAX_HEAD {
@@ -87,12 +88,17 @@ async fn read_head(c: &mut TcpStream) -> Result<(String, Vec<u8>)> {
             }
         }
     };
-    tokio::time::timeout(PATIENCE, read).await.map_err(|_| MediaError::new(ErrorCode::Offline, "no request"))?
+    tokio::time::timeout(PATIENCE, read)
+        .await
+        .map_err(|_| MediaError::new(ErrorCode::Offline, "no request"))?
 }
 
 async fn dial(to: impl tokio::net::ToSocketAddrs) -> Result<TcpStream> {
     let failed = |e: String| MediaError::new(ErrorCode::Offline, format!("connection failed: {e}"));
-    let c = tokio::time::timeout(PATIENCE, TcpStream::connect(to)).await.map_err(|_| failed("timed out".into()))?.map_err(|e| failed(e.to_string()))?;
+    let c = tokio::time::timeout(PATIENCE, TcpStream::connect(to))
+        .await
+        .map_err(|_| failed("timed out".into()))?
+        .map_err(|e| failed(e.to_string()))?;
     let _ = c.set_nodelay(true);
     Ok(c)
 }
@@ -105,8 +111,16 @@ async fn serve(mut c: TcpStream, rules: &Rules) -> Result<()> {
             Ok(())
         }
         Err(e) => {
-            let status = if e.code == ErrorCode::InvalidInput { format!("403 {REFUSED}") } else { "502 Connection-Failed".into() };
-            c.write_all(format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes()).await?;
+            let status = if e.code == ErrorCode::InvalidInput {
+                format!("403 {REFUSED}")
+            } else {
+                "502 Connection-Failed".into()
+            };
+            c.write_all(
+                format!("HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await?;
             let _ = c.shutdown().await;
             Err(e)
         }
@@ -117,9 +131,12 @@ async fn serve(mut c: TcpStream, rules: &Rules) -> Result<()> {
 async fn forward(c: &mut TcpStream, rules: &Rules, head: &str, rest: &[u8]) -> Result<TcpStream> {
     let bad = || MediaError::invalid("malformed request");
     let (line, headers) = head.split_once("\r\n").ok_or_else(bad)?;
-    let [method, target, version] = line.split(' ').collect::<Vec<_>>()[..] else { return Err(bad()) };
+    let [method, target, version] = line.split(' ').collect::<Vec<_>>()[..] else {
+        return Err(bad());
+    };
     let tunnel = method == "CONNECT";
-    let url = Url::parse(&if tunnel { format!("http://{target}") } else { target.to_owned() }).map_err(|_| bad())?;
+    let url = Url::parse(&if tunnel { format!("http://{target}") } else { target.to_owned() })
+        .map_err(|_| bad())?;
     if url.scheme() != "http" {
         return Err(bad());
     }
@@ -138,13 +155,26 @@ async fn forward(c: &mut TcpStream, rules: &Rules, head: &str, rest: &[u8]) -> R
         None => dial(&addrs[..]).await?,
         Some((host, port, _)) => dial((host.as_str(), *port)).await?,
     };
-    let login = rules.upstream.as_ref().and_then(|u| u.2.as_ref()).map(|l| format!("Proxy-Authorization: {l}\r\n")).unwrap_or_default();
+    let login = rules
+        .upstream
+        .as_ref()
+        .and_then(|u| u.2.as_ref())
+        .map(|l| format!("Proxy-Authorization: {l}\r\n"))
+        .unwrap_or_default();
     if tunnel {
         if !direct {
-            there.write_all(format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{login}\r\n").as_bytes()).await?;
+            there
+                .write_all(
+                    format!("CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n{login}\r\n")
+                        .as_bytes(),
+                )
+                .await?;
             let (answer, early) = read_head(&mut there).await?;
             if answer.split(' ').nth(1) != Some("200") {
-                return Err(MediaError::new(ErrorCode::Offline, "the proxy refused the connection"));
+                return Err(MediaError::new(
+                    ErrorCode::Offline,
+                    "the proxy refused the connection",
+                ));
             }
             c.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await?;
             c.write_all(&early).await?;
@@ -160,7 +190,10 @@ async fn forward(c: &mut TcpStream, rules: &Rules, head: &str, rest: &[u8]) -> R
     let mut out = format!("{method} {path} {version}\r\n");
     for h in headers.split("\r\n").filter(|h| !h.is_empty()) {
         let name = h.split(':').next().unwrap_or_default();
-        if !["connection", "proxy-connection", "proxy-authorization", "keep-alive"].iter().any(|n| name.eq_ignore_ascii_case(n)) {
+        if !["connection", "proxy-connection", "proxy-authorization", "keep-alive"]
+            .iter()
+            .any(|n| name.eq_ignore_ascii_case(n))
+        {
             out += h;
             out += "\r\n";
         }
@@ -200,13 +233,26 @@ mod tests {
         let (open, seen) = site(format!("302 Found\r\nLocation: http://{secret}/admin"), "").await;
         let g = Guard::with(None, vec![open, good]).await.unwrap();
         let c = crate::net::client(Some(&g.url())).unwrap();
-        assert_eq!(c.get(format!("http://{good}/a?b=c")).send().await.unwrap().text().await.unwrap(), "hello");
+        assert_eq!(
+            c.get(format!("http://{good}/a?b=c")).send().await.unwrap().text().await.unwrap(),
+            "hello"
+        );
         let r = c.get(format!("http://{open}/")).send().await.unwrap();
         assert_eq!((r.status().as_u16(), seen.load(Relaxed), hits.load(Relaxed)), (403, 1, 0));
         // Tunnels, names and other spellings of the same address.
-        for host in [secret.to_string(), format!("localhost:{}", secret.port()), format!("127.1:{}", secret.port()), format!("[::ffff:127.0.0.1]:{}", secret.port()), "192.168.1.1:443".into(), "169.254.169.254:80".into(), "router.lan:80".into()] {
+        for host in [
+            secret.to_string(),
+            format!("localhost:{}", secret.port()),
+            format!("127.1:{}", secret.port()),
+            format!("[::ffff:127.0.0.1]:{}", secret.port()),
+            "192.168.1.1:443".into(),
+            "169.254.169.254:80".into(),
+            "router.lan:80".into(),
+        ] {
             let mut s = TcpStream::connect(g.addr).await.unwrap();
-            s.write_all(format!("CONNECT {host} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes()).await.unwrap();
+            s.write_all(format!("CONNECT {host} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
             let (head, _) = read_head(&mut s).await.unwrap();
             assert!(head.starts_with(&format!("HTTP/1.1 403 {REFUSED}")), "{host}: {head}");
         }
@@ -232,7 +278,9 @@ mod tests {
         let up = l.local_addr().unwrap();
         let seen = tokio::spawn(async move {
             let mut heads = vec![];
-            for answer in ["HTTP/1.1 200 OK\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"] {
+            for answer in
+                ["HTTP/1.1 200 OK\r\n\r\n", "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"]
+            {
                 let (mut c, _) = l.accept().await.unwrap();
                 heads.push(read_head(&mut c).await.unwrap().0);
                 c.write_all(answer.as_bytes()).await.unwrap();
@@ -240,14 +288,22 @@ mod tests {
             heads
         });
         let g = Guard::start(Some(&format!("http://me:p%40ss@{up}"))).await.unwrap();
-        let ask = async |text: &str| { let mut s = TcpStream::connect(g.addr).await.unwrap(); s.write_all(text.as_bytes()).await.unwrap(); read_head(&mut s).await.unwrap().0 };
+        let ask = async |text: &str| {
+            let mut s = TcpStream::connect(g.addr).await.unwrap();
+            s.write_all(text.as_bytes()).await.unwrap();
+            read_head(&mut s).await.unwrap().0
+        };
         assert!(ask("CONNECT 10.0.0.1:443 HTTP/1.1\r\n\r\n").await.contains("403"));
         assert!(ask("CONNECT example.com:443 HTTP/1.1\r\n\r\n").await.contains(" 200 "));
         assert!(ask("GET http://example.com/a HTTP/1.1\r\nHost: example.com\r\nProxy-Authorization: Basic x\r\n\r\n").await.contains(" 200 "));
         let heads = seen.await.unwrap();
         let login = "Proxy-Authorization: Basic bWU6cEBzcw==\r\n";
         assert!(heads[0].starts_with("CONNECT example.com:443 ") && heads[0].contains(login));
-        assert!(heads[1].starts_with("GET http://example.com/a ") && heads[1].contains(login) && !heads[1].contains("Basic x"));
+        assert!(
+            heads[1].starts_with("GET http://example.com/a ")
+                && heads[1].contains(login)
+                && !heads[1].contains("Basic x")
+        );
         assert!(Guard::start(Some("socks5://127.0.0.1:1")).await.is_err());
     }
 }

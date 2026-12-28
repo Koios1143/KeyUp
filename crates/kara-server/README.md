@@ -1,143 +1,143 @@
 # kara-server
 
-REST、WebSocket、房間、帳號、成績與靜態檔。執行檔 `karaoke-server`；函式庫 `kara_server::run(ServerConfig) -> ServerHandle` 供桌面程式內嵌。
+REST, WebSocket, rooms, accounts, scores and static files. The executable is `karaoke-server`; the library's `kara_server::run(ServerConfig) -> ServerHandle` is what the desktop app embeds.
 
-## 示範模式（前端開發用這個）
+## Demo mode (use this for frontend development)
 
 ```powershell
-karaoke-server.exe --demo --port 7801 --data .cache/demo-<名稱>
+karaoke-server.exe --demo --port 7801 --data .cache/demo-<name>
 ```
 
-自己編譯：在專案根目錄執行 `cargo run -p kara-server -- --demo --port 7801 --data .cache/demo-<名稱>`。
-除錯版直接從 `web/dist` 讀網頁檔；release 版才會內嵌。
-每個人用自己的 `--port` 和 `--data`，才不會互相影響。
+To build it yourself, run `cargo run -p kara-server -- --demo --port 7801 --data .cache/demo-<name>` in the project root.
+Debug builds read the web files straight from `web/dist`; only release builds embed them.
+Use your own `--port` and `--data` for each developer, so that they do not affect each other.
 
-| 旗標 | 用途 |
+| Flag | Purpose |
 |---|---|
-| `--demo` | 12 首合成歌曲（六種語言、合唱、注音、翻譯、衝突）、5 個帳號、三個月的虛構成績、模擬匯入 |
-| `--demo-setup` | 停在首次設定畫面 |
-| `--demo-native` | 模擬原生音訊：伺服器自己送出音高、即時分數與成績，不需要麥克風 |
-| `--dev-proxy http://localhost:5173` | 網頁轉給 Vite，API 留在伺服器 |
+| `--demo` | 12 synthesized songs (six languages, singing together, Zhuyin readings, translations, conflicts), 5 accounts, three months of made-up scores, simulated imports |
+| `--demo-setup` | Stops at the first-time setup screen |
+| `--demo-native` | Simulates native audio: the server sends pitch, live scores and results itself, so no microphone is needed |
+| `--dev-proxy http://localhost:5173` | Web pages go to Vite, the API stays in the server |
 
-- 音檔第一次啟動時在背景合成，一分鐘內完成；完成一首就會收到 `song_updated`，`readiness.playable` 變成 true。有 ffmpeg 時會再產生一半歌曲的背景影片。
-- 帳號：主人（擁有者，無 PIN）、小夜、阿哲、Mina、鎖定測試（PIN 1234）。
-- 第二首歌有 3 個歌詞衝突。匯入網址含 `fail` 會失敗，含 `confirm` 或 `unknown` 會請人核對，搜尋「沒有」回空結果，搜尋 `offline` 回離線錯誤。
-- 資料在 `<data>/demo`，刪掉就會重建。
-- Vite 端設定 `server.proxy = { '/api': { target: 'http://127.0.0.1:7801', ws: true } }`，或反過來用 `--dev-proxy`。
+- The audio files are synthesized in the background on the first start, within a minute; each finished song sends `song_updated`, and `readiness.playable` becomes true. When ffmpeg is available, background videos are then generated for half of the songs.
+- Accounts: 主人 (owner, no PIN), 小夜, 阿哲, Mina, 鎖定測試 (PIN 1234).
+- The second song has 3 lyric conflicts. An import URL containing `fail` fails, one containing `confirm` or `unknown` asks for a check, a search for "沒有" returns no results, and a search for `offline` returns an offline error.
+- The data is in `<data>/demo` and is rebuilt after you delete it.
+- On the Vite side, set `server.proxy = { '/api': { target: 'http://127.0.0.1:7801', ws: true } }`, or go the other way with `--dev-proxy`.
 
-## 用戶端要知道的事
+## What a client needs to know
 
-完整 API 在 `/api/v1/docs` 與 `/api/v1/openapi.json`。以下是型別看不出來的規則。
+The full API is at `/api/v1/docs` and `/api/v1/openapi.json`. The following are rules that the types do not show.
 
-**連線**
-- WebSocket 在 `/api/v1/ws`。加上 `?client=<每個分頁一個隨機字串，8 字以上>`，斷線重連會保留同一個 `member_id`；沒帶時以帳號加裝置類型認人。
-- 關閉碼：4401 憑證無效，要重新登入；4400 Hello 不被接受；4403 被移出房間；4410 房間已關閉。4400、4403、4410 關閉前會先送 `error`，不要自動重連。
-- `room` 給 null 是這台主機的本機房間。從網際網路來的訪客必須給房號。`POST /rooms/{code}/code` 換新房號，裡面的人不受影響。
-- `stage` 只能在主機上，或由成員以上開啟。
-- 房間狀態只保證送達最新一份；音高與即時分數在網路塞住時會丟棄。
-- 存成績時若獲得徽章，房間會收到 `badge_earned`，每個徽章一則，順序早於 `result`。單人練唱的成績（沒有 `room_id`）只送到本人所在的房間。
-- `job` 與 `room_state` 的先後順序不固定。
+**Connecting**
+- The WebSocket is at `/api/v1/ws`. With `?client=<a random string per tab, 8 characters or more>`, a reconnect keeps the same `member_id`; without it, a client is recognized by account plus device kind.
+- Close codes: 4401 the credential is invalid, sign in again; 4400 the Hello was not accepted; 4403 removed from the room; 4410 the room is closed. 4400, 4403 and 4410 send `error` before closing, and the client should not reconnect automatically.
+- A null `room` is the local room of this host. A guest coming from the internet must give a room code. `POST /rooms/{code}/code` issues a new room code without affecting the people inside.
+- `stage` can be opened only on the host, or by a member or higher.
+- Only delivery of the latest room state is guaranteed; pitch and live scores are dropped when the network is congested.
+- If saving a score earns badges, the room receives `badge_earned`, one message per badge, before `result`. The score of solo practice (no `room_id`) is sent only to the room that the singer is in.
+- The order of `job` and `room_state` is not fixed.
 
-**待唱清單**
-- `room_state` 帶最近 30 筆 `history`。移除、清空、換序可以用 `undo_queue` 復原。
-- `Room.party` 是派對規則，設定改變時立即廣播。
-- 點歌失敗的代碼：`queue_duplicate`、`queue_limit`、`queue_full`、`queue_locked`、`song_not_ready`。
+**Queue**
+- `room_state` carries the last 30 `history` entries. Removing, clearing and reordering can be undone with `undo_queue`.
+- `Room.party` holds the party rules and is broadcast as soon as the settings change.
+- Error codes for a failed request to add a song: `queue_duplicate`, `queue_limit`, `queue_full`, `queue_locked`, `song_not_ready`.
 
-**線上房間**
-- `set_member` 不帶 `member_id` 就是自己。主持人能排別人的順序、關別人的麥克風，不能替別人開。
-- `remove_member`：五分鐘內不能再加入，以帳號與重連碼認人。沒有帳號的訪客換一個分頁仍進得來。
-- `close_room` 只能用在線上房間。房間數量達上限時回 `room_limit`。
-- `pitch` 與 `live` 的 `member_id` 是送出的人；主機的原生音訊為 null。
-- `ServerInfo.ice_servers` 只有不需要密碼的項目。完整清單在 `welcome.ice_servers`，只給登入後進到線上房間的人。
+**Online rooms**
+- `set_member` without `member_id` means yourself. The room host can reorder other people's songs and turn off their microphones, but cannot turn them on for them.
+- `remove_member`: the person cannot rejoin for five minutes and is recognized by account and reconnect code. A guest without an account can still get in from another tab.
+- `close_room` works only on online rooms. When the number of rooms reaches the limit, `room_limit` is returned.
+- The `member_id` of `pitch` and `live` is the sender's; it is null for the host's native audio.
+- `ServerInfo.ice_servers` lists only entries that need no password. The full list is in `welcome.ice_servers`, given only to people who have signed in and entered an online room.
 
-**播放**
-- 流程：`idle → ready`（4 秒，或收到 `play`）`→ singing → result`（`party.show_result_ms`）`→` 下一首。準備中按 `pause` 會取消自動開始。
-- 本機房間的 `room.host` 就是負責發出聲音的舞台。`host` 不是自己時只顯示畫面，不要播放聲音。`ServerInfo.native_audio` 為 true 時，任何網頁都不播放聲音。
-- 舞台每秒送 `position`。`playing: false` 代表還在載入或緩衝：只修正位置，不會變成暫停。使用者按暫停要送 `pause`。舞台自己的播放位置與 `transport` 差 500 ms 以上才需要跳轉。
-- 線上模式各自播放，以伺服器時鐘為準。所有參加者都送出 `finished`，或第一份之後 6 秒，就公布成績。
-- `chain` 模式的延後時間從 `GET /rooms/{code}/chain` 取得：依 `order` 累加每個人的 `latency_ms`（未回報時以 120 ms 計）。
-- `finished` 的成績由伺服器補上歌手、Key、個人最佳並存檔，不必再呼叫 `POST /performances`。
+**Playback**
+- Flow: `idle → ready` (4 seconds, or on `play`) `→ singing → result` (`party.show_result_ms`) `→` next song. `pause` while getting ready cancels the automatic start.
+- In the local room, `room.host` is the stage responsible for producing sound. When `host` is not you, only show the picture and do not play sound. When `ServerInfo.native_audio` is true, no web page plays sound.
+- The stage sends `position` every second. `playing: false` means it is still loading or buffering: it only corrects the position and does not turn into a pause. When the user presses pause, send `pause`. The stage needs to seek only when its own playback position differs from `transport` by 500 ms or more.
+- In online mode, everyone plays on their own, following the server clock. The scores are published when all participants have sent `finished`, or 6 seconds after the first one.
+- In `chain` mode, get the delay from `GET /rooms/{code}/chain`: add up each person's `latency_ms` in `order` (120 ms when not reported).
+- For scores sent with `finished`, the server fills in the singer, key and personal best and saves them, so there is no need to call `POST /performances`.
 
-**原生音訊**
-- `POST /audio/calibrate` 量目前的裝置且信心 ≥ 0.5 時，伺服器會自動存入 `audio.round_trip_ms`。請求指定了別的裝置時只回傳結果，由用戶端連同裝置一起 `PATCH /settings`。
-- 喇叭斷線又沒有替代裝置時，歌曲會暫停並送出 `error`（`audio_device_unavailable`）。裝置回來後按播放繼續，不會自動出聲。
-- 音檔有問題但仍能播放時送出 `error`（`unsupported_format`）。
+**Native audio**
+- When `POST /audio/calibrate` measures the current device with a confidence of at least 0.5, the server saves the value to `audio.round_trip_ms` automatically. When the request names a different device, the result is only returned, and the client sends it together with the device in `PATCH /settings`.
+- When the speaker disconnects and there is no substitute device, the song pauses and `error` (`audio_device_unavailable`) is sent. After the device returns, press play to continue; sound does not start by itself.
+- When an audio file has a problem but can still play, `error` (`unsupported_format`) is sent.
 
-**麥克風效果**
-- `set_mic_fx`、`set_mic_gain`：正在用這支麥克風的人，或能管理房間的人才能送；超出範圍的值會被限制。結果在 `room_state` 的 `mics`，拉滑桿時建議每 50 ms 最多送一次。
-- 歌手設定了 `singer.fx` 時，從準備到唱完套用到他的麥克風，之後還原。這段時間他自己的調整會存進 `singer.fx`；別人的調整只到這首歌結束。
-- 手機當麥克風時，`mics` 多一支 `phone-<member_id>`，狀態在 `phone_mics`，不寫進設定。`set_phone_mic` 的 `speaker`（預設關閉）由本人或能管理房間的人切換，`muted` 只有後者能改。沒有原生音訊時切換喇叭會收到 `feature_disabled`。
-- 其他情況的調整就是麥克風本身的設定，幾秒內寫進設定檔。線上房間沒有共用麥克風，由各自的瀏覽器套用 `singer.fx`。
+**Microphone effects**
+- `set_mic_fx` and `set_mic_gain` can be sent only by the person using that microphone or someone who can manage the room; out-of-range values are clamped. The result is in `mics` of `room_state`. While a slider is being dragged, send at most once every 50 ms.
+- When a singer has `singer.fx` set, it is applied to their microphone from getting ready until the song ends, then restored. Their own adjustments during this time are saved to `singer.fx`; other people's adjustments last only until this song ends.
+- With a phone as a microphone, `mics` gains a `phone-<member_id>` entry, its state is in `phone_mics`, and it is not written to the settings. The `speaker` of `set_phone_mic` (off by default) is switched by the person or someone who can manage the room; `muted` can be changed only by the latter. Without native audio, switching the speaker gets `feature_disabled`.
+- In other cases, an adjustment is the setting of the microphone itself and is written to the settings file within a few seconds. Online rooms have no shared microphones, so each browser applies `singer.fx` itself.
 
-- 音量與裝置狀態在 `GET /audio/status`，`levels` 是每支麥克風的即時音量。
+- Volume and device status are at `GET /audio/status`; `levels` is the live volume of each microphone.
 
-**帳號**
-- `ProfileStats.xp` 是目前這一級累積的量，`xp_next_level` 是這一級需要的量，兩者相除就是進度。
-- 訪客帶著自己的憑證呼叫 `POST /profiles` 會就地變成成員，成績保留。
-- 不評分的演唱不留紀錄，也沒有經驗值。同意錄音的人例外：會有一筆 `score` 為 null 的紀錄，讓錄音有地方附加。
-- 誰會被錄音見 `docs/CONTRACTS.md` 的「Recording consent and deletion, feature switches」，規則在 `src/recording.rs`。麥克風之間的串音無法分開：站得很近時，別人的聲音仍可能進到同意者的麥克風。
-- `GET /songs/{id}/leaderboard?since=<毫秒>` 只算這個時間之後的成績。
-- 演唱紀錄列表的 `score.trace` 是空的，單筆查詢才有。
-- 沒有 PIN 的擁有者只能在主機上登入。
-- 來源、房號、核准、PIN、播放權限與各種數量上限，見 `docs/CONTRACTS.md` 的「Origins, accounts and permissions」。
+**Accounts**
+- `ProfileStats.xp` is the amount collected within the current level and `xp_next_level` is the amount this level needs; dividing them gives the progress.
+- When a guest calls `POST /profiles` with their own credential, they become a member in place and keep their scores.
+- Unscored singing leaves no record and earns no experience points. The exception is people who consented to recording: they get a record with a null `score`, so that the recording has something to attach to.
+- For who gets recorded, see "Recording consent and deletion, feature switches" in `docs/CONTRACTS.md`; the rules are in `src/recording.rs`. Bleed between microphones cannot be separated: when people stand close together, other voices can still reach the microphone of a person who consented.
+- `GET /songs/{id}/leaderboard?since=<milliseconds>` counts only scores after that time.
+- `score.trace` is empty in the list of performance records; only the query for a single record has it.
+- An owner without a PIN can sign in only on the host.
+- For origins, room codes, approval, PINs, playback permissions and the various count limits, see "Origins, accounts and permissions" in `docs/CONTRACTS.md`.
 
-**匯入**
-- YouTube 與 Bilibili 以外的網站、主機上的檔案路徑，只有擁有者能匯入。`party.can_import` 不允許時，匯入、上傳與解析網址都收到 `forbidden`。數量限制只套用在訪客。
-- `POST /import/resolve?detail=true` 會展開播放清單；`POST /imports/batch` 一次送多首，無法匯入的項目會變成一筆失敗的工作。
-- `mode: "simple"` 只有音樂、影片與歌詞，不跑模型也不評分。`temporary: true` 是一次性點歌，24 小時後刪除，不留紀錄。
-- 新歌要由匯入的人或擁有者核對後才進歌曲庫（`import.confirm`：`always`、`unsure`、`never`）。內容在 `ImportJob.review`，處理不會停下來等。
-  `POST /imports/{id}/confirm`、`POST /imports/confirm`（多首）、`POST /imports/{id}/search`（手動找歌詞）。訪客只收得到自己那一份 `review`。
-- 曲庫裡的歌歌詞不對時：`GET /songs/{id}/review`、`POST /songs/{id}/lyrics/search`、`/fix`、`/fix/undo`，內容與匯入確認相同，限成員與擁有者。
-  新歌詞完成前仍唱原本的，有人正在唱時等唱完才換。訪客只能用 `/report` 回報，歌會列在「待檢查」。
-  修正一律在存放歌曲的這台電腦處理，不交給運算主機。
-  沒核對的歌不在 `/songs`，但仍可用編號讀取、加入待唱清單。`DELETE /imports/{id}` 會連同沒核對的歌一起刪除；歌在待唱清單或播放中時回 `conflict`。
-- 由運算主機處理的歌在現場這台核對：主機只轉交內容，`compute/remote.rs` 保存答案，連不上時稍後再送。
-- `needs_info` 有值時可用 `POST /imports/{id}/info` 補上歌名；工作不會停下來等。
-- 大檔案與 `.kara` 用 `/uploads/resumable` 分段上傳，斷線後從伺服器回報的位置接續。
-- `POST /imports/{id}/retry` 可帶 `mode` 或 `local: true`（改在這台處理）。
+**Importing**
+- Only the owner can import from sites other than YouTube and Bilibili, or from file paths on the host. When `party.can_import` does not allow it, importing, uploading and resolving a URL all get `forbidden`. The count limits apply only to guests.
+- `POST /import/resolve?detail=true` expands a playlist; `POST /imports/batch` submits several songs at once, and an item that cannot be imported becomes a failed job.
+- `mode: "simple"` has only the music, video and lyrics, runs no models and is not scored. `temporary: true` is a one-time song, deleted after 24 hours with no record left.
+- A new song has to be checked by the person who imported it or by the owner before it joins the library (`import.confirm`: `always`, `unsure`, `never`). The content is in `ImportJob.review`, and processing does not stop to wait.
+  `POST /imports/{id}/confirm`, `POST /imports/confirm` (several songs), `POST /imports/{id}/search` (search for lyrics by hand). A guest receives only their own `review`.
+- When the lyrics of a song in the library are wrong: `GET /songs/{id}/review`, `POST /songs/{id}/lyrics/search`, `/fix`, `/fix/undo`. The content is the same as for import confirmation, and they are limited to members and the owner.
+  The old lyrics are sung until the new ones are finished, and if someone is singing the song, the swap waits until they are done. Guests can only report it with `/report`, and the song is then listed under "To check".
+  Fixes are always processed on the computer that stores the song and are not handed to a compute host.
+  Unchecked songs are not in `/songs`, but can still be read by ID and added to the queue. `DELETE /imports/{id}` also deletes the unchecked song; it returns `conflict` when the song is in the queue or playing.
+- A song processed by a compute host is checked on this computer at the venue: the compute host only receives the content, `compute/remote.rs` keeps the answer and sends it later if the connection is down.
+- When `needs_info` has a value, the song name can be supplied with `POST /imports/{id}/info`; the job does not stop to wait.
+- Large files and `.kara` files are uploaded in chunks with `/uploads/resumable`, continuing after a disconnect from the position that the server reports.
+- `POST /imports/{id}/retry` accepts `mode` or `local: true` (process it on this computer instead).
 
-**編輯**：`GET /songs/{id}/chart` 的 `ETag` 是版本。`PUT` 帶 `If-Match` 時，別人已改過就回 409 `conflict`，不覆寫；不帶時直接存。處理衝突（`POST …/conflicts/{cid}`，回應帶新的 `ETag`）與換歌詞（`POST …/lyrics/apply`）相同；換歌詞的工作執行中若有人存檔，工作以 `conflict` 失敗並保留對方的內容。還沒對時的句子把開始與結束都填 0。譜面的 `offset_ms` 原樣存取，用戶端自己加到時間上。
+**Editing**: the `ETag` of `GET /songs/{id}/chart` is the version. When `PUT` carries `If-Match` and someone else has made a change, it returns 409 `conflict` without overwriting; without it, the chart is simply saved. Resolving a conflict (`POST …/conflicts/{cid}`, whose response carries a new `ETag`) and replacing the lyrics (`POST …/lyrics/apply`) work the same way; if someone saves while a lyric replacement job is running, the job fails with `conflict` and keeps their content. For lines that have no timing yet, set both start and end to 0. The chart's `offset_ms` is stored and returned as is, and the client adds it to the times itself.
 
-**檔案**：歌曲檔的網址加 `?v=<任意版本>` 才會永久快取，建議用 `Asset.bytes`。
+**Files**: a song file URL is cached permanently only with `?v=<any version>` added; `Asset.bytes` is a good choice.
 
-## 維護（設定頁）
+## Maintenance (Settings page)
 
-- `GET /tools?check=true` 查新版，`POST /tools/{id}/update` 在背景更新，進度在 `updating`；`rollback` 換回上一版。
-- `GET /storage` 各類檔案的大小，`POST /library/rescan` 重新讀取曲庫，`GET /models/tiers` 各等級使用的模型，`DELETE /models/{id}/download` 停止下載。
-- API 憑證（`/tokens`）只有在 `features.public_api` 開啟時有效，建立時顯示一次。`read` 只能讀取與觀看；`control` 等同成員。擁有者建立的憑證也沒有擁有者權限，也不能管理帳號與憑證。
-- 備份與還原（`/backup`）：格式、PIN 的取捨與兩種還原方式見 docs/CONTRACTS.md「Backup and restore」。`backup.rs` 負責檔案與套用，`api/backup.rs` 負責上傳、確認與設定。每天的備份由 `lib.rs` 的 `maintenance` 每小時檢查一次。資料庫多了和帳號有關的欄位或表格時，要一起加到 `backup.rs`。
+- `GET /tools?check=true` checks for new versions and `POST /tools/{id}/update` updates in the background, with progress in `updating`; `rollback` switches back to the previous version.
+- `GET /storage` gives the size of each kind of file, `POST /library/rescan` reads the library again, `GET /models/tiers` gives the models used by each tier, and `DELETE /models/{id}/download` stops a download.
+- API tokens (`/tokens`) work only when `features.public_api` is on, and are shown once, when created. `read` can only read and watch; `control` is equivalent to a member. A token created by the owner has no owner permissions either, and cannot manage accounts or tokens.
+- Backup and restore (`/backup`): for the format, the trade-off about PINs and the two ways to restore, see "Backup and restore" in docs/CONTRACTS.md. `backup.rs` handles the files and applying them, `api/backup.rs` handles uploading, confirmation and settings. The daily backup is checked every hour by `maintenance` in `lib.rs`. When the database gains account-related columns or tables, add them to `backup.rs` too.
 
-## 運算主機
+## Compute host
 
-沒有顯示卡的電腦可以把製作歌曲交給另一台。在主機開啟 `PATCH /compute/share {"enabled": true}` 並用 `POST /compute/share/code` 取得配對碼，現場電腦以 `POST /compute/host {url, code}` 配對。
+A computer without a graphics card can hand song processing to another one. On the compute host, turn on `PATCH /compute/share {"enabled": true}` and get a pairing code with `POST /compute/share/code`; the computer at the venue pairs with `POST /compute/host {url, code}`.
 
-- 唱歌、清單與手機遙控都在現場電腦上。主機只負責跑模型，完成後把歌曲傳回來。
-- 連不上時工作停在 `waiting_for_host` 並自動重試，也可以用 `retry` 改成簡易模式或在這台處理。上傳與下載都能續傳，重新啟動後繼續。
-- 出門前用 `POST /compute/host/sync {playlist_ids}` 把歌單整份抓到現場電腦。
-- 建議走 Tailscale 之類的私人網路並使用 http 網址：主機的自簽憑證無法由另一台驗證。
-- 重新處理與套用歌詞不會送到主機，只在本機執行。
-- 憑證不會出現在設定回應裡；換網址要重新配對。
+- Singing, the queue and the phone remote all stay on the computer at the venue. The compute host only runs the models and sends each finished song back.
+- When it cannot be reached, a job stays in `waiting_for_host` and retries automatically; `retry` can also switch it to simple mode or process it on this computer. Uploads and downloads can both resume, and continue after a restart.
+- Before going out, use `POST /compute/host/sync {playlist_ids}` to fetch whole playlists to the computer at the venue.
+- A private network such as Tailscale with an http URL is recommended: the self-signed certificate of the compute host cannot be verified by the other computer.
+- Reprocessing and applying lyrics are not sent to the compute host and run only locally.
+- The credential does not appear in settings responses; changing the URL requires pairing again.
 
-## 安裝與對外
+## Installation and outside access
 
-- 首次設定只能在主機上做，或帶 `--headless` 時印在主控台的設定碼。
-- 忘記擁有者的 PIN：在主機執行 `karaoke-server --reset-owner-pin`。
-- 自簽憑證機構每次安裝各自產生，並限制只能簽區域網路位址。安裝步驟在 `GET /api/v1/tls`。
-- 用反向代理對外時設定 `network.public_url`。用純 TCP 通道時一定要加 `--untrusted-loopback`，否則外部連線會被當成主機本人。
-- 反向代理不在本機時要用 `--trusted-proxy <位址>` 列出，否則經過它的人都視為外部。很多人共用的位址（Docker 的閘道、別台電腦上的純 TCP 通道）用 `--shared-address` 標出，一律視為外部。
-- 輪播背景在 `<資料夾>/backgrounds/`，清單是 `list.json`。影片以 FFmpeg 轉成 H.264 的 MP4；沒有 FFmpeg 時 MP4 與 WebM 只讀檔頭、原樣使用，播不出來的由舞台跳過。
-- 只接受 localhost、區網位址、`karaoke.local`、本機名稱與 `public_url` 的 Host；其他名稱用 `--allow-host`。
+- First-time setup can be done only on the host, or with the setup code printed on the console when `--headless` is given.
+- Forgot the owner's PIN: run `karaoke-server --reset-owner-pin` on the host.
+- Each installation generates its own self-signed certificate authority, restricted to signing local network addresses. The installation steps are at `GET /api/v1/tls`.
+- When exposing the server through a reverse proxy, set `network.public_url`. With a raw TCP tunnel, always add `--untrusted-loopback`, or outside connections are treated as the person at the host.
+- A reverse proxy that is not on the same machine must be listed with `--trusted-proxy <address>`, or everyone coming through it is treated as external. Mark addresses shared by many people (the Docker gateway, a raw TCP tunnel on another computer) with `--shared-address`; they are always treated as external.
+- Rotating backgrounds are in `<folder>/backgrounds/`, listed in `list.json`. Videos are converted to H.264 MP4 with FFmpeg; without FFmpeg, only the headers of MP4 and WebM files are read and the files are used as is, and the stage skips any that cannot play.
+- Only a Host of localhost, a local network address, `karaoke.local`, the machine name or that of `public_url` is accepted; allow other names with `--allow-host`.
 
-## 結構
+## Layout
 
-`api/` 路由，`rooms/state.rs` 房間規則（無 I/O），`rooms/outbox.rs` 送出佇列，`services.rs` 與其他模組的邊界，`adapters/` 實際接線，`compute/` 運算主機（`share` 是提供運算的一方，`remote`、`sync` 是使用的一方），`demo/` 示範資料，`security.rs` 來源檢查與身分，`net.rs` 監聽埠與 mDNS。
+`api/` routes, `rooms/state.rs` room rules (no I/O), `rooms/outbox.rs` the send queue, `services.rs` the boundary with other modules, `adapters/` the actual wiring, `compute/` the compute host (`share` is the side that provides compute, `remote` and `sync` the side that uses it), `demo/` demo data, `security.rs` origin checks and identity, `net.rs` listening ports and mDNS.
 
-## 測試
+## Tests
 
 ```powershell
 cargo test -p kara-server
 ```
 
-## 已知限制
+## Known limitations
 
-- Vite 熱更新的 WebSocket 不經過 `--dev-proxy`，由瀏覽器直接連 Vite。
+- The Vite hot reload WebSocket does not go through `--dev-proxy`; the browser connects to Vite directly.

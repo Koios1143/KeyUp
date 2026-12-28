@@ -2,10 +2,10 @@
 import type { LyricOrigin } from "./LyricOrigin";
 
 /**
- * 0–1。低於 0.8 時介面應提示檢查。
+ * 0-1. Below 0.8 the UI should prompt for a check.
  */
 export type ChartQuality = { lyrics: number, timing: number, melody: number, origin: LyricOrigin, needs_review: boolean, 
 /**
- * 尚未處理的歌詞衝突數。
+ * Number of unresolved lyric conflicts.
  */
 conflicts: number, };

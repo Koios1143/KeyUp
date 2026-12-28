@@ -8,7 +8,11 @@ pub(crate) struct Eq {
 }
 impl Eq {
     pub fn new(sr: f32) -> Self {
-        Self { sr, db: [0.0; 3], bands: std::array::from_fn(|i| Biquad::new(Self::design(i, 0.0, sr))) }
+        Self {
+            sr,
+            db: [0.0; 3],
+            bands: std::array::from_fn(|i| Biquad::new(Self::design(i, 0.0, sr))),
+        }
     }
     fn design(i: usize, db: f32, sr: f32) -> Coef {
         match i {
@@ -48,7 +52,11 @@ mod tests {
             gain_to_db(level(&b[24000..], hz) / 0.1)
         };
         for db in [-12.0, -4.0, 6.0, 12.0] {
-            for (t, at, away) in [([db, 0.0, 0.0], 50.0, 3000.0), ([0.0, db, 0.0], 1800.0, 80.0), ([0.0, 0.0, db], 15000.0, 600.0)] {
+            for (t, at, away) in [
+                ([db, 0.0, 0.0], 50.0, 3000.0),
+                ([0.0, db, 0.0], 1800.0, 80.0),
+                ([0.0, 0.0, db], 15000.0, 600.0),
+            ] {
                 assert!((response(t, at) - db).abs() < 0.6, "{t:?} at {at}: {}", response(t, at));
                 assert!(response(t, away).abs() < 0.6, "{t:?} at {away}: {}", response(t, away));
             }

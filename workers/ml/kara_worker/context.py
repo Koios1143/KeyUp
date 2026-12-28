@@ -12,7 +12,9 @@ from .errors import Cancelled
 class Ctx:
     """Pass one per task. `sub` maps a stage onto a slice of the parent's 0-1 range."""
 
-    def __init__(self, emit: Callable[[dict], None] | None = None, cancel: threading.Event | None = None):
+    def __init__(
+        self, emit: Callable[[dict], None] | None = None, cancel: threading.Event | None = None
+    ):
         self._emit, self.cancel_event = emit, cancel or threading.Event()
         self._lo, self._hi, self._last = 0.0, 1.0, [0.0, -1.0]
 
@@ -39,7 +41,14 @@ class Ctx:
     def pulse(self) -> None:
         """Repeats the last progress value."""
         if self._emit:
-            self._emit({"event": "progress", "value": round(max(self._last[1], 0.0), 4), "done": None, "total": None})
+            self._emit(
+                {
+                    "event": "progress",
+                    "value": round(max(self._last[1], 0.0), 4),
+                    "done": None,
+                    "total": None,
+                }
+            )
 
     def event(self, name: str, **data) -> None:
         if self._emit:

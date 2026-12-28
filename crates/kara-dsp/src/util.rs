@@ -17,7 +17,11 @@ pub(crate) fn mean(x: &[f32]) -> f32 {
 }
 pub(crate) fn std_dev(x: &[f32]) -> f32 {
     let m = mean(x);
-    if x.is_empty() { 0.0 } else { (x.iter().map(|v| (v - m) * (v - m)).sum::<f32>() / x.len() as f32).sqrt() }
+    if x.is_empty() {
+        0.0
+    } else {
+        (x.iter().map(|v| (v - m) * (v - m)).sum::<f32>() / x.len() as f32).sqrt()
+    }
 }
 pub(crate) fn median(x: &[f32]) -> f32 {
     if x.is_empty() {

@@ -6,38 +6,42 @@ import type { ReviewLyrics } from "./ReviewLyrics";
 import type { SongGuess } from "./SongGuess";
 
 /**
- * 加入歌曲庫前，請匯入的人核對的內容。聽過之後會更新一次。
+ * What the person importing is asked to check before the song joins the library. Updated once
+ * after listening.
  */
 export type SongReview = { title: string, artist: string, lang: Lang, duration_ms: number, lyrics?: ReviewLyrics | null, 
 /**
- * 其他可以改用的歌詞，最多 12 份。
+ * Other lyrics that can be used instead, at most 12.
  */
 others: Array<LyricCandidate>, guesses: Array<SongGuess>, 
 /**
- * 已經和聽到的內容比對過。
+ * Already compared with what was heard.
  */
 heard: boolean, doubts: Array<Doubt>, 
 /**
- * 上次搜尋歌詞用的關鍵字。
+ * The keywords used for the last lyrics search.
  */
 query: string, 
 /**
- * 可以改用辨識得到的歌詞：以 `candidate: { origin: "model", external_id: "" }` 確認。
+ * The lyrics obtained by recognition can be used instead: confirm with
+ * `candidate: { origin: "model", external_id: "" }`.
  */
 can_transcribe: boolean, 
 /**
- * 可以試聽的原曲在歌曲包裡的檔名。歌還沒有抓到這台電腦時為 null。
+ * File name of the original song in the song package for preview. null while the song has
+ * not been fetched to this computer.
  */
 original?: string | null, 
 /**
- * 匯入的檔案原本的名稱；網址沒有。檔案沒有歌曲資訊時 `title` 與 `artist` 是空的，這裡可以當提示。
+ * The original name of the imported file; URLs have none. When the file has no song
+ * information, `title` and `artist` are empty and this can serve as a hint.
  */
 file_name?: string | null, 
 /**
- * 開始唱的時間；還沒聽過，或沒有人唱時為 null。
+ * When singing starts; null when nothing has been heard yet or nobody sings.
  */
 first_voice_ms?: number | null, 
 /**
- * 見 `Song.duet_model`。只是提議，不影響匯入。
+ * See `Song.duet_model`. Only a suggestion; does not affect the import.
  */
 duet_model?: string | null, };

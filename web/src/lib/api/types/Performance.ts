@@ -5,18 +5,19 @@ import type { VoiceMeta } from "./VoiceMeta";
 
 export type Performance = { id: string, song_id: string, song_title: string, song_artist: string, profile_id?: string | null, part: Part, key: number, rate: number, score?: ScoreResult | null, 
 /**
- * 錄音檔網址。
+ * URL of the recording file.
  */
 recording?: string | null, room_id?: string | null, partners: Array<string>, personal_best: boolean, sung_at: number, 
 /**
- * 同一次演唱的人相同。較早的成績沒有。
+ * The same for people in the same performance. Older scores do not have it.
  */
 take?: string | null, 
 /**
- * 接力時每一句由誰唱，見 `Relay::plan`。
+ * Who sang each line in a relay, see `Relay::plan`.
  */
 relay?: string | null, 
 /**
- * 錄音是沒有伴奏與效果的原聲時，怎麼和歌曲對齊。null 是較早的錄音，伴奏已經混在裡面。
+ * How to align with the song when the recording is the dry voice without backing track and
+ * effects. null is an older recording with the backing track already mixed in.
  */
 voice?: VoiceMeta | null, };

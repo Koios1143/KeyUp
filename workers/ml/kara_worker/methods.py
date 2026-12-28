@@ -27,7 +27,9 @@ def runtime():
         from .runtime import Runtime, torch
 
         n = int(os.environ.get("KARAOKE_THREADS") or 0)
-        torch().set_num_threads(n or max(1, min(12, (os.cpu_count() or 4) * 2 // 3)))  # leave room for playback
+        torch().set_num_threads(
+            n or max(1, min(12, (os.cpu_count() or 4) * 2 // 3))
+        )  # leave room for playback
         _runtime = Runtime()
     return _runtime
 
@@ -40,9 +42,16 @@ def probe(p: dict, ctx: Ctx) -> dict:
     t, cuda = torch(), torch().cuda.is_available()
     free, total = runtime().vram() if cuda else (0, 0)
     return {
-        "torch": t.__version__, "cuda": cuda, "device": t.cuda.get_device_name() if cuda else platform.processor() or platform.machine(),
-        "vram_total_mb": total, "vram_free_mb": free, "worker": __version__, "python": sys.version.split()[0],
-        "models_dir": str(models_dir()), "installed": [m["id"] for m in manifest()["models"] if installed(m["id"])], "loaded": runtime().loaded,
+        "torch": t.__version__,
+        "cuda": cuda,
+        "device": t.cuda.get_device_name() if cuda else platform.processor() or platform.machine(),
+        "vram_total_mb": total,
+        "vram_free_mb": free,
+        "worker": __version__,
+        "python": sys.version.split()[0],
+        "models_dir": str(models_dir()),
+        "installed": [m["id"] for m in manifest()["models"] if installed(m["id"])],
+        "loaded": runtime().loaded,
     }
 
 

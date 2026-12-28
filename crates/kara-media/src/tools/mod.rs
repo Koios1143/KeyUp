@@ -1,7 +1,7 @@
 //! Locates, installs, updates and checks the external programs.
 //!
-//! Each version lives in its own folder and `manifest.json` points at the current one, so an
-//! update is one atomic file replace, works while the old version is running, and can be rolled back.
+//! Each version lives in its own folder and `manifest.json` points at the current one, so an update
+//! is one atomic file replace, works while the old version is running, and can be rolled back.
 
 mod archive;
 pub mod release;
@@ -32,25 +32,57 @@ pub enum Tool {
     /// Node 22+ or Deno, needed by yt-dlp for YouTube. Installs Deno.
     JsRuntime,
     Uv,
+    /// Makes the public link for online rooms. Installed only when the owner asks for a link.
+    Cloudflared,
 }
 
 impl Tool {
     /// What an import from the web uses.
     pub const ONLINE: [Self; 3] = [Self::YtDlp, Self::JsRuntime, Self::Ffmpeg];
-    pub const ALL: [Self; 4] = [Self::YtDlp, Self::Ffmpeg, Self::JsRuntime, Self::Uv];
+    pub const ALL: [Self; 5] =
+        [Self::YtDlp, Self::Ffmpeg, Self::JsRuntime, Self::Uv, Self::Cloudflared];
     pub fn id(self) -> &'static str {
         match self {
             Self::YtDlp => "yt-dlp",
             Self::Ffmpeg => "ffmpeg",
             Self::JsRuntime => "js-runtime",
             Self::Uv => "uv",
+            Self::Cloudflared => "cloudflared",
         }
     }
-    pub fn label(self) -> &'static str { match self { Self::YtDlp => "yt-dlp", Self::Ffmpeg => "FFmpeg", Self::JsRuntime => "Deno", Self::Uv => "uv" } }
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::YtDlp => "yt-dlp",
+            Self::Ffmpeg => "FFmpeg",
+            Self::JsRuntime => "Deno",
+            Self::Uv => "uv",
+            Self::Cloudflared => "cloudflared",
+        }
+    }
     /// Size of the download in December 2026.
     pub fn download_bytes(self) -> f64 {
         let (win, mac) = (cfg!(windows), cfg!(target_os = "macos"));
-        1e6 * match self { Self::YtDlp => if win { 24.0 } else if mac { 56.0 } else { 42.0 }, Self::Ffmpeg => if win { 83.0 } else { 50.0 }, Self::JsRuntime => 44.0, Self::Uv => 16.0 }
+        1e6 * match self {
+            Self::YtDlp => {
+                if win {
+                    24.0
+                } else if mac {
+                    56.0
+                } else {
+                    42.0
+                }
+            }
+            Self::Ffmpeg => {
+                if win {
+                    83.0
+                } else {
+                    50.0
+                }
+            }
+            Self::JsRuntime => 44.0,
+            Self::Uv => 16.0,
+            Self::Cloudflared => release::cloudflared_megabytes(),
+        }
     }
     /// File names searched on PATH, best first.
     fn names(self) -> &'static [&'static str] {
@@ -59,6 +91,23 @@ impl Tool {
             Self::Ffmpeg => &["ffmpeg"],
             Self::JsRuntime => &["deno", "node"],
             Self::Uv => &["uv"],
+            Self::Cloudflared => &["cloudflared"],
+        }
+    }
+    /// Where installers put it although an app started from the desktop does not have that folder
+    /// on PATH.
+    fn places(self) -> &'static [&'static str] {
+        match self {
+            Self::Cloudflared if cfg!(windows) => &[
+                "C:/Program Files (x86)/cloudflared/cloudflared.exe",
+                "C:/Program Files/cloudflared/cloudflared.exe",
+            ],
+            Self::Cloudflared => &[
+                "/opt/homebrew/bin/cloudflared",
+                "/usr/local/bin/cloudflared",
+                "/usr/bin/cloudflared",
+            ],
+            _ => &[],
         }
     }
 }
@@ -107,8 +156,8 @@ pub struct ToolStatus {
 }
 
 impl ToolStatus {
-    /// Nothing has to be downloaded first. Same rule as [`Tools::missing`]: an old copy of the system does not count,
-    /// because ours has to be downloaded instead.
+    /// Nothing has to be downloaded first. Same rule as [`Tools::missing`]: an old copy of the
+    /// system does not count, because ours has to be downloaded instead.
     pub fn usable(&self) -> bool {
         match self.state {
             ToolState::Ready => true,
@@ -123,7 +172,19 @@ mod usable_tests {
     use super::*;
     #[test]
     fn an_old_system_copy_has_to_be_downloaded() {
-        let s = |state, origin| ToolStatus { tool: Tool::YtDlp, state, version: None, path: None, origin, pinned: None, previous: None, detail: None }.usable();
+        let s = |state, origin| {
+            ToolStatus {
+                tool: Tool::YtDlp,
+                state,
+                version: None,
+                path: None,
+                origin,
+                pinned: None,
+                previous: None,
+                detail: None,
+            }
+            .usable()
+        };
         assert!(s(ToolState::Ready, Some(ToolOrigin::System)));
         assert!(!s(ToolState::Outdated, Some(ToolOrigin::System)));
         assert!(s(ToolState::Outdated, Some(ToolOrigin::Managed)));
@@ -194,7 +255,12 @@ pub struct ToolsOptions {
 
 impl Default for ToolsOptions {
     fn default() -> Self {
-        Self { prefer_system: true, proxy: None, origins: Origins::default(), custom: HashMap::new() }
+        Self {
+            prefer_system: true,
+            proxy: None,
+            origins: Origins::default(),
+            custom: HashMap::new(),
+        }
     }
 }
 
@@ -251,7 +317,14 @@ impl Tools {
     }
 
     fn entry(&self, tool: Tool) -> Entry {
-        self.0.manifest.read().unwrap_or_else(|e| e.into_inner()).tools.get(tool.id()).cloned().unwrap_or_default()
+        self.0
+            .manifest
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .tools
+            .get(tool.id())
+            .cloned()
+            .unwrap_or_default()
     }
 
     async fn update_entry(&self, tool: Tool, change: impl FnOnce(&mut Entry)) -> Result<()> {
@@ -264,7 +337,13 @@ impl Tools {
     }
 
     /// Runs the program once and judges its version. Cached until the file changes.
-    async fn probe(&self, tool: Tool, path: &Path, ours: bool, waiting: &(dyn Fn(bool) + Send + Sync)) -> Result<Probe> {
+    async fn probe(
+        &self,
+        tool: Tool,
+        path: &Path,
+        ours: bool,
+        waiting: &(dyn Fn(bool) + Send + Sync),
+    ) -> Result<Probe> {
         let stamp = std::fs::metadata(path).and_then(|m| m.modified()).ok();
         if let Some((s, p)) = self.0.probes.lock().unwrap_or_else(|e| e.into_inner()).get(path)
             && *s == stamp
@@ -276,7 +355,11 @@ impl Tools {
         if r.as_ref().is_err_and(|e| e.code == ErrorCode::FileHeld) {
             return r;
         }
-        self.0.probes.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_owned(), (stamp, r.clone()));
+        self.0
+            .probes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(path.to_owned(), (stamp, r.clone()));
         r
     }
 
@@ -288,7 +371,12 @@ impl Tools {
     async fn system(&self, tool: Tool) -> Option<ToolPath> {
         let mut fallback = None;
         for name in tool.names() {
-            for path in which::which_all(name).into_iter().flatten().take(6) {
+            for path in which::which_all(name)
+                .into_iter()
+                .flatten()
+                .take(6)
+                .chain(tool.places().iter().map(PathBuf::from).filter(|p| p.is_file()))
+            {
                 // Never pick up our own copy or a program from the current directory.
                 if !path.is_absolute() || path.starts_with(&self.0.dir) {
                     continue;
@@ -309,9 +397,18 @@ impl Tools {
         let cur = self.entry(tool).current?;
         let path = self.0.dir.join(&cur.path);
         if !path.is_file() {
-            return Some(Err(MediaError::internal(format!("{} is missing from the tools folder", tool.id()))));
+            return Some(Err(MediaError::internal(format!(
+                "{} is missing from the tools folder",
+                tool.id()
+            ))));
         }
-        Some(Ok(ToolPath { tool, path, outdated: tool == Tool::YtDlp && !ytdlp_is_fresh(&cur.version), version: cur.version, origin: ToolOrigin::Managed }))
+        Some(Ok(ToolPath {
+            tool,
+            path,
+            outdated: tool == Tool::YtDlp && !ytdlp_is_fresh(&cur.version),
+            version: cur.version,
+            origin: ToolOrigin::Managed,
+        }))
     }
 
     /// Starts the tool that would be used and reports whether it runs.
@@ -340,13 +437,20 @@ impl Tools {
             (Some(Ok(m)), _) => Ok(m),
             (_, Some(s)) => Ok(s),
             (Some(Err(e)), None) => Err(e),
-            (None, None) => Err(MediaError::new(ErrorCode::NotFound, format!("{} is not installed", tool.id()))),
+            (None, None) => {
+                Err(MediaError::new(ErrorCode::NotFound, format!("{} is not installed", tool.id())))
+            }
         }
     }
 
     /// Like [`locate`](Self::locate), but installs or updates when missing, broken or outdated.
     /// An outdated copy is still returned when the update is not possible right now.
-    pub async fn ensure(&self, tool: Tool, progress: &ToolProgressFn<'_>, cancel: &CancellationToken) -> Result<ToolPath> {
+    pub async fn ensure(
+        &self,
+        tool: Tool,
+        progress: &ToolProgressFn<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<ToolPath> {
         let have = self.locate(tool).await;
         if let Ok(t) = &have
             && (!t.outdated || t.origin == ToolOrigin::Custom || self.entry(tool).pinned.is_some())
@@ -360,7 +464,8 @@ impl Tools {
         if !matches!(&have, Ok(t) if t.origin == ToolOrigin::Managed) {
             self.0.tried.lock().unwrap_or_else(|e| e.into_inner()).insert(tool, Instant::now());
         }
-        if matches!(&have, Ok(t) if t.origin == ToolOrigin::Managed) && !self.may_auto_update(tool) {
+        if matches!(&have, Ok(t) if t.origin == ToolOrigin::Managed) && !self.may_auto_update(tool)
+        {
             return have;
         }
         match self.install(tool, None, progress, cancel).await {
@@ -368,7 +473,11 @@ impl Tools {
             Err(e) if e.code == ErrorCode::Cancelled => Err(e),
             Err(e) => match have {
                 Ok(t) => {
-                    tracing::warn!("{} {} is outdated and could not be updated: {e}", tool.id(), t.version);
+                    tracing::warn!(
+                        "{} {} is outdated and could not be updated: {e}",
+                        tool.id(),
+                        t.version
+                    );
                     Ok(t)
                 }
                 Err(_) => Err(e.context(&format!("installing {}", tool.id()))),
@@ -376,10 +485,13 @@ impl Tools {
         }
     }
 
-    /// There is a copy to work with. One from the system that is too old does not count: ours would be a first download.
+    /// There is a copy to work with. One from the system that is too old does not count: ours would
+    /// be a first download.
     async fn has(&self, tool: Tool) -> Result<bool> {
         match self.locate(tool).await {
-            Ok(t) => Ok(t.origin != ToolOrigin::System || (self.0.opts.prefer_system && !t.outdated)),
+            Ok(t) => {
+                Ok(t.origin != ToolOrigin::System || (self.0.opts.prefer_system && !t.outdated))
+            }
             Err(e) if e.code == ErrorCode::NotFound => Ok(false),
             Err(e) => Err(e),
         }
@@ -390,7 +502,11 @@ impl Tools {
         let mut out = Vec::new();
         for t in wanted {
             if !self.has(*t).await.unwrap_or(false) {
-                out.push(NeededItem { id: t.id().into(), name: t.label().into(), bytes: t.download_bytes() });
+                out.push(NeededItem {
+                    id: t.id().into(),
+                    name: t.label().into(),
+                    bytes: t.download_bytes(),
+                });
             }
         }
         out
@@ -401,13 +517,22 @@ impl Tools {
         self.0.tried.lock().unwrap_or_else(|e| e.into_inner()).contains_key(&tool)
     }
 
-    /// The copy on this machine, kept up to date. Never installs one for the first time: that needs the user's
-    /// consent, so it fails with `ToolsMissing` and names everything that online sources need.
+    /// The copy on this machine, kept up to date. Never installs one for the first time: that needs
+    /// the user's consent, so it fails with `ToolsMissing` and names everything that online sources
+    /// need.
     pub async fn ready(&self, tool: Tool, cancel: &CancellationToken) -> Result<ToolPath> {
         // An attempt that failed leaves an old copy of the system as the best there is.
-        if self.has(tool).await.is_ok_and(|h| !h) && !(self.attempted(tool) && self.locate(tool).await.is_ok()) {
+        if self.has(tool).await.is_ok_and(|h| !h)
+            && !(self.attempted(tool) && self.locate(tool).await.is_ok())
+        {
             let all = if Tool::ONLINE.contains(&tool) { &Tool::ONLINE[..] } else { &[tool] };
-            return Err(MediaError { items: self.missing(all).await, ..MediaError::new(ErrorCode::ToolsMissing, format!("{} is not installed yet", tool.label())) });
+            return Err(MediaError {
+                items: self.missing(all).await,
+                ..MediaError::new(
+                    ErrorCode::ToolsMissing,
+                    format!("{} is not installed yet", tool.label()),
+                )
+            });
         }
         self.ensure(tool, &|_| {}, cancel).await
     }
@@ -421,9 +546,18 @@ impl Tools {
         true
     }
 
-    /// Called after a site broke the current yt-dlp. Returns true when a different version is now in use.
-    pub(crate) async fn refresh_after_failure(&self, tool: Tool, used: &ToolPath, cancel: &CancellationToken) -> bool {
-        if used.origin != ToolOrigin::Managed || self.entry(tool).pinned.is_some() || !self.may_auto_update(tool) {
+    /// Called after a site broke the current yt-dlp. Returns true when a different version is now
+    /// in use.
+    pub(crate) async fn refresh_after_failure(
+        &self,
+        tool: Tool,
+        used: &ToolPath,
+        cancel: &CancellationToken,
+    ) -> bool {
+        if used.origin != ToolOrigin::Managed
+            || self.entry(tool).pinned.is_some()
+            || !self.may_auto_update(tool)
+        {
             return false;
         }
         match self.install(tool, None, &|_| {}, cancel).await {
@@ -449,12 +583,23 @@ impl Tools {
     }
 
     /// Installs the newest version and keeps the old one for rollback. Respects a pin.
-    pub async fn update(&self, tool: Tool, progress: &ToolProgressFn<'_>, cancel: &CancellationToken) -> Result<ToolPath> {
+    pub async fn update(
+        &self,
+        tool: Tool,
+        progress: &ToolProgressFn<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<ToolPath> {
         self.install(tool, None, progress, cancel).await
     }
 
     /// Keeps the tool at `version` (installing it if needed), or releases the pin with `None`.
-    pub async fn pin(&self, tool: Tool, version: Option<&str>, progress: &ToolProgressFn<'_>, cancel: &CancellationToken) -> Result<()> {
+    pub async fn pin(
+        &self,
+        tool: Tool,
+        version: Option<&str>,
+        progress: &ToolProgressFn<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<()> {
         if let Some(v) = version
             && self.entry(tool).current.is_none_or(|c| c.version != v)
         {
@@ -467,7 +612,9 @@ impl Tools {
     pub async fn rollback(&self, tool: Tool) -> Result<ToolPath> {
         let _guard = self.0.install[&tool].lock().await;
         let e = self.entry(tool);
-        let prev = e.previous.ok_or_else(|| MediaError::new(ErrorCode::NotFound, format!("no earlier {} to return to", tool.id())))?;
+        let prev = e.previous.ok_or_else(|| {
+            MediaError::new(ErrorCode::NotFound, format!("no earlier {} to return to", tool.id()))
+        })?;
         let found = self.found(tool, self.0.dir.join(&prev.path), ToolOrigin::Managed).await?;
         self.update_entry(tool, |e| {
             e.rejected = e.current.as_ref().map(|c| c.version.clone());
@@ -479,11 +626,21 @@ impl Tools {
     }
 
     fn resolver(&self) -> Result<Resolver<'_>> {
-        Ok(Resolver { http: &self.0.http, origins: &self.0.opts.origins, platform: Platform::current()? })
+        Ok(Resolver {
+            http: &self.0.http,
+            origins: &self.0.opts.origins,
+            platform: Platform::current()?,
+        })
     }
 
     /// Downloads, verifies, test-runs and then switches to a version (`None`: pinned or newest).
-    pub async fn install(&self, tool: Tool, version: Option<&str>, progress: &ToolProgressFn<'_>, cancel: &CancellationToken) -> Result<ToolPath> {
+    pub async fn install(
+        &self,
+        tool: Tool,
+        version: Option<&str>,
+        progress: &ToolProgressFn<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<ToolPath> {
         let _guard = self.0.install[&tool].lock().await;
         let report = |phase, done, total| progress(ToolProgress { tool, phase, done, total });
         report(ToolPhase::Resolving, 0, None);
@@ -510,20 +667,37 @@ impl Tools {
         Ok(found)
     }
 
-    async fn fetch_release(&self, tool: Tool, wanted: Option<&str>, entry: &Entry, report: &(impl Fn(ToolPhase, u64, Option<u64>) + Sync), cancel: &CancellationToken) -> Result<(Release, Installed)> {
-        // BtbN replaces files in place once a day, so checksum list and file can disagree for a moment.
+    async fn fetch_release(
+        &self,
+        tool: Tool,
+        wanted: Option<&str>,
+        entry: &Entry,
+        report: &(impl Fn(ToolPhase, u64, Option<u64>) + Sync),
+        cancel: &CancellationToken,
+    ) -> Result<(Release, Installed)> {
+        // BtbN replaces files in place once a day, so checksum list and file can disagree for a
+        // moment.
         let mut attempt = 0;
         loop {
             let release = self.resolver()?.resolve(tool, wanted).await?;
             let sha = release.files.iter().map(|f| f.sha256.as_str()).collect::<Vec<_>>().join("+");
             for old in [&entry.current, &entry.previous].into_iter().flatten() {
-                if old.version == release.version && (old.sha256 == sha || tool == Tool::Ffmpeg) && self.found(tool, self.0.dir.join(&old.path), ToolOrigin::Managed).await.is_ok() {
+                if old.version == release.version
+                    && (old.sha256 == sha || tool == Tool::Ffmpeg)
+                    && self
+                        .found(tool, self.0.dir.join(&old.path), ToolOrigin::Managed)
+                        .await
+                        .is_ok()
+                {
                     return Ok((release, old.clone()));
                 }
             }
             match self.unpack_release(tool, &release, &sha, report, cancel).await {
                 Ok(i) => return Ok((release, i)),
-                Err(e) if attempt < 2 && matches!(e.code, ErrorCode::Offline | ErrorCode::SourceUnavailable) => {
+                Err(e)
+                    if attempt < 2
+                        && matches!(e.code, ErrorCode::Offline | ErrorCode::SourceUnavailable) =>
+                {
                     tracing::warn!("{}: {e}; trying again", tool.id());
                     attempt += 1;
                     tokio::time::sleep(Duration::from_millis(500 << attempt)).await;
@@ -533,12 +707,24 @@ impl Tools {
         }
     }
 
-    async fn unpack_release(&self, tool: Tool, release: &Release, sha: &str, report: &(impl Fn(ToolPhase, u64, Option<u64>) + Sync), cancel: &CancellationToken) -> Result<Installed> {
+    async fn unpack_release(
+        &self,
+        tool: Tool,
+        release: &Release,
+        sha: &str,
+        report: &(impl Fn(ToolPhase, u64, Option<u64>) + Sync),
+        cancel: &CancellationToken,
+    ) -> Result<Installed> {
         let parent = self.0.dir.join(tool.id());
         let mut home = parent.join(safe_name(&release.version));
-        let waiting = |w| report(if w { ToolPhase::Checking } else { ToolPhase::Installing }, 0, None);
+        let waiting =
+            |w| report(if w { ToolPhase::Checking } else { ToolPhase::Installing }, 0, None);
         let installed = |program: &Path| {
-            let path = program.strip_prefix(&self.0.dir).unwrap_or(program).to_string_lossy().replace('\\', "/");
+            let path = program
+                .strip_prefix(&self.0.dir)
+                .unwrap_or(program)
+                .to_string_lossy()
+                .replace('\\', "/");
             Installed { version: release.version.clone(), path, sha256: sha.to_owned() }
         };
         // Complete, but a virus scanner did not let go of it in time: no second download.
@@ -553,16 +739,27 @@ impl Tools {
         }
         ensure_space(&self.0.dir, 400 << 20)?;
         if home.exists() {
-            home = parent.join(format!("{}-{}", safe_name(&release.version), &uuid::Uuid::now_v7().simple().to_string()[20..]));
+            home = parent.join(format!(
+                "{}-{}",
+                safe_name(&release.version),
+                &uuid::Uuid::now_v7().simple().to_string()[20..]
+            ));
         }
         let tmp = TempDir::new_in(&self.0.dir.join(".tmp"))?;
-        // Unpacked where it stays: a folder with a new program in it cannot be renamed while a scanner reads it.
+        // Unpacked where it stays: a folder with a new program in it cannot be renamed while a
+        // scanner reads it.
         let files = TempDir::at(home.clone())?;
         for f in &release.files {
             let file = tmp.path().join("download");
-            let got = net::download(&self.0.http, &f.url, &file, cancel, |d, t| report(ToolPhase::Downloading, d, t)).await?;
+            let got = net::download(&self.0.http, &f.url, &file, cancel, |d, t| {
+                report(ToolPhase::Downloading, d, t)
+            })
+            .await?;
             if got != f.sha256 {
-                return Err(MediaError::new(ErrorCode::SourceUnavailable, format!("{}: checksum mismatch", f.name)));
+                return Err(MediaError::new(
+                    ErrorCode::SourceUnavailable,
+                    format!("{}: checksum mismatch", f.name),
+                ));
             }
             report(ToolPhase::Installing, 0, None);
             held::retry(cancel, held::SCAN, waiting, || tokio::fs::File::open(&file)).await?;
@@ -572,7 +769,12 @@ impl Tools {
                     // Programs, their libraries and the licence; no documentation or headers.
                     Tool::Ffmpeg => {
                         let base = p.rsplit('/').next().unwrap_or(p);
-                        base.starts_with("LICENSE") || (base.starts_with("ffmpeg") && !base.contains('.')) || (base.starts_with("ffprobe") && !base.contains('.')) || base == "ffmpeg.exe" || base == "ffprobe.exe" || base.ends_with(".dll")
+                        base.starts_with("LICENSE")
+                            || (base.starts_with("ffmpeg") && !base.contains('.'))
+                            || (base.starts_with("ffprobe") && !base.contains('.'))
+                            || base == "ffmpeg.exe"
+                            || base == "ffprobe.exe"
+                            || base.ends_with(".dll")
                     }
                     Tool::Uv => p.rsplit('/').next().is_some_and(|b| b == "uv" || b == "uv.exe"),
                     _ => true,
@@ -581,7 +783,9 @@ impl Tools {
             .await
             .map_err(|e| MediaError::internal(e.to_string()))??;
         }
-        let program = find_program(tool, &home).ok_or_else(|| MediaError::internal(format!("{}: program missing from download", tool.id())))?;
+        let program = find_program(tool, &home).ok_or_else(|| {
+            MediaError::internal(format!("{}: program missing from download", tool.id()))
+        })?;
         tokio::fs::write(home.join(COMPLETE), sha).await?;
         match self.probe(tool, &program, true, &waiting).await {
             Ok(_) => files.keep(),
@@ -589,7 +793,12 @@ impl Tools {
                 files.keep();
                 return Err(e);
             }
-            Err(e) => return Err(MediaError::new(ErrorCode::Internal, format!("{} {} does not run on this machine: {e}", tool.id(), release.version))),
+            Err(e) => {
+                return Err(MediaError::new(
+                    ErrorCode::Internal,
+                    format!("{} {} does not run on this machine: {e}", tool.id(), release.version),
+                ));
+            }
         }
         Ok(installed(&program))
     }
@@ -597,7 +806,11 @@ impl Tools {
     /// Deletes versions other than the current and previous one. Files in use stay until next time.
     async fn remove_unused(&self, tool: Tool) {
         let e = self.entry(tool);
-        let keep: Vec<_> = [&e.current, &e.previous].into_iter().flatten().filter_map(|i| i.path.split('/').nth(1).map(str::to_owned)).collect();
+        let keep: Vec<_> = [&e.current, &e.previous]
+            .into_iter()
+            .flatten()
+            .filter_map(|i| i.path.split('/').nth(1).map(str::to_owned))
+            .collect();
         let Ok(dir) = std::fs::read_dir(self.0.dir.join(tool.id())) else { return };
         for d in dir.flatten() {
             if !keep.iter().any(|k| d.file_name() == k.as_str()) {
@@ -608,14 +821,31 @@ impl Tools {
 
     pub async fn status(&self, tool: Tool) -> ToolStatus {
         let e = self.entry(tool);
-        let base = ToolStatus { tool, state: ToolState::Missing, version: None, path: None, origin: None, pinned: e.pinned, previous: e.previous.map(|p| p.version), detail: None };
+        let base = ToolStatus {
+            tool,
+            state: ToolState::Missing,
+            version: None,
+            path: None,
+            origin: None,
+            pinned: e.pinned,
+            previous: e.previous.map(|p| p.version),
+            detail: None,
+        };
         let checked = match self.locate(tool).await {
             Ok(t) if t.origin == ToolOrigin::Managed => self.check(tool).await,
             r => r,
         };
         match checked {
-            Ok(t) => ToolStatus { state: if t.outdated { ToolState::Outdated } else { ToolState::Ready }, version: Some(t.version), path: Some(t.path), origin: Some(t.origin), ..base },
-            Err(err) if err.code == ErrorCode::NotFound && e.current.is_none() => ToolStatus { detail: Some(err.message), ..base },
+            Ok(t) => ToolStatus {
+                state: if t.outdated { ToolState::Outdated } else { ToolState::Ready },
+                version: Some(t.version),
+                path: Some(t.path),
+                origin: Some(t.origin),
+                ..base
+            },
+            Err(err) if err.code == ErrorCode::NotFound && e.current.is_none() => {
+                ToolStatus { detail: Some(err.message), ..base }
+            }
             Err(err) => ToolStatus { state: ToolState::Broken, detail: Some(err.message), ..base },
         }
     }
@@ -656,6 +886,7 @@ fn find_program(tool: Tool, dir: &Path) -> Option<PathBuf> {
         Tool::Ffmpeg => name == exe("ffmpeg"),
         Tool::JsRuntime => name == exe("deno"),
         Tool::Uv => name == exe("uv"),
+        Tool::Cloudflared => name == exe("cloudflared"),
     };
     let mut queue = std::collections::VecDeque::from([dir.to_owned()]);
     while let Some(d) = queue.pop_front() {
@@ -673,12 +904,22 @@ fn find_program(tool: Tool, dir: &Path) -> Option<PathBuf> {
 
 fn ytdlp_is_fresh(v: &str) -> bool {
     let (y, m, d) = MIN_YTDLP;
-    version::ytdlp_day(v).is_some_and(|day| day >= version::days(y, m, d) && version::today() - day <= MAX_YTDLP_AGE_DAYS)
+    version::ytdlp_day(v).is_some_and(|day| {
+        day >= version::days(y, m, d) && version::today() - day <= MAX_YTDLP_AGE_DAYS
+    })
 }
 
-async fn probe_program(tool: Tool, path: &Path, ours: bool, waiting: &(dyn Fn(bool) + Send + Sync)) -> Result<Probe> {
+async fn probe_program(
+    tool: Tool,
+    path: &Path,
+    ours: bool,
+    waiting: &(dyn Fn(bool) + Send + Sync),
+) -> Result<Probe> {
     if !path.is_file() {
-        return Err(MediaError::new(ErrorCode::NotFound, format!("{} does not exist", path.display())));
+        return Err(MediaError::new(
+            ErrorCode::NotFound,
+            format!("{} does not exist", path.display()),
+        ));
     }
     let mut cmd = command(path, false);
     match tool {
@@ -687,12 +928,27 @@ async fn probe_program(tool: Tool, path: &Path, ours: bool, waiting: &(dyn Fn(bo
         Tool::Ffmpeg => cmd.arg("-version"),
         _ => cmd.arg("--version"),
     };
-    let out = run(cmd, RunOptions { timeout: Some(Duration::from_secs(60)), impatient: !ours, waiting: Some(waiting), ..Default::default() }).await?;
+    let out = run(
+        cmd,
+        RunOptions {
+            timeout: Some(Duration::from_secs(60)),
+            impatient: !ours,
+            waiting: Some(waiting),
+            ..Default::default()
+        },
+    )
+    .await?;
     let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), out.stderr);
-    let unreadable = || MediaError::internal(format!("{}: unexpected version output", path.display()));
+    let unreadable =
+        || MediaError::internal(format!("{}: unexpected version output", path.display()));
     match tool {
         Tool::YtDlp => {
-            let v = text.lines().find_map(|l| l.split("yt-dlp version ").nth(1)).and_then(|r| r.split_whitespace().next()).map(|v| v.rsplit('@').next().unwrap_or(v).to_owned()).ok_or_else(unreadable)?;
+            let v = text
+                .lines()
+                .find_map(|l| l.split("yt-dlp version ").nth(1))
+                .and_then(|r| r.split_whitespace().next())
+                .map(|v| v.rsplit('@').next().unwrap_or(v).to_owned())
+                .ok_or_else(unreadable)?;
             // YouTube needs the solver scripts; pip installs without the "default" extra lack them.
             let solver = text.contains("yt_dlp_ejs");
             Ok(Probe { outdated: !ytdlp_is_fresh(&v) || !solver, version: v })
@@ -710,14 +966,33 @@ async fn probe_program(tool: Tool, path: &Path, ours: bool, waiting: &(dyn Fn(bo
             }
             let min: &[u32] = if kind == "node" { &[22] } else { &[2, 3] };
             let v = n.iter().map(u32::to_string).collect::<Vec<_>>().join(".");
-            Ok(Probe { version: if kind == "node" { format!("node {v}") } else { v }, outdated: n.as_slice() < min })
+            Ok(Probe {
+                version: if kind == "node" { format!("node {v}") } else { v },
+                outdated: n.as_slice() < min,
+            })
         }
         Tool::Uv => {
             let n = version::numbers(&text);
             if n.is_empty() || !text.contains("uv") {
                 return Err(unreadable());
             }
-            Ok(Probe { version: n.iter().map(u32::to_string).collect::<Vec<_>>().join("."), outdated: n.as_slice() < [0, 9].as_slice() })
+            Ok(Probe {
+                version: n.iter().map(u32::to_string).collect::<Vec<_>>().join("."),
+                outdated: n.as_slice() < [0, 9].as_slice(),
+            })
+        }
+        Tool::Cloudflared => {
+            // "cloudflared version 2025.1.0 (built 2025-01-07-1218 UTC)"
+            let n = text
+                .lines()
+                .find_map(|l| l.split("cloudflared version ").nth(1))
+                .map(version::numbers)
+                .filter(|n| !n.is_empty())
+                .ok_or_else(unreadable)?;
+            Ok(Probe {
+                version: n.iter().map(u32::to_string).collect::<Vec<_>>().join("."),
+                outdated: n.as_slice() < [2025].as_slice(),
+            })
         }
     }
 }

@@ -5,18 +5,19 @@ import type { Song } from "./Song";
 import type { TakeVoice } from "./TakeVoice";
 
 /**
- * 一次演唱的全部內容，用來回放與匯出。
+ * The entire content of one performance, used for playback and export.
  */
 export type Take = { id: string, 
 /**
- * 歌曲已經刪除時是 null，只剩錄音可以聽。
+ * null when the song has been deleted and only the recording is left to listen to.
  */
 song?: Song | null, 
 /**
- * 不含音高軌跡。
+ * Without pitch traces.
  */
 performances: Array<Performance>, profiles: Array<Profile>, voices: Array<TakeVoice>, 
 /**
- * 輪到的人沒有錄音的時間（歌曲毫秒），可以用原唱補上。
+ * Times (song milliseconds) when the person whose turn it is has no recording; the
+ * original vocals can fill them.
  */
 fill: Array<[number, number]>, };

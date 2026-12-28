@@ -5,34 +5,39 @@ import type { ModelTier } from "./ModelTier";
 
 export type ModelSettings = { tier: ModelTier, 
 /**
- * 會唱的語言，至少一種。只下載這些語言需要的模型。
+ * The languages that will be sung, at least one. Only the models needed for these
+ * languages are downloaded.
  */
 languages: Array<Lang>, 
 /**
- * 工作代號 → 模型 id，覆寫該級距的預設，例如 "asr.zh"。
+ * Task code → model id, overriding the default of the tier, e.g. "asr.zh".
  */
 overrides: { [key in string]: string }, 
 /**
- * 可用 VRAM 達到此值就開始，即使低於模型的需求。null 依模型自動判斷。
+ * Start once the available VRAM reaches this value, even if it is below what the model
+ * needs. null decides automatically from the model.
  */
 start_vram_mb?: number | null, wait_for_vram: boolean, parallel_jobs: number, 
 /**
- * Hugging Face 鏡像網址。
+ * Hugging Face mirror URL.
  */
 mirror?: string | null, 
 /**
- * 分出主唱與和聲。關閉時不下載也不使用這個模型，改以完整人聲辨識歌詞與旋律。
+ * Separate lead and backing vocals. When off, this model is neither downloaded nor used,
+ * and the full vocals are used to recognize lyrics and melody.
  */
 split_backing: boolean, 
 /**
- * 以小型語言模型從影片標題讀出歌名與歌手。關閉時不下載也不使用，只用規則。
+ * Use a small language model to read the title and artist from the video title. When off,
+ * it is neither downloaded nor used, and only rules apply.
  */
 read_titles: boolean, 
 /**
- * 需要模型的匯入交給這些主機處理，完成後把歌曲抓回本機。哪一台有空就給哪一台；最多 8 台。
+ * Imports that need models are handed to these hosts, and the songs are fetched back to
+ * this machine when done. Whichever host is free gets the job; at most 8.
  */
 compute_hosts: Array<ComputeHost>, 
 /**
- * 本機算得動時也優先交給它們。
+ * Prefer them even when this machine can handle it.
  */
 prefer_hosts: boolean, };

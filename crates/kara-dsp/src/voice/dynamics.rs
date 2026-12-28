@@ -85,7 +85,8 @@ impl Strip {
                 } else {
                     0.0
                 };
-                self.ess_cut += (want - self.ess_cut) * if want > self.ess_cut { attack } else { release };
+                self.ess_cut +=
+                    (want - self.ess_cut) * if want > self.ess_cut { attack } else { release };
                 y = self.ess_shelf.tick(y);
             }
 
@@ -103,7 +104,8 @@ impl Strip {
                 } else {
                     slope * over
                 };
-                self.comp_db += (want - self.comp_db) * if want > self.comp_db { self.comp.0 } else { self.comp.1 };
+                self.comp_db += (want - self.comp_db)
+                    * if want > self.comp_db { self.comp.0 } else { self.comp.1 };
                 y *= db_to_gain(makeup - self.comp_db);
             }
             *x = y;
@@ -136,7 +138,16 @@ pub struct Limiter {
 impl Limiter {
     pub const LATENCY: usize = LOOK;
     pub fn new(sample_rate: f32) -> Self {
-        Self { ceiling: db_to_gain(-0.3), release: coef(80.0, sample_rate), delay: [[0.0; 2]; LOOK], want: [1.0; LOOK], held: [1.0; LOOK], sum: LOOK as f64, pos: 0, gain: 1.0 }
+        Self {
+            ceiling: db_to_gain(-0.3),
+            release: coef(80.0, sample_rate),
+            delay: [[0.0; 2]; LOOK],
+            want: [1.0; LOOK],
+            held: [1.0; LOOK],
+            sum: LOOK as f64,
+            pos: 0,
+            gain: 1.0,
+        }
     }
     pub fn process(&mut self, buf: &mut [f32]) {
         for f in buf.chunks_exact_mut(2) {
@@ -149,7 +160,11 @@ impl Limiter {
             }
             let peak = x[0].abs().max(x[1].abs());
             self.want[self.pos] = if peak > self.ceiling { self.ceiling / peak } else { 1.0 };
-            let least = if self.gain >= 1.0 && self.want[self.pos] >= 1.0 { 1.0 } else { self.want.iter().fold(1.0f32, |a, b| a.min(*b)) };
+            let least = if self.gain >= 1.0 && self.want[self.pos] >= 1.0 {
+                1.0
+            } else {
+                self.want.iter().fold(1.0f32, |a, b| a.min(*b))
+            };
             self.gain = least.min(self.gain + (1.0 - self.gain) * self.release);
             if self.gain > 0.99999 && least >= 1.0 {
                 self.gain = 1.0;
@@ -177,7 +192,10 @@ mod tests {
         let mut quiet: Vec<f32> = sine(4800, 220.0, 0.5).iter().flat_map(|s| [*s, *s]).collect();
         let orig = quiet.clone();
         l.process(&mut quiet);
-        assert!(quiet[2 * LOOK..].iter().zip(&orig).all(|(a, b)| (a - b).abs() < 1e-6), "transparent below the ceiling");
+        assert!(
+            quiet[2 * LOOK..].iter().zip(&orig).all(|(a, b)| (a - b).abs() < 1e-6),
+            "transparent below the ceiling"
+        );
         l.process(&mut b);
         assert!(b.iter().all(|s| s.abs() <= l.ceiling));
         // A limited sine stays close to a sine: compare RMS with peak.
@@ -198,7 +216,13 @@ mod tests {
         assert!(run(0.3, 40.0, 0.0) < -15.0, "rumble");
         assert!(run(0.3, 300.0, 0.0).abs() < 0.1, "no compression at 0");
         let spread = |c| run(0.03, 300.0, c) - run(0.7, 300.0, c);
-        assert!(spread(0.5) > 8.0 && spread(1.0) > spread(0.5) + 4.0 && spread(0.2) < spread(0.5), "{} {} {}", spread(0.2), spread(0.5), spread(1.0));
+        assert!(
+            spread(0.5) > 8.0 && spread(1.0) > spread(0.5) + 4.0 && spread(0.2) < spread(0.5),
+            "{} {} {}",
+            spread(0.2),
+            spread(0.5),
+            spread(1.0)
+        );
     }
     #[test]
     fn deesser_reduces_s_and_leaves_vowels() {
@@ -207,7 +231,10 @@ mod tests {
         let cut = change(&s, 0.0, 1.0);
         assert!((-14.0..-7.0).contains(&cut), "{cut} dB");
         assert!(change(&s, 0.0, 0.3) > cut + 4.0, "amount matters");
-        let vowel: Vec<f32> = (1..30).map(|h| sine(48000, 200.0 * h as f32, 0.3 / (h * h) as f32)).reduce(|a, b| a.iter().zip(b).map(|(x, y)| x + y).collect()).unwrap();
+        let vowel: Vec<f32> = (1..30)
+            .map(|h| sine(48000, 200.0 * h as f32, 0.3 / (h * h) as f32))
+            .reduce(|a, b| a.iter().zip(b).map(|(x, y)| x + y).collect())
+            .unwrap();
         assert!(change(&vowel, 0.0, 1.0).abs() < 0.2);
     }
 }

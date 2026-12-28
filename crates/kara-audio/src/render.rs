@@ -12,7 +12,10 @@ use kara_core::VoiceFx;
 use kara_dsp::voice::{GuardState, Limiter, Smooth, VoiceChain, VoiceGuide, db_to_gain};
 use rtrb::{Consumer, Producer};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
-use rubato::{Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType, WindowFunction};
+use rubato::{
+    Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType,
+    WindowFunction,
+};
 use std::sync::Arc;
 use std::sync::atomic::Ordering::*;
 
@@ -95,7 +98,16 @@ impl MicChannel {
         // Microphones usually have consecutive keys, so their analyses fall into different blocks.
         chain.stagger(key as usize, MAX_MICS);
         // A phone fades in slowly, which leaves time to react should it start to howl.
-        Self { key, rx, chain, gain, speaker, trip: 0.0, smooth: smooth(0.0, 10.0), speaker_smooth: smooth(speaker, 150.0) }
+        Self {
+            key,
+            rx,
+            chain,
+            gain,
+            speaker,
+            trip: 0.0,
+            smooth: smooth(0.0, 10.0),
+            speaker_smooth: smooth(speaker, 150.0),
+        }
     }
     fn is_device(&self) -> bool {
         matches!(self.rx, MicSource::Device(_))
@@ -121,12 +133,27 @@ impl MicSet {
 pub enum ToRender {
     /// Replaces the microphones of this machine. External ones stay.
     Mics(Box<MicSet>),
-    Attach { epoch: u32, channel: Box<MicChannel> },
-    Detach { epoch: u32, key: u32 },
+    Attach {
+        epoch: u32,
+        channel: Box<MicChannel>,
+    },
+    Detach {
+        epoch: u32,
+        key: u32,
+    },
     Guide(Option<Arc<VoiceGuide>>),
-    Fx { key: u32, fx: VoiceFx },
-    Gain { key: u32, gain: f32 },
-    Speaker { key: u32, gain: f32 },
+    Fx {
+        key: u32,
+        fx: VoiceFx,
+    },
+    Gain {
+        key: u32,
+        gain: f32,
+    },
+    Speaker {
+        key: u32,
+        gain: f32,
+    },
 }
 /// Sent back to be freed, which the callback must not do.
 pub enum Trash {
@@ -164,7 +191,14 @@ pub struct RenderCore {
 const FADE_STEP: f32 = 1.0 / 240.0; // 5 ms
 
 impl RenderCore {
-    pub fn new(shared: Arc<Shared>, blocks: Consumer<Block>, inbox: Consumer<ToRender>, trash: Producer<Trash>, test: Consumer<f32>, tap: Producer<Tap>) -> Self {
+    pub fn new(
+        shared: Arc<Shared>,
+        blocks: Consumer<Block>,
+        inbox: Consumer<ToRender>,
+        trash: Producer<Trash>,
+        test: Consumer<f32>,
+        tap: Producer<Tap>,
+    ) -> Self {
         Self {
             gains: std::array::from_fn(|i| smooth(shared.gain[i].get(), 12.0)),
             master: smooth(shared.master.get(), 12.0),
@@ -192,8 +226,15 @@ impl RenderCore {
         while let Ok(m) = self.inbox.pop() {
             match m {
                 ToRender::Mics(mut new) => {
-                    new.channels.iter_mut().for_each(|c| drop(c.chain.set_guide(self.guide.clone())));
-                    let first = self.mics.channels.iter().position(|c| !c.is_device()).unwrap_or(self.mics.channels.len());
+                    new.channels
+                        .iter_mut()
+                        .for_each(|c| drop(c.chain.set_guide(self.guide.clone())));
+                    let first = self
+                        .mics
+                        .channels
+                        .iter()
+                        .position(|c| !c.is_device())
+                        .unwrap_or(self.mics.channels.len());
                     for c in self.mics.channels.drain(first..) {
                         if new.channels.len() < MAX_MICS {
                             new.channels.push(c);
@@ -214,20 +255,40 @@ impl RenderCore {
                 }
                 ToRender::Detach { epoch, key } => {
                     self.mics.epoch = epoch;
-                    if let Some(i) = self.mics.channels.iter().position(|c| c.key == key && !c.is_device()) {
+                    if let Some(i) =
+                        self.mics.channels.iter().position(|c| c.key == key && !c.is_device())
+                    {
                         let _ = self.trash.push(Trash::Mic(self.mics.channels.remove(i)));
                     }
                 }
                 ToRender::Guide(new) => {
                     // Clones are only counters; the last one goes to the trash.
-                    self.mics.channels.iter_mut().for_each(|c| drop(c.chain.set_guide(new.clone())));
+                    self.mics
+                        .channels
+                        .iter_mut()
+                        .for_each(|c| drop(c.chain.set_guide(new.clone())));
                     if let Some(old) = std::mem::replace(&mut self.guide, new) {
                         let _ = self.trash.push(Trash::Guide(old));
                     }
                 }
-                ToRender::Fx { key, fx } => self.mics.channels.iter_mut().filter(|c| c.key == key).for_each(|c| c.chain.set_fx(&fx)),
-                ToRender::Gain { key, gain } => self.mics.channels.iter_mut().filter(|c| c.key == key).for_each(|c| c.gain = gain),
-                ToRender::Speaker { key, gain } => self.mics.channels.iter_mut().filter(|c| c.key == key && !c.is_device()).for_each(|c| c.speaker = gain),
+                ToRender::Fx { key, fx } => self
+                    .mics
+                    .channels
+                    .iter_mut()
+                    .filter(|c| c.key == key)
+                    .for_each(|c| c.chain.set_fx(&fx)),
+                ToRender::Gain { key, gain } => self
+                    .mics
+                    .channels
+                    .iter_mut()
+                    .filter(|c| c.key == key)
+                    .for_each(|c| c.gain = gain),
+                ToRender::Speaker { key, gain } => self
+                    .mics
+                    .channels
+                    .iter_mut()
+                    .filter(|c| c.key == key && !c.is_device())
+                    .for_each(|c| c.speaker = gain),
             }
         }
         let mut latency = None;
@@ -304,7 +365,11 @@ impl RenderCore {
         (t.rate, t.key) = (b.rate, b.key);
         (t.song, t.generation) = (b.song, b.generation);
         if fresh {
-            shared.head.write([generation as u64, (b.v + self.offset as f64 * b.rate as f64).to_bits(), self.pos_ms.to_bits()]);
+            shared.head.write([
+                generation as u64,
+                (b.v + self.offset as f64 * b.rate as f64).to_bits(),
+                self.pos_ms.to_bits(),
+            ]);
             if b.end && shared.ended.load(Relaxed) != generation {
                 shared.ended_at_ns.store(heard_at, Relaxed);
                 shared.ended.store(generation, Release);
@@ -368,7 +433,8 @@ impl RenderCore {
             self.mic_gain.next(mic_gain * self.master.v);
             self.monitor.next(if mode == MONITOR_OFF { 0.0 } else { 1.0 });
         }
-        (self.work.keys, self.work.trips, self.work.howl) = ([0; MAX_MICS], [0.0; MAX_MICS], [GuardState::NONE; MAX_MICS]);
+        (self.work.keys, self.work.trips, self.work.howl) =
+            ([0; MAX_MICS], [0.0; MAX_MICS], [GuardState::NONE; MAX_MICS]);
         let guard = shared.guard.load(Relaxed);
         let speakers = !shared.headphones.load(Relaxed);
         for (k, m) in self.mics.channels.iter_mut().enumerate().take(MAX_MICS) {
@@ -383,15 +449,25 @@ impl RenderCore {
             for _ in 0..QUANTUM {
                 m.speaker_smooth.next(m.speaker);
             }
-            if (mode == MONITOR_OFF && self.monitor.v == 0.0) || (m.speaker == 0.0 && speaker0 < 1e-4) {
+            if (mode == MONITOR_OFF && self.monitor.v == 0.0)
+                || (m.speaker == 0.0 && speaker0 < 1e-4)
+            {
                 continue;
             }
             // The microphone now delivers what was sung to the music heard one round trip ago.
-            let sung = self.work.playing.then_some(self.work.pos_ms - m.trip as f64 * self.work.rate as f64);
+            let sung = self
+                .work
+                .playing
+                .then_some(self.work.pos_ms - m.trip as f64 * self.work.rate as f64);
             // Nobody else plays a phone's own voice, unlike that of a microphone at a mixing desk.
             m.chain.set_wet_only(mode != MONITOR_FULL && m.is_device());
             // A directly monitored voice is the mixing desk's business, a phone is always ours.
-            m.chain.set_feedback_guard(guard == GUARD_ON || (guard == GUARD_AUTO && speakers && (mode == MONITOR_FULL || !m.is_device())));
+            m.chain.set_feedback_guard(
+                guard == GUARD_ON
+                    || (guard == GUARD_AUTO
+                        && speakers
+                        && (mode == MONITOR_FULL || !m.is_device())),
+            );
             m.chain.set_key(self.work.key);
             m.chain.set_position(sung, self.work.rate);
             let (mut l, mut r) = ([0.0; QUANTUM], [0.0; QUANTUM]);
@@ -399,7 +475,9 @@ impl RenderCore {
             self.work.howl[k] = m.chain.feedback();
             for i in 0..QUANTUM {
                 let x = i as f32 / QUANTUM as f32;
-                let g = (mix0 + (self.mic_gain.v - mix0) * x) * (mon0 + (self.monitor.v - mon0) * x) * (speaker0 + (m.speaker_smooth.v - speaker0) * x);
+                let g = (mix0 + (self.mic_gain.v - mix0) * x)
+                    * (mon0 + (self.monitor.v - mon0) * x)
+                    * (speaker0 + (m.speaker_smooth.v - speaker0) * x);
                 out[i * 2] += l[i] * g;
                 out[i * 2 + 1] += r[i] * g;
             }
@@ -434,13 +512,36 @@ pub struct DeviceMix {
     buf: [f32; QUANTUM * 2],
 }
 impl DeviceMix {
-    pub fn new(core: Box<RenderCore>, home: crossbeam_channel::Sender<Box<RenderCore>>, rate: u32) -> Self {
+    pub fn new(
+        core: Box<RenderCore>,
+        home: crossbeam_channel::Sender<Box<RenderCore>>,
+        rate: u32,
+    ) -> Self {
         let rs = (rate != SAMPLE_RATE).then(|| {
-            let p = SincInterpolationParameters::new(64, WindowFunction::Blackman2).oversampling_factor(256).interpolation(SincInterpolationType::Quadratic);
-            Async::new_sinc(rate as f64 / SAMPLE_RATE as f64, 1.0, &p, QUANTUM, 2, FixedAsync::Input).expect("parameters are constant")
+            let p = SincInterpolationParameters::new(64, WindowFunction::Blackman2)
+                .oversampling_factor(256)
+                .interpolation(SincInterpolationType::Quadratic);
+            Async::new_sinc(
+                rate as f64 / SAMPLE_RATE as f64,
+                1.0,
+                &p,
+                QUANTUM,
+                2,
+                FixedAsync::Input,
+            )
+            .expect("parameters are constant")
         });
         let cap = rs.as_ref().map_or(QUANTUM, |r| r.output_frames_max() + 8);
-        Self { core: Some(core), home, rate: rate as f64, rs, fifo: vec![0.0; cap * 2], len: 0, used: 0, buf: [0.0; QUANTUM * 2] }
+        Self {
+            core: Some(core),
+            home,
+            rate: rate as f64,
+            rs,
+            fifo: vec![0.0; cap * 2],
+            len: 0,
+            used: 0,
+            buf: [0.0; QUANTUM * 2],
+        }
     }
     /// The same, for a device that turned out to run at another rate.
     pub fn at_rate(mut self, rate: u32) -> Self {
@@ -454,24 +555,35 @@ impl DeviceMix {
     }
     /// Delay added here, in milliseconds: limiter plus resampler.
     pub fn extra_ms(&self) -> f32 {
-        Limiter::LATENCY as f32 * 1000.0 / SAMPLE_RATE as f32 + self.rs.as_ref().map_or(0.0, |r| r.output_delay() as f32 * 1000.0 / self.rate as f32)
+        Limiter::LATENCY as f32 * 1000.0 / SAMPLE_RATE as f32
+            + self.rs.as_ref().map_or(0.0, |r| r.output_delay() as f32 * 1000.0 / self.rate as f32)
     }
     /// `write(frame, left, right)` stores one device frame. `latency_ms` is the time from now until
     /// the first frame of this buffer is heard.
-    pub fn render(&mut self, frames: usize, latency_ms: f32, mut write: impl FnMut(usize, f32, f32)) {
+    pub fn render(
+        &mut self,
+        frames: usize,
+        latency_ms: f32,
+        mut write: impl FnMut(usize, f32, f32),
+    ) {
         let started = now_ns();
         let extra = self.extra_ms();
         let Some(core) = &mut self.core else { return };
         let latency = latency_ms.clamp(0.0, 2000.0) + extra;
         let smooth = core.shared.output_latency_ms.get();
         // Driver timestamps wobble; positions should not. Real changes still get through quickly.
-        let latency = if (smooth - latency).abs() > 3.0 { latency } else { smooth + (latency - smooth) * 0.05 };
+        let latency = if (smooth - latency).abs() > 3.0 {
+            latency
+        } else {
+            smooth + (latency - smooth) * 0.05
+        };
         core.shared.output_latency_ms.set(latency);
         core.begin(started, (frames as f64 * SAMPLE_RATE as f64 / self.rate) as usize);
         let mut done = 0;
         while done < frames {
             if self.used == self.len {
-                let at = started + ((latency as f64 / 1000.0 + done as f64 / self.rate) * 1e9) as u64;
+                let at =
+                    started + ((latency as f64 / 1000.0 + done as f64 / self.rate) * 1e9) as u64;
                 self.used = 0;
                 match &mut self.rs {
                     None => {
@@ -481,8 +593,13 @@ impl DeviceMix {
                     Some(rs) => {
                         core.quantum(at, &mut self.buf);
                         let cap = self.fifo.len() / 2;
-                        self.len = match (InterleavedSlice::new(&self.buf[..], 2, QUANTUM), InterleavedSlice::new_mut(&mut self.fifo[..], 2, cap)) {
-                            (Ok(i), Ok(mut o)) => rs.process_into_buffer(&i, &mut o, None).map_or(0, |n| n.1),
+                        self.len = match (
+                            InterleavedSlice::new(&self.buf[..], 2, QUANTUM),
+                            InterleavedSlice::new_mut(&mut self.fifo[..], 2, cap),
+                        ) {
+                            (Ok(i), Ok(mut o)) => {
+                                rs.process_into_buffer(&i, &mut o, None).map_or(0, |n| n.1)
+                            }
                             _ => 0,
                         };
                         if self.len == 0 {

@@ -2,6 +2,6 @@
 
 export type GpuWait = { needed_mb: number, free_mb: number, 
 /**
- * 已經等了約一分鐘，而且「均衡」的模型需要的記憶體較少。
+ * Has been waiting for about a minute, and the "balanced" models need less memory.
  */
 try_smaller: boolean, };

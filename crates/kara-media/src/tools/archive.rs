@@ -17,7 +17,12 @@ fn checked(dest: &Path, name: &Path) -> Result<Option<PathBuf>> {
                 any = true;
             }
             Component::CurDir => {}
-            _ => return Err(MediaError::internal(format!("archive entry escapes its folder: {}", name.display()))),
+            _ => {
+                return Err(MediaError::internal(format!(
+                    "archive entry escapes its folder: {}",
+                    name.display()
+                )));
+            }
         }
     }
     Ok(any.then_some(out))
@@ -66,7 +71,20 @@ pub fn unpack(archive: &Path, name: &str, dest: &Path, keep: impl Fn(&str) -> bo
         }
         return Ok(());
     }
-    let tar: Box<dyn Read> = if name.ends_with(".tar.gz") {
+    // Some projects publish the bare program: "cloudflared-linux-amd64",
+    // "cloudflared-windows-amd64.exe".
+    if name.ends_with(".exe") || !name.contains('.') {
+        let program = format!(
+            "{}{}",
+            name.split('-').next().unwrap_or(name),
+            if name.ends_with(".exe") { ".exe" } else { "" }
+        );
+        if let Some(to) = checked(dest, Path::new(&program))? {
+            write_entry(file, &to, Some(0o755), &mut total)?;
+        }
+        return Ok(());
+    }
+    let tar: Box<dyn Read> = if name.ends_with(".tar.gz") || name.ends_with(".tgz") {
         Box::new(flate2::read::GzDecoder::new(file))
     } else if name.ends_with(".tar.xz") {
         Box::new(lzma_rust2::XzReader::new(file, true))
@@ -96,7 +114,11 @@ mod tests {
     #[test]
     fn zip_slip_is_rejected() {
         let d = tempfile::tempdir().unwrap();
-        for (i, bad) in ["../evil.txt", "a/../../evil.txt", "/abs.txt", "C:/evil.txt", "..\\evil.txt"].iter().enumerate() {
+        for (i, bad) in
+            ["../evil.txt", "a/../../evil.txt", "/abs.txt", "C:/evil.txt", "..\\evil.txt"]
+                .iter()
+                .enumerate()
+        {
             let p = d.path().join(format!("{i}.zip"));
             let mut z = zip::ZipWriter::new(File::create(&p).unwrap());
             z.start_file(*bad, zip::write::SimpleFileOptions::default()).unwrap();
@@ -106,6 +128,27 @@ mod tests {
             let r = unpack(&p, "a.zip", &out, |_| true);
             assert!(r.is_err() || !d.path().join("evil.txt").exists(), "{bad}");
             assert!(!d.path().join("evil.txt").exists());
+        }
+    }
+
+    #[test]
+    fn a_bare_program_keeps_only_its_name() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("download");
+        fs::write(&p, b"abc").unwrap();
+        for (name, want) in [
+            ("cloudflared-linux-amd64", "cloudflared"),
+            ("cloudflared-windows-amd64.exe", "cloudflared.exe"),
+        ] {
+            unpack(&p, name, d.path(), |_| true).unwrap();
+            assert_eq!(fs::read(d.path().join(want)).unwrap(), b"abc");
+            #[cfg(unix)]
+            assert_eq!(
+                std::os::unix::fs::PermissionsExt::mode(
+                    &fs::metadata(d.path().join(want)).unwrap().permissions()
+                ) & 0o777,
+                0o755
+            );
         }
     }
 
@@ -121,11 +164,16 @@ mod tests {
         let raw = b.into_inner().unwrap();
 
         let gz = d.path().join("a.tar.gz");
-        let mut e = flate2::write::GzEncoder::new(File::create(&gz).unwrap(), flate2::Compression::fast());
+        let mut e =
+            flate2::write::GzEncoder::new(File::create(&gz).unwrap(), flate2::Compression::fast());
         e.write_all(&raw).unwrap();
         e.finish().unwrap();
         let xz = d.path().join("a.tar.xz");
-        let mut e = lzma_rust2::XzWriter::new(File::create(&xz).unwrap(), lzma_rust2::XzOptions::with_preset(1)).unwrap();
+        let mut e = lzma_rust2::XzWriter::new(
+            File::create(&xz).unwrap(),
+            lzma_rust2::XzOptions::with_preset(1),
+        )
+        .unwrap();
         e.write_all(&raw).unwrap();
         e.finish().unwrap();
 

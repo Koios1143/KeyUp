@@ -32,12 +32,14 @@ mod timeline;
 #[cfg(windows)]
 mod win;
 
-pub use calibrate::{Calibration, measure as measure_round_trip, test_signal as calibration_signal};
+pub use calibrate::{
+    Calibration, measure as measure_round_trip, test_signal as calibration_signal,
+};
 pub use device::{StreamInfo, StreamMode, list_devices};
 pub use engine::{Engine, EngineStatus, StageAudio, calibrate};
 pub use error::{Error, Result};
-pub use external::{Capture, EXTERNAL_DEVICE, ExternalMic, ExternalStatus};
 pub use events::{AudioEvent, MicLevel, MicResult};
+pub use external::{Capture, EXTERNAL_DEVICE, ExternalMic, ExternalStatus};
 pub use offline::{OfflineConfig, OfflineEngine};
 pub use record::{RecordOptions, Recorded, RecordedVoice};
 pub use shared::now_ns as clock_ns;

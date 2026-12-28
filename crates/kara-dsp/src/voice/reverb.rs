@@ -16,10 +16,42 @@ struct Shape {
 }
 fn shape(k: ReverbKind) -> Shape {
     match k {
-        ReverbKind::Plate => Shape { seconds: 1.9, pre_ms: 22.0, size: 1.0, damp_hz: 6100.0, low_cut: 220.0, diffusion: [0.72, 0.6], level: 1.0 },
-        ReverbKind::Room => Shape { seconds: 0.5, pre_ms: 5.0, size: 0.37, damp_hz: 5200.0, low_cut: 160.0, diffusion: [0.6, 0.5], level: 1.25 },
-        ReverbKind::Hall => Shape { seconds: 2.8, pre_ms: 38.0, size: 1.55, damp_hz: 4000.0, low_cut: 180.0, diffusion: [0.75, 0.65], level: 1.3 },
-        ReverbKind::Spring => Shape { seconds: 1.7, pre_ms: 0.0, size: 1.0, damp_hz: 4300.0, low_cut: 170.0, diffusion: [0.0; 2], level: 0.5 },
+        ReverbKind::Plate => Shape {
+            seconds: 1.9,
+            pre_ms: 22.0,
+            size: 1.0,
+            damp_hz: 6100.0,
+            low_cut: 220.0,
+            diffusion: [0.72, 0.6],
+            level: 1.0,
+        },
+        ReverbKind::Room => Shape {
+            seconds: 0.5,
+            pre_ms: 5.0,
+            size: 0.37,
+            damp_hz: 5200.0,
+            low_cut: 160.0,
+            diffusion: [0.6, 0.5],
+            level: 1.25,
+        },
+        ReverbKind::Hall => Shape {
+            seconds: 2.8,
+            pre_ms: 38.0,
+            size: 1.55,
+            damp_hz: 4000.0,
+            low_cut: 180.0,
+            diffusion: [0.75, 0.65],
+            level: 1.3,
+        },
+        ReverbKind::Spring => Shape {
+            seconds: 1.7,
+            pre_ms: 0.0,
+            size: 1.0,
+            damp_hz: 4300.0,
+            low_cut: 170.0,
+            diffusion: [0.0; 2],
+            level: 0.5,
+        },
     }
 }
 
@@ -39,7 +71,13 @@ struct Spring {
 }
 impl Spring {
     fn new(ms: f32, sr: f32) -> Self {
-        Self { line: Delay::new((ms * sr / 1000.0) as usize), chirp: Box::new([[0.0; 8]; STAGES]), at: 0, step: ((sr / 9000.0).round() as usize).clamp(1, 8), gain: 0.0 }
+        Self {
+            line: Delay::new((ms * sr / 1000.0) as usize),
+            chirp: Box::new([[0.0; 8]; STAGES]),
+            at: 0,
+            step: ((sr / 9000.0).round() as usize).clamp(1, 8),
+            gain: 0.0,
+        }
     }
     fn clear(&mut self, seconds: f32, sr: f32) {
         self.line.set_len(usize::MAX);
@@ -206,7 +244,14 @@ impl Reverb {
         self.fade == 0.0 && self.tanks[self.now].idle()
     }
     /// Adds `gain` × the wet signal of `x` to the outputs.
-    pub fn process(&mut self, x: &[f32], kind: ReverbKind, gain: &Ramp, l: &mut [f32], r: &mut [f32]) {
+    pub fn process(
+        &mut self,
+        x: &[f32],
+        kind: ReverbKind,
+        gain: &Ramp,
+        l: &mut [f32],
+        r: &mut [f32],
+    ) {
         let n = x.len();
         if self.tanks[self.now].kind != kind && self.fade == 0.0 {
             if !self.tanks[self.now].idle() {
@@ -219,7 +264,12 @@ impl Reverb {
         if self.fade > 0.0 {
             let old = &mut self.tanks[self.now ^ 1];
             let (from, step) = (self.fade, 1.0 / (0.25 * old.sr));
-            old.process(&[0.0; 64][..n.min(64)], |i| gain.at(i, n) * (from - step * i as f32).max(0.0), l, r);
+            old.process(
+                &[0.0; 64][..n.min(64)],
+                |i| gain.at(i, n) * (from - step * i as f32).max(0.0),
+                l,
+                r,
+            );
             self.fade = (from - step * n as f32).max(0.0);
         }
     }
@@ -229,7 +279,8 @@ impl Reverb {
 mod tests {
     use super::super::prim::testing::*;
     use super::*;
-    const KINDS: [ReverbKind; 4] = [ReverbKind::Plate, ReverbKind::Room, ReverbKind::Hall, ReverbKind::Spring];
+    const KINDS: [ReverbKind; 4] =
+        [ReverbKind::Plate, ReverbKind::Room, ReverbKind::Hall, ReverbKind::Spring];
     fn wet(kind: ReverbKind, x: &[f32]) -> (Vec<f32>, Vec<f32>) {
         let mut v = Reverb::new(SR);
         let (mut l, mut r) = (vec![0.0; x.len()], vec![0.0; x.len()]);
@@ -245,7 +296,10 @@ mod tests {
         for k in KINDS {
             let seconds = shape(k).seconds;
             // Burst of noise around 700 Hz, where damping does not matter yet.
-            let mut bp = [Biquad::new(Coef::high_pass(500.0, 1.0, SR)), Biquad::new(Coef::low_pass(1000.0, 1.0, SR))];
+            let mut bp = [
+                Biquad::new(Coef::high_pass(500.0, 1.0, SR)),
+                Biquad::new(Coef::low_pass(1000.0, 1.0, SR)),
+            ];
             let mut x = vec![0.0; (SR * (0.4 + seconds)) as usize];
             for (x, n) in x.iter_mut().zip(noise(9600, 0.5)) {
                 let low = bp[0].tick(n);
@@ -258,9 +312,14 @@ mod tests {
                 gain_to_db((rms(&l[a..a + w]).powi(2) + rms(&r[a..a + w]).powi(2)).sqrt())
             };
             // T30, scaled to 60 dB.
-            let points: Vec<(f32, f32)> = (0..20).map(|i| i as f32 / 20.0 * seconds * 0.6).map(|t| (t, db(t))).collect();
-            let (mt, md) = (points.iter().map(|p| p.0).sum::<f32>() / 20.0, points.iter().map(|p| p.1).sum::<f32>() / 20.0);
-            let slope = points.iter().map(|p| (p.0 - mt) * (p.1 - md)).sum::<f32>() / points.iter().map(|p| (p.0 - mt).powi(2)).sum::<f32>();
+            let points: Vec<(f32, f32)> =
+                (0..20).map(|i| i as f32 / 20.0 * seconds * 0.6).map(|t| (t, db(t))).collect();
+            let (mt, md) = (
+                points.iter().map(|p| p.0).sum::<f32>() / 20.0,
+                points.iter().map(|p| p.1).sum::<f32>() / 20.0,
+            );
+            let slope = points.iter().map(|p| (p.0 - mt) * (p.1 - md)).sum::<f32>()
+                / points.iter().map(|p| (p.0 - mt).powi(2)).sum::<f32>();
             let rt = -60.0 / slope;
             println!("{k:?}: RT60 {rt:.2} s, designed {seconds}");
             assert!((rt / seconds - 1.0).abs() < 0.2, "{k:?}: {rt} s instead of {seconds}");
@@ -271,15 +330,27 @@ mod tests {
         for k in KINDS {
             let x = noise(96000, 0.2);
             let (l, r) = wet(k, &x);
-            let level = gain_to_db(((rms(&l[48000..]).powi(2) + rms(&r[48000..]).powi(2)) / 2.0).sqrt() / rms(&x));
+            let level = gain_to_db(
+                ((rms(&l[48000..]).powi(2) + rms(&r[48000..]).powi(2)) / 2.0).sqrt() / rms(&x),
+            );
             println!("{k:?}: {level:.1} dB");
-            assert!((-8.0..-2.0).contains(&level), "{k:?}: full send should be a little below the dry voice, {level} dB");
-            let corr = l.iter().zip(&r).map(|(a, b)| a * b).sum::<f32>() / (rms(&l) * rms(&r) * l.len() as f32);
-            assert!(corr.abs() < if k == ReverbKind::Spring { 0.85 } else { 0.3 }, "{k:?}: correlation {corr}");
+            assert!(
+                (-8.0..-2.0).contains(&level),
+                "{k:?}: full send should be a little below the dry voice, {level} dB"
+            );
+            let corr = l.iter().zip(&r).map(|(a, b)| a * b).sum::<f32>()
+                / (rms(&l) * rms(&r) * l.len() as f32);
+            assert!(
+                corr.abs() < if k == ReverbKind::Spring { 0.85 } else { 0.3 },
+                "{k:?}: correlation {corr}"
+            );
         }
         let mut click = vec![0.0; 48000];
         click[0] = 1.0;
-        assert!(wet(ReverbKind::Hall, &click).0[..1800].iter().all(|s| s.abs() < 1e-9), "pre-delay");
+        assert!(
+            wet(ReverbKind::Hall, &click).0[..1800].iter().all(|s| s.abs() < 1e-9),
+            "pre-delay"
+        );
     }
     #[test]
     fn switching_kinds_does_not_click() {

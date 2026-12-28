@@ -3,10 +3,11 @@ import type { BackgroundItem } from "./BackgroundItem";
 import type { BackgroundSettings } from "./BackgroundSettings";
 
 /**
- * 設定與清單放在一起，因為舞台不一定有權限讀取全部設定。
+ * Settings and the list are together because the stage may not have permission to read all
+ * settings.
  */
 export type Backgrounds = { settings: BackgroundSettings, 
 /**
- * 依播放順序。
+ * In playback order.
  */
 items: Array<BackgroundItem>, };

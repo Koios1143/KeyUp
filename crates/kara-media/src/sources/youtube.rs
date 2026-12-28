@@ -1,6 +1,9 @@
-use super::ytdlp::{Site, YtDlp, media_info};
 use super::resolve::{ListRef, Sink, hit_from_json};
-use super::{Recall, FetchOptions, FetchProgressFn, FetchedMedia, MediaInfo, MediaSource, Shared, SourceConfig};
+use super::ytdlp::{Site, YtDlp, media_info};
+use super::{
+    FetchOptions, FetchProgressFn, FetchedMedia, MediaInfo, MediaSource, Recall, Shared,
+    SourceConfig,
+};
 use crate::cache::MediaCache;
 use crate::error::{MediaError, Result};
 use crate::net::{HostGate, host_is, parse_web_url};
@@ -16,7 +19,11 @@ const SITE: Site = Site {
     platform: Platform::Youtube,
     user_agent: None,
     // yt-dlp's own default first; the others are used only when it finds no working format.
-    variants: &[None, Some("youtube:player_client=visionos,android_vr"), Some("youtube:player_client=web_safari,mweb")],
+    variants: &[
+        None,
+        Some("youtube:player_client=visionos,android_vr"),
+        Some("youtube:player_client=web_safari,mweb"),
+    ],
     needs_js: true,
     guarded: false,
 };
@@ -37,7 +44,11 @@ impl YoutubeSource {
         let s = &self.0;
         match t {
             Target::Video { id, list } => {
-                sink.part_of(list.as_ref().map(|l| ListRef { title: None, url: list_url(l), count: None }));
+                sink.part_of(list.as_ref().map(|l| ListRef {
+                    title: None,
+                    url: list_url(l),
+                    count: None,
+                }));
                 let (v, _) = s.probe_json(SITE, &canonical(id), sink.cancel).await?;
                 sink.add(Some(hit_from_json(&v, Platform::Youtube, id.clone(), canonical(id))?));
                 Ok(())
@@ -70,7 +81,10 @@ impl YoutubeSource {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Target {
     /// `list` is the playlist the video was opened from.
-    Video { id: String, list: Option<String> },
+    Video {
+        id: String,
+        list: Option<String>,
+    },
     List(String),
 }
 
@@ -88,15 +102,24 @@ fn is_mix(list: &str) -> bool {
 }
 
 pub(crate) fn target(url: &Url) -> Result<Target> {
-    let list = url.query_pairs().find(|(k, _)| k == "list").map(|(_, v)| v.into_owned()).filter(|l| (2..=64).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'));
+    let list =
+        url.query_pairs().find(|(k, _)| k == "list").map(|(_, v)| v.into_owned()).filter(|l| {
+            (2..=64).contains(&l.len())
+                && l.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        });
     // "Watch later" and "Liked videos" exist only for their owner.
     let private = |l: &str| matches!(l, "WL" | "LL" | "LM");
     if let Some(id) = video_id(url.as_str()) {
         return Ok(Target::Video { id, list: list.filter(|l| !is_mix(l) && !private(l)) });
     }
     match list {
-        Some(l) if is_mix(&l) => Err(MediaError::unsupported("YouTube Mix lists are generated for each viewer and cannot be imported")),
-        Some(l) if private(&l) => Err(MediaError::new(ErrorCode::SourceNeedsLogin, "this list is only visible to its owner")),
+        Some(l) if is_mix(&l) => Err(MediaError::unsupported(
+            "YouTube Mix lists are generated for each viewer and cannot be imported",
+        )),
+        Some(l) if private(&l) => Err(MediaError::new(
+            ErrorCode::SourceNeedsLogin,
+            "this list is only visible to its owner",
+        )),
         Some(l) => Ok(Target::List(l)),
         None => Err(MediaError::invalid("this YouTube link is neither a video nor a playlist")),
     }
@@ -129,7 +152,8 @@ fn canonical(id: &str) -> String {
 }
 
 fn need_id(url: &str) -> Result<String> {
-    video_id(url).ok_or_else(|| MediaError::invalid("this YouTube link does not point to a single video"))
+    video_id(url)
+        .ok_or_else(|| MediaError::invalid("this YouTube link does not point to a single video"))
 }
 
 fn search_hits(v: &Value) -> Vec<SearchHit> {
@@ -139,18 +163,35 @@ fn search_hits(v: &Value) -> Vec<SearchHit> {
 /// `None` for channels, live streams and videos that were deleted or made private.
 fn hit(e: &Value) -> Option<SearchHit> {
     let id = e["id"].as_str().filter(|i| valid_id(i))?;
-    let title = e["title"].as_str().filter(|t| !matches!(*t, "" | "[Private video]" | "[Deleted video]" | "[Unavailable video]"))?;
+    let title = e["title"].as_str().filter(|t| {
+        !matches!(*t, "" | "[Private video]" | "[Deleted video]" | "[Unavailable video]")
+    })?;
     // Live streams have no length and cannot be sung.
-    if matches!(e["live_status"].as_str(), Some("is_live" | "is_upcoming")) || matches!(e["availability"].as_str(), Some("private" | "needs_auth" | "premium_only" | "subscriber_only")) {
+    if matches!(e["live_status"].as_str(), Some("is_live" | "is_upcoming"))
+        || matches!(
+            e["availability"].as_str(),
+            Some("private" | "needs_auth" | "premium_only" | "subscriber_only")
+        )
+    {
         return None;
     }
-    let thumbnail = e["thumbnails"].as_array().into_iter().flatten().max_by_key(|t| t["width"].as_u64().unwrap_or(0)).and_then(|t| t["url"].as_str()).map(str::to_owned);
+    let thumbnail = e["thumbnails"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .max_by_key(|t| t["width"].as_u64().unwrap_or(0))
+        .and_then(|t| t["url"].as_str())
+        .map(str::to_owned);
     Some(SearchHit {
         platform: Platform::Youtube,
         external_id: id.to_owned(),
         url: canonical(id),
         title: title.to_owned(),
-        uploader: e["channel"].as_str().or_else(|| e["uploader"].as_str()).unwrap_or_default().to_owned(),
+        uploader: e["channel"]
+            .as_str()
+            .or_else(|| e["uploader"].as_str())
+            .unwrap_or_default()
+            .to_owned(),
         duration_ms: e["duration"].as_f64().filter(|d| *d > 0.0).map(|d| (d * 1000.0) as u32),
         thumbnail: thumbnail.or_else(|| Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))),
         views: e["view_count"].as_f64(),
@@ -178,7 +219,10 @@ impl MediaSource for YoutubeSource {
         // No video page is opened, so the JavaScript runtime is not needed.
         let y = YtDlp::new(s, Site { needs_js: false, ..SITE }, &cancel).await?;
         let target = format!("ytsearch{n}:{q}");
-        let v = s.gate.run("www.youtube.com", |_| y.json(&target, &["--flat-playlist"], None, &cancel)).await?;
+        let v = s
+            .gate
+            .run("www.youtube.com", |_| y.json(&target, &["--flat-playlist"], None, &cancel))
+            .await?;
         let hits = search_hits(&v);
         s.remember(Platform::Youtube, &q, n, &hits);
         Ok(hits)
@@ -190,7 +234,12 @@ impl MediaSource for YoutubeSource {
         Ok(MediaInfo { external_id: id, ..media_info(&v, Platform::Youtube) })
     }
 
-    async fn fetch(&self, url: &str, opts: &FetchOptions, progress: &FetchProgressFn<'_>) -> Result<FetchedMedia> {
+    async fn fetch(
+        &self,
+        url: &str,
+        opts: &FetchOptions,
+        progress: &FetchProgressFn<'_>,
+    ) -> Result<FetchedMedia> {
         let id = need_id(url)?;
         self.0.fetch_online(SITE, &canonical(&id), Some(id), opts, progress).await
     }
@@ -214,7 +263,14 @@ mod tests {
         ] {
             assert_eq!(video_id(ok).as_deref(), Some("aqz-KE-bpKQ"), "{ok}");
         }
-        for bad in ["https://www.youtube.com/playlist?list=PL1", "https://www.youtube.com/watch?v=--exec=calc", "https://youtube.com.evil.net/watch?v=aqz-KE-bpKQ", "https://www.youtube.com/@Blender", "https://youtu.be/", "aqz-KE-bpKQ"] {
+        for bad in [
+            "https://www.youtube.com/playlist?list=PL1",
+            "https://www.youtube.com/watch?v=--exec=calc",
+            "https://youtube.com.evil.net/watch?v=aqz-KE-bpKQ",
+            "https://www.youtube.com/@Blender",
+            "https://youtu.be/",
+            "aqz-KE-bpKQ",
+        ] {
             assert_eq!(video_id(bad), None, "{bad}");
         }
     }
@@ -222,17 +278,44 @@ mod tests {
     #[test]
     fn tells_videos_from_lists() {
         let t = |s: &str| target(&Url::parse(s).unwrap());
-        let v = |list: Option<&str>| Target::Video { id: "aqz-KE-bpKQ".into(), list: list.map(str::to_owned) };
-        assert_eq!(t("https://www.youtube.com/playlist?list=PLabc_-1").unwrap(), Target::List("PLabc_-1".into()));
-        assert_eq!(t("https://music.youtube.com/playlist?list=OLAK5uy_x&si=1").unwrap(), Target::List("OLAK5uy_x".into()));
-        assert_eq!(t("https://music.youtube.com/playlist?list=RDCLAK5uy_x").unwrap(), Target::List("RDCLAK5uy_x".into()));
+        let v = |list: Option<&str>| Target::Video {
+            id: "aqz-KE-bpKQ".into(),
+            list: list.map(str::to_owned),
+        };
+        assert_eq!(
+            t("https://www.youtube.com/playlist?list=PLabc_-1").unwrap(),
+            Target::List("PLabc_-1".into())
+        );
+        assert_eq!(
+            t("https://music.youtube.com/playlist?list=OLAK5uy_x&si=1").unwrap(),
+            Target::List("OLAK5uy_x".into())
+        );
+        assert_eq!(
+            t("https://music.youtube.com/playlist?list=RDCLAK5uy_x").unwrap(),
+            Target::List("RDCLAK5uy_x".into())
+        );
         assert_eq!(t("https://youtu.be/aqz-KE-bpKQ?list=PLabc").unwrap(), v(Some("PLabc")));
         for mix in ["RDaqz-KE-bpKQ", "RDMMaqz-KE-bpKQ", "RDAMVMaqz-KE-bpKQ", "WL"] {
-            assert_eq!(t(&format!("https://www.youtube.com/watch?v=aqz-KE-bpKQ&list={mix}&start_radio=1")).unwrap(), v(None), "{mix}");
+            assert_eq!(
+                t(&format!("https://www.youtube.com/watch?v=aqz-KE-bpKQ&list={mix}&start_radio=1"))
+                    .unwrap(),
+                v(None),
+                "{mix}"
+            );
         }
-        assert_eq!(t("https://www.youtube.com/playlist?list=RDMMaqz-KE-bpKQ").unwrap_err().code, ErrorCode::UnsupportedFormat);
-        assert_eq!(t("https://www.youtube.com/playlist?list=LL").unwrap_err().code, ErrorCode::SourceNeedsLogin);
-        for bad in ["https://www.youtube.com/@Blender", "https://www.youtube.com/playlist?list=a%20--exec", "https://www.youtube.com/"] {
+        assert_eq!(
+            t("https://www.youtube.com/playlist?list=RDMMaqz-KE-bpKQ").unwrap_err().code,
+            ErrorCode::UnsupportedFormat
+        );
+        assert_eq!(
+            t("https://www.youtube.com/playlist?list=LL").unwrap_err().code,
+            ErrorCode::SourceNeedsLogin
+        );
+        for bad in [
+            "https://www.youtube.com/@Blender",
+            "https://www.youtube.com/playlist?list=a%20--exec",
+            "https://www.youtube.com/",
+        ] {
             assert_eq!(t(bad).unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
         }
     }
@@ -247,6 +330,9 @@ mod tests {
         ]});
         let h = search_hits(&v);
         assert_eq!(h.len(), 1);
-        assert_eq!((h[0].duration_ms, h[0].thumbnail.as_deref(), h[0].views), (Some(61_000), Some("l"), Some(5.0)));
+        assert_eq!(
+            (h[0].duration_ms, h[0].thumbnail.as_deref(), h[0].views),
+            (Some(61_000), Some("l"), Some(5.0))
+        );
     }
 }
