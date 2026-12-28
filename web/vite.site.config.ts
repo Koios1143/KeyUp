@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url';
 import { defineConfig, mergeConfig } from 'vitest/config';
 import app from './vite.config';
+import { GUIDES } from './site/guides';
 import { pages } from './site/pages';
 
 const at = (p: string) => fileURLToPath(new URL(p, import.meta.url));
@@ -25,7 +26,12 @@ export default defineConfig((env) => {
       outDir: at('./dist-site'),
       emptyOutDir: true,
       rollupOptions: {
-        input: [at('./site/index.html'), at('./site/zh/index.html'), at('./site/sing/index.html')],
+        input: [
+          'index.html',
+          'zh/index.html',
+          'sing/index.html',
+          ...GUIDES.flatMap((g) => ['', 'zh/'].map((l) => `${l}guide/${g.slug}/index.html`)),
+        ].map((p) => at(`./site/${p}`)),
       },
     },
   });

@@ -1,6 +1,7 @@
-/** Writes the landing page of each language at build time, so it reads without JavaScript. */
+/** Writes the landing page and the guides at build time, so they read without JavaScript. */
 import { existsSync, readFileSync } from 'node:fs';
 import type { Plugin } from 'vite';
+import { FAQ, GUIDES, type Guide } from './guides';
 
 type Lang = 'en' | 'zh';
 type Span = [start: number, end: number, midi: number];
@@ -213,6 +214,12 @@ ${lg(
 <div><table><thead><tr><td></td><th scope="col">${t('最低', 'Minimum')}</th><th scope="col">${t('建議', 'Recommended')}</th></tr></thead><tbody><tr><th scope="row">${t('記憶體', 'Memory')}</th><td>8 GB</td><td>16 GB</td></tr><tr><th scope="row">${t('顯示卡', 'GPU')}</th><td>${t('不需要，匯入較慢', 'None, slow import')}</td><td>${t('NVIDIA，8 GB 以上', 'NVIDIA, 8 GB+')}</td></tr><tr><th scope="row">${t('硬碟', 'Disk')}</th><td>30 GB</td><td>${t('60 GB 以上，SSD', '60 GB+, SSD')}</td></tr></tbody></table>
 <p class="note">${t('目前仍在早期階段，只在一台 Windows 電腦和一台 Arch Linux 筆電上唱過。設定和歌曲格式之後還可能變動。', 'Early stage: it has only been sung with on one Windows PC and one Arch Linux laptop. Settings and the song format can still change.')}</p></div></div></section>`;
 
+  const more = `<section class="w" id="faq"><h2>${t('常見問題', 'Common questions')}</h2><div class="faq"><div>${FAQ[
+    lang
+  ]
+    .map(([q, a]) => `<details><summary>${q}</summary><p>${a}</p></details>`)
+    .join('')}</div>${guideList(lang, root)}</div></section>`;
+
   const foot = `<footer><div class="w"><div class="f">${LOGO}<a href="${REPO}">GitHub</a><a href="${guide}">${t('安裝說明', 'Install guide')}</a><a href="${REPO}/blob/main/CHANGELOG.md">${t('版本紀錄', 'Changelog')}</a><a href="${REPO}/blob/main/docs/SKINS.md">${t('製作 skin', 'Making a skin')}</a></div><p>${t('程式碼採用 MIT 或 Apache-2.0 授權。模型各有自己的授權，部分不能商用。畫面中的歌名、歌詞、封面與影片屬於各自的權利人。', 'The code is MIT or Apache-2.0. The models have their own licenses, and some do not allow commercial use. Titles, lyrics, covers and video frames belong to their owners.')}</p></div></footer>`;
 
   const page = `${SITE}${zh ? 'zh/' : ''}`,
@@ -261,7 +268,66 @@ ${lg(
 <script type="application/ld+json">${JSON.stringify(facts)}</script>
 <script>document.documentElement.classList.add('js');${zh ? '' : "try{if(!localStorage.getItem('keyup_lang')&&/^zh/i.test(navigator.language)&&!location.hash)location.replace('./zh/')}catch(e){}"}</script>
 <script type="module" src="/landing.ts"></script></head>
-<body data-root="${root}">${hero}<main>${film}${build}${songs}${ways}${langs}${run}</main>${foot}</body></html>`;
+<body data-root="${root}">${hero}<main>${film}${build}${songs}${ways}${langs}${run}${more}</main>${foot}</body></html>`;
+}
+
+/** Links to the guides; `skip` leaves out the one being read. */
+const guideList = (lang: Lang, root: string, skip = '') =>
+  `<nav class="guides" aria-labelledby="guides"><h3 id="guides">${lang === 'zh' ? '教學與比較' : 'Guides'}</h3>${GUIDES.filter(
+    (g) => g.slug !== skip,
+  )
+    .map((g) => `<a href="${root}guide/${g.slug}/">${g[lang].short}</a>`)
+    .join('')}</nav>`;
+
+function guidePage(lang: Lang, g: Guide): string {
+  const zh = lang === 'zh',
+    t = (z: string, e: string) => (zh ? z : e),
+    x = g[lang],
+    home = '../../',
+    en = `${SITE}guide/${g.slug}/`,
+    tw = `${SITE}zh/guide/${g.slug}/`,
+    page = zh ? tw : en,
+    other = zh ? `../../../guide/${g.slug}/` : `../../zh/guide/${g.slug}/`,
+    facts = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Article',
+          headline: x.title,
+          description: x.about,
+          image: `${SITE}img/share-${lang}.jpg`,
+          datePublished: g.date,
+          dateModified: g.date,
+          inLanguage: zh ? 'zh-Hant' : 'en',
+          mainEntityOfPage: page,
+          author: { '@type': 'Person', name: 'owenliu0924', url: 'https://github.com/owenliu0924' },
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: 'KeyUp',
+              item: `${SITE}${zh ? 'zh/' : ''}`,
+            },
+            { '@type': 'ListItem', position: 2, name: x.title },
+          ],
+        },
+      ],
+    };
+  return `<!doctype html>
+<html lang="${zh ? 'zh-Hant' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>${x.search}</title><meta name="description" content="${x.about}"><meta name="theme-color" content="#0a0a0a">
+<link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="canonical" href="${page}"><link rel="alternate" hreflang="en" href="${en}"><link rel="alternate" hreflang="zh-Hant" href="${tw}"><link rel="alternate" hreflang="x-default" href="${en}">
+<meta property="og:type" content="article"><meta property="og:site_name" content="KeyUp"><meta property="og:title" content="${x.title}"><meta property="og:description" content="${x.about}"><meta property="og:url" content="${page}"><meta property="og:image" content="${SITE}img/share-${lang}.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="675"><meta property="og:locale" content="${zh ? 'zh_TW' : 'en_US'}"><meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">${JSON.stringify(facts)}</script>
+<link rel="stylesheet" href="/landing.css"></head>
+<body class="read"><header class="w top"><nav aria-label="KeyUp"><a href="${home}">${LOGO}</a><a class="hide" href="${home}#features">${t('功能', 'Features')}</a><a class="hide" href="${home}#download">${t('下載', 'Download')}</a><a href="${REPO}">GitHub</a><span class="sp"></span><a href="${other}" hreflang="${zh ? 'en' : 'zh-Hant'}" lang="${zh ? 'en' : 'zh-Hant'}">${icon('globe')}${zh ? 'English' : '繁體中文'}</a></nav></header>
+<main class="w"><article><h1>${x.title}</h1><p class="lead">${x.lead}</p>${x.body}</article>
+<aside><p>${t('KeyUp 是免費、開放原始碼的卡拉OK軟體。可以先在瀏覽器試唱一首，不用安裝。', 'KeyUp is free, open-source karaoke software. Sing one song in the browser first, nothing to install.')}</p><p class="go"><a class="btn p" href="${home}${zh ? '../' : ''}sing/?lang=${zh ? 'zh-Hant' : 'en'}">${t('開始試唱', 'Try singing')}</a><a class="btn" href="${home}#download">${icon('dl')}${t('下載 KeyUp', 'Get KeyUp')}</a></p></aside>
+${guideList(lang, home, g.slug)}</main>
+<footer><div class="w"><div class="f">${LOGO}<a href="${home}">${t('首頁', 'Home')}</a><a href="${REPO}">GitHub</a></div><p>${t(`更新日期：${g.date}`, `Updated ${g.date}`)}</p></div></footer></body></html>`;
 }
 
 export function pages(): Plugin {
@@ -274,6 +340,12 @@ export function pages(): Plugin {
         if (path.includes('/sing/')) return html;
         if (!existsSync(data))
           throw new Error('web/site/public/media is missing; see web/site/README.md');
+        const slug = /\/guide\/([^/]+)\//.exec(path)?.[1];
+        if (slug)
+          return guidePage(
+            path.includes('/zh/') ? 'zh' : 'en',
+            GUIDES.find((g) => g.slug === slug)!,
+          );
         return landing(
           path.includes('/zh/') ? 'zh' : 'en',
           JSON.parse(readFileSync(data, 'utf8')) as Data,
@@ -282,14 +354,22 @@ export function pages(): Plugin {
       },
     },
     generateBundle() {
-      const pages = { en: SITE, 'zh-Hant': `${SITE}zh/`, 'x-default': SITE },
-        also = Object.entries(pages)
-          .map(([l, u]) => `<xhtml:link rel="alternate" hreflang="${l}" href="${u}"/>`)
-          .join('');
+      const today = new Date().toISOString().slice(0, 10),
+        entries = [
+          { path: '', date: today },
+          ...GUIDES.map((g) => ({ path: `guide/${g.slug}/`, date: g.date })),
+        ].flatMap(({ path, date }) => {
+          const en = SITE + path,
+            zh = `${SITE}zh/${path}`,
+            also = Object.entries({ en, 'zh-Hant': zh, 'x-default': en })
+              .map(([l, u]) => `<xhtml:link rel="alternate" hreflang="${l}" href="${u}"/>`)
+              .join('');
+          return [en, zh].map((u) => `<url><loc>${u}</loc><lastmod>${date}</lastmod>${also}</url>`);
+        });
       this.emitFile({
         type: 'asset',
         fileName: 'sitemap.xml',
-        source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${[SITE, `${SITE}zh/`].map((u) => `<url><loc>${u}</loc><lastmod>${new Date().toISOString().slice(0, 10)}</lastmod>${also}</url>`).join('')}</urlset>\n`,
+        source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${entries.join('')}</urlset>\n`,
       });
       this.emitFile({
         type: 'asset',

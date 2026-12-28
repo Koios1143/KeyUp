@@ -3,6 +3,7 @@
 The landing page in English (`/`) and Traditional Chinese (`/zh/`), and the page where visitors sing one song in the browser (`/sing/`).
 
 - `pages.ts` writes both landing pages at build time. Texts are side by side in `t('中文', 'English')`.
+- `guides.ts` holds the guides (`/guide/…/`, `/zh/guide/…/`) and the common questions. A new guide also needs an `index.html` like the others in both folders. Check the facts about other projects again when you change `date`.
 - `sing/` runs the real stage from `web/src`. `sing/server.ts` answers what the stage asks of a server; pitch detection and scoring are the app's own WebAssembly. Nothing is uploaded.
 - Buttons that need a library, a queue or an account are left out through `src/lib/state/trial.ts`.
 
