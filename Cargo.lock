@@ -2345,6 +2345,7 @@ dependencies = [
  "anyhow",
  "lindera-dictionary",
  "lindera-ipadic",
+ "lindera-unidic",
  "log",
  "percent-encoding",
  "serde",
@@ -2352,6 +2353,15 @@ dependencies = [
  "strum",
  "strum_macros",
  "url",
+]
+
+[[package]]
+name = "lindera-unidic"
+version = "7.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e70497512d2d8f8d3aaad99e03c3d22e39b4bba42ded153401fa69db2356ceaf"
+dependencies = [
+ "lindera-dictionary",
 ]
 
 [[package]]

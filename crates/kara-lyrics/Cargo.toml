@@ -10,6 +10,10 @@ default = ["embed-ja"]
 # Embeds the IPADIC dictionary. Without it, Japanese readings need
 # KARAOKE_JA_DICT to point at a lindera dictionary directory.
 embed-ja = ["lindera/embed-ipadic"]
+# Embeds the UniDic dictionary (unidic-mecab 2.1.2 via lindera-unidic).
+# Build with `--no-default-features --features embed-ja-unidic` to use it;
+# an external UniDic path can also be passed through KARAOKE_JA_DICT.
+embed-ja-unidic = ["lindera/embed-unidic"]
 
 [dependencies]
 kara-core.workspace = true

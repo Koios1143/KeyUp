@@ -617,11 +617,8 @@ mod tests {
 
     #[test]
     fn romaji_that_overlook_a_space_change_nothing() {
-        assert_eq!(
-            read("今 上を向くの", "ki n jo u wo mu ku no"),
-            ["今 =いま", "上=うえ", "向=む"]
-        );
-        assert_eq!(read("今 上を向くの", "i ma u e wo mu ku no"), ["今 =いま", "上=うえ", "向=む"]);
+        assert_eq!(read("今 上を向くの", "ki n jo u wo mu ku no"), ["今=いま", "上=うえ", "向=む"]);
+        assert_eq!(read("今 上を向くの", "i ma u e wo mu ku no"), ["今=いま", "上=うえ", "向=む"]);
     }
 
     #[test]

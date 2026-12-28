@@ -34,7 +34,9 @@ Apache-2.0 text: https://www.apache.org/licenses/LICENSE-2.0
 | `ja.bin`, readings of single characters | Unicode Unihan database | Unicode License v3 |
 
 The Japanese analyser is lindera (MIT) with the IPADIC dictionary (NAIST IPADIC license, notice
-required in distributions). Chinese script conversion is ferrous-opencc (Apache-2.0) with OpenCC data.
+required in distributions). The optional `embed-ja-unidic` feature uses lindera-unidic's
+unidic-mecab 2.1.2 data; see `lindera-unidic/NOTICE.txt` for the UniDic Consortium notice.
+Chinese script conversion is ferrous-opencc (Apache-2.0) with OpenCC data.
 
 ## Online sources
 

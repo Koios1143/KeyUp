@@ -15,6 +15,7 @@ static KANJI: LazyLock<PhraseTable> =
 static SEGMENTER: LazyLock<std::result::Result<Segmenter, String>> = LazyLock::new(|| {
     let uri = match std::env::var("KARAOKE_JA_DICT") {
         Ok(p) if !p.is_empty() => p,
+        _ if cfg!(feature = "embed-ja-unidic") => "embedded://unidic".to_string(),
         _ if cfg!(feature = "embed-ja") => "embedded://ipadic".to_string(),
         _ => return Err("built without `embed-ja` and KARAOKE_JA_DICT is not set".into()),
     };
@@ -132,6 +133,16 @@ pub fn analyze(text: &str) -> Vec<Word> {
     words
 }
 
+/// Reading field of a token's dictionary details. IPADIC keeps it at index 7;
+/// UniDic is longer (17+ fields after lindera drops surface/context/cost) and
+/// keeps the reading at index 6. This lets `KARAOKE_JA_DICT` point at a UniDic
+/// (lindera) dictionary without rebuilding the reading table against IPADIC's
+/// column layout.
+fn reading_of<T: AsRef<str>>(details: &[T]) -> Option<&str> {
+    let idx = if details.len() >= 12 { 6 } else { 7 };
+    details.get(idx).map(AsRef::as_ref).filter(|s| !s.is_empty() && *s != "*")
+}
+
 fn analyze_part(text: &str) -> Vec<Word> {
     let mut words = Vec::new();
     let text = &*modern(text);
@@ -174,7 +185,7 @@ fn analyze_part(text: &str) -> Vec<Word> {
         let particle = !drawn
             && d.first().is_some_and(|p| p == "助詞")
             && matches!(surface.as_str(), "は" | "へ" | "には" | "とは" | "では" | "へは");
-        let dict = d.get(7).filter(|r| r.as_str() != "*" && !r.is_empty()).map(|r| to_hiragana(r));
+        let dict = reading_of(&d).map(to_hiragana);
         let known = dict.is_some();
         let fixed = FIX.iter().find(|(s, _)| *s == surface).map(|(_, r)| (*r).to_string());
         let all_kana = surface.chars().all(is_kana);
@@ -206,11 +217,15 @@ fn entries(surface: &str) -> Vec<(String, bool)> {
     let mut out: Vec<(String, bool)> = Vec::new();
     for e in s.dictionary.prefix_dictionary.find_surface(surface) {
         let d = s.dictionary.word_details(e.word_id().id() as usize);
-        let Some(r) = d.get(7).filter(|r| !r.is_empty() && **r != "*") else { continue };
-        let e = (
-            to_hiragana(r),
-            d.first() == Some(&"動詞") && d.get(6).is_some_and(|b| b.ends_with('う')),
-        );
+        let Some(r) = reading_of(&d) else { continue };
+        let verb = if d.len() >= 12 {
+            // UniDic's orthographic base form (書字形基本形) is index 10 after
+            // lindera drops surface/context/cost; IPADIC's base form is index 6.
+            d.first() == Some(&"動詞") && d.get(10).is_some_and(|b| b.ends_with('う'))
+        } else {
+            d.first() == Some(&"動詞") && d.get(6).is_some_and(|b| b.ends_with('う'))
+        };
+        let e = (to_hiragana(r), verb);
         if !out.contains(&e) {
             out.push(e);
         }
@@ -874,6 +889,19 @@ mod tests {
         assert_eq!(romaji(&["きょう", "と"]), ["kyou", "to"]);
         assert_eq!(romaji(&["ラ", "ー"]), ["ra", "a"]);
         assert_eq!(romaji(&["しん", "ぶん"]), ["shin", "bun"]);
+    }
+    #[test]
+    fn dictionary_detail_layouts() {
+        // lindera drops surface/context/cost; IPADIC's reading is at 7 while
+        // UniDic 2.1.2 / CWJ keep it at 6.
+        let mut ipadic = vec!["名詞".to_string(); 9];
+        ipadic[7] = "たからもの".to_string();
+        assert_eq!(reading_of(&ipadic), Some("たからもの"));
+        let mut unidic = vec!["名詞".to_string(); 17];
+        unidic[6] = "たからもの".to_string();
+        assert_eq!(reading_of(&unidic), Some("たからもの"));
+        unidic[6] = "*".to_string();
+        assert_eq!(reading_of(&unidic), None);
     }
     #[test]
     fn readings() {

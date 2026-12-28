@@ -4,8 +4,8 @@
 use crate::{
     readings::{en, ja, ko, nan, yue, zh},
     text::{
-        ChineseScript, Class, class, convert_chinese, detect_language, is_kana, is_opening,
-        is_small_kana, is_word_joiner, line_language, to_hiragana,
+        ChineseScript, Class, class, convert_chinese, detect_language, is_kana, is_small_kana,
+        is_word_joiner, line_language, to_hiragana,
     },
 };
 use kara_core::{Lang, Line, Token};
@@ -97,15 +97,14 @@ fn text_of(l: &Line) -> String {
 }
 
 /// Char ranges of the smallest units to colour: one CJK character (with its small kana),
-/// one word in alphabetic scripts. Spaces and closing punctuation stay with the token before.
+/// one word in alphabetic scripts. Spaces and punctuation are units of their own, so a
+/// closing bracket never rides on a ruby-carrying token or shares its timing.
 pub(crate) fn basic_tokens(text: &str) -> Vec<(usize, usize)> {
     let cs: Vec<char> = text.chars().collect();
     let mut out: Vec<(usize, usize)> = Vec::new();
-    let mut pending: Option<usize> = None;
     let mut i = 0;
     while i < cs.len() {
         let c = cs[i];
-        let start = pending.unwrap_or(i);
         match class(c) {
             Class::Letter | Class::Digit => {
                 let mut e = i + 1;
@@ -126,39 +125,21 @@ pub(crate) fn basic_tokens(text: &str) -> Vec<(usize, usize)> {
                         break;
                     }
                 }
-                out.push((start, e));
-                pending = None;
+                out.push((i, e));
                 i = e;
                 continue;
             }
             Class::Han | Class::Kana | Class::Hangul => {
                 let small = is_small_kana(c);
                 match out.last_mut() {
-                    Some(l) if small && pending.is_none() && l.1 == i && is_kana(cs[i - 1]) => {
-                        l.1 = i + 1
-                    }
-                    _ => out.push((start, i + 1)),
+                    Some(l) if small && l.1 == i && is_kana(cs[i - 1]) => l.1 = i + 1,
+                    _ => out.push((i, i + 1)),
                 }
-                pending = None;
             }
-            Class::Punct if is_opening(c) => {
-                pending.get_or_insert(i);
-            }
-            _ => match out.last_mut() {
-                Some(l) if pending.is_none() => l.1 = i + 1,
-                _ => {
-                    pending.get_or_insert(i);
-                }
-            },
+            // Opening punctuation, closing punctuation, spaces and symbols each stand alone.
+            _ => out.push((i, i + 1)),
         }
         i += 1;
-    }
-    if let Some(p) = pending {
-        match out.last_mut() {
-            Some(l) => l.1 = cs.len(),
-            None if p < cs.len() => out.push((p, cs.len())),
-            None => {}
-        }
     }
     out
 }
@@ -187,24 +168,42 @@ fn annotate_line(
     let mut given: Vec<(usize, usize, String)> = Vec::new();
     for t in &l.tokens {
         let n = t.text.chars().count();
+        if n == 0 {
+            continue;
+        }
         let at = times.len();
-        // Punctuation and spaces take no time.
+        // Punctuation and spaces take no time: they sit at the boundary next to the
+        // sung characters instead of stealing duration from them.
         let silent = |c: &char| matches!(class(*c), Class::Space | Class::Punct);
         let own = cs.get(at..at + n).unwrap_or_default();
-        let lead = own.iter().take_while(|c| silent(c)).count() % n.max(1);
-        let body = n - own.iter().rev().take_while(|c| silent(c)).count() % n.max(1);
-        let len = body.saturating_sub(lead).max(1) as f32;
-        let d = t.end_ms.saturating_sub(t.start_ms) as f32 / len;
-        for k in 0..n {
-            let k = k.saturating_sub(lead) as f32;
-            times.push((
-                t.start_ms as f32 + d * k.min(len),
-                t.start_ms as f32 + d * (k + 1.0).min(len),
-                t.confidence,
-            ));
+        let sung: Vec<usize> =
+            own.iter().enumerate().filter(|(_, c)| !silent(c)).map(|(k, _)| k).collect();
+        let (start, end) = (t.start_ms as f32, t.end_ms as f32);
+        let dur = (end - start).max(0.0);
+        if sung.is_empty() {
+            // A token made only of punctuation or spaces keeps its share of time.
+            let d = dur / n as f32;
+            for k in 0..n {
+                times.push((start + d * k as f32, start + d * (k + 1) as f32, t.confidence));
+            }
+        } else {
+            let d = dur / sung.len() as f32;
+            for k in 0..n {
+                if let Some(i) = sung.iter().position(|&s| s == k) {
+                    let i = i as f32;
+                    times.push((start + d * i, start + d * (i + 1.0), t.confidence));
+                } else {
+                    let before = sung.iter().filter(|&&s| s < k).count() as f32;
+                    let b = start + d * before;
+                    times.push((b, b, t.confidence));
+                }
+            }
         }
         if let Some(r) = t.ruby.as_ref().filter(|r| !r.is_empty() && !opt.overwrite) {
-            given.push((at, at + body, r.clone()));
+            // Ruby covers the sung characters only, never trailing punctuation or spaces.
+            let (a, b) =
+                (at + sung.first().copied().unwrap_or(0), at + sung.last().map_or(n, |k| k + 1));
+            given.push((a, b, r.clone()));
         }
     }
     let lang = line_language(&text, main);
@@ -309,15 +308,18 @@ fn japanese(
         spans.push((g.0, g.1, Some(g.2.clone())));
     }
     spans.sort_by_key(|s| s.0);
-    // Merge the basic tokens covered by a multi-character reading (今日).
+    // Merge the basic tokens covered by a multi-character reading (今日). Punctuation
+    // and spaces stay separate and never ride on a ruby span.
     let mut tokens: Vec<(usize, usize)> = Vec::new();
     for t in basic_tokens(text) {
-        let glued = tokens.last().is_some_and(|l: &(usize, usize)| {
-            let first = (t.0..t.1)
-                .find(|&i| !matches!(class(cs[i]), Class::Punct | Class::Space))
-                .unwrap_or(t.0);
-            spans.iter().any(|s| s.2.is_some() && s.0 < l.1 && s.0 >= l.0 && s.1 > first)
-        });
+        let is_sung = |r: (usize, usize)| {
+            (r.0..r.1).all(|i| !matches!(class(cs[i]), Class::Punct | Class::Space))
+        };
+        let glued = is_sung(t)
+            && tokens.last().is_some_and(|l: &(usize, usize)| {
+                is_sung(*l)
+                    && spans.iter().any(|s| s.2.is_some() && s.0 < l.1 && s.0 >= l.0 && s.1 > t.0)
+            });
         match tokens.last_mut() {
             Some(l) if glued => l.1 = t.1,
             _ => tokens.push(t),
@@ -353,11 +355,11 @@ fn japanese(
         .iter()
         .zip(&kana)
         .zip(roman)
-        .map(|((&(a, b), (ruby, k)), r)| Piece {
-            a,
-            b,
-            ruby: (*ruby && !k.is_empty()).then(|| k.clone()),
-            roman: (!r.is_empty()).then_some(r),
+        .map(|((&(a, b), (ruby, k)), r)| {
+            // Ruby is only ever attached to a token that actually contains kanji.
+            let ruby = (*ruby && !k.is_empty() && (a..b).any(|i| crate::text::is_han(cs[i])))
+                .then(|| k.clone());
+            Piece { a, b, ruby, roman: (!r.is_empty()).then_some(r) }
         })
         .collect()
 }
@@ -419,7 +421,7 @@ mod tests {
         annotate(&mut l, Lang::Ja, None);
         assert_eq!(
             show(&l[0]),
-            "今日[きょう]|は|未[み]|来[らい]|を|歌[うた]|う|キャ|ン|ディ、|oh |yes"
+            "今日[きょう]|は|未[み]|来[らい]|を|歌[うた]|う|キャ|ン|ディ|、|oh| |yes"
         );
         assert_eq!(roman(&l[0]), "kyou wa mi rai o uta u kya n di");
         let again = l.clone();
@@ -427,6 +429,23 @@ mod tests {
         assert_eq!(l, again);
         assert!(l[0].tokens.windows(2).all(|w| w[0].end_ms <= w[1].start_ms + 1));
         assert_eq!((l[0].tokens[0].start_ms, l[0].tokens.last().unwrap().end_ms), (1000, 3000));
+    }
+    #[test]
+    fn closing_punctuation_is_standalone() {
+        // 魔王魂「シャイニングスター」 (作詞・作曲: 森田交一), free download:
+        // https://maou.audio/14_shining_star
+        let text = "「シャイニングスター」綴れば";
+        let mut l = line(text);
+        annotate(&mut l, Lang::Ja, None);
+        assert_eq!(text_of(&l[0]), text);
+        let brackets: Vec<_> =
+            l[0].tokens.iter().filter(|t| matches!(t.text.as_str(), "「" | "」")).collect();
+        assert_eq!(brackets.len(), 2);
+        for t in brackets {
+            assert!(t.ruby.is_none());
+            assert!(t.roman.is_none());
+        }
+        assert!(l[0].tokens.iter().any(|t| t.text == "綴" && t.ruby.as_deref() == Some("つづ")));
     }
     #[test]
     fn heard_reading() {
@@ -438,7 +457,7 @@ mod tests {
     fn chinese() {
         let mut l = line("「快樂」的音樂, baby");
         annotate(&mut l, Lang::Zh, None);
-        assert_eq!(show(&l[0]), "「快[kuài]|樂」[lè]|的[de]|音[yīn]|樂, [yuè]|baby");
+        assert_eq!(show(&l[0]), "「|快[kuài]|樂[lè]|」|的[de]|音[yīn]|樂[yuè]|,| |baby");
         annotate_with(
             &mut l,
             &AnnotateOptions {
@@ -447,9 +466,15 @@ mod tests {
                 ..Default::default()
             },
         );
-        assert_eq!(l[0].tokens[0].ruby.as_deref(), Some("ㄎㄨㄞˋ"));
+        assert_eq!(
+            l[0].tokens.iter().find(|t| t.text == "快").and_then(|t| t.ruby.as_deref()),
+            Some("ㄎㄨㄞˋ")
+        );
         annotate(&mut l, Lang::Yue, None);
-        assert_eq!(l[0].tokens[4].roman.as_deref(), Some("ngok6"));
+        assert_eq!(
+            l[0].tokens.iter().filter(|t| t.text == "樂").nth(1).and_then(|t| t.roman.as_deref()),
+            Some("ngok6")
+        );
         convert_script(&mut l, Lang::Zh, ChineseScript::Simplified);
         assert_eq!(text_of(&l[0]), "「快乐」的音乐, baby");
     }
@@ -460,14 +485,14 @@ mod tests {
         assert_eq!(roman(&l[0]), "ga chi geo reo");
         let mut l = line("Remember la-la, don't go");
         annotate(&mut l, Lang::En, None);
-        assert_eq!(show(&l[0]), "Remember |la-|la, |don't |go");
+        assert_eq!(show(&l[0]), "Remember| |la-|la|,| |don't| |go");
         annotate_with(
             &mut l,
             &AnnotateOptions { lang: Lang::En, latin_syllables: true, ..Default::default() },
         );
         assert_eq!(
             l[0].tokens[..3].iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
-            ["Re", "mem", "ber "]
+            ["Re", "mem", "ber"]
         );
     }
     #[test]
