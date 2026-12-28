@@ -14,7 +14,7 @@ type Data = {
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8'),
   REPO = 'https://github.com/owenliu0924/KeyUp',
-  SITE = process.env.SITE_URL ?? 'https://owenliu0924.github.io/KeyUp/',
+  SITE = process.env.SITE_URL ?? 'https://keyup.owen0924.com/',
   K =
     '<svg viewBox="16 11 67.01 74" aria-hidden="true"><path fill="currentColor" d="M16 34.6A3.6 3.6 0 0 1 19.6 31L30.8 31A3.6 3.6 0 0 1 34.4 34.6L34.4 81.4A3.6 3.6 0 0 1 30.8 85L19.6 85A3.6 3.6 0 0 1 16 81.4ZM53.58 73.38A3.6 3.6 0 0 1 54.06 68.88L62.16 60.78A3.6 3.6 0 0 1 67.73 61.37L80.78 81.56A2.23 2.23 0 0 1 78.91 85L63.06 85A3.6 3.6 0 0 1 60.03 83.36ZM40 50.49A3.6 3.6 0 0 1 41.05 47.95L74.19 14.81A2.23 2.23 0 0 1 78 16.39L78 35.53A3.6 3.6 0 0 1 76.95 38.08L43.81 71.21A2.23 2.23 0 0 1 40 69.63Z"/></svg>',
   LOGO = `<span class="logo" role="img" aria-label="KeyUp">${K}<span aria-hidden="true">eyUp</span></span>`,
@@ -71,6 +71,15 @@ export function landing(lang: Lang, d: Data, version: string): string {
     say = t(
       '貼上連結或放入檔案，KeyUp 會去除人聲、找出並核對歌詞、逐字對時、畫出音高，並在你唱的時候評分。',
       'Paste a link or drop in a file. KeyUp removes the vocals, finds and checks the lyrics, times every word and scores you as you sing.',
+    ),
+    // What people type into a search engine; the page itself says it more briefly.
+    search = t(
+      'KeyUp：免費開源的卡拉OK軟體，任何歌都能去人聲、評分',
+      'KeyUp: free karaoke software that works with any song',
+    ),
+    about = t(
+      '免費、開放原始碼的卡拉OK軟體，支援 Windows、macOS、Linux。貼上 YouTube 連結就能去除人聲、逐字對上歌詞並即時評分，也能用手機點歌、和朋友線上合唱。可以先在瀏覽器試唱。',
+      'Free, open-source karaoke software for Windows, macOS and Linux. Removes vocals from any song, times the lyrics word by word and scores your singing. Try it online.',
     ),
     head = zh ? ['任何找得到的歌', '都能變成卡拉OK'] : ['Karaoke for any song', 'you can find'];
 
@@ -206,11 +215,50 @@ ${lg(
 
   const foot = `<footer><div class="w"><div class="f">${LOGO}<a href="${REPO}">GitHub</a><a href="${guide}">${t('安裝說明', 'Install guide')}</a><a href="${REPO}/blob/main/CHANGELOG.md">${t('版本紀錄', 'Changelog')}</a><a href="${REPO}/blob/main/docs/SKINS.md">${t('製作 skin', 'Making a skin')}</a></div><p>${t('程式碼採用 MIT 或 Apache-2.0 授權。模型各有自己的授權，部分不能商用。畫面中的歌名、歌詞、封面與影片屬於各自的權利人。', 'The code is MIT or Apache-2.0. The models have their own licenses, and some do not allow commercial use. Titles, lyrics, covers and video frames belong to their owners.')}</p></div></footer>`;
 
+  const page = `${SITE}${zh ? 'zh/' : ''}`,
+    facts = {
+      '@context': 'https://schema.org',
+      '@graph': [
+        { '@type': 'WebSite', name: 'KeyUp', alternateName: 'KeyUp Karaoke', url: SITE },
+        {
+          '@type': 'SoftwareApplication',
+          name: 'KeyUp',
+          alternateName: 'KeyUp Karaoke',
+          description: about,
+          url: page,
+          image: `${SITE}img/share-${lang}.jpg`,
+          screenshot: `${SITE}img/stage-${lang}-1920.webp`,
+          applicationCategory: 'MultimediaApplication',
+          operatingSystem: 'Windows 10, Windows 11, macOS 12+, Linux',
+          softwareVersion: version,
+          downloadUrl: `${REPO}/releases/latest`,
+          releaseNotes: `${REPO}/blob/main/CHANGELOG.md`,
+          license: `${REPO}#license`,
+          isAccessibleForFree: true,
+          offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
+          sameAs: REPO,
+        },
+        {
+          '@type': 'VideoObject',
+          name: t('KeyUp 介紹影片', 'KeyUp introduction film'),
+          description: t(
+            '從安裝、匯入到演唱，看看 KeyUp 怎麼把一首歌變成卡拉OK。',
+            'From installing to importing and singing: how KeyUp turns a song into karaoke.',
+          ),
+          thumbnailUrl: `${SITE}img/stage-${lang}-1920.webp`,
+          contentUrl: `${SITE}media/film-${lang}.mp4`,
+          uploadDate: '2026-12-28T00:00:00+08:00',
+          duration: 'PT1M46S',
+          inLanguage: zh ? 'zh-Hant' : 'en',
+        },
+      ],
+    };
   return `<!doctype html>
 <html lang="${zh ? 'zh-Hant' : 'en'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${title}</title><meta name="description" content="${say}"><meta name="theme-color" content="#0a0a0a">
+<title>${search}</title><meta name="description" content="${about}"><meta name="theme-color" content="#0a0a0a">
 <link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="canonical" href="${SITE}${zh ? 'zh/' : ''}"><link rel="alternate" hreflang="en" href="${SITE}"><link rel="alternate" hreflang="zh-Hant" href="${SITE}zh/"><link rel="alternate" hreflang="x-default" href="${SITE}">
-<meta property="og:type" content="website"><meta property="og:site_name" content="KeyUp"><meta property="og:title" content="${title}"><meta property="og:description" content="${say}"><meta property="og:url" content="${SITE}${zh ? 'zh/' : ''}"><meta property="og:image" content="${SITE}img/share-${lang}.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="675"><meta property="og:locale" content="${zh ? 'zh_TW' : 'en_US'}"><meta name="twitter:card" content="summary_large_image">
+<meta property="og:type" content="website"><meta property="og:site_name" content="KeyUp"><meta property="og:title" content="${title}"><meta property="og:description" content="${say}"><meta property="og:url" content="${SITE}${zh ? 'zh/' : ''}"><meta property="og:image" content="${SITE}img/share-${lang}.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="675"><meta property="og:locale" content="${zh ? 'zh_TW' : 'en_US'}"><meta property="og:locale:alternate" content="${zh ? 'en_US' : 'zh_TW'}"><meta property="og:image:alt" content="${title}"><meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">${JSON.stringify(facts)}</script>
 <script>document.documentElement.classList.add('js');${zh ? '' : "try{if(!localStorage.getItem('keyup_lang')&&/^zh/i.test(navigator.language)&&!location.hash)location.replace('./zh/')}catch(e){}"}</script>
 <script type="module" src="/landing.ts"></script></head>
 <body data-root="${root}">${hero}<main>${film}${build}${songs}${ways}${langs}${run}</main>${foot}</body></html>`;
@@ -232,6 +280,22 @@ export function pages(): Plugin {
           (JSON.parse(read('../package.json')) as { version: string }).version,
         );
       },
+    },
+    generateBundle() {
+      const pages = { en: SITE, 'zh-Hant': `${SITE}zh/`, 'x-default': SITE },
+        also = Object.entries(pages)
+          .map(([l, u]) => `<xhtml:link rel="alternate" hreflang="${l}" href="${u}"/>`)
+          .join('');
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sitemap.xml',
+        source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">${[SITE, `${SITE}zh/`].map((u) => `<url><loc>${u}</loc><lastmod>${new Date().toISOString().slice(0, 10)}</lastmod>${also}</url>`).join('')}</urlset>\n`,
+      });
+      this.emitFile({
+        type: 'asset',
+        fileName: 'robots.txt',
+        source: `User-agent: *\nAllow: /\n\nSitemap: ${SITE}sitemap.xml\n`,
+      });
     },
   };
 }
