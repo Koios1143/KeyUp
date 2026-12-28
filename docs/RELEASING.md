@@ -7,6 +7,7 @@ For maintainers. A release is one commit on `main` with builds for Windows, macO
 3. Put all files in one folder and run `python scripts/release.py <folder> --notes <notes.md> --key <private key>`. It signs the updates and writes `latest.json` and `SHA256SUMS.txt`. The private key never leaves the maintainer's computer.
 4. Try the Windows build, including an update from the previous version with existing songs and accounts.
 5. Create the GitHub release with all files. Publish it as "latest" only when they are all there: installed copies look for `latest.json` there.
+6. Publishing the release starts the `docker` workflow, which builds, tests and pushes `ghcr.io/owenliu0924/keyup`. Check that `docker pull` works without signing in.
 
 ## Release notes
 
