@@ -12,7 +12,10 @@ fn describe(raw: &RawLyrics) -> String {
         raw.sync,
         raw.lines.iter().map(|l| l.words.len()).sum::<usize>(),
         raw.lines.iter().filter(|l| !l.translations.is_empty()).count(),
-        raw.lines.iter().filter(|l| l.roman.is_some() || l.words.iter().any(|w| w.roman.is_some())).count(),
+        raw.lines
+            .iter()
+            .filter(|l| l.roman.is_some() || l.words.iter().any(|w| w.roman.is_some()))
+            .count(),
         raw.lines.iter().filter(|l| l.part.is_some()).count(),
         raw.lines.iter().filter(|l| l.background).count(),
         raw.lang,
@@ -21,10 +24,17 @@ fn describe(raw: &RawLyrics) -> String {
 }
 
 async fn probe(origin: LyricOrigin, title: &str, artist: &str) {
-    let s = LyricsService::new(LyricsConfig { sources: vec![origin], ..Default::default() }).unwrap();
+    let s =
+        LyricsService::new(LyricsConfig { sources: vec![origin], ..Default::default() }).unwrap();
     let r = s.search_all(&SongQuery::new(title, artist)).await;
     let p = &r.providers[0];
-    println!("{origin:?}: {} candidates in {} ms, error {:?}, best rank {:?}", p.found, p.elapsed_ms, p.error, r.hits.first().map(|h| h.rank));
+    println!(
+        "{origin:?}: {} candidates in {} ms, error {:?}, best rank {:?}",
+        p.found,
+        p.elapsed_ms,
+        p.error,
+        r.hits.first().map(|h| h.rank)
+    );
     let hit = r.hits.first().expect("a well-known song has a hit");
     assert!(hit.rank > 0.7);
     let raw = s.fetch(&hit.candidate).await.unwrap_or_else(|e| panic!("{origin:?} fetch: {e}"));
@@ -61,7 +71,10 @@ async fn kugou() {
 #[tokio::test]
 #[ignore = "network"]
 async fn qq_by_id() {
-    use kara_lyrics::{LyricProvider, providers::{http::Http, qq::Qq}};
+    use kara_lyrics::{
+        LyricProvider,
+        providers::{http::Http, qq::Qq},
+    };
     let qq = Qq::new(Http::new(std::time::Duration::from_secs(8)).unwrap());
     let raw = qq.fetch("464890166").await.unwrap_or_else(|e| panic!("qq fetch: {e}"));
     println!("Qq by id: {}", describe(&raw));

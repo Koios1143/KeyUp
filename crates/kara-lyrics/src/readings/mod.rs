@@ -35,7 +35,12 @@ impl PhraseTable {
     /// All readings of one character, most common first.
     pub(crate) fn char_readings(&self, c: char) -> impl Iterator<Item = &'static str> + use<> {
         let mut buf = [0; 4];
-        self.map.get(&*c.encode_utf8(&mut buf)).copied().unwrap_or("").split(',').filter(|s| !s.is_empty())
+        self.map
+            .get(&*c.encode_utf8(&mut buf))
+            .copied()
+            .unwrap_or("")
+            .split(',')
+            .filter(|s| !s.is_empty())
     }
 
     /// Reading of every character, using the segmentation with the fewest words

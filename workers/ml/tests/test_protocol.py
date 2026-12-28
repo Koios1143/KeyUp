@@ -14,7 +14,13 @@ HERE = Path(__file__).parent
 class Client:
     def __init__(self):
         env = {**os.environ, "PYTHONPATH": str(HERE.parent)}
-        self.p = subprocess.Popen([sys.executable, "-X", "utf8", "-u", str(HERE / "fake_worker.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+        self.p = subprocess.Popen(
+            [sys.executable, "-X", "utf8", "-u", str(HERE / "fake_worker.py")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+        )
         assert self.read() == {"event": "ready", "version": 1}
 
     def read(self):
@@ -50,7 +56,15 @@ def test_only_protocol_on_stdout(w):
     assert w.read() == {"id": 1, "result": {"echo": {"a": "é"}, "text": "歌詞 가사"}}
 
 
-@pytest.mark.parametrize("kind,code", [("oom", "gpu_out_of_memory"), ("missing", "model_missing"), ("bug", "internal"), ("torch", "gpu_out_of_memory")])
+@pytest.mark.parametrize(
+    "kind,code",
+    [
+        ("oom", "gpu_out_of_memory"),
+        ("missing", "model_missing"),
+        ("bug", "internal"),
+        ("torch", "gpu_out_of_memory"),
+    ],
+)
 def test_errors(w, kind, code):
     w.send(id=1, method="fail", params={"kind": kind})
     assert w.result(1)["error"]["code"] == code
@@ -117,5 +131,7 @@ def test_duplicate_id_and_parallel_download(w):
         m = w.read()
         if "event" not in m:
             seen.append(m)
-    assert seen[0]["error"]["code"] == "invalid_input" and seen[1]["id"] == 2  # not blocked by the download
+    assert (
+        seen[0]["error"]["code"] == "invalid_input" and seen[1]["id"] == 2
+    )  # not blocked by the download
     w.send(id=3, method="cancel", params={"target": 1})

@@ -1,11 +1,14 @@
 //! Finds which parts of the lyrics were heard, and where.
 //!
-//! The score is a log-likelihood ratio (nats): matching a rare unit counts for more than
-//! matching 我 or "the". Local alignments ("blocks") are chained in song order; each must
-//! earn more than chance would give in a search space this large, so two unrelated songs
-//! in the same language produce almost nothing.
+//! The score is a log-likelihood ratio (nats): matching a rare unit counts for more than matching 我
+//! or "the". Local alignments ("blocks") are chained in song order; each must earn more than chance
+//! would give in a search space this large, so two unrelated songs in the same language produce
+//! almost nothing.
 
-use super::{Cancel, units::{HeardUnit, Lexicon, RawUnit}};
+use super::{
+    Cancel,
+    units::{HeardUnit, Lexicon, RawUnit},
+};
 
 const MISMATCH: f32 = -1.2;
 const GAP: f32 = 1.5;
@@ -21,7 +24,15 @@ impl Scoring {
     pub(crate) fn new(lex: &Lexicon) -> Self {
         let total: u32 = lex.count.iter().sum();
         // Smoothing keeps a short text from making every unit look rare.
-        let hit = lex.count.iter().map(|&c| (HIT / ((c as f32 + 2.0) / (total as f32 + 2.0 * lex.len() as f32 + 60.0))).ln().clamp(1.0, 5.0)).collect();
+        let hit = lex
+            .count
+            .iter()
+            .map(|&c| {
+                (HIT / ((c as f32 + 2.0) / (total as f32 + 2.0 * lex.len() as f32 + 60.0)))
+                    .ln()
+                    .clamp(1.0, 5.0)
+            })
+            .collect();
         Self { hit }
     }
     fn pair(&self, lex: &Lexicon, a: usize, b: usize) -> f32 {
@@ -49,7 +60,14 @@ pub(crate) fn entry_cost(n: usize, m: usize) -> f32 {
 }
 
 /// Best chain of blocks in song order.
-pub(crate) fn chain(raw: &[RawUnit], heard: &[HeardUnit], lex: &Lexicon, sc: &Scoring, prior: Option<&Prior>, cancel: &Cancel) -> Vec<Block> {
+pub(crate) fn chain(
+    raw: &[RawUnit],
+    heard: &[HeardUnit],
+    lex: &Lexicon,
+    sc: &Scoring,
+    prior: Option<&Prior>,
+    cancel: &Cancel,
+) -> Vec<Block> {
     let (n, m) = (raw.len(), heard.len());
     if n == 0 || m == 0 {
         return Vec::new();
@@ -86,7 +104,8 @@ pub(crate) fn chain(raw: &[RawUnit], heard: &[HeardUnit], lex: &Lexicon, sc: &Sc
             }
             let inside = h_prev[j - 1];
             let outside = f_prev[j - 1] - cost;
-            let (mut best, mut dir) = if inside >= outside { (inside + s, 0u8) } else { (outside + s, 1) };
+            let (mut best, mut dir) =
+                if inside >= outside { (inside + s, 0u8) } else { (outside + s, 1) };
             if h_prev[j] - GAP > best {
                 best = h_prev[j] - GAP;
                 dir = 2;
@@ -150,7 +169,13 @@ pub(crate) fn chain(raw: &[RawUnit], heard: &[HeardUnit], lex: &Lexicon, sc: &Sc
 
 /// Offsets supported by matching runs of three, whatever their order in the song. Repeated
 /// choruses vote for the true offset every time and scatter their wrong pairings.
-pub(crate) fn vote_offsets(raw: &[RawUnit], heard: &[HeardUnit], lex: &Lexicon, sc: &Scoring, cancel: &Cancel) -> Prior {
+pub(crate) fn vote_offsets(
+    raw: &[RawUnit],
+    heard: &[HeardUnit],
+    lex: &Lexicon,
+    sc: &Scoring,
+    cancel: &Cancel,
+) -> Prior {
     const BIN: f32 = 500.0;
     let mut votes: std::collections::BTreeMap<i32, f32> = std::collections::BTreeMap::new();
     for i in 0..raw.len().saturating_sub(2) {
@@ -161,12 +186,18 @@ pub(crate) fn vote_offsets(raw: &[RawUnit], heard: &[HeardUnit], lex: &Lexicon, 
         for j in 0..heard.len().saturating_sub(2) {
             if (0..3).all(|k| lex.sim(raw[i + k].id, heard[j + k].id) >= 0.75) {
                 let v: f32 = (0..3).map(|k| sc.hit[raw[i + k].id]).sum();
-                *votes.entry(((heard[j].start_ms as f32 - t) / BIN).round() as i32).or_default() += v;
+                *votes.entry(((heard[j].start_ms as f32 - t) / BIN).round() as i32).or_default() +=
+                    v;
             }
         }
     }
     // Neighbouring bins belong together.
-    let smooth: Vec<(i32, f32)> = votes.iter().map(|(&b, &v)| (b, v + votes.get(&(b - 1)).unwrap_or(&0.0) + votes.get(&(b + 1)).unwrap_or(&0.0))).collect();
+    let smooth: Vec<(i32, f32)> = votes
+        .iter()
+        .map(|(&b, &v)| {
+            (b, v + votes.get(&(b - 1)).unwrap_or(&0.0) + votes.get(&(b + 1)).unwrap_or(&0.0))
+        })
+        .collect();
     let top = smooth.iter().map(|x| x.1).fold(0.0, f32::max);
     let mut offsets: Vec<f32> = Vec::new();
     if top >= 24.0 {

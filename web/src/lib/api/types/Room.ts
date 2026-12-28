@@ -8,38 +8,54 @@ import type { PhoneMicState } from "./PhoneMicState";
 import type { QueueItem } from "./QueueItem";
 import type { RoomMode } from "./RoomMode";
 import type { RoomPhase } from "./RoomPhase";
+import type { Standing } from "./Standing";
 import type { Transport } from "./Transport";
 
 export type Room = { id: string, 
 /**
- * 6 位房號。
+ * 6-digit room code.
  */
 code: string, 
 /**
- * 這台主機自己的房間；false 是線上房間。
+ * A room on this host itself; false means an online room.
  */
 is_local: boolean, name: string, mode: RoomMode, phase: RoomPhase, host?: string | null, members: Array<Member>, queue: Array<QueueItem>, current?: QueueItem | null, 
 /**
- * 本次唱過與切掉的歌，新的在前，最多 200 首。
+ * Songs sung and skipped this session, newest first, at most 200.
  */
 history: Array<HistoryItem>, 
 /**
- * 房主暫停點歌。
+ * The owner has paused requests.
  */
 queue_locked: boolean, 
 /**
- * 可以復原上一個清單操作。
+ * The last queue operation can be undone.
  */
 can_undo: boolean, 
 /**
- * 目前的派對規則，讓訪客的介面先知道哪些操作可用。
+ * The current party rules, so that guests' UI knows in advance which operations are
+ * available.
  */
 party: PartySettings, transport: Transport, mics: Array<MicConfig>, phone_mics: Array<PhoneMicState>, feedback: FeedbackState, 
 /**
- * 所有人共用一支麥克風，分不出誰在唱：合唱只有一個共同的分數。見 `MicWiring::shared`。
+ * Everyone shares one microphone, so it cannot tell who is singing: singing together has
+ * only one common score. See `MicWiring::shared`.
  */
 shared_mic: boolean, 
 /**
- * 每次變更加 1，用來偵測漏訊息。
+ * `Together`: everyone is ready, and singing starts at this time. Returns to null when
+ * someone cancels.
+ */
+starts_at?: number | null, 
+/**
+ * `Together`: which song of the night this is.
+ */
+round: number, 
+/**
+ * `Together`: tonight's total scores, highest first.
+ */
+tonight: Array<Standing>, 
+/**
+ * Incremented on every change, used to detect missed messages.
  */
 revision: number, };

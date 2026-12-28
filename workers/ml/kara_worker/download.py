@@ -29,7 +29,7 @@ def _mirrored(url: str, mirror: str | None) -> str:
     if mirror and url.startswith(HF + "/"):
         if not mirror.startswith(("https://", "http://")):
             raise InvalidInput("mirror must be an http(s) URL")
-        return mirror.rstrip("/") + url[len(HF):]
+        return mirror.rstrip("/") + url[len(HF) :]
     return url
 
 
@@ -77,7 +77,9 @@ def fetch(url: str, dest: Path, size: int, sha256: str | None, ctx: Ctx, on_byte
                 head = {"User-Agent": "karaoke/0.1", "Accept-Encoding": "identity"}
                 if have:
                     head["Range"] = f"bytes={have}-"
-                with urllib.request.urlopen(urllib.request.Request(url, headers=head), timeout=30, context=tls) as r:
+                with urllib.request.urlopen(
+                    urllib.request.Request(url, headers=head), timeout=30, context=tls
+                ) as r:
                     if have and r.status != 206:  # the server ignored the range
                         have, digest = 0, hashlib.sha256()
                     with part.open("ab" if have else "wb") as f:
@@ -120,16 +122,31 @@ def ensure(ids: list[str], ctx: Ctx, mirror: str | None = None) -> dict[str, str
     if todo:
         root = model_path(todo[0][0]["id"]).parent
         root.mkdir(parents=True, exist_ok=True)
-        partial = sum(p.stat().st_size for m, f in todo if (p := model_path(m["id"]) / (f["path"] + ".part")).exists())
+        partial = sum(
+            p.stat().st_size
+            for m, f in todo
+            if (p := model_path(m["id"]) / (f["path"] + ".part")).exists()
+        )
         largest_zip = max((f["bytes"] for _, f in todo if "extract" in f), default=0)
         need = total - partial + largest_zip * 2 + (200 << 20)
         if (free := shutil.disk_usage(root).free) < need:
-            raise DiskFull(f"need {need >> 20} MB, {free >> 20} MB free", needed_mb=need >> 20, free_mb=free >> 20)
+            raise DiskFull(
+                f"need {need >> 20} MB, {free >> 20} MB free",
+                needed_mb=need >> 20,
+                free_mb=free >> 20,
+            )
     done = 0
     for m, f in todo:
         root = model_path(m["id"])
         dest = root / f["path"]
-        fetch(_mirrored(f["url"], mirror), dest, f["bytes"], f.get("sha256"), ctx, lambda n: ctx.progress((done + n) / total, (done + n) >> 20, total >> 20))
+        fetch(
+            _mirrored(f["url"], mirror),
+            dest,
+            f["bytes"],
+            f.get("sha256"),
+            ctx,
+            lambda n: ctx.progress((done + n) / total, (done + n) >> 20, total >> 20),
+        )
         if f.get("extract") == "zip":
             _unpack(dest, root, f["provides"])
             dest.unlink()
@@ -140,5 +157,3 @@ def ensure(ids: list[str], ctx: Ctx, mirror: str | None = None) -> dict[str, str
 
 def remove(model_id: str) -> None:
     shutil.rmtree(model_path(entry(model_id)["id"]), ignore_errors=True)
-
-

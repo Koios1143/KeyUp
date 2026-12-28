@@ -5,18 +5,19 @@ import type { NeededItem } from "./NeededItem";
 
 export type ModelRequest = { items: Array<NeededItem>, 
 /**
- * 這首歌的語言不在設定的演唱語言內；是的話，介面要說明。
+ * The language of this song is not among the configured singing languages; if so, the UI
+ * has to explain.
  */
 lang?: Lang | null, 
 /**
- * 可以選「用已安裝的模型」。
+ * "Use the installed models" can be chosen.
  */
 can_use_installed: boolean, 
 /**
- * 可以選「不辨識，只用找到的歌詞」。
+ * "Skip recognition and use only the lyrics found" can be chosen.
  */
 can_skip: boolean, 
 /**
- * 上次下載失敗的原因。
+ * Why the last download failed.
  */
 error?: ApiError | null, };

@@ -20,7 +20,12 @@ pub(super) fn parse(text: &str) -> Result<RawLyrics> {
     let mut voice = Part::A;
     let mut duet = false;
     let mut base = 0i64;
-    fn flush(lines: &mut Vec<(RawLine, Vec<Note>)>, words: &mut Vec<RawWord>, notes: &mut Vec<Note>, voice: Part) {
+    fn flush(
+        lines: &mut Vec<(RawLine, Vec<Note>)>,
+        words: &mut Vec<RawWord>,
+        notes: &mut Vec<Note>,
+        voice: Part,
+    ) {
         if words.is_empty() {
             notes.clear();
             return;
@@ -75,7 +80,9 @@ pub(super) fn parse(text: &str) -> Result<RawLyrics> {
         if bpm.is_nan() || bpm <= 0.0 {
             return Err(bad("missing or invalid #BPM"));
         }
-        let ms = |beat: i64| (gap + beat as f64 * 15_000.0 / bpm).clamp(0.0, 36_000_000.0).round() as u32;
+        let ms = |beat: i64| {
+            (gap + beat as f64 * 15_000.0 / bpm).clamp(0.0, 36_000_000.0).round() as u32
+        };
         let rest = &line.trim_start()[1..];
         if kind == '-' {
             flush(&mut lines, &mut words, &mut notes, voice);
@@ -87,9 +94,16 @@ pub(super) fn parse(text: &str) -> Result<RawLyrics> {
         }
         // `: beat length pitch text` – exactly one space before the text; more belong to it.
         let mut it = rest.trim_start().splitn(4, ' ');
-        let (Some(Ok(b)), Some(Ok(len)), Some(Ok(pitch))) = (it.next().map(str::parse::<i64>), it.next().map(str::parse::<i64>), it.next().map(str::parse::<i64>)) else { continue };
+        let (Some(Ok(b)), Some(Ok(len)), Some(Ok(pitch))) = (
+            it.next().map(str::parse::<i64>),
+            it.next().map(str::parse::<i64>),
+            it.next().map(str::parse::<i64>),
+        ) else {
+            continue;
+        };
         let syl = it.next().unwrap_or("");
-        let (s, e) = (ms(base.saturating_add(b)), ms(base.saturating_add(b).saturating_add(len.max(0))));
+        let (s, e) =
+            (ms(base.saturating_add(b)), ms(base.saturating_add(b).saturating_add(len.max(0))));
         let held = syl.trim() == "~" || (syl.trim().is_empty() && !words.is_empty());
         if held && let Some(w) = words.last_mut() {
             w.end_ms = e;
@@ -110,14 +124,25 @@ pub(super) fn parse(text: &str) -> Result<RawLyrics> {
             words.push(RawWord { text: t.into(), start_ms: s, end_ms: e, ..Default::default() });
         }
         if matches!(kind, ':' | '*') {
-            notes.push(Note { start_ms: s, end_ms: e, midi: BASE_MIDI + pitch.clamp(-60, 67) as f32, part: voice, line: None, token: Some(words.len() as u32 - 1), confidence: 1.0 });
+            notes.push(Note {
+                start_ms: s,
+                end_ms: e,
+                midi: BASE_MIDI + pitch.clamp(-60, 67) as f32,
+                part: voice,
+                line: None,
+                token: Some(words.len() as u32 - 1),
+                confidence: 1.0,
+            });
         }
     }
     flush(&mut lines, &mut words, &mut notes, voice);
     // A line both singers have at the same time is sung together.
     let mut merged: Vec<(RawLine, Vec<Note>)> = Vec::with_capacity(lines.len());
     for (l, mut n) in lines {
-        if let Some(m) = merged.iter_mut().find(|m| m.0.text == l.text && m.0.start_ms == l.start_ms && m.0.part != l.part) {
+        if let Some(m) = merged
+            .iter_mut()
+            .find(|m| m.0.text == l.text && m.0.start_ms == l.start_ms && m.0.part != l.part)
+        {
             m.0.part = Some(Part::All);
             m.1.iter_mut().for_each(|x| x.part = Part::All);
             // The second voice may sing a harmony: keep its notes when they differ.
@@ -140,7 +165,11 @@ pub(super) fn parse(text: &str) -> Result<RawLyrics> {
 const BEAT_MS: f64 = 25.0;
 
 pub(super) fn write(raw: &RawLyrics) -> String {
-    let mut out = format!("#TITLE:{}\n#ARTIST:{}\n#CREATOR:karaoke\n", raw.title.as_deref().unwrap_or("Untitled"), raw.artist.as_deref().unwrap_or("Unknown"));
+    let mut out = format!(
+        "#TITLE:{}\n#ARTIST:{}\n#CREATOR:karaoke\n",
+        raw.title.as_deref().unwrap_or("Untitled"),
+        raw.artist.as_deref().unwrap_or("Unknown")
+    );
     let gap = raw.lines.iter().filter_map(|l| l.start_ms).min().unwrap_or(0);
     let duet = raw.lines.iter().any(|l| l.part == Some(Part::B));
     if duet {
@@ -160,11 +189,22 @@ pub(super) fn write(raw: &RawLyrics) -> String {
     out
 }
 
-fn voice(raw: &RawLyrics, gap: u32, keep: impl Fn(Part) -> bool, me: Option<Part>, out: &mut String) {
+fn voice(
+    raw: &RawLyrics,
+    gap: u32,
+    keep: impl Fn(Part) -> bool,
+    me: Option<Part>,
+    out: &mut String,
+) {
     let beat = |ms: u32| ((f64::from(ms) - f64::from(gap)) / BEAT_MS).round().max(0.0) as i64;
     let mut free = 0;
     let mut first = true;
-    for (li, l) in raw.lines.iter().enumerate().filter(|(_, l)| !l.background && keep(l.part.unwrap_or_default())) {
+    for (li, l) in raw
+        .lines
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| !l.background && keep(l.part.unwrap_or_default()))
+    {
         if !first {
             out.push_str(&format!("- {}\n", free.max(beat(l.start_ms.unwrap_or(0)) - 8)));
         }
@@ -174,7 +214,13 @@ fn voice(raw: &RawLyrics, gap: u32, keep: impl Fn(Part) -> bool, me: Option<Part
             let mut notes: Vec<&Note> = raw
                 .notes
                 .iter()
-                .filter(|n| n.line == Some(li as u32) && n.token == Some(ti as u32) && (l.part != Some(Part::All) || n.part == Part::All || me.is_none_or(|p| n.part == p)))
+                .filter(|n| {
+                    n.line == Some(li as u32)
+                        && n.token == Some(ti as u32)
+                        && (l.part != Some(Part::All)
+                            || n.part == Part::All
+                            || me.is_none_or(|p| n.part == p))
+                })
                 .collect();
             notes.sort_by_key(|n| n.start_ms);
             let body = w.text.trim_end();
@@ -188,7 +234,12 @@ fn voice(raw: &RawLyrics, gap: u32, keep: impl Fn(Part) -> bool, me: Option<Part
             for (k, n) in notes.iter().enumerate() {
                 let b = beat(n.start_ms).max(free);
                 free = beat(n.end_ms).max(b + 1);
-                out.push_str(&format!(": {b} {} {} {}\n", free - b, (n.midi - BASE_MIDI).round() as i32, if k == 0 { &head } else { "~" }));
+                out.push_str(&format!(
+                    ": {b} {} {} {}\n",
+                    free - b,
+                    (n.midi - BASE_MIDI).round() as i32,
+                    if k == 0 { &head } else { "~" }
+                ));
             }
         }
     }
@@ -205,10 +256,22 @@ mod tests {
         let text = write(&src);
         assert_eq!(detect(&text), LyricFormat::UltraStar);
         let back = parse(&text).unwrap();
-        assert_eq!(back.lines.iter().map(|l| (l.text.clone(), l.part)).collect::<Vec<_>>(), src.lines.iter().map(|l| (l.text.clone(), l.part)).collect::<Vec<_>>(), "{text}");
+        assert_eq!(
+            back.lines.iter().map(|l| (l.text.clone(), l.part)).collect::<Vec<_>>(),
+            src.lines.iter().map(|l| (l.text.clone(), l.part)).collect::<Vec<_>>(),
+            "{text}"
+        );
         assert_eq!(back.notes.len(), src.notes.len(), "{text}");
         for (a, b) in src.notes.iter().zip(&back.notes) {
-            assert!(a.midi == b.midi && a.part == b.part && a.line == b.line && a.token == b.token && a.start_ms.abs_diff(b.start_ms) <= 13 && a.end_ms.abs_diff(b.end_ms) <= 13, "{a:?} {b:?}");
+            assert!(
+                a.midi == b.midi
+                    && a.part == b.part
+                    && a.line == b.line
+                    && a.token == b.token
+                    && a.start_ms.abs_diff(b.start_ms) <= 13
+                    && a.end_ms.abs_diff(b.end_ms) <= 13,
+                "{a:?} {b:?}"
+            );
         }
     }
     #[test]

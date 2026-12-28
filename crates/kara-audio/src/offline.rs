@@ -30,7 +30,13 @@ pub struct OfflineConfig {
 }
 impl Default for OfflineConfig {
     fn default() -> Self {
-        Self { output_latency_ms: 0.0, monitor: MonitorMode::Off, cancel_bleed: false, scoring: true, shared_mics: false }
+        Self {
+            output_latency_ms: 0.0,
+            monitor: MonitorMode::Off,
+            cancel_bleed: false,
+            scoring: true,
+            shared_mics: false,
+        }
     }
 }
 
@@ -66,7 +72,11 @@ impl OfflineEngine {
         let (tap_tx, tap_rx) = RingBuffer::new(64);
         let bus = Bus::default();
         let mut analysis = Analysis::new(shared.clone(), tap_rx, bus.clone(), judge);
-        analysis.handle(Msg::Options { fill_in: false, cancel_bleed: config.cancel_bleed, scoring: config.scoring });
+        analysis.handle(Msg::Options {
+            fill_in: false,
+            cancel_bleed: config.cancel_bleed,
+            scoring: config.scoring,
+        });
         analysis.handle(Msg::Shared(config.shared_mics));
         let control = Control::new(shared.clone());
         control.set_monitor(config.monitor);
@@ -111,7 +121,12 @@ impl OfflineEngine {
         self.load_samples_with(stems, chart, None);
     }
     /// The same with the original singer's pitch, as `load` has it.
-    pub fn load_samples_with(&mut self, stems: [Option<&[f32]>; 3], chart: &Chart, f0: Option<F0Track>) {
+    pub fn load_samples_with(
+        &mut self,
+        stems: [Option<&[f32]>; 3],
+        chart: &Chart,
+        f0: Option<F0Track>,
+    ) {
         self.load_audio(SongAudio::from_samples(stems), chart, f0);
         self.set_guide(VoiceGuide::new(Some(chart), None, None));
     }
@@ -126,7 +141,12 @@ impl OfflineEngine {
         let _ = self.inbox.push(ToRender::Guide(Some(Arc::new(guide))));
     }
     fn key(&self, mic_id: &str) -> Result<u32> {
-        self.voices.lock().unwrap_or_else(|e| e.into_inner()).find(mic_id).map(|v| v.key).ok_or_else(|| Error::DeviceNotFound(mic_id.into()))
+        self.voices
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .find(mic_id)
+            .map(|v| v.key)
+            .ok_or_else(|| Error::DeviceNotFound(mic_id.into()))
     }
     pub fn set_mic_fx(&mut self, mic_id: &str, fx: &VoiceFx) -> Result<()> {
         let key = self.key(mic_id)?;
@@ -144,7 +164,12 @@ impl OfflineEngine {
     /// See [`Engine::add_external_mic`](crate::Engine::add_external_mic). Feed it with
     /// [`ExternalMic::push_at`] and times from [`clock_ns`](Self::clock_ns). Dropping it does not
     /// remove it here.
-    pub fn add_external_mic(&mut self, id: &str, part: Option<Part>, fx: &VoiceFx) -> Result<ExternalMic> {
+    pub fn add_external_mic(
+        &mut self,
+        id: &str,
+        part: Option<Part>,
+        fx: &VoiceFx,
+    ) -> Result<ExternalMic> {
         self.remove_external_mic(id);
         if self.slots.len() >= crate::MAX_MICS {
             return Err(Error::TooManyMics(crate::MAX_MICS));
@@ -159,7 +184,10 @@ impl OfflineEngine {
         };
         self.slots.push(Slot { id: id.into(), part, fresh: true, external: true });
         self.tell();
-        let _ = self.inbox.push(ToRender::Attach { epoch: self.epoch, channel: Box::new(MicChannel::new(key, MicSource::External(Box::new(rx)), 1.0, fx)) });
+        let _ = self.inbox.push(ToRender::Attach {
+            epoch: self.epoch,
+            channel: Box::new(MicChannel::new(key, MicSource::External(Box::new(rx)), 1.0, fx)),
+        });
         Ok(mic)
     }
     pub fn remove_external_mic(&mut self, id: &str) {
@@ -202,7 +230,11 @@ impl OfflineEngine {
         self.tx.clear();
         self.slots.retain(|s| s.external);
         let room = crate::MAX_MICS - self.slots.len();
-        let mics: Vec<_> = mics.iter().filter(|m| m.enabled && m.device_id != EXTERNAL_DEVICE).take(room).collect();
+        let mics: Vec<_> = mics
+            .iter()
+            .filter(|m| m.enabled && m.device_id != EXTERNAL_DEVICE)
+            .take(room)
+            .collect();
         let mut channels = vec![];
         {
             let mut v = self.voices.lock().unwrap_or_else(|e| e.into_inner());
@@ -211,9 +243,15 @@ impl OfflineEngine {
                 let (tx, rx) = mic_link(SAMPLE_RATE);
                 self.tx.push(tx);
                 let key = v.key(&m.id);
-                channels.push(MicChannel::new(key, MicSource::Device(rx), mic_gain(m.gain_db), &m.fx));
+                channels.push(MicChannel::new(
+                    key,
+                    MicSource::Device(rx),
+                    mic_gain(m.gain_db),
+                    &m.fx,
+                ));
                 v.list.insert(i, Voice { key, id: m.id.clone(), fx: m.fx.clone() });
-                self.slots.insert(i, Slot { id: m.id.clone(), part: None, fresh: true, external: false });
+                self.slots
+                    .insert(i, Slot { id: m.id.clone(), part: None, fresh: true, external: false });
             }
         }
         self.tell();
@@ -226,7 +264,11 @@ impl OfflineEngine {
     /// position to leave it alone.
     pub fn set_transport(&mut self, t: &Transport) {
         let t = Transport { at: self.unix(), ..t.clone() };
-        self.analysis.handle(Msg::Options { fill_in: t.fill_in, cancel_bleed: self.config.cancel_bleed, scoring: self.config.scoring });
+        self.analysis.handle(Msg::Options {
+            fill_in: t.fill_in,
+            cancel_bleed: self.config.cancel_bleed,
+            scoring: self.config.scoring,
+        });
         let c = self.control.apply(&t, self.now(), t.at);
         self.run(c);
     }
@@ -264,11 +306,19 @@ impl OfflineEngine {
         Ok(())
     }
     pub fn stop_recording(&mut self) -> Result<Recorded> {
-        self.recording.take().ok_or_else(|| crate::Error::Recording("not recording".into()))?.0.finish()
+        self.recording
+            .take()
+            .ok_or_else(|| crate::Error::Recording("not recording".into()))?
+            .0
+            .finish()
     }
     /// Renders stereo output. `mic(k, frame)` is what microphone `k` picks up at the instant output
     /// frame `frame` (counted from the start of the engine) leaves the callback.
-    pub fn render(&mut self, frames: usize, mut mic: impl FnMut(usize, u64) -> f32) -> Result<Vec<f32>> {
+    pub fn render(
+        &mut self,
+        frames: usize,
+        mut mic: impl FnMut(usize, u64) -> f32,
+    ) -> Result<Vec<f32>> {
         let mut out = vec![0.0; frames.div_ceil(QUANTUM) * QUANTUM * 2];
         let latency = (self.config.output_latency_ms as f64 * 1e6) as u64;
         for q in out.chunks_exact_mut(QUANTUM * 2) {

@@ -32,7 +32,12 @@ pub struct Timeline {
 
 impl Timeline {
     pub fn new(start: i64, repeat: Loop) -> Self {
-        let mut t = Self { segs: VecDeque::from([Segment { v: 0, s: start, fade: 0 }]), next: None, repeat, high: 0 };
+        let mut t = Self {
+            segs: VecDeque::from([Segment { v: 0, s: start, fade: 0 }]),
+            next: None,
+            repeat,
+            high: 0,
+        };
         t.plan();
         t
     }
@@ -42,7 +47,11 @@ impl Timeline {
     }
     fn plan(&mut self) {
         let last = *self.segs.back().expect("never empty");
-        self.next = self.repeat.filter(|(_, b)| last.s < *b).map(|(a, b)| Segment { v: last.v + b - last.s, s: a, fade: LOOP_FADE.min((b - a) / 4).min((b - last.s) / 2).max(0) });
+        self.next = self.repeat.filter(|(_, b)| last.s < *b).map(|(a, b)| Segment {
+            v: last.v + b - last.s,
+            s: a,
+            fade: LOOP_FADE.min((b - a) / 4).min((b - last.s) / 2).max(0),
+        });
     }
     /// Commits every jump that a read up to `v_end` touches.
     fn extend(&mut self, v_end: i64) {
@@ -61,7 +70,9 @@ impl Timeline {
             return true;
         }
         let here = self.song_frame(head_v) as i64;
-        if self.segs.back().is_some_and(|s| (s.v - s.fade) as f64 > head_v) || Self::entry(repeat, here) != here {
+        if self.segs.back().is_some_and(|s| (s.v - s.fade) as f64 > head_v)
+            || Self::entry(repeat, here) != here
+        {
             return false;
         }
         let old = std::mem::replace(&mut self.repeat, repeat);
@@ -109,7 +120,8 @@ impl Timeline {
             }
             let env = |k: usize| {
                 let v = a + k as i64;
-                let up = if i > 0 && v < seg.v { ramp(v - (seg.v - seg.fade), seg.fade) } else { 1.0 };
+                let up =
+                    if i > 0 && v < seg.v { ramp(v - (seg.v - seg.fade), seg.fade) } else { 1.0 };
                 let down = match next {
                     Some(n) if v >= n.v - n.fade => ramp(n.v - v, n.fade),
                     _ => 1.0,
@@ -130,7 +142,11 @@ impl Timeline {
 
 /// Equal-power fade: unrelated material keeps its loudness.
 fn ramp(i: i64, n: i64) -> f32 {
-    if n <= 0 { 1.0 } else { (std::f32::consts::FRAC_PI_2 * (i as f32 / n as f32).clamp(0.0, 1.0)).sin() }
+    if n <= 0 {
+        1.0
+    } else {
+        (std::f32::consts::FRAC_PI_2 * (i as f32 / n as f32).clamp(0.0, 1.0)).sin()
+    }
 }
 
 #[cfg(test)]
@@ -159,7 +175,10 @@ mod tests {
     }
     #[test]
     fn enters_a_loop_at_its_start() {
-        assert_eq!([0, 5000, 9000, 15000].map(|s| Timeline::entry(Some((5000, 15000)), s)), [5000, 5000, 9000, 5000]);
+        assert_eq!(
+            [0, 5000, 9000, 15000].map(|s| Timeline::entry(Some((5000, 15000)), s)),
+            [5000, 5000, 9000, 5000]
+        );
         assert_eq!(Timeline::entry(None, 9000), 9000);
     }
     #[test]

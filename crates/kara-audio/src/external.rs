@@ -1,9 +1,9 @@
 //! Microphones that arrive over a network instead of a sound card, e.g. phones.
 //!
-//! The sender numbers its samples. [`ExternalMic::push`] runs on the network thread and measures how
-//! irregularly packets arrive; [`NetRx`] runs in the playback callback, puts the samples in order and
-//! plays them as early as that irregularity allows. The playing position is known exactly at any
-//! time, and with it how long ago each sample was sung.
+//! The sender numbers its samples. [`ExternalMic::push`] runs on the network thread and measures
+//! how irregularly packets arrive; [`NetRx`] runs in the playback callback, puts the samples in
+//! order and plays them as early as that irregularity allows. The playing position is known exactly
+//! at any time, and with it how long ago each sample was sung.
 
 use crate::shared::{AtomicF32, SeqCell, now_ns};
 use crate::{Error, QUANTUM, Result, SAMPLE_RATE};
@@ -56,8 +56,8 @@ struct Packet {
 
 #[derive(Default)]
 pub(crate) struct Net {
-    /// (fastest, lateness, capture, last arrival, stream, rate). The first and third are the arrival
-    /// and capture times of sample 0 in nanoseconds; the first four are `f64`.
+    /// (fastest, lateness, capture, last arrival, stream, rate). The first and third are the
+    /// arrival and capture times of sample 0 in nanoseconds; the first four are `f64`.
     timing: SeqCell<6>,
     pub latency_ms: AtomicF32,
     drift_ppm: AtomicF32,
@@ -78,7 +78,14 @@ impl Net {
     fn timing(&self) -> Option<Timing> {
         let v = self.timing.read()?;
         let f = |i: usize| f64::from_bits(v[i]);
-        (v[5] > 0).then(|| Timing { fastest: f(0), lateness: f(1), capture: f(2), arrival: f(3), stream: v[4] as u32, rate: v[5] as f64 })
+        (v[5] > 0).then(|| Timing {
+            fastest: f(0),
+            lateness: f(1),
+            capture: f(2),
+            arrival: f(3),
+            stream: v[4] as u32,
+            rate: v[5] as f64,
+        })
     }
     pub fn status(&self, mic_id: String, label: String, now: u64) -> ExternalStatus {
         let t = self.timing();
@@ -137,11 +144,18 @@ impl ExternalMic {
         self.push_at(samples, sample_rate, capture, now_ns())
     }
     /// With an explicit arrival time, for simulations.
-    pub fn push_at(&mut self, samples: &[f32], sample_rate: u32, capture: Capture, arrival_ns: u64) -> Result<()> {
+    pub fn push_at(
+        &mut self,
+        samples: &[f32],
+        sample_rate: u32,
+        capture: Capture,
+        arrival_ns: u64,
+    ) -> Result<()> {
         if !(8_000..=48_000).contains(&sample_rate) {
             return Err(Error::Invalid(format!("sample rate {sample_rate}")));
         }
-        if samples.is_empty() || samples.len() > sample_rate as usize / 4 || capture.index > 1 << 52 {
+        if samples.is_empty() || samples.len() > sample_rate as usize / 4 || capture.index > 1 << 52
+        {
             return Err(Error::Invalid("packet size or number".into()));
         }
         let rate = sample_rate as u64;
@@ -171,8 +185,11 @@ impl ExternalMic {
         if let Some(older) = self.slots.len().checked_sub(RECENT) {
             let first = |s: &(u64, f64, f64)| s.1;
             let recent = self.slots.iter().skip(older).map(first).fold(f64::INFINITY, f64::min);
-            if self.slots.iter().take(older).map(first).fold(f64::INFINITY, f64::min) < recent - FAR_OFF_NS {
+            if self.slots.iter().take(older).map(first).fold(f64::INFINITY, f64::min)
+                < recent - FAR_OFF_NS
+            {
                 self.slots.drain(..older);
+                self.capture = None;
             }
         }
         if let Some(at) = capture.at_ns {
@@ -194,10 +211,22 @@ impl ExternalMic {
         }
         let lateness = worst[(self.slots.len() / 40).min(2)].min(MAX_LATENESS_NS);
         let capture_time = self.capture.unwrap_or(fastest);
-        self.net.timing.write([fastest.to_bits(), lateness.to_bits(), capture_time.to_bits(), (arrival_ns as f64).to_bits(), self.stream as u64, rate]);
+        self.net.timing.write([
+            fastest.to_bits(),
+            lateness.to_bits(),
+            capture_time.to_bits(),
+            (arrival_ns as f64).to_bits(),
+            self.stream as u64,
+            rate,
+        ]);
 
         for (k, part) in samples.chunks(CHUNK).enumerate() {
-            let mut p = Packet { stream: self.stream, index: capture.index + (k * CHUNK) as u64, len: part.len(), data: [0.0; CHUNK] };
+            let mut p = Packet {
+                stream: self.stream,
+                index: capture.index + (k * CHUNK) as u64,
+                len: part.len(),
+                data: [0.0; CHUNK],
+            };
             for (d, s) in p.data.iter_mut().zip(part) {
                 *d = if s.is_finite() { s.clamp(-4.0, 4.0) } else { 0.0 };
             }
@@ -296,7 +325,17 @@ pub(crate) struct NetRx {
 pub(crate) fn external_link(id: &str, detach: Option<Detach>) -> (ExternalMic, NetRx, Arc<Net>) {
     let (tx, rx) = RingBuffer::new(256);
     let net = Arc::new(Net::default());
-    let mic = ExternalMic { ring: tx, net: net.clone(), id: id.into(), detach, stream: 0, rate: 0, next: 0, slots: VecDeque::with_capacity(SLOTS + 1), capture: None };
+    let mic = ExternalMic {
+        ring: tx,
+        net: net.clone(),
+        id: id.into(),
+        detach,
+        stream: 0,
+        rate: 0,
+        next: 0,
+        slots: VecDeque::with_capacity(SLOTS + 1),
+        capture: None,
+    };
     let rx = NetRx {
         ring: rx,
         net: net.clone(),
@@ -310,7 +349,14 @@ pub(crate) fn external_link(id: &str, detach: Option<Detach>) -> (ExternalMic, N
         newest: 0,
         hist: vec![0.0; HIST].into(),
         hist_at: 0,
-        cover: Cover { period: vec![0.0; HIST].into(), len: 1, at: 0, age: 0, fade: (0, 1), step: 0.0 },
+        cover: Cover {
+            period: vec![0.0; HIST].into(),
+            len: 1,
+            at: 0,
+            age: 0,
+            fade: (0, 1),
+            step: 0.0,
+        },
         covering: false,
         held: 0,
         tail: [0.0; FADE],
@@ -330,7 +376,12 @@ pub(crate) fn external_link(id: &str, detach: Option<Detach>) -> (ExternalMic, N
 }
 
 /// Offset at which `b` resembles `a` most, and how much (up to 1). Coarse first, then exact.
-fn best_lag(len: usize, lags: std::ops::RangeInclusive<usize>, a: impl Fn(usize) -> f32, b: impl Fn(usize, usize) -> f32) -> (usize, f32) {
+fn best_lag(
+    len: usize,
+    lags: std::ops::RangeInclusive<usize>,
+    a: impl Fn(usize) -> f32,
+    b: impl Fn(usize, usize) -> f32,
+) -> (usize, f32) {
     let score = |lag: usize, stride: usize| {
         let (mut ab, mut aa, mut bb) = (0.0f32, 1e-9f32, 1e-9f32);
         for i in (0..len).step_by(stride) {
@@ -341,7 +392,11 @@ fn best_lag(len: usize, lags: std::ops::RangeInclusive<usize>, a: impl Fn(usize)
         }
         ab / (aa * bb).sqrt()
     };
-    let pick = |r: std::ops::RangeInclusive<usize>, step: usize, stride: usize| r.step_by(step).map(|l| (l, score(l, stride))).fold((0, -1.0f32), |m, v| if v.1 > m.1 { v } else { m });
+    let pick = |r: std::ops::RangeInclusive<usize>, step: usize, stride: usize| {
+        r.step_by(step)
+            .map(|l| (l, score(l, stride)))
+            .fold((0, -1.0f32), |m, v| if v.1 > m.1 { v } else { m })
+    };
     let c = pick(lags.clone(), 4, 4).0;
     pick(c.saturating_sub(3).max(*lags.start())..=(c + 3).min(*lags.end()), 1, 1)
 }
@@ -441,7 +496,11 @@ impl NetRx {
             if self.has_all(self.read, FADE) && self.has_all(to, FADE) {
                 self.jump(to);
             }
-        } else if self.since_splice > 0.06 && self.err.abs() > 4e6 && e * self.err > 0.0 && !self.covering {
+        } else if self.since_splice > 0.06
+            && self.err.abs() > 4e6
+            && e * self.err > 0.0
+            && !self.covering
+        {
             self.splice(e / ns);
         }
         if self.err.abs() < 6e6 {
@@ -449,7 +508,8 @@ impl NetRx {
             const BW: f64 = 0.15;
             let s = self.err / 1e9;
             self.trim = (self.trim + BW * BW * s * dt).clamp(-Self::MAX_TRIM, Self::MAX_TRIM);
-            self.speed = (1.0 + self.trim + 2.0 * BW * s).clamp(1.0 - Self::MAX_TRIM, 1.0 + Self::MAX_TRIM);
+            self.speed =
+                (1.0 + self.trim + 2.0 * BW * s).clamp(1.0 - Self::MAX_TRIM, 1.0 + Self::MAX_TRIM);
         }
         self.net.drift_ppm.set((self.trim * 1e6) as f32);
         let latency = (now as f64 - t.capture - self.position() * ns) / 1e6;
@@ -465,25 +525,37 @@ impl NetRx {
         self.since_splice = 0.0;
         self.err = 0.0;
     }
-    /// Shortens or lengthens the wait by one cycle of the voice, or by silence. Inaudible and without
-    /// any change of pitch.
+    /// Shortens or lengthens the wait by one cycle of the voice, or by silence. Inaudible and
+    /// without any change of pitch.
     fn splice(&mut self, samples: f64) {
         let window = (self.rate * 0.008) as usize;
         let most = (samples.abs() as usize).min((self.rate / 70.0) as usize);
         let least = (self.rate / 500.0) as usize;
         let r = self.read;
-        let ready = if samples > 0.0 { self.has_all(r, most + window) } else { r > most as u64 && self.has_all(r - most as u64, most + window) };
+        let ready = if samples > 0.0 {
+            self.has_all(r, most + window)
+        } else {
+            r > most as u64 && self.has_all(r - most as u64, most + window)
+        };
         if most < least || !ready {
             return;
         }
         let there = |lag: usize| if samples > 0.0 { r + lag as u64 } else { r - lag as u64 };
         let from = r.min(there(most));
-        let loud = (from..from + (most + window) as u64).step_by(4).map(|i| self.at(i).abs()).fold(0.0, f32::max);
+        let loud = (from..from + (most + window) as u64)
+            .step_by(4)
+            .map(|i| self.at(i).abs())
+            .fold(0.0, f32::max);
         if loud < 0.004 {
             self.jump(there(most));
             return;
         }
-        let (lag, like) = best_lag(window, least..=most, |i| self.at(r + i as u64), |lag, i| self.at(there(lag) + i as u64));
+        let (lag, like) = best_lag(
+            window,
+            least..=most,
+            |i| self.at(r + i as u64),
+            |lag, i| self.at(there(lag) + i as u64),
+        );
         if like > 0.92 {
             self.jump(there(lag));
         } else {

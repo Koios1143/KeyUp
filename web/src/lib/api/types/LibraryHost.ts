@@ -2,18 +2,21 @@
 import type { LibraryDownload } from "./LibraryDownload";
 
 /**
- * 存放歌曲的主機。這台匯入的新歌會送過去，那台的歌會出現在這台的曲庫。
+ * The host that stores the songs. New songs imported on this machine are sent there, and its
+ * songs appear in this machine's library.
  */
 export type LibraryHost = { url: string, name: string, download: LibraryDownload, 
 /**
- * 點歌時才下載時，下載的歌最多佔多少 GB；超過時從最久沒唱的開始移除。null 是不限制。
+ * When downloading on request, the maximum number of GB downloaded songs may take; beyond
+ * it, the songs not sung for the longest are removed first. null is unlimited.
  */
 keep_gb?: number | null, 
 /**
- * 這個時間之後加入這台的歌才會送到歌曲庫；0 代表全部。
+ * Only songs added to this machine after this time are sent to the song library; 0 means
+ * all.
  */
 since: number, 
 /**
- * 配對後的憑證；讀取設定時一律回空字串。
+ * Credential after pairing; always returned as an empty string when settings are read.
  */
 token: string, };

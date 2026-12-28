@@ -1,6 +1,6 @@
 # Measurements
 
-Windows 11, RTX 4070 SUPER 12 GB, 64 GB RAM, torch 2.14.1 (cu130), ONNX Runtime 1.32. Measured 2026-12-23 and 2026-12-24. Other programs, including compilers at 40 to 100 % CPU, were running, so times vary; they were not measured on an idle machine. Songs and licences: `tests/ASSETS.md`. "User song" is a private 3:57 Japanese song with human word times; it is not distributed.
+Windows 11, RTX 4070 SUPER 12 GB, 64 GB RAM, torch 2.14.1 (cu130), ONNX Runtime 1.32. Measured 2026-12-23 and 2026-12-24. Other programs, including compilers at 40 to 100 % CPU, were running, so times vary; they were not measured on an idle machine. Songs and licenses: `tests/ASSETS.md`. "User song" is a private 3:57 Japanese song with human word times; it is not distributed.
 
 ## Whole chain, 60 s clips
 
@@ -14,7 +14,7 @@ Windows 11, RTX 4070 SUPER 12 GB, 64 GB RAM, torch 2.14.1 (cu130), ONNX Runtime 
 | align, 2 or 3 models | 5.4 (3.5) | 14.1 (10.7) | 11.7 (8.6) | 1464 MB |
 | melody, RMVPE + GAME large + beats | 8.3 (4.5) | 12.5 (5.9) | 10.4 (4.8) | 2678 MB |
 
-The zh clip is hard to recognise for every model, see "Mandarin" below. At the time of this table FireRedASR2 was the default for zh; it is now Qwen3-ASR.
+The zh clip is hard to recognize for every model, see "Mandarin" below. At the time of this table FireRedASR2 was the default for zh; it is now Qwen3-ASR.
 
 Full songs, separation only: 216.6 s of audio in 65.8 s, 240.6 s in 57.6 s, peak 2282 MB. Peak of Qwen3-ASR on a full song: 6090 MB.
 
@@ -82,11 +82,11 @@ Start of each word (en) or character (ja) against human times, with the correct 
 - The 26 characters that mms-fa missed by more than 220 ms: 12 are in three of the 31 lines. 14 are kanji (54 %, against 35 % of all characters), and 25 begin or follow a note of 400 ms or more (96 %, against 79 % of all). For 7 both other models are within 150 ms; the median repairs those. For 13 all three models miss in the same direction by more than 150 ms; whether the models or the reference are wrong there was not decided.
 - Constant offset: -44 to -50 ms on the user song (we are early), +12 on en_feel, -10 on en_badside. It is not systematic, so nothing is corrected.
 - Line times are used: mms-fa on en_badside puts 85.5 % of words within 300 ms with them and 75.5 % without. On the user song they change nothing, because the model finds the same place alone. Hints that are 8 s wrong are overruled there.
-- Two models that disagree are no longer averaged. Averaging had moved zh_fengxian to a median of 3147 ms from the recogniser's times; it is now 115 ms.
+- Two models that disagree are no longer averaged. Averaging had moved zh_fengxian to a median of 3147 ms from the recognizer's times; it is now 115 ms.
 - zh_marine (choir), no human times: 100 % of 112 characters within 150 ms of FireRedASR2's own times.
 - Pop songs with published lyrics but no human times, mms-fa against w2v-bert-lyrics: within 300 ms for 98 % (zh_sim_dreams), 92 % (zh_sim_future), 99 % (zh_tiexue) and 94 % (yue_sim_light) of characters. This shows agreement, not correctness.
 
-For ja and en, agreement with the recogniser's times says nothing, because those times come from the same alignment models.
+For ja and en, agreement with the recognizer's times says nothing, because those times come from the same alignment models.
 
 ## Recognition
 
@@ -120,7 +120,7 @@ Error rate against the lyrics published by the artists, on the lead stem. Charac
 - Shorter chunks (28, 12, 7 s) and the full mix instead of the stem give 71 to 86 characters with both models.
 - Three models hear 70 to 76 characters, but Qwen3-ASR and FireRedASR2 disagree on 82 % of them. On nine other Mandarin songs they disagree on 4 to 66 %; zh_mm_02 (66 %, 54 characters in 277 s) is nearly as bad.
 
-So the processing is not the cause; the models do not understand this singing. The song has 274 notes, 3.6 for each recognised character, and the lead/backing model finds no lead singer in it, which fits slow group singing. That explanation was not verified. No setting was changed for it.
+So the processing is not the cause; the models do not understand this singing. The song has 274 notes, 3.6 for each recognized character, and the lead/backing model finds no lead singer in it, which fits slow group singing. That explanation was not verified. No setting was changed for it.
 
 ## Language detection
 

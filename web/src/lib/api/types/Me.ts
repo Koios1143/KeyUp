@@ -5,14 +5,15 @@ import type { SingerPrefs } from "./SingerPrefs";
 import type { UiPrefs } from "./UiPrefs";
 
 /**
- * 本人才看得到的完整資料。
+ * The full data visible only to the account itself.
  */
 export type Me = { profile: Profile, singer: SingerPrefs, ui: UiPrefs, favorites: Array<string>, 
 /**
- * 有人輸入錯誤的 PIN。以 `PATCH /me {failed_logins_seen: true}` 清除。
+ * Someone entered a wrong PIN. Cleared with `PATCH /me {failed_logins_seen: true}`.
  */
 failed_logins?: FailedLogins | null, 
 /**
- * 擁有者的 PIN 少於 6 個字，而其他裝置能連到這台。
+ * The owner's PIN is shorter than 6 characters while other devices can connect to this
+ * computer.
  */
 pin_weak: boolean, };

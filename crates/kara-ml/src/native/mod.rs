@@ -9,9 +9,9 @@ mod engine;
 #[cfg(feature = "native")]
 pub mod ffmpeg;
 #[cfg(feature = "native")]
-mod models;
-#[cfg(feature = "native")]
 mod graph;
+#[cfg(feature = "native")]
+mod models;
 #[cfg(feature = "native")]
 mod stft;
 

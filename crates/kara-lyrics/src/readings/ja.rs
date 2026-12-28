@@ -1,15 +1,16 @@
-//! Japanese: word readings (lindera + IPADIC), furigana per kanji, Hepburn romaji,
-//! and recognising the special readings singers use (`運命` sung さだめ).
+//! Japanese: word readings (lindera + IPADIC), furigana per kanji, Hepburn romaji, and recognising
+//! the special readings singers use (`運命` sung さだめ).
 
 use super::PhraseTable;
 use crate::{
     error::{LyricsError, Result},
-    text::{class, Class, is_han, is_kana, is_small_kana, to_hiragana},
+    text::{Class, class, is_han, is_kana, is_small_kana, to_hiragana},
 };
 use lindera::{dictionary::load_dictionary, mode::Mode, segmenter::Segmenter};
 use std::{borrow::Cow, sync::LazyLock};
 
-static KANJI: LazyLock<PhraseTable> = LazyLock::new(|| PhraseTable::load(include_bytes!("../../data/ja.bin")));
+static KANJI: LazyLock<PhraseTable> =
+    LazyLock::new(|| PhraseTable::load(include_bytes!("../../data/ja.bin")));
 
 static SEGMENTER: LazyLock<std::result::Result<Segmenter, String>> = LazyLock::new(|| {
     let uri = match std::env::var("KARAOKE_JA_DICT") {
@@ -27,18 +28,79 @@ pub fn available() -> Result<()> {
 
 /// Readings songs often write one way and sing another. Used to trust a heard reading sooner.
 const SPECIAL: &[(&str, &[&str])] = &[
-    ("運命", &["さだめ"]), ("宇宙", &["そら"]), ("永遠", &["とわ"]), ("瞬間", &["とき"]), ("時代", &["とき"]), ("季節", &["とき"]), ("理由", &["わけ"]),
-    ("本気", &["まじ"]), ("女", &["ひと"]), ("男", &["ひと"]), ("女性", &["ひと"]), ("他人", &["ひと"]), ("未来", &["あす", "あした", "さき"]), ("明日", &["あす", "あした"]),
-    ("故郷", &["ふるさと"]), ("生命", &["いのち"]), ("身体", &["からだ"]), ("地球", &["ほし"]), ("惑星", &["ほし"]), ("真実", &["ほんとう", "まこと"]), ("現実", &["いま", "ここ"]),
-    ("現在", &["いま"]), ("過去", &["きのう", "むかし"]), ("心臓", &["こころ", "はーと"]), ("精神", &["こころ"]), ("感情", &["こころ"]), ("空", &["そら", "から"]), ("天空", &["そら"]),
-    ("夜", &["よ", "よる"]), ("私", &["わたし", "わたくし", "あたし"]), ("娘", &["こ"]), ("女の子", &["おんなのこ", "こ"]), ("人生", &["みち", "いのち"]), ("旅路", &["みち"]),
-    ("人間", &["ひと"]), ("人類", &["ひと"]), ("聖夜", &["いぶ"]), ("楽園", &["ぱらだいす"]), ("秘密", &["ひみつ", "しーくれっと"]), ("場所", &["とこ", "ばしょ"]), ("自分", &["じぶん", "おのれ"]),
-    ("昨日", &["きのう", "さくじつ"]), ("今日", &["きょう", "こんにち"]), ("一人", &["ひとり"]), ("独り", &["ひとり"]), ("二人", &["ふたり"]), ("大地", &["だいち", "つち"]), ("太陽", &["たいよう", "ひ"]),
-    ("世界", &["せかい", "ほし"]), ("涙", &["なみだ"]), ("貴方", &["あなた"]), ("貴女", &["あなた"]), ("微笑み", &["ほほえみ", "えみ"]), ("良い", &["いい", "よい"]), ("行く", &["いく", "ゆく"]),
+    ("運命", &["さだめ"]),
+    ("宇宙", &["そら"]),
+    ("永遠", &["とわ"]),
+    ("瞬間", &["とき"]),
+    ("時代", &["とき"]),
+    ("季節", &["とき"]),
+    ("理由", &["わけ"]),
+    ("本気", &["まじ"]),
+    ("女", &["ひと"]),
+    ("男", &["ひと"]),
+    ("女性", &["ひと"]),
+    ("他人", &["ひと"]),
+    ("未来", &["あす", "あした", "さき"]),
+    ("明日", &["あす", "あした"]),
+    ("故郷", &["ふるさと"]),
+    ("生命", &["いのち"]),
+    ("身体", &["からだ"]),
+    ("地球", &["ほし"]),
+    ("惑星", &["ほし"]),
+    ("真実", &["ほんとう", "まこと"]),
+    ("現実", &["いま", "ここ"]),
+    ("現在", &["いま"]),
+    ("過去", &["きのう", "むかし"]),
+    ("心臓", &["こころ", "はーと"]),
+    ("精神", &["こころ"]),
+    ("感情", &["こころ"]),
+    ("空", &["そら", "から"]),
+    ("天空", &["そら"]),
+    ("夜", &["よ", "よる"]),
+    ("私", &["わたし", "わたくし", "あたし"]),
+    ("娘", &["こ"]),
+    ("女の子", &["おんなのこ", "こ"]),
+    ("人生", &["みち", "いのち"]),
+    ("旅路", &["みち"]),
+    ("人間", &["ひと"]),
+    ("人類", &["ひと"]),
+    ("聖夜", &["いぶ"]),
+    ("楽園", &["ぱらだいす"]),
+    ("秘密", &["ひみつ", "しーくれっと"]),
+    ("場所", &["とこ", "ばしょ"]),
+    ("自分", &["じぶん", "おのれ"]),
+    ("昨日", &["きのう", "さくじつ"]),
+    ("今日", &["きょう", "こんにち"]),
+    ("一人", &["ひとり"]),
+    ("独り", &["ひとり"]),
+    ("二人", &["ふたり"]),
+    ("大地", &["だいち", "つち"]),
+    ("太陽", &["たいよう", "ひ"]),
+    ("世界", &["せかい", "ほし"]),
+    ("涙", &["なみだ"]),
+    ("貴方", &["あなた"]),
+    ("貴女", &["あなた"]),
+    ("微笑み", &["ほほえみ", "えみ"]),
+    ("良い", &["いい", "よい"]),
+    ("行く", &["いく", "ゆく"]),
 ];
 
 /// Words IPADIC reads in a way lyrics do not.
-const FIX: &[(&str, &str)] = &[("明日", "あした"), ("昨日", "きのう"), ("私", "わたし"), ("貴方", "あなた"), ("貴女", "あなた"), ("何処", "どこ"), ("何時", "いつ"), ("何故", "なぜ"), ("一人", "ひとり"), ("二人", "ふたり"), ("永久", "とわ"), ("今日", "きょう"), ("一手", "いって")];
+const FIX: &[(&str, &str)] = &[
+    ("明日", "あした"),
+    ("昨日", "きのう"),
+    ("私", "わたし"),
+    ("貴方", "あなた"),
+    ("貴女", "あなた"),
+    ("何処", "どこ"),
+    ("何時", "いつ"),
+    ("何故", "なぜ"),
+    ("一人", "ひとり"),
+    ("二人", "ふたり"),
+    ("永久", "とわ"),
+    ("今日", "きょう"),
+    ("一手", "いって"),
+];
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Word {
@@ -55,8 +117,8 @@ pub struct Word {
     pub known: bool,
 }
 
-/// Morphological analysis with readings. Falls back to one word per run when the
-/// dictionary is missing; check [`available`] to tell. A space ends a word: `今 上を` is not 今上.
+/// Morphological analysis with readings. Falls back to one word per run when the dictionary is
+/// missing; check [`available`] to tell. A space ends a word: `今 上を` is not 今上.
 pub fn analyze(text: &str) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
     let mut at = 0;
@@ -86,11 +148,19 @@ fn analyze_part(text: &str) -> Vec<Word> {
         let surface = t.surface.to_string();
         let start = char_at(t.byte_start);
         // IPADIC reads 二人 as 二 + 人; put such pairs back together, but leave 十二人 alone.
-        let numeral = |w: Option<&Word>| w.is_some_and(|w| w.surface.chars().all(|c| "一二三四五六七八九十百千万".contains(c) || c.is_numeric()));
+        let numeral = |w: Option<&Word>| {
+            w.is_some_and(|w| {
+                w.surface
+                    .chars()
+                    .all(|c| "一二三四五六七八九十百千万".contains(c) || c.is_numeric())
+            })
+        };
         if !words.len().checked_sub(2).is_some_and(|i| numeral(words.get(i)))
             && let Some(p) = words.last_mut()
             && p.start + p.len == start
-            && let Some((s, r)) = FIX.iter().find(|(s, _)| s.strip_prefix(p.surface.as_str()) == Some(surface.as_str()))
+            && let Some((s, r)) = FIX
+                .iter()
+                .find(|(s, _)| s.strip_prefix(p.surface.as_str()) == Some(surface.as_str()))
         {
             p.surface = (*s).to_string();
             p.reading = (*r).to_string();
@@ -99,18 +169,31 @@ fn analyze_part(text: &str) -> Vec<Word> {
         }
         let d: Vec<String> = t.details().iter().map(|s| s.to_string()).collect();
         // はぁと is a word, whatever the dictionary makes of its first letter.
-        let drawn = text[t.byte_end..].chars().next().is_some_and(|c| is_small_kana(c) || c == 'ー');
-        let particle = !drawn && d.first().is_some_and(|p| p == "助詞") && matches!(surface.as_str(), "は" | "へ" | "には" | "とは" | "では" | "へは");
+        let drawn =
+            text[t.byte_end..].chars().next().is_some_and(|c| is_small_kana(c) || c == 'ー');
+        let particle = !drawn
+            && d.first().is_some_and(|p| p == "助詞")
+            && matches!(surface.as_str(), "は" | "へ" | "には" | "とは" | "では" | "へは");
         let dict = d.get(7).filter(|r| r.as_str() != "*" && !r.is_empty()).map(|r| to_hiragana(r));
         let known = dict.is_some();
         let fixed = FIX.iter().find(|(s, _)| *s == surface).map(|(_, r)| (*r).to_string());
         let all_kana = surface.chars().all(is_kana);
-        let reading = if all_kana { to_hiragana(&surface) } else { fixed.or(dict).unwrap_or_else(|| guess_reading(&surface)) };
+        let reading = if all_kana {
+            to_hiragana(&surface)
+        } else {
+            fixed.or(dict).unwrap_or_else(|| guess_reading(&surface))
+        };
         words.push(Word { start, len: surface.chars().count(), surface, reading, particle, known });
     }
     // 我 is わが only before a noun.
     for i in 1..words.len() {
-        if words[i - 1].surface == "我" && words[i - 1].reading == "わが" && matches!(words[i].surface.as_str(), "を" | "は" | "に" | "も" | "と" | "へ" | "や" | "こそ") {
+        if words[i - 1].surface == "我"
+            && words[i - 1].reading == "わが"
+            && matches!(
+                words[i].surface.as_str(),
+                "を" | "は" | "に" | "も" | "と" | "へ" | "や" | "こそ"
+            )
+        {
             words[i - 1].reading = "われ".into();
         }
     }
@@ -124,7 +207,10 @@ fn entries(surface: &str) -> Vec<(String, bool)> {
     for e in s.dictionary.prefix_dictionary.find_surface(surface) {
         let d = s.dictionary.word_details(e.word_id().id() as usize);
         let Some(r) = d.get(7).filter(|r| !r.is_empty() && **r != "*") else { continue };
-        let e = (to_hiragana(r), d.first() == Some(&"動詞") && d.get(6).is_some_and(|b| b.ends_with('う')));
+        let e = (
+            to_hiragana(r),
+            d.first() == Some(&"動詞") && d.get(6).is_some_and(|b| b.ends_with('う')),
+        );
         if !out.contains(&e) {
             out.push(e);
         }
@@ -148,16 +234,23 @@ pub(crate) fn read_as(words: &mut Vec<Word>, start: usize, len: usize, reading: 
     let Some(i) = words.iter().position(|w| w.start == start) else { return };
     let Some(n) = words[i..].iter().position(|w| w.start + w.len == start + len) else { return };
     let surface = words[i..=i + n].iter().map(|w| w.surface.as_str()).collect();
-    words.splice(i..=i + n, [Word { start, len, surface, reading: reading.to_string(), particle: false, known: true }]);
+    words.splice(
+        i..=i + n,
+        [Word { start, len, surface, reading: reading.to_string(), particle: false, known: true }],
+    );
 }
 
 /// What singers make of a word against the dictionary, as far as that is known.
-pub(crate) fn special(surface: &str) -> &'static [&'static str] { SPECIAL.iter().find(|(s, _)| *s == surface).map_or(&[], |x| x.1) }
+pub(crate) fn special(surface: &str) -> &'static [&'static str] {
+    SPECIAL.iter().find(|(s, _)| *s == surface).map_or(&[], |x| x.1)
+}
 
 /// Historical spelling as it is spoken: 舞ひ → 舞い, 恋ふ → 恋う, 思はず → 思わず. Only verbs, letter for letter.
 pub(crate) fn modern(text: &str) -> Cow<'_, str> {
     let mut cs: Vec<char> = text.chars().collect();
-    let old = |cs: &[char], i: usize| i > 0 && is_han(cs[i - 1]) && matches!(cs[i], 'は' | 'ひ' | 'ふ' | 'へ');
+    let old = |cs: &[char], i: usize| {
+        i > 0 && is_han(cs[i - 1]) && matches!(cs[i], 'は' | 'ひ' | 'ふ' | 'へ')
+    };
     if !(0..cs.len()).any(|i| old(&cs, i)) {
         return Cow::Borrowed(text);
     }
@@ -190,7 +283,11 @@ pub(crate) fn modern(text: &str) -> Cow<'_, str> {
             _ => continue,
         };
         let run = (0..i).rev().take_while(|&k| is_han(cs[k])).count();
-        let verb = |k: usize| entries(&cs[i - k..i].iter().copied().chain([to]).collect::<String>()).iter().any(|e| e.1);
+        let verb = |k: usize| {
+            entries(&cs[i - k..i].iter().copied().chain([to]).collect::<String>())
+                .iter()
+                .any(|e| e.1)
+        };
         if (1..=run).any(verb) {
             cs[i] = to;
             changed = true;
@@ -210,7 +307,14 @@ fn fallback(text: &str) -> Vec<Word> {
                 w.len += 1;
             }
         } else {
-            words.push(Word { start: i, len: 1, surface: c.to_string(), reading: String::new(), particle: false, known: false });
+            words.push(Word {
+                start: i,
+                len: 1,
+                surface: c.to_string(),
+                reading: String::new(),
+                particle: false,
+                known: false,
+            });
         }
         last = Some(k);
     }
@@ -229,7 +333,11 @@ fn guess_reading(surface: &str) -> String {
     for &c in &chars {
         if is_han(c) {
             let r: Vec<_> = KANJI.char_readings(c).collect();
-            let pick = if run > 1 { r.first() } else { r.iter().find(|x| x.chars().count() >= 2).or(r.first()) };
+            let pick = if run > 1 {
+                r.first()
+            } else {
+                r.iter().find(|x| x.chars().count() >= 2).or(r.first())
+            };
             out.push_str(pick.copied().unwrap_or(""));
         } else {
             out.push_str(&to_hiragana(&c.to_string()));
@@ -239,7 +347,9 @@ fn guess_reading(surface: &str) -> String {
 }
 
 /// All readings of one kanji in the character table.
-pub(crate) fn kanji(c: char) -> Vec<&'static str> { KANJI.char_readings(c).collect() }
+pub(crate) fn kanji(c: char) -> Vec<&'static str> {
+    KANJI.char_readings(c).collect()
+}
 
 pub(crate) fn voiced(c: char) -> Option<(char, Option<char>)> {
     let i = "かきくけこさしすせそたちつてと".chars().position(|x| x == c);
@@ -337,8 +447,8 @@ fn split_run(run: &[char], reading: &str) -> Option<Vec<String>> {
 /// `None` for kana and symbols, which need no furigana.
 pub type Piece = (usize, Option<String>);
 
-/// Distributes a word's reading over its characters.
-/// `食べる/たべる` → 食(た) べ る, `今日/きょう` → 今日(きょう), `未来/みらい` → 未(み) 来(らい).
+/// Distributes a word's reading over its characters. `食べる/たべる` → 食(た) べ る, `今日/きょう` → 今日(きょう),
+/// `未来/みらい` → 未(み) 来(らい).
 pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
     let chars: Vec<char> = surface.chars().collect();
     // Runs of kanji/digits (need a reading) and of kana (match themselves).
@@ -354,10 +464,19 @@ pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
         return vec![(1, None); chars.len()];
     }
     let read: Vec<char> = to_hiragana(reading).chars().collect();
-    let kana: Vec<char> = chars.iter().map(|&c| to_hiragana(&c.to_string()).chars().next().unwrap_or(c)).collect();
+    let kana: Vec<char> =
+        chars.iter().map(|&c| to_hiragana(&c.to_string()).chars().next().unwrap_or(c)).collect();
     // Backtracking over how much reading each kanji run takes; prefers splits that
     // also work per kanji.
-    fn go(runs: &[(usize, usize, bool)], kana: &[char], read: &[char], pos: usize, taken: &mut Vec<(usize, usize)>, best: &mut Option<(usize, Vec<(usize, usize)>)>, cost: usize) {
+    fn go(
+        runs: &[(usize, usize, bool)],
+        kana: &[char],
+        read: &[char],
+        pos: usize,
+        taken: &mut Vec<(usize, usize)>,
+        best: &mut Option<(usize, Vec<(usize, usize)>)>,
+        cost: usize,
+    ) {
         let Some(&(s, e, k)) = runs.first() else {
             if pos == read.len() && best.as_ref().is_none_or(|b| cost < b.0) {
                 *best = Some((cost, taken.clone()));
@@ -365,7 +484,9 @@ pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
             return;
         };
         if !k {
-            if read.len() >= pos + (e - s) && kana[s..e].iter().zip(&read[pos..]).all(|(a, b)| a == b) {
+            if read.len() >= pos + (e - s)
+                && kana[s..e].iter().zip(&read[pos..]).all(|(a, b)| a == b)
+            {
                 go(&runs[1..], kana, read, pos + (e - s), taken, best, cost);
             }
             return;
@@ -373,7 +494,11 @@ pub fn furigana(surface: &str, reading: &str) -> Vec<Piece> {
         for end in pos + 1..=read.len() {
             let r: String = read[pos..end].iter().collect();
             let run = &kana[s..e];
-            let ok = if e - s == 1 { variants(run[0], s == 0, false).contains(&r) } else { split_run(run, &r).is_some() };
+            let ok = if e - s == 1 {
+                variants(run[0], s == 0, false).contains(&r)
+            } else {
+                split_run(run, &r).is_some()
+            };
             taken.push((pos, end));
             go(&runs[1..], kana, read, end, taken, best, cost + if ok { 0 } else { 1 });
             taken.pop();
@@ -411,7 +536,11 @@ pub(crate) fn plausible(surface: &str, reading: &str) -> bool {
         && p.iter().filter(|x| x.1.is_some()).map(|x| x.0).sum::<usize>() == kanji
         && (kanji > 1 || {
             let c = surface.chars().find(|c| is_han(*c));
-            c.is_some_and(|c| p.iter().find_map(|x| x.1.as_ref()).is_some_and(|r| variants(c, true, false).contains(r)))
+            c.is_some_and(|c| {
+                p.iter()
+                    .find_map(|x| x.1.as_ref())
+                    .is_some_and(|r| variants(c, true, false).contains(r))
+            })
         })
 }
 
@@ -428,7 +557,11 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
         return;
     }
     // Flat reading with owner word per char.
-    let flat: Vec<(char, usize)> = words.iter().enumerate().flat_map(|(i, w)| w.reading.chars().filter(|c| is_kana(*c)).map(move |c| (c, i))).collect();
+    let flat: Vec<(char, usize)> = words
+        .iter()
+        .enumerate()
+        .flat_map(|(i, w)| w.reading.chars().filter(|c| is_kana(*c)).map(move |c| (c, i)))
+        .collect();
     let (n, m) = (flat.len(), hk.len());
     if n == 0 {
         return;
@@ -468,9 +601,21 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
         }
         let Some(a) = flat.iter().position(|f| f.1 == wi) else { continue };
         let b = a + flat[a..].iter().take_while(|f| f.1 == wi).count();
-        // Contiguously matched kana on each side; a line edge counts when the heard text ends there too.
-        let before = (0..a).rev().take_while(|&k| pair[k].is_some() && (k + 1 == a || pair[k + 1].is_some_and(|x| pair[k] == Some(x.wrapping_sub(1))))).count();
-        let after = (b..n).take_while(|&k| pair[k].is_some() && (k == b || pair[k - 1].is_some_and(|x| pair[k] == Some(x + 1)))).count();
+        // Contiguously matched kana on each side; a line edge counts when the heard text ends there
+        // too.
+        let before = (0..a)
+            .rev()
+            .take_while(|&k| {
+                pair[k].is_some()
+                    && (k + 1 == a
+                        || pair[k + 1].is_some_and(|x| pair[k] == Some(x.wrapping_sub(1))))
+            })
+            .count();
+        let after = (b..n)
+            .take_while(|&k| {
+                pair[k].is_some() && (k == b || pair[k - 1].is_some_and(|x| pair[k] == Some(x + 1)))
+            })
+            .count();
         let from = if a == 0 { Some(0) } else { pair[a - 1].map(|x| x + 1) };
         let to = if b == n { Some(m) } else { pair[b] };
         let (Some(from), Some(to)) = (from, to) else { continue };
@@ -482,33 +627,173 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
             continue;
         }
         let edge = |free: bool, count: usize, need: usize| free || count >= need;
-        let anchored = |need: usize| edge(a == 0, before, need) && edge(b == n, after, need) && before + after >= need;
-        let special = SPECIAL.iter().find(|(s, _)| *s == w.surface || (w.surface.starts_with(s) && s.chars().count() + 1 >= w.surface.chars().count())).map(|x| x.1);
+        let anchored = |need: usize| {
+            edge(a == 0, before, need) && edge(b == n, after, need) && before + after >= need
+        };
+        let special = SPECIAL
+            .iter()
+            .find(|(s, _)| {
+                *s == w.surface
+                    || (w.surface.starts_with(s)
+                        && s.chars().count() + 1 >= w.surface.chars().count())
+            })
+            .map(|x| x.1);
         let known = special.is_some_and(|rs| rs.contains(&span.as_str()));
-        if (known && anchored(1))
-            || (anchored(2) && plausible(&w.surface, &span))
-        {
+        if (known && anchored(1)) || (anchored(2) && plausible(&w.surface, &span)) {
             w.reading = span;
         }
     }
 }
 
 const ROMAJI: &[(&str, &str)] = &[
-    ("きゃ", "kya"), ("きゅ", "kyu"), ("きょ", "kyo"), ("しゃ", "sha"), ("しゅ", "shu"), ("しょ", "sho"), ("しぇ", "she"), ("ちゃ", "cha"), ("ちゅ", "chu"), ("ちょ", "cho"), ("ちぇ", "che"),
-    ("にゃ", "nya"), ("にゅ", "nyu"), ("にょ", "nyo"), ("ひゃ", "hya"), ("ひゅ", "hyu"), ("ひょ", "hyo"), ("みゃ", "mya"), ("みゅ", "myu"), ("みょ", "myo"), ("りゃ", "rya"), ("りゅ", "ryu"), ("りょ", "ryo"),
-    ("ぎゃ", "gya"), ("ぎゅ", "gyu"), ("ぎょ", "gyo"), ("じゃ", "ja"), ("じゅ", "ju"), ("じょ", "jo"), ("じぇ", "je"), ("ぢゃ", "ja"), ("ぢゅ", "ju"), ("ぢょ", "jo"), ("びゃ", "bya"), ("びゅ", "byu"), ("びょ", "byo"),
-    ("ぴゃ", "pya"), ("ぴゅ", "pyu"), ("ぴょ", "pyo"), ("ふぁ", "fa"), ("ふぃ", "fi"), ("ふぇ", "fe"), ("ふぉ", "fo"), ("てぃ", "ti"), ("でぃ", "di"), ("とぅ", "tu"), ("どぅ", "du"), ("でゅ", "dyu"),
-    ("うぃ", "wi"), ("うぇ", "we"), ("うぉ", "wo"), ("ゔぁ", "va"), ("ゔぃ", "vi"), ("ゔぇ", "ve"), ("ゔぉ", "vo"), ("つぁ", "tsa"), ("つぃ", "tsi"), ("つぇ", "tse"), ("つぉ", "tso"),
-    ("あ", "a"), ("い", "i"), ("う", "u"), ("え", "e"), ("お", "o"), ("か", "ka"), ("き", "ki"), ("く", "ku"), ("け", "ke"), ("こ", "ko"), ("さ", "sa"), ("し", "shi"), ("す", "su"), ("せ", "se"), ("そ", "so"),
-    ("た", "ta"), ("ち", "chi"), ("つ", "tsu"), ("て", "te"), ("と", "to"), ("な", "na"), ("に", "ni"), ("ぬ", "nu"), ("ね", "ne"), ("の", "no"), ("は", "ha"), ("ひ", "hi"), ("ふ", "fu"), ("へ", "he"), ("ほ", "ho"),
-    ("ま", "ma"), ("み", "mi"), ("む", "mu"), ("め", "me"), ("も", "mo"), ("や", "ya"), ("ゆ", "yu"), ("よ", "yo"), ("ら", "ra"), ("り", "ri"), ("る", "ru"), ("れ", "re"), ("ろ", "ro"), ("わ", "wa"), ("ゐ", "i"), ("ゑ", "e"),
-    ("を", "o"), ("ん", "n"), ("が", "ga"), ("ぎ", "gi"), ("ぐ", "gu"), ("げ", "ge"), ("ご", "go"), ("ざ", "za"), ("じ", "ji"), ("ず", "zu"), ("ぜ", "ze"), ("ぞ", "zo"), ("だ", "da"), ("ぢ", "ji"), ("づ", "zu"), ("で", "de"), ("ど", "do"),
-    ("ば", "ba"), ("び", "bi"), ("ぶ", "bu"), ("べ", "be"), ("ぼ", "bo"), ("ぱ", "pa"), ("ぴ", "pi"), ("ぷ", "pu"), ("ぺ", "pe"), ("ぽ", "po"), ("ゔ", "vu"),
-    ("ぁ", "a"), ("ぃ", "i"), ("ぅ", "u"), ("ぇ", "e"), ("ぉ", "o"), ("ゃ", "ya"), ("ゅ", "yu"), ("ょ", "yo"), ("ゎ", "wa"),
+    ("きゃ", "kya"),
+    ("きゅ", "kyu"),
+    ("きょ", "kyo"),
+    ("しゃ", "sha"),
+    ("しゅ", "shu"),
+    ("しょ", "sho"),
+    ("しぇ", "she"),
+    ("ちゃ", "cha"),
+    ("ちゅ", "chu"),
+    ("ちょ", "cho"),
+    ("ちぇ", "che"),
+    ("にゃ", "nya"),
+    ("にゅ", "nyu"),
+    ("にょ", "nyo"),
+    ("ひゃ", "hya"),
+    ("ひゅ", "hyu"),
+    ("ひょ", "hyo"),
+    ("みゃ", "mya"),
+    ("みゅ", "myu"),
+    ("みょ", "myo"),
+    ("りゃ", "rya"),
+    ("りゅ", "ryu"),
+    ("りょ", "ryo"),
+    ("ぎゃ", "gya"),
+    ("ぎゅ", "gyu"),
+    ("ぎょ", "gyo"),
+    ("じゃ", "ja"),
+    ("じゅ", "ju"),
+    ("じょ", "jo"),
+    ("じぇ", "je"),
+    ("ぢゃ", "ja"),
+    ("ぢゅ", "ju"),
+    ("ぢょ", "jo"),
+    ("びゃ", "bya"),
+    ("びゅ", "byu"),
+    ("びょ", "byo"),
+    ("ぴゃ", "pya"),
+    ("ぴゅ", "pyu"),
+    ("ぴょ", "pyo"),
+    ("ふぁ", "fa"),
+    ("ふぃ", "fi"),
+    ("ふぇ", "fe"),
+    ("ふぉ", "fo"),
+    ("てぃ", "ti"),
+    ("でぃ", "di"),
+    ("とぅ", "tu"),
+    ("どぅ", "du"),
+    ("でゅ", "dyu"),
+    ("うぃ", "wi"),
+    ("うぇ", "we"),
+    ("うぉ", "wo"),
+    ("ゔぁ", "va"),
+    ("ゔぃ", "vi"),
+    ("ゔぇ", "ve"),
+    ("ゔぉ", "vo"),
+    ("つぁ", "tsa"),
+    ("つぃ", "tsi"),
+    ("つぇ", "tse"),
+    ("つぉ", "tso"),
+    ("あ", "a"),
+    ("い", "i"),
+    ("う", "u"),
+    ("え", "e"),
+    ("お", "o"),
+    ("か", "ka"),
+    ("き", "ki"),
+    ("く", "ku"),
+    ("け", "ke"),
+    ("こ", "ko"),
+    ("さ", "sa"),
+    ("し", "shi"),
+    ("す", "su"),
+    ("せ", "se"),
+    ("そ", "so"),
+    ("た", "ta"),
+    ("ち", "chi"),
+    ("つ", "tsu"),
+    ("て", "te"),
+    ("と", "to"),
+    ("な", "na"),
+    ("に", "ni"),
+    ("ぬ", "nu"),
+    ("ね", "ne"),
+    ("の", "no"),
+    ("は", "ha"),
+    ("ひ", "hi"),
+    ("ふ", "fu"),
+    ("へ", "he"),
+    ("ほ", "ho"),
+    ("ま", "ma"),
+    ("み", "mi"),
+    ("む", "mu"),
+    ("め", "me"),
+    ("も", "mo"),
+    ("や", "ya"),
+    ("ゆ", "yu"),
+    ("よ", "yo"),
+    ("ら", "ra"),
+    ("り", "ri"),
+    ("る", "ru"),
+    ("れ", "re"),
+    ("ろ", "ro"),
+    ("わ", "wa"),
+    ("ゐ", "i"),
+    ("ゑ", "e"),
+    ("を", "o"),
+    ("ん", "n"),
+    ("が", "ga"),
+    ("ぎ", "gi"),
+    ("ぐ", "gu"),
+    ("げ", "ge"),
+    ("ご", "go"),
+    ("ざ", "za"),
+    ("じ", "ji"),
+    ("ず", "zu"),
+    ("ぜ", "ze"),
+    ("ぞ", "zo"),
+    ("だ", "da"),
+    ("ぢ", "ji"),
+    ("づ", "zu"),
+    ("で", "de"),
+    ("ど", "do"),
+    ("ば", "ba"),
+    ("び", "bi"),
+    ("ぶ", "bu"),
+    ("べ", "be"),
+    ("ぼ", "bo"),
+    ("ぱ", "pa"),
+    ("ぴ", "pi"),
+    ("ぷ", "pu"),
+    ("ぺ", "pe"),
+    ("ぽ", "po"),
+    ("ゔ", "vu"),
+    ("ぁ", "a"),
+    ("ぃ", "i"),
+    ("ぅ", "u"),
+    ("ぇ", "e"),
+    ("ぉ", "o"),
+    ("ゃ", "ya"),
+    ("ゅ", "yu"),
+    ("ょ", "yo"),
+    ("ゎ", "wa"),
 ];
 
 /// The kana that are written so, in Hepburn.
-pub(crate) fn kana_of(roman: &str) -> Option<&'static str> { ROMAJI.iter().find(|(_, r)| *r == roman).map(|x| x.0) }
+pub(crate) fn kana_of(roman: &str) -> Option<&'static str> {
+    ROMAJI.iter().find(|(_, r)| *r == roman).map(|x| x.0)
+}
 
 /// Hepburn without macrons (とうきょう → toukyou), the spelling singers can follow kana by
 /// kana. `parts` are consecutive kana pieces; each gets its own romaji, and っ takes the
@@ -601,14 +886,18 @@ mod tests {
         assert_eq!(modern("舞ひ踊る"), "舞い踊る");
         assert_eq!(modern("君を恋ふ夜"), "君を恋う夜");
         assert_eq!(modern("思はず願へば"), "思わず願えば");
-        for s in ["花ひとひら", "歌は続く", "君はぬくもり", "町へ帰る", "舞ふたり", "部屋へ", "日はまた"] {
+        for s in
+            ["花ひとひら", "歌は続く", "君はぬくもり", "町へ帰る", "舞ふたり", "部屋へ", "日はまた"]
+        {
             assert_eq!(modern(s), s);
         }
         assert_eq!(to_kana("舞ひ踊る"), "まいおどる");
     }
     #[test]
     fn all_dictionary_readings() {
-        let has = |s: &str, r: &str| assert!(dictionary(s).iter().any(|x| x == r), "{s}: {:?}", dictionary(s));
+        let has = |s: &str, r: &str| {
+            assert!(dictionary(s).iter().any(|x| x == r), "{s}: {:?}", dictionary(s))
+        };
         has("春風", "はるかぜ");
         has("春風", "しゅんぷう");
         has("夜", "よ");
@@ -640,12 +929,18 @@ mod tests {
         assert_eq!(read("今 上を向くの", "上", None), "うえ");
         assert_eq!(read("今 上を向くの", "今", None), "いま");
         let w = analyze(" 今　上を");
-        assert_eq!(w.iter().map(|w| (w.start, w.surface.as_str())).collect::<Vec<_>>(), [(1, "今"), (3, "上"), (4, "を")]);
+        assert_eq!(
+            w.iter().map(|w| (w.start, w.surface.as_str())).collect::<Vec<_>>(),
+            [(1, "今"), (3, "上"), (4, "を")]
+        );
     }
     #[test]
     fn a_heard_reading_must_end_like_the_word() {
         assert_eq!(read("始まりの合図だ", "始まり", Some("始まるのアイズが")), "はじまり");
-        assert_eq!(read("たまに思うの なるべくなら", "思う", Some("たまにさいのなるべくなら")), "おもう");
+        assert_eq!(
+            read("たまに思うの なるべくなら", "思う", Some("たまにさいのなるべくなら")),
+            "おもう"
+        );
         assert_eq!(read("もう行くから", "行く", Some("もうゆくから")), "ゆく");
     }
 }

@@ -42,9 +42,11 @@ pub fn codec_family(c: &str) -> String {
 }
 
 fn read(formats: &Value) -> Vec<Raw<'_>> {
-    // YouTube leaves the codecs of a few experimental formats blank; other sites do so for all of them.
+    // YouTube leaves the codecs of a few experimental formats blank; other sites do so for all of
+    // them.
     let blank = |f: &Value| f["vcodec"].is_null() && f["acodec"].is_null();
-    let any_known = formats.as_array().is_some_and(|l| l.iter().any(|f| !blank(f) && f["ext"] != "mhtml"));
+    let any_known =
+        formats.as_array().is_some_and(|l| l.iter().any(|f| !blank(f) && f["ext"] != "mhtml"));
     let set = |v: &Value| v.as_str().filter(|c| *c != "none" && !c.is_empty()).map(codec_family);
     formats
         .as_array()
@@ -56,28 +58,48 @@ fn read(formats: &Value) -> Vec<Raw<'_>> {
                 return None;
             }
             let protocol = f["protocol"].as_str().unwrap_or_default();
-            // Others (rtmp, rtsp, mms, websocket) are live streams, and would not go through a proxy.
-            if !protocol.is_empty() && !protocol.split('+').all(|p| ["http", "m3u8", "ism", "f4m"].iter().any(|k| p.starts_with(k))) {
+            // Others (rtmp, rtsp, mms, websocket) are live streams, and would not go through a
+            // proxy.
+            if !protocol.is_empty()
+                && !protocol
+                    .split('+')
+                    .all(|p| ["http", "m3u8", "ism", "f4m"].iter().any(|k| p.starts_with(k)))
+            {
                 return None;
             }
-            let bytes = f["filesize"].as_u64().or_else(|| f["filesize_approx"].as_f64().map(|b| b as u64));
+            let bytes =
+                f["filesize"].as_u64().or_else(|| f["filesize_approx"].as_f64().map(|b| b as u64));
             let height = f["height"].as_u64().unwrap_or(0) as u32;
             let width = f["width"].as_u64().unwrap_or(0) as u32;
             let kbps = f["tbr"].as_f64().unwrap_or(0.0) as f32;
             // Sites that list no codecs at all serve ordinary files with both streams.
             let unknown = blank(f) && !any_known;
-            let video = set(&f["vcodec"]).or_else(|| (unknown && (height > 0 || f["video_ext"].as_str().is_some_and(|e| e != "none"))).then(|| "unknown".into()));
+            let video = set(&f["vcodec"]).or_else(|| {
+                (unknown && (height > 0 || f["video_ext"].as_str().is_some_and(|e| e != "none")))
+                    .then(|| "unknown".into())
+            });
             let audio = set(&f["acodec"]).or_else(|| unknown.then(|| "unknown".into()));
             if video.is_none() && audio.is_none() {
                 return None;
             }
             Some(Raw {
                 id,
-                video: video.map(|codec| VideoFormat { width, height, fps: f["fps"].as_f64().unwrap_or(0.0) as f32, codec, bytes }),
-                audio: audio.map(|codec| AudioFormat { codec, kbps: f["abr"].as_f64().filter(|a| *a > 0.0).map_or(kbps, |a| a as f32), bytes }),
+                video: video.map(|codec| VideoFormat {
+                    width,
+                    height,
+                    fps: f["fps"].as_f64().unwrap_or(0.0) as f32,
+                    codec,
+                    bytes,
+                }),
+                audio: audio.map(|codec| AudioFormat {
+                    codec,
+                    kbps: f["abr"].as_f64().filter(|a| *a > 0.0).map_or(kbps, |a| a as f32),
+                    bytes,
+                }),
                 hls: protocol.contains("m3u8"),
                 hdr: f["dynamic_range"].as_str().is_some_and(|d| d != "SDR"),
-                drc: id.contains("-drc") || f["format_note"].as_str().is_some_and(|n| n.contains("DRC")),
+                drc: id.contains("-drc")
+                    || f["format_note"].as_str().is_some_and(|n| n.contains("DRC")),
                 channels: f["audio_channels"].as_u64().unwrap_or(2),
                 language_preference: f["language_preference"].as_i64().unwrap_or(-1),
                 kbps,
@@ -103,7 +125,8 @@ fn audio_score(a: &AudioFormat) -> f32 {
 
 fn best_audio<'a, 'b>(all: &'b [Raw<'a>]) -> Option<&'b Raw<'a>> {
     all.iter().filter(|f| f.audio.is_some()).max_by(|a, b| {
-        let key = |f: &Raw| (f.video.is_none(), f.language_preference, !f.drc, f.channels <= 2, !f.hls);
+        let key =
+            |f: &Raw| (f.video.is_none(), f.language_preference, !f.drc, f.channels <= 2, !f.hls);
         key(a).cmp(&key(b)).then_with(|| {
             let s = |f: &Raw| f.audio.as_ref().map_or(0.0, audio_score);
             s(a).total_cmp(&s(b))
@@ -116,11 +139,16 @@ fn best_video<'a, 'b>(all: &'b [Raw<'a>], max: u32) -> Option<&'b Raw<'a>> {
     let codec = |f: &Raw| f.video.as_ref().map_or(String::new(), |v| v.codec.clone());
     let videos: Vec<&Raw> = all.iter().filter(|f| f.video.is_some()).collect();
     // When everything is above the limit, take the smallest rather than nothing.
-    let limit = if videos.iter().any(|f| q(f) <= max) { max } else { videos.iter().map(|f| q(f)).min()? };
+    let limit =
+        if videos.iter().any(|f| q(f) <= max) { max } else { videos.iter().map(|f| q(f)).min()? };
     let fits: Vec<&Raw> = videos.into_iter().filter(|f| q(f) <= limit).collect();
     let playable = |f: &&&Raw| matches!(codec(f).as_str(), "h264" | "vp9" | "av1");
     // HEVC and others would have to be converted, so they count only when nothing else exists.
-    let pool: Vec<&Raw> = if fits.iter().any(|f| playable(&f)) { fits.iter().filter(playable).copied().collect() } else { fits };
+    let pool: Vec<&Raw> = if fits.iter().any(|f| playable(&f)) {
+        fits.iter().filter(playable).copied().collect()
+    } else {
+        fits
+    };
     let top = pool.iter().map(|f| q(f)).max()?;
     pool.into_iter().filter(|f| q(f) == top).max_by(|a, b| {
         let key = |f: &Raw| {
@@ -149,22 +177,44 @@ pub fn choose(formats: &Value, want_video: bool, max_height: u32) -> Option<Choi
     let video = if want_video { best_video(&all, max_height) } else { None };
     let muxed = audio.video.is_some();
     let video = video.filter(|v| v.id != audio.id);
-    let bytes = |f: &Raw| f.video.as_ref().and_then(|v| v.bytes).or_else(|| f.audio.as_ref().and_then(|a| a.bytes));
-    Some(Choice { audio: audio.id.to_owned(), audio_bytes: bytes(audio), video_bytes: video.and_then(bytes), video: video.map(|v| v.id.to_owned()), muxed })
+    let bytes = |f: &Raw| {
+        f.video.as_ref().and_then(|v| v.bytes).or_else(|| f.audio.as_ref().and_then(|a| a.bytes))
+    };
+    Some(Choice {
+        audio: audio.id.to_owned(),
+        audio_bytes: bytes(audio),
+        video_bytes: video.and_then(bytes),
+        video: video.map(|v| v.id.to_owned()),
+        muxed,
+    })
 }
 
 /// Distinct qualities for display, best first.
 pub fn describe(formats: &Value) -> (Vec<VideoFormat>, Vec<AudioFormat>) {
     let all = read(formats);
     let mut videos: Vec<VideoFormat> = Vec::new();
-    for v in all.iter().filter(|f| !f.hls).chain(all.iter().filter(|f| f.hls)).filter_map(|f| f.video.clone()) {
-        if !videos.iter().any(|o| o.quality() == v.quality() && o.codec == v.codec && (o.fps > 31.0) == (v.fps > 31.0)) {
+    for v in all
+        .iter()
+        .filter(|f| !f.hls)
+        .chain(all.iter().filter(|f| f.hls))
+        .filter_map(|f| f.video.clone())
+    {
+        if !videos.iter().any(|o| {
+            o.quality() == v.quality() && o.codec == v.codec && (o.fps > 31.0) == (v.fps > 31.0)
+        }) {
             videos.push(v);
         }
     }
-    videos.sort_by(|a, b| b.quality().cmp(&a.quality()).then(b.fps.total_cmp(&a.fps)).then(a.codec.cmp(&b.codec)));
+    videos.sort_by(|a, b| {
+        b.quality().cmp(&a.quality()).then(b.fps.total_cmp(&a.fps)).then(a.codec.cmp(&b.codec))
+    });
     let mut audios: Vec<AudioFormat> = Vec::new();
-    for a in all.iter().filter(|f| f.video.is_none() && !f.drc && f.channels <= 2).filter_map(|f| f.audio.clone()).filter(|a| a.kbps > 0.0) {
+    for a in all
+        .iter()
+        .filter(|f| f.video.is_none() && !f.drc && f.channels <= 2)
+        .filter_map(|f| f.audio.clone())
+        .filter(|a| a.kbps > 0.0)
+    {
         if !audios.iter().any(|o| o.codec == a.codec && (o.kbps - a.kbps).abs() < 4.0) {
             audios.push(a);
         }
@@ -217,22 +267,36 @@ mod tests {
 
     #[test]
     fn hevc_only_as_a_last_resort() {
-        let bili = json!([a("30280", "mp4a.40.2", 161.0, json!({})), v("30077", "hev1.1.6.L120.90", 1920, 1080, 30, "https"), v("30064", "avc1.64001F", 1280, 720, 30, "https")]);
+        let bili = json!([
+            a("30280", "mp4a.40.2", 161.0, json!({})),
+            v("30077", "hev1.1.6.L120.90", 1920, 1080, 30, "https"),
+            v("30064", "avc1.64001F", 1280, 720, 30, "https")
+        ]);
         assert_eq!(choose(&bili, true, 1080).unwrap().video.as_deref(), Some("30064"));
-        let only = json!([a("30280", "mp4a.40.2", 161.0, json!({})), v("30077", "hev1.1.6.L120.90", 1920, 1080, 30, "https")]);
+        let only = json!([
+            a("30280", "mp4a.40.2", 161.0, json!({})),
+            v("30077", "hev1.1.6.L120.90", 1920, 1080, 30, "https")
+        ]);
         assert_eq!(choose(&only, true, 1080).unwrap().video.as_deref(), Some("30077"));
     }
 
     #[test]
     fn portrait_videos_use_the_short_side() {
-        let f = json!([a("a", "opus", 100.0, json!({})), v("p1080", "avc1", 1080, 1920, 30, "https"), v("p720", "avc1", 720, 1280, 30, "https")]);
+        let f = json!([
+            a("a", "opus", 100.0, json!({})),
+            v("p1080", "avc1", 1080, 1920, 30, "https"),
+            v("p720", "avc1", 720, 1280, 30, "https")
+        ]);
         assert_eq!(choose(&f, true, 1080).unwrap().video.as_deref(), Some("p1080"));
         assert_eq!(choose(&f, true, 720).unwrap().video.as_deref(), Some("p720"));
     }
 
     #[test]
     fn original_language_beats_dubs() {
-        let f = json!([a("251-0", "opus", 160.0, json!({"language_preference": -1})), a("251-1", "opus", 120.0, json!({"language_preference": 10}))]);
+        let f = json!([
+            a("251-0", "opus", 160.0, json!({"language_preference": -1})),
+            a("251-1", "opus", 120.0, json!({"language_preference": 10}))
+        ]);
         assert_eq!(choose(&f, false, 0).unwrap().audio, "251-1");
     }
 
@@ -241,14 +305,20 @@ mod tests {
         let f = json!([{"format_id": "http", "ext": "mp4", "protocol": "https", "height": 720, "width": 1280}]);
         let c = choose(&f, true, 1080).unwrap();
         assert_eq!((c.audio.as_str(), c.video, c.muxed), ("http", None, true));
-        assert!(choose(&json!([v("1", "avc1", 640, 360, 30, "https")]), true, 1080).is_none(), "silent video");
+        assert!(
+            choose(&json!([v("1", "avc1", 640, 360, 30, "https")]), true, 1080).is_none(),
+            "silent video"
+        );
         assert!(choose(&Value::Null, true, 1080).is_none());
     }
 
     #[test]
     fn lists_each_quality_once() {
         let (videos, audios) = describe(&list());
-        assert_eq!(videos.iter().map(|v| (v.quality(), v.codec.as_str())).take(2).collect::<Vec<_>>(), [(1440, "av1"), (1440, "vp9")]);
+        assert_eq!(
+            videos.iter().map(|v| (v.quality(), v.codec.as_str())).take(2).collect::<Vec<_>>(),
+            [(1440, "av1"), (1440, "vp9")]
+        );
         assert_eq!(videos.iter().filter(|v| v.codec == "h264").count(), 2);
         assert_eq!(audios.first().map(|a| a.codec.as_str()), Some("opus"));
     }

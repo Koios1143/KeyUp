@@ -1,5 +1,5 @@
 # docker compose -f packaging/docker/docker-compose.yml up -d
-# 首次設定碼：docker compose -f packaging/docker/docker-compose.yml logs karaoke
+# First-time setup code: docker compose -f packaging/docker/docker-compose.yml logs karaoke
 name: karaoke
 services:
   karaoke:
@@ -8,20 +8,24 @@ services:
     restart: unless-stopped
     ports:
       - "7800:7800"
-      # 內建的自簽憑證 HTTPS。手機要收音時使用；有 Caddy 就不需要。
+      # HTTPS with the built-in self-signed certificate. Use it when phones need to capture audio;
+      # not needed with Caddy.
       - "7843:7843"
     environment:
-      # 用網域開啟時填在這裡，多個以逗號分隔，例如 karaoke.example.com
+      # Set this when opening through a domain, comma-separated for several, for example
+      # karaoke.example.com
       KARAOKE_ALLOW_HOST: ${KARAOKE_ALLOW_HOST:-}
-      # 只有下面的 Caddy 轉送的來源位址會被採用
+      # Only source addresses forwarded by the Caddy below are trusted
       KARAOKE_TRUSTED_PROXY: 172.30.78.2
-      # 來源是閘道時，代表 Docker 藏住了真正的位址，一律視為外部。Docker Desktop 上每個人都是
+      # A source equal to the gateway means Docker is hiding the real address, so it is always
+      # treated as external. On Docker Desktop that is everyone
       KARAOKE_SHARED_ADDRESS: 172.30.78.1
     volumes:
-      # 模型、Python 環境與歌曲都在這裡，建議預留 60 GB 以上
+      # Models, the Python environment and songs are all here; reserving 60 GB or more is
+      # recommended
       - data:/data
 
-  # 有自己的網域時：docker compose --profile https up -d，並設定 KARAOKE_DOMAIN
+  # With your own domain: docker compose --profile https up -d, and set KARAOKE_DOMAIN
   caddy:
     image: caddy:2
     profiles: [https]
@@ -39,8 +43,9 @@ services:
 networks:
   default:
     ipam:
-      # 固定網段，伺服器才認得 Caddy。和你的網路重複時，這個檔案裡的 172.30.78 全部一起改。
-      # 其他容器從 128 之後分配，不會占用 Caddy 的位址
+      # A fixed subnet so the server can recognize Caddy. If it clashes with your network, change
+      # every 172.30.78 in this file together.
+      # Other containers are assigned from 128 upwards and do not take Caddy's address
       config: [{ subnet: 172.30.78.0/24, gateway: 172.30.78.1, ip_range: 172.30.78.128/25 }]
 
 volumes:

@@ -28,9 +28,11 @@ impl Rng {
     }
 }
 
-/// Harmonic voice with vowel formants. `contour(t_seconds)` gives (midi, amplitude); NaN is silence.
+/// Harmonic voice with vowel formants. `contour(t_seconds)` gives (midi, amplitude); NaN is
+/// silence.
 pub fn voice(sr: f32, seconds: f32, contour: impl Fn(f32) -> (f32, f32)) -> Vec<f32> {
-    const FORMANTS: [(f32, f32, f32); 4] = [(650.0, 90.0, 1.0), (1100.0, 110.0, 0.5), (2600.0, 160.0, 0.2), (3400.0, 200.0, 0.1)];
+    const FORMANTS: [(f32, f32, f32); 4] =
+        [(650.0, 90.0, 1.0), (1100.0, 110.0, 0.5), (2600.0, 160.0, 0.2), (3400.0, 200.0, 0.1)];
     let mut phase = 0.0f64;
     let mut level = 0.0f32;
     (0..(sr * seconds) as usize)
@@ -47,8 +49,11 @@ pub fn voice(sr: f32, seconds: f32, contour: impl Fn(f32) -> (f32, f32)) -> Vec<
             let mut h = 1;
             while (h as f32) * hz < (0.45 * sr).min(8000.0) && h <= 40 {
                 let f = h as f32 * hz;
-                let shape: f32 = FORMANTS.iter().map(|(c, b, g)| g / (1.0 + ((f - c) / b).powi(2))).sum::<f32>() + 0.08;
-                y += shape / h as f32 * (2.0 * PI * (h as f64 * phase).fract() as f32 + 0.7 * h as f32).sin();
+                let shape: f32 =
+                    FORMANTS.iter().map(|(c, b, g)| g / (1.0 + ((f - c) / b).powi(2))).sum::<f32>()
+                        + 0.08;
+                y += shape / h as f32
+                    * (2.0 * PI * (h as f64 * phase).fract() as f32 + 0.7 * h as f32).sin();
                 h += 1;
             }
             y * level * 0.5
@@ -88,17 +93,43 @@ pub fn song(seed: u64, lines: usize) -> (Chart, F0Track) {
         let count = 6 + (r.uniform() * 3.0) as usize;
         for k in 0..count {
             let last = k + 1 == count;
-            let ms = if last { r.range(900.0, 1500.0) } else { [220.0, 300.0, 300.0, 450.0, 600.0][(r.uniform() * 5.0) as usize] } as u32;
+            let ms = if last {
+                r.range(900.0, 1500.0)
+            } else {
+                [220.0, 300.0, 300.0, 450.0, 600.0][(r.uniform() * 5.0) as usize]
+            } as u32;
             degree = (degree + (r.uniform() * 7.0) as i32 - 3).clamp(0, 9);
             let midi = 57 + SCALE[(degree % 7) as usize] + 12 * (degree / 7);
-            let db = if chorus { -12.0 } else { -19.0 } + if last { 2.0 } else { 0.0 } + r.range(-1.5, 1.5) + (k as f32 - 3.0) * 0.5;
+            let db = if chorus { -12.0 } else { -19.0 }
+                + if last { 2.0 } else { 0.0 }
+                + r.range(-1.5, 1.5)
+                + (k as f32 - 3.0) * 0.5;
             // Syllables are separated by a short gap about half the time.
             let gap = if !last && r.uniform() < 0.5 { 40 } else { 0 };
-            notes.push(Note { start_ms: t, end_ms: t + ms - gap, midi: midi as f32, part: Part::A, line: Some(l as u32), token: Some(k as u32), confidence: 0.9 });
+            notes.push(Note {
+                start_ms: t,
+                end_ms: t + ms - gap,
+                midi: midi as f32,
+                part: Part::A,
+                line: Some(l as u32),
+                token: Some(k as u32),
+                confidence: 0.9,
+            });
             loud.push((t, t + ms, db));
             t += ms;
         }
-        out.push(Line { id: format!("L{l}"), start_ms: start, end_ms: t, part: Part::A, background: false, spoken: None, tokens: vec![], translations: Default::default(), origin: LyricOrigin::User, confidence: 1.0 });
+        out.push(Line {
+            id: format!("L{l}"),
+            start_ms: start,
+            end_ms: t,
+            part: Part::A,
+            background: false,
+            spoken: None,
+            tokens: vec![],
+            translations: Default::default(),
+            origin: LyricOrigin::User,
+            confidence: 1.0,
+        });
         t += 700;
     }
     let hop = 10.0;
@@ -110,7 +141,15 @@ pub fn song(seed: u64, lines: usize) -> (Chart, F0Track) {
             db[i as usize] = *l as i8;
         }
     }
-    let chart = Chart { version: 1, song_id: format!("synthetic-{seed}"), lines: out, notes, offset_ms: 0, beats_ms: vec![], downbeats_ms: vec![] };
+    let chart = Chart {
+        version: 1,
+        song_id: format!("synthetic-{seed}"),
+        lines: out,
+        notes,
+        offset_ms: 0,
+        beats_ms: vec![],
+        downbeats_ms: vec![],
+    };
     (chart, F0Track { hop_ms: hop, cents, rms_db: db })
 }
 
@@ -132,14 +171,57 @@ pub struct Style {
     pub cut: f32,
     pub transpose: f32,
 }
-pub const PERFECT: Style = Style { note_sd: 6.0, drift_sd: 4.0, jitter_sd: 2.0, timing_sd: 10.0, glide_ms: 50.0, vibrato: (0.8, 90.0), scoops: 0.1, dynamics: (0.95, 0.4), miss: 0.0, cut: 0.0, transpose: 0.0 };
-pub const AMATEUR: Style = Style { note_sd: 34.0, drift_sd: 18.0, jitter_sd: 8.0, timing_sd: 32.0, glide_ms: 80.0, vibrato: (0.25, 60.0), scoops: 0.12, dynamics: (0.55, 1.3), miss: 0.025, cut: 0.2, transpose: 0.0 };
-pub const POOR: Style = Style { note_sd: 110.0, drift_sd: 45.0, jitter_sd: 15.0, timing_sd: 70.0, glide_ms: 140.0, vibrato: (0.0, 0.0), scoops: 0.3, dynamics: (0.1, 2.0), miss: 0.1, cut: 0.6, transpose: 0.0 };
+pub const PERFECT: Style = Style {
+    note_sd: 6.0,
+    drift_sd: 4.0,
+    jitter_sd: 2.0,
+    timing_sd: 10.0,
+    glide_ms: 50.0,
+    vibrato: (0.8, 90.0),
+    scoops: 0.1,
+    dynamics: (0.95, 0.4),
+    miss: 0.0,
+    cut: 0.0,
+    transpose: 0.0,
+};
+pub const AMATEUR: Style = Style {
+    note_sd: 34.0,
+    drift_sd: 18.0,
+    jitter_sd: 8.0,
+    timing_sd: 32.0,
+    glide_ms: 80.0,
+    vibrato: (0.25, 60.0),
+    scoops: 0.12,
+    dynamics: (0.55, 1.3),
+    miss: 0.025,
+    cut: 0.2,
+    transpose: 0.0,
+};
+pub const POOR: Style = Style {
+    note_sd: 110.0,
+    drift_sd: 45.0,
+    jitter_sd: 15.0,
+    timing_sd: 70.0,
+    glide_ms: 140.0,
+    vibrato: (0.0, 0.0),
+    scoops: 0.3,
+    dynamics: (0.1, 2.0),
+    miss: 0.1,
+    cut: 0.6,
+    transpose: 0.0,
+};
 
 pub fn sing(chart: &Chart, f0: &F0Track, s: &Style, seed: u64) -> Vec<PitchFrame> {
     let mut r = Rng::new(seed ^ 0xABCD);
     let end = chart.notes.last().unwrap().end_ms as usize / 10 + 60;
-    let mut out: Vec<PitchFrame> = (0..end).map(|i| PitchFrame { t_ms: i as f64 * 10.0 + 3.0, midi: None, confidence: 0.0, rms_db: -72.0 }).collect();
+    let mut out: Vec<PitchFrame> = (0..end)
+        .map(|i| PitchFrame {
+            t_ms: i as f64 * 10.0 + 3.0,
+            midi: None,
+            confidence: 0.0,
+            rms_db: -72.0,
+        })
+        .collect();
     let mut prev: Option<(f32, usize)> = None;
     let notes = &chart.notes;
     for (k, n) in notes.iter().enumerate() {
@@ -148,7 +230,11 @@ pub fn sing(chart: &Chart, f0: &F0Track, s: &Style, seed: u64) -> Vec<PitchFrame
             continue;
         }
         let long = n.end_ms - n.start_ms > 600;
-        let slide = if matches!(prev, Some((_, e)) if e + 6 >= n.start_ms as usize / 10) { s.glide_ms / 2.0 } else { 0.0 };
+        let slide = if matches!(prev, Some((_, e)) if e + 6 >= n.start_ms as usize / 10) {
+            s.glide_ms / 2.0
+        } else {
+            0.0
+        };
         let a = ((n.start_ms as f32 - slide + s.timing_sd * r.normal()) / 10.0).max(0.0) as usize;
         let next = notes.get(k + 1).map(|n| n.start_ms as usize / 10).unwrap_or(usize::MAX);
         let mut b = n.end_ms as usize / 10 + if next > n.end_ms as usize / 10 + 20 { 4 } else { 0 };
@@ -164,7 +250,11 @@ pub fn sing(chart: &Chart, f0: &F0Track, s: &Style, seed: u64) -> Vec<PitchFrame
         let len = b.saturating_sub(a).max(1);
         for (i, frame) in out.iter_mut().enumerate().take(b).skip(a) {
             let t = (i - a) as f32 * 0.01;
-            let mut m = n.midi + s.transpose + off + slope * 2.0 * ((i - a) as f32 / len as f32 - 0.5) + s.jitter_sd / 100.0 * r.normal();
+            let mut m = n.midi
+                + s.transpose
+                + off
+                + slope * 2.0 * ((i - a) as f32 / len as f32 - 0.5)
+                + s.jitter_sd / 100.0 * r.normal();
             if vib && t > 0.25 {
                 m += s.vibrato.1 / 200.0 * (2.0 * PI * rate * (t - 0.25)).sin();
             }
@@ -175,14 +265,25 @@ pub fn sing(chart: &Chart, f0: &F0Track, s: &Style, seed: u64) -> Vec<PitchFrame
                 _ if scoop => m -= 1.8 * (1.0 - (t / 0.13).min(1.0)),
                 _ => {}
             }
-            *frame = PitchFrame { t_ms: i as f64 * 10.0 + 3.0, midi: Some(m), confidence: 0.9, rms_db: db + 0.5 * r.normal() };
+            *frame = PitchFrame {
+                t_ms: i as f64 * 10.0 + 3.0,
+                midi: Some(m),
+                confidence: 0.9,
+                rms_db: db + 0.5 * r.normal(),
+            };
         }
         prev = Some((n.midi + s.transpose + off, b));
     }
     out
 }
 
-pub fn score(chart: &Chart, f0: Option<&F0Track>, key: i8, d: Difficulty, frames: &[PitchFrame]) -> ScoreResult {
+pub fn score(
+    chart: &Chart,
+    f0: Option<&F0Track>,
+    key: i8,
+    d: Difficulty,
+    frames: &[PitchFrame],
+) -> ScoreResult {
     let mut s = Scorer::new(chart, Part::A, key, d);
     if let Some(f) = f0 {
         s = s.with_reference(f);

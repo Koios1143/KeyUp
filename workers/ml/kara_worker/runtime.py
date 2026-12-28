@@ -16,12 +16,22 @@ import time
 from typing import Any, Callable
 
 from .context import Ctx
-from .errors import EnvironmentBroken, GpuOutOfMemory, InvalidInput, ModelFailed, WorkerError, is_broken_install, is_oom
+from .errors import (
+    EnvironmentBroken,
+    GpuOutOfMemory,
+    InvalidInput,
+    ModelFailed,
+    WorkerError,
+    is_broken_install,
+    is_oom,
+)
 from .manifest import entry
 from .nvml import free_bytes
 
 log = logging.getLogger("kara.runtime")
-RESERVE_MB = int(os.environ.get("KARAOKE_VRAM_RESERVE_MB") or 768)  # left free for the desktop and playback
+RESERVE_MB = int(
+    os.environ.get("KARAOKE_VRAM_RESERVE_MB") or 768
+)  # left free for the desktop and playback
 KEEP_ALL = {"separation", "melody"}  # small models that may stay together
 
 
@@ -109,7 +119,11 @@ class Runtime:
                 self._limit(least)
                 return "cuda"
             if time.monotonic() >= limit or least > total:
-                raise GpuOutOfMemory(f"{model_id} needs {least} MB of free VRAM, {free} MB is free", needed_mb=least, free_mb=free)
+                raise GpuOutOfMemory(
+                    f"{model_id} needs {least} MB of free VRAM, {free} MB is free",
+                    needed_mb=least,
+                    free_mb=free,
+                )
             ctx.event("waiting_for_gpu", needed_mb=least, free_mb=free)
             ctx.sleep(2)
 
@@ -123,7 +137,9 @@ class Runtime:
         t = torch()
         free, total = self.vram()
         held = t.cuda.memory_allocated() >> 20
-        t.cuda.set_per_process_memory_fraction(min(1.0, max(free - RESERVE_MB + held, more + held, least) / total))
+        t.cuda.set_per_process_memory_fraction(
+            min(1.0, max(free - RESERVE_MB + held, more + held, least) / total)
+        )
 
     # -- models ----------------------------------------------------------
     def get(self, model_id: str, device: str, load: Callable[[str], Any], ctx: Ctx) -> Any:
@@ -221,7 +237,12 @@ def load_checkpoint(path) -> Any:
 
     t = torch()
     with t.serialization.safe_globals([argparse.Namespace]):
-        return t.load(str(path), map_location="cpu", weights_only=True, mmap=t.serialization._is_zipfile(open(path, "rb")))
+        return t.load(
+            str(path),
+            map_location="cpu",
+            weights_only=True,
+            mmap=t.serialization._is_zipfile(open(path, "rb")),
+        )
 
 
 def apply_weights(model, state: dict, ignore: tuple[str, ...] = ()) -> None:
@@ -229,4 +250,6 @@ def apply_weights(model, state: dict, ignore: tuple[str, ...] = ()) -> None:
     r = model.load_state_dict(state, strict=False)
     extra = [k for k in r.unexpected_keys if not k.startswith(ignore)]
     if r.missing_keys or extra:
-        raise ModelFailed(f"checkpoint does not fit: missing {r.missing_keys[:4]}, unexpected {extra[:4]}")
+        raise ModelFailed(
+            f"checkpoint does not fit: missing {r.missing_keys[:4]}, unexpected {extra[:4]}"
+        )

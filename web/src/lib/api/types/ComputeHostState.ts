@@ -2,10 +2,10 @@
 import type { ComputeStatus } from "./ComputeStatus";
 
 /**
- * 已配對的一台處理主機。
+ * A paired processing host.
  */
 export type ComputeHostState = { url: string, name: string, 
 /**
- * 正在替這台處理的歌曲數 
+ * Number of songs being processed for this machine. 
  */
 jobs: number, status: ComputeStatus, };

@@ -3,9 +3,9 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>用麥克風收音，顯示音高並計算分數。</string>
+  <string>KeyUp listens to your singing to show the pitch and score it.</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>讓同一個網路的手機可以點歌。</string>
+  <string>Lets phones on the same network request songs.</string>
   <key>NSBonjourServices</key>
   <array><string>_http._tcp</string></array>
 </dict>

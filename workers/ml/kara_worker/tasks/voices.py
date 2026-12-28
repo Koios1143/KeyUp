@@ -25,11 +25,11 @@ SPOTS = 12
 HOP_MS = 50
 
 ALONE_DB, EQUAL_DB = 10.0, 6.0
-# Shares of the sung time. The model also hears a man in low harmonies and in some notes of a woman, and splits a
-# tenor by register; the real sign of two people is that they sing different notes at once, or take turns for long.
-# In the only real duet at hand the rarer voice is alone for 12 %, both are there for 53 % and with different notes
-# for 47 %. The nearest of twelve songs with one lead singer: 7, 12, 11 and 1, 20, 40.
-# A man recorded twice, made from one take: 20, 55, 4.
+# Shares of the sung time. The model also hears a man in low harmonies and in some notes of a woman,
+# and splits a tenor by register; the real sign of two people is that they sing different notes at
+# once, or take turns for long. In the only real duet at hand the rarer voice is alone for 12 %,
+# both are there for 53 % and with different notes for 47 %. The nearest of twelve songs with one
+# lead singer: 7, 12, 11 and 1, 20, 40. A man recorded twice, made from one take: 20, 55, 4.
 ALONE, PRESENT, APART, TURNS = 0.08, 0.40, 0.10, 0.26
 
 
@@ -78,13 +78,26 @@ def evidence(mix: np.ndarray, man: np.ndarray, woman: np.ndarray) -> np.ndarray:
     a, b = (np.pad(p, (0, max(0, len(x) - len(p))))[: len(x)] for p in (_pitch(man), _pitch(woman)))
     d, apart = m - w, np.abs(a - b)
     # An octave or a twelfth is more likely an overtone.
-    own = (np.minimum(m, w) > x - 14) & (a > 0) & (b > 0) & (apart > 1.5) & (np.abs(apart - 12) > 0.7) & (np.abs(apart - 19) > 0.7)
-    return np.array([c[sung].mean() for c in (d > ALONE_DB, d < -ALONE_DB, np.abs(d) < EQUAL_DB, own)]) if sung.any() else np.zeros(4)
+    own = (
+        (np.minimum(m, w) > x - 14)
+        & (a > 0)
+        & (b > 0)
+        & (apart > 1.5)
+        & (np.abs(apart - 12) > 0.7)
+        & (np.abs(apart - 19) > 0.7)
+    )
+    return (
+        np.array([c[sung].mean() for c in (d > ALONE_DB, d < -ALONE_DB, np.abs(d) < EQUAL_DB, own)])
+        if sung.any()
+        else np.zeros(4)
+    )
 
 
 def is_duet(man: float, woman: float, both: float, apart: float, expected: bool = False) -> bool:
     rare = min(man, woman)
-    return rare >= (ALONE if expected else TURNS) or (rare >= ALONE and rare + both >= PRESENT and apart >= APART)
+    return rare >= (ALONE if expected else TURNS) or (
+        rare >= ALONE and rare + both >= PRESENT and apart >= APART
+    )
 
 
 def _listen(net, x: np.ndarray, sung: np.ndarray, ctx: Ctx) -> np.ndarray:
@@ -94,7 +107,12 @@ def _listen(net, x: np.ndarray, sung: np.ndarray, ctx: Ctx) -> np.ndarray:
         c = ladder.size
         piece = x[:, spots[i] : spots[i] + c]
         try:
-            y = net._run(np.pad(piece, ((0, 0), (0, c - piece.shape[1]))), ctx, i / len(spots), (i + 1) / len(spots))[:, : piece.shape[1]]
+            y = net._run(
+                np.pad(piece, ((0, 0), (0, c - piece.shape[1]))),
+                ctx,
+                i / len(spots),
+                (i + 1) / len(spots),
+            )[:, : piece.shape[1]]
         except Exception as e:
             ladder.shrink(e)
             Runtime.trim()

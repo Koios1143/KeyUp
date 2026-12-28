@@ -37,7 +37,13 @@ def _read_lines(path: str) -> list[dict]:
         body = re.sub(r"\[[^\]]*\]|<[^>]*>", "", raw).strip()
         if body:
             for m, sec in stamps or [(None, None)]:
-                out.append({"text": body, "tokens": [w for w, _, _ in tokenize(body)], **({"start_ms": round((int(m) * 60 + float(sec)) * 1000)} if m else {})})
+                out.append(
+                    {
+                        "text": body,
+                        "tokens": [w for w, _, _ in tokenize(body)],
+                        **({"start_ms": round((int(m) * 60 + float(sec)) * 1000)} if m else {}),
+                    }
+                )
     out.sort(key=lambda l: l.get("start_ms", 0))
     return [{"id": str(i), **l} for i, l in enumerate(out)]
 
@@ -45,8 +51,15 @@ def _read_lines(path: str) -> list[dict]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="kara_worker.cli", description="Karaoke ML worker")
     ap.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
-    ap.add_argument("--tier", choices=["max", "standard", "light", "commercial"], default="max", help="which default models to use")
-    ap.add_argument("--wait-vram", type=float, default=0, metavar="S", help="wait up to S seconds for free VRAM")
+    ap.add_argument(
+        "--tier",
+        choices=["max", "standard", "light", "commercial"],
+        default="max",
+        help="which default models to use",
+    )
+    ap.add_argument(
+        "--wait-vram", type=float, default=0, metavar="S", help="wait up to S seconds for free VRAM"
+    )
     ap.add_argument("-v", "--verbose", action="store_true")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("probe", help="show device and installed models")
@@ -75,12 +88,18 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("input")
     c.add_argument("--model")
     for s in sub.choices.values():
-        s.add_argument("-o", "--json", metavar="FILE", help="write the result here instead of stdout")
+        s.add_argument(
+            "-o", "--json", metavar="FILE", help="write the result here instead of stdout"
+        )
     a = ap.parse_args(argv)
     for f in (sys.stdout, sys.stderr):
         if hasattr(f, "reconfigure"):
             f.reconfigure(encoding="utf-8", errors="replace")
-    logging.basicConfig(stream=sys.stderr, level=logging.INFO if a.verbose else logging.WARNING, format="\r%(name)s: %(message)s")
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=logging.INFO if a.verbose else logging.WARNING,
+        format="\r%(name)s: %(message)s",
+    )
 
     from .manifest import installed, manifest
     from .methods import METHODS
@@ -88,14 +107,21 @@ def main(argv: list[str] | None = None) -> int:
     p: dict = {"device": a.device, "tier": a.tier, "wait_vram_s": a.wait_vram}
     if a.cmd == "models" and not a.ids:
         for m in manifest()["models"]:
-            print(f"{'installed' if installed(m['id']) else '-':10}{m['id']:28}{m['bytes'] / 1e9:6.2f} GB  {m['license']}{'' if m['commercial_use'] else '  (non-commercial or unclear)'}")
+            print(
+                f"{'installed' if installed(m['id']) else '-':10}{m['id']:28}{m['bytes'] / 1e9:6.2f} GB  {m['license']}{'' if m['commercial_use'] else '  (non-commercial or unclear)'}"
+            )
         return 0
     method = {"models": "ensure_models", "detect": "detect_language"}.get(a.cmd, a.cmd)
     if a.cmd == "models":
         p |= {"ids": a.ids, "mirror": a.mirror}
     elif a.cmd == "separate":
         k = a.karaoke_model or manifest()["defaults"].get(a.tier, {}).get("separation.karaoke")
-        p |= {"input": a.input, "out_dir": a.out, "model": a.model, "karaoke_model": None if k == "none" else k}
+        p |= {
+            "input": a.input,
+            "out_dir": a.out,
+            "model": a.model,
+            "karaoke_model": None if k == "none" else k,
+        }
     elif a.cmd != "probe":
         p |= {"input": a.input, "model": a.model if "model" in a else None}
         if a.cmd == "align":

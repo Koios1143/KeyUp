@@ -1,48 +1,322 @@
-*, *::before, *::after { box-sizing: border-box; min-width: 0; }
-html, body, #app { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 500 var(--t)/1.5 var(--font); -webkit-font-smoothing: antialiased; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
-h1, h2, h3, h4, p, ul, ol, figure, dl, dd { margin: 0; padding: 0; } ul, ol { list-style: none; }
-h1 { font-size: var(--t-xl); font-weight: 900; line-height: 1.2; text-wrap: balance; }
-h2 { font-size: var(--t-lg); font-weight: 700; line-height: 1.3; }
-button, input, select, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
-option { background: #17171a; color: #fff; } option:disabled { color: #777; }
-/* 展開的下拉選單和右鍵選單同一個樣子。觸控裝置用系統自己的選單；瀏覽器不支援時退回內建清單。 */
-@supports (appearance: base-select) { @media (pointer: fine) {
-  select, ::picker(select) { appearance: base-select !important; }
-  select { display: inline-flex; align-items: center; } select::picker-icon { display: none; }
-  ::picker(select) { margin: 6px 0; padding: 6px; max-height: min(420px, calc(100dvh - 24px)); max-width: calc(100vw - 16px); overflow: auto; border: 0; border-radius: min(16px, var(--radius-lg)); color: var(--ink); background: #1a1a1e; font: 500 var(--t)/1.4 var(--font); box-shadow: 0 14px 40px rgb(0 0 0 / .45); opacity: 0; translate: 0 -6px; transition: opacity .14s, translate .14s var(--ease), display .14s allow-discrete, overlay .14s allow-discrete; }
-  select:open::picker(select) { opacity: 1; translate: 0; } @starting-style { select:open::picker(select) { opacity: 0; translate: 0 -6px; } }
-  option { display: flex; align-items: center; gap: 20px; min-height: calc(40px * var(--scale)); padding: 0 12px; border-radius: 10px; background: none; color: var(--ink-2); white-space: nowrap; cursor: pointer; }
-  option:checked { color: var(--ink); font-weight: 700; } option:is(:hover, :focus-visible):not(:disabled) { background: var(--fill-2); color: var(--ink); outline: 0; } option:disabled { color: rgb(255 255 255 / .45); cursor: default; }
-  option::checkmark { order: 1; margin-left: auto; }
-} }
-button { background: none; border: 0; padding: 0; cursor: pointer; }
-a { color: inherit; text-decoration: none; }
-/* 連點按鈕時不要放大畫面；兩指縮放照常。用 :where 讓自己處理手勢的元件可以蓋過 */
-:where(html, body, a, button, label, input, select, dialog, [role]) { touch-action: manipulation; }
-/* 手機上開著對話框時，手指滑動不會捲到後面的頁面 */
-@media (max-width: 759px) { html:has(dialog[open]) { overflow: hidden; } }
-img, svg, video, canvas { display: block; }
-:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 6px; }
-::selection { background: rgb(255 255 255 / .85); color: #000; }
-* { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .28) transparent; }
-[hidden] { display: none !important; }
-.num { font-variant-numeric: tabular-nums; }
-.dim { color: var(--ink-2); }
-.cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.glass { background: var(--glass); -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.15); backdrop-filter: blur(var(--glass-blur)) saturate(1.15); border: 1px solid var(--line); box-shadow: inset 0 1px 0 rgb(255 255 255 / .08), 0 18px 50px rgb(0 0 0 / .42); }
-.page { max-width: calc(1280px * var(--scale) + var(--gut) * 2); margin: 0 auto; padding: calc(var(--nav-h) + 24px) var(--gut) calc(var(--bar-h) + 64px); }
-.page > section + section { margin-top: 48px; padding-top: 32px; border-top: 1px solid var(--line); }
-@media (max-width: 759px) { .page { padding-top: 20px; padding-bottom: calc(var(--bar-h) + 120px + env(safe-area-inset-bottom)); } }
-/* 換頁：舊頁面很快淡出，新頁面從前進的方向滑進來。進出舞台則是放大淡入。方向由 lib/ui/motion.ts 的 turn 設定 */
-::view-transition { pointer-events: none; }
-::view-transition-old(root) { animation: page-out .16s ease-out both; } ::view-transition-new(root) { animation: page-in .42s var(--ease) both; }
-::view-transition-image-pair(root) { isolation: auto; } ::view-transition-old(root), ::view-transition-new(root) { mix-blend-mode: normal; }
-/* 正在等待時的轉圈，用在 LoaderCircle 上。 */
-.spin { animation: spin 1s linear infinite; } @keyframes spin { to { rotate: 1turn; } }
-@keyframes page-out { to { opacity: 0; translate: calc(var(--to, 1) * -20px) 0; } } @keyframes page-in { from { opacity: 0; translate: calc(var(--to, 1) * 44px) 0; } }
-[data-turn='back']::view-transition { --to: -1; } [data-turn='stage']::view-transition { --to: 0; } .calm-motion::view-transition { --to: 0; }
-[data-turn='stage']::view-transition-old(root) { animation: stage-out .3s ease-out both; } @keyframes stage-out { to { opacity: 0; scale: .94; } }
-.reduce-motion *, .reduce-motion *::before, .reduce-motion *::after { transition-duration: .01s !important; animation-duration: .01s !important; }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: .01s !important; animation-duration: .01s !important; } }
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+html,
+body,
+#app {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 500 var(--t)/1.5 var(--font);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+/*
+ * A skin's CSS cannot reach inside dialogs, but these properties inherited from outside must be
+ * reset first.
+ */
+:where(dialog, [popover], [data-safe]) {
+  color: var(--ink);
+  font: 500 var(--t)/1.5 var(--font);
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-indent: 0;
+  text-transform: none;
+  text-shadow: none;
+  -webkit-text-stroke: 0;
+  -webkit-text-fill-color: currentColor;
+  visibility: visible;
+  pointer-events: auto;
+  cursor: auto;
+  writing-mode: horizontal-tb;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+ul,
+ol {
+  list-style: none;
+}
+h1 {
+  font-size: var(--t-xl);
+  font-weight: 900;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+h2 {
+  font-size: var(--t-lg);
+  font-weight: 700;
+  line-height: 1.3;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+option {
+  background: #17171a;
+  color: #fff;
+}
+option:disabled {
+  color: #777;
+}
+/*
+ * The open dropdown looks the same as the context menu. Touch devices use the system menu;
+ * unsupported browsers fall back to the built-in list.
+ */
+@supports (appearance: base-select) {
+  @media (pointer: fine) {
+    select,
+    ::picker(select) {
+      appearance: base-select !important;
+    }
+    select {
+      display: inline-flex;
+      align-items: center;
+    }
+    select::picker-icon {
+      display: none;
+    }
+    ::picker(select) {
+      margin: 6px 0;
+      padding: 6px;
+      max-height: min(420px, calc(100dvh - 24px));
+      max-width: calc(100vw - 16px);
+      overflow: auto;
+      border: 0;
+      border-radius: min(16px, var(--radius-lg));
+      color: var(--ink);
+      background: #1a1a1e;
+      font: 500 var(--t)/1.4 var(--font);
+      box-shadow: 0 14px 40px rgb(0 0 0 / 0.45);
+      opacity: 0;
+      translate: 0 -6px;
+      transition:
+        opacity 0.14s,
+        translate 0.14s var(--ease),
+        display 0.14s allow-discrete,
+        overlay 0.14s allow-discrete;
+    }
+    select:open::picker(select) {
+      opacity: 1;
+      translate: 0;
+    }
+    @starting-style {
+      select:open::picker(select) {
+        opacity: 0;
+        translate: 0 -6px;
+      }
+    }
+    option {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      min-height: calc(40px * var(--scale));
+      padding: 0 12px;
+      border-radius: 10px;
+      background: none;
+      color: var(--ink-2);
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    option:checked {
+      color: var(--ink);
+      font-weight: 700;
+    }
+    option:is(:hover, :focus-visible):not(:disabled) {
+      background: var(--fill-2);
+      color: var(--ink);
+      outline: 0;
+    }
+    option:disabled {
+      color: rgb(255 255 255 / 0.45);
+      cursor: default;
+    }
+    option::checkmark {
+      order: 1;
+      margin-left: auto;
+    }
+  }
+}
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+/*
+ * Do not zoom when a button is tapped repeatedly; pinch zoom still works. :where lets components
+ * that handle gestures themselves override this.
+ */
+:where(html, body, a, button, label, input, select, dialog, [role]) {
+  touch-action: manipulation;
+}
+/* With a dialog open on a phone, swiping does not scroll the page behind. */
+@media (max-width: 759px) {
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+}
+img,
+svg,
+video,
+canvas {
+  display: block;
+}
+:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+::selection {
+  background: rgb(255 255 255 / 0.85);
+  color: #000;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 0.28) transparent;
+}
+[hidden] {
+  display: none !important;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.dim {
+  color: var(--ink-2);
+}
+.cut {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.glass {
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
+  border: 1px solid var(--line);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.08),
+    0 18px 50px rgb(0 0 0 / 0.42);
+}
+.page {
+  max-width: calc(1280px * var(--scale) + var(--gut) * 2);
+  margin: 0 auto;
+  padding: calc(var(--nav-h) + 24px) var(--gut) calc(var(--bar-h) + 64px);
+}
+.page > section + section {
+  margin-top: 48px;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+}
+@media (max-width: 759px) {
+  .page {
+    padding-top: 20px;
+    padding-bottom: calc(var(--bar-h) + 120px + env(safe-area-inset-bottom));
+  }
+}
+/*
+ * Page transition: the old page fades out quickly and the new one slides in from the direction of
+ * travel. Entering and leaving the stage is a zoom and fade. The direction is set by turn in
+ * lib/ui/motion.ts.
+ */
+::view-transition {
+  pointer-events: none;
+}
+::view-transition-old(root) {
+  animation: page-out 0.16s ease-out both;
+}
+::view-transition-new(root) {
+  animation: page-in 0.42s var(--ease) both;
+}
+::view-transition-image-pair(root) {
+  isolation: auto;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  mix-blend-mode: normal;
+}
+/* Spinner shown while waiting, used on LoaderCircle. */
+.spin {
+  animation: spin 1s linear infinite;
+}
+@keyframes spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes page-out {
+  to {
+    opacity: 0;
+    translate: calc(var(--to, 1) * -20px) 0;
+  }
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    translate: calc(var(--to, 1) * 44px) 0;
+  }
+}
+[data-turn='back']::view-transition {
+  --to: -1;
+}
+[data-turn='stage']::view-transition {
+  --to: 0;
+}
+.calm-motion::view-transition {
+  --to: 0;
+}
+[data-turn='stage']::view-transition-old(root) {
+  animation: stage-out 0.3s ease-out both;
+}
+@keyframes stage-out {
+  to {
+    opacity: 0;
+    scale: 0.94;
+  }
+}
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  transition-duration: 0.01s !important;
+  animation-duration: 0.01s !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01s !important;
+    animation-duration: 0.01s !important;
+  }
+}

@@ -25,7 +25,9 @@ def _sinusoid(pos: torch.Tensor, d: int) -> torch.Tensor:
 class Subsampling(nn.Module):
     def __init__(self, idim: int, d: int):
         super().__init__()
-        self.conv = nn.Sequential(nn.Conv2d(1, 32, 3, 2), nn.ReLU(), nn.Conv2d(32, 32, 3, 2), nn.ReLU())
+        self.conv = nn.Sequential(
+            nn.Conv2d(1, 32, 3, 2), nn.ReLU(), nn.Conv2d(32, 32, 3, 2), nn.ReLU()
+        )
         self.out = nn.Linear(32 * (((idim - 1) // 2 - 1) // 2), d)
 
     def forward(self, x, mask):
@@ -37,7 +39,14 @@ class Subsampling(nn.Module):
 class ConvFeedForward(nn.Module):
     def __init__(self, d: int):
         super().__init__()
-        self.net = nn.Sequential(nn.LayerNorm(d), nn.Linear(d, d * 4), nn.SiLU(), nn.Identity(), nn.Linear(d * 4, d), nn.Identity())
+        self.net = nn.Sequential(
+            nn.LayerNorm(d),
+            nn.Linear(d, d * 4),
+            nn.SiLU(),
+            nn.Identity(),
+            nn.Linear(d * 4, d),
+            nn.Identity(),
+        )
 
     def forward(self, x):
         return self.net(x) + x
@@ -48,7 +57,9 @@ class RelPosAttention(nn.Module):
         super().__init__()
         self.h, self.dk = h, d // h
         self.w_qs, self.w_ks, self.w_vs = (nn.Linear(d, d, bias=False) for _ in range(3))
-        self.layer_norm_q, self.layer_norm_k, self.layer_norm_v = (nn.LayerNorm(d) for _ in range(3))
+        self.layer_norm_q, self.layer_norm_k, self.layer_norm_v = (
+            nn.LayerNorm(d) for _ in range(3)
+        )
         self.fc = nn.Linear(d, d, bias=False)
         self.linear_pos = nn.Linear(d, d, bias=False)
         self.pos_bias_u = nn.Parameter(torch.zeros(h, self.dk))
@@ -58,12 +69,20 @@ class RelPosAttention(nn.Module):
         return x.view(x.shape[0], -1, self.h, self.dk).transpose(1, 2)
 
     def forward(self, x, pos, mask):
-        q, k, v = self._split(self.w_qs(self.layer_norm_q(x))), self._split(self.w_ks(self.layer_norm_k(x))), self._split(self.w_vs(self.layer_norm_v(x)))
+        q, k, v = (
+            self._split(self.w_qs(self.layer_norm_q(x))),
+            self._split(self.w_ks(self.layer_norm_k(x))),
+            self._split(self.w_vs(self.layer_norm_v(x))),
+        )
         p = self._split(self.linear_pos(pos))
         ac = torch.matmul(q + self.pos_bias_u[:, None], k.transpose(-2, -1))
         bd = torch.matmul(q + self.pos_bias_v[:, None], p.transpose(-2, -1))
         n, h, t1, t2 = bd.shape
-        bd = F.pad(bd, (1, 0)).view(n, h, t2 + 1, t1)[:, :, 1:].view(n, h, t1, t2)[..., : t2 // 2 + 1]
+        bd = (
+            F.pad(bd, (1, 0))
+            .view(n, h, t2 + 1, t1)[:, :, 1:]
+            .view(n, h, t1, t2)[..., : t2 // 2 + 1]
+        )
         a = ((ac + bd) / self.dk**0.5).masked_fill(~mask[:, None, None], float("-inf"))
         a = torch.softmax(a, dim=-1)
         return self.fc(torch.matmul(a, v).transpose(1, 2).reshape(n, t1, -1)) + x
@@ -74,7 +93,9 @@ class ConvModule(nn.Module):
         super().__init__()
         self.pre_layer_norm = nn.LayerNorm(d)
         self.pointwise_conv1 = nn.Conv1d(d, d * 4, 1, bias=False)
-        self.depthwise_conv = nn.Conv1d(d * 2, d * 2, k, padding=(k - 1) // 2, groups=d * 2, bias=False)
+        self.depthwise_conv = nn.Conv1d(
+            d * 2, d * 2, k, padding=(k - 1) // 2, groups=d * 2, bias=False
+        )
         self.batch_norm = nn.LayerNorm(d * 2)
         self.pointwise_conv2 = nn.Conv1d(d * 2, d, 1, bias=False)
 
@@ -89,7 +110,13 @@ class ConvModule(nn.Module):
 class ConformerBlock(nn.Module):
     def __init__(self, d: int, h: int, k: int):
         super().__init__()
-        self.ffn1, self.mhsa, self.conv, self.ffn2, self.layer_norm = ConvFeedForward(d), RelPosAttention(h, d), ConvModule(d, k), ConvFeedForward(d), nn.LayerNorm(d)
+        self.ffn1, self.mhsa, self.conv, self.ffn2, self.layer_norm = (
+            ConvFeedForward(d),
+            RelPosAttention(h, d),
+            ConvModule(d, k),
+            ConvFeedForward(d),
+            nn.LayerNorm(d),
+        )
 
     def forward(self, x, pos, mask):
         x = 0.5 * x + 0.5 * self.ffn1(x)
@@ -122,7 +149,12 @@ class DecAttention(nn.Module):
     def __init__(self, d: int, h: int):
         super().__init__()
         self.h, self.dk = h, d // h
-        self.w_qs, self.w_ks, self.w_vs, self.fc = nn.Linear(d, d), nn.Linear(d, d, bias=False), nn.Linear(d, d), nn.Linear(d, d)
+        self.w_qs, self.w_ks, self.w_vs, self.fc = (
+            nn.Linear(d, d),
+            nn.Linear(d, d, bias=False),
+            nn.Linear(d, d),
+            nn.Linear(d, d),
+        )
 
     def split(self, x):
         return x.view(x.shape[0], -1, self.h, self.dk).transpose(1, 2)
@@ -184,7 +216,16 @@ class Decoder(nn.Module):
             out.append(self.tgt_word_prj(self.layer_norm_out(x))[0, 0].float().softmax(-1))
         return torch.stack(out)
 
-    def beam_search(self, enc, enc_mask, beam: int = 3, max_len: int = 0, smoothing: float = 1.25, length_penalty: float = 0.6, on_step=None):
+    def beam_search(
+        self,
+        enc,
+        enc_mask,
+        beam: int = 3,
+        max_len: int = 0,
+        smoothing: float = 1.25,
+        length_penalty: float = 0.6,
+        on_step=None,
+    ):
         """Returns, per input, the token ids and the probability of each token."""
         n, t, _ = enc.shape
         dev, b = enc.device, beam
@@ -204,7 +245,9 @@ class Decoder(nn.Module):
             x = self.tgt_word_emb(ys[:, -1:]) * self.d**0.5 + pe[i]
             for j, layer in enumerate(self.layer_stack):
                 x, pasts[j] = layer(x, pasts[j], cross[j], mask)
-            logp = F.log_softmax(self.tgt_word_prj(self.layer_norm_out(x))[:, 0].float() / smoothing, dim=-1)
+            logp = F.log_softmax(
+                self.tgt_word_prj(self.layer_norm_out(x))[:, 0].float() / smoothing, dim=-1
+            )
             top, ids = logp.topk(b, dim=1)
             top = torch.where(done[:, None], first[None], top)
             ids = torch.where(done[:, None], self.eos, ids)
@@ -246,9 +289,13 @@ class FireRedAed(nn.Module):
         super().__init__()
         self.encoder = Encoder(a.idim, a.n_layers_enc, a.n_head, a.d_model, a.kernel_size)
         if lid:
-            self.lid_decoder = Decoder(a.sos_id, a.eos_id, a.pad_id, a.lid_odim, a.n_layers_lid_dec, a.n_head, a.d_model)
+            self.lid_decoder = Decoder(
+                a.sos_id, a.eos_id, a.pad_id, a.lid_odim, a.n_layers_lid_dec, a.n_head, a.d_model
+            )
         else:
-            self.decoder = Decoder(a.sos_id, a.eos_id, a.pad_id, a.odim, a.n_layers_dec, a.n_head, a.d_model)
+            self.decoder = Decoder(
+                a.sos_id, a.eos_id, a.pad_id, a.odim, a.n_layers_dec, a.n_head, a.d_model
+            )
             self.ctc = Ctc(a.odim, a.d_model)
 
 
@@ -256,8 +303,14 @@ class Fsmn(nn.Module):
     def __init__(self, p: int, n1: int, s1: int, n2: int, s2: int):
         super().__init__()
         self.n1, self.s1, self.n2, self.s2 = n1, s1, n2, s2
-        self.lookback_filter = nn.Conv1d(p, p, n1, padding=(n1 - 1) * s1, dilation=s1, groups=p, bias=False)
-        self.lookahead_filter = nn.Conv1d(p, p, n2, padding=(n2 - 1) * s2, dilation=s2, groups=p, bias=False) if n2 > 0 else nn.Identity()
+        self.lookback_filter = nn.Conv1d(
+            p, p, n1, padding=(n1 - 1) * s1, dilation=s1, groups=p, bias=False
+        )
+        self.lookahead_filter = (
+            nn.Conv1d(p, p, n2, padding=(n2 - 1) * s2, dilation=s2, groups=p, bias=False)
+            if n2 > 0
+            else nn.Identity()
+        )
 
     def forward(self, x):
         x = x.transpose(1, 2)
@@ -271,7 +324,11 @@ class Fsmn(nn.Module):
 class FsmnBlock(nn.Module):
     def __init__(self, h: int, p: int, *a):
         super().__init__()
-        self.fc1, self.fc2, self.fsmn = nn.Sequential(nn.Linear(p, h), nn.ReLU()), nn.Linear(h, p, bias=False), Fsmn(p, *a)
+        self.fc1, self.fc2, self.fsmn = (
+            nn.Sequential(nn.Linear(p, h), nn.ReLU()),
+            nn.Linear(h, p, bias=False),
+            Fsmn(p, *a),
+        )
 
     def forward(self, x):
         return self.fsmn(self.fc2(self.fc1(x))) + x
@@ -280,7 +337,10 @@ class FsmnBlock(nn.Module):
 class Dfsmn(nn.Module):
     def __init__(self, d, r, m, h, p, *a):
         super().__init__()
-        self.fc1, self.fc2 = nn.Sequential(nn.Linear(d, h), nn.ReLU()), nn.Sequential(nn.Linear(h, p), nn.ReLU())
+        self.fc1, self.fc2 = (
+            nn.Sequential(nn.Linear(d, h), nn.ReLU()),
+            nn.Sequential(nn.Linear(h, p), nn.ReLU()),
+        )
         self.fsmn1 = Fsmn(p, *a)
         self.fsmns = nn.ModuleList(FsmnBlock(h, p, *a) for _ in range(r - 1))
         dnn: list[nn.Module] = [nn.Linear(p, h), nn.ReLU(), nn.Identity()]

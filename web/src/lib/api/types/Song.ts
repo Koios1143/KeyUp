@@ -11,62 +11,72 @@ import type { VocalRange } from "./VocalRange";
 
 export type Song = { id: string, title: string, 
 /**
- * 排序與搜尋用讀音（假名、拼音等，可空）。
+ * Reading used for sorting and search (kana, pinyin and so on, may be empty).
  */
 title_reading?: string | null, artist: string, artist_reading?: string | null, album?: string | null, year?: number | null, lang: Lang, duration_ms: number, bpm?: number | null, 
 /**
- * 例如 "C#m"。
+ * E.g. "C#m".
  */
 musical_key?: string | null, tags: Array<string>, source: SourceRef, stems: { [key in string]: Asset }, video?: Asset | null, cover?: Asset | null, 
 /**
- * 封面主色 "#rrggbb"。
+ * Dominant color of the cover, "#rrggbb".
  */
 color?: string | null, 
 /**
- * 試聽起點，通常是副歌。
+ * Preview start point, usually the chorus.
  */
 preview_ms: number, sections: Array<Section>, range?: VocalRange | null, 
 /**
- * 1–10。由音域、跳音、速度估算。
+ * 1-10. Estimated from range, leaps and speed.
  */
 difficulty?: number | null, 
 /**
- * 難度的原因。較早匯入或手動改過難度的歌沒有。
+ * The reasons for the difficulty. Songs imported earlier or with a manually changed
+ * difficulty have none.
  */
 difficulty_parts?: DifficultyParts | null, 
 /**
- * 旋律的輪廓：整首歌分成 64 段，每段一個字。`0`–`z`（36 進位）是這段音高中位數在全曲最低音到最高音之間的位置，`.` 是沒有音。沒有旋律時是 null。
+ * Melody contour: the whole song is split into 64 sections with one character each.
+ * `0`-`z` (base 36) is the position of the section's median pitch between the lowest and
+ * highest notes of the song, and `.` means no note. null when there is no melody.
  */
 contour?: string | null, 
 /**
- * 分部數，1 為獨唱。
+ * Number of parts, 1 is solo.
  */
 parts: number, readiness: Readiness, quality: ChartQuality, added_at: number, added_by?: string | null, play_count: number, last_played_at?: number | null, 
 /**
- * Simple 的歌只有音樂、影片、歌詞，沒有分離、音高與評分。
+ * Simple songs have only the music, video and lyrics, with no separation, pitch or
+ * scoring.
  */
 mode: ImportMode, 
 /**
- * 一次性點歌：不出現在曲庫，唱完後清除。
+ * One-time request: not shown in the library, removed after it has been sung.
  */
 temporary: boolean, 
 /**
- * 匯入的人核對過歌名、歌手與歌詞。未確認的歌不出現在曲庫、搜尋與隨機播放。較早的歌、一次性點歌與 `.kara` 匯入的歌都是 true。
+ * The person importing has checked the title, artist and lyrics. Unconfirmed songs do not
+ * appear in the library, search or shuffle. Older songs, one-time requests and songs
+ * imported from `.kara` are all true.
  */
 confirmed: boolean, 
 /**
- * 存放在歌曲庫主機，這台還沒有下載。點歌時會先下載。
+ * Stored on the song library host and not yet downloaded to this machine. It is downloaded
+ * first when requested.
  */
 away: boolean, 
 /**
- * 使用者說這首是不是兩個人對唱。null 由程式判斷。改過後重跑 `align` 與 `melody` 才會生效。
+ * Whether the user says this song is a duet between two people. null lets the program
+ * decide. A change takes effect only after rerunning `align` and `melody`.
  */
 duet?: boolean | null, 
 /**
- * 看起來是對唱，但缺少能把兩個人分開的模型：模型 id。沒有它也照樣處理，裝好後重跑 `align` 與 `melody`。
+ * It looks like a duet, but the model that can separate the two is missing: the model id.
+ * It is processed without it anyway; after installing it, rerun `align` and `melody`.
  */
 duet_model?: string | null, 
 /**
- * 舞台不顯示歌詞，例如影片本身有字幕。歌詞還在，隨時可以改回來。
+ * The stage does not show lyrics, e.g. because the video has its own subtitles. The lyrics
+ * are still there and can be restored at any time.
  */
 hide_lyrics: boolean, };

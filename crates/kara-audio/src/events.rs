@@ -30,7 +30,8 @@ pub enum AudioEvent {
     /// was scored.
     Ended { results: Vec<MicResult> },
     /// The feedback protection found howling on this microphone, or has had nothing to do for five
-    /// seconds. Sent only on changes. `reduced_db` is the gain change of the whole voice, 0 or less.
+    /// seconds. Sent only on changes. `reduced_db` is the gain change of the whole voice, 0 or
+    /// less.
     Feedback { mic_id: String, active: bool, hz: f32, reduced_db: f32 },
     /// A device disappeared or failed. `fallback` is the device used instead, if any; the engine
     /// goes back to the configured one as soon as it returns.

@@ -3,7 +3,7 @@
 The worker is embedded in the program. These files contain code derived from other projects, reduced
 to inference and changed as described at the top of each file:
 
-| File | Derived from | Licence |
+| File | Derived from | License |
 | --- | --- | --- |
 | `kara_worker/nets/roformer.py` | https://github.com/lucidrains/BS-RoFormer | MIT, Copyright (c) 2023 Phil Wang |
 | `kara_worker/nets/roformer.py` | https://github.com/ZFTurbo/Music-Source-Separation-Training | MIT, Copyright (c) 2024 Roman Solovyev (ZFTurbo) |
@@ -11,7 +11,7 @@ to inference and changed as described at the top of each file:
 | `kara_worker/nets/firered.py` | https://github.com/FireRedTeam/FireRedASR2S | Apache-2.0, Copyright 2026 Xiaohongshu |
 | `kara_worker/nets/rmvpe.py` | https://github.com/Dream-High/RMVPE | Apache-2.0 |
 
-MIT licence text:
+MIT license text:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
 > associated documentation files (the "Software"), to deal in the Software without restriction,

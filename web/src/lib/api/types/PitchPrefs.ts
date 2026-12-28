@@ -5,14 +5,14 @@ import type { TechniqueStyle } from "./TechniqueStyle";
 
 export type PitchPrefs = { style: PitchStyle, height: number, show_tail: boolean, show_grid: boolean, 
 /**
- * 在播放位置畫一條直線，音符碰到時開口唱 
+ * Draw a vertical line at the playback position; start singing when a note reaches it. 
  */
 show_start: boolean, show_judge: boolean, seconds_ahead: number, technique_style: TechniqueStyle, technique_side: TechniqueSide, 
 /**
- * 偵測到技巧時，在那個音的上面畫符號。
+ * When a technique is detected, draw its symbol above that note.
  */
 show_techniques: boolean, 
 /**
- * 演唱時顯示每種技巧用了幾次。
+ * Show how many times each technique has been used while singing.
  */
 show_technique_count: boolean, };

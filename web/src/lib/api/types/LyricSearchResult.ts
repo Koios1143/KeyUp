@@ -4,6 +4,7 @@ import type { SourceFailure } from "./SourceFailure";
 
 export type LyricSearchResult = { candidates: Array<LyricCandidate>, 
 /**
- * 這次沒有回應或限制次數的來源；其他來源的結果照常回傳。
+ * Sources that did not respond or rate-limited this time; results from other sources are
+ * returned as usual.
  */
 failed: Array<SourceFailure>, };

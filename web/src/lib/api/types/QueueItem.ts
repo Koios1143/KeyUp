@@ -6,31 +6,33 @@ import type { Song } from "./Song";
 
 export type QueueItem = { id: string, song: Song, 
 /**
- * 還在準備，值是匯入工作的編號；可以唱時為 null。輪到時先唱後面已經準備好的歌。
- * 歌還沒下載完時，`song` 只有歌名、歌手與長度，`song.id` 是工作編號。
+ * Still being prepared; the value is the import job id; null once it can be sung. When its
+ * turn comes, a later song that is ready is sung first. While the song is still
+ * downloading, `song` has only the title, artist and length, and `song.id` is the job id.
  */
 job_id?: string | null, requested_by?: Profile | null, singers: Array<SingerSlot>, key: number, rate: number, 
 /**
- * 這次要不要顯示音高與評分。
+ * Whether to show the pitch guide and scoring this time.
  */
 scoring: boolean, added_at: number, 
 /**
- * 接力：每一句由誰唱。null 是大家一起唱（或只有一個人）。
+ * Relay: who sings each line. null means everyone sings together (or there is only one
+ * person).
  */
 relay?: Relay | null, 
 /**
- * 這次要錄音。每個人都看得到，也都能退出。
+ * Record this time. Everyone can see it and can opt out.
  */
 record: boolean, 
 /**
- * 這次不要錄音的人。
+ * People who do not want to be recorded this time.
  */
 unrecorded: Array<string>, 
 /**
- * 這次演唱時顯示大家送來的反應。
+ * Show the reactions people send during this performance.
  */
 reactions: boolean, 
 /**
- * 只點一次的歌，唱完後留在曲庫。
+ * A song requested only once that stays in the library after it has been sung.
  */
 keep: boolean, };

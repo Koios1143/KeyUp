@@ -1,128 +1,128 @@
 # kara-pipeline
 
-匯入流程與歌曲庫。
+The import flow and the song library.
 
-## 介面
+## Interface
 
-- `Stack::open(data_dir, models_dir, &settings)`：接好工具、媒體、模型、歌詞與流程，伺服器用這個就夠。
-- `Pipeline`：`submit`、`reprocess`、`apply_lyrics`、`cancel`、`retry`、`retry_as`、`set_info`、`dismiss_info`、`answer_models`、
-  `keep_song`、`remove_temporary`、`delete_song`、`save_chart`、`set_offset`、`resolve_conflict`、`subscribe`（`PipelineEvent`）、`shutdown`。
-- `AppSettings.library_path` 決定歌曲庫位置，空白時用 `<data>/library`。
-- `Library`：歌曲包讀寫、掃描、檢查、修復、匯入資料夾、容量統計。`song.json` 是唯一依據，每次修改前重讀。
+- `Stack::open(data_dir, models_dir, &settings)`: wires up tools, media, models, lyrics and the flow; this is all the server needs.
+- `Pipeline`: `submit`, `reprocess`, `apply_lyrics`, `cancel`, `retry`, `retry_as`, `set_info`, `dismiss_info`, `answer_models`,
+  `keep_song`, `remove_temporary`, `delete_song`, `save_chart`, `set_offset`, `resolve_conflict`, `subscribe` (`PipelineEvent`), `shutdown`.
+- `AppSettings.library_path` sets the location of the library; when empty, `<data>/library` is used.
+- `Library`: reading and writing song packages, scanning, checking, repairing, importing folders, size statistics. `song.json` is the single source of truth and is read again before every change.
 
-流程：Fetch →（Separate ∥ Lyrics）→ Transcribe → Verify → Align → Melody → Package。
+Flow: Fetch → (Separate ∥ Lyrics) → Transcribe → Verify → Align → Melody → Package.
 
-- Fetch 後可用原曲播放，Separate 後可唱並送出一次 `SongReady`，之後每個階段更新歌曲。
-- 階段失敗不影響其他階段：工作仍是 `Done`，`error` 是第一個錯誤，`retry` 只重做失敗與依賴它的階段。
-  下載失敗或磁碟已滿才會變成 `Failed`。
-- 工作存在 `<data>/jobs/*.json`，重啟後從未完成的階段繼續。中間結果在歌曲包的 `work/`。
-  同一階段執行中程式連續異常結束兩次，工作就標為失敗，要手動重試。正常關閉不算。
-- 歌詞：與辨識結果比對後採用、修補或改用辨識結果；使用者提供或選定的歌詞不會被推翻。
-  辨識品質只有 `Basic` 時，不會因為分數低就丟掉長度相符的歌詞，只標記需要檢查。
-- 下載模型或 Python 環境時狀態是 `DownloadingModel`，該階段的 `progress` 是下載進度，不計入整體進度。
-- `sections`、`preview_ms` 以音訊為準，不含 `Chart.offset_ms`；換歌詞時 `offset_ms` 保留。
-- 副歌由旋律與和聲的重複、歌詞的重複、音量和音高一起判斷（`sections.rs`），重複的安靜開頭不算。
-  證據不足時 `sections` 裡沒有 `chorus`，`preview_ms` 仍是最好的猜測，從一句的開頭之前開始。
-  舊歌用 `reprocess(id, [Package])` 重算，不需要模型；`--example sections` 只列出新舊結果，不改檔案。
-- `ImportJob.eta_ms` 由過去各階段耗時推算（`<data>/stage_times.json`），不含等待 GPU。
+- After Fetch, the original audio can be played; after Separate, the song can be sung and `SongReady` is sent once; each later stage updates the song.
+- A failed stage does not affect the other stages: the job is still `Done`, `error` is the first error, and `retry` redoes only the failed stages and the ones that depend on them.
+  Only a failed download or a full disk makes a job `Failed`.
+- Jobs are stored in `<data>/jobs/*.json` and continue from the unfinished stages after a restart. Intermediate results are in `work/` of the song package.
+  When the program exits abnormally twice in a row while running the same stage, the job is marked as failed and must be retried by hand. A normal shutdown does not count.
+- Lyrics: after comparison with the recognition result, they are adopted, patched or replaced by the recognition result; lyrics provided or chosen by the user are not overruled.
+  When the recognition quality is only `Basic`, lyrics of matching length are not discarded just for a low score, only marked as needing a check.
+- While models or the Python environment are downloading, the state is `DownloadingModel`, and the stage's `progress` is the download progress, which does not count toward the overall progress.
+- `sections` and `preview_ms` follow the audio and do not include `Chart.offset_ms`; `offset_ms` is kept when the lyrics are replaced.
+- The chorus is judged from repetition in the melody and backing vocals, repetition in the lyrics, volume and pitch together (`sections.rs`); a repeated quiet opening does not count.
+  When the evidence is insufficient, there is no `chorus` in `sections`, and `preview_ms` is still the best guess, starting before the beginning of a line.
+  Recompute older songs with `reprocess(id, [Package])`, which needs no models; `--example sections` only lists the old and new results and changes no files.
+- `ImportJob.eta_ms` is estimated from how long each stage took in the past (`<data>/stage_times.json`) and does not include waiting for the GPU.
 
-### 佇列
+### Queue
 
-- 依送出順序執行，同時下載兩首；分離優先於其他模型階段。一首失敗不影響後面的歌。
-- 沒有網路或被限流時自動重試，間隔從 10 秒增加到 1 小時，最多 8 次（歌詞 2 次、一次性點歌 3 次）。
-  等待期間不佔位置；等下載時狀態是 `Queued`，`error` 是原因。`retry` 會立刻再試。
-- `retry_as(id, 模式)` 可換成另一種模式，已完成的工作也可以。`playlists(id)` 是要加入的歌單，`SongReady` 也帶著它。
+- Jobs run in the order they were submitted, downloading two songs at a time; separation takes priority over other model stages. A failed song does not affect the ones after it.
+- Without a network or when rate limited, retries are automatic, with the interval growing from 10 seconds to 1 hour, at most 8 times (2 for lyrics, 3 for one-time songs).
+  A job holds no slot while waiting; while waiting for a download the state is `Queued` and `error` is the reason. `retry` tries again immediately.
+- `retry_as(id, mode)` switches to another mode, also for finished jobs. `playlists(id)` is the playlists to add the song to, and `SongReady` carries them too.
 
-### 簡易模式與一次性點歌
+### Simple mode and one-time songs
 
-- `ImportMode::Simple` 只有 Fetch → Lyrics → Package，不使用模型，也不排在完整匯入後面。
-- 來源有時間且長度相差 2 秒內才採用其時間，否則只顯示文字。`reprocess` 任何模型階段會升級成完整歌曲。
-- `temporary` 的歌不在 `Library::list()`，用 `temporary()` 列出。伺服器定期呼叫 `remove_temporary(佇列中的歌, 期限)`。
+- `ImportMode::Simple` has only Fetch → Lyrics → Package, uses no models and does not wait behind full imports.
+- The source's timing is used only when it has timing and the length differs by no more than 2 seconds; otherwise only the text is shown. `reprocess` with any model stage upgrades it to a full song.
+- `temporary` songs are not in `Library::list()`; list them with `temporary()`. The server calls `remove_temporary(songs in the queue, age limit)` periodically.
 
-### 沒有名稱的檔案
+### Files without names
 
-- 名稱依序取自使用者、標籤、影片標題、檔名。`audio`、`track 01` 等檔名不拿去搜尋。
-- 辨識後用幾個短句反查。整首核對通過才自動填入歌名；歌手只在沒有其他同長度版本時填入。
-- 新歌進歌曲庫前要核對（`review.rs`，規則見 docs/CONTRACTS.md「Confirming imports」）。`ImportJob.review` 在歌詞選定後出現，聽過後更新；
-  `Pipeline::confirm` 隨時可以回答，只重跑受影響的步驟，不重跑分離。確認過的名稱在 `source.json` 記為 `by_user`，任何步驟都不可改。
-  問題存在工作資料夾的 `review.json`，手動搜尋的結果在 `found.json`；`Library::list` 不含未確認的歌，`Library::unconfirmed` 才有。
-- 曲庫裡的歌事後修正歌詞（`fix.rs`）和確認共用 `Pipeline::weigh`。新歌詞在 `<曲庫>/.drafts/<id>` 的副本裡製作（不含媒體檔，代號 `<id>~fix`），
-  全部成功、而且沒有人在唱這首歌時才換上（`Pipeline::watch_songs`）。換上前的內容在 `work/former`，只能復原一次。
-  `work/edited.json` 記錄有沒有人手動改過歌詞；改過時要帶 `discard_edits` 才會換掉。製作期間有人改了歌詞，以那個人的為準，工作失敗。
-- 檔名與標籤裡的下載網站、`Track 01`、`Unknown Artist` 之類不算歌曲資訊（`names.rs`）；歌名不明時確認畫面留白，並附上 `file_name`。
-  替別台電腦處理時用 `submit_for_client`：這裡不詢問，內容由 `Pipeline::review` 取得。歌詞前幾行不可寫入記錄檔。
-- 不確定時設定 `ImportJob.needs_info`，工作照常完成。`set_info(工作或歌曲, …)` 只重跑歌詞、核對、對時、封裝；
-  歌曲還在處理時，同一個工作會在最後補做。
+- The name is taken from the user, tags, video title and file name, in that order. File names such as `audio` or `track 01` are not used for searching.
+- After recognition, a few short lines are used to search in reverse. The title is filled in automatically only when a check of the whole song passes; the artist is filled in only when there is no other version of the same length.
+- A new song has to be checked before it joins the library (`review.rs`; for the rules see "Confirming imports" in docs/CONTRACTS.md). `ImportJob.review` appears after the lyrics are selected and is updated after listening;
+  `Pipeline::confirm` can be answered at any time and reruns only the affected steps, not separation. A confirmed name is recorded as `by_user` in `source.json`, and no step may change it.
+  The questions are stored in `review.json` in the job folder, and manual search results in `found.json`; `Library::list` does not include unconfirmed songs, only `Library::unconfirmed` does.
+- Fixing the lyrics of a song in the library afterwards (`fix.rs`) shares `Pipeline::weigh` with confirmation. The new lyrics are made in a copy at `<library>/.drafts/<id>` (without media files, named `<id>~fix`),
+  and are swapped in only when everything succeeds and no one is singing the song (`Pipeline::watch_songs`). The content from before the swap is in `work/former` and can be restored only once.
+  `work/edited.json` records whether someone has edited the lyrics by hand; if so, `discard_edits` is needed to replace them. If someone changes the lyrics while the new ones are being made, that person's version wins and the job fails.
+- Download site names, `Track 01`, `Unknown Artist` and the like in file names and tags do not count as song information (`names.rs`); when the title is unknown, the confirmation screen leaves it blank and includes `file_name`.
+  When processing for another computer, use `submit_for_client`: nothing is asked here, and the content is obtained with `Pipeline::review`. The first few lines of lyrics must not be written to log files.
+- When unsure, `ImportJob.needs_info` is set and the job completes as usual. `set_info(job or song, …)` reruns only lyrics, verification, alignment and packaging;
+  if the song is still being processed, the same job does this at the end.
 
-### 讀標題
+### Reading titles
 
-- 網站或標籤沒有明確寫出歌名與歌手時，Fetch 之後（與分離同時）請 `read_title` 讀一次，只用它的歌名、歌手與字詞搜尋。找不到可用結果時，再搜尋清理過的原標題。
-- 完整模式由錄音決定：採用的歌詞叫什麼，而且標題附近的文字也這樣寫，才寫入名稱；不確定就設定 `needs_info`。
-- 簡易模式沒有錄音可核對，歌名、歌手與長度（2 秒內）都相符才直接採用，否則列出選項。
-- 讀到的歌手只用來搜尋與建議，不寫進歌曲。歌詞來源同時寫出這個歌名與歌手，或使用者選了，才會存；否則歌手留空並列出選項。
-  文字裡還有別人也唱這首歌時（例如作品名與歌手並列）也交給使用者選。錄音核對出的名稱排在建議的最前面。
-- 沒有模型、關閉、逾時或失敗時改用規則，匯入不受影響；逾時或失敗會記在 `ImportJob.notes`（`TitleByRules`）。只有上傳者名稱可當歌手時不列為建議。
-- 工作一加入就請引擎載入模型（`expect_title`），下載音檔的時間通常夠它準備好；讀完標題就放掉。
+- When the site or tags do not clearly state the title and artist, `read_title` reads them once after Fetch (at the same time as separation), and only its title, artist and wording are used for searching. If nothing usable is found, the cleaned-up original title is searched as well.
+- In full mode, the recording decides: a name is written only if the adopted lyrics carry it and the text around the title says so too; when unsure, `needs_info` is set.
+- Simple mode has no recording to check against, so a result is adopted directly only when the title, artist and length (within 2 seconds) all match; otherwise the options are listed.
+- An artist read this way is used only for searching and suggestions and is not written into the song. It is stored only when a lyrics source states both this title and this artist, or the user chooses it; otherwise the artist is left empty and the options are listed.
+  When the text also says that someone else sang the song (for example the name of a work next to an artist), the choice is left to the user as well. The name verified against the recording comes first among the suggestions.
+- When there is no model, or it is turned off, times out or fails, rules are used instead and the import is not affected; a timeout or failure is recorded in `ImportJob.notes` (`TitleByRules`). When only the uploader name could serve as the artist, it is not listed as a suggestion.
+- As soon as a job is added, the engine is asked to load the model (`expect_title`); downloading the audio usually takes long enough for it to be ready. It is released once the title has been read.
 
-### 語言
+### Language
 
-依序看：使用者指定、歌名歌手長度都相符的歌詞、歌名的文字、偵測模型。前面的一致就不執行模型，不一致才執行。
+Checked in this order: what the user specified, lyrics whose title, artist and length all match, the text of the title, the detection model. If the earlier ones agree, the model is not run; it runs only when they disagree.
 
-- 只有漢字時分不出華語、粵語、台語，除非歌名、歌手、標籤有「粵語」「台語」之類的字。
-- 語音辨識模型代替偵測模型時，結果標為不確定，而且不會推翻有假名或諺文的歌詞。
-- 不在設定的演唱語言（`ModelSettings.languages`）內的結果，要有較高的信心值才採用。只選一種語言，又沒有其他線索時就用那一種，標為不確定。
-- `Library::language(歌曲)` 回傳語言、由誰決定、是否確定，以及各依據的結果（存在 `work/evidence.json`）。
-- `set_info` 帶入不同的語言時會重新辨識；之後都以使用者的選擇為準。
+- With only Han characters, Mandarin, Cantonese and Taiwanese cannot be told apart, unless the title, artist or tags contain words such as 「粵語」 or 「台語」.
+- When the speech recognition model stands in for the detection model, the result is marked as unsure, and it does not overrule lyrics that contain kana or hangul.
+- A result outside the configured singing languages (`ModelSettings.languages`) needs a higher confidence to be accepted. When only one language is selected and there are no other clues, that one is used and marked as unsure.
+- `Library::language(song)` returns the language, what decided it, whether it is certain, and the result of each source of evidence (stored in `work/evidence.json`).
+- Passing a different language to `set_info` runs recognition again; from then on the user's choice stands.
 
-### 版本檢查
+### Version check
 
-`save_chart_if`、`resolve_conflict_if`、`apply_lyrics_if` 帶入 `Library::chart_revision` 的版本，譜面已被改過就回 `conflict`。
-套用歌詞的工作每次寫入前也會檢查，執行中的編輯不會被蓋掉。
+`save_chart_if`, `resolve_conflict_if` and `apply_lyrics_if` take the version from `Library::chart_revision` and return `conflict` if the chart has been changed.
+A lyric application job also checks before every write, so edits made while it runs are not overwritten.
 
-影片標題沒有歌手時，從核對通過且長度相符的歌詞取得；來源說法不一就列成建議。
+When the video title has no artist, it is taken from lyrics that passed verification and match in length; if the sources disagree, they are listed as suggestions.
 
-### 逐字時間
+### Word timing
 
-來源有人工逐字時間，且與對時模型整體一致時，採用來源時間加上量到的偏差；不一致的句子用模型的時間。
-結果記在 `work/timing.json`，不會寫進 `Chart.offset_ms`。
-採用的歌詞來源、`external_id`、長度與分數記在 `work/evidence.json`。文字同分時選長度最接近的。
+When the source has manual word timing that agrees overall with the alignment model, the source times plus the measured offset are used; lines that disagree use the model's times.
+The result is recorded in `work/timing.json` and is not written into `Chart.offset_ms`.
+The source, `external_id`, length and score of the adopted lyrics are recorded in `work/evidence.json`. When the text scores are tied, the closest length is chosen.
 
-### 缺少模型
+### Missing models
 
-不會自動下載。階段開始前先問引擎缺什麼（`MlEngine::needs`），缺少時：
+Nothing is downloaded automatically. Before a stage starts, the engine is asked what is missing (`MlEngine::needs`). When something is missing:
 
-- 狀態是 `WaitingForModels`，`ImportJob.needs_models` 列出這首歌之後會用到的全部項目與大小。不佔位置，其他歌照常進行；重啟後問題還在。
-- `answer_models(工作, 答案, 是否套用到所有等待的工作)`：`Download` 只下載列出的項目；`UseInstalled` 改用已安裝的模型；
-  `LyricsOnly` 不辨識，只用找到的歌詞。後兩者只對這首歌有效，`can_use_installed`、`can_skip` 表示能不能選。
-- 在設定頁允許過的項目（`ModelStore::permit`）直接下載，不再詢問。從別處裝好時會自己繼續。
-- 歌曲語言不在設定的演唱語言內，而且缺少該語言的模型時，`needs_models.lang` 是那個語言。先前的答案不算，會再問一次。
-- 抓取網址需要的 yt-dlp、Deno、FFmpeg 也一樣，但只能選下載。
+- The state is `WaitingForModels`, and `ImportJob.needs_models` lists every item and size that this song will use from here on. It holds no slot, other songs proceed as usual, and the question is still there after a restart.
+- `answer_models(job, answer, whether to apply to all waiting jobs)`: `Download` downloads only the listed items; `UseInstalled` switches to the installed models;
+  `LyricsOnly` skips recognition and uses only the lyrics that were found. The last two apply only to this song, and `can_use_installed` and `can_skip` say whether they can be chosen.
+- Items allowed on the Settings page (`ModelStore::permit`) are downloaded directly without asking. When they are installed from somewhere else, the job continues by itself.
+- When the song's language is not one of the configured singing languages and the model for that language is missing, `needs_models.lang` is that language. Earlier answers do not count, and the question is asked again.
+- The same applies to yt-dlp, Deno and FFmpeg, which are needed to fetch URLs, except that downloading is the only choice.
 
-### .kara 歌曲檔（`archive`）
+### .kara song files (`archive`)
 
-- `Pipeline::export` 回傳 `Export`：`save` 寫檔，`stream(起, 迄)` 供下載與續傳，不需要暫存檔。
-- `inspect_archive` 只讀目錄；無法匯入的歌其 `problem` 是 `too_new` 或 `damaged`。
-- `import_archive`、`import_archive_file` 先在歌曲庫的暫存資料夾檢查路徑、大小、SHA-256 與媒體內容，再一次搬入。
-- 不含原始檔路徑、加入者、播放紀錄等私人資料。
-- 上限：`song.json` 1 MB、譜面與音高各 8 MB、歌詞來源 4 MB、歌曲 30 分鐘。同時只讀一個檔案；查看時等超過 20 秒會回 `RateLimited`，等待不佔執行緒。
-- 讀目錄之前先看檔案結尾的紀錄（含 64 位元版）：最多 32,001 個項目、目錄最多 8 MB。紀錄必須在檔案最後、沒有註解，而且目錄緊接在它前面。
+- `Pipeline::export` returns an `Export`: `save` writes a file, and `stream(start, end)` serves downloads and resuming without a temporary file.
+- `inspect_archive` reads only the directory; a song that cannot be imported has `too_new` or `damaged` as its `problem`.
+- `import_archive` and `import_archive_file` first check the paths, sizes, SHA-256 and media content in a temporary folder of the library, then move everything in at once.
+- Private data such as the original file path, who added the song and play history is not included.
+- Limits: `song.json` 1 MB, chart and pitch 8 MB each, lyrics source 4 MB, songs 30 minutes. Only one file is read at a time; a view that waits more than 20 seconds returns `RateLimited`, and waiting does not occupy a thread.
+- Before the directory is read, the end record of the file (including the 64-bit version) is checked: at most 32,001 entries and a directory of at most 8 MB. The record must be at the very end of the file, with no comment, and the directory must come immediately before it.
 
-## 測試
+## Tests
 
     cargo test -p kara-pipeline
-    cargo run -p kara-pipeline --example import -- <檔案或網址> [--tier light] [--no-search] [--simple] [--export 歌.kara]
+    cargo run -p kara-pipeline --example import -- <file or URL> [--tier light] [--no-search] [--simple] [--export song.kara]
 
-    # 80 個標題的歌名與歌手正確率；--rules 只跑規則，--cpu 不用 GPU
+    # Accuracy of title and artist over 80 titles; --rules runs the rules only, --cpu uses no GPU
     cargo run -p kara-pipeline --example titles -- [--rules | --cpu]
-    # `examples/recorded.json` 是 80 題的搜尋結果（只有名稱與長度），測試用它確認不會存下錯的歌手
-    # 再實際搜尋歌詞來源，量找到、排第一與最後名稱的比例；結果存在資料夾，每 6 秒查一次，被限流就停止
-    cargo run -p kara-pipeline --example titles -- --search <資料夾>
+    # `examples/recorded.json` holds the search results for the 80 cases (names and lengths only); tests use it to confirm that no wrong artist is stored
+    # Also search the lyrics sources for real and measure the share of names found, ranked first and final; results are kept in the folder, one search every 6 seconds, stopping when rate limited
+    cargo run -p kara-pipeline --example titles -- --search <folder>
 
-單元測試使用 `testing.rs` 的假媒體、歌詞與模型。
+Unit tests use the fake media, lyrics and models in `testing.rs`.
 
-## 已知限制
+## Known limitations
 
-- 一首歌同時只能有一個工作。
-- `parallel_jobs` 改變後要重啟才生效。
-- UltraStar 檔只取歌詞與時間，音符仍由模型產生。
-- 超過 30 分鐘的內容會被拒絕。
+- A song can have only one job at a time.
+- A change to `parallel_jobs` takes effect only after a restart.
+- Only the lyrics and timing are taken from UltraStar files; the notes are still produced by the model.
+- Content longer than 30 minutes is rejected.

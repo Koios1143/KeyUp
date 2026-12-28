@@ -5,10 +5,10 @@ import type { VocalRange } from "./VocalRange";
 
 export type ProfileStats = { songs_sung: number, unique_songs: number, sing_time_ms: number, average_score?: number | null, best_score?: number | null, xp: number, xp_next_level: number, streak_days: number, range?: VocalRange | null, 
 /**
- * 音準、穩定度、抑揚、節奏、長音、技巧的平均。
+ * Averages of pitch, stability, expression, rhythm, long notes and technique.
  */
 averages?: ScoreBreakdown | null, top_artists: Array<NamedCount>, 
 /**
- * 近 12 週每週演唱首數。
+ * Number of songs sung per week over the last 12 weeks.
  */
 weekly: Array<number>, };

@@ -54,11 +54,19 @@ class Server:
         self._wlock, self._lock = threading.Lock(), threading.Lock()
         self._live: dict[object, threading.Event] = {}
         self._lanes = {"io": queue.Queue(), "work": queue.Queue()}
-        self._threads = [threading.Thread(target=self._run, args=(q,), daemon=True, name=n) for n, q in self._lanes.items()]
+        self._threads = [
+            threading.Thread(target=self._run, args=(q,), daemon=True, name=n)
+            for n, q in self._lanes.items()
+        ]
 
     @staticmethod
     def _encode(msg: dict) -> bytes:
-        return json.dumps(msg, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8") + b"\n"
+        return (
+            json.dumps(msg, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode(
+                "utf-8"
+            )
+            + b"\n"
+        )
 
     def send(self, msg: dict) -> None:
         self._write(self._encode(msg))
@@ -67,11 +75,13 @@ class Server:
         with self._wlock:
             view = memoryview(line)
             while view:
-                view = view[self.out.write(view):]
+                view = view[self.out.write(view) :]
 
     def _finish(self, rid, owner: threading.Event, **reply) -> None:
         """Send the one final reply of a request; later ones are dropped."""
-        line = self._encode({"id": rid, **reply})  # may fail, and then the request must stay open for the error
+        line = self._encode(
+            {"id": rid, **reply}
+        )  # may fail, and then the request must stay open for the error
         with self._lock:
             if self._live.get(rid) is not owner:  # ids may be used again
                 return
@@ -106,7 +116,9 @@ class Server:
             ev = self._live.get(target)
         if ev:
             ev.set()
-            t = threading.Timer(CANCEL_GRACE, lambda: self._finish(target, ev, error=describe(Cancelled())))
+            t = threading.Timer(
+                CANCEL_GRACE, lambda: self._finish(target, ev, error=describe(Cancelled()))
+            )
             t.daemon = True
             t.start()
         self.send({"id": rid, "result": {"cancelled": ev is not None}})
@@ -152,7 +164,11 @@ class Server:
 
 
 def main() -> None:
-    logging.basicConfig(stream=sys.stderr, level=os.environ.get("KARAOKE_LOG", "INFO").upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=os.environ.get("KARAOKE_LOG", "INFO").upper(),
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
     out, requests = take_stdout(), take_stdin()
     from .methods import METHODS
 

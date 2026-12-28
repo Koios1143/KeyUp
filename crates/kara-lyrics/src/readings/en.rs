@@ -2,11 +2,32 @@
 
 /// Rough sound key: `night`/`nite`, `there`/`their` collide. Not for display.
 pub fn sound_key(word: &str) -> String {
-    let w: Vec<char> = word.chars().map(crate::text::strip_diacritic).filter(char::is_ascii_alphabetic).map(|c| c.to_ascii_lowercase()).collect();
+    let w: Vec<char> = word
+        .chars()
+        .map(crate::text::strip_diacritic)
+        .filter(char::is_ascii_alphabetic)
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
     let mut s: String = w.iter().collect();
     for (a, b) in [
-        ("tch", "c"), ("sch", "sk"), ("ough", "o"), ("augh", "o"), ("igh", "ai"), ("eigh", "ei"), ("ph", "f"), ("wh", "w"), ("ck", "k"), ("sh", "S"), ("ch", "c"), ("th", "0"),
-        ("gh", ""), ("dge", "j"), ("mb", "m"), ("tion", "Sn"), ("qu", "kw"), ("x", "ks"),
+        ("tch", "c"),
+        ("sch", "sk"),
+        ("ough", "o"),
+        ("augh", "o"),
+        ("igh", "ai"),
+        ("eigh", "ei"),
+        ("ph", "f"),
+        ("wh", "w"),
+        ("ck", "k"),
+        ("sh", "S"),
+        ("ch", "c"),
+        ("th", "0"),
+        ("gh", ""),
+        ("dge", "j"),
+        ("mb", "m"),
+        ("tion", "Sn"),
+        ("qu", "kw"),
+        ("x", "ks"),
     ] {
         s = s.replace(a, b);
     }
@@ -49,7 +70,8 @@ pub fn sound_key(word: &str) -> String {
 /// Splits a word into sung syllables by spelling rules. Approximate: there is no
 /// pronunciation dictionary behind it. Returns lengths in chars.
 pub fn syllables(word: &[char]) -> Vec<usize> {
-    let low: Vec<char> = word.iter().map(|&c| crate::text::strip_diacritic(c).to_ascii_lowercase()).collect();
+    let low: Vec<char> =
+        word.iter().map(|&c| crate::text::strip_diacritic(c).to_ascii_lowercase()).collect();
     let n = low.len();
     let vowel = |i: usize| match low[i] {
         'a' | 'e' | 'i' | 'o' | 'u' => true,
@@ -65,7 +87,13 @@ pub fn syllables(word: &[char]) -> Vec<usize> {
             while i + 1 < n && vowel(i + 1) {
                 let pair = (low[i], low[i + 1]);
                 // Hiatus: "li-on", "cre-ate", "qui-et"
-                if matches!(pair, ('i', 'o') | ('i', 'a') | ('e', 'o') | ('u', 'a') | ('i', 'e')) && s == i && !(i > 0 && matches!(low[i - 1], 't' | 's' | 'c' | 'q' | 'g')) && i + 2 < n && !matches!(low[i + 2], 'd' | 's' | 'n' if pair.1 == 'e') && !matches!(pair, ('i', 'e')) {
+                if matches!(pair, ('i', 'o') | ('i', 'a') | ('e', 'o') | ('u', 'a') | ('i', 'e'))
+                    && s == i
+                    && !(i > 0 && matches!(low[i - 1], 't' | 's' | 'c' | 'q' | 'g'))
+                    && i + 2 < n
+                    && !matches!(low[i + 2], 'd' | 's' | 'n' if pair.1 == 'e')
+                    && !matches!(pair, ('i', 'e'))
+                {
                     break;
                 }
                 i += 1;
@@ -82,7 +110,9 @@ pub fn syllables(word: &[char]) -> Vec<usize> {
             && match n - 1 - e {
                 0 => !(n >= 3 && low[n - 2] == 'l' && !"aeiou".contains(low[n - 3])),
                 1 if low[n - 1] == 'd' => s > 0 && !matches!(low[s - 1], 't' | 'd'),
-                1 if low[n - 1] == 's' => s > 0 && !matches!(low[s - 1], 's' | 'z' | 'x' | 'c' | 'g' | 'h'),
+                1 if low[n - 1] == 's' => {
+                    s > 0 && !matches!(low[s - 1], 's' | 'z' | 'x' | 'c' | 'g' | 'h')
+                }
                 _ => false,
             };
         if silent {
@@ -102,7 +132,27 @@ pub fn syllables(word: &[char]) -> Vec<usize> {
                 let two: String = low[to - 2..to].iter().collect();
                 // lit-tle, ta-ble
                 let le = to + 1 == n && low[to] == 'e' && low[to - 1] == 'l';
-                let cluster = le || matches!(two.as_str(), "th" | "sh" | "ch" | "ph" | "wh" | "tr" | "dr" | "br" | "cr" | "gr" | "pr" | "fr" | "bl" | "cl" | "fl" | "gl" | "pl" | "qu");
+                let cluster = le
+                    || matches!(
+                        two.as_str(),
+                        "th" | "sh"
+                            | "ch"
+                            | "ph"
+                            | "wh"
+                            | "tr"
+                            | "dr"
+                            | "br"
+                            | "cr"
+                            | "gr"
+                            | "pr"
+                            | "fr"
+                            | "bl"
+                            | "cl"
+                            | "fl"
+                            | "gl"
+                            | "pl"
+                            | "qu"
+                    );
                 if cluster && cons == 2 && matches!(two.as_str(), "th" | "sh" | "ch" | "ph") {
                     from
                 } else if cluster {
@@ -124,7 +174,13 @@ mod tests {
     use super::*;
     #[test]
     fn keys() {
-        for (a, b) in [("there", "their"), ("write", "right"), ("know", "no"), ("sea", "see"), ("knight", "nite")] {
+        for (a, b) in [
+            ("there", "their"),
+            ("write", "right"),
+            ("know", "no"),
+            ("sea", "see"),
+            ("knight", "nite"),
+        ] {
             assert_eq!(sound_key(a), sound_key(b), "{a} {b}");
         }
         assert_ne!(sound_key("love"), sound_key("night"));
@@ -141,7 +197,18 @@ mod tests {
             }
             o.join("-")
         };
-        for (w, e) in [("love", "love"), ("forever", "fo-re-ver"), ("window", "win-dow"), ("little", "lit-tle"), ("walked", "walked"), ("wanted", "wan-ted"), ("remember", "re-mem-ber"), ("baby", "ba-by"), ("mother", "mo-ther"), ("lion", "li-on")] {
+        for (w, e) in [
+            ("love", "love"),
+            ("forever", "fo-re-ver"),
+            ("window", "win-dow"),
+            ("little", "lit-tle"),
+            ("walked", "walked"),
+            ("wanted", "wan-ted"),
+            ("remember", "re-mem-ber"),
+            ("baby", "ba-by"),
+            ("mother", "mo-ther"),
+            ("lion", "li-on"),
+        ] {
             assert_eq!(s(w), e);
         }
     }

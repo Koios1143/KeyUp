@@ -8,7 +8,7 @@ You need Windows 10 or 11, an internet connection and at least 30 GB of free spa
 
 1. **Install.** Run `karaoke-<version>-windows-x64-setup.exe` and follow the steps.
    If "Windows protected your PC" appears, make sure you trust where the file came from, then choose "More info" → "Run anyway".
-2. **Open KeyUp and choose how you will use it.** Choose "Connected to a TV" for singing together, or "Just me" for singing on this computer only.
+2. **Open KeyUp and choose how you will use it.** Choose "Living room" or "Party" for singing together, "Friends far away" for online rooms, or "Just me" for singing on this computer only.
 3. **Create the owner account.** Enter a name. The PIN has 6 digits or more. Set one if phones will connect.
 4. **Choose song languages and how songs are processed.** The option marked "Recommended" is a good choice. If you choose to download after setup, the next step lists every item and its size, and nothing downloads until you confirm.
 5. **Choose speakers and microphones,** then finish setup. When Windows asks about network access, choose "Allow" if you want to add songs from phones.
@@ -67,13 +67,13 @@ The size of the models depends on the processing option and the song languages. 
 - Fewer languages mean smaller downloads. With Mandarin only, Balanced is 5.7 GB and Best is 10.1 GB.
 - The sizes for graphics cards include the language model that reads video titles (1.3 GB). You can turn it off under Settings → "Models" → "Advanced".
 - Songs in other languages can still be imported. If a model is missing, KeyUp asks before downloading it.
-- The models that separate the two singers of a duet are optional and not included in these sizes. They need a graphics card: one for a man and a woman (527 MB, no commercial use) and one for two similar voices (630 MB, its author states no licence). Download them under Settings → "Models" → "Duets (optional)". For songs that are already in the library, choose "Reprocess" on the song's page afterwards.
+- The models that separate the two singers of a duet are optional and not included in these sizes. They need a graphics card: one for a man and a woman (527 MB, no commercial use) and one for two similar voices (630 MB, its author states no license). Download them under Settings → "Models" → "Duets (optional)". For songs that are already in the library, choose "Reprocess" on the song's page afterwards.
 
 If you only use Simple mode, which has no vocal separation or scoring, you need the tools but not the Python environment or the models.
 
 The Python environment supports Windows x64, Linux x86_64 and Macs with Apple silicon. Other platforms, such as ARM NAS devices, Windows on ARM and Intel Macs, cannot use Fast, Balanced or Best on a graphics card. They can leave song processing to [another computer](#sharing-work-between-computers) or use Simple mode.
 
-Neither the installer nor the Docker image contains models. The licence of each model is shown under Settings → "Models". The default sets for graphics cards are for personal use: they include a model that does not allow commercial use, and Best also has one whose author states no licence. For use in a business, see [Models and licences](../README.md#models-and-licences).
+Neither the installer nor the Docker image contains models. The license of each model is shown under Settings → "Models". The default sets for graphics cards are for personal use: they include a model that does not allow commercial use, and Best also has one whose author states no license. For use in a business, see [Models and licenses](MODELS.md).
 
 For many computers, `karaoke-<version>-windows-x64-setup.exe /S` installs silently and `/D=D:\Apps\Karaoke` sets the location. `/D` must be the last argument.
 
@@ -149,7 +149,7 @@ The desktop app asks GitHub when it starts and once a day whether there is a new
 
 | System | File | Notes |
 |---|---|---|
-| macOS 12+, Apple silicon | `.dmg` | Not signed or notarised yet. The first launch is blocked. Allow it under System Settings → Privacy & Security → Open Anyway |
+| macOS 12+, Apple silicon | `.dmg` | Not signed or notarized yet. The first launch is blocked. Allow it under System Settings → Privacy & Security → Open Anyway |
 | Debian, Ubuntu 22.04+ | `.deb` | `sudo apt install ./karaoke-*.deb` |
 | Arch Linux | Built from source | See below |
 | Other Linux | `.AppImage` | Run it after `chmod +x`. Needs WebKitGTK 4.1 |
@@ -196,7 +196,7 @@ For every option, run `karaoke-server --help`.
 | `KARAOKE_DATA`, `KARAOKE_MODELS` | Data folder and models folder |
 | `KARAOKE_PORT`, `KARAOKE_HTTPS_PORT` | Ports, 7800 and 7843 by default |
 | `KARAOKE_BIND` | Address to listen on, for example `0.0.0.0` |
-| `KARAOKE_SCENARIO` | Scenario for the first launch: `console`, `personal` or `server` |
+| `KARAOKE_SCENARIO` | Scenario for the first launch: `personal` (just me), `console` (living room), `party`, `friends` (friends far away) or `server` |
 | `KARAOKE_HEADLESS` | `true` prints the setup code in the console |
 | `KARAOKE_ALLOW_HOST` | More host names to allow, separated by commas |
 | `KARAOKE_TRUSTED_PROXY` | Reverse proxies on another computer or in a container, separated by commas, for example `192.168.1.5`. Enter only the address of the proxy, never a whole range |
@@ -217,7 +217,7 @@ docker compose -f packaging/docker/docker-compose.yml logs karaoke | grep "Setup
 - The data is in the `data` volume. To use a folder, change `data:/data` to `/volume1/karaoke:/data` and make sure that UID 1000 can write to it.
 - The container is on a bridge network and detects its own address, so the QR code points to the wrong place. Under Settings → "Network", set "Public address" to `http://<host IP>:7800`.
 - Do not open port 7800 to the internet. On Docker Desktop the server cannot see where connections come from, and there is no HTTPS. To allow access from outside, use Caddy or Tailscale as described below, and only open ports 80 and 443 on the router.
-- Compose uses the fixed subnet `172.30.78.0/24` so that the server can recognise Caddy. If your network uses the same range, change every `172.30.78` in `docker-compose.yml`.
+- Compose uses the fixed subnet `172.30.78.0/24` so that the server can recognize Caddy. If your network uses the same range, change every `172.30.78` in `docker-compose.yml`.
 - Docker Desktop (Windows, macOS) does not show the real source address, so everyone counts as external, including phones at home. Guests need the room code, which the QR code fills in for them. Accounts without a PIN cannot sign in from a phone, and everyone shares one rate limit. Linux hosts do not have this limitation over IPv4.
 - There is no published image. The first run compiles on your computer and needs about 10 GB of temporary space.
 
@@ -228,6 +228,23 @@ docker build -f packaging/docker/Dockerfile -t karaoke-server .
 docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d --build
 ```
 
+## Friends outside your home
+
+Open an online room and choose "Invite friends". There are three ways. The app explains each one step by step with pictures, at `/help/hosting` or through "How it works" next to the button.
+
+| Way | Good for | How |
+|---|---|---|
+| Invite link | Singing together now and then | One press. KeyUp starts a Cloudflare quick tunnel and shows an https address. If `cloudflared` is not installed, KeyUp asks before downloading it. No account and no router settings |
+| Your own address | Singing together often | Point a tunnel or reverse proxy at KeyUp, for example a named Cloudflare Tunnel with the service `http://localhost:7800`. Enter the address under Settings → "Network" → "Public address" and choose "Check". Invitations then use it |
+| Same Wi-Fi | Friends next to you | Turn on "Local network access" and let them scan the QR code |
+
+- The invite link is new each time and ends when the last online room is closed, when you turn it off, or when KeyUp quits. Cloudflare offers these links for testing, without any guarantee, and allows at most 200 requests at once. Use your own address for regular evenings.
+- Everything sent through either address passes through Cloudflare. Its terms may limit serving large amounts of audio.
+- People who come through the link always count as external: they need the room code or an account.
+- The host uploads about 4 Mbps for each friend while a song plays, about 110 MB per 4-minute song. 40 Mbps of upload is enough for about 8 friends.
+- Voices go directly between devices. Some networks block that; songs, lyrics and scores still work. KeyUp does not include a TURN server, but you can enter your own under Settings → "Network".
+- If a friend cannot connect, "Check connection" on the join page says why.
+
 ## HTTPS and phone microphones
 
 Browsers only allow the microphone on https addresses or on the computer itself. Adding songs and remote control from a phone do not need https. Exporting a video has the same rule as the microphone: use the computer that runs KeyUp or an https address.
@@ -236,7 +253,7 @@ You can set this up before singing. Open the stage, choose "Use a phone as a mic
 
 | Method | Good for | How |
 |---|---|---|
-| Built-in self-signed certificate | Use at home only | On by default for "Connected to a TV" and "As a server". For "Just me", turn it on under Settings → "Network" → "HTTPS mode". The address is `https://<IP>:7843`. Each phone installs the certificate once, with steps on the screen |
+| Built-in self-signed certificate | Use at home only | On by default for "Living room", "Party" and "Server". For "Just me", turn it on under Settings → "Network" → "HTTPS mode". The address is `https://<IP>:7843`. Each phone installs the certificate once, with steps on the screen |
 | Tailscale | No certificate to install, or connecting home from outside | Add both the host and the phones to Tailscale and choose Tailscale in the settings. Tailscale provides the certificate |
 | Caddy | You have a domain | See below |
 
@@ -255,7 +272,7 @@ If the reverse proxy is on another computer or in another container, add `--trus
 - With a plain TCP tunnel, such as frp or ngrok tcp, everyone appears to come from the same address and shares one rate limit. While someone keeps guessing room codes, new guests cannot join for a while. Devices that have joined before and members who are signed in are not affected. Run the tunnel on the same computer and always add `--untrusted-loopback`, or external connections count as the host itself. With this option, a browser on the host has to sign in as well. If the tunnel is on another computer or in a container, use `--shared-address <address of the tunnel>` instead, or external connections count as devices at home.
 - Guests from outside need the room code. So do people who create an account from outside, and they must set a PIN. If the code leaks, choose "New room code" on the room page or in the settings. People who are already in stay in. New accounts need the owner's approval by default. You can turn off "Approve new accounts" under Settings → "Users".
 - Repeated wrong PINs lock the account for longer each time. Devices that have signed in before are not affected by someone else's mistakes. On the host, `karaoke-server --reset-owner-pin` clears the owner's PIN.
-- Streaming songs to the public may need a licence.
+- Streaming songs to the public may need a license.
 
 ## Sharing work between computers
 
@@ -353,7 +370,7 @@ Open KeyUp in the browser. To use it like an app:
 - **iPhone:** Safari → Share → Add to Home Screen.
 - **Android:** Chrome → menu → Add to Home screen. With an https address it is installed as an app and appears in the share menu, so you can share a link from YouTube to request it.
 
-There are no installers for Android or iOS. The reasons and the plan are in [apps/desktop/README.md](../apps/desktop/README.md#手機-app) (Traditional Chinese).
+There are no installers for Android or iOS. The reasons and the plan are in [apps/desktop/README.md](../apps/desktop/README.md#phone-app).
 
 ## Building from source
 
@@ -377,7 +394,7 @@ scripts/build.sh                       # macOS, Linux
 scripts/build.sh --skip wasm,server --no-bundle   # only the desktop program, in target/release/karaoke
 ```
 
-The results and `SHA256SUMS.txt` are in `dist/`. Before the web interface is built, `scripts/licenses.mjs` writes the third-party licences of packages, models and tools to `web/public/licenses.txt`, and stops if it finds one that is not allowed, such as GPL. A running KeyUp serves the list at `/licenses.txt`.
+The results and `SHA256SUMS.txt` are in `dist/`. Before the web interface is built, `scripts/licenses.mjs` writes the third-party licenses of packages, models and tools to `web/public/licenses.txt`, and stops if it finds one that is not allowed, such as GPL. A running KeyUp serves the list at `/licenses.txt`.
 Tauri downloads NSIS to `%LOCALAPPDATA%\tauri`. The VC++ runtime in the Windows builds comes from the `VC\Redist` folder of Visual Studio on the building computer. The build checks Microsoft's signature and prints the versions and SHA-256 hashes.
 
 `.github/workflows/build.yml` builds all three platforms on GitHub. It runs when you push a `v*` tag or start it by hand.
@@ -392,7 +409,7 @@ The files are **not signed** at the moment. This means:
 Once you have a certificate:
 
 - **Windows:** set `certificateThumbprint` and `timestampUrl` under `bundle.windows` in `tauri.conf.json`, or use `signCommand` with a cloud signing service.
-- **macOS:** you need the Apple Developer Program. Set the environment variables `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`, and Tauri signs and notarises automatically.
+- **macOS:** you need the Apple Developer Program. Set the environment variables `APPLE_SIGNING_IDENTITY`, `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`, and Tauri signs and notarizes automatically.
 
 ## Troubleshooting
 

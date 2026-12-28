@@ -32,7 +32,7 @@
   "url": "https://github.com/NVIDIA/cuda-python"
  },
  "cuda-toolkit 13.0.3.0": {
-  "license": "未標示",
+  "license": "not stated",
   "url": "https://developer.nvidia.com/cuda-toolkit"
  },
  "filelock 4.7.0": {
@@ -136,11 +136,11 @@
   "url": "https://developer.nvidia.com/cuda-zone"
  },
  "nvidia-cuda-runtime 13.0.96": {
-  "license": "未標示",
+  "license": "not stated",
   "url": "https://developer.nvidia.com/cuda-zone"
  },
  "nvidia-cudnn-cu13 9.24.0.43": {
-  "license": "未標示",
+  "license": "not stated",
   "url": "https://developer.nvidia.com/cuda-zone"
  },
  "nvidia-cufft 12.0.0.61": {
@@ -168,7 +168,7 @@
   "url": "https://developer.nvidia.com/cusparselt"
  },
  "nvidia-nccl-cu13 2.30.7": {
-  "license": "未標示",
+  "license": "not stated",
   "url": "https://developer.nvidia.com/cuda-zone"
  },
  "nvidia-nvjitlink 13.5.79": {
@@ -176,7 +176,7 @@
   "url": "https://pypi.org/project/nvidia-nvjitlink/"
  },
  "nvidia-nvshmem-cu13 3.4.5": {
-  "license": "未標示",
+  "license": "not stated",
   "url": "https://developer.nvidia.com/cuda-zone"
  },
  "nvidia-nvtx 13.0.85": {
@@ -256,7 +256,7 @@
   "url": "https://github.com/sarugaku/shellingham"
  },
  "soundfile 0.14.0": {
-  "license": "BSD-3-Clause，內含 LGPL 的 libsndfile",
+  "license": "BSD-3-Clause, contains libsndfile (LGPL)",
   "url": "https://github.com/bastibe/python-soundfile"
  },
  "sympy 1.14.0": {

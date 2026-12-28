@@ -1,0 +1,8 @@
+line-length = 100
+
+[lint]
+# Short names are fine in formulas and small helpers.
+ignore = ["E731", "E741"]
+
+[lint.per-file-ignores]
+"{workers/ml/tests,scripts}/*" = ["E402"]

@@ -3,14 +3,14 @@ import type { BackgroundKind } from "./BackgroundKind";
 
 export type BackgroundItem = { id: string, kind: BackgroundKind, 
 /**
- * 上傳時的檔名，只供顯示。
+ * File name at upload, for display only.
  */
 name: string, 
 /**
- * 檔案的網址，支援 Range。內容不會改變。
+ * URL of the file, supports Range. The content never changes.
  */
 url: string, width: number, height: number, 
 /**
- * 影片的長度。圖片，或檔案沒有寫明長度時是 null。
+ * Length of the video. null for images, or when the file does not state its length.
  */
 duration_ms?: number | null, bytes: number, };

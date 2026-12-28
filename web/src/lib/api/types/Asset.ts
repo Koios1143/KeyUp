@@ -2,10 +2,10 @@
 
 export type Asset = { 
 /**
- * 相對於歌曲包資料夾。
+ * Relative to the song package folder.
  */
 path: string, mime: string, bytes: number, 
 /**
- * 套用後各歌曲音量一致。
+ * Applying it makes the volume of all songs consistent.
  */
 gain_db: number, };

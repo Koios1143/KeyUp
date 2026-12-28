@@ -1,5 +1,5 @@
-//! Records what each microphone picked up from a background thread: no music, no effects, every sample
-//! at its place in the song.
+//! Records what each microphone picked up from a background thread: no music, no effects, every
+//! sample at its place in the song.
 
 use crate::flac::{Flac, failed, pcm};
 use crate::render::Tap;
@@ -85,8 +85,8 @@ const SEAM_FALL: f32 = 0.98;
 /// Loudest noise of a room, in 20 ms.
 const HEARD: f32 = 0.0056;
 
-/// The voice so far, as plain samples in a file next to the result: FLAC cannot be overwritten in the
-/// middle.
+/// The voice so far, as plain samples in a file next to the result: FLAC cannot be overwritten in
+/// the middle.
 struct Track {
     path: PathBuf,
     file: File,
@@ -101,7 +101,13 @@ struct Track {
 }
 impl Track {
     fn create(path: PathBuf) -> Result<Self> {
-        let file = File::options().read(true).write(true).create(true).truncate(true).open(&path).map_err(|e| failed(&path, e))?;
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&path)
+            .map_err(|e| failed(&path, e))?;
         Ok(Self { path, file, len: 0, buf: vec![], at: 0, seam: 0.0, open: false })
     }
     fn end(&self) -> u64 {
@@ -175,7 +181,10 @@ impl Track {
         for at in (0..self.len).step_by(STEP * 64) {
             let n = (self.len - at).min(STEP as u64 * 64) as usize;
             let x = self.read(at, n).map_err(|e| failed(&self.path, e))?;
-            heard += x.chunks(STEP).filter(|c| c.iter().map(|s| s * s).sum::<f32>() > HEARD * HEARD * STEP as f32).count();
+            heard += x
+                .chunks(STEP)
+                .filter(|c| c.iter().map(|s| s * s).sum::<f32>() > HEARD * HEARD * STEP as f32)
+                .count();
             out.write(x.into_iter().map(pcm))?;
         }
         out.finish()?;
@@ -201,7 +210,8 @@ impl Keys {
     }
     /// What was skipped has no key, so it does not cause a change.
     fn marks(&self, ms: impl Fn(u64) -> f64, otherwise: i8) -> Vec<KeyMark> {
-        let mut v: Vec<KeyMark> = self.0.iter().filter_map(|m| Some(KeyMark { at_ms: ms(m.0), key: m.1? })).collect();
+        let mut v: Vec<KeyMark> =
+            self.0.iter().filter_map(|m| Some(KeyMark { at_ms: ms(m.0), key: m.1? })).collect();
         v.dedup_by_key(|m| m.key);
         match v.first_mut() {
             Some(first) => first.at_ms = 0.0,
@@ -231,7 +241,17 @@ struct Strip {
 }
 impl Strip {
     fn new(key: u32) -> Self {
-        Self { key, wanted: true, line: vec![0.0; LINE].into(), at: LINE, info: vec![(0.0, 0.0); LINE / QUANTUM].into(), delay: f64::NAN, moving: false, last: 0.0, track: None }
+        Self {
+            key,
+            wanted: true,
+            line: vec![0.0; LINE].into(),
+            at: LINE,
+            info: vec![(0.0, 0.0); LINE / QUANTUM].into(),
+            delay: f64::NAN,
+            moving: false,
+            last: 0.0,
+            track: None,
+        }
     }
     fn delayed(&mut self, x: &[f32; QUANTUM], delay: f64) -> [f32; QUANTUM] {
         let mut peak = 0.0f32;
@@ -247,7 +267,11 @@ impl Strip {
         self.info[self.at / QUANTUM % places] = (delay, peak);
         self.last = delay;
         let place = (self.at as f64 - self.delay) as usize / QUANTUM;
-        let near = |n: usize| (place - n..=place + n).filter(|q| q * QUANTUM <= self.at).map(|q| self.info[q % places]);
+        let near = |n: usize| {
+            (place - n..=place + n)
+                .filter(|q| q * QUANTUM <= self.at)
+                .map(|q| self.info[q % places])
+        };
         // Reported delays wobble a little without anything having changed.
         let want = near(8).map(|i| i.0).sum::<f64>() / near(8).count() as f64;
         let here = self.info[place % places].0;
@@ -272,7 +296,9 @@ impl Strip {
                 return s(1);
             }
             let (a, b, c, d) = (s(0), s(1), s(2), s(3));
-            b + 0.5 * f * (c - a + f * (2.0 * a - 5.0 * b + 4.0 * c - d + f * (3.0 * (b - c) + d - a)))
+            b + 0.5
+                * f
+                * (c - a + f * (2.0 * a - 5.0 * b + 4.0 * c - d + f * (3.0 * (b - c) + d - a)))
         });
         self.at += QUANTUM;
         out
@@ -293,8 +319,8 @@ pub(crate) struct Session {
     options: RecordOptions,
     strips: Vec<Strip>,
     voices: SharedVoices,
-    /// Positions waiting for their voice, one per quantum. Reaches back further than any round trip,
-    /// as phones with a worse connection may still join.
+    /// Positions waiting for their voice, one per quantum. Reaches back further than any round
+    /// trip, as phones with a worse connection may still join.
     late: VecDeque<Late>,
     /// Longest round trip in samples.
     trip: f64,
@@ -315,7 +341,17 @@ impl Session {
         let ms = SAMPLE_RATE as f64 / 1000.0;
         let trip = round_trip_ms.clamp(0.0, 1000.0) as f64 * ms;
         let hold = (600.0 * ms).max(trip + 200.0 * ms) as usize / QUANTUM;
-        Ok(Self { options: o.clone(), strips: vec![], voices, late: vec![Late::default(); hold].into(), trip, base: None, keys: Keys::default(), next: None, last: (0.0, 1.0) })
+        Ok(Self {
+            options: o.clone(),
+            strips: vec![],
+            voices,
+            late: vec![Late::default(); hold].into(),
+            trip,
+            base: None,
+            keys: Keys::default(),
+            next: None,
+            last: (0.0, 1.0),
+        })
     }
     /// Whoever does not want to be recorded any more is forgotten at once.
     fn choose(&mut self) {
@@ -337,13 +373,20 @@ impl Session {
         self.choose();
         self.last = (tap.key, tap.rate);
         let hold = (self.late.len() * QUANTUM) as f64;
-        self.late.push_back(Late { playing: tap.playing, song: tap.song, pos_ms: tap.pos_ms, rate: tap.rate, key: tap.key });
+        self.late.push_back(Late {
+            playing: tap.playing,
+            song: tap.song,
+            pos_ms: tap.pos_ms,
+            rate: tap.rate,
+            key: tap.key,
+        });
         let now = self.late.pop_front().unwrap_or_default();
         let place = self.place(&now)?;
         for s in &mut self.strips {
             let x = match tap.keys.iter().position(|k| *k == s.key) {
                 Some(k) => {
-                    let trip = (tap.trips[k] as f64 * SAMPLE_RATE as f64 / 1000.0).clamp(0.0, hold - 8.0);
+                    let trip =
+                        (tap.trips[k] as f64 * SAMPLE_RATE as f64 / 1000.0).clamp(0.0, hold - 8.0);
                     self.trip = self.trip.max(trip);
                     s.delayed(if s.wanted { &tap.mics[k] } else { &[0.0; QUANTUM] }, hold - trip)
                 }
@@ -353,7 +396,9 @@ impl Session {
             let Some((at, fresh)) = place.filter(|_| s.wanted) else { continue };
             let track = match &mut s.track {
                 Some(t) => t,
-                None => s.track.insert(Track::create(self.options.dir.join(format!("{}-{}.pcm.part", self.options.name, s.key)))?),
+                None => s.track.insert(Track::create(
+                    self.options.dir.join(format!("{}-{}.pcm.part", self.options.name, s.key)),
+                )?),
             };
             track.write(at, &x, fresh).map_err(|e| failed(&track.path, e))?;
         }
@@ -391,20 +436,42 @@ impl Session {
         }
         self.choose();
         let rate = self.base.map_or(rate, |b| b.1);
-        let keys = self.keys.marks(|s| s as f64 * 1000.0 * rate as f64 / SAMPLE_RATE as f64, key.round() as i8);
-        let ids: HashMap<u32, String> = self.voices.lock().unwrap_or_else(|e| e.into_inner()).keys.iter().map(|(id, k)| (*k, id.clone())).collect();
+        let keys = self
+            .keys
+            .marks(|s| s as f64 * 1000.0 * rate as f64 / SAMPLE_RATE as f64, key.round() as i8);
+        let ids: HashMap<u32, String> = self
+            .voices
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .keys
+            .iter()
+            .map(|(id, k)| (*k, id.clone()))
+            .collect();
         let mut jobs = vec![];
         for s in self.strips {
             let Some(mut t) = s.track else { continue };
             t.close().map_err(|e| failed(&t.path, e))?;
             if t.len > 0 {
-                let path = self.options.dir.join(format!("{}-{}.flac", self.options.name, jobs.len() + 1));
+                let path =
+                    self.options.dir.join(format!("{}-{}.flac", self.options.name, jobs.len() + 1));
                 jobs.push((t, path, ids.get(&s.key).cloned().unwrap_or_default()));
             }
         }
         let voices = std::thread::scope(|scope| {
-            let jobs: Vec<_> = jobs.into_iter().map(|(mut t, path, mic_id)| scope.spawn(move || Ok(RecordedVoice { heard_ms: t.encode(&path)?, mic_id, path }))).collect();
-            jobs.into_iter().map(|j| j.join().unwrap_or_else(|_| Err(Error::Recording("encoder thread panicked".into())))).collect::<Result<Vec<_>>>()
+            let jobs: Vec<_> = jobs
+                .into_iter()
+                .map(|(mut t, path, mic_id)| {
+                    scope.spawn(move || {
+                        Ok(RecordedVoice { heard_ms: t.encode(&path)?, mic_id, path })
+                    })
+                })
+                .collect();
+            jobs.into_iter()
+                .map(|j| {
+                    j.join()
+                        .unwrap_or_else(|_| Err(Error::Recording("encoder thread panicked".into())))
+                })
+                .collect::<Result<Vec<_>>>()
         })?;
         Ok(Recorded { voices, rate, keys })
     }
@@ -434,7 +501,10 @@ impl Recorder {
             }
             s.finish()
         };
-        let thread = std::thread::Builder::new().name("kara-record".into()).spawn(run).map_err(|e| Error::Recording(e.to_string()))?;
+        let thread = std::thread::Builder::new()
+            .name("kara-record".into())
+            .spawn(run)
+            .map_err(|e| Error::Recording(e.to_string()))?;
         Ok((Self { stop, thread }, tx))
     }
     pub fn stop(self) -> Result<Recorded> {

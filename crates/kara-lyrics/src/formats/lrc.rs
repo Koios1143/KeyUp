@@ -12,10 +12,16 @@ use kara_core::Part;
 use regex::Regex;
 use std::sync::LazyLock;
 
-static TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]").expect("lrc tag"));
-static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[<\[](\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?[>\]]").expect("lrc word"));
-static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\[([a-zA-Z_#]+)\s*:\s*(.*?)\]\s*$").expect("lrc id"));
-static VOICE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(v1000|v[1-4])\s*:\s*").expect("lrc voice"));
+static TAG: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]").expect("lrc tag")
+});
+static WORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[<\[](\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?[>\]]").expect("lrc word")
+});
+static ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*\[([a-zA-Z_#]+)\s*:\s*(.*?)\]\s*$").expect("lrc id"));
+static VOICE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*(v1000|v[1-4])\s*:\s*").expect("lrc voice"));
 
 pub(super) fn voice_part(v: &str) -> Part {
     match v {
@@ -34,11 +40,19 @@ fn words(body: &str, start: u32) -> Vec<RawWord> {
     let mut from = 0;
     let push = |out: &mut Vec<RawWord>, text: &str, s: u32, e: Option<u32>| {
         if !text.is_empty() {
-            out.push(RawWord { text: text.into(), start_ms: s, end_ms: e.unwrap_or(u32::MAX), ..Default::default() });
+            out.push(RawWord {
+                text: text.into(),
+                start_ms: s,
+                end_ms: e.unwrap_or(u32::MAX),
+                ..Default::default()
+            });
         }
     };
     for c in WORD.captures_iter(body) {
-        let (Some(m), Some(t)) = (c.get(0), tag_ms(&c[1], &c[2], c.get(3).map(|x| x.as_str()))) else { continue };
+        let (Some(m), Some(t)) = (c.get(0), tag_ms(&c[1], &c[2], c.get(3).map(|x| x.as_str())))
+        else {
+            continue;
+        };
         push(&mut out, &body[from..m.start()], at, Some(t));
         at = t;
         from = m.end();
@@ -137,7 +151,11 @@ pub(super) fn parse(text: &str) -> Result<RawLyrics> {
             && w.end_ms == u32::MAX
         {
             let cap = w.start_ms.saturating_add(3000);
-            w.end_ms = starts[i + 1..].iter().copied().find(|&s| s > w.start_ms).map_or(cap, |s| s.min(cap));
+            w.end_ms = starts[i + 1..]
+                .iter()
+                .copied()
+                .find(|&s| s > w.start_ms)
+                .map_or(cap, |s| s.min(cap));
             l.end_ms = Some(w.end_ms);
         }
     }
@@ -187,13 +205,18 @@ mod tests {
     fn variants() {
         let r = parse("[ti:歌]\n[offset:500]\n[00:02.00][00:10.5]一起走\n[00:05.00]再見\n[00:05.00]goodbye\n[00:07.00]\n").unwrap();
         assert_eq!(r.title.as_deref(), Some("歌"));
-        assert_eq!(r.lines.iter().map(|l| l.start_ms.unwrap()).collect::<Vec<_>>(), [1500, 4500, 10_000]);
+        assert_eq!(
+            r.lines.iter().map(|l| l.start_ms.unwrap()).collect::<Vec<_>>(),
+            [1500, 4500, 10_000]
+        );
         assert_eq!(r.lines[1].translations["und"], "goodbye");
         assert_eq!(r.lines[1].end_ms, Some(6500));
     }
     #[test]
     fn bracket_word_tags() {
-        let r = parse("[00:01.00]你[00:01.50]好[00:02.00]\n[00:03.00]v2: <00:03.00>hey <00:03.40>you").unwrap();
+        let r =
+            parse("[00:01.00]你[00:01.50]好[00:02.00]\n[00:03.00]v2: <00:03.00>hey <00:03.40>you")
+                .unwrap();
         assert_eq!(r.lines[0].text, "你好");
         assert_eq!((r.lines[0].words[1].start_ms, r.lines[0].words[1].end_ms), (1500, 2000));
         assert_eq!(r.lines[1].part, Some(Part::B));

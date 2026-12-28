@@ -43,7 +43,9 @@ impl MlError {
             Self::OutOfMemory(_) => ErrorCode::GpuOutOfMemory,
             Self::ModelMissing(_) => ErrorCode::ModelMissing,
             Self::ModelFailed(_) => ErrorCode::ModelFailed,
-            Self::Worker(_) | Self::Environment(_) | Self::Timeout(_) => ErrorCode::WorkerUnavailable,
+            Self::Worker(_) | Self::Environment(_) | Self::Timeout(_) => {
+                ErrorCode::WorkerUnavailable
+            }
             Self::Held(_) => ErrorCode::FileHeld,
             Self::Unsupported(_) => ErrorCode::FeatureDisabled,
             Self::InvalidInput(_) => ErrorCode::InvalidInput,
@@ -76,23 +78,39 @@ impl MlError {
 }
 
 impl From<MlError> for ApiError {
-    fn from(e: MlError) -> Self { ApiError::new(e.code(), e.to_string()) }
+    fn from(e: MlError) -> Self {
+        ApiError::new(e.code(), e.to_string())
+    }
 }
 
 impl From<kara_core::held::Stuck> for MlError {
-    fn from(s: kara_core::held::Stuck) -> Self { use kara_core::held::Stuck; match s { Stuck::Cancelled => Self::Cancelled, Stuck::Held(e) => Self::Held(e.to_string()), Stuck::Io(e) => e.into() } }
+    fn from(s: kara_core::held::Stuck) -> Self {
+        use kara_core::held::Stuck;
+        match s {
+            Stuck::Cancelled => Self::Cancelled,
+            Stuck::Held(e) => Self::Held(e.to_string()),
+            Stuck::Io(e) => e.into(),
+        }
+    }
 }
 impl From<std::io::Error> for MlError {
     fn from(e: std::io::Error) -> Self {
-        if is_disk_full(&e) { Self::DiskFull(e.to_string()) } else { Self::Internal(format!("io: {e}")) }
+        if is_disk_full(&e) {
+            Self::DiskFull(e.to_string())
+        } else {
+            Self::Internal(format!("io: {e}"))
+        }
     }
 }
 impl From<reqwest::Error> for MlError {
     // `without_url`: mirror URLs may contain credentials.
-    fn from(e: reqwest::Error) -> Self { Self::Offline(e.without_url().to_string()) }
+    fn from(e: reqwest::Error) -> Self {
+        Self::Offline(e.without_url().to_string())
+    }
 }
 
 /// ENOSPC, ERROR_DISK_FULL (112) and ERROR_HANDLE_DISK_FULL (39).
 pub fn is_disk_full(e: &std::io::Error) -> bool {
-    e.kind() == std::io::ErrorKind::StorageFull || matches!((cfg!(windows), e.raw_os_error()), (true, Some(112 | 39)) | (false, Some(28)))
+    e.kind() == std::io::ErrorKind::StorageFull
+        || matches!((cfg!(windows), e.raw_os_error()), (true, Some(112 | 39)) | (false, Some(28)))
 }

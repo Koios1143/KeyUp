@@ -33,7 +33,9 @@ pub enum Error {
 impl From<Error> for ApiError {
     fn from(e: Error) -> Self {
         let code = match &e {
-            Error::DeviceNotFound(_) | Error::DeviceUnavailable(_) | Error::Calibration(_) => ErrorCode::AudioDeviceUnavailable,
+            Error::DeviceNotFound(_) | Error::DeviceUnavailable(_) | Error::Calibration(_) => {
+                ErrorCode::AudioDeviceUnavailable
+            }
             Error::Decode { .. } => ErrorCode::UnsupportedFormat,
             Error::NoStems | Error::NoSong => ErrorCode::NotFound,
             Error::Invalid(_) => ErrorCode::InvalidInput,

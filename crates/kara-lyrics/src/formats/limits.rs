@@ -32,7 +32,11 @@ pub(crate) fn too_large(what: &str) -> LyricsError {
 
 pub(crate) fn check_size(text: &str) -> Result<()> {
     if text.len() > MAX_BYTES {
-        return Err(too_large(&format!("{} KB, at most {} KB", text.len() / 1024, MAX_BYTES / 1024)));
+        return Err(too_large(&format!(
+            "{} KB, at most {} KB",
+            text.len() / 1024,
+            MAX_BYTES / 1024
+        )));
     }
     Ok(())
 }
@@ -75,6 +79,9 @@ pub(crate) fn bound(raw: &mut RawLyrics) -> Result<()> {
     }
     raw.sections.truncate(MAX_LINES);
     raw.sections.iter_mut().for_each(|s| shorten(&mut s.label, MAX_NOTE_CHARS));
-    [&mut raw.title, &mut raw.artist, &mut raw.album].into_iter().flatten().for_each(|s| shorten(s, MAX_NOTE_CHARS));
+    [&mut raw.title, &mut raw.artist, &mut raw.album]
+        .into_iter()
+        .flatten()
+        .for_each(|s| shorten(s, MAX_NOTE_CHARS));
     Ok(())
 }

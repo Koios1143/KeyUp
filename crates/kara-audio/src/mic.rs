@@ -1,14 +1,17 @@
 //! Carries microphone samples from the capture callback into the playback callback.
 //!
-//! The two devices run on different crystals (typically 10–200 ppm apart). The receiver measures how
-//! long samples wait between the callbacks and steers a resampler so that this time stays constant.
-//! Otherwise the microphone would drift by a tenth of a second over an evening, or click.
+//! The two devices run on different crystals (typically 10–200 ppm apart). The receiver measures
+//! how long samples wait between the callbacks and steers a resampler so that this time stays
+//! constant. Otherwise the microphone would drift by a tenth of a second over an evening, or click.
 
 use crate::shared::{SeqCell, now_ns};
 use crate::{QUANTUM, SAMPLE_RATE};
 use rtrb::{Consumer, Producer, RingBuffer};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
-use rubato::{Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType, WindowFunction};
+use rubato::{
+    Async, FixedAsync, Resampler, SincInterpolationParameters, SincInterpolationType,
+    WindowFunction,
+};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering::*};
 
@@ -76,8 +79,18 @@ pub struct MicRx {
 pub fn mic_link(rate: u32) -> (MicTx, MicRx) {
     let (tx, rx) = RingBuffer::new(rate as usize / 2);
     let state = Arc::new(LinkState::default());
-    let params = SincInterpolationParameters::new(48, WindowFunction::Blackman2).oversampling_factor(256).interpolation(SincInterpolationType::Quadratic);
-    let rs = Async::new_sinc(SAMPLE_RATE as f64 / rate as f64, 1.02, &params, QUANTUM, 1, FixedAsync::Output).expect("parameters are constant");
+    let params = SincInterpolationParameters::new(48, WindowFunction::Blackman2)
+        .oversampling_factor(256)
+        .interpolation(SincInterpolationType::Quadratic);
+    let rs = Async::new_sinc(
+        SAMPLE_RATE as f64 / rate as f64,
+        1.02,
+        &params,
+        QUANTUM,
+        1,
+        FixedAsync::Output,
+    )
+    .expect("parameters are constant");
     let scratch = vec![0.0; rs.input_frames_max() + 8];
     (
         MicTx { ring: tx, state: state.clone(), count: 0 },
@@ -107,7 +120,9 @@ pub fn mic_link(rate: u32) -> (MicTx, MicRx) {
 impl MicRx {
     /// Capture delay of the samples delivered by the current callback.
     pub fn latency_ms(&self) -> f32 {
-        ((self.target + self.rs.output_delay() as f64 * self.rate / SAMPLE_RATE as f64) / self.rate * 1000.0) as f32 + self.state.age_us.load(Relaxed) as f32 / 1000.0
+        ((self.target + self.rs.output_delay() as f64 * self.rate / SAMPLE_RATE as f64) / self.rate
+            * 1000.0) as f32
+            + self.state.age_us.load(Relaxed) as f32 / 1000.0
     }
     /// Current clock correction in parts per million.
     #[cfg(test)]
@@ -130,7 +145,8 @@ impl MicRx {
             if self.running {
                 self.stop();
             }
-            // Or playback stood still and the ring is full, so nothing new gets in until it is emptied.
+            // Or playback stood still and the ring is full, so nothing new gets in until it is
+            // emptied.
             if let Ok(c) = self.ring.read_chunk(self.ring.slots()) {
                 self.popped += c.len() as u64;
                 c.commit_all();
@@ -139,7 +155,10 @@ impl MicRx {
         }
         let queued = count as f64 + since * self.rate - self.popped as f64;
         let block = frames as f64 * self.rate / SAMPLE_RATE as f64;
-        let want = self.state.period.load(Relaxed) as f64 + block + self.margin_ms * self.rate / 1000.0 + 4.0;
+        let want = self.state.period.load(Relaxed) as f64
+            + block
+            + self.margin_ms * self.rate / 1000.0
+            + 4.0;
         self.target = want;
         if !self.running {
             let extra = queued - want;
@@ -206,14 +225,19 @@ impl MicRx {
                 self.scratch[a.len()..need].copy_from_slice(b);
                 chunk.commit_all();
                 self.popped += need as u64;
-                let ok = match (InterleavedSlice::new(&self.scratch[..need], 1, need), InterleavedSlice::new_mut(&mut out[..], 1, QUANTUM)) {
+                let ok = match (
+                    InterleavedSlice::new(&self.scratch[..need], 1, need),
+                    InterleavedSlice::new_mut(&mut out[..], 1, QUANTUM),
+                ) {
                     (Ok(i), Ok(mut o)) => self.rs.process_into_buffer(&i, &mut o, None).is_ok(),
                     _ => false,
                 };
                 if ok {
                     if self.fade_in {
                         self.fade_in = false;
-                        out.iter_mut().enumerate().for_each(|(i, s)| *s *= i as f32 / QUANTUM as f32);
+                        out.iter_mut()
+                            .enumerate()
+                            .for_each(|(i, s)| *s *= i as f32 / QUANTUM as f32);
                     }
                     self.last = out[QUANTUM - 1];
                     return;
@@ -241,7 +265,11 @@ mod tests {
         for k in 0..300u64 {
             // Ten milliseconds per callback; three buffers arrive at once just after the start.
             for _ in 0..if k == 3 { 3 } else { 1 } {
-                tx.push((0..480u32).map(|i| ((n + i as u64) as f32 * 0.05).sin()), 0.0, 1000 * ms + k * 10 * ms);
+                tx.push(
+                    (0..480u32).map(|i| ((n + i as u64) as f32 * 0.05).sin()),
+                    0.0,
+                    1000 * ms + k * 10 * ms,
+                );
                 n += 480;
             }
             rx.begin(1000 * ms + k * 10 * ms + ms, 480);
@@ -253,14 +281,26 @@ mod tests {
             }
         }
         assert_eq!(rx.resyncs, 0);
-        let crossings = |x: &[f32]| x.windows(2).enumerate().filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0).map(|(i, w)| i as f64 + (w[0] / (w[0] - w[1])) as f64).collect::<Vec<_>>();
+        let crossings = |x: &[f32]| {
+            x.windows(2)
+                .enumerate()
+                .filter(|(_, w)| w[0] < 0.0 && w[1] >= 0.0)
+                .map(|(i, w)| i as f64 + (w[0] / (w[0] - w[1])) as f64)
+                .collect::<Vec<_>>()
+        };
         let c = crossings(&out[48000 / 2..48000 * 5 / 2]);
         let period = (c[c.len() - 1] - c[0]) / (c.len() - 1) as f64;
         let cents = 1200.0 * (std::f64::consts::TAU / 0.05 / period).log2();
         assert!(cents.abs() < 1.0, "{cents} cents");
     }
     /// Two free-running clocks: capture is `ppm` faster and both callbacks jitter.
-    fn run(in_rate: u32, ppm: f64, in_block: usize, out_block: usize, seconds: f64) -> (Vec<f32>, MicRx, Vec<f64>) {
+    fn run(
+        in_rate: u32,
+        ppm: f64,
+        in_block: usize,
+        out_block: usize,
+        seconds: f64,
+    ) -> (Vec<f32>, MicRx, Vec<f64>) {
         let (mut tx, mut rx) = mic_link(in_rate);
         let real_rate = in_rate as f64 * (1.0 + ppm * 1e-6);
         let hz = 440.0;
@@ -275,7 +315,12 @@ mod tests {
         let (mut ti, mut to) = (in_block as f64 / real_rate, 0.0033);
         while to < seconds {
             if ti < to {
-                let s: Vec<f32> = (0..in_block).map(|i| (std::f64::consts::TAU * hz * (n_in + i as u64) as f64 / real_rate).sin() as f32).collect();
+                let s: Vec<f32> = (0..in_block)
+                    .map(|i| {
+                        (std::f64::consts::TAU * hz * (n_in + i as u64) as f64 / real_rate).sin()
+                            as f32
+                    })
+                    .collect();
                 tx.push(s.into_iter(), 3.0, ((1.0 + ti) * 1e9) as u64);
                 n_in += in_block as u64;
                 ti = (n_in + in_block as u64) as f64 / real_rate + jitter();
@@ -296,7 +341,8 @@ mod tests {
     fn phase(x: &[f32], start: usize, hz: f64) -> f64 {
         let (mut a, mut b) = (0.0, 0.0);
         for (i, s) in x.iter().enumerate() {
-            let (sn, cs) = (std::f64::consts::TAU * hz * (start + i) as f64 / SAMPLE_RATE as f64).sin_cos();
+            let (sn, cs) =
+                (std::f64::consts::TAU * hz * (start + i) as f64 / SAMPLE_RATE as f64).sin_cos();
             a += *s as f64 * sn;
             b += *s as f64 * cs;
         }
@@ -304,7 +350,9 @@ mod tests {
     }
     #[test]
     fn drift_is_compensated() {
-        for (rate, ppm, ib, ob) in [(48000, 180.0, 480, 512), (44100, -150.0, 441, 448), (48000, 60.0, 128, 128)] {
+        for (rate, ppm, ib, ob) in
+            [(48000, 180.0, 480, 512), (44100, -150.0, 441, 448), (48000, 60.0, 128, 128)]
+        {
             let (out, rx, errs) = run(rate, ppm, ib, ob, 60.0);
             assert_eq!(rx.resyncs, 0, "{rate} {ppm}");
             assert!((rx.drift_ppm() - ppm).abs() < 25.0, "{ppm} vs {}", rx.drift_ppm());
@@ -318,7 +366,10 @@ mod tests {
             let turn = turn.min(std::f64::consts::TAU - turn);
             assert!(turn < 1.4, "{rate} {ppm}: {turn} rad (0.5 ms)");
             // No clicks: a 440 Hz sine never moves faster than this between samples.
-            let step = out[SAMPLE_RATE as usize..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+            let step = out[SAMPLE_RATE as usize..]
+                .windows(2)
+                .map(|w| (w[1] - w[0]).abs())
+                .fold(0.0, f32::max);
             assert!(step < 0.062, "{step}");
         }
     }

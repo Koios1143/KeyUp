@@ -3,7 +3,7 @@
 
 use crate::{
     formats::limits::MAX_LINES,
-    text::{class, convert_chinese, fold, is_han, is_kana, ChineseScript, Class},
+    text::{ChineseScript, Class, class, convert_chinese, fold, is_han, is_kana},
     types::{RawLine, RawLyrics, RawSection, RubySpan, SyncLevel},
 };
 use kara_core::SectionKind;
@@ -32,8 +32,14 @@ re!(
     작사|작곡|편곡|프로듀서|보컬|믹싱|마스터링|녹음|기타"
 );
 re!(KEY_VALUE, r"^\s*(?:[\[【(（]\s*)?([^:：]{1,48}?)\s*[:：]\s*(.*)$");
-re!(BY, r"(?i)^\s*(lyrics?|music|words|written|composed|arranged|produced|mixed|mastered|recorded|performed|translated|subtitles?|lrc|vocals?|song)(\s*(?:and|&|/|,)\s*\w+)*\s+by\b[\s:：]*(.+)$");
-re!(HEAD_CREDIT, r"^\s*(作词|作曲|编曲|词曲|填词|演唱|原唱|制作人|作词作曲|작사|작곡|편곡)\s*[ 　/／]\s*\S.{0,40}$");
+re!(
+    BY,
+    r"(?i)^\s*(lyrics?|music|words|written|composed|arranged|produced|mixed|mastered|recorded|performed|translated|subtitles?|lrc|vocals?|song)(\s*(?:and|&|/|,)\s*\w+)*\s+by\b[\s:：]*(.+)$"
+);
+re!(
+    HEAD_CREDIT,
+    r"^\s*(作词|作曲|编曲|词曲|填词|演唱|原唱|制作人|作词作曲|작사|작곡|편곡)\s*[ 　/／]\s*\S.{0,40}$"
+);
 re!(
     REMARK,
     r"(?ix)
@@ -42,10 +48,19 @@ re!(
     (中文)?歌词翻译|字幕(组|志愿者|由)|^\s*\d+\ contributors?"
 );
 // Songs say these as well, so they count only before the first line and at the very end.
-re!(EDGE_REMARK, r"(?ix)著作权|歌词来自|歌词由|微信|扫码|点赞|订阅|see\ .{2,40}\ live|get\ tickets|you\ might\ also\ like|^\W*embed\W*$|^\W*(the\ )?(end|fin|完)\W*$");
+re!(
+    EDGE_REMARK,
+    r"(?ix)著作权|歌词来自|歌词由|微信|扫码|点赞|订阅|see\ .{2,40}\ live|get\ tickets|you\ might\ also\ like|^\W*embed\W*$|^\W*(the\ )?(end|fin|完)\W*$"
+);
 // "他對著鋼琴說：別走" is a line, not the name of a pianist.
-re!(SPEECH, r"(?i)(说|道|问|喊|讲|想|答|叫|唱着|听见|听到)$|\b(said|says?|told|tells?|asked|asks?|sang|sings?|whispers?|whispered)\b|\b(i|you|he|she|we|they)\b|[我你他她]");
-re!(INSTRUMENTAL, r"(?i)纯音乐.{0,3}(请欣赏)?|没有填词|^\W*(instrumental|off\s*vocal|歌なし|インスト(ゥルメンタル)?)\W*$|此歌曲为.{0,4}无歌词");
+re!(
+    SPEECH,
+    r"(?i)(说|道|问|喊|讲|想|答|叫|唱着|听见|听到)$|\b(said|says?|told|tells?|asked|asks?|sang|sings?|whispers?|whispered)\b|\b(i|you|he|she|we|they)\b|[我你他她]"
+);
+re!(
+    INSTRUMENTAL,
+    r"(?i)纯音乐.{0,3}(请欣赏)?|没有填词|^\W*(instrumental|off\s*vocal|歌なし|インスト(ゥルメンタル)?)\W*$|此歌曲为.{0,4}无歌词"
+);
 re!(
     SECTION,
     r"(?ix)^\s*
@@ -61,7 +76,10 @@ re!(
     (?P<colon>[:：])?\s*
     (?P<close>[\]】)）〕>＞*])?\s*$"
 );
-re!(REPEAT, r"(?i)^\W*(repeat(\s+(from|to))?(\s*(\*|※|#|\w+(\s+\d)?))?|(※|\*|#|△|☆)?\s*(くり返し|繰り返し|重复|反复|반복)(\s*\S{1,8})?)\W*$");
+re!(
+    REPEAT,
+    r"(?i)^\W*(repeat(\s+(from|to))?(\s*(\*|※|#|\w+(\s+\d)?))?|(※|\*|#|△|☆)?\s*(くり返し|繰り返し|重复|反复|반복)(\s*\S{1,8})?)\W*$"
+);
 re!(TIMES, r"(?i)[\s　]*[\(（\[]?\s*(?:repeat\s*)?[x×＊*]\s*([2-8])\s*[\)）\]]?\s*$");
 re!(DECOR, r"^[\s♪♫♬～~*＊※☆★\-—–=_.…·•、。,|/\\#△▲◆◇○●]*$");
 
@@ -98,7 +116,10 @@ pub fn credit(line: &str) -> Option<(String, String)> {
         && (c[2].chars().any(is_han) || c[2].split_whitespace().count() <= 12)
     {
         let o = KEY_VALUE.captures(line)?;
-        return Some((o[1].trim().to_string(), o[2].trim().trim_end_matches([')', '）', '】', ']']).to_string()));
+        return Some((
+            o[1].trim().to_string(),
+            o[2].trim().trim_end_matches([')', '）', '】', ']']).to_string(),
+        ));
     }
     BY.captures(line).map(|c| (c[1].to_string(), c[3].trim().to_string()))
 }
@@ -115,13 +136,19 @@ pub fn clean(raw: &mut RawLyrics) {
             && let Some(t) = raw.lines[i].start_ms
         {
             let p = &mut raw.lines[i - 1];
-            if p.end_ms.is_none_or(|e| e > t) && p.start_ms.is_some_and(|s| s < t) && p.words.is_empty() {
+            if p.end_ms.is_none_or(|e| e > t)
+                && p.start_ms.is_some_and(|s| s < t)
+                && p.words.is_empty()
+            {
                 p.end_ms = Some(t);
             }
         }
     }
     let total = raw.lines.len();
-    let (title, artist) = (raw.title.as_deref().map(fold).unwrap_or_default(), raw.artist.as_deref().map(fold).unwrap_or_default());
+    let (title, artist) = (
+        raw.title.as_deref().map(fold).unwrap_or_default(),
+        raw.artist.as_deref().map(fold).unwrap_or_default(),
+    );
     let mut out: Vec<RawLine> = Vec::with_capacity(total);
     let mut section_singer: Option<String> = None;
     let old_sections = std::mem::take(&mut raw.sections);
@@ -147,9 +174,31 @@ pub fn clean(raw: &mut RawLyrics) {
         if let Some(c) = SECTION.captures(&simp) {
             let bracket = c.name("open").is_some() && c.name("close").is_some();
             let label = c.name("label").map_or("", |m| m.as_str());
-            let plain_ok = c.name("num").is_some() || c.name("colon").is_some() || c.name("who").is_some() || !matches!(label.to_lowercase().as_str(), "hook" | "bridge" | "break" | "drop" | "solo" | "rap" | "breakdown" | "coda" | "台词" | "랩");
+            let plain_ok = c.name("num").is_some()
+                || c.name("colon").is_some()
+                || c.name("who").is_some()
+                || !matches!(
+                    label.to_lowercase().as_str(),
+                    "hook"
+                        | "bridge"
+                        | "break"
+                        | "drop"
+                        | "solo"
+                        | "rap"
+                        | "breakdown"
+                        | "coda"
+                        | "台词"
+                        | "랩"
+                );
             if bracket || (plain_ok && c.name("open").is_none()) {
-                raw.sections.push(RawSection { kind: section_kind(label), label: text.trim_matches(|c: char| "[]【】()（）〔〕<>＜＞*".contains(c)).trim().to_string(), line: out.len() });
+                raw.sections.push(RawSection {
+                    kind: section_kind(label),
+                    label: text
+                        .trim_matches(|c: char| "[]【】()（）〔〕<>＜＞*".contains(c))
+                        .trim()
+                        .to_string(),
+                    line: out.len(),
+                });
                 section_singer = c.name("name").map(|m| m.as_str().trim().to_string());
                 continue;
             }
@@ -167,14 +216,25 @@ pub fn clean(raw: &mut RawLyrics) {
             raw.meta("credit", text);
             continue;
         }
-        if REMARK.is_match(&simp) || (!sung_yet && idx < 12 || idx + 4 >= total) && EDGE_REMARK.is_match(&simp) {
+        if REMARK.is_match(&simp)
+            || (!sung_yet && idx < 12 || idx + 4 >= total) && EDGE_REMARK.is_match(&simp)
+        {
             raw.meta("remark", text);
             continue;
         }
         if head && !title.is_empty() {
             let f = fold(&text);
-            let is_title = f == title && raw.sync != SyncLevel::None && line.start_ms.is_some_and(|s| s < 1000);
-            if is_title || (f.contains(&title) && !artist.is_empty() && artist.split([' ', '/', '&']).any(|a| a.chars().count() > 1 && f.contains(a)) && text.contains(['-', '–', '—', '/'])) {
+            let is_title = f == title
+                && raw.sync != SyncLevel::None
+                && line.start_ms.is_some_and(|s| s < 1000);
+            if is_title
+                || (f.contains(&title)
+                    && !artist.is_empty()
+                    && artist
+                        .split([' ', '/', '&'])
+                        .any(|a| a.chars().count() > 1 && f.contains(a))
+                    && text.contains(['-', '–', '—', '/']))
+            {
                 raw.meta("heading", text);
                 continue;
             }
@@ -205,7 +265,10 @@ pub fn clean(raw: &mut RawLyrics) {
         }
     }
     moved.push(Some(out.len()));
-    raw.sections.extend(old_sections.into_iter().map(|s| RawSection { line: moved.get(s.line).copied().flatten().unwrap_or(out.len()), ..s }));
+    raw.sections.extend(old_sections.into_iter().map(|s| RawSection {
+        line: moved.get(s.line).copied().flatten().unwrap_or(out.len()),
+        ..s
+    }));
     raw.sections.sort_by_key(|s| s.line);
     raw.lines = out;
 }
@@ -215,13 +278,19 @@ fn extract_rubies(line: &mut RawLine) {
     let mut from = 0;
     loop {
         let cs: Vec<char> = line.text.chars().collect();
-        let Some(open) = (from..cs.len()).find(|&i| matches!(cs[i], '(' | '（' | '《')) else { return };
-        let Some(close) = (open + 1..cs.len()).find(|&i| matches!(cs[i], ')' | '）' | '》')) else { return };
+        let Some(open) = (from..cs.len()).find(|&i| matches!(cs[i], '(' | '（' | '《')) else {
+            return;
+        };
+        let Some(close) = (open + 1..cs.len()).find(|&i| matches!(cs[i], ')' | '）' | '》'))
+        else {
+            return;
+        };
         from = open + 1;
         let inner = &cs[open + 1..close];
         let base = (0..open).rev().take_while(|&i| is_han(cs[i])).count();
         let kana = !inner.is_empty() && inner.iter().all(|&c| is_kana(c));
-        let vocalise = inner.len() >= 2 && inner.iter().all(|&c| c == inner[0] || c == 'ー' || c == 'っ');
+        let vocalise =
+            inner.len() >= 2 && inner.iter().all(|&c| c == inner[0] || c == 'ー' || c == 'っ');
         if base == 0 || !kana || vocalise || inner.len() > base * 5 {
             continue;
         }
@@ -231,7 +300,11 @@ fn extract_rubies(line: &mut RawLine) {
             .rev()
             .find(|&n| {
                 let s: String = cs[open - n..open].iter().collect();
-                crate::readings::ja::analyze(&cs[open.saturating_sub(24)..open].iter().collect::<String>()).last().is_some_and(|w| w.surface == s)
+                crate::readings::ja::analyze(
+                    &cs[open.saturating_sub(24)..open].iter().collect::<String>(),
+                )
+                .last()
+                .is_some_and(|w| w.surface == s)
             })
             .unwrap_or(base.min(4));
         line.remove(open, close + 1);
@@ -251,22 +324,38 @@ mod tests {
     use crate::types::RawLine;
 
     fn cleaned(text: &str) -> RawLyrics {
-        let mut r = RawLyrics { title: Some("測試歌".into()), artist: Some("某歌手".into()), lines: text.lines().map(RawLine::text).collect(), ..Default::default() };
+        let mut r = RawLyrics {
+            title: Some("測試歌".into()),
+            artist: Some("某歌手".into()),
+            lines: text.lines().map(RawLine::text).collect(),
+            ..Default::default()
+        };
         clean(&mut r);
         r
     }
     #[test]
     fn rows_of_names_are_no_lyrics() {
-        let mut r = RawLyrics { lines: vec![RawLine::text(r#"{"t":-1,"c":[{"tx":"作曲: "},{"tx":"某人"}]}"#), RawLine::text(r#"{"t":0,"c":[{"tx":"编曲: "},{"tx":"某人"}]}"#)], ..Default::default() };
+        let mut r = RawLyrics {
+            lines: vec![
+                RawLine::text(r#"{"t":-1,"c":[{"tx":"作曲: "},{"tx":"某人"}]}"#),
+                RawLine::text(r#"{"t":0,"c":[{"tx":"编曲: "},{"tx":"某人"}]}"#),
+            ],
+            ..Default::default()
+        };
         clean(&mut r);
         assert!(r.lines.is_empty() && r.metadata["credit:作曲"] == ["某人"], "{r:?}");
     }
     #[test]
     fn strips_credits_and_sections() {
-        let r = cleaned("測試歌 - 某歌手\n作詞：甲\n作曲 : 乙\n编曲/制作人：丙\nLyrics by: Someone\nMixing Engineer: Foo\n[Verse 1]\n風吹過窗邊\n[Chorus: 甲 & 乙]\n一起唱吧\n間奏\n(Repeat Chorus)\nla la la (x2)\n未经许可，不得翻唱或使用\nBass: Bar");
+        let r = cleaned(
+            "測試歌 - 某歌手\n作詞：甲\n作曲 : 乙\n编曲/制作人：丙\nLyrics by: Someone\nMixing Engineer: Foo\n[Verse 1]\n風吹過窗邊\n[Chorus: 甲 & 乙]\n一起唱吧\n間奏\n(Repeat Chorus)\nla la la (x2)\n未经许可，不得翻唱或使用\nBass: Bar",
+        );
         let t: Vec<_> = r.lines.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(t, ["風吹過窗邊", "一起唱吧", "la la la", "la la la"]);
-        assert_eq!(r.sections.iter().map(|s| (s.kind, s.line)).collect::<Vec<_>>(), [(SectionKind::Verse, 0), (SectionKind::Chorus, 1), (SectionKind::Solo, 2)]);
+        assert_eq!(
+            r.sections.iter().map(|s| (s.kind, s.line)).collect::<Vec<_>>(),
+            [(SectionKind::Verse, 0), (SectionKind::Chorus, 1), (SectionKind::Solo, 2)]
+        );
         assert_eq!(r.lines[1].singer.as_deref(), Some("甲 & 乙"));
         assert!(r.metadata.keys().filter(|k| k.starts_with("credit:")).count() >= 5);
     }
@@ -275,15 +364,21 @@ mod tests {
         let src = "他說：別再等了\n歌聲飄過長街\nI said: hold on to me\nbridge over the river\nmusic plays all night\n我們的歌\n词不达意";
         assert_eq!(cleaned(src).lines.len(), 7);
     }
-    /// Words of adverts and notices are ordinary words too. Alone they count only where notices stand.
+    /// Words of adverts and notices are ordinary words too. Alone they count only where notices
+    /// stand.
     #[test]
     fn remark_words_inside_a_song() {
         let song = "窗外的燈一盞一盞熄滅\n你的微信頭像還是那片海\n我在訂閱別人的快樂\n沒有人替我點讚\n掃碼付了兩杯咖啡\nI see you singing live tonight\nyou might also like the rain\nembed\nThe End\n他對著鋼琴說：別走\nThe music said: stay a while\n街角又換了招牌\n最後一班車開走\n剩下我和影子";
         let r = cleaned(song);
         assert_eq!(r.lines.len(), song.lines().count(), "{:?}", r.metadata);
         // The same at the ends, and what no song says, anywhere.
-        let r = cleaned("歌词来自网络\n微信公众号：某某\n風吹過窗邊\n關注某某公眾號獲取更多\n一起唱吧\n街角又換了招牌\n未经许可，不得翻唱或使用\n最後一班車開走\n剩下我和影子\n點讚訂閱不迷路\nEND\nYou might also like\n12Embed");
-        assert_eq!(r.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(), ["風吹過窗邊", "一起唱吧", "街角又換了招牌", "最後一班車開走", "剩下我和影子"]);
+        let r = cleaned(
+            "歌词来自网络\n微信公众号：某某\n風吹過窗邊\n關注某某公眾號獲取更多\n一起唱吧\n街角又換了招牌\n未经许可，不得翻唱或使用\n最後一班車開走\n剩下我和影子\n點讚訂閱不迷路\nEND\nYou might also like\n12Embed",
+        );
+        assert_eq!(
+            r.lines.iter().map(|l| l.text.as_str()).collect::<Vec<_>>(),
+            ["風吹過窗邊", "一起唱吧", "街角又換了招牌", "最後一班車開走", "剩下我和影子"]
+        );
     }
     #[test]
     fn inline_readings() {

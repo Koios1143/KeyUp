@@ -3,27 +3,30 @@ import type { CandidateRef } from "./CandidateRef";
 import type { Lang } from "./Lang";
 
 /**
- * POST /imports/{id}/confirm 與 POST /songs/{id}/fix。沒有的欄位代表維持目前的內容；全部沒有代表都正確。
- * `lyrics` 與 `candidate` 只能擇一。目前沒有歌名或歌手時，這兩個欄位要填。
+ * POST /imports/{id}/confirm and POST /songs/{id}/fix. A missing field means keep the current
+ * content; all missing means everything is correct. Only one of `lyrics` and `candidate` may
+ * be given. When there is currently no title or artist, these two fields must be filled in.
  */
 export type ConfirmRequest = { title?: string | null, 
 /**
- * 空字串代表沒有歌手。
+ * Empty string means no artist.
  */
 artist?: string | null, lang?: Lang | null, 
 /**
- * 純文字或 LRC。
+ * Plain text or LRC.
  */
 lyrics?: string | null, candidate?: CandidateRef | null, 
 /**
- * 只用在 `/fix`：舞台要不要隱藏歌詞。換另一份歌詞時會自動恢復顯示。
+ * `/fix` only: whether the stage should hide the lyrics. Display is restored automatically
+ * when switching to other lyrics.
  */
 hide_lyrics?: boolean | null, 
 /**
- * 只用在 `/fix`：歌正在唱也立刻換上，不等唱完。接力中的歌除外。
+ * `/fix` only: swap in immediately even while the song is being sung, without waiting for
+ * it to end. Does not apply to songs in a relay.
  */
 now: boolean, 
 /**
- * 只用在 `/fix`：同意失去手動修正過的歌詞。
+ * `/fix` only: agree to lose lyrics edited by hand.
  */
 discard_edits: boolean, };

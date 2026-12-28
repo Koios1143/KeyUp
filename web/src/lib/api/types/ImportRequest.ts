@@ -5,38 +5,43 @@ import type { Lang } from "./Lang";
 
 export type ImportRequest = { source: ImportSource, title?: string | null, artist?: string | null, lang?: Lang | null, keep_video?: boolean | null, 
 /**
- * 使用者直接提供的歌詞（純文字或 LRC）。
+ * Lyrics provided directly by the user (plain text or LRC).
  */
 lyrics?: string | null, 
 /**
- * 完成分離後自動加入這個房間的待唱清單。
+ * Add to this room's queue automatically after separation finishes.
  */
 enqueue_room?: string | null, 
 /**
- * 同時加入這張歌單。
+ * Also add to this playlist.
  */
 playlist_id?: string | null, mode: ImportMode, 
 /**
- * 一次性：唱完後自動刪除。
+ * One-time: deleted automatically after it has been sung.
  */
 temporary: boolean, 
 /**
- * 替房間點的歌：沒有人守在匯入頁，所以缺少模型時不停下來等。伺服器依 `enqueue_room` 填寫，用戶端不必送。
+ * A song requested for a room: nobody is watching the import page, so it does not stop to
+ * wait when models are missing. The server fills this in from `enqueue_room`; clients do
+ * not need to send it.
  */
 for_room: boolean, 
 /**
- * 超過這個長度（分鐘）就不下載。伺服器依派對規則與送出的人填寫，用戶端送的不採用。
+ * Do not download anything longer than this (minutes). The server fills it in from the
+ * party rules and the sender; a value sent by a client is ignored.
  */
 max_minutes?: number | null, 
 /**
- * 搜尋結果寫的長度，下載前先顯示在待唱清單。
+ * The length given in the search result, shown in the queue before downloading.
  */
 duration_ms?: number | null, 
 /**
- * 搜尋結果寫的歌名。只在下載前顯示，不影響辨識歌名；確定的歌名用 `title`。
+ * The title given in the search result. Only shown before downloading and does not affect
+ * title recognition; use `title` for a confirmed title.
  */
 shown_title?: string | null, 
 /**
- * 替房間點的一次性歌曲，唱完後留在曲庫。不能匯入到曲庫的人送的不採用。
+ * A one-time song requested for a room that stays in the library after it has been sung.
+ * Ignored when sent by someone who cannot import into the library.
  */
 keep?: boolean | null, };

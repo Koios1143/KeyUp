@@ -25,7 +25,9 @@ LANGS = ("zh", "yue", "nan", "ja", "ko", "en", "other")
 # Sentences recognisers invent for music without words. Compared without spaces and punctuation.
 _INVENTED = re.compile(
     r"(字幕(由|by|製作|制作|志愿者|志願者|組|组)|请不吝点赞|請不吝點贊|訂閱轉發|订阅转发|明镜与点点|谢谢观看|謝謝觀看|感謝觀看|感谢观看|ご視聴ありがとうございました|チャンネル登録|시청해주셔서감사합니다|구독과좋아요"
-    r"|mbc뉴스|thankyouforwatching|thanksforwatching|subtitlesby|amaraorg|pleasesubscribe|likeandsubscribe)", re.I)
+    r"|mbc뉴스|thankyouforwatching|thanksforwatching|subtitlesby|amaraorg|pleasesubscribe|likeandsubscribe)",
+    re.I,
+)
 
 
 def squash(s: str) -> str:
@@ -80,7 +82,13 @@ def transcribe(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         pieces = _halves(act, a, b) if b - a > 6000 else [(a, b)]
         kept = 0
         if why != "empty" or voiced[i] > 1500:
-            again = _batches(asr, mid, [x[c * SR // 1000 : d * SR // 1000] for c, d in pieces], lang, ctx.sub(0.7, 0.7))
+            again = _batches(
+                asr,
+                mid,
+                [x[c * SR // 1000 : d * SR // 1000] for c, d in pieces],
+                lang,
+                ctx.sub(0.7, 0.7),
+            )
             for (c, d), g in zip(pieces, again):
                 if implausible(g, int(act.on[c // 10 : d // 10].sum()) * 10) is None:
                     result.append((c, d, g))
@@ -126,7 +134,11 @@ def _batches(asr, mid: str, clips: list[np.ndarray], lang, ctx: Ctx) -> list[Hea
 def _timed(rt: Runtime, p: dict, x, act: Activity, result, main: str, ctx: Ctx) -> list[dict]:
     """Token times: the recogniser's own, else a CTC model if one is installed, else an estimate."""
     want = [i for i, (_, _, h) in enumerate(result) if len(h.spans) != len(text.tokenize(h.text))]
-    times: dict[int, list[tuple[int, int, float]]] = {i: [(a + s, a + e, c) for s, e, c in h.spans] for i, (a, b, h) in enumerate(result) if i not in want}
+    times: dict[int, list[tuple[int, int, float]]] = {
+        i: [(a + s, a + e, c) for s, e, c in h.spans]
+        for i, (a, b, h) in enumerate(result)
+        if i not in want
+    }
     if want:
         try:
             got = _by_aligner(rt, p, x, act, [result[i] for i in want], main, ctx)
@@ -154,7 +166,16 @@ def _by_aligner(rt, p, x, act, items, main, ctx) -> list[list[tuple[int, int, fl
     require(options[0])
     net = load_aligner(rt, main, p, ctx, options[0])
     logp = net.emissions(x, ctx.sub(0.78, 0.97))
-    lines = [{"id": i, "tokens": [w for w, _, _ in text.tokenize(h.text)], "start_ms": a, "end_ms": b, "lang": h.lang or main} for i, (a, b, h) in enumerate(items)]
+    lines = [
+        {
+            "id": i,
+            "tokens": [w for w, _, _ in text.tokenize(h.text)],
+            "start_ms": a,
+            "end_ms": b,
+            "lang": h.lang or main,
+        }
+        for i, (a, b, h) in enumerate(items)
+    ]
     res = place(net, logp, act, lines, main, ctx, trust=True)
     return [[(t["start_ms"], t["end_ms"], t["confidence"]) for t in line["tokens"]] for line in res]
 
@@ -181,16 +202,39 @@ def _lines(h: Heard, times: list[tuple[int, int, float]], act: Activity, main: s
         rest = int((~silent).sum()) * 10 if len(silent) else 0
         mark = bool(re.search(r"[,.!?;:，。！？；：、…\n]", h.text[toks[i - 1][2] : toks[i][1]]))
         length = times[i][0] - times[start][0]
-        if rest >= 700 or (mark and (rest >= 150 or gap >= 400 or length >= 3500)) or (length >= 9000 and (rest >= 100 or gap >= 250)):
+        if (
+            rest >= 700
+            or (mark and (rest >= 150 or gap >= 400 or length >= 3500))
+            or (length >= 9000 and (rest >= 100 or gap >= 250))
+        ):
             cuts.append(i)
             start = i
     out = []
     for a, b in zip([0, *cuts], [*cuts, len(toks)]):
         if a == b:
             continue
-        s = h.text[toks[a][1] : toks[b][1] if b < len(toks) else len(h.text)].strip(" ,.，。、;；:：")
-        tokens = [{"text": toks[i][0], "start_ms": times[i][0], "end_ms": times[i][1], "confidence": round(times[i][2] * h.confidence, 3)} for i in range(a, b)]
+        s = h.text[toks[a][1] : toks[b][1] if b < len(toks) else len(h.text)].strip(
+            " ,.，。、;；:："
+        )
+        tokens = [
+            {
+                "text": toks[i][0],
+                "start_ms": times[i][0],
+                "end_ms": times[i][1],
+                "confidence": round(times[i][2] * h.confidence, 3),
+            }
+            for i in range(a, b)
+        ]
         for t, n in zip(tokens, tokens[1:]):
             t["end_ms"] = max(t["start_ms"], min(t["end_ms"], n["start_ms"]))
-        out.append({"start_ms": tokens[0]["start_ms"], "end_ms": tokens[-1]["end_ms"], "text": s, "tokens": tokens, "lang": h.lang or main, "confidence": round(h.confidence, 3)})
+        out.append(
+            {
+                "start_ms": tokens[0]["start_ms"],
+                "end_ms": tokens[-1]["end_ms"],
+                "text": s,
+                "tokens": tokens,
+                "lang": h.lang or main,
+                "confidence": round(h.confidence, 3),
+            }
+        )
     return out

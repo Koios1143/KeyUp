@@ -98,7 +98,9 @@ impl RealFft {
             let step = h / size;
             for chunk in z.chunks_exact_mut(size) {
                 let (lo, hi) = chunk.split_at_mut(size / 2);
-                for ((a, b), w) in lo.iter_mut().zip(hi.iter_mut()).zip(self.tw.iter().step_by(step)) {
+                for ((a, b), w) in
+                    lo.iter_mut().zip(hi.iter_mut()).zip(self.tw.iter().step_by(step))
+                {
                     let t = *b * *w;
                     *b = *a - t;
                     *a += t;
@@ -159,7 +161,8 @@ mod tests {
     #[test]
     fn matches_naive_dft_and_inverts() {
         for n in [4usize, 8, 64, 256] {
-            let x: Vec<f32> = (0..n).map(|i| ((i * i * 7 + 3 * i) % 17) as f32 / 8.0 - 1.0).collect();
+            let x: Vec<f32> =
+                (0..n).map(|i| ((i * i * 7 + 3 * i) % 17) as f32 / 8.0 - 1.0).collect();
             let fft = RealFft::new(n);
             assert_eq!(fft.len(), n);
             let mut s = vec![C32::ZERO; fft.bins()];
@@ -171,7 +174,10 @@ mod tests {
                     re += *v as f64 * a.cos();
                     im += *v as f64 * a.sin();
                 }
-                assert!((bin.re as f64 - re).abs() < 1e-3 && (bin.im as f64 - im).abs() < 1e-3, "n={n} k={k}");
+                assert!(
+                    (bin.re as f64 - re).abs() < 1e-3 && (bin.im as f64 - im).abs() < 1e-3,
+                    "n={n} k={k}"
+                );
             }
             let mut y = vec![0.0; n];
             fft.inverse(&mut s, &mut y);

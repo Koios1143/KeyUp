@@ -3,6 +3,6 @@ import type { Lang } from "./Lang";
 import type { ModelTier } from "./ModelTier";
 
 /**
- * 估算下載內容用的選擇。沒給的欄位用目前的設定。
+ * The selection used to estimate the downloads. Fields not given use the current settings.
  */
 export type PlanRequest = { tier?: ModelTier | null, languages?: Array<Lang> | null, overrides?: { [key in string]: string } | null, split_backing?: boolean | null, read_titles?: boolean | null, };

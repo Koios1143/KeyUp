@@ -24,16 +24,18 @@ from .voices import HOP_MS, _level, _pitch, _spots, _sung
 log = logging.getLogger("kara.duet")
 FPS = 1000 // HOP_MS
 
-# Share of the sung time of an excerpt of the lead (without harmonies) with two different notes. Two women: 0.23, 0.12, 0.08 in
-# the best three of twelve excerpts; a man and a woman 0.69, 0.61, 0.59. Of eleven other songs one had 0.34 and then 0.05,
-# one 0.15 and 0.05, the rest at most 0.07. With all vocals instead of the lead, harmonies look the same as a second singer.
+# Share of the sung time of an excerpt of the lead (without harmonies) with two different notes. Two
+# women: 0.23, 0.12, 0.08 in the best three of twelve excerpts; a man and a woman 0.69, 0.61, 0.59.
+# Of eleven other songs one had 0.34 and then 0.05, one 0.15 and 0.05, the rest at most 0.07. With
+# all vocals instead of the lead, harmonies look the same as a second singer.
 PAIR, PAIR_TWICE = 0.18, 0.10
 # Where two lines of the lyrics are sung at the same time, a single excerpt is enough.
 PAIR_TOLD = 0.08
 
 SILENT_S = 6.0  # a voice that pauses for longer is not heard twice within one chunk
 FIT = 0.25  # the other order must be worse by this part of the energy
-# Of blocks of 8 s of two women, 54 % were nearer to the right voice, 2 % clearly so; of a man and a woman all, 71 % clearly.
+# Of blocks of 8 s of two women, 54 % were nearer to the right voice, 2 % clearly so; of a man and a
+# woman all, 71 % clearly.
 ALIKE = 0.4
 
 
@@ -43,7 +45,13 @@ def together(mix: np.ndarray, one: np.ndarray, two: np.ndarray) -> float:
     p, q = (_pitch(v)[: len(x)] for v in (one, two))
     apart, sung = np.abs(p - q), _sung(x)
     # An octave or a twelfth is more likely an overtone.
-    own = (np.minimum(a, b) > x - 10) & (p > 0) & (q > 0) & (apart > 1.5) & (np.abs(apart[:, None] - np.array([12, 19, 24])) > 0.7).all(axis=1)
+    own = (
+        (np.minimum(a, b) > x - 10)
+        & (p > 0)
+        & (q > 0)
+        & (apart > 1.5)
+        & (np.abs(apart[:, None] - np.array([12, 19, 24])) > 0.7).all(axis=1)
+    )
     return float((own & sung).sum() / max(sung.sum(), 3 * FPS))
 
 
@@ -85,7 +93,9 @@ def split(net, x: np.ndarray, ctx: Ctx) -> tuple[np.ndarray, list[int]]:
         a, b = max(pos, 0), min(pos + c, n)
         piece = x[:, a:b]
         if np.abs(piece).max() > 1e-5:
-            piece = np.pad(piece, ((0, 0), (a - pos, pos + c - b)), mode="reflect" if b - a > 1 else "edge")
+            piece = np.pad(
+                piece, ((0, 0), (a - pos, pos + c - b)), mode="reflect" if b - a > 1 else "edge"
+            )
             try:
                 y = net._run(piece, ctx, a / n, b / n)[:, a - pos : b - pos]
             except Exception as e:
@@ -93,7 +103,9 @@ def split(net, x: np.ndarray, ctx: Ctx) -> tuple[np.ndarray, list[int]]:
                 Runtime.trim()
                 pos = max(pos, -(ladder.size // 2))
                 continue
-            win = (np.sin(np.pi * (np.arange(c, dtype=np.float32) + 0.5) / c) ** 2 + 1e-6)[a - pos : b - pos]
+            win = (np.sin(np.pi * (np.arange(c, dtype=np.float32) + 0.5) / c) ** 2 + 1e-6)[
+                a - pos : b - pos
+            ]
             known = weight[a:b] > 1e-3
             if known.any():
                 turned, sure = _turned(out[:, a:b][:, known] / weight[a:b][known], y[:, known])
@@ -113,7 +125,14 @@ def _timbre(v: np.ndarray, frames: np.ndarray) -> np.ndarray:
     w = 4096
     f = np.fft.rfftfreq(w, 1 / SR)
     edges = 700 * (10 ** (np.linspace(230, 2950, 34) / 2595) - 1)[:, None]
-    bank = np.clip(np.minimum((f - edges[:-2]) / (edges[1:-1] - edges[:-2]), (edges[2:] - f) / (edges[2:] - edges[1:-1])), 0, None).astype(np.float32)
+    bank = np.clip(
+        np.minimum(
+            (f - edges[:-2]) / (edges[1:-1] - edges[:-2]),
+            (edges[2:] - f) / (edges[2:] - edges[1:-1]),
+        ),
+        0,
+        None,
+    ).astype(np.float32)
     dct = np.cos(np.pi * np.outer(np.arange(1, 14), (np.arange(32) + 0.5) / 32))
     x, win = np.pad(v.mean(axis=0), (w // 2, w)), np.hanning(w).astype(np.float32)
     at = np.flatnonzero(frames)
@@ -126,7 +145,10 @@ def _nearer(before: list[np.ndarray], after: list[np.ndarray]) -> float:
     """1: the voices follow in this order, -1: exchanged, near 0: no telling."""
     sd = np.concatenate(before + after).std(axis=0) + 1e-6
     a, b = ([v.mean(axis=0) / sd for v in side] for side in (before, after))
-    same, swap = (sum(float(((a[i] - b[j]) ** 2).sum()) for i, j in pairs) for pairs in (((0, 0), (1, 1)), ((0, 1), (1, 0))))
+    same, swap = (
+        sum(float(((a[i] - b[j]) ** 2).sum()) for i, j in pairs)
+        for pairs in (((0, 0), (1, 1)), ((0, 1), (1, 0)))
+    )
     return (swap - same) / (swap + same + 1e-9)
 
 
@@ -143,7 +165,10 @@ def follow(y: np.ndarray, loose: list[int]) -> list[int]:
     for cut, end in zip(sorted(cuts), [*sorted(cuts)[1:], on.shape[1]]):
         parts = [(start, cut), (cut, end)]
         if all(on[k, a:b].sum() >= 2 * FPS for a, b in parts for k in (0, 1)):
-            before, after = ([_timbre(y[2 * k : 2 * k + 2, a * hop : b * hop], on[k, a:b]) for k in (0, 1)] for a, b in parts)
+            before, after = (
+                [_timbre(y[2 * k : 2 * k + 2, a * hop : b * hop], on[k, a:b]) for k in (0, 1)]
+                for a, b in parts
+            )
             near = _nearer(before, after)
             if near <= -ALIKE:
                 y[:, cut * hop :] = y[[2, 3, 0, 1], cut * hop :]
@@ -170,7 +195,10 @@ def split_duet(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     ctx.progress(0.02)
     device = rt.device(model, p, ctx)
     net = rt.get(model, device, lambda d: _separator(model, d), ctx)
-    told = [int(np.clip(t * SR // 1000 - net.chunk // 2, 0, max(0, x.shape[1] - net.chunk))) for t in (p.get("spots") or [])[:8]]
+    told = [
+        int(np.clip(t * SR // 1000 - net.chunk // 2, 0, max(0, x.shape[1] - net.chunk)))
+        for t in (p.get("spots") or [])[:8]
+    ]
     shares = _listen(net, x, told, ctx.sub(0.03, 0.1)) if told else []
     if not is_pair(shares, True):
         shares += _listen(net, x, _spots(x, sung, net.chunk), ctx.sub(0.1, 0.2))
@@ -186,7 +214,14 @@ def split_duet(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     for name, stem in (("1", y[:2]), ("2", y[2:])):
         ctx.check()
-        audio.write_flac(out / f"voice-{name}.flac", fit_length(resample(stem, SR, audio.OUT_SR), n))
+        audio.write_flac(
+            out / f"voice-{name}.flac", fit_length(resample(stem, SR, audio.OUT_SR), n)
+        )
         files[name] = str(out / f"voice-{name}.flac")
     ctx.progress(1.0)
-    return {"files": files, "shares": np.round(shares, 3).tolist(), "breaks": [b * 1000 // SR for b in breaks], "model": model}
+    return {
+        "files": files,
+        "shares": np.round(shares, 3).tolist(),
+        "breaks": [b * 1000 // SR for b in breaks],
+        "model": model,
+    }

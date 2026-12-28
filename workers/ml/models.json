@@ -154,7 +154,7 @@
     },
     {
       "id": "htdemucs-ft-vocals",
-      "name": "HT-Demucs FT 人聲",
+      "name": "HT-Demucs FT vocals",
       "tasks": [
         "separation"
       ],

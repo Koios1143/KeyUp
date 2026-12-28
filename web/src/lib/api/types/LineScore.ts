@@ -4,10 +4,10 @@ import type { Tip } from "./Tip";
 
 export type LineScore = { line_id: string, score: number, judge: Judge, 
 /**
- * 正值偏高。
+ * Positive values are sharp.
  */
 cents_offset: number, 
 /**
- * 正值偏晚。
+ * Positive values are late.
  */
 timing_ms: number, tip: Tip, };

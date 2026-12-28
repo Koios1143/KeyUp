@@ -150,7 +150,9 @@ pub fn parse_auto(text: &str) -> Result<RawLyrics> {
 
 pub fn write(raw: &RawLyrics, format: LyricFormat) -> Result<String> {
     if !matches!(format, LyricFormat::Plain) && raw.lines.iter().any(|l| l.start_ms.is_none()) {
-        return Err(LyricsError::Unsupported("these lyrics have no timing; only plain text can be written".into()));
+        return Err(LyricsError::Unsupported(
+            "these lyrics have no timing; only plain text can be written".into(),
+        ));
     }
     Ok(match format {
         LyricFormat::Plain => raw.plain_text(),
@@ -180,32 +182,43 @@ pub fn export_chart(chart: &Chart, song: Option<&Song>, format: LyricFormat) -> 
     write(&raw, format)
 }
 
-/// Rows that start together, in the order of the file: in another language than the first ones they are translations,
-/// in the same one somebody sings against them. Judged over the whole file, as one short row says little.
+/// Rows that start together, in the order of the file: in another language than the first ones they
+/// are translations, in the same one somebody sings against them. Judged over the whole file, as
+/// one short row says little.
 fn join_rows(rows: Vec<RawLine>) -> Vec<RawLine> {
     let plain = |l: &RawLine| !l.background && !l.text.trim().is_empty();
     let mut place: Vec<usize> = Vec::with_capacity(rows.len());
     for (i, l) in rows.iter().enumerate() {
-        let below = i > 0 && plain(l) && plain(&rows[i - 1]) && l.start_ms.is_some() && l.start_ms == rows[i - 1].start_ms;
+        let below = i > 0
+            && plain(l)
+            && plain(&rows[i - 1])
+            && l.start_ms.is_some()
+            && l.start_ms == rows[i - 1].start_ms;
         // The voice of a duet has a name; its translations do not.
         let own_voice = below && l.part.is_some() && l.part != rows[i - 1 - (place[i - 1])].part;
         place.push(if below && !own_voice { place[i - 1] + 1 } else { 0 });
     }
     let most = place.iter().copied().max().unwrap_or(0);
-    let voice: Vec<bool> = (0..=most).map(|n| {
-        if n == 0 {
-            return false;
-        }
-        let (mut first, mut other) = (String::new(), String::new());
-        for (i, l) in rows.iter().enumerate().filter(|(i, l)| place[*i] == n && l.text != rows[i - n].text) {
-            for (s, t) in [(&mut first, &rows[i - n].text), (&mut other, &l.text)] {
-                s.push_str(t);
-                s.push('\n');
+    let voice: Vec<bool> = (0..=most)
+        .map(|n| {
+            if n == 0 {
+                return false;
             }
-        }
-        let (a, b) = (detect_language(&first).lang, detect_language(&other).lang);
-        a == b && a != Lang::Unknown
-    }).collect();
+            let (mut first, mut other) = (String::new(), String::new());
+            for (i, l) in rows
+                .iter()
+                .enumerate()
+                .filter(|(i, l)| place[*i] == n && l.text != rows[i - n].text)
+            {
+                for (s, t) in [(&mut first, &rows[i - n].text), (&mut other, &l.text)] {
+                    s.push_str(t);
+                    s.push('\n');
+                }
+            }
+            let (a, b) = (detect_language(&first).lang, detect_language(&other).lang);
+            a == b && a != Lang::Unknown
+        })
+        .collect();
     let mut out: Vec<RawLine> = Vec::with_capacity(rows.len());
     let mut first = 0;
     for (l, n) in rows.into_iter().zip(place) {
@@ -218,7 +231,10 @@ fn join_rows(rows: Vec<RawLine>) -> Vec<RawLine> {
         } else {
             let of = &mut out[first].translations;
             if of.len() < limits::MAX_TRANSLATIONS {
-                let key = match of.len() { 0 => "und".into(), k => format!("und-{k}") };
+                let key = match of.len() {
+                    0 => "und".into(),
+                    k => format!("und-{k}"),
+                };
                 of.insert(key, l.text);
             }
         }
@@ -227,7 +243,10 @@ fn join_rows(rows: Vec<RawLine>) -> Vec<RawLine> {
 }
 
 fn plain(text: &str) -> RawLyrics {
-    RawLyrics { lines: text.lines().map(str::trim).filter(|l| !l.is_empty()).map(RawLine::text).collect(), ..Default::default() }
+    RawLyrics {
+        lines: text.lines().map(str::trim).filter(|l| !l.is_empty()).map(RawLine::text).collect(),
+        ..Default::default()
+    }
 }
 
 /// Copies `other`'s text onto `raw` as a translation, matching lines by start time.
@@ -251,7 +270,12 @@ fn match_by_time(raw: &RawLyrics, other: &RawLyrics) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     for (i, l) in raw.lines.iter().enumerate() {
         let Some(s) = l.start_ms else { continue };
-        let near = other.lines.iter().enumerate().filter_map(|(j, o)| o.start_ms.map(|t| (t.abs_diff(s), j))).min();
+        let near = other
+            .lines
+            .iter()
+            .enumerate()
+            .filter_map(|(j, o)| o.start_ms.map(|t| (t.abs_diff(s), j)))
+            .min();
         if let Some((d, j)) = near
             && d <= 400
         {
@@ -282,7 +306,8 @@ pub(crate) fn parse_clock(s: &str) -> Option<u32> {
 
 /// `(minutes, seconds, fraction digits)` → milliseconds.
 pub(crate) fn tag_ms(m: &str, s: &str, frac: Option<&str>) -> Option<u32> {
-    let base = m.parse::<u32>().ok()?.checked_mul(60)?.checked_add(s.parse().ok()?)?.checked_mul(1000)?;
+    let base =
+        m.parse::<u32>().ok()?.checked_mul(60)?.checked_add(s.parse().ok()?)?.checked_mul(1000)?;
     let f = match frac {
         Some(f) if !f.is_empty() => f.parse::<u32>().ok()? * 10u32.pow(3 - f.len().min(3) as u32),
         _ => 0,
@@ -301,7 +326,12 @@ pub(crate) fn lrc_clock(ms: u32) -> String {
 pub(crate) fn words_of(l: &RawLine) -> Vec<RawWord> {
     if l.words.is_empty() {
         let s = l.start_ms.unwrap_or(0);
-        vec![RawWord { text: l.text.clone(), start_ms: s, end_ms: l.end_ms.unwrap_or(s), ..Default::default() }]
+        vec![RawWord {
+            text: l.text.clone(),
+            start_ms: s,
+            end_ms: l.end_ms.unwrap_or(s),
+            ..Default::default()
+        }]
     } else {
         l.words.clone()
     }
@@ -376,7 +406,11 @@ pub(crate) fn line_tag(line: &str) -> Option<(u32, u32, &str)> {
 
 /// Header lines `[key:value]`; returns false when the line is something else.
 pub(crate) fn header_line(raw: &mut RawLyrics, line: &str) -> bool {
-    let Some((k, v)) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).and_then(|l| l.split_once(':')) else { return false };
+    let Some((k, v)) =
+        line.strip_prefix('[').and_then(|l| l.strip_suffix(']')).and_then(|l| l.split_once(':'))
+    else {
+        return false;
+    };
     if k.chars().any(|c| class(c) == Class::Digit) {
         return false;
     }
@@ -396,17 +430,31 @@ pub(crate) mod testkit {
     }
     /// Original text written for these tests.
     pub fn sample() -> RawLyrics {
-        let mut a = RawLine::from_words(vec![w("風", 1000, 1400), w("吹", 1400, 1800), w("過", 1900, 2600)]);
+        let mut a = RawLine::from_words(vec![
+            w("風", 1000, 1400),
+            w("吹", 1400, 1800),
+            w("過", 1900, 2600),
+        ]);
         a.translations.insert("en".into(), "The wind passes by".into());
         a.part = Some(Part::A);
-        let mut b = RawLine::from_words(vec![w("Hold ", 3000, 3300), w("on ", 3300, 3700), w("tight", 3700, 4500)]);
+        let mut b = RawLine::from_words(vec![
+            w("Hold ", 3000, 3300),
+            w("on ", 3300, 3700),
+            w("tight", 3700, 4500),
+        ]);
         b.part = Some(Part::B);
         let mut c = RawLine::from_words(vec![w("ooh ", 4000, 4400), w("ooh", 4400, 5000)]);
         c.background = true;
         c.part = Some(Part::B);
         let mut d = RawLine::from_words(vec![w("一", 8000, 8500), w("起", 8500, 9500)]);
         d.part = Some(Part::All);
-        RawLyrics { title: Some("測試".into()), artist: Some("甲 & 乙".into()), lines: vec![a, b, c, d], sync: crate::SyncLevel::Word, ..Default::default() }
+        RawLyrics {
+            title: Some("測試".into()),
+            artist: Some("甲 & 乙".into()),
+            lines: vec![a, b, c, d],
+            sync: crate::SyncLevel::Word,
+            ..Default::default()
+        }
     }
     pub fn with_notes() -> RawLyrics {
         let mut r = sample();
@@ -414,7 +462,15 @@ pub(crate) mod testkit {
         let mut notes = Vec::new();
         for (li, l) in r.lines.iter().enumerate() {
             for (ti, x) in l.words.iter().enumerate() {
-                notes.push(Note { start_ms: x.start_ms, end_ms: x.end_ms, midi: 60.0 + ti as f32, part: l.part.unwrap(), line: Some(li as u32), token: Some(ti as u32), confidence: 1.0 });
+                notes.push(Note {
+                    start_ms: x.start_ms,
+                    end_ms: x.end_ms,
+                    midi: 60.0 + ti as f32,
+                    part: l.part.unwrap(),
+                    line: Some(li as u32),
+                    token: Some(ti as u32),
+                    confidence: 1.0,
+                });
             }
         }
         r.notes = notes;
@@ -440,7 +496,12 @@ pub(crate) mod testkit {
             if keep.words {
                 assert_eq!(a.words.len(), b.words.len(), "{text}");
                 for (x, y) in a.words.iter().zip(&b.words) {
-                    assert!(x.text == y.text && near(x.start_ms, y.start_ms) && near(x.end_ms, y.end_ms), "{x:?} {y:?}\n{text}");
+                    assert!(
+                        x.text == y.text
+                            && near(x.start_ms, y.start_ms)
+                            && near(x.end_ms, y.end_ms),
+                        "{x:?} {y:?}\n{text}"
+                    );
                 }
             }
             if keep.part {
@@ -450,7 +511,11 @@ pub(crate) mod testkit {
                 assert_eq!(a.background, b.background, "{text}");
             }
             if keep.translation {
-                assert_eq!(a.translations.values().collect::<Vec<_>>(), b.translations.values().collect::<Vec<_>>(), "{text}");
+                assert_eq!(
+                    a.translations.values().collect::<Vec<_>>(),
+                    b.translations.values().collect::<Vec<_>>(),
+                    "{text}"
+                );
             }
         }
     }
@@ -459,36 +524,92 @@ pub(crate) mod testkit {
 #[cfg(test)]
 mod tests {
     use super::{testkit::*, *};
-    const ALL: Keep = Keep { words: true, part: true, background: true, translation: true, tolerance: 0 };
+    const ALL: Keep =
+        Keep { words: true, part: true, background: true, translation: true, tolerance: 0 };
 
     #[test]
     fn round_trips() {
-        assert_round_trip(LyricFormat::Lrc, &Keep { words: false, part: false, background: false, tolerance: 5, ..ALL });
+        assert_round_trip(
+            LyricFormat::Lrc,
+            &Keep { words: false, part: false, background: false, tolerance: 5, ..ALL },
+        );
         assert_round_trip(LyricFormat::Elrc, &Keep { tolerance: 5, ..ALL });
-        assert_round_trip(LyricFormat::Yrc, &Keep { part: false, background: false, translation: false, ..ALL });
-        assert_round_trip(LyricFormat::Qrc, &Keep { part: false, background: false, translation: false, ..ALL });
+        assert_round_trip(
+            LyricFormat::Yrc,
+            &Keep { part: false, background: false, translation: false, ..ALL },
+        );
+        assert_round_trip(
+            LyricFormat::Qrc,
+            &Keep { part: false, background: false, translation: false, ..ALL },
+        );
         assert_round_trip(LyricFormat::Krc, &Keep { part: false, background: false, ..ALL });
         assert_round_trip(LyricFormat::Ttml, &ALL);
         assert_round_trip(LyricFormat::Ass, &Keep { tolerance: 5, ..ALL });
-        assert_round_trip(LyricFormat::Srt, &Keep { words: false, part: false, background: false, ..ALL });
+        assert_round_trip(
+            LyricFormat::Srt,
+            &Keep { words: false, part: false, background: false, ..ALL },
+        );
     }
     /// Two rows at one time: another language translates, the same language is a second singer.
     #[test]
     fn rows_at_the_same_time() {
-        let two = |r: &RawLyrics| r.lines.iter().map(|l| (l.text.clone(), l.background, l.translations.values().cloned().collect::<Vec<_>>())).collect::<Vec<_>>();
+        let two = |r: &RawLyrics| {
+            r.lines
+                .iter()
+                .map(|l| {
+                    (
+                        l.text.clone(),
+                        l.background,
+                        l.translations.values().cloned().collect::<Vec<_>>(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
         let sung = |t: &str| (t.to_string(), false, vec![]);
         let r = parse_auto("[00:01.00]你往左邊走\n[00:04.00]我們在路口停下\n[00:04.00]我卻一直往右邊看\n[00:08.00]誰也沒有回頭\n[00:11.00]街燈亮了\n[00:11.00]天就要黑了").unwrap();
-        assert_eq!(two(&r), [sung("你往左邊走"), sung("我們在路口停下"), ("我卻一直往右邊看".into(), true, vec![]), sung("誰也沒有回頭"), sung("街燈亮了"), ("天就要黑了".into(), true, vec![])]);
-        let r = parse_auto("[00:01.00]風が窓を叩く\n[00:01.00]風敲著窗戶\n[00:04.00]遠い街\n[00:04.00]遙遠的城市").unwrap();
-        assert_eq!(two(&r), [("風が窓を叩く".into(), false, vec!["風敲著窗戶".into()]), ("遠い街".into(), false, vec!["遙遠的城市".into()])]);
+        assert_eq!(
+            two(&r),
+            [
+                sung("你往左邊走"),
+                sung("我們在路口停下"),
+                ("我卻一直往右邊看".into(), true, vec![]),
+                sung("誰也沒有回頭"),
+                sung("街燈亮了"),
+                ("天就要黑了".into(), true, vec![])
+            ]
+        );
+        let r = parse_auto(
+            "[00:01.00]風が窓を叩く\n[00:01.00]風敲著窗戶\n[00:04.00]遠い街\n[00:04.00]遙遠的城市",
+        )
+        .unwrap();
+        assert_eq!(
+            two(&r),
+            [
+                ("風が窓を叩く".into(), false, vec!["風敲著窗戶".into()]),
+                ("遠い街".into(), false, vec!["遙遠的城市".into()])
+            ]
+        );
         // A subtitle that is too long for one row goes on in the next.
         let r = parse_auto("1\n00:00:01,000 --> 00:00:04,000\nWe walked along the river\nuntil the lamps went out\n \n2\n00:00:05,000 --> 00:00:08,000\nand nobody was there\n").unwrap();
-        assert_eq!(two(&r), [sung("We walked along the river until the lamps went out"), sung("and nobody was there")]);
+        assert_eq!(
+            two(&r),
+            [
+                sung("We walked along the river until the lamps went out"),
+                sung("and nobody was there")
+            ]
+        );
         let r = parse_auto("1\n00:00:01,000 --> 00:00:04,000\nWe walked along the river\n我們沿著河走\n\n2\n00:00:05,000 --> 00:00:08,000\nand nobody was there\n沒有人在那裡\n").unwrap();
         assert_eq!(r.lines[0].translations["und"], "我們沿著河走");
         // Fan subtitles name their styles as they like.
-        let ev = |style: &str, text: &str| format!("Dialogue: 0,0:00:01.00,0:00:04.00,{style},,0,0,0,,{text}\n");
-        let r = parse_auto(&format!("[Script Info]\n[Events]\n{}{}", ev("JP", "風が窓を叩く"), ev("CN", "風敲著窗戶"))).unwrap();
+        let ev = |style: &str, text: &str| {
+            format!("Dialogue: 0,0:00:01.00,0:00:04.00,{style},,0,0,0,,{text}\n")
+        };
+        let r = parse_auto(&format!(
+            "[Script Info]\n[Events]\n{}{}",
+            ev("JP", "風が窓を叩く"),
+            ev("CN", "風敲著窗戶")
+        ))
+        .unwrap();
         assert_eq!(two(&r), [("風が窓を叩く".into(), false, vec!["風敲著窗戶".into()])]);
         // A bracket is text unless it is a time.
         let r = parse_auto("[1000,900]<0,300,0>I <3 <300,600,0>you").unwrap();
@@ -505,8 +626,32 @@ mod tests {
     }
     #[test]
     fn garbage_never_panics() {
-        for f in [LyricFormat::Lrc, LyricFormat::Yrc, LyricFormat::Qrc, LyricFormat::Krc, LyricFormat::Ttml, LyricFormat::Ass, LyricFormat::Srt, LyricFormat::UltraStar, LyricFormat::Plain] {
-            for t in ["", "[", "[99999999999:99.99]x", "[1,2](3", "[4294967295,4294967295](4294967295,4294967295,0)a", "[1,2]<99999999999,1,0>a", "<tt ttml><p begin='x'>", "Dialogue: 0", "1\n00:00 --> x", ": 0 1 2\n#BPM:0", "#BPM:abc\n: -5 999999999 99 x", "#BPM:0.0001\n: 999999999 999999999 5 a", "運命(さだめ"] {
+        for f in [
+            LyricFormat::Lrc,
+            LyricFormat::Yrc,
+            LyricFormat::Qrc,
+            LyricFormat::Krc,
+            LyricFormat::Ttml,
+            LyricFormat::Ass,
+            LyricFormat::Srt,
+            LyricFormat::UltraStar,
+            LyricFormat::Plain,
+        ] {
+            for t in [
+                "",
+                "[",
+                "[99999999999:99.99]x",
+                "[1,2](3",
+                "[4294967295,4294967295](4294967295,4294967295,0)a",
+                "[1,2]<99999999999,1,0>a",
+                "<tt ttml><p begin='x'>",
+                "Dialogue: 0",
+                "1\n00:00 --> x",
+                ": 0 1 2\n#BPM:0",
+                "#BPM:abc\n: -5 999999999 99 x",
+                "#BPM:0.0001\n: 999999999 999999999 5 a",
+                "運命(さだめ",
+            ] {
                 let _ = parse(t, f);
             }
         }

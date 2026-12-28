@@ -4,7 +4,9 @@ use super::Cancel;
 use crate::{
     formats::limits::cut,
     readings::{en, ja, ko, yue, zh},
-    text::{class, convert_aligned, is_word_joiner, strip_diacritic, to_hiragana, ChineseScript, Class},
+    text::{
+        ChineseScript, Class, class, convert_aligned, is_word_joiner, strip_diacritic, to_hiragana,
+    },
     types::{HeardSegment, RawLyrics},
 };
 use kara_core::Lang;
@@ -31,8 +33,47 @@ impl Key {
         }
         match (self, other) {
             (Self::Syllable(a, x), Self::Syllable(b, y)) => {
-                let near_i = near(a, b, &[("zh", "z"), ("ch", "c"), ("sh", "s"), ("n", "l"), ("f", "h"), ("r", "l"), ("ng", ""), ("gw", "g"), ("kw", "k"), ("j", "zh"), ("q", "ch"), ("x", "sh")]);
-                let near_f = near(x, y, &[("in", "ing"), ("en", "eng"), ("an", "ang"), ("ian", "iang"), ("uan", "uang"), ("un", "ong"), ("o", "uo"), ("e", "uo"), ("ie", "ve"), ("ou", "uo"), ("aa", "a"), ("oi", "oei"), ("m", "ng"), ("aan", "aang"), ("ik", "it"), ("ak", "at"), ("ok", "ot")]);
+                let near_i = near(
+                    a,
+                    b,
+                    &[
+                        ("zh", "z"),
+                        ("ch", "c"),
+                        ("sh", "s"),
+                        ("n", "l"),
+                        ("f", "h"),
+                        ("r", "l"),
+                        ("ng", ""),
+                        ("gw", "g"),
+                        ("kw", "k"),
+                        ("j", "zh"),
+                        ("q", "ch"),
+                        ("x", "sh"),
+                    ],
+                );
+                let near_f = near(
+                    x,
+                    y,
+                    &[
+                        ("in", "ing"),
+                        ("en", "eng"),
+                        ("an", "ang"),
+                        ("ian", "iang"),
+                        ("uan", "uang"),
+                        ("un", "ong"),
+                        ("o", "uo"),
+                        ("e", "uo"),
+                        ("ie", "ve"),
+                        ("ou", "uo"),
+                        ("aa", "a"),
+                        ("oi", "oei"),
+                        ("m", "ng"),
+                        ("aan", "aang"),
+                        ("ik", "it"),
+                        ("ak", "at"),
+                        ("ok", "ot"),
+                    ],
+                );
                 match (a == b, near_i, x == y, near_f) {
                     (true, _, _, true) => 0.8,
                     (_, true, true, _) => 0.75,
@@ -50,8 +91,15 @@ impl Key {
             }
             (Self::Hangul(a, b, c), Self::Hangul(x, y, z)) => {
                 // ㅐ/ㅔ, ㅙ/ㅚ/ㅞ sound the same today.
-                let v = |m: u8| match m { 5 => 1, 7 => 3, 11 | 15 => 10, m => m };
-                let s = if a == x { 0.35 } else { 0.0 } + if v(*b) == v(*y) { 0.45 } else { 0.0 } + if c == z { 0.2 } else { 0.0 };
+                let v = |m: u8| match m {
+                    5 => 1,
+                    7 => 3,
+                    11 | 15 => 10,
+                    m => m,
+                };
+                let s = if a == x { 0.35 } else { 0.0 }
+                    + if v(*b) == v(*y) { 0.45 } else { 0.0 }
+                    + if c == z { 0.2 } else { 0.0 };
                 if s >= 0.6 { s } else { 0.0 }
             }
             (Self::Word(a, x), Self::Word(b, y)) => {
@@ -59,7 +107,10 @@ impl Key {
                     return 0.85;
                 }
                 // Too different in length to reach 0.7.
-                if a.is_ascii() && b.is_ascii() && a.len().abs_diff(b.len()) * 10 > a.len().max(b.len()) * 3 {
+                if a.is_ascii()
+                    && b.is_ascii()
+                    && a.len().abs_diff(b.len()) * 10 > a.len().max(b.len()) * 3
+                {
                     return 0.0;
                 }
                 let s = crate::text::similarity(a, b);
@@ -142,7 +193,14 @@ fn digits(chars: &[char]) -> Vec<char> {
         }
     }
     let has_han = chars.iter().any(|&c| class(c) == Class::Han);
-    simp.into_iter().map(|c| c.to_digit(10).filter(|_| has_han).and_then(|d| "零一二三四五六七八九".chars().nth(d as usize)).unwrap_or(c)).collect()
+    simp.into_iter()
+        .map(|c| {
+            c.to_digit(10)
+                .filter(|_| has_han)
+                .and_then(|d| "零一二三四五六七八九".chars().nth(d as usize))
+                .unwrap_or(c)
+        })
+        .collect()
 }
 
 fn word(chars: &[char], start: usize, out: &mut Vec<Found>) -> usize {
@@ -152,7 +210,11 @@ fn word(chars: &[char], start: usize, out: &mut Vec<Found>) -> usize {
         let c = chars[end];
         if matches!(class(c), Class::Letter | Class::Digit) {
             s.extend(strip_diacritic(c).to_lowercase());
-        } else if !(is_word_joiner(c) && c != '-' && end + 1 < chars.len() && class(chars[end + 1]) == Class::Letter) {
+        } else if !(is_word_joiner(c)
+            && c != '-'
+            && end + 1 < chars.len()
+            && class(chars[end + 1]) == Class::Letter)
+        {
             break;
         }
         end += 1;
@@ -164,7 +226,9 @@ fn word(chars: &[char], start: usize, out: &mut Vec<Found>) -> usize {
         "cause" | "cuz" | "coz" => "because".into(),
         "yeah" | "yea" | "yah" => "yeah".into(),
         "ooh" | "oooh" | "ohh" | "ohhh" | "o" => "oh".into(),
-        _ if s.ends_with("in") && chars.get(end).is_some_and(|c| is_word_joiner(*c)) => format!("{s}g"),
+        _ if s.ends_with("in") && chars.get(end).is_some_and(|c| is_word_joiner(*c)) => {
+            format!("{s}g")
+        }
         _ => s,
     };
     let s = cut(&s, MAX_WORD).to_string();
@@ -187,14 +251,23 @@ fn mora(c: char) -> Option<char> {
 }
 
 fn vowel(c: char) -> char {
-    let rows = ["あかさたなはまやらわがざだばぱぁゃゎ", "いきしちにひみりぎじぢびぴぃ", "うくすつぬふむゆるぐずづぶぷぅゅゔ", "えけせてねへめれげぜでべぺぇ", "おこそとのほもよろをごぞどぼぽぉょ"];
+    let rows = [
+        "あかさたなはまやらわがざだばぱぁゃゎ",
+        "いきしちにひみりぎじぢびぴぃ",
+        "うくすつぬふむゆるぐずづぶぷぅゅゔ",
+        "えけせてねへめれげぜでべぺぇ",
+        "おこそとのほもよろをごぞどぼぽぉょ",
+    ];
     rows.iter().position(|r| r.contains(c)).map_or('-', |i| ['a', 'i', 'u', 'e', 'o'][i])
 }
 
 fn kana_units(text: &str, chars: &[char], out: &mut Vec<Found>) {
     let mut last = '-';
     for w in ja::analyze(text) {
-        if w.surface.chars().all(|c| matches!(class(c), Class::Letter | Class::Digit | Class::Space | Class::Punct)) {
+        if w.surface
+            .chars()
+            .all(|c| matches!(class(c), Class::Letter | Class::Digit | Class::Space | Class::Punct))
+        {
             let mut i = w.start;
             while i < w.start + w.len {
                 if matches!(class(chars[i]), Class::Letter | Class::Digit) {
@@ -212,7 +285,11 @@ fn kana_units(text: &str, chars: &[char], out: &mut Vec<Found>) {
             last = '-';
             continue;
         }
-        let reading = if w.particle { w.reading.replace('は', "わ").replace('へ', "え") } else { w.reading.clone() };
+        let reading = if w.particle {
+            w.reading.replace('は', "わ").replace('へ', "え")
+        } else {
+            w.reading.clone()
+        };
         let mut at = w.start;
         let mut push = |r: &str, at: usize, n: usize| {
             let rc: Vec<char> = r.chars().collect();
@@ -220,12 +297,19 @@ fn kana_units(text: &str, chars: &[char], out: &mut Vec<Found>) {
                 let Some(m) = mora(c) else { continue };
                 // こう = こお, せい = せえ
                 let v = vowel(m);
-                if (m == 'う' && last == 'o') || (m == 'い' && last == 'e') || (m == 'お' && last == 'o') {
+                if (m == 'う' && last == 'o')
+                    || (m == 'い' && last == 'e')
+                    || (m == 'お' && last == 'o')
+                {
                     continue;
                 }
                 last = v;
                 let a = at + k * n / rc.len();
-                out.push(Found { key: Key::Mora(m), start: a, end: (at + ((k + 1) * n).div_ceil(rc.len())).max(a + 1) });
+                out.push(Found {
+                    key: Key::Mora(m),
+                    start: a,
+                    end: (at + ((k + 1) * n).div_ceil(rc.len())).max(a + 1),
+                });
             }
         };
         if w.particle {
@@ -237,7 +321,9 @@ fn kana_units(text: &str, chars: &[char], out: &mut Vec<Found>) {
             let r = match &r {
                 Some(r) => r.as_str(),
                 None => {
-                    own = to_hiragana(&chars[at..(at + n).min(chars.len())].iter().collect::<String>());
+                    own = to_hiragana(
+                        &chars[at..(at + n).min(chars.len())].iter().collect::<String>(),
+                    );
                     own.as_str()
                 }
             };
@@ -342,7 +428,12 @@ impl Lexicon {
 }
 
 /// Both sides as unit sequences over one lexicon.
-pub(crate) fn prepare(raw: &RawLyrics, heard: &[HeardSegment], lang: Lang, cancel: &Cancel) -> (Vec<RawUnit>, Vec<HeardUnit>, Lexicon) {
+pub(crate) fn prepare(
+    raw: &RawLyrics,
+    heard: &[HeardSegment],
+    lang: Lang,
+    cancel: &Cancel,
+) -> (Vec<RawUnit>, Vec<HeardUnit>, Lexicon) {
     let mut lex = Lexicon::default();
     let mut r = Vec::new();
     for (li, l) in raw.lines.iter().enumerate() {
@@ -356,12 +447,22 @@ pub(crate) fn prepare(raw: &RawLyrics, heard: &[HeardSegment], lang: Lang, cance
             let mut t = Vec::with_capacity(n);
             for w in &l.words {
                 let k = w.text.chars().count();
-                t.extend((0..k).map(|c| w.start_ms as f32 + w.end_ms.saturating_sub(w.start_ms) as f32 * c as f32 / k.max(1) as f32));
+                t.extend((0..k).map(|c| {
+                    w.start_ms as f32
+                        + w.end_ms.saturating_sub(w.start_ms) as f32 * c as f32 / k.max(1) as f32
+                }));
             }
             Some(t)
         };
         for f in units(&l.text, lang) {
-            r.push(RawUnit { id: lex.id(f.key), line: li, start: f.start, end: f.end, time: times.as_ref().and_then(|t| t.get(f.start).copied()), main: !l.background });
+            r.push(RawUnit {
+                id: lex.id(f.key),
+                line: li,
+                start: f.start,
+                end: f.end,
+                time: times.as_ref().and_then(|t| t.get(f.start).copied()),
+                main: !l.background,
+            });
         }
     }
     let mut h = Vec::new();
@@ -370,7 +471,14 @@ pub(crate) fn prepare(raw: &RawLyrics, heard: &[HeardSegment], lang: Lang, cance
         let chars: Vec<char> = text.chars().collect();
         for f in units(&text, lang) {
             let (a, b) = (&spans[f.start], &spans[(f.end - 1).min(spans.len() - 1)]);
-            h.push(HeardUnit { id: lex.id(f.key), start_ms: a.0, end_ms: b.1.max(a.0), confidence: a.2.min(b.2), text: chars[f.start..f.end.min(chars.len())].iter().collect(), seg: si });
+            h.push(HeardUnit {
+                id: lex.id(f.key),
+                start_ms: a.0,
+                end_ms: b.1.max(a.0),
+                confidence: a.2.min(b.2),
+                text: chars[f.start..f.end.min(chars.len())].iter().collect(),
+                seg: si,
+            });
         }
     }
     lex.finish(cancel);
@@ -389,11 +497,20 @@ pub(crate) fn timeline(s: &HeardSegment) -> (String, Vec<(u32, u32, f32)>) {
             placed += 1;
             continue;
         }
-        let Some(p) = (at..chars.len().saturating_sub(tc.len() - 1)).take(24).find(|&p| chars[p..p + tc.len()] == tc[..]) else { continue };
+        let Some(p) = (at..chars.len().saturating_sub(tc.len() - 1))
+            .take(24)
+            .find(|&p| chars[p..p + tc.len()] == tc[..])
+        else {
+            continue;
+        };
         let d = t.end_ms.saturating_sub(t.start_ms);
         for (k, x) in spans[p..p + tc.len()].iter_mut().enumerate() {
             let n = tc.len() as u32;
-            *x = Some((t.start_ms + d * k as u32 / n, t.start_ms + d * (k as u32 + 1) / n, t.confidence));
+            *x = Some((
+                t.start_ms + d * k as u32 / n,
+                t.start_ms + d * (k as u32 + 1) / n,
+                t.confidence,
+            ));
         }
         at = p + tc.len();
         placed += 1;
@@ -404,7 +521,8 @@ pub(crate) fn timeline(s: &HeardSegment) -> (String, Vec<(u32, u32, f32)>) {
         spans.clear();
         for t in &s.tokens {
             let (a, b) = (chars.last().copied(), t.text.chars().next());
-            if a.zip(b).is_some_and(|(a, b)| class(a) == Class::Letter && class(b) == Class::Letter) {
+            if a.zip(b).is_some_and(|(a, b)| class(a) == Class::Letter && class(b) == Class::Letter)
+            {
                 chars.push(' ');
                 spans.push(None);
             }
@@ -412,7 +530,11 @@ pub(crate) fn timeline(s: &HeardSegment) -> (String, Vec<(u32, u32, f32)>) {
             let d = t.end_ms.saturating_sub(t.start_ms);
             for (k, c) in t.text.chars().enumerate() {
                 chars.push(c);
-                spans.push(Some((t.start_ms + d * k as u32 / n, t.start_ms + d * (k as u32 + 1) / n, t.confidence)));
+                spans.push(Some((
+                    t.start_ms + d * k as u32 / n,
+                    t.start_ms + d * (k as u32 + 1) / n,
+                    t.confidence,
+                )));
             }
         }
     }
@@ -421,7 +543,11 @@ pub(crate) fn timeline(s: &HeardSegment) -> (String, Vec<(u32, u32, f32)>) {
     let mut out = Vec::with_capacity(n);
     let mut i = 0;
     let mut prev = s.start_ms;
-    let mean = if s.tokens.is_empty() { 1.0 } else { s.tokens.iter().map(|t| t.confidence).sum::<f32>() / s.tokens.len() as f32 };
+    let mean = if s.tokens.is_empty() {
+        1.0
+    } else {
+        s.tokens.iter().map(|t| t.confidence).sum::<f32>() / s.tokens.len() as f32
+    };
     while i < n {
         if let Some(x) = spans[i] {
             out.push(x);
@@ -430,7 +556,8 @@ pub(crate) fn timeline(s: &HeardSegment) -> (String, Vec<(u32, u32, f32)>) {
             continue;
         }
         let e = (i..n).find(|&k| spans[k].is_some()).unwrap_or(n);
-        let next = if e < n { spans[e].map_or(s.end_ms, |x| x.0) } else { s.end_ms.max(prev) }.max(prev);
+        let next =
+            if e < n { spans[e].map_or(s.end_ms, |x| x.0) } else { s.end_ms.max(prev) }.max(prev);
         let k = (e - i) as u32;
         for x in 0..k {
             out.push((prev + (next - prev) * x / k, prev + (next - prev) * (x + 1) / k, mean));
@@ -464,10 +591,16 @@ mod tests {
             start_ms: 0,
             end_ms: 2000,
             text: "hold on".into(),
-            tokens: vec![HeardToken { text: "hold".into(), start_ms: 100, end_ms: 500, confidence: 0.9 }, HeardToken { text: "on".into(), start_ms: 900, end_ms: 1500, confidence: 0.8 }],
+            tokens: vec![
+                HeardToken { text: "hold".into(), start_ms: 100, end_ms: 500, confidence: 0.9 },
+                HeardToken { text: "on".into(), start_ms: 900, end_ms: 1500, confidence: 0.8 },
+            ],
             lang: Lang::En,
         };
         let (_, h, _) = prepare(&RawLyrics::default(), &[s], Lang::En, &Cancel::default());
-        assert_eq!(h.iter().map(|u| (u.start_ms, u.end_ms)).collect::<Vec<_>>(), [(100, 500), (900, 1500)]);
+        assert_eq!(
+            h.iter().map(|u| (u.start_ms, u.end_ms)).collect::<Vec<_>>(),
+            [(100, 500), (900, 1500)]
+        );
     }
 }

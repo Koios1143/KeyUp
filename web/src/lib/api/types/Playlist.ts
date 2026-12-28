@@ -4,22 +4,24 @@ import type { PlaylistItem } from "./PlaylistItem";
 import type { Profile } from "./Profile";
 
 /**
- * 歌單。可以先放還在處理的歌，處理完自動變成可點。
+ * A playlist. Songs that are still processing can be added and become requestable
+ * automatically once done.
  */
 export type Playlist = { id: string, name: string, owner?: Profile | null, 
 /**
- * 同伺服器的人都能看和點；只有擁有者能改，除非 collaborative。
+ * Everyone on the same server can view and request from it; only the owner can change it,
+ * unless collaborative.
  */
 shared: boolean, collaborative: boolean, 
 /**
- * 列表 API 不含內容，只有 count。
+ * The list API does not include the items, only count.
  */
 items: Array<PlaylistItem>, count: number, 
 /**
- * 已經可以唱的首數。
+ * Number of songs that are ready to sing.
  */
 ready: number, duration_ms: number, 
 /**
- * 前四首歌的封面，列表 API 也會提供。
+ * Covers of the first four songs, also provided by the list API.
  */
 covers: Array<PlaylistCover>, created_at: number, updated_at: number, };

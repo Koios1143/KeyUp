@@ -3,6 +3,7 @@ import type { ApiError } from "./ApiError";
 import type { ImportJob } from "./ImportJob";
 
 /**
- * POST /imports/confirm 每一首的結果；`job` 與 `error` 恰有一個。
+ * The result for each song of POST /imports/confirm; exactly one of `job` and `error` is
+ * present.
  */
 export type ConfirmResult = { id: string, job?: ImportJob | null, error?: ApiError | null, };

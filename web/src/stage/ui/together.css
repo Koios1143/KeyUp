@@ -1,0 +1,126 @@
+/*
+ * Shared by the waiting room, watching and results: sizes are based on a 1600×900 screen and scale
+ * proportionally with the window.
+ */
+.tg {
+  --u: clamp(0.86px, min(100vw / 1600, 100vh / 900), 3px);
+  --gap: calc(52 * var(--u));
+  --t-xs: max(13px, 14 * var(--u));
+  --t-sm: max(14px, 15 * var(--u));
+  --t: max(15px, 16 * var(--u));
+  --t-lg: calc(20 * var(--u));
+  --ctl: max(40px, 44 * var(--u));
+  font-size: var(--t);
+  position: absolute;
+  inset: 0;
+}
+.tg .bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 22%;
+}
+.tg .top {
+  position: absolute;
+  left: var(--gap);
+  right: var(--gap);
+  top: calc(18 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(16 * var(--u));
+  min-height: var(--ctl);
+}
+.tg .top h1 {
+  font-size: calc(22 * var(--u));
+  min-width: 0;
+}
+.tg .push {
+  flex: 1;
+}
+.tg .soft {
+  color: rgb(255 255 255 / 0.84);
+}
+.tg .bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(72 * var(--u));
+  display: flex;
+  align-items: center;
+  gap: calc(30 * var(--u));
+  padding: 0 calc(200 * var(--u)) 0 var(--gap);
+  background: rgb(8 8 10 / 0.82);
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+  white-space: nowrap;
+}
+.tg .big {
+  position: absolute;
+  right: calc(36 * var(--u));
+  bottom: calc(12 * var(--u));
+}
+.tg .big button {
+  width: calc(136 * var(--u));
+  height: calc(136 * var(--u));
+  border-radius: 50%;
+  background: #fff;
+  color: #0c0c0f;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: calc(2 * var(--u));
+  font-weight: 900;
+  font-size: calc(18 * var(--u));
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 8px 40px rgb(0 0 0 / 0.5);
+  transition:
+    transform 0.18s var(--ease),
+    background 0.18s;
+}
+.tg .big button:hover {
+  transform: scale(1.04);
+}
+.tg .big button:active {
+  transform: scale(0.96);
+}
+.tg .big button:disabled {
+  background: rgb(255 255 255 / 0.3);
+  transform: none;
+}
+.tg .big button.on {
+  background: rgb(20 20 24 / 0.92);
+  color: #fff;
+  box-shadow:
+    inset 0 0 0 calc(3 * var(--u)) #fff,
+    0 8px 40px rgb(0 0 0 / 0.5);
+}
+.tg .big small {
+  font-size: calc(14 * var(--u));
+  font-weight: 700;
+  opacity: 0.72;
+}
+.tg .big :is(b) {
+  font-size: calc(64 * var(--u));
+  line-height: 1;
+}
+.tg .big button:focus-visible {
+  border-radius: 50%;
+}
+.tg .big :global(svg) {
+  width: calc(40 * var(--u));
+  height: calc(40 * var(--u));
+}
+@media (max-width: 899px), (orientation: portrait) {
+  .tg {
+    --u: max(1px, min(100vw / 390, 1.7px));
+    --gap: calc(20 * var(--u));
+    --t: 16px;
+    --t-sm: 15px;
+    --t-xs: 14px;
+    --t-lg: 20px;
+    --ctl: 44px;
+  }
+}

@@ -1,20 +1,24 @@
 {
   "name": "karaoke-web",
   "private": true,
-  "version": "0.2.7",
+  "version": "0.3.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "mock": "vite --mode mock --port 5390",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json --threshold error",
-    "test": "vitest run"
+    "test": "vitest run",
+    "format": "prettier --write . ../scripts/*.mjs ../apps/desktop/ui ../crates/kara-wasm/tests/*.mjs",
+    "format:check": "prettier --check . ../scripts/*.mjs ../apps/desktop/ui ../crates/kara-wasm/tests/*.mjs"
   },
   "devDependencies": {
     "@sveltejs/ts-content-mapper": "^0.2.2",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^26.6.12",
     "playwright-core": "^1.66.1",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
     "svelte": "^5.63.0",
     "svelte-check": "^4.8.2",
     "typescript": "^7.1.2",

@@ -31,7 +31,11 @@ impl Node {
         self.attr(name).and_then(parse_clock)
     }
     fn all_text(&self) -> String {
-        if self.name.is_empty() { self.text.clone() } else { self.children.iter().map(Self::all_text).collect() }
+        if self.name.is_empty() {
+            self.text.clone()
+        } else {
+            self.children.iter().map(Self::all_text).collect()
+        }
     }
     fn find<'a>(&'a self, name: &str, out: &mut Vec<&'a Self>) {
         for c in &self.children {
@@ -75,7 +79,10 @@ fn dom(text: &str) -> Result<Node> {
             .flatten()
             .map(|a| {
                 let v = String::from_utf8_lossy(&a.value).into_owned();
-                (local(a.key.as_ref()), quick_xml::escape::unescape(&v).map(|x| x.into_owned()).unwrap_or(v))
+                (
+                    local(a.key.as_ref()),
+                    quick_xml::escape::unescape(&v).map(|x| x.into_owned()).unwrap_or(v),
+                )
             })
             .collect(),
         ..Default::default()
@@ -114,7 +121,9 @@ fn dom(text: &str) -> Result<Node> {
             Event::CData(t) => add_text(&mut stack, &String::from_utf8_lossy(&t)),
             Event::GeneralRef(r) => {
                 let name = String::from_utf8_lossy(&r).into_owned();
-                let s = quick_xml::escape::unescape(&format!("&{name};")).map(|x| x.into_owned()).unwrap_or_default();
+                let s = quick_xml::escape::unescape(&format!("&{name};"))
+                    .map(|x| x.into_owned())
+                    .unwrap_or_default();
                 add_text(&mut stack, &s);
             }
             Event::Eof => break,
@@ -166,7 +175,9 @@ fn read_line(p: &Node) -> Body {
                     line.translations.insert(c.attr("lang").unwrap_or("und").to_string(), t);
                 }
             }
-            Some("x-roman") => line.roman = Some(c.all_text().trim().to_string()).filter(|s| !s.is_empty()),
+            Some("x-roman") => {
+                line.roman = Some(c.all_text().trim().to_string()).filter(|s| !s.is_empty())
+            }
             Some("x-bg") => {
                 let mut b = read_line(c).line;
                 b.start_ms = b.start_ms.or(c.time("begin"));
@@ -194,14 +205,25 @@ fn read_line(p: &Node) -> Body {
                         }
                     }
                     if let (Some(s), Some(e)) = (s, e) {
-                        words.push(RawWord { text: base, start_ms: s, end_ms: e.max(s), ruby: Some(ruby).filter(|r| !r.is_empty()), roman: None });
+                        words.push(RawWord {
+                            text: base,
+                            start_ms: s,
+                            end_ms: e.max(s),
+                            ruby: Some(ruby).filter(|r| !r.is_empty()),
+                            roman: None,
+                        });
                     }
                     continue;
                 }
                 let t = c.all_text();
                 plain.push_str(&t);
                 match (c.time("begin"), c.time("end")) {
-                    (Some(s), Some(e)) => words.push(RawWord { text: t, start_ms: s, end_ms: e.max(s), ..Default::default() }),
+                    (Some(s), Some(e)) => words.push(RawWord {
+                        text: t,
+                        start_ms: s,
+                        end_ms: e.max(s),
+                        ..Default::default()
+                    }),
                     _ => {
                         if let Some(w) = words.last_mut() {
                             w.text.push_str(&t);
@@ -214,7 +236,11 @@ fn read_line(p: &Node) -> Body {
         }
     }
     super::settle_spaces(&mut words);
-    line.text = if words.is_empty() { plain.split_whitespace().collect::<Vec<_>>().join(" ") } else { words.iter().map(|w| w.text.as_str()).collect() };
+    line.text = if words.is_empty() {
+        plain.split_whitespace().collect::<Vec<_>>().join(" ")
+    } else {
+        words.iter().map(|w| w.text.as_str()).collect()
+    };
     line.start_ms = p.time("begin").or(words.first().map(|w| w.start_ms));
     line.end_ms = p.time("end").or(words.iter().map(|w| w.end_ms).max());
     line.words = words;
@@ -318,7 +344,14 @@ pub(super) fn parse(text: &str) -> Result<RawLyrics> {
     Ok(raw)
 }
 
-fn push_line(raw: &mut RawLyrics, p: &Node, agents: &HashMap<String, Part>, singers: &HashMap<String, String>, head: &HashMap<String, Vec<(String, String)>>, head_roman: &HashMap<String, String>) -> Result<()> {
+fn push_line(
+    raw: &mut RawLyrics,
+    p: &Node,
+    agents: &HashMap<String, Part>,
+    singers: &HashMap<String, String>,
+    head: &HashMap<String, Vec<(String, String)>>,
+    head_roman: &HashMap<String, String>,
+) -> Result<()> {
     if raw.lines.len() > MAX_LINES {
         return Err(too_large(&format!("more than {MAX_LINES} lines")));
     }
@@ -390,7 +423,12 @@ pub(super) fn write(raw: &RawLyrics) -> String {
     }
     let first = raw.lines.first().and_then(|l| l.start_ms).unwrap_or(0);
     let last = raw.lines.iter().filter_map(|l| l.end_ms).max().unwrap_or(0);
-    out.push_str(&format!("</metadata></head><body dur=\"{}\"><div begin=\"{}\" end=\"{}\">", clock(raw.duration_ms.unwrap_or(last)), clock(first), clock(last)));
+    out.push_str(&format!(
+        "</metadata></head><body dur=\"{}\"><div begin=\"{}\" end=\"{}\">",
+        clock(raw.duration_ms.unwrap_or(last)),
+        clock(first),
+        clock(last)
+    ));
     let mut key = 0;
     let mut i = 0;
     while i < raw.lines.len() {
@@ -407,12 +445,20 @@ pub(super) fn write(raw: &RawLyrics) -> String {
         let mut end = l.end_ms.unwrap_or(s);
         // Backing lines right after a line live inside its <p>.
         let mut j = i + 1;
-        while !l.background && j < raw.lines.len() && raw.lines[j].background && raw.lines[j].start_ms.is_some_and(|b| b >= s && b < end + 2000) {
+        while !l.background
+            && j < raw.lines.len()
+            && raw.lines[j].background
+            && raw.lines[j].start_ms.is_some_and(|b| b >= s && b < end + 2000)
+        {
             end = end.max(raw.lines[j].end_ms.unwrap_or(end));
             j += 1;
         }
         let _ = end;
-        out.push_str(&format!("<p begin=\"{}\" end=\"{}\" itunes:key=\"L{key}\" ttm:agent=\"{agent}\">", clock(s), clock(l.end_ms.unwrap_or(s))));
+        out.push_str(&format!(
+            "<p begin=\"{}\" end=\"{}\" itunes:key=\"L{key}\" ttm:agent=\"{agent}\">",
+            clock(s),
+            clock(l.end_ms.unwrap_or(s))
+        ));
         if l.background {
             backing(l, &mut out);
         } else {
@@ -431,7 +477,11 @@ pub(super) fn write(raw: &RawLyrics) -> String {
 
 fn backing(l: &RawLine, out: &mut String) {
     let s = l.start_ms.unwrap_or(0);
-    out.push_str(&format!("<span ttm:role=\"x-bg\" begin=\"{}\" end=\"{}\">", clock(s), clock(l.end_ms.unwrap_or(s))));
+    out.push_str(&format!(
+        "<span ttm:role=\"x-bg\" begin=\"{}\" end=\"{}\">",
+        clock(s),
+        clock(l.end_ms.unwrap_or(s))
+    ));
     spans(l, out);
     extras(l, out);
     out.push_str("</span>");
@@ -439,10 +489,19 @@ fn backing(l: &RawLine, out: &mut String) {
 
 fn extras(l: &RawLine, out: &mut String) {
     for (k, t) in &l.translations {
-        out.push_str(&format!("<span ttm:role=\"x-translation\" xml:lang=\"{}\">{}</span>", escape(k.as_str()), escape(t.as_str())));
+        out.push_str(&format!(
+            "<span ttm:role=\"x-translation\" xml:lang=\"{}\">{}</span>",
+            escape(k.as_str()),
+            escape(t.as_str())
+        ));
     }
     let roman = l.roman.clone().or_else(|| {
-        let r: Vec<&str> = l.words.iter().filter_map(|w| w.roman.as_deref()).filter(|r| r.chars().any(|c| class(c) == crate::text::Class::Letter)).collect();
+        let r: Vec<&str> = l
+            .words
+            .iter()
+            .filter_map(|w| w.roman.as_deref())
+            .filter(|r| r.chars().any(|c| class(c) == crate::text::Class::Letter))
+            .collect();
         (!r.is_empty()).then(|| r.join(" "))
     });
     if let Some(r) = roman {

@@ -37,7 +37,21 @@ impl Tracker {
         let detector = PitchDetector::new(sr);
         let len = ((sr * 0.15) as usize).next_power_of_two();
         let found = Vec::with_capacity(detector.max_frames(256));
-        Self { sr, detector, found, hist: vec![0.0; len].into(), mask: len - 1, n: 0, marks: [Mark::default(); MARKS], count: 0, heard: None, midi: 57.0, voiced: false, period: sr / 220.0, latency: (LATENCY_MS * sr / 1000.0) as usize }
+        Self {
+            sr,
+            detector,
+            found,
+            hist: vec![0.0; len].into(),
+            mask: len - 1,
+            n: 0,
+            marks: [Mark::default(); MARKS],
+            count: 0,
+            heard: None,
+            midi: 57.0,
+            voiced: false,
+            period: sr / 220.0,
+            latency: (LATENCY_MS * sr / 1000.0) as usize,
+        }
     }
     /// Forgets pitch and cycles, keeps the audio.
     pub fn restart(&mut self) {
@@ -97,7 +111,9 @@ impl Tracker {
         } else {
             // First cycle: start at its strongest point.
             let from = self.n - self.latency as i64 - p as i64;
-            let at = (from..from + p as i64).max_by(|a, b| self.x(*a).abs().total_cmp(&self.x(*b).abs())).unwrap_or(from);
+            let at = (from..from + p as i64)
+                .max_by(|a, b| self.x(*a).abs().total_cmp(&self.x(*b).abs()))
+                .unwrap_or(from);
             self.put(at as f64, true);
             at as f64
         };
@@ -224,12 +240,23 @@ impl Resynth {
         while self.next - (half as f64) < start + n as f64 {
             let src = self.next - want.late as f64;
             let cycle = if t.voiced { t.cycle(src) } else { None };
-            let space = if cycle.is_some() { t.sr / midi_to_hz(want.midi.clamp(20.0, 120.0)) } else { t.period };
+            let space = if cycle.is_some() {
+                t.sr / midi_to_hz(want.midi.clamp(20.0, 120.0))
+            } else {
+                t.period
+            };
             let centre = cycle.unwrap_or(src);
             let (at, frac) = (centre.floor() as i64, (centre - centre.floor()) as f32);
             if let Some(g) = self.grains.iter_mut().find(|g| g.half == 0.0) {
                 // Same loudness whatever the number and length of grains per second.
-                *g = Grain { age: (start - (self.next - half as f64)) as f32, half, at, frac, speed, gain: (space * speed / t.period).sqrt() };
+                *g = Grain {
+                    age: (start - (self.next - half as f64)) as f32,
+                    half,
+                    at,
+                    frac,
+                    speed,
+                    gain: (space * speed / t.period).sqrt(),
+                };
             }
             self.next += space as f64;
         }

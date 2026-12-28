@@ -4,17 +4,29 @@ import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
 import { toast } from '@/lib/state/toast.svelte';
 
-/** 主機在這個頁面開著時改了功能開關，由 App 啟動一次。只處理不屬於單一頁面的部分，其他地方直接讀 `session.info`。 */
+/**
+ * The host changed a feature switch while this page is open. Started once by App. Handles only what
+ * does not belong to a single page; everything else reads `session.info` directly.
+ */
 export function watchSwitches() {
-  // 關閉麥克風：手機麥克風用到這首歌結束。
+  // Turning off the microphone: a phone microphone stays in use until this song ends.
   $effect(() => {
     if (session.phoneMic || !rtc.use.phoneMic || room.room?.phase === 'singing') return;
-    rtc.stopPhoneMic(); toast(t('remote.mic.off_by_host'));
+    rtc.stopPhoneMic();
+    toast(t('remote.mic.off_by_host'));
   });
-  // 手機遙控關閉後沒有連線，收不到重新開啟的通知：回到這個頁面時再問一次。
+  // After the phone remote is turned off there is no connection, so the notice that it is back on
+  // never arrives: ask again when returning to this page.
   $effect(() => {
     if (room.refused !== 'feature_disabled') return;
-    const f = () => { if (!document.hidden) void session.reload().then(() => { if (session.info?.features.phone_remote && room.refused === 'feature_disabled') room.rejoin(); }); };
-    document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f);
+    const f = () => {
+      if (!document.hidden)
+        void session.reload().then(() => {
+          if (session.info?.features.phone_remote && room.refused === 'feature_disabled')
+            room.rejoin();
+        });
+    };
+    document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
   });
 }

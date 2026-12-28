@@ -1,9 +1,10 @@
-# 在專案根目錄執行：docker build -f packaging/docker/Dockerfile -t karaoke-server .
+# Run from the project root: docker build -f packaging/docker/Dockerfile -t karaoke-server .
 FROM node:24-trixie-slim AS web
 RUN npm install -g pnpm@12
 WORKDIR /src
 COPY web/ web/
-# 專案的 pnpm 設定指向開發機的磁碟，容器內改用預設位置
+# The project's pnpm settings point to a disk on the development machine; use the default location
+# in the container
 RUN cd web && sed -i '/^storeDir:/d' pnpm-workspace.yaml
 
 FROM rust:1.96-trixie AS build
@@ -16,7 +17,7 @@ COPY workers/ workers/
 COPY scripts/ scripts/
 COPY --from=web /src/web/ web/
 ENV CARGO_TARGET_DIR=/target
-# 容器裡沒有音效卡，不編譯原生音訊，也就不需要 ALSA
+# The container has no sound card, so native audio is not compiled and ALSA is not needed
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/target --mount=type=cache,target=/src/.cache \
     bash scripts/build-wasm.sh \
  && (cd web && pnpm install --frozen-lockfile && node ../scripts/licenses.mjs && pnpm build) \

@@ -14,7 +14,8 @@ pub enum LyricsError {
     Unavailable(LyricOrigin),
     #[error("lyrics not found")]
     NotFound,
-    /// The endpoint answered, but not in the shape we know. Usually means an unofficial API changed.
+    /// The endpoint answered, but not in the shape we know. Usually means an unofficial API
+    /// changed.
     #[error("unexpected response: {0}")]
     Protocol(String),
     #[error("cannot parse lyrics: {0}")]
@@ -40,7 +41,10 @@ impl LyricsError {
         }
     }
     pub fn retryable(&self) -> bool {
-        matches!(self, Self::Network(_) | Self::Timeout | Self::RateLimited(_) | Self::Unavailable(_))
+        matches!(
+            self,
+            Self::Network(_) | Self::Timeout | Self::RateLimited(_) | Self::Unavailable(_)
+        )
     }
     /// Whether this failure says something about the provider's health.
     pub(crate) fn counts_against_provider(&self) -> bool {

@@ -1,32 +1,68 @@
-//! 視窗外的文案（系統匣與系統對話框），順序為繁中、簡中、英文、日文。網頁內的文案在 web/src/lib/i18n，用詞要一致。
+//! Text outside the windows (tray and system dialogs), in the order Traditional Chinese, Simplified
+//! Chinese, English, Japanese. Text inside the web pages is in web/src/lib/i18n; the wording must
+//! be consistent.
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 const CODES: [&str; 4] = ["zh-Hant", "zh-Hans", "en", "ja"];
 static NOW: AtomicUsize = AtomicUsize::new(0);
-fn now() -> usize { NOW.load(Relaxed) }
-/// 換語言。`None`：依作業系統。
-pub fn choose(code: Option<&str>) { NOW.store(code.and_then(index).unwrap_or_else(|| guess(&system())), Relaxed); }
-pub fn code() -> &'static str { CODES[now()] }
-pub fn known(code: &str) -> bool { index(code).is_some() }
-fn index(code: &str) -> Option<usize> { CODES.iter().position(|c| *c == code) }
+fn now() -> usize {
+    NOW.load(Relaxed)
+}
+/// Changes the language. `None`: follow the operating system.
+pub fn choose(code: Option<&str>) {
+    NOW.store(code.and_then(index).unwrap_or_else(|| guess(&system())), Relaxed);
+}
+pub fn code() -> &'static str {
+    CODES[now()]
+}
+pub fn known(code: &str) -> bool {
+    index(code).is_some()
+}
+fn index(code: &str) -> Option<usize> {
+    CODES.iter().position(|c| *c == code)
+}
 fn guess(l: &str) -> usize {
     let l = l.to_lowercase().replace('_', "-");
-    match l.get(..2) { Some("zh") if ["hans", "-cn", "-sg"].iter().any(|x| l.contains(x)) => 1, Some("zh") => 0, Some("ja") => 3, _ => 2 }
+    match l.get(..2) {
+        Some("zh") if ["hans", "-cn", "-sg"].iter().any(|x| l.contains(x)) => 1,
+        Some("zh") => 0,
+        Some("ja") => 3,
+        _ => 2,
+    }
 }
 #[cfg(windows)]
 fn system() -> String {
-    // 低 10 位元是語言，其餘是地區；中文只有中國大陸與新加坡使用簡體。
+    // The low 10 bits are the language and the rest is the region; among Chinese, only mainland
+    // China and Singapore use Simplified.
     let id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
-    match (id & 0x3ff, id >> 10) { (4, 2 | 4) => "zh-cn", (4, _) => "zh-tw", (0x11, _) => "ja", _ => "en" }.into()
+    match (id & 0x3ff, id >> 10) {
+        (4, 2 | 4) => "zh-cn",
+        (4, _) => "zh-tw",
+        (0x11, _) => "ja",
+        _ => "en",
+    }
+    .into()
 }
 #[cfg(target_os = "macos")]
 fn system() -> String {
-    // 內容是一份清單，第一個就是目前的語言。
-    let out = std::process::Command::new("defaults").args(["read", "-g", "AppleLanguages"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
-    out.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).find(|x| !x.is_empty()).unwrap_or("en").into()
+    // The output is a list whose first entry is the current language.
+    let out = std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    out.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .find(|x| !x.is_empty())
+        .unwrap_or("en")
+        .into()
 }
 #[cfg(not(any(windows, target_os = "macos")))]
-fn system() -> String { ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty())).unwrap_or_default() }
+fn system() -> String {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|k| std::env::var(k).ok().filter(|v| !v.is_empty()))
+        .unwrap_or_default()
+}
 
 macro_rules! words { ($($(#[$m:meta])* $name:ident: $a:literal, $b:literal, $c:literal, $d:literal;)*) => { $($(#[$m])* pub fn $name() -> &'static str { [$a, $b, $c, $d][now()] })* } }
 words! {
@@ -78,13 +114,31 @@ words! {
     #[cfg(windows)]
     no_webview: "這台電腦沒有 Microsoft Edge WebView2 執行階段，無法顯示畫面。\n\n請到 https://go.microsoft.com/fwlink/p/?LinkId=2124703 下載安裝，再重新開啟程式。", "这台电脑没有 Microsoft Edge WebView2 运行时，无法显示界面。\n\n请到 https://go.microsoft.com/fwlink/p/?LinkId=2124703 下载安装，再重新打开程序。", "This computer doesn’t have the Microsoft Edge WebView2 runtime, which the app needs to show its window.\n\nInstall it from https://go.microsoft.com/fwlink/p/?LinkId=2124703, then open the app again.", "Microsoft Edge WebView2ランタイムがないため、画面を表示できません。\n\nhttps://go.microsoft.com/fwlink/p/?LinkId=2124703 からインストールしてから、アプリを開き直してください。";
 }
-pub fn autostart() -> &'static str { if cfg!(windows) { autostart_windows() } else { autostart_other() } }
-pub fn move_body(to: &str) -> String { move_to().replace("{to}", to) }
-pub fn others(n: usize) -> String { more_files().replace("{n}", &n.to_string()) }
-pub fn display(n: usize, w: u32, h: u32) -> String { screen().replace("{n}", &n.to_string()).replace("{w}", &w.to_string()).replace("{h}", &h.to_string()) }
+pub fn autostart() -> &'static str {
+    if cfg!(windows) { autostart_windows() } else { autostart_other() }
+}
+pub fn move_body(to: &str) -> String {
+    move_to().replace("{to}", to)
+}
+pub fn others(n: usize) -> String {
+    more_files().replace("{n}", &n.to_string())
+}
+pub fn display(n: usize, w: u32, h: u32) -> String {
+    screen()
+        .replace("{n}", &n.to_string())
+        .replace("{w}", &w.to_string())
+        .replace("{h}", &h.to_string())
+}
 pub fn import_failed(code: &str, names: &str) -> String {
     let why = match code {
-        "unauthorized" => no_sign_in(), "forbidden" => owner_only(), "unsupported_format" => bad_format(), "not_found" => not_found(), "rate_limited" => too_many(), "disk_full" => disk_full(), "worker_unavailable" => no_worker(), _ => see_logs(),
+        "unauthorized" => no_sign_in(),
+        "forbidden" => owner_only(),
+        "unsupported_format" => bad_format(),
+        "not_found" => not_found(),
+        "rate_limited" => too_many(),
+        "disk_full" => disk_full(),
+        "worker_unavailable" => no_worker(),
+        _ => see_logs(),
     };
     format!("{why}\n\n{names}")
 }
@@ -94,7 +148,18 @@ mod tests {
     use super::*;
     #[test]
     fn follows_the_system_language() {
-        for (l, n) in [("zh-TW", 0), ("zh-Hant-HK", 0), ("zh_CN.UTF-8", 1), ("zh-Hans-TW", 1), ("ja_JP", 3), ("en-US", 2), ("de", 2), ("", 2)] { assert_eq!(guess(l), n, "{l}"); }
+        for (l, n) in [
+            ("zh-TW", 0),
+            ("zh-Hant-HK", 0),
+            ("zh_CN.UTF-8", 1),
+            ("zh-Hans-TW", 1),
+            ("ja_JP", 3),
+            ("en-US", 2),
+            ("de", 2),
+            ("", 2),
+        ] {
+            assert_eq!(guess(l), n, "{l}");
+        }
         assert!(known("ja") && !known("fr"));
     }
 }

@@ -115,7 +115,8 @@ export class VoiceChain {
      */
     setFeedbackGuard(on: boolean): void;
     /**
-     * VoiceFx JSON; missing fields take their defaults. Changes glide, so this can follow a slider.
+     * VoiceFx JSON; missing fields take their defaults. Changes glide, so this can follow a
+     * slider.
      */
     setFx(fx: string): void;
     /**

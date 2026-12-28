@@ -1,4 +1,5 @@
-//! Howling in simulated rooms, and singing that must be left alone. The recordings are listed in ASSETS.md.
+//! Howling in simulated rooms, and singing that must be left alone. The recordings are listed in
+//! ASSETS.md.
 mod common;
 #[path = "common/real.rs"]
 mod real;
@@ -23,32 +24,53 @@ impl Room {
         let mut taps = vec![(0usize, 0.35f32)];
         let mut t = 0.002f32;
         while t < decay {
-            taps.push(((t * SR) as usize, 0.05 * 10f32.powf(-3.0 * t / decay) * if r.uniform() < 0.5 { 1.0 } else { -1.0 }));
+            taps.push((
+                (t * SR) as usize,
+                0.05 * 10f32.powf(-3.0 * t / decay) * if r.uniform() < 0.5 { 1.0 } else { -1.0 },
+            ));
             t += r.range(0.0001, 0.0009);
         }
         let peq = |hz: f32, q: f32, db: f32| {
             let w = 2.0 * std::f32::consts::PI * hz / SR;
             let (c, al, g) = (w.cos(), w.sin() / (2.0 * q), 10f32.powf(db / 40.0));
             let k = 1.0 / (1.0 + al / g);
-            ([(1.0 + al * g) * k, -2.0 * c * k, (1.0 - al * g) * k], [-2.0 * c * k, (1.0 - al / g) * k], [0.0f32; 2])
+            (
+                [(1.0 + al * g) * k, -2.0 * c * k, (1.0 - al * g) * k],
+                [-2.0 * c * k, (1.0 - al / g) * k],
+                [0.0f32; 2],
+            )
         };
         let edge = |hz: f32, high: bool| {
             let w = 2.0 * std::f32::consts::PI * hz / SR;
             let (c, al) = (w.cos(), w.sin() / std::f32::consts::SQRT_2);
             let k = 1.0 / (1.0 + al);
             let m = if high { (1.0 + c) / 2.0 } else { (1.0 - c) / 2.0 };
-            ([m * k, if high { -2.0 } else { 2.0 } * m * k, m * k], [-2.0 * c * k, (1.0 - al) * k], [0.0f32; 2])
+            (
+                [m * k, if high { -2.0 } else { 2.0 } * m * k, m * k],
+                [-2.0 * c * k, (1.0 - al) * k],
+                [0.0f32; 2],
+            )
         };
         let mut shape = vec![edge(110.0, true), edge(11_000.0, false)];
         for _ in 0..4 {
             shape.push(peq(150.0 * 60f32.powf(r.uniform()), r.range(1.0, 5.0), r.range(-6.0, 6.0)));
         }
-        Self { delay: (delay_ms / 1000.0 * SR) as usize, taps, past: vec![0.0; 1 << 16], pos: 0, shape }
+        Self {
+            delay: (delay_ms / 1000.0 * SR) as usize,
+            taps,
+            past: vec![0.0; 1 << 16],
+            pos: 0,
+            shape,
+        }
     }
     /// What the microphone picks up now, after `x` was played.
     fn tick(&mut self, x: f32) -> f32 {
         let m = self.past.len() - 1;
-        let mut y: f32 = self.taps.iter().map(|(t, g)| g * self.past[(self.pos + m + 1 - self.delay - t) & m]).sum();
+        let mut y: f32 = self
+            .taps
+            .iter()
+            .map(|(t, g)| g * self.past[(self.pos + m + 1 - self.delay - t) & m])
+            .sum();
         for (b, a, z) in &mut self.shape {
             let o = b[0] * y + z[0];
             z[0] = b[1] * y - a[0] * o + z[1];
@@ -89,7 +111,17 @@ fn live(voice: &[f32], room: Option<(u64, f32)>, gain_db: f32, fx: &VoiceFx, gua
     let mut limiter = Limiter::new(SR);
     let n = voice.len() + 3 * SR as usize;
     let mut speaker = [0.0f32; B * 2];
-    let (mut run, block) = (Run { tail_db: 0.0, bad_s: 0.0, later_s: 0.0, state: GuardState::default(), found_s: None, peak_db: -120.0 }, SR as usize / 20);
+    let (mut run, block) = (
+        Run {
+            tail_db: 0.0,
+            bad_s: 0.0,
+            later_s: 0.0,
+            state: GuardState::default(),
+            found_s: None,
+            peak_db: -120.0,
+        },
+        SR as usize / 20,
+    );
     let (mut sum, mut want, mut tail, mut count, mut over) = (0.0f64, 0.0f64, 0.0f64, 0, 0);
     for a in (0..n).step_by(B) {
         let own: [f32; B] = std::array::from_fn(|i| voice.get(a + i).copied().unwrap_or(0.0));
@@ -158,7 +190,8 @@ fn sung(c: &Clip, seconds: f32) -> Vec<f32> {
     x
 }
 
-const ROOMS: [(u64, f32); 8] = [(1, 20.0), (2, 20.0), (3, 35.0), (4, 35.0), (5, 50.0), (6, 50.0), (7, 80.0), (8, 80.0)];
+const ROOMS: [(u64, f32); 8] =
+    [(1, 20.0), (2, 20.0), (3, 35.0), (4, 35.0), (5, 50.0), (6, 50.0), (7, 80.0), (8, 80.0)];
 
 #[test]
 #[ignore = "needs recordings and optimised code"]
@@ -169,27 +202,49 @@ fn gain_before_howling() {
         let rows: Vec<_> = std::thread::scope(|s| {
             // Other rooms as well as other singers for the report.
             let new = if split == Split::Report { 100 } else { 0 };
-            let jobs: Vec<_> = ROOMS.map(|(seed, ms)| (seed + new, ms)).into_iter().enumerate().map(|(i, room)| {
-                let (v, fx) = (sung(&clips[i * 2 % clips.len()], 12.0), &fx);
-                s.spawn(move || {
-                    let without = limit(&v, room, -12.0, fx, false);
-                    let with = limit(&v, room, without - 1.0, fx, true);
-                    let at = |over: f32| live(&v, Some(room), without + over, fx, true);
-                    let given = at(with - without).state.gain_db;
-                    (room, without, with, given, [1.0, 3.0, 6.0].map(at))
+            let jobs: Vec<_> = ROOMS
+                .map(|(seed, ms)| (seed + new, ms))
+                .into_iter()
+                .enumerate()
+                .map(|(i, room)| {
+                    let (v, fx) = (sung(&clips[i * 2 % clips.len()], 12.0), &fx);
+                    s.spawn(move || {
+                        let without = limit(&v, room, -12.0, fx, false);
+                        let with = limit(&v, room, without - 1.0, fx, true);
+                        let at = |over: f32| live(&v, Some(room), without + over, fx, true);
+                        let given = at(with - without).state.gain_db;
+                        (room, without, with, given, [1.0, 3.0, 6.0].map(at))
+                    })
                 })
-            }).collect();
+                .collect();
             jobs.into_iter().map(|j| j.join().unwrap()).collect()
         });
         let (mut sum, mut back) = (0.0, 0.0);
         for (room, without, with, given, r) in &rows {
             (sum, back) = (sum + with - without, back + given);
-            println!("{name} room {} {} ms: {without:+.0} dB, protected {with:+.0} dB, of which {given:.1} dB taken back", room.0, room.1);
+            println!(
+                "{name} room {} {} ms: {without:+.0} dB, protected {with:+.0} dB, of which {given:.1} dB taken back",
+                room.0, room.1
+            );
             for (over, r) in [1, 3, 6].iter().zip(r) {
-                println!("   {over} dB over: tail {:.0} dB, bad {:.2} s, first found {:?} s, {} tried {} confirmed {} cuts, {} notches, gain {:.0}", r.tail_db, r.bad_s, r.found_s, r.state.tried, r.state.confirmed, r.state.cuts, r.state.notches, r.state.gain_db);
+                println!(
+                    "   {over} dB over: tail {:.0} dB, bad {:.2} s, first found {:?} s, {} tried {} confirmed {} cuts, {} notches, gain {:.0}",
+                    r.tail_db,
+                    r.bad_s,
+                    r.found_s,
+                    r.state.tried,
+                    r.state.confirmed,
+                    r.state.cuts,
+                    r.state.notches,
+                    r.state.gain_db
+                );
             }
         }
-        println!("{name}: {:.1} dB more on average, {:.1} dB of it taken back by the gain reduction", sum / rows.len() as f32, -back / rows.len() as f32);
+        println!(
+            "{name}: {:.1} dB more on average, {:.1} dB of it taken back by the gain reduction",
+            sum / rows.len() as f32,
+            -back / rows.len() as f32
+        );
     }
 }
 
@@ -206,7 +261,12 @@ fn detection_time() {
             let base = limit(&v, room, -12.0, &fx, false);
             let r = live(&v, Some(room), base + over, &fx, true);
             let raw = live(&v, Some(room), base + over, &fx, false);
-            out.push(format!("{:.2}s {:.0}/{:.0}dB", r.found_s.unwrap_or(f32::NAN), r.peak_db, raw.peak_db));
+            out.push(format!(
+                "{:.2}s {:.0}/{:.0}dB",
+                r.found_s.unwrap_or(f32::NAN),
+                r.peak_db,
+                raw.peak_db
+            ));
         }
         println!("{over} dB over: {}", out.join("  "));
     }
@@ -221,17 +281,33 @@ fn singing_is_left_alone() {
         let r = live(&sung(&c, 1e3), None, 0.0, &FxPreset::Off.fx(), true);
         seconds += c.audio.len() as f32 / SR;
         if r.state.tried > 0 {
-            println!("clip {} ({:.0} s): {} tried, {} confirmed {:?}", c.id, c.audio.len() as f32 / SR, r.state.tried, r.state.confirmed, r.state.hz);
+            println!(
+                "clip {} ({:.0} s): {} tried, {} confirmed {:?}",
+                c.id,
+                c.audio.len() as f32 / SR,
+                r.state.tried,
+                r.state.confirmed,
+                r.state.hz
+            );
         }
         tried += r.state.tried;
         confirmed += r.state.confirmed;
         cuts += r.state.cuts;
     }
-    println!("{seconds:.0} s of singing: {tried} tones tried, {confirmed} taken for howling, {cuts} cuts");
+    println!(
+        "{seconds:.0} s of singing: {tried} tones tried, {confirmed} taken for howling, {cuts} cuts"
+    );
 }
 
 /// Notes of `seconds` each, held as a singer would: the pitch wanders by a few cents.
-fn held(seed: u64, midi: &[f32], seconds: f32, vibrato: f32, swell_db: f32, pure: bool) -> Vec<f32> {
+fn held(
+    seed: u64,
+    midi: &[f32],
+    seconds: f32,
+    vibrato: f32,
+    swell_db: f32,
+    pure: bool,
+) -> Vec<f32> {
     let mut r = Rng::new(seed);
     let mut out = vec![];
     for &m in midi {
@@ -255,7 +331,9 @@ fn held(seed: u64, midi: &[f32], seconds: f32, vibrato: f32, swell_db: f32, pure
             out.extend((0..(seconds * SR) as usize).map(|i| {
                 let t = i as f32 / SR;
                 phase += midi_to_hz(pitch(t)) as f64 / SR as f64;
-                level(t) * (t / 0.05).min(1.0) * (phase.fract() as f32 * 2.0 * std::f32::consts::PI).sin()
+                level(t)
+                    * (t / 0.05).min(1.0)
+                    * (phase.fract() as f32 * 2.0 * std::f32::consts::PI).sin()
             }));
         } else {
             out.extend(voice(SR, seconds, |t| (pitch(t), level(t))));
@@ -277,13 +355,24 @@ fn long_notes_are_left_alone() {
 fn hold(seconds: f32) {
     let notes = [45.0, 52.0, 57.0, 62.0, 67.0, 72.0, 79.0];
     let mut all = 0.0;
-    for (name, vibrato, swell, pure) in [("straight", 0.0, 0.0, false), ("vibrato", 0.6, 0.0, false), ("slight vibrato", 0.15, 0.0, false), ("crescendo", 0.0, 24.0, false), ("falsetto", 0.0, 0.0, true), ("falsetto crescendo", 0.0, 24.0, true)] {
+    for (name, vibrato, swell, pure) in [
+        ("straight", 0.0, 0.0, false),
+        ("vibrato", 0.6, 0.0, false),
+        ("slight vibrato", 0.15, 0.0, false),
+        ("crescendo", 0.0, 24.0, false),
+        ("falsetto", 0.0, 0.0, true),
+        ("falsetto crescendo", 0.0, 24.0, true),
+    ] {
         let v = held(5, &notes, seconds, vibrato, swell, pure);
         let r = live(&v, None, 0.0, &FxPreset::Off.fx(), true);
         all += v.len() as f32 / SR;
-        println!("{name}: {} tried, {} confirmed, {} cuts", r.state.tried, r.state.confirmed, r.state.cuts);
+        println!(
+            "{name}: {} tried, {} confirmed, {} cuts",
+            r.state.tried, r.state.confirmed, r.state.cuts
+        );
         // A tone without any overtones that happens to end just after it got a notch cannot be told
-        // from a howl that dies. No voice is that pure; it costs one narrow notch for a few seconds.
+        // from a howl that dies. No voice is that pure; it costs one narrow notch for a few
+        // seconds.
         assert!(r.state.confirmed <= pure as u32 && r.state.cuts == 0, "{name}");
     }
     println!("{all:.0} s of held notes");
@@ -298,27 +387,40 @@ fn gain_once_the_room_is_known() {
     let (clips, new) = (clips(split), if split == Split::Report { 100 } else { 0 });
     for (name, fx) in [("off", FxPreset::Off.fx()), ("karaoke", FxPreset::Karaoke.fx())] {
         let rows: Vec<(f32, f32)> = std::thread::scope(|s| {
-            let jobs: Vec<_> = ROOMS.iter().enumerate().map(|(i, &(seed, ms))| {
-                let (v, fx) = (sung(&clips[i * 2 % clips.len()], 12.0).repeat(2), &fx);
-                s.spawn(move || {
-                    let highest = |guard: bool, from: f32| {
-                        let (mut best, mut back, mut fails, mut g) = (from, 0.0, 0, from);
-                        while fails < 2 {
-                            let r = live(&v, Some((seed + new, ms)), g, fx, guard);
-                            if r.tail_db < -45.0 && r.later_s < 0.6 { (best, back) = (g, r.state.gain_db) } else { fails += 1 }
-                            g += 1.0;
-                        }
-                        (best, back)
-                    };
-                    let (without, _) = highest(false, -14.0);
-                    let (with, back) = highest(true, without - 1.0);
-                    (with - without, back)
+            let jobs: Vec<_> = ROOMS
+                .iter()
+                .enumerate()
+                .map(|(i, &(seed, ms))| {
+                    let (v, fx) = (sung(&clips[i * 2 % clips.len()], 12.0).repeat(2), &fx);
+                    s.spawn(move || {
+                        let highest = |guard: bool, from: f32| {
+                            let (mut best, mut back, mut fails, mut g) = (from, 0.0, 0, from);
+                            while fails < 2 {
+                                let r = live(&v, Some((seed + new, ms)), g, fx, guard);
+                                if r.tail_db < -45.0 && r.later_s < 0.6 {
+                                    (best, back) = (g, r.state.gain_db)
+                                } else {
+                                    fails += 1
+                                }
+                                g += 1.0;
+                            }
+                            (best, back)
+                        };
+                        let (without, _) = highest(false, -14.0);
+                        let (with, back) = highest(true, without - 1.0);
+                        (with - without, back)
+                    })
                 })
-            }).collect();
+                .collect();
             jobs.into_iter().map(|j| j.join().unwrap()).collect()
         });
         let n = rows.len() as f32;
-        println!("{name}: {:.1} dB more on average {:?}, {:.1} dB of it taken back", rows.iter().map(|r| r.0).sum::<f32>() / n, rows.iter().map(|r| r.0).collect::<Vec<_>>(), -rows.iter().map(|r| r.1).sum::<f32>() / n);
+        println!(
+            "{name}: {:.1} dB more on average {:?}, {:.1} dB of it taken back",
+            rows.iter().map(|r| r.0).sum::<f32>() / n,
+            rows.iter().map(|r| r.0).collect::<Vec<_>>(),
+            -rows.iter().map(|r| r.1).sum::<f32>() / n
+        );
     }
 }
 
@@ -328,7 +430,10 @@ fn a_howl_is_removed() {
     let v = held(3, &[57.0, 60.0], 1.0, 0.3, 0.0, false);
     let fx = FxPreset::Off.fx();
     let [raw, safe] = [false, true].map(|on| live(&v, Some(ROOMS[0]), 0.0, &fx, on));
-    println!("left over {:.0} dB, protected {:.0} dB, found after {:?} s, {} notches", raw.tail_db, safe.tail_db, safe.found_s, safe.state.notches);
+    println!(
+        "left over {:.0} dB, protected {:.0} dB, found after {:?} s, {} notches",
+        raw.tail_db, safe.tail_db, safe.found_s, safe.state.notches
+    );
     assert!(raw.tail_db > -25.0, "the room must howl");
     assert!(safe.tail_db < -45.0 && safe.found_s.is_some_and(|t| t < 2.5));
     assert!(raw.state.confirmed == 0 && safe.state.confirmed > 0);

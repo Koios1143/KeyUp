@@ -63,16 +63,34 @@ pub(crate) fn real_judge() -> JudgeFactory {
 }
 
 pub(crate) enum Msg {
-    Load { serial: u32, chart: Arc<Chart>, f0: Option<Arc<F0Track>> },
+    Load {
+        serial: u32,
+        chart: Arc<Chart>,
+        f0: Option<Arc<F0Track>>,
+    },
     /// The melody or lyrics of the song on the deck became known, or changed. Scoring starts over.
-    Chart { serial: u32, chart: Arc<Chart>, f0: Option<Arc<F0Track>> },
+    Chart {
+        serial: u32,
+        chart: Arc<Chart>,
+        f0: Option<Arc<F0Track>>,
+    },
     Unload,
     /// In tap order. Has to be sent before the callback can learn of the new epoch.
-    Mics { epoch: u32, slots: Vec<Slot> },
+    Mics {
+        epoch: u32,
+        slots: Vec<Slot>,
+    },
     /// Every part a microphone is used for. Unlisted ones are assigned automatically.
     Singers(HashMap<String, Vec<Part>>, Difficulty),
-    Tune { key: i8, rate: f32 },
-    Options { fill_in: bool, cancel_bleed: bool, scoring: bool },
+    Tune {
+        key: i8,
+        rate: f32,
+    },
+    Options {
+        fill_in: bool,
+        cancel_bleed: bool,
+        scoring: bool,
+    },
     /// Each microphone hears everybody, see `MicWiring::shared`.
     Shared(bool),
     /// Stop here and report.
@@ -138,15 +156,21 @@ impl Mic {
             return first;
         }
         let mine = lines.iter().filter(|l| self.seats.iter().any(|s| s.part == l.2));
-        mine.map(|l| (l.2, (l.0 - t).max(t - l.1).max(0.0))).min_by(|a, b| a.1.total_cmp(&b.1)).map_or(first, |l| l.0)
+        mine.map(|l| (l.2, (l.0 - t).max(t - l.1).max(0.0)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map_or(first, |l| l.0)
     }
 }
 
 /// (start, end, part) of all lines and notes in song time, by start.
 fn turns(chart: &Chart) -> Vec<(f64, f64, Part)> {
     let off = chart.offset_ms as f64;
-    let lines = chart.lines.iter().filter(|l| !l.background).map(|l| (l.start_ms, l.end_ms, l.part));
-    let mut v: Vec<_> = lines.chain(chart.sung_notes().map(|n| (n.start_ms, n.end_ms, n.part))).map(|(a, b, p)| (a as f64 + off, b as f64 + off, p)).collect();
+    let lines =
+        chart.lines.iter().filter(|l| !l.background).map(|l| (l.start_ms, l.end_ms, l.part));
+    let mut v: Vec<_> = lines
+        .chain(chart.sung_notes().map(|n| (n.start_ms, n.end_ms, n.part)))
+        .map(|(a, b, p)| (a as f64 + off, b as f64 + off, p))
+        .collect();
     v.sort_by(|a, b| a.0.total_cmp(&b.0));
     v
 }
@@ -205,7 +229,12 @@ pub(crate) struct Analysis {
 const VOICE_HOLD: u64 = SAMPLE_RATE as u64 * 60 / 1000;
 
 impl Analysis {
-    pub fn new(shared: Arc<Shared>, taps: Consumer<Tap>, bus: Bus, make_judge: JudgeFactory) -> Self {
+    pub fn new(
+        shared: Arc<Shared>,
+        taps: Consumer<Tap>,
+        bus: Bus,
+        make_judge: JudgeFactory,
+    ) -> Self {
         Self {
             shared,
             taps,
@@ -274,7 +303,8 @@ impl Analysis {
             for part in parts {
                 if seats.iter().all(|s| s.part != part) {
                     // Whoever stays keeps the score.
-                    let judge = old.iter_mut().find(|s| s.part == part).and_then(|s| s.judge.take());
+                    let judge =
+                        old.iter_mut().find(|s| s.part == part).and_then(|s| s.judge.take());
                     seats.push(Seat { part, judge });
                 }
             }
@@ -312,7 +342,13 @@ impl Analysis {
             }
             Msg::Tune { key, rate } => {
                 (self.key, self.rate) = (key, rate);
-                for j in self.mics.iter_mut().chain(&mut self.gone).flat_map(|m| &mut m.seats).filter_map(|s| s.judge.as_mut()) {
+                for j in self
+                    .mics
+                    .iter_mut()
+                    .chain(&mut self.gone)
+                    .flat_map(|m| &mut m.seats)
+                    .filter_map(|s| s.judge.as_mut())
+                {
                     j.set_key(key);
                     j.set_rate(rate);
                 }
@@ -345,7 +381,12 @@ impl Analysis {
                     Some(m) if !s.fresh => m,
                     before => {
                         let mut m = Mic {
-                            level: MicLevel { mic_id: s.id.clone(), rms_db: -120.0, peak_db: -120.0, midi: None },
+                            level: MicLevel {
+                                mic_id: s.id.clone(),
+                                rms_db: -120.0,
+                                peak_db: -120.0,
+                                midi: None,
+                            },
                             id: s.id,
                             seats: vec![Seat { part: Part::All, judge: None }],
                             hint: None,
@@ -362,7 +403,8 @@ impl Analysis {
                             out: vec![],
                         };
                         m.guard.set_latency_ms(m.canceller.latency_ms());
-                        // Neither a change of device nor a lost connection may cost the score so far.
+                        // Neither a change of device nor a lost connection may cost the score so
+                        // far.
                         if let Some(b) = before {
                             (m.seats, m.sang, m.howling) = (b.seats, b.sang, b.howling);
                         }
@@ -375,7 +417,12 @@ impl Analysis {
             .collect();
         for m in &mut old {
             if std::mem::take(&mut m.howling) {
-                self.bus.send(AudioEvent::Feedback { mic_id: m.id.clone(), active: false, hz: 0.0, reduced_db: 0.0 });
+                self.bus.send(AudioEvent::Feedback {
+                    mic_id: m.id.clone(),
+                    active: false,
+                    hz: 0.0,
+                    reduced_db: 0.0,
+                });
             }
         }
         self.gone = old.into_iter().filter(|m| m.external && m.judged()).collect();
@@ -389,7 +436,13 @@ impl Analysis {
             .chain(&mut self.gone)
             .flat_map(|m| {
                 let id = &m.id;
-                m.seats.iter_mut().filter_map(move |s| Some(MicResult { mic_id: id.clone(), part: s.part, result: s.judge.take()?.finish() }))
+                m.seats.iter_mut().filter_map(move |s| {
+                    Some(MicResult {
+                        mic_id: id.clone(),
+                        part: s.part,
+                        result: s.judge.take()?.finish(),
+                    })
+                })
             })
             .collect();
         self.gone.clear();
@@ -421,7 +474,11 @@ impl Analysis {
         if any {
             for m in &mut self.mics {
                 for turn in m.out.chunk_by(|a, b| a.0 == b.0) {
-                    self.bus.send(AudioEvent::Pitch { mic_id: m.id.clone(), part: turn[0].0, frames: turn.iter().map(|f| f.1.clone()).collect() });
+                    self.bus.send(AudioEvent::Pitch {
+                        mic_id: m.id.clone(),
+                        part: turn[0].0,
+                        frames: turn.iter().map(|f| f.1.clone()).collect(),
+                    });
                 }
                 m.out.clear();
             }
@@ -431,7 +488,11 @@ impl Analysis {
             }
         }
         let g = self.shared.ended.load(Acquire);
-        if g != 0 && g != self.ended && g == self.shared.generation.load(Acquire) && self.song.is_some() {
+        if g != 0
+            && g != self.ended
+            && g == self.shared.generation.load(Acquire)
+            && self.song.is_some()
+        {
             // The last note still has to travel to the singer and back.
             let wait = (self.trip.clamp(0.0, 1000.0) as f64 + 200.0) * 1e6;
             if now >= self.shared.ended_at_ns.load(Relaxed) + wait as u64 {
@@ -440,17 +501,32 @@ impl Analysis {
         }
     }
     fn tap(&mut self, tap: &Tap) {
-        let here = Past { playing: tap.playing, song: tap.song, generation: tap.generation, pos_ms: tap.pos_ms, rate: tap.rate };
+        let here = Past {
+            playing: tap.playing,
+            song: tap.song,
+            generation: tap.generation,
+            pos_ms: tap.pos_ms,
+            rate: tap.rate,
+        };
         self.past[self.count as usize % HISTORY] = here;
         let start = self.count * QUANTUM as u64;
         self.count += 1;
         let clean = self.cancel_bleed || self.fill_in;
-        self.trip = if self.mics.is_empty() { self.shared.round_trip_ms() } else { tap.trips.iter().fold(0.0, |a, t| a.max(*t)) };
+        self.trip = if self.mics.is_empty() {
+            self.shared.round_trip_ms()
+        } else {
+            tap.trips.iter().fold(0.0, |a, t| a.max(*t))
+        };
         if tap.mic_epoch == self.epoch {
             for (m, h) in self.mics.iter_mut().zip(&tap.howl) {
                 if m.howling != h.active {
                     m.howling = h.active;
-                    self.bus.send(AudioEvent::Feedback { mic_id: m.id.clone(), active: h.active, hz: h.hz, reduced_db: h.gain_db });
+                    self.bus.send(AudioEvent::Feedback {
+                        mic_id: m.id.clone(),
+                        active: h.active,
+                        hz: h.hz,
+                        reduced_db: h.gain_db,
+                    });
                 }
             }
             for (m, t) in self.mics.iter_mut().zip(tap.trips) {
@@ -465,7 +541,8 @@ impl Analysis {
                 self.raw.clear();
                 self.guide.push(&tap.guide, &mut self.raw);
                 for m in &mut self.mics {
-                    let shift = (from as f64 - m.origin.unwrap_or(start) as f64) * 1000.0 / SAMPLE_RATE as f64;
+                    let shift = (from as f64 - m.origin.unwrap_or(start) as f64) * 1000.0
+                        / SAMPLE_RATE as f64;
                     for g in &self.raw {
                         m.guard.push_guide(&RawPitch { t_ms: g.t_ms + shift, ..*g });
                     }
@@ -502,7 +579,8 @@ impl Analysis {
             return None;
         }
         let mut p = self.past[q as usize % HISTORY];
-        p.pos_ms += (at - (q * QUANTUM as u64) as f64) * p.rate as f64 * 1000.0 / SAMPLE_RATE as f64;
+        p.pos_ms +=
+            (at - (q * QUANTUM as u64) as f64) * p.rate as f64 * 1000.0 / SAMPLE_RATE as f64;
         Some(p)
     }
     /// Notes that may be sounding in microphone `i` right now.
@@ -511,12 +589,18 @@ impl Analysis {
         const LATE_MS: f64 = 180.0;
         let (mut notes, mut n) = ([f32::NAN; 4], 0);
         let m = &self.mics[i];
-        let newest = (self.count * QUANTUM as u64) as f64 - m.detector.latency_ms() * SAMPLE_RATE as f64 / 1000.0;
+        let newest = (self.count * QUANTUM as u64) as f64
+            - m.detector.latency_ms() * SAMPLE_RATE as f64 / 1000.0;
         let trip = m.trips[(self.count - 1) as usize % TRIPS];
-        if let (Some(h), Some((chart, _))) = (self.heard(newest, trip).filter(|h| h.playing && h.song == self.serial), &self.song) {
+        if let (Some(h), Some((chart, _))) =
+            (self.heard(newest, trip).filter(|h| h.playing && h.song == self.serial), &self.song)
+        {
             let t = h.pos_ms - chart.offset_ms as f64;
             for x in &chart.notes {
-                if x.start_ms as f64 <= t + EARLY_MS && x.end_ms as f64 + LATE_MS >= t && m.sings(x.part) {
+                if x.start_ms as f64 <= t + EARLY_MS
+                    && x.end_ms as f64 + LATE_MS >= t
+                    && m.sings(x.part)
+                {
                     if n == notes.len() {
                         notes.rotate_left(1);
                         n -= 1;
@@ -555,20 +639,34 @@ impl Analysis {
             if r.midi.is_some() {
                 m.voiced_until = self.count * QUANTUM as u64 + VOICE_HOLD;
             }
-            let sample = m.origin.unwrap_or(0) as f64 + r.t_ms * SAMPLE_RATE as f64 / 1000.0 - delay as f64;
+            let sample =
+                m.origin.unwrap_or(0) as f64 + r.t_ms * SAMPLE_RATE as f64 / 1000.0 - delay as f64;
             let trip = m.trips[(sample.max(0.0) / QUANTUM as f64) as usize % TRIPS];
             let Some(h) = self.heard(sample, trip) else { continue };
             if !h.playing || h.song != self.serial {
                 continue;
             }
             let Some((chart, f0)) = &self.song else { continue };
-            let f = PitchFrame { t_ms: h.pos_ms, midi: r.midi, confidence: r.confidence, rms_db: r.rms_db };
+            let f = PitchFrame {
+                t_ms: h.pos_ms,
+                midi: r.midi,
+                confidence: r.confidence,
+                rms_db: r.rms_db,
+            };
             let m = &mut self.mics[i];
             if self.scoring {
-                let jumped = m.last.is_none_or(|(t, g)| g != h.generation || (h.pos_ms - t).abs() > 60.0);
+                let jumped =
+                    m.last.is_none_or(|(t, g)| g != h.generation || (h.pos_ms - t).abs() > 60.0);
                 for s in &mut m.seats {
                     let judge = s.judge.get_or_insert_with(|| {
-                        (self.make_judge)(&JudgeSpec { chart: chart.clone(), f0: f0.clone(), part: s.part, key: self.key, rate: self.rate, difficulty: self.difficulty })
+                        (self.make_judge)(&JudgeSpec {
+                            chart: chart.clone(),
+                            f0: f0.clone(),
+                            part: s.part,
+                            key: self.key,
+                            rate: self.rate,
+                            difficulty: self.difficulty,
+                        })
                     });
                     if jumped {
                         judge.seek(h.pos_ms);

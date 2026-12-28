@@ -4,6 +4,6 @@ import type { IceServer } from "./IceServer";
 
 export type NetworkSettings = { port: number, lan: boolean, https: HttpsMode, https_port: number, cert_path?: string | null, key_path?: string | null, public_url?: string | null, 
 /**
- * 線上房間連線用的 STUN／TURN 
+ * STUN/TURN used to connect online rooms. 
  */
 ice_servers: Array<IceServer>, };

@@ -4,7 +4,8 @@ use super::PhraseTable;
 use crate::text::{ChineseScript, convert_aligned, is_han};
 use std::sync::LazyLock;
 
-static TABLE: LazyLock<PhraseTable> = LazyLock::new(|| PhraseTable::load(include_bytes!("../../data/nan.bin")));
+static TABLE: LazyLock<PhraseTable> =
+    LazyLock::new(|| PhraseTable::load(include_bytes!("../../data/nan.bin")));
 
 pub fn tailo(text: &[char]) -> Vec<Option<String>> {
     if !text.iter().any(|&c| is_han(c)) {
@@ -12,7 +13,9 @@ pub fn tailo(text: &[char]) -> Vec<Option<String>> {
     }
     let trad = convert_aligned(text, ChineseScript::Traditional);
     let read = TABLE.read(&trad);
-    (0..text.len()).map(|i| if is_han(text[i]) { read[i].map(|(r, _)| r.to_string()) } else { None }).collect()
+    (0..text.len())
+        .map(|i| if is_han(text[i]) { read[i].map(|(r, _)| r.to_string()) } else { None })
+        .collect()
 }
 
 #[cfg(test)]

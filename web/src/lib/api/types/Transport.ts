@@ -3,18 +3,21 @@ import type { GuideVoice } from "./GuideVoice";
 import type { Mix } from "./Mix";
 
 /**
- * 位置推算：playing 時目前位置 = position_ms + (伺服器現在時間 - at) × rate。
+ * Position estimate: while playing, current position = position_ms + (current server time -
+ * at) × rate.
  */
 export type Transport = { playing: boolean, position_ms: number, at: number, rate: number, 
 /**
- * 半音，-12..=12。
+ * Semitones, -12..=12.
  */
 key: number, mix: Mix, loop_ms?: [number, number] | null, 
 /**
- * 停止演唱時由原唱補上。
+ * The original vocals fill in when the singing stops.
  */
 fill_in: boolean, 
 /**
- * 導唱只播這個人的聲音（音量仍是 `mix.lead`），和聲不播。null 是全部。只有 `song.stems` 有 `male` 與 `female` 的歌有作用，換歌時還原。
+ * Guide vocals play only this person's voice (volume is still `mix.lead`), without backing
+ * vocals. null is everyone. Only works for songs whose `song.stems` has `male` and
+ * `female`; reset on song change.
  */
 guide_voice?: GuideVoice | null, };

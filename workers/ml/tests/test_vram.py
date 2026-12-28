@@ -16,12 +16,27 @@ def card(monkeypatch):
     """A 12 GB card. `cuda` is what CUDA calls free, `driver` what the driver does."""
     c = types.SimpleNamespace(cuda=11000, driver=11000, held=0, fraction=None)
     cuda = types.SimpleNamespace(
-        is_available=lambda: True, is_initialized=lambda: True, empty_cache=lambda: None, current_device=lambda: 0,
-        mem_get_info=lambda: (c.cuda * MB, 12000 * MB), memory_reserved=lambda: c.held * MB, memory_allocated=lambda: c.held * MB,
-        get_device_properties=lambda _: types.SimpleNamespace(uuid="x"), set_per_process_memory_fraction=lambda f: setattr(c, "fraction", f))
+        is_available=lambda: True,
+        is_initialized=lambda: True,
+        empty_cache=lambda: None,
+        current_device=lambda: 0,
+        mem_get_info=lambda: (c.cuda * MB, 12000 * MB),
+        memory_reserved=lambda: c.held * MB,
+        memory_allocated=lambda: c.held * MB,
+        get_device_properties=lambda _: types.SimpleNamespace(uuid="x"),
+        set_per_process_memory_fraction=lambda f: setattr(c, "fraction", f),
+    )
     monkeypatch.setattr(R, "torch", lambda: types.SimpleNamespace(cuda=cuda))
     monkeypatch.setattr(R, "free_bytes", lambda _: None if c.driver is None else c.driver * MB)
-    monkeypatch.setattr(R, "entry", lambda m: {"big": {"vram_mb": 6100, "vram_min_mb": 4300, "family": "a"}, "small": {"vram_mb": 1500, "family": "b"}, "twin": {"vram_mb": 2000, "family": "b"}}[m])
+    monkeypatch.setattr(
+        R,
+        "entry",
+        lambda m: {
+            "big": {"vram_mb": 6100, "vram_min_mb": 4300, "family": "a"},
+            "small": {"vram_mb": 1500, "family": "b"},
+            "twin": {"vram_mb": 2000, "family": "b"},
+        }[m],
+    )
     return c
 
 

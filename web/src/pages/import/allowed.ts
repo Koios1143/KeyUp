@@ -5,16 +5,30 @@ import { longerThan } from './parse';
 
 type Rule = 'can_once' | 'can_import';
 const party = () => room.room?.party;
-/** 舊版伺服器沒有「點一次」的規則，當時算在匯入裡。 */
+/** Older servers have no one-time request rule; it was included in importing then. */
 const level = (rule: Rule) => party()?.[rule] ?? party()?.can_import;
-const allows = (rule: Rule) => { const l = level(rule); return !!session.me && (session.isOwner || l === 'everyone' || (l !== 'owner' && !session.isGuest)); };
-/** 能不能匯入到曲庫。不能的人加的歌唱完後都會刪除。 */
+const allows = (rule: Rule) => {
+  const l = level(rule);
+  return (
+    !!session.me && (session.isOwner || l === 'everyone' || (l !== 'owner' && !session.isGuest))
+  );
+};
+/**
+ * Whether one may import into the library. Songs added by those who may not are all deleted after
+ * they are sung.
+ */
 export const canKeep = () => allows('can_import');
-/** 這個人能不能點曲庫沒有的歌。 */
+/** Whether this person can request songs that are not in the library. */
 export const canImport = () => allows('can_once') || canKeep();
-/** 這個人能點、能加的歌最長幾分鐘；null 是不受限制，或還不知道。 */
+/** Longest song in minutes this person can request or add; null is unlimited, or not known yet. */
 export const lengthLimit = () => (session.isOwner ? null : (party()?.max_song_minutes ?? null));
-/** 超過長度上限時的原因。真正的判斷在伺服器。 */
-export const tooLong = (ms: number | null | undefined) => { const n = lengthLimit(); return n && longerThan(ms, n) ? t('import.too_long', { n }) : null; };
-/** 已經確定這個人不能整理曲庫，匯入頁說明原因。還沒連上房間時不知道，不下結論。 */
+/** The reason when over the length limit. The real decision is made by the server. */
+export const tooLong = (ms: number | null | undefined) => {
+  const n = lengthLimit();
+  return n && longerThan(ms, n) ? t('import.too_long', { n }) : null;
+};
+/**
+ * It is certain this person cannot manage the library, so the import page explains why. Before
+ * connecting to the room it is not known, so draw no conclusion.
+ */
 export const importClosed = () => !!party() && !!session.me && !canKeep();

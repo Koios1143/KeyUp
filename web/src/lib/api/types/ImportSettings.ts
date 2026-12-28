@@ -4,6 +4,7 @@ import type { ImportMode } from "./ImportMode";
 
 export type ImportSettings = { max_video_height: number, keep_original_audio: boolean, lyric_providers: Array<string>, cookies_file?: string | null, proxy?: string | null, storage_limit_gb?: number | null, confirm: ConfirmMode, 
 /**
- * 新歌的處理方式。`Simple` 給跑不動模型的主機：不分離、不核對歌詞，也沒有音高與評分。
+ * How new songs are processed. `Simple` is for hosts that cannot run the models: no
+ * separation, no lyrics checking, and no pitch or scoring.
  */
 mode: ImportMode, };

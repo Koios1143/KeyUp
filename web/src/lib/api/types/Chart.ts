@@ -3,14 +3,16 @@ import type { Line } from "./Line";
 import type { Note } from "./Note";
 
 /**
- * 歌曲包內的 chart.json。
+ * The chart.json in the song package.
  */
 export type Chart = { version: number, song_id: string, lines: Array<Line>, notes: Array<Note>, 
 /**
- * 使用者微調的整體位移，已套用前的原值不變。
+ * Overall shift fine-tuned by the user; the original values from before applying it are
+ * unchanged.
  */
 offset_ms: number, beats_ms: Array<number>, 
 /**
- * 每小節的第一拍。較早匯入，或由主機自己估計拍點的歌是空的。
+ * The first beat of each measure. Empty for songs imported earlier or whose beats the host
+ * estimated itself.
  */
 downbeats_ms: Array<number>, };

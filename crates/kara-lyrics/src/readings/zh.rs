@@ -4,7 +4,8 @@ use crate::text::{ChineseScript, convert_aligned, is_han};
 use std::sync::LazyLock;
 use unicode_normalization::UnicodeNormalization;
 
-static TABLE: LazyLock<PhraseTable> = LazyLock::new(|| PhraseTable::load(include_bytes!("../../data/zh.bin")));
+static TABLE: LazyLock<PhraseTable> =
+    LazyLock::new(|| PhraseTable::load(include_bytes!("../../data/zh.bin")));
 
 /// Pinyin with tone marks for each character (`None` for anything that is not Han).
 pub fn pinyin(text: &[char]) -> Vec<Option<String>> {
@@ -18,7 +19,8 @@ pub fn pinyin(text: &[char]) -> Vec<Option<String>> {
             if !is_han(text[i]) {
                 return None;
             }
-            let (r, phrase) = read[i].or_else(|| TABLE.char_readings(text[i]).next().map(|r| (r, false)))?;
+            let (r, phrase) =
+                read[i].or_else(|| TABLE.char_readings(text[i]).next().map(|r| (r, false)))?;
             Some(if phrase { r } else { in_context(&simp, i).unwrap_or(r) }.to_string())
         })
         .collect()
@@ -42,12 +44,44 @@ fn in_context(s: &[char], i: usize) -> Option<&'static str> {
         '着' => "zhe",
         '觉' if matches!(prev, Some('睡' | '一' | '午')) => "jiào",
         '只' if matches!(prev, Some('一' | '两' | '这' | '那' | '几')) => "zhī",
-        '为' if matches!(next, Some('你' | '我' | '他' | '她' | '了' | '何' | '谁' | '爱')) => "wèi",
+        '为' if matches!(next, Some('你' | '我' | '他' | '她' | '了' | '何' | '谁' | '爱')) => {
+            "wèi"
+        }
         '为' => "wéi",
         '行' if matches!(prev, Some('一' | '两' | '几')) => "háng",
         '落' if next == Some('下') => "luò",
         // 重來一次、重走舊路
-        '重' if matches!(next, Some('来' | '盖' | '回' | '走' | '拾' | '写' | '读' | '听' | '见' | '建' | '启' | '播' | '唱' | '做' | '置' | '组' | '塑' | '拍' | '开' | '归' | '遇' | '聚' | '燃' | '蹈')) => "chóng",
+        '重' if matches!(
+            next,
+            Some(
+                '来' | '盖'
+                    | '回'
+                    | '走'
+                    | '拾'
+                    | '写'
+                    | '读'
+                    | '听'
+                    | '见'
+                    | '建'
+                    | '启'
+                    | '播'
+                    | '唱'
+                    | '做'
+                    | '置'
+                    | '组'
+                    | '塑'
+                    | '拍'
+                    | '开'
+                    | '归'
+                    | '遇'
+                    | '聚'
+                    | '燃'
+                    | '蹈'
+            )
+        ) =>
+        {
+            "chóng"
+        }
         '兴' if prev == Some('高') => "xìng",
         '中' => "zhōng",
         '好' => "hǎo",
@@ -88,7 +122,10 @@ fn tone(py: &str) -> u8 {
 /// Splits a toneless syllable into initial and final (`y`/`w` spellings resolved,
 /// so `yan` → ("", "ian")).
 pub(crate) fn split_syllable(s: &str) -> (&str, String) {
-    const INITIALS: &[&str] = &["zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "r", "z", "c", "s"];
+    const INITIALS: &[&str] = &[
+        "zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x",
+        "r", "z", "c", "s",
+    ];
     if let Some(rest) = s.strip_prefix('y') {
         let f = match rest {
             "u" => "v".into(),
@@ -105,7 +142,11 @@ pub(crate) fn split_syllable(s: &str) -> (&str, String) {
     }
     for i in INITIALS {
         if let Some(rest) = s.strip_prefix(i) {
-            let f = if matches!(*i, "j" | "q" | "x") && rest.starts_with('u') { format!("v{}", &rest[1..]) } else { rest.to_string() };
+            let f = if matches!(*i, "j" | "q" | "x") && rest.starts_with('u') {
+                format!("v{}", &rest[1..])
+            } else {
+                rest.to_string()
+            };
             return (i, f);
         }
     }
@@ -121,22 +162,78 @@ pub fn bopomofo(py: &str) -> Option<String> {
     }
     let (i, f) = split_syllable(&s);
     let ini = match i {
-        "b" => "ㄅ", "p" => "ㄆ", "m" => "ㄇ", "f" => "ㄈ", "d" => "ㄉ", "t" => "ㄊ", "n" => "ㄋ", "l" => "ㄌ",
-        "g" => "ㄍ", "k" => "ㄎ", "h" => "ㄏ", "j" => "ㄐ", "q" => "ㄑ", "x" => "ㄒ", "zh" => "ㄓ", "ch" => "ㄔ",
-        "sh" => "ㄕ", "r" => "ㄖ", "z" => "ㄗ", "c" => "ㄘ", "s" => "ㄙ", _ => "",
+        "b" => "ㄅ",
+        "p" => "ㄆ",
+        "m" => "ㄇ",
+        "f" => "ㄈ",
+        "d" => "ㄉ",
+        "t" => "ㄊ",
+        "n" => "ㄋ",
+        "l" => "ㄌ",
+        "g" => "ㄍ",
+        "k" => "ㄎ",
+        "h" => "ㄏ",
+        "j" => "ㄐ",
+        "q" => "ㄑ",
+        "x" => "ㄒ",
+        "zh" => "ㄓ",
+        "ch" => "ㄔ",
+        "sh" => "ㄕ",
+        "r" => "ㄖ",
+        "z" => "ㄗ",
+        "c" => "ㄘ",
+        "s" => "ㄙ",
+        _ => "",
     };
     let fin = match f.as_str() {
         "i" if matches!(i, "zh" | "ch" | "sh" | "r" | "z" | "c" | "s") => "",
-        "a" => "ㄚ", "o" => "ㄛ", "e" => "ㄜ", "ai" => "ㄞ", "ei" => "ㄟ", "ao" => "ㄠ", "ou" => "ㄡ", "an" => "ㄢ",
-        "en" => "ㄣ", "ang" => "ㄤ", "eng" => "ㄥ", "er" => "ㄦ", "r" => "ㄦ", "ê" => "ㄝ",
-        "i" => "ㄧ", "ia" => "ㄧㄚ", "io" => "ㄧㄛ", "ie" => "ㄧㄝ", "iao" => "ㄧㄠ", "iu" => "ㄧㄡ", "ian" => "ㄧㄢ", "in" => "ㄧㄣ",
-        "iang" => "ㄧㄤ", "ing" => "ㄧㄥ", "iai" => "ㄧㄞ",
-        "u" => "ㄨ", "ua" => "ㄨㄚ", "uo" => "ㄨㄛ", "uai" => "ㄨㄞ", "ui" | "uei" => "ㄨㄟ", "uan" => "ㄨㄢ", "un" | "uen" => "ㄨㄣ",
-        "uang" => "ㄨㄤ", "ong" | "ueng" => "ㄨㄥ",
-        "v" => "ㄩ", "ve" => "ㄩㄝ", "van" => "ㄩㄢ", "vn" => "ㄩㄣ", "iong" => "ㄩㄥ",
+        "a" => "ㄚ",
+        "o" => "ㄛ",
+        "e" => "ㄜ",
+        "ai" => "ㄞ",
+        "ei" => "ㄟ",
+        "ao" => "ㄠ",
+        "ou" => "ㄡ",
+        "an" => "ㄢ",
+        "en" => "ㄣ",
+        "ang" => "ㄤ",
+        "eng" => "ㄥ",
+        "er" => "ㄦ",
+        "r" => "ㄦ",
+        "ê" => "ㄝ",
+        "i" => "ㄧ",
+        "ia" => "ㄧㄚ",
+        "io" => "ㄧㄛ",
+        "ie" => "ㄧㄝ",
+        "iao" => "ㄧㄠ",
+        "iu" => "ㄧㄡ",
+        "ian" => "ㄧㄢ",
+        "in" => "ㄧㄣ",
+        "iang" => "ㄧㄤ",
+        "ing" => "ㄧㄥ",
+        "iai" => "ㄧㄞ",
+        "u" => "ㄨ",
+        "ua" => "ㄨㄚ",
+        "uo" => "ㄨㄛ",
+        "uai" => "ㄨㄞ",
+        "ui" | "uei" => "ㄨㄟ",
+        "uan" => "ㄨㄢ",
+        "un" | "uen" => "ㄨㄣ",
+        "uang" => "ㄨㄤ",
+        "ong" | "ueng" => "ㄨㄥ",
+        "v" => "ㄩ",
+        "ve" => "ㄩㄝ",
+        "van" => "ㄩㄢ",
+        "vn" => "ㄩㄣ",
+        "iong" => "ㄩㄥ",
         _ => return None,
     };
-    let mark = match t { 2 => "ˊ", 3 => "ˇ", 4 => "ˋ", _ => "" };
+    let mark = match t {
+        2 => "ˊ",
+        3 => "ˇ",
+        4 => "ˋ",
+        _ => "",
+    };
     Some(if t == 5 { format!("˙{ini}{fin}") } else { format!("{ini}{fin}{mark}") })
 }
 
@@ -164,7 +261,19 @@ mod tests {
     }
     #[test]
     fn zhuyin() {
-        for (p, z) in [("zhōng", "ㄓㄨㄥ"), ("de", "˙ㄉㄜ"), ("lǜ", "ㄌㄩˋ"), ("yǔ", "ㄩˇ"), ("shì", "ㄕˋ"), ("wǒ", "ㄨㄛˇ"), ("xiǎng", "ㄒㄧㄤˇ"), ("yīng", "ㄧㄥ"), ("jué", "ㄐㄩㄝˊ"), ("ér", "ㄦˊ"), ("yòng", "ㄩㄥˋ")] {
+        for (p, z) in [
+            ("zhōng", "ㄓㄨㄥ"),
+            ("de", "˙ㄉㄜ"),
+            ("lǜ", "ㄌㄩˋ"),
+            ("yǔ", "ㄩˇ"),
+            ("shì", "ㄕˋ"),
+            ("wǒ", "ㄨㄛˇ"),
+            ("xiǎng", "ㄒㄧㄤˇ"),
+            ("yīng", "ㄧㄥ"),
+            ("jué", "ㄐㄩㄝˊ"),
+            ("ér", "ㄦˊ"),
+            ("yòng", "ㄩㄥˋ"),
+        ] {
             assert_eq!(bopomofo(p).as_deref(), Some(z), "{p}");
         }
     }

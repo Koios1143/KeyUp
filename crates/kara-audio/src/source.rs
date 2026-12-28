@@ -53,7 +53,11 @@ pub struct SongPaths {
 }
 impl SongPaths {
     pub fn from_song(package_dir: &Path, song: &Song) -> Self {
-        let get = |k: StemKind| song.stems.get(k.key()).map(|a| StemFile { path: package_dir.join(&a.path), gain_db: a.gain_db });
+        let get = |k: StemKind| {
+            song.stems
+                .get(k.key())
+                .map(|a| StemFile { path: package_dir.join(&a.path), gain_db: a.gain_db })
+        };
         Self {
             original: get(StemKind::Original),
             instrumental: get(StemKind::Instrumental),
@@ -67,12 +71,26 @@ impl SongPaths {
             bpm: song.bpm,
         }
     }
-    /// Looks for `original`, `instrumental`, `vocals`, `lead`, `backing`, `male` and `female` files by name.
+    /// Looks for `original`, `instrumental`, `vocals`, `lead`, `backing`, `male` and `female` files
+    /// by name.
     pub fn from_dir(dir: &Path) -> Self {
         let find = |stem: &str| {
-            ["flac", "wav", "m4a", "ogg", "mp3"].iter().map(|e| dir.join(format!("{stem}.{e}"))).find(|p| p.is_file()).map(|path| StemFile { path, gain_db: 0.0 })
+            ["flac", "wav", "m4a", "ogg", "mp3"]
+                .iter()
+                .map(|e| dir.join(format!("{stem}.{e}")))
+                .find(|p| p.is_file())
+                .map(|path| StemFile { path, gain_db: 0.0 })
         };
-        Self { original: find("original"), instrumental: find("instrumental"), vocals: find("vocals"), lead: find("lead"), backing: find("backing"), male: find("male"), female: find("female"), ..Default::default() }
+        Self {
+            original: find("original"),
+            instrumental: find("instrumental"),
+            vocals: find("vocals"),
+            lead: find("lead"),
+            backing: find("backing"),
+            male: find("male"),
+            female: find("female"),
+            ..Default::default()
+        }
     }
     /// What is played: instrumental (or the untouched original), lead, backing.
     pub(crate) fn slots(&self) -> Option<[Option<&StemFile>; 3]> {
@@ -125,8 +143,16 @@ impl StemBuffer {
     fn ready(&self, end: i64) -> bool {
         self.decoded.load(Acquire) as i64 >= end || self.finished()
     }
-    /// Adds `gain`-scaled stereo frames to channels `ch` and `ch + 1` of `out`. Silent outside the file.
-    fn mix_into(&self, start: i64, out: &mut [f32], stride: usize, ch: usize, gain: impl Fn(usize) -> f32) {
+    /// Adds `gain`-scaled stereo frames to channels `ch` and `ch + 1` of `out`. Silent outside the
+    /// file.
+    fn mix_into(
+        &self,
+        start: i64,
+        out: &mut [f32],
+        stride: usize,
+        ch: usize,
+        gain: impl Fn(usize) -> f32,
+    ) {
         let limit = self.decoded.load(Acquire) as i64;
         let n = out.len() / stride;
         let mut i = (-start).clamp(0, n as i64) as usize;
@@ -170,7 +196,9 @@ impl<'a> Writer<'a> {
     fn flush(&mut self) -> bool {
         let Some(slot) = self.buf.chunks.get(self.index) else { return false };
         let frames = self.cur.len() / 2;
-        let _ = slot.set(std::mem::replace(&mut self.cur, Vec::with_capacity(CHUNK * 2)).into_boxed_slice());
+        let _ = slot.set(
+            std::mem::replace(&mut self.cur, Vec::with_capacity(CHUNK * 2)).into_boxed_slice(),
+        );
         self.index += 1;
         self.buf.decoded.fetch_add(frames as u64, Release);
         true
@@ -205,22 +233,44 @@ pub(crate) fn open(path: &Path) -> Result<Decoder> {
         hint.with_extension(e);
     }
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
-    let format = symphonia::default::get_probe().probe(&hint, mss, Default::default(), Default::default()).map_err(|e| fail(e.to_string()))?;
-    let track = format.default_track(TrackType::Audio).ok_or_else(|| fail("no audio track".into()))?;
-    let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or_else(|| fail("unknown codec".into()))?;
-    let rate = params.sample_rate.filter(|r| (8000..=384_000).contains(r)).ok_or_else(|| fail("unsupported sample rate".into()))?;
-    let decoder = symphonia::default::get_codecs().make_audio_decoder(params, &AudioDecoderOptions::default()).map_err(|e| fail(e.to_string()))?;
-    let frames = track.num_frames.map(|n| (n as f64 * SAMPLE_RATE as f64 / rate as f64).round() as u64);
+    let format = symphonia::default::get_probe()
+        .probe(&hint, mss, Default::default(), Default::default())
+        .map_err(|e| fail(e.to_string()))?;
+    let track =
+        format.default_track(TrackType::Audio).ok_or_else(|| fail("no audio track".into()))?;
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .ok_or_else(|| fail("unknown codec".into()))?;
+    let rate = params
+        .sample_rate
+        .filter(|r| (8000..=384_000).contains(r))
+        .ok_or_else(|| fail("unsupported sample rate".into()))?;
+    let decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(params, &AudioDecoderOptions::default())
+        .map_err(|e| fail(e.to_string()))?;
+    let frames =
+        track.num_frames.map(|n| (n as f64 * SAMPLE_RATE as f64 / rate as f64).round() as u64);
     if frames.is_some_and(|f| f > MAX_FRAMES) {
         return Err(fail("longer than two hours".into()));
     }
     let id = track.id;
     let src = if rate == SAMPLE_RATE { None } else { Some(Src::new(rate).map_err(fail)?) };
-    Ok(Decoder { format, decoder, track: id, src, frames, raw: vec![], stereo: vec![], done: false })
+    Ok(Decoder {
+        format,
+        decoder,
+        track: id,
+        src,
+        frames,
+        raw: vec![],
+        stereo: vec![],
+        done: false,
+    })
 }
 impl Decoder {
-    /// Appends the next piece to `out`; false when that was the last one. After an error `out` still
-    /// got everything before it.
+    /// Appends the next piece to `out`; false when that was the last one. After an error `out`
+    /// still got everything before it.
     pub fn next(&mut self, out: &mut Vec<f32>) -> std::result::Result<bool, String> {
         if self.done {
             return Ok(false);
@@ -235,7 +285,9 @@ impl Decoder {
         result
     }
     fn packet(&mut self, out: &mut Vec<f32>) -> std::result::Result<bool, String> {
-        let Some(packet) = self.format.next_packet().map_err(|e| e.to_string())? else { return Ok(false) };
+        let Some(packet) = self.format.next_packet().map_err(|e| e.to_string())? else {
+            return Ok(false);
+        };
         if packet.track_id != self.track {
             return Ok(true);
         }
@@ -270,8 +322,17 @@ struct Src {
 }
 impl Src {
     fn new(rate: u32) -> std::result::Result<Self, String> {
-        let rs = Fft::<f32>::new(rate as usize, SAMPLE_RATE as usize, 1024, 2, FixedSync::Input).map_err(|e| e.to_string())?;
-        Ok(Self { out: vec![0.0; rs.output_frames_max() * 2], skip: rs.output_delay(), rs, input: Vec::new(), fed: 0, made: 0, ratio: SAMPLE_RATE as f64 / rate as f64 })
+        let rs = Fft::<f32>::new(rate as usize, SAMPLE_RATE as usize, 1024, 2, FixedSync::Input)
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            out: vec![0.0; rs.output_frames_max() * 2],
+            skip: rs.output_delay(),
+            rs,
+            input: Vec::new(),
+            fed: 0,
+            made: 0,
+            ratio: SAMPLE_RATE as f64 / rate as f64,
+        })
     }
     /// Appends whatever is ready to `sink`.
     fn run(&mut self, sink: &mut Vec<f32>) -> std::result::Result<(), String> {
@@ -282,9 +343,12 @@ impl Src {
                 break;
             }
             let frames = self.out.len() / 2;
-            let src = InterleavedSlice::new(&self.input[used * 2..(used + need) * 2], 2, need).map_err(|e| e.to_string())?;
-            let mut dst = InterleavedSlice::new_mut(&mut self.out, 2, frames).map_err(|e| e.to_string())?;
-            let (_, n) = self.rs.process_into_buffer(&src, &mut dst, None).map_err(|e| e.to_string())?;
+            let src = InterleavedSlice::new(&self.input[used * 2..(used + need) * 2], 2, need)
+                .map_err(|e| e.to_string())?;
+            let mut dst =
+                InterleavedSlice::new_mut(&mut self.out, 2, frames).map_err(|e| e.to_string())?;
+            let (_, n) =
+                self.rs.process_into_buffer(&src, &mut dst, None).map_err(|e| e.to_string())?;
             used += need;
             let skip = self.skip.min(n);
             self.skip -= skip;
@@ -322,7 +386,8 @@ fn to_stereo(src: &[f32], ch: usize, out: &mut Vec<f32>) {
         1 => out.extend(src.iter().flat_map(|s| [*s, *s])),
         2 => out.extend_from_slice(src),
         // L R C LFE …: fold the centre in, ignore the rest.
-        _ => out.extend(src.chunks_exact(ch).flat_map(|f| [f[0] + f[2] * 0.707, f[1] + f[2] * 0.707])),
+        _ => out
+            .extend(src.chunks_exact(ch).flat_map(|f| [f[0] + f[2] * 0.707, f[1] + f[2] * 0.707])),
     }
 }
 
@@ -351,7 +416,8 @@ pub struct SongAudio {
     pub slots: [Option<Stem>; 3],
     /// Man and woman of a duet, to be heard in place of lead and backing.
     voices: Option<[Stem; 2]>,
-    /// 0 for everybody, 1 for the man, 2 for the woman: what is wanted, and what the last block had.
+    /// 0 for everybody, 1 for the man, 2 for the woman: what is wanted, and what the last block
+    /// had.
     guide: AtomicU8,
     heard: AtomicU8,
 }
@@ -376,7 +442,9 @@ impl SongAudio {
             let run = move || {
                 let t = std::time::Instant::now();
                 match decode(o, &buf) {
-                    Ok(()) => tracing::debug!(path, ms = t.elapsed().as_millis() as u64, "stem decoded"),
+                    Ok(()) => {
+                        tracing::debug!(path, ms = t.elapsed().as_millis() as u64, "stem decoded")
+                    }
                     Err(e) => {
                         tracing::error!(path, "stem decoding stopped: {e}");
                         let _ = buf.error.set(format!("{path}: {e}"));
@@ -385,7 +453,10 @@ impl SongAudio {
                     }
                 }
             };
-            std::thread::Builder::new().name("kara-decode".into()).spawn(run).map_err(|e| Error::Decode { path: String::new(), reason: e.to_string() })?;
+            std::thread::Builder::new()
+                .name("kara-decode".into())
+                .spawn(run)
+                .map_err(|e| Error::Decode { path: String::new(), reason: e.to_string() })?;
         }
         Ok(song)
     }
@@ -410,15 +481,45 @@ impl SongAudio {
             *slot = Some(Stem { buf, gain: f.gain() });
         }
         // Nice to have, so a damaged file is no reason not to sing.
-        let voice = |f: &StemFile| open(&f.path).inspect_err(|e| tracing::warn!("no single guide voice: {e}")).ok().map(|o| (Stem { buf: Arc::new(StemBuffer::new(o.frames)), gain: f.gain() }, o, f.path.display().to_string()));
-        let voices = p.male.as_ref().zip(p.female.as_ref()).filter(|_| out[1].is_some()).and_then(|(m, f)| voice(m).zip(voice(f))).map(|(m, f)| {
-            [m, f].map(|(stem, o, path)| { jobs.push((o, stem.buf.clone(), path)); stem })
-        });
-        Ok((Arc::new(Self { slots: out, voices, guide: AtomicU8::new(0), heard: AtomicU8::new(0) }), jobs))
+        let voice = |f: &StemFile| {
+            open(&f.path).inspect_err(|e| tracing::warn!("no single guide voice: {e}")).ok().map(
+                |o| {
+                    (
+                        Stem { buf: Arc::new(StemBuffer::new(o.frames)), gain: f.gain() },
+                        o,
+                        f.path.display().to_string(),
+                    )
+                },
+            )
+        };
+        let voices = p
+            .male
+            .as_ref()
+            .zip(p.female.as_ref())
+            .filter(|_| out[1].is_some())
+            .and_then(|(m, f)| voice(m).zip(voice(f)))
+            .map(|(m, f)| {
+                [m, f].map(|(stem, o, path)| {
+                    jobs.push((o, stem.buf.clone(), path));
+                    stem
+                })
+            });
+        Ok((
+            Arc::new(Self { slots: out, voices, guide: AtomicU8::new(0), heard: AtomicU8::new(0) }),
+            jobs,
+        ))
     }
     /// Whose original voice is heard. No effect on songs without separate voices.
     pub fn set_guide(&self, v: Option<GuideVoice>) {
-        let v = if self.voices.is_some() { match v { None => 0, Some(GuideVoice::Male) => 1, Some(GuideVoice::Female) => 2 } } else { 0 };
+        let v = if self.voices.is_some() {
+            match v {
+                None => 0,
+                Some(GuideVoice::Male) => 1,
+                Some(GuideVoice::Female) => 2,
+            }
+        } else {
+            0
+        };
         self.guide.store(v, Relaxed);
     }
     /// From interleaved stereo samples at 48 kHz: instrumental, lead, backing.
@@ -428,7 +529,12 @@ impl SongAudio {
     /// The same with the two singers of a duet.
     pub fn from_voices(stems: [Option<&[f32]>; 3], voices: Option<[&[f32]; 2]>) -> Arc<Self> {
         let stem = |s: &[f32]| Stem { buf: Arc::new(StemBuffer::from_samples(s)), gain: 1.0 };
-        Arc::new(Self { slots: stems.map(|s| s.map(stem)), voices: voices.map(|v| v.map(stem)), guide: AtomicU8::new(0), heard: AtomicU8::new(0) })
+        Arc::new(Self {
+            slots: stems.map(|s| s.map(stem)),
+            voices: voices.map(|v| v.map(stem)),
+            guide: AtomicU8::new(0),
+            heard: AtomicU8::new(0),
+        })
     }
     fn stems(&self) -> impl Iterator<Item = &StemBuffer> {
         self.slots.iter().flatten().chain(self.voices.iter().flatten()).map(|s| &*s.buf)
@@ -454,14 +560,25 @@ impl SongAudio {
         let from = self.heard.swap(to, Relaxed);
         // Fades from one voice to the other within the block.
         let n = (out.len() / 6).max(1) as f32;
-        let share = move |g: u8, i: usize| match (from == g, to == g) { (true, true) => 1.0, (false, false) => 0.0, (true, false) => 1.0 - i as f32 / n, (false, true) => i as f32 / n };
+        let share = move |g: u8, i: usize| match (from == g, to == g) {
+            (true, true) => 1.0,
+            (false, false) => 0.0,
+            (true, false) => 1.0 - i as f32 / n,
+            (false, true) => i as f32 / n,
+        };
         for (k, stem) in self.slots.iter().enumerate() {
-            if let Some(s) = stem && (k == 0 || from == 0 || to == 0) {
-                s.buf.mix_into(start, out, 6, k * 2, |i| s.gain * env(i) * if k == 0 { 1.0 } else { share(0, i) });
+            if let Some(s) = stem
+                && (k == 0 || from == 0 || to == 0)
+            {
+                s.buf.mix_into(start, out, 6, k * 2, |i| {
+                    s.gain * env(i) * if k == 0 { 1.0 } else { share(0, i) }
+                });
             }
         }
         for (g, s) in (1u8..).zip(self.voices.iter().flatten()) {
-            if from == g || to == g { s.buf.mix_into(start, out, 6, 2, |i| s.gain * env(i) * share(g, i)) }
+            if from == g || to == g {
+                s.buf.mix_into(start, out, 6, 2, |i| s.gain * env(i) * share(g, i))
+            }
         }
     }
 }
@@ -470,10 +587,21 @@ impl SongAudio {
 mod tests {
     use super::*;
     fn tone(n: usize, rate: f64, hz: f64) -> Vec<f32> {
-        (0..n).map(|i| (0.5 * (std::f64::consts::TAU * hz * i as f64 / rate).sin()) as f32).collect()
+        (0..n)
+            .map(|i| (0.5 * (std::f64::consts::TAU * hz * i as f64 / rate).sin()) as f32)
+            .collect()
     }
     fn write_wav(path: &Path, mono: &[f32], rate: u32) {
-        let mut w = hound::WavWriter::create(path, hound::WavSpec { channels: 1, sample_rate: rate, bits_per_sample: 32, sample_format: hound::SampleFormat::Float }).unwrap();
+        let mut w = hound::WavWriter::create(
+            path,
+            hound::WavSpec {
+                channels: 1,
+                sample_rate: rate,
+                bits_per_sample: 32,
+                sample_format: hound::SampleFormat::Float,
+            },
+        )
+        .unwrap();
         mono.iter().for_each(|s| w.write_sample(*s).unwrap());
         w.finalize().unwrap();
     }
@@ -487,21 +615,35 @@ mod tests {
         let mut out = vec![0.0; 6 * 48000];
         song.mix_into(48000, &mut out, |_| 1.0);
         let want = tone(96000, 48000.0, 441.0);
-        let err = out.chunks(6).zip(&want[48000..]).map(|(a, b)| (a[0] - b).abs()).fold(0.0, f32::max);
+        let err =
+            out.chunks(6).zip(&want[48000..]).map(|(a, b)| (a[0] - b).abs()).fold(0.0, f32::max);
         assert!(err < 2e-3, "{err}");
         std::fs::remove_dir_all(dir).unwrap();
     }
     #[test]
     fn one_voice_of_a_duet() {
         let level = |v: f32| vec![v; 2 * 48_000];
-        let (inst, lead, back, man, woman) = (level(0.1), level(0.5), level(0.05), level(0.3), level(0.25));
-        let song = SongAudio::from_voices([Some(&inst), Some(&lead), Some(&back)], Some([&man, &woman]));
-        let block = || { let mut out = vec![0.0; 6 * 480]; song.mix_into(0, &mut out, |_| 1.0); out };
-        let near = |f: &[f32], want: [f32; 3]| f.chunks(2).zip(want).all(|(a, b)| (a[0] - b).abs() < 1e-3);
+        let (inst, lead, back, man, woman) =
+            (level(0.1), level(0.5), level(0.05), level(0.3), level(0.25));
+        let song =
+            SongAudio::from_voices([Some(&inst), Some(&lead), Some(&back)], Some([&man, &woman]));
+        let block = || {
+            let mut out = vec![0.0; 6 * 480];
+            song.mix_into(0, &mut out, |_| 1.0);
+            out
+        };
+        let near =
+            |f: &[f32], want: [f32; 3]| f.chunks(2).zip(want).all(|(a, b)| (a[0] - b).abs() < 1e-3);
         assert!(block().chunks(6).all(|f| near(f, [0.1, 0.5, 0.05])));
         song.set_guide(Some(GuideVoice::Female));
         let fade = block();
-        assert!(near(&fade[..6], [0.1, 0.5, 0.05]) && fade.chunks(6).zip(fade.chunks(6).skip(1)).all(|(a, b)| (a[2] - b[2]).abs() < 2e-3));
+        assert!(
+            near(&fade[..6], [0.1, 0.5, 0.05])
+                && fade
+                    .chunks(6)
+                    .zip(fade.chunks(6).skip(1))
+                    .all(|(a, b)| (a[2] - b[2]).abs() < 2e-3)
+        );
         assert!(block().chunks(6).all(|f| near(f, [0.1, 0.25, 0.0])));
         song.set_guide(Some(GuideVoice::Male));
         block();
@@ -517,7 +659,15 @@ mod tests {
     fn flac_roundtrip_and_seek_are_exact() {
         let dir = crate::testing::temp_dir("flac");
         let pcm: Vec<i32> = (0..200_000).map(|i| ((i * 7919) % 60000) - 30000).collect();
-        let mut w = flac_codec::encode::FlacSampleWriter::create(dir.join("original.flac"), Default::default(), 48000, 16, 1, None).unwrap();
+        let mut w = flac_codec::encode::FlacSampleWriter::create(
+            dir.join("original.flac"),
+            Default::default(),
+            48000,
+            16,
+            1,
+            None,
+        )
+        .unwrap();
         w.write(&pcm).unwrap();
         w.finalize().unwrap();
         let song = SongAudio::open(&SongPaths::from_dir(&dir)).unwrap();

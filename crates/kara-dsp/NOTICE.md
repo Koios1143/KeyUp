@@ -7,7 +7,7 @@
   Its author allows commercial use, and adds that some of the training data does not, and that it is unsettled whether
   this reaches the weights.
 
-MIT licence text for SwiftF0:
+MIT license text for SwiftF0:
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
 > associated documentation files (the "Software"), to deal in the Software without restriction,

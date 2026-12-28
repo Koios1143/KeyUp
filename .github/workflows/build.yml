@@ -19,29 +19,32 @@ jobs:
       - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config ffmpeg
       - uses: dtolnay/rust-toolchain@1.96
-        with: { targets: wasm32-unknown-unknown, components: clippy }
+        with: { targets: wasm32-unknown-unknown, components: "clippy, rustfmt" }
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: npm install -g pnpm@12 && sed -i '/^storeDir:/d' web/pnpm-workspace.yaml apps/desktop/pnpm-workspace.yaml
+      - run: cargo fmt --all --check && cargo fmt --all --check --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - run: pipx run ruff==0.15.4 check . && pipx run ruff==0.15.4 format --check .
       - run: bash scripts/build-wasm.sh
-      - run: pnpm install --frozen-lockfile && pnpm check && pnpm test && pnpm build
+      - run: pnpm install --frozen-lockfile && pnpm format:check && pnpm check && pnpm test && pnpm build
         working-directory: web
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked --no-fail-fast
 
-  # 安裝檔只在手動執行時建置，下載後用 scripts/release.py 簽章並發佈
+  # Installers are built only on manual runs; after downloading, sign and publish them with
+  # scripts/release.py.
   package:
     if: github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix:
-        # linux-arm64：樹莓派等 ARM 電腦，在 ARM 機器上直接編譯
+        # linux-arm64: ARM computers such as the Raspberry Pi, compiled directly on an ARM machine.
         os: ${{ fromJSON(inputs.target == 'linux-arm64' && '["ubuntu-22.04-arm"]' || '["windows-2025", "macos-15", "ubuntu-22.04", "ubuntu-22.04-arm"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
-      # 用較舊的 Ubuntu 建置，產生的檔案才能在更多發行版執行
+      # Build on an older Ubuntu so that the output runs on more distributions.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf file xdg-utils
       - uses: dtolnay/rust-toolchain@1.96
@@ -57,7 +60,8 @@ jobs:
         run: ./scripts/build.ps1
       - if: runner.os != 'Windows'
         run: scripts/build.sh
-      # 目前沒有程式碼簽章。取得憑證後，在這裡提供 WINDOWS_CERTIFICATE、APPLE_CERTIFICATE 等密鑰，做法見 docs/INSTALL.md
+      # There is no code signing yet. Once certificates are available, provide secrets such as
+      # WINDOWS_CERTIFICATE and APPLE_CERTIFICATE here; see docs/INSTALL.md.
       - uses: actions/upload-artifact@v4
         with: { name: "karaoke-${{ runner.os }}-${{ runner.arch }}", path: dist/, if-no-files-found: error }
 
@@ -69,7 +73,7 @@ jobs:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
-      # makepkg 不能用 root 執行
+      # makepkg cannot run as root.
       - run: |
           useradd -m builder
           echo 'builder ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/builder

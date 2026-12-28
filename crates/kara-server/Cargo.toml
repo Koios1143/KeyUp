@@ -11,7 +11,8 @@ path = "src/main.rs"
 
 [features]
 default = ["audio"]
-# 原生音訊引擎。沒有音效卡的伺服器可以關掉，Linux 上就不需要 ALSA。
+# Native audio engine. Servers without a sound card can turn it off, and then ALSA is not needed on
+# Linux.
 audio = ["dep:kara-audio"]
 
 [dependencies]
@@ -53,6 +54,9 @@ rcgen = { version = "0.14", default-features = false, features = ["ring", "pem",
 time = "0.3"
 mdns-sd = "0.23"
 if-addrs = "0.16"
+cssparser = "0.38"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+symphonia = { version = "0.6", default-features = false, features = ["flac", "wav", "pcm", "mp3", "aac", "isomp4", "ogg", "vorbis", "alac"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }

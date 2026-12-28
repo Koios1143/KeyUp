@@ -8,7 +8,10 @@ use crate::{
     formats,
     identify::{Identified, identify},
     parts::detect_parts,
-    providers::{LyricProvider, amll::Amll, http::Http, kugou::Kugou, lrclib::Lrclib, netease::Netease, preview, qq::Qq},
+    providers::{
+        LyricProvider, amll::Amll, http::Http, kugou::Kugou, lrclib::Lrclib, netease::Netease,
+        preview, qq::Qq,
+    },
     rank::Ranker,
     text::{detect_language, fold},
     types::{HeardSegment, RawLyrics, SongQuery, SyncLevel},
@@ -36,7 +39,17 @@ pub struct LyricsConfig {
 
 impl Default for LyricsConfig {
     fn default() -> Self {
-        Self { cache_dir: None, sources: vec![LyricOrigin::Lrclib, LyricOrigin::Amll, LyricOrigin::Netease, LyricOrigin::Qq, LyricOrigin::Kugou], timeout: Duration::from_secs(8) }
+        Self {
+            cache_dir: None,
+            sources: vec![
+                LyricOrigin::Lrclib,
+                LyricOrigin::Amll,
+                LyricOrigin::Netease,
+                LyricOrigin::Qq,
+                LyricOrigin::Kugou,
+            ],
+            timeout: Duration::from_secs(8),
+        }
     }
 }
 
@@ -95,12 +108,18 @@ impl Breaker {
     fn record(&mut self, r: Result<(), &LyricsError>) {
         match r {
             Err(LyricsError::RateLimited(after)) => {
-                self.open_until = Some(Instant::now() + after.unwrap_or(Duration::from_secs(30)).min(Duration::from_secs(3600)));
+                self.open_until = Some(
+                    Instant::now()
+                        + after.unwrap_or(Duration::from_secs(30)).min(Duration::from_secs(3600)),
+                );
             }
             Err(e) if e.counts_against_provider() => {
                 self.failures += 1;
                 if self.failures >= 3 {
-                    self.open_until = Some(Instant::now() + Duration::from_secs((60u64 << self.trips.min(5)).min(1800)));
+                    self.open_until = Some(
+                        Instant::now()
+                            + Duration::from_secs((60u64 << self.trips.min(5)).min(1800)),
+                    );
                     self.trips += 1;
                     // One failed probe after the pause opens it again.
                     self.failures = 2;
@@ -145,18 +164,28 @@ impl LyricsService {
         for o in &config.sources {
             match o {
                 LyricOrigin::Lrclib => v.push(Arc::new(Lrclib::new(http.clone()))),
-                LyricOrigin::Amll => v.push(Arc::new(Amll::new(http.clone(), config.cache_dir.clone()))),
+                LyricOrigin::Amll => {
+                    v.push(Arc::new(Amll::new(http.clone(), config.cache_dir.clone())))
+                }
                 LyricOrigin::Netease => v.push(Arc::new(Netease::new(http.clone()))),
                 LyricOrigin::Qq => v.push(Arc::new(Qq::new(http.clone()))),
                 LyricOrigin::Kugou => v.push(Arc::new(Kugou::new(http.clone()))),
-                o => return Err(LyricsError::Unsupported(format!("{o:?} is not an online source"))),
+                o => {
+                    return Err(LyricsError::Unsupported(format!("{o:?} is not an online source")));
+                }
             }
         }
         Ok(Self::with_providers(v, config.timeout))
     }
 
     pub fn with_providers(providers: Vec<Arc<dyn LyricProvider>>, timeout: Duration) -> Self {
-        Self { providers: providers.into_iter().map(|provider| Guarded { provider, breaker: Mutex::default() }).collect(), timeout }
+        Self {
+            providers: providers
+                .into_iter()
+                .map(|provider| Guarded { provider, breaker: Mutex::default() })
+                .collect(),
+            timeout,
+        }
     }
 
     /// Asks every source at the same time. Never fails as a whole: look at `providers` for
@@ -166,7 +195,11 @@ impl LyricsService {
         let results = join_all(self.providers.iter().map(|g| async {
             let t = Instant::now();
             // The AMLL index download is larger than a search.
-            let limit = if g.provider.origin() == LyricOrigin::Amll { self.timeout * 4 } else { self.timeout * 2 };
+            let limit = if g.provider.origin() == LyricOrigin::Amll {
+                self.timeout * 4
+            } else {
+                self.timeout * 2
+            };
             let r = g.run(limit, g.provider.search(query)).await;
             (g.provider.origin(), t.elapsed().as_millis() as u32, r)
         }))
@@ -176,7 +209,10 @@ impl LyricsService {
             let (found, error) = match r {
                 Ok(v) => {
                     let n = v.len();
-                    report.hits.extend(v.into_iter().map(|c| RankedCandidate { rank: ranker.score_candidate(&c), candidate: c }));
+                    report.hits.extend(v.into_iter().map(|c| RankedCandidate {
+                        rank: ranker.score_candidate(&c),
+                        candidate: c,
+                    }));
                     (n, None)
                 }
                 Err(e) => (0, Some(e.into())),
@@ -184,7 +220,11 @@ impl LyricsService {
             report.providers.push(ProviderReport { origin, found, elapsed_ms, error });
         }
         // Between equals prefer sources that are timed and curated.
-        let bonus = |h: &RankedCandidate| match (h.candidate.origin, h.candidate.has_word_sync, h.candidate.has_line_sync) {
+        let bonus = |h: &RankedCandidate| match (
+            h.candidate.origin,
+            h.candidate.has_word_sync,
+            h.candidate.has_line_sync,
+        ) {
             (LyricOrigin::Amll, ..) => 0.03,
             (_, true, _) => 0.025,
             (LyricOrigin::Netease | LyricOrigin::Qq | LyricOrigin::Kugou, ..) => 0.015,
@@ -197,7 +237,13 @@ impl LyricsService {
 
     /// Lyrics of one candidate, cleaned, with parts detected.
     pub async fn fetch(&self, candidate: &LyricCandidate) -> Result<RawLyrics> {
-        let g = self.providers.iter().find(|g| g.provider.origin() == candidate.origin).ok_or_else(|| LyricsError::Unsupported(format!("source {:?} is not enabled", candidate.origin)))?;
+        let g = self
+            .providers
+            .iter()
+            .find(|g| g.provider.origin() == candidate.origin)
+            .ok_or_else(|| {
+                LyricsError::Unsupported(format!("source {:?} is not enabled", candidate.origin))
+            })?;
         let mut raw = g.run(self.timeout * 2, g.provider.fetch(&candidate.external_id)).await?;
         raw.title.get_or_insert_with(|| candidate.title.clone());
         raw.artist.get_or_insert_with(|| candidate.artist.clone());
@@ -210,7 +256,8 @@ impl LyricsService {
     /// dropping duplicates of the same text.
     pub async fn gather(&self, query: &SongQuery, limit: usize) -> Gathered {
         let report = self.search_all(query).await;
-        let mut per: std::collections::HashMap<LyricOrigin, usize> = std::collections::HashMap::new();
+        let mut per: std::collections::HashMap<LyricOrigin, usize> =
+            std::collections::HashMap::new();
         let picks: Vec<LyricCandidate> = report
             .hits
             .iter()
@@ -245,13 +292,24 @@ impl LyricsService {
     /// Names a song from what was heard, for files without title or tags. Sends three to
     /// five short phrases to the sources that can search inside lyrics, then checks whole
     /// lyrics: only `confidence >= IDENTIFIED` is safe to fill in unasked.
-    pub async fn identify(&self, heard: &[HeardSegment], lang: Lang, duration_ms: Option<u32>) -> Identified {
+    pub async fn identify(
+        &self,
+        heard: &[HeardSegment],
+        lang: Lang,
+        duration_ms: Option<u32>,
+    ) -> Identified {
         identify(self, heard, lang, duration_ms).await
     }
 
     /// Asks every source that can search inside lyrics.
-    pub(crate) async fn search_text(&self, phrase: &str) -> Vec<(LyricOrigin, Result<Vec<LyricCandidate>>)> {
-        join_all(self.providers.iter().filter(|g| g.provider.searches_text()).map(|g| async { (g.provider.origin(), g.run(self.timeout, g.provider.search_text(phrase)).await) })).await
+    pub(crate) async fn search_text(
+        &self,
+        phrase: &str,
+    ) -> Vec<(LyricOrigin, Result<Vec<LyricCandidate>>)> {
+        join_all(self.providers.iter().filter(|g| g.provider.searches_text()).map(|g| async {
+            (g.provider.origin(), g.run(self.timeout, g.provider.search_text(phrase)).await)
+        }))
+        .await
     }
 
     /// Lyrics the user typed, pasted or uploaded, in any supported format.
@@ -265,7 +323,13 @@ impl LyricsService {
 
     /// Verifies every candidate and returns the best. CPU-bound: a few milliseconds each
     /// for a normal song.
-    pub fn choose(&self, lyrics: &[(LyricCandidate, RawLyrics)], heard: &[HeardSegment], lang: Lang, duration_ms: Option<u32>) -> Choice {
+    pub fn choose(
+        &self,
+        lyrics: &[(LyricCandidate, RawLyrics)],
+        heard: &[HeardSegment],
+        lang: Lang,
+        duration_ms: Option<u32>,
+    ) -> Choice {
         choose(lyrics.iter().map(|x| &x.1), heard, lang, duration_ms)
     }
 
@@ -296,7 +360,12 @@ pub fn user_lyrics(text: &str) -> Result<RawLyrics> {
 }
 
 /// See [`LyricsService::choose`].
-pub fn choose<'a>(lyrics: impl IntoIterator<Item = &'a RawLyrics>, heard: &[HeardSegment], lang: Lang, duration_ms: Option<u32>) -> Choice {
+pub fn choose<'a>(
+    lyrics: impl IntoIterator<Item = &'a RawLyrics>,
+    heard: &[HeardSegment],
+    lang: Lang,
+    duration_ms: Option<u32>,
+) -> Choice {
     let opt = VerifyOptions { duration_ms, ..Default::default() };
     let mut best: Option<(f32, usize, Verification)> = None;
     let mut scores = Vec::new();
@@ -307,18 +376,25 @@ pub fn choose<'a>(lyrics: impl IntoIterator<Item = &'a RawLyrics>, heard: &[Hear
             continue;
         }
         // Structure first, then text, then how fine the timing is.
-        let value = v.score + if v.verdict == Verdict::Accept { 0.15 } else { 0.0 } + match raw.sync {
-            SyncLevel::Word => 0.08,
-            SyncLevel::Line => 0.04,
-            SyncLevel::None => 0.0,
-        } + if raw.lines.iter().any(|l| !l.translations.is_empty()) { 0.01 } else { 0.0 };
+        let value = v.score
+            + if v.verdict == Verdict::Accept { 0.15 } else { 0.0 }
+            + match raw.sync {
+                SyncLevel::Word => 0.08,
+                SyncLevel::Line => 0.04,
+                SyncLevel::None => 0.0,
+            }
+            + if raw.lines.iter().any(|l| !l.translations.is_empty()) { 0.01 } else { 0.0 };
         if best.as_ref().is_none_or(|b| value > b.0) {
             best = Some((value, i, v));
         }
     }
     match best {
         Some((_, i, v)) => Choice { index: Some(i), verification: v, scores },
-        None => Choice { index: None, verification: verify_with(&RawLyrics::default(), heard, lang, &opt), scores },
+        None => Choice {
+            index: None,
+            verification: verify_with(&RawLyrics::default(), heard, lang, &opt),
+            scores,
+        },
     }
 }
 
@@ -346,12 +422,32 @@ mod tests {
             (self.behave)()
         }
         async fn fetch(&self, _: &str) -> Result<RawLyrics> {
-            Ok(RawLyrics { origin: self.origin, lines: vec![RawLine::text("作詞：某人"), RawLine::text("男：風吹過山谷"), RawLine::text("女：雨落在屋簷")], ..Default::default() })
+            Ok(RawLyrics {
+                origin: self.origin,
+                lines: vec![
+                    RawLine::text("作詞：某人"),
+                    RawLine::text("男：風吹過山谷"),
+                    RawLine::text("女：雨落在屋簷"),
+                ],
+                ..Default::default()
+            })
         }
     }
-    fn fake(origin: LyricOrigin, delay: u64, behave: fn() -> Result<Vec<LyricCandidate>>) -> (Arc<dyn LyricProvider>, Arc<AtomicUsize>) {
+    fn fake(
+        origin: LyricOrigin,
+        delay: u64,
+        behave: fn() -> Result<Vec<LyricCandidate>>,
+    ) -> (Arc<dyn LyricProvider>, Arc<AtomicUsize>) {
         let calls = Arc::new(AtomicUsize::new(0));
-        (Arc::new(Fake { origin, behave, calls: calls.clone(), delay: Duration::from_millis(delay) }), calls)
+        (
+            Arc::new(Fake {
+                origin,
+                behave,
+                calls: calls.clone(),
+                delay: Duration::from_millis(delay),
+            }),
+            calls,
+        )
     }
     fn hit(o: LyricOrigin, title: &str) -> LyricCandidate {
         crate::providers::candidate(o, "1".into(), title.into(), "某歌手".into(), Some(200_000))
@@ -359,7 +455,9 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn slow_and_broken_sources_do_not_block() {
-        let (a, _) = fake(LyricOrigin::Lrclib, 0, || Ok(vec![hit(LyricOrigin::Lrclib, "別的歌"), hit(LyricOrigin::Lrclib, "山谷的風")]));
+        let (a, _) = fake(LyricOrigin::Lrclib, 0, || {
+            Ok(vec![hit(LyricOrigin::Lrclib, "別的歌"), hit(LyricOrigin::Lrclib, "山谷的風")])
+        });
         let (b, _) = fake(LyricOrigin::Kugou, 600_000, || Ok(vec![]));
         let (c, calls) = fake(LyricOrigin::Qq, 0, || Err(LyricsError::Protocol("changed".into())));
         let s = LyricsService::with_providers(vec![a, b, c], Duration::from_millis(500));
@@ -373,7 +471,10 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 3, "breaker opens after three failures");
         let g = s.gather(&q, 4).await;
         assert_eq!(g.lyrics.len(), 1);
-        assert_eq!(g.lyrics[0].1.lines.iter().map(|l| l.part).collect::<Vec<_>>(), [Some(kara_core::Part::A), Some(kara_core::Part::B)]);
+        assert_eq!(
+            g.lyrics[0].1.lines.iter().map(|l| l.part).collect::<Vec<_>>(),
+            [Some(kara_core::Part::A), Some(kara_core::Part::B)]
+        );
     }
     #[test]
     fn breaker_respects_retry_after() {

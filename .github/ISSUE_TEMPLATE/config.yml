@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Installation guide
+    url: https://github.com/owenliu0924/KeyUp/blob/main/docs/INSTALL.md
+    about: Phones cannot connect, slow imports, latency and other common questions

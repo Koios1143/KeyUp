@@ -1,7 +1,10 @@
 //! Cover images: decode, trim black bars, shrink, save as JPEG and find a colour for the interface.
 
 use crate::error::{MediaError, Result};
-use image::{DynamicImage, ImageReader, Limits, Rgb, RgbImage, codecs::jpeg::JpegEncoder, imageops::FilterType};
+use image::{
+    DynamicImage, ImageReader, Limits, Rgb, RgbImage, codecs::jpeg::JpegEncoder,
+    imageops::FilterType,
+};
 use serde::{Deserialize, Serialize};
 use std::io::Cursor;
 use std::path::Path;
@@ -32,10 +35,18 @@ pub async fn make_cover(bytes: Vec<u8>, dest: &Path) -> Result<Cover> {
     let (jpeg, cover) = tokio::task::spawn_blocking(move || -> Result<_> {
         let img = trim_bars(flatten(decode(&bytes)?));
         let (w, h) = img.dimensions();
-        let img = if w.max(h) > MAX_COVER { DynamicImage::ImageRgb8(img).resize(MAX_COVER, MAX_COVER, FilterType::Lanczos3).into_rgb8() } else { img };
+        let img = if w.max(h) > MAX_COVER {
+            DynamicImage::ImageRgb8(img)
+                .resize(MAX_COVER, MAX_COVER, FilterType::Lanczos3)
+                .into_rgb8()
+        } else {
+            img
+        };
         let color = dominant_color(&img).map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}"));
         let mut out = Vec::new();
-        JpegEncoder::new_with_quality(&mut out, 88).encode_image(&img).map_err(|e| MediaError::internal(e.to_string()))?;
+        JpegEncoder::new_with_quality(&mut out, 88)
+            .encode_image(&img)
+            .map_err(|e| MediaError::internal(e.to_string()))?;
         Ok((out, Cover { width: img.width(), height: img.height(), color }))
     })
     .await
@@ -66,9 +77,14 @@ fn trim_bars(img: RgbImage) -> RgbImage {
     if w < 32 || h < 32 {
         return img;
     }
-    let dark = |mut px: Box<dyn Iterator<Item = &Rgb<u8>> + '_>| px.all(|p| p.0.iter().all(|c| *c < 20));
-    let row = |y: u32| dark(Box::new((0..w).step_by(4).map(move |x| (x, y)).map(|(x, y)| img.get_pixel(x, y))));
-    let col = |x: u32| dark(Box::new((0..h).step_by(4).map(move |y| (x, y)).map(|(x, y)| img.get_pixel(x, y))));
+    let dark =
+        |mut px: Box<dyn Iterator<Item = &Rgb<u8>> + '_>| px.all(|p| p.0.iter().all(|c| *c < 20));
+    let row = |y: u32| {
+        dark(Box::new((0..w).step_by(4).map(move |x| (x, y)).map(|(x, y)| img.get_pixel(x, y))))
+    };
+    let col = |x: u32| {
+        dark(Box::new((0..h).step_by(4).map(move |y| (x, y)).map(|(x, y)| img.get_pixel(x, y))))
+    };
     let bar = |len: u32, test: &dyn Fn(u32) -> bool| {
         let a = (0..len / 3).take_while(|i| test(*i)).count() as u32;
         let b = (0..len / 3).take_while(|i| test(len - 1 - *i)).count() as u32;
@@ -90,7 +106,13 @@ fn to_hsl([r, g, b]: [u8; 3]) -> [f32; 3] {
         return [0.0, 0.0, l];
     }
     let s = d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-4);
-    let h = if max == r { ((g - b) / d).rem_euclid(6.0) } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    let h = if max == r {
+        ((g - b) / d).rem_euclid(6.0)
+    } else if max == g {
+        (b - r) / d + 2.0
+    } else {
+        (r - g) / d + 4.0
+    };
     [h * 60.0, s.min(1.0), l]
 }
 
@@ -135,7 +157,8 @@ pub fn dominant_color(img: &RgbImage) -> Option<[u8; 3]> {
         }
     }
     // Neighbouring hues count together, so a colour on a bin edge is not split in two.
-    let score = |i: usize| bins[i][0] + 0.5 * (bins[(i + 1) % BINS][0] + bins[(i + BINS - 1) % BINS][0]);
+    let score =
+        |i: usize| bins[i][0] + 0.5 * (bins[(i + 1) % BINS][0] + bins[(i + BINS - 1) % BINS][0]);
     let best = (0..BINS).max_by(|a, b| score(*a).total_cmp(&score(*b)))?;
     let [w, s, l, cos, sin] = bins[best];
     if w <= 0.0 || score(best) < seen * 0.002 {
@@ -166,15 +189,28 @@ mod tests {
     #[test]
     fn finds_the_colour_between_black_and_white() {
         // Mostly black, a white block and a smaller deep blue area.
-        let img = RgbImage::from_fn(200, 200, |x, y| if x < 120 { Rgb([4, 4, 6]) } else if y < 120 { Rgb([250, 250, 250]) } else { Rgb([20, 40, 160]) });
+        let img = RgbImage::from_fn(200, 200, |x, y| {
+            if x < 120 {
+                Rgb([4, 4, 6])
+            } else if y < 120 {
+                Rgb([250, 250, 250])
+            } else {
+                Rgb([20, 40, 160])
+            }
+        });
         let [r, g, b] = dominant_color(&img).unwrap();
         let [h, s, l] = to_hsl([r, g, b]);
-        assert!((215.0..245.0).contains(&h) && s >= 0.44 && (0.5..0.72).contains(&l), "{h} {s} {l}");
+        assert!(
+            (215.0..245.0).contains(&h) && s >= 0.44 && (0.5..0.72).contains(&l),
+            "{h} {s} {l}"
+        );
     }
 
     #[test]
     fn hue_near_red_does_not_wrap_to_cyan() {
-        let img = RgbImage::from_fn(100, 100, |x, _| if x % 2 == 0 { Rgb([200, 20, 30]) } else { Rgb([200, 30, 20]) });
+        let img = RgbImage::from_fn(100, 100, |x, _| {
+            if x % 2 == 0 { Rgb([200, 20, 30]) } else { Rgb([200, 30, 20]) }
+        });
         let [h, ..] = to_hsl(dominant_color(&img).unwrap());
         assert!(!(20.0..340.0).contains(&h), "{h}");
     }
@@ -190,7 +226,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("a/cover.jpg");
         // 4:3 with 12.5% bars at top and bottom holds a 16:9 picture.
-        let img = RgbImage::from_fn(1600, 1200, |_, y| if (150..1050).contains(&y) { Rgb([220, 90, 40]) } else { Rgb([0, 0, 0]) });
+        let img = RgbImage::from_fn(1600, 1200, |_, y| {
+            if (150..1050).contains(&y) { Rgb([220, 90, 40]) } else { Rgb([0, 0, 0]) }
+        });
         let c = make_cover(png(img), &out).await.unwrap();
         assert_eq!((c.width, c.height), (1000, 563));
         assert!(c.color.is_some());

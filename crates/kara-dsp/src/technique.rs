@@ -22,7 +22,8 @@ pub(crate) fn vibrato(p: &[f32], step_ms: f32) -> Option<Vibrato> {
     let trend = smooth_box(p, width);
     let r: Vec<f32> = p.iter().zip(&trend).map(|(a, b)| (a - b) * 100.0).collect();
 
-    // Half cycles: (start, end, peak). A sign change only counts once the other side passes 4 cents.
+    // Half cycles: (start, end, peak). A sign change only counts once the other side passes 4
+    // cents.
     let mut halves: Vec<(f32, f32, f32)> = vec![];
     let (mut sign, mut cross, mut peak) = (0.0f32, None::<f32>, 0.0f32);
     let mut last_flip = 0.0f32;
@@ -69,7 +70,12 @@ pub(crate) fn vibrato(p: &[f32], step_ms: f32) -> Option<Vibrato> {
         let cycles: Vec<f32> = len.windows(2).map(|w| w[0] + w[1]).collect();
         let spread = crate::util::std_dev(&cycles) / mean(&cycles);
         if (4.4..=8.1).contains(&rate) && extent >= 30.0 && spread < 0.25 {
-            let v = Vibrato { from: run[0].0 as usize, to: run[run.len() - 1].1 as usize, rate_hz: rate, extent };
+            let v = Vibrato {
+                from: run[0].0 as usize,
+                to: run[run.len() - 1].1 as usize,
+                rate_hz: rate,
+                extent,
+            };
             if best.is_none_or(|b| v.to - v.from > b.to - b.from) {
                 best = Some(v);
             }
@@ -151,12 +157,17 @@ pub(crate) fn kobushi(p: &[f32], step_ms: f32) -> Option<(usize, usize)> {
 mod tests {
     use super::*;
     fn vib(rate: f32, cents: f32, n: usize) -> Vec<f32> {
-        (0..n).map(|i| 60.0 + cents / 200.0 * (2.0 * std::f32::consts::PI * rate * i as f32 * 0.01).sin()).collect()
+        (0..n)
+            .map(|i| {
+                60.0 + cents / 200.0 * (2.0 * std::f32::consts::PI * rate * i as f32 * 0.01).sin()
+            })
+            .collect()
     }
     #[test]
     fn vibrato_limits() {
         for rate in [4.8, 5.5, 6.5, 7.8] {
-            let v = vibrato(&vib(rate, 80.0, 120), 10.0).unwrap_or_else(|| panic!("missed {rate} Hz"));
+            let v =
+                vibrato(&vib(rate, 80.0, 120), 10.0).unwrap_or_else(|| panic!("missed {rate} Hz"));
             assert!((v.rate_hz - rate).abs() < 0.25 && (v.extent - 80.0).abs() < 20.0, "{v:?}");
         }
         assert!(vibrato(&vib(3.0, 80.0, 150), 10.0).is_none());

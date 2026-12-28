@@ -7,7 +7,10 @@ use std::time::Duration;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let home = std::env::current_exe().ok().and_then(|p| p.parent().map(Path::to_owned)).unwrap_or_default();
+    let home = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_owned))
+        .unwrap_or_default();
     let has = |a: &str| args.iter().any(|x| x == a);
     let after = |a: &str| args.iter().position(|x| x == a).and_then(|i| args.get(i + 1)).cloned();
 
@@ -24,7 +27,8 @@ fn main() {
         return;
     }
     if has("--verbose") {
-        let v = std::fs::read_to_string(home.join("version.txt")).unwrap_or_else(|_| "2026.12.12".into());
+        let v = std::fs::read_to_string(home.join("version.txt"))
+            .unwrap_or_else(|_| "2026.12.12".into());
         if v.trim() == "broken" {
             std::process::exit(3);
         }
@@ -32,19 +36,34 @@ fn main() {
         eprintln!("[debug] Optional libraries: yt_dlp_ejs-0.9.0");
         std::process::exit(2);
     }
-    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(home.join("calls.log")) {
+    if let Ok(mut f) =
+        std::fs::OpenOptions::new().append(true).create(true).open(home.join("calls.log"))
+    {
         // In one piece: the audio and the video are fetched at the same time.
         let _ = f.write_all(format!("{}\n", args.join("\u{1f}")).as_bytes());
     }
     let variant = after("--extractor-args").unwrap_or_default();
     if let Some(info) = after("--load-info-json") {
-        download(&home, &std::fs::read_to_string(info).unwrap_or_default(), &after("-f").unwrap_or_default(), &variant);
+        download(
+            &home,
+            &std::fs::read_to_string(info).unwrap_or_default(),
+            &after("-f").unwrap_or_default(),
+            &variant,
+        );
         return;
     }
-    let target = args.iter().position(|a| a == "--").and_then(|i| args.get(i + 1)).cloned().unwrap_or_default();
+    let target = args
+        .iter()
+        .position(|a| a == "--")
+        .and_then(|i| args.get(i + 1))
+        .cloned()
+        .unwrap_or_default();
     if let Some(q) = target.strip_prefix("ytsearch") {
         let q = q.split_once(':').map_or("", |q| q.1);
-        println!(r#"{{"_type":"playlist","entries":[{{"id":"okokokokok1","title":{},"channel":"Fake","duration":100}}]}}"#, json_string(q));
+        println!(
+            r#"{{"_type":"playlist","entries":[{{"id":"okokokokok1","title":{},"channel":"Fake","duration":100}}]}}"#,
+            json_string(q)
+        );
         return;
     }
     let id = target.rsplit(['=', '/']).next().unwrap_or_default().to_owned();
@@ -54,10 +73,14 @@ fn main() {
         std::process::exit(1);
     };
     match id.as_str() {
-        "loginlogin1" => fail("Sign in to confirm you’re not a bot. Use --cookies for the authentication"),
+        "loginlogin1" => {
+            fail("Sign in to confirm you’re not a bot. Use --cookies for the authentication")
+        }
         "geogeogeog1" => fail("The uploader has not made this video available in your country"),
         "ratelimite1" => fail("Unable to download API page: HTTP Error 429: Too Many Requests"),
-        "outdatedou1" => fail("Unable to extract player response; please report this issue on GitHub"),
+        "outdatedou1" => {
+            fail("Unable to extract player response; please report this issue on GitHub")
+        }
         "fallbackfa1" if variant.is_empty() => fail("nsig extraction failed"),
         _ => {}
     }
@@ -78,14 +101,20 @@ fn main() {
 fn playlist(home: &Path, id: &str) {
     let count = if id == "PLlong" { 300 } else { 4 };
     let entry = |n: usize, id: &str, title: &str| {
-        println!(r#"{{"_type":"url","id":"{id}","title":"{title}","channel":"Fake","duration":100,"playlist_title":"My list","playlist_count":1,"playlist_index":{n}}}"#);
+        println!(
+            r#"{{"_type":"url","id":"{id}","title":"{title}","channel":"Fake","duration":100,"playlist_title":"My list","playlist_count":1,"playlist_index":{n}}}"#
+        );
         let _ = std::io::stdout().flush();
     };
     if id == "PLgone" {
         eprintln!("ERROR: [youtube:tab] {id}: YouTube said: The playlist does not exist.");
         std::process::exit(1);
     }
-    let wanted = std::env::args().skip_while(|a| a != "-I").nth(1).and_then(|i| i.strip_prefix("1:")?.parse().ok()).unwrap_or(count);
+    let wanted = std::env::args()
+        .skip_while(|a| a != "-I")
+        .nth(1)
+        .and_then(|i| i.strip_prefix("1:")?.parse().ok())
+        .unwrap_or(count);
     for n in 1..=count.min(wanted) {
         match n {
             2 => entry(n, "privatepri1", "[Private video]"),
@@ -104,7 +133,8 @@ fn json_string(s: &str) -> String {
 }
 
 fn download(home: &Path, info: &str, format: &str, variant: &str) {
-    let (src, ext, size) = if format == "251" { ("audio.src", "webm", 1000) } else { ("video.src", "mp4", 9000) };
+    let (src, ext, size) =
+        if format == "251" { ("audio.src", "webm", 1000) } else { ("video.src", "mp4", 9000) };
     if info.contains("slowslowsl1") {
         let _ = std::fs::write("media.webm.part", vec![0; 100]);
         println!("KARA|100|{size}|NA|50");
@@ -120,7 +150,9 @@ fn download(home: &Path, info: &str, format: &str, variant: &str) {
         std::process::exit(1);
     }
     // Like Bilibili in December 2026: the page still reads, only a newer version gets the file.
-    if info.contains("BV1oldrefuse") && std::fs::read_to_string(home.join("version.txt")).is_ok_and(|v| v.trim() == "2026.12.12") {
+    if info.contains("BV1oldrefuse")
+        && std::fs::read_to_string(home.join("version.txt")).is_ok_and(|v| v.trim() == "2026.12.12")
+    {
         eprintln!("ERROR: unable to download video data: HTTP Error 403: Forbidden");
         std::process::exit(1);
     }
@@ -138,7 +170,10 @@ fn download(home: &Path, info: &str, format: &str, variant: &str) {
 
 fn spawn_heartbeat(file: &Path) {
     let me = std::env::current_exe().expect("exe");
-    #[expect(clippy::zombie_processes, reason = "the test checks that the parent's death takes this one along")]
+    #[expect(
+        clippy::zombie_processes,
+        reason = "the test checks that the parent's death takes this one along"
+    )]
     std::process::Command::new(me).arg("--heartbeat").arg(file).spawn().expect("spawn");
 }
 

@@ -3,7 +3,8 @@ import type { ImportJob } from "./ImportJob";
 import type { Song } from "./Song";
 
 /**
- * POST /songs/{id}/fix 與 /fix/undo。不需要重跑任何步驟時（例如只改歌名）`job` 為 null。
- * 工作完成前，歌照常用原本的歌詞唱；失敗時也維持原本的。
+ * POST /songs/{id}/fix and /fix/undo. `job` is null when no step needs to be rerun (e.g. only
+ * the title changed). Until the job finishes, the song is sung with the previous lyrics as
+ * usual; on failure the previous ones also stay.
  */
 export type FixResult = { song: Song, job?: ImportJob | null, };
