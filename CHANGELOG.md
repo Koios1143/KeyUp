@@ -4,6 +4,17 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-28
+
+### Added
+- Jellyfin, Navidrome (and other servers with the Subsonic API) and Plex: connect your own music server, search it and import songs, albums and playlists. Plex has not been tried with a real server yet.
+- A Docker image, `ghcr.io/owenliu0924/keyup`, for x86-64 and ARM64. NVIDIA graphics cards work with the same image.
+- Macs with Apple silicon, macOS 14 and at least 16 GB of memory prepare songs on their GPU, and fall back to the processor when that fails. Not yet tested on a real Mac.
+
+### Changed
+- On those Macs, the recommended preset now means a preset for the GPU, so KeyUp asks to download other models. Choose Fast to stay on the processor.
+- The Compose files use the published image. `packaging/docker/Dockerfile.cuda` is gone; add `--gpus all` or `docker-compose.cuda.yml` instead.
+
 ### Fixed
 - In practice mode, the switch and its label no longer cover the line number and the stop button.
 
@@ -165,7 +176,8 @@ Most of 0.2.7 was made by [@Koios1143].
 
 The first public release.
 
-[Unreleased]: https://github.com/owenliu0924/KeyUp/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/owenliu0924/KeyUp/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/owenliu0924/KeyUp/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/owenliu0924/KeyUp/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/owenliu0924/KeyUp/compare/v0.2.7...v0.3.0
 [0.2.7]: https://github.com/owenliu0924/KeyUp/compare/v0.2.6...v0.2.7

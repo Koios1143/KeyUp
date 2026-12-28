@@ -19,7 +19,7 @@ If you do not want to wait for downloads, or the computer cannot run the models,
 
 If something does not work, see [Troubleshooting](#troubleshooting).
 
-> **Not tested yet:** a complete install on a clean computer, real microphones, speakers, amplifiers, phones and iPhones, the macOS and Linux desktop apps, and the Docker container. The server install steps for Linux and macOS and the kiosk steps have not been run either.
+> **Not tested yet:** a complete install on a clean computer, real microphones, speakers, amplifiers, phones and iPhones, and the macOS and Linux desktop apps. The server install steps for Linux and macOS and the kiosk steps have not been run either.
 
 ## Contents
 
@@ -28,6 +28,7 @@ If something does not work, see [Troubleshooting](#troubleshooting).
 - [macOS and Linux desktop apps](#macos-and-linux-desktop-apps)
 - [Server](#server)
 - [Docker and NAS](#docker-and-nas)
+- [Music servers](#music-servers)
 - [HTTPS and phone microphones](#https-and-phone-microphones)
 - [Sharing work between computers](#sharing-work-between-computers)
 - [Amplifiers and karaoke rooms](#amplifiers-and-karaoke-rooms)
@@ -163,6 +164,8 @@ makepkg -si
 
 The Arch package has been built, installed and sung with on one computer (Hyprland, NVIDIA graphics card). The other builds come from the GitHub Actions workflow and **have not been tested on real machines**. The requirements and steps are based on documentation and may differ in practice. The web component on Linux has weaker video and audio support. If you have problems, use the server with Chromium instead.
 
+On a Mac with macOS 14 and at least 16 GB of memory, KeyUp prepares songs on the GPU and falls back to the processor when that fails. This has been tested in GitHub's virtual Macs at most, not on a real one. To keep the GPU free, choose the Fast preset or start KeyUp with `KARAOKE_MPS=0`.
+
 On Linux:
 
 - WebKitGTK needs GStreamer plugins to play song videos: `gst-libav` and `gst-plugins-bad` on Arch, `gstreamer1.0-libav` and `gstreamer1.0-plugins-bad` on Debian and Ubuntu. KeyUp tells you if it finds no H.264 decoder.
@@ -205,28 +208,51 @@ For every option, run `karaoke-server --help`.
 
 ## Docker and NAS
 
-**The container has not been built or run yet.** Processing songs on a graphics card needs an x86_64 host.
-
-In the root of the project, run:
+The image is `ghcr.io/owenliu0924/keyup`, for x86-64 and ARM64. It contains the server without any models; choose them in the first setup.
 
 ```sh
-docker compose -f packaging/docker/docker-compose.yml up -d --build
-docker compose -f packaging/docker/docker-compose.yml logs karaoke | grep "Setup code"
+docker run -d --name keyup --restart unless-stopped -p 7800:7800 -p 7843:7843 -e KARAOKE_SHARED_ADDRESS=172.17.0.1 -v keyup:/data ghcr.io/owenliu0924/keyup:latest
+docker logs keyup | grep "Setup code"
 ```
 
-- The data is in the `data` volume. To use a folder, change `data:/data` to `/volume1/karaoke:/data` and make sure that UID 1000 can write to it.
-- The container is on a bridge network and detects its own address, so the QR code points to the wrong place. Under Settings → "Network", set "Public address" to `http://<host IP>:7800`.
-- Do not open port 7800 to the internet. On Docker Desktop the server cannot see where connections come from, and there is no HTTPS. To allow access from outside, use Caddy or Tailscale as described below, and only open ports 80 and 443 on the router.
-- Compose uses the fixed subnet `172.30.78.0/24` so that the server can recognize Caddy. If your network uses the same range, change every `172.30.78` in `docker-compose.yml`.
-- Docker Desktop (Windows, macOS) does not show the real source address, so everyone counts as external, including phones at home. Guests need the room code, which the QR code fills in for them. Accounts without a PIN cannot sign in from a phone, and everyone shares one rate limit. Linux hosts do not have this limitation over IPv4.
-- There is no published image. The first run compiles on your computer and needs about 10 GB of temporary space.
-
-With an NVIDIA graphics card, first install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host:
+Open `http://<host IP>:7800` and enter the setup code. With Compose:
 
 ```sh
-docker build -f packaging/docker/Dockerfile -t karaoke-server .
-docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d --build
+curl -LO https://raw.githubusercontent.com/owenliu0924/KeyUp/main/packaging/docker/docker-compose.yml
+docker compose up -d
+docker compose logs karaoke | grep "Setup code"
 ```
+
+- The data is in a volume. To use a folder, replace `keyup:/data` (`data:/data` in the Compose file) with for example `/volume1/keyup:/data` and make sure that UID 1000 can write to it. Keep 30 GB or more free.
+- The container only sees its own address, so the QR code points to the wrong place. Under Settings → "Network", set "Public address" to `http://<host IP>:7800`.
+- Sound comes out of the device that shows the page, and the microphone is used there too. Browsers allow a microphone only over HTTPS: use port 7843 or see [HTTPS and phone microphones](#https-and-phone-microphones).
+- `KARAOKE_SHARED_ADDRESS` is the gateway of the Docker network. Docker hides some visitors behind it, and they are then treated as external. On Docker Desktop (Windows, macOS) that is everyone, including phones at home: guests need the room code, which the QR code fills in for them, accounts without a PIN cannot sign in from a phone, and everyone shares one rate limit. Linux hosts do not have this limitation over IPv4.
+- Do not open port 7800 to the internet. To allow access from outside, use Caddy or Tailscale as described below, and only open ports 80 and 443 on the router.
+- The Compose file uses the fixed subnet `172.30.78.0/24` so that the server can recognize Caddy. If your network uses the same range, change every `172.30.78` in it.
+- **Update:** `docker pull ghcr.io/owenliu0924/keyup:latest`, then `docker rm -f keyup` and the first command again, or `docker compose pull && docker compose up -d`. The data stays in the volume.
+- **Build it yourself:** `docker build -f packaging/docker/Dockerfile -t keyup .` in the root of the project. It needs about 10 GB of temporary space.
+
+For an NVIDIA graphics card, install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host and add `--gpus all` to `docker run`. With Compose, download `docker-compose.cuda.yml` from the same folder too and use both files: `docker compose -f docker-compose.yml -f docker-compose.cuda.yml up -d`.
+
+Tested on an x86-64 computer with the processor only: first setup, making a song from start to finish, and replacing the container without losing data. A graphics card in the container, NAS systems and real ARM computers have not been tried yet.
+
+## Music servers
+
+KeyUp can search and import songs from a music server you already run. Connect it under Settings → "Import" → "Music servers" → "Add server".
+
+| Server | Address, for example | Sign-in |
+|---|---|---|
+| Jellyfin | `http://192.168.1.20:8096` | User name and password, or an API key |
+| Navidrome and other servers with the Subsonic API | `http://192.168.1.20:4533` | User name and password |
+| Plex | Found by itself with the code, otherwise `http://192.168.1.20:32400` | A code you enter at plex.tv/link, or a token |
+
+- The computer that runs KeyUp must be able to reach the address. In Docker, `localhost` is the container itself, so use the address of the other machine or the name of its container.
+- Songs, albums and playlists of the server then appear when you search on the "Songs" and "Import" pages. For an album or playlist you choose the songs before anything is imported.
+- KeyUp copies the original file and processes it like any other song. Nothing is changed on the server.
+- Only the owner can add or remove servers. Everybody who may request songs from the web can also search them.
+- Passwords are not stored. KeyUp keeps the access token (Jellyfin, Plex) or a salted hash (Subsonic) in `music-servers.json` in its data folder. Anyone who can read that file can use the account, so a separate account that can only listen and download is a good idea.
+- Certificates must be valid. With a self-signed certificate, use the http address, and only on your own network: http is not encrypted.
+- Jellyfin accounts that are not allowed to download still work; KeyUp then reads the original file through the streaming address.
 
 ## Friends outside your home
 
