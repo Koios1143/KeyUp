@@ -582,7 +582,7 @@ Also not in the file: sign-ins, API tokens, compute host pairings, `ice_servers`
 
 - `Line.spoken = true` means this line is spoken. During import it is decided from `talk_ms` returned by `melody`: at least 90% of the time with sound in the line is inside `talk_ms`, and the share of steady pitch is below 0.3. Uncertain lines stay treated as singing.
 - Speech without matching lyrics produces no notes. When the voice detection model is not installed (for example in light mode), there is no `talk_ms` and all lines are treated as singing.
-- For spoken lines the stage draws neither the pitch line nor the singer's voice; it shows only the lyrics and the judgement.
+- For spoken lines the stage draws neither the pitch line nor the singer's voice; it shows only the lyrics and the judgment.
 - Scoring ignores pitch: 60% is whether there is sound when there should be speech, and 40% is whether the line starts on time after a pause. The total is combined with the sung lines according to duration.
 - “Spoken” can be toggled by hand in the lyric editor. Songs that are already imported are marked automatically only after `melody` is run again.
 

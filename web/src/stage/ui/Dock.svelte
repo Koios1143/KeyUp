@@ -223,7 +223,9 @@
           aria-label="{t('stage.dock.key')}{t('common.sep.colon')}{keyText(tr.key)}"
           onclick={toggleKey}
         >
-          {keyText(tr.key)}
+          <span class="w">
+            {keyText(tr.key)}{#each [0, -12] as k (k)}<i aria-hidden="true">{keyText(k)}</i>{/each}
+          </span>
         </button><IconButton
           label={t('stage.dock.key_up')}
           disabled={!tune || tr.key >= 12}
@@ -359,6 +361,16 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
+  }
+  /* Room for the widest key, so + and − do not move while the key changes. */
+  .w {
+    display: grid;
+    justify-items: center;
+  }
+  .w > i {
+    visibility: hidden;
+    height: 0;
+    font-style: normal;
   }
   .call {
     padding: 2px 0 8px;

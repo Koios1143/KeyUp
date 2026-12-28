@@ -177,7 +177,10 @@
           onclick={() => setKey(key - 1)}
         >
           <Minus size={20} />
-        </button><output class="num">{keyOf(key)}</output><button
+        </button><span class="v num">
+          <output>{keyOf(key)}</output>{#each [0, -12] as k (k)}<i aria-hidden="true">{keyOf(k)}</i>
+          {/each}
+        </span><button
           type="button"
           aria-label={t('stage.dock.key_up')}
           disabled={key >= 12}
@@ -544,9 +547,16 @@
   .step button:disabled {
     opacity: 0.35;
   }
-  output {
+  /* Room for the widest key, so + and − do not move while the key changes. */
+  .v {
+    display: grid;
+    justify-items: center;
     min-width: calc(72 * var(--u));
-    text-align: center;
+  }
+  .v > i {
+    visibility: hidden;
+    height: 0;
+    font-style: normal;
   }
   .note {
     display: flex;

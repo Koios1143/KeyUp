@@ -126,7 +126,7 @@ export default {
     technique_count: 'Show technique count',
     technique_side: 'Technique count position',
     technique_sides: { left: 'Left', right: 'Right' },
-    technique_styles: { color: 'Coloured', line: 'Plain', badge: 'Round' },
+    technique_styles: { color: 'Colored', line: 'Plain', badge: 'Round' },
     layout: 'Lyric layout',
     layouts: { karaoke: 'Two lines', scroll: 'Scrolling', on_pitch: 'On pitch' },
     pitch: 'Pitch style',
