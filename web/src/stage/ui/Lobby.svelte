@@ -208,7 +208,7 @@
   {/if}
 {/snippet}
 
-<div class="tg lobby" data-skin="lobby">
+<div class="together lobby" data-skin="lobby">
   {#if art && !bad}<img class="bg" src={art} alt="" onerror={() => (bad = true)} />{/if}<i
     class="dim"
   ></i>

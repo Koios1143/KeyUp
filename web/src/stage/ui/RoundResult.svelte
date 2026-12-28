@@ -156,7 +156,7 @@
   export const busy = () => !!playing;
 </script>
 
-<div class="tg res" data-skin="round-result">
+<div class="together res" data-skin="round-result">
   {#if art && !bad}<img class="bg" src={art} alt="" onerror={() => (bad = true)} />{/if}<i
     class="dim"
   ></i>

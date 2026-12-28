@@ -4,6 +4,9 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Fixed
+- In practice mode, the switch and its label no longer cover the line number and the stop button.
+
 ## [0.3.1] - 2026-12-28
 
 ### Added

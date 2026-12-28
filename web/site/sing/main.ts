@@ -5,6 +5,7 @@ import '@/styles/tokens.css';
 import '@/styles/base.css';
 import { mount } from 'svelte';
 import { words } from '@/lib/i18n/state.svelte';
+import { prefs } from '@/lib/state/prefs.svelte';
 import { trialLang, WORDS } from './lang';
 import { serve } from './server';
 import Trial from './Trial.svelte';
@@ -16,6 +17,8 @@ try {
 } catch {
   /* Private browsing */
 }
+// Applying the display settings would otherwise switch back to the browser's language.
+prefs.ui.language = lang;
 await words.use(lang);
 document.documentElement.lang = lang;
 document.documentElement.dataset.page = 'stage';
