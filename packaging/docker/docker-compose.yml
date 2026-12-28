@@ -3,7 +3,8 @@
 name: karaoke
 services:
   karaoke:
-    image: karaoke-server:latest
+    # Downloaded if it is published for your system, compiled from this repository otherwise
+    image: ghcr.io/owenliu0924/keyup:latest
     build: { context: ../.., dockerfile: packaging/docker/Dockerfile }
     restart: unless-stopped
     ports:
