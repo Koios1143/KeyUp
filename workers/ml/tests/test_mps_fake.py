@@ -8,7 +8,7 @@ import types
 import numpy as np
 import pytest
 
-from kara_worker import audio
+from kara_worker import audio, manifest
 from kara_worker import runtime as R
 from kara_worker.context import Ctx
 from kara_worker.errors import Cancelled, GpuOutOfMemory, InvalidInput, ModelFailed, is_oom
@@ -296,7 +296,7 @@ def test_a_transcript_without_words_is_heard_again(monkeypatch):
     monkeypatch.setattr(tr.audio, "load_mono", lambda f, sr: np.ones(sr * 8, np.float32))
     monkeypatch.setattr(tr, "activity", lambda rt, x: act)
     monkeypatch.setattr(tr, "phrases", lambda a: [(0, 4000), (4000, 8000)])
-    monkeypatch.setattr(asr, "require", lambda m: None)
+    monkeypatch.setattr(manifest, "missing_files", lambda m: [])
     monkeypatch.setattr(tr, "_by_aligner", lambda *a: (_ for _ in ()).throw(ModelFailed("x")))
     rt, m = Rt(Net), "qwen3-asr-1.7b"
     r = tr.transcribe(rt, {"input": "x", "lang": "en", "model": m}, Ctx())
@@ -305,7 +305,7 @@ def test_a_transcript_without_words_is_heard_again(monkeypatch):
 
 
 def test_numbers_that_are_none_are_heard_again(monkeypatch):
-    monkeypatch.setattr(asr, "require", lambda m: None)
+    monkeypatch.setattr(manifest, "missing_files", lambda m: [])
     sure = {"mps": float("nan"), "cpu": 0.8}
     rt = Rt(net)
     work = lambda n: [asr.Heard("la", sure[n.device])]
@@ -315,7 +315,7 @@ def test_numbers_that_are_none_are_heard_again(monkeypatch):
 
 @pytest.mark.parametrize("loud,runs", [(0.3, 2), (0.0, 1)])
 def test_an_aligner_that_hears_nothing_is_asked_again(monkeypatch, loud, runs):
-    monkeypatch.setattr(align, "require", lambda m: None)
+    monkeypatch.setattr(manifest, "missing_files", lambda m: [])
 
     class Net:
         id, style, vocab, blank, sep, bert = "mms-fa", "roman", {"a": 1}, 0, None, False
