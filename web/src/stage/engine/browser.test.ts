@@ -86,6 +86,39 @@ describe('BrowserEngine', () => {
     expect(loads()).toHaveLength(1);
     expect(loads()[0]).toMatchObject({ shared: true, voices: [{ mic: 2 }, { mic: null }] });
   });
+  it('catches up with an online room in one jump, however late the speakers are', async () => {
+    const p = e.load(src, opts);
+    ready();
+    await p;
+    vi.useFakeTimers();
+    const t0 = performance.now(),
+      room = () => 5000 + performance.now() - t0,
+      seeks: number[] = [],
+      say = (pos: number) =>
+        (e as unknown as { fromPlayer(m: unknown): void }).fromPlayer({
+          t: 'mark',
+          mark: { at: e.ctx.currentTime, pos, rate: 1 },
+          reason: 'seek',
+        });
+    Object.defineProperties(e.ctx, {
+      currentTime: { get: () => 10 + (performance.now() - t0) / 1000 },
+      outputLatency: { value: 0.32 },
+    });
+    say(0);
+    vi.spyOn(
+      e as unknown as { play(m: { t: string; pos: number }): void },
+      'play',
+    ).mockImplementation((m) => {
+      if (m.t !== 'seek') return;
+      seeks.push(m.pos);
+      say(m.pos);
+    });
+    e.follow(room);
+    vi.advanceTimersByTime(7000);
+    expect(seeks).toHaveLength(1);
+    expect(Math.abs(e.position() - room())).toBeLessThan(25);
+    e.follow(null);
+  });
   it('matches results to the singer, not to the colour', async () => {
     const p = e.load(src, opts);
     ready();
