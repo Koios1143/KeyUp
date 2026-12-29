@@ -4,6 +4,13 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-29
+
+### Fixed
+- Online rooms: a singer who leaves the stage and opens it again is heard by the others ([#17], [@love306]).
+- Online rooms: the backing track no longer jumps every moment on devices whose sound comes out late ([#18], [@love306]).
+- Online rooms: the room shows the microphone as off after the singer has left the stage.
+
 ## [0.3.2] - 2026-12-28
 
 ### Added
@@ -199,4 +206,7 @@ The first public release.
 [#14]: https://github.com/owenliu0924/KeyUp/pull/14
 [#15]: https://github.com/owenliu0924/KeyUp/pull/15
 [#16]: https://github.com/owenliu0924/KeyUp/pull/16
+[#17]: https://github.com/owenliu0924/KeyUp/issues/17
+[#18]: https://github.com/owenliu0924/KeyUp/issues/18
 [@Koios1143]: https://github.com/Koios1143
+[@love306]: https://github.com/love306
