@@ -3,11 +3,12 @@
 For maintainers. A release is one commit on `main` with builds for Windows, macOS and Linux.
 
 1. Set the version in `Cargo.toml`, `apps/desktop/src-tauri/Cargo.toml`, `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/package.json`, `web/package.json` and `packaging/arch/PKGBUILD`, and update both `Cargo.lock` files. Move "Unreleased" in [CHANGELOG.md](../CHANGELOG.md) to the new version.
-2. Push, wait for the tests, then run the `build` workflow by hand. It builds every platform.
-3. Put all files in one folder and run `python scripts/release.py <folder> --notes <notes.md> --key <private key>`. It signs the updates and writes `latest.json` and `SHA256SUMS.txt`. The private key never leaves the maintainer's computer.
-4. Try the Windows build, including an update from the previous version with existing songs and accounts.
-5. Create the GitHub release with all files. Publish it as "latest" only when they are all there: installed copies look for `latest.json` there.
-6. Publishing the release starts the `docker` workflow, which builds, tests and pushes `ghcr.io/owenliu0924/keyup`. Check that `docker pull` works without signing in.
+2. Push `main`, then push the tag: `git tag v0.4.0 && git push origin v0.4.0`. The `build` workflow tests, builds every platform and creates a draft release with all files, the checksums and the changelog. It takes about half an hour. If something fails, fix it, delete the tag and push it again; an existing draft gets the new files.
+3. Try the Windows build from the draft, including an update from the previous version with existing songs and accounts.
+4. Run `python scripts/release.py publish --key <private key> --notes <notes.md>`. It signs the updates, adds `latest.json`, which installed copies look for, and publishes the release as the latest one. Without `--notes`, the text of the draft stays. `--dry-run` signs, but changes nothing on GitHub. The private key never leaves the maintainer's computer.
+5. Publishing the release starts the `docker` workflow, which builds, tests and pushes `ghcr.io/owenliu0924/keyup`. Check that `docker pull` works without signing in.
+
+To try the installers without a release, run the `build` workflow by hand and download its files.
 
 ## Release notes
 
