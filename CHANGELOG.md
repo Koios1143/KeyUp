@@ -7,6 +7,9 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 ### Added
 - Choose where the models are kept, for example on another drive: during the first setup, or later in Settings → Models. Models that are already downloaded and the Python environment move along.
 
+### Fixed
+- Lyrics no longer run ahead after a pause in the middle of a line when the lyrics source left that pause out. For songs that are already in the library, make the lyrics again.
+
 ## [0.3.3] - 2026-12-29
 
 ### Fixed
