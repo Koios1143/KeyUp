@@ -50,6 +50,7 @@ import type { TakeDelay } from './types/TakeDelay';
 import type { TakeMix } from './types/TakeMix';
 import type { VoiceFx } from './types/VoiceFx';
 import type { VoiceMeta } from './types/VoiceMeta';
+import type { FolderCheck, ModelFolder } from './upkeep';
 
 export * from './client';
 export * from './compute';
@@ -217,6 +218,12 @@ export const api = {
   modelOptions: () => get<ModelOptions>('/models/options'),
   /** Download only the listed items. */
   installModels: (ids: string[]) => post<DownloadPlan>('/models/install', { ids }),
+  /** Where the models are, with progress while they are being moved. */
+  modelFolder: () => get<ModelFolder>('/models/folder'),
+  checkModelFolder: (path: string) => post<FolderCheck>('/models/folder/check', { path }),
+  /** Moves in the background. null is the default folder. */
+  moveModels: (path: string | null) => put<ModelFolder>('/models/folder', { path }),
+  stopMoving: () => del('/models/folder'),
   stopDownload: (id: string) => del(`/models/${id}/download`),
   deleteModel: (id: string) => del(`/models/${id}`),
   audioDevices: () => get<AudioDevice[]>('/audio/devices'),

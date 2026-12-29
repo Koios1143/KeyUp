@@ -31,8 +31,11 @@ pub enum Accelerator {
 
 #[derive(Debug, Clone)]
 pub struct WorkerPaths {
-    /// Holds `worker/` (extracted sources) and `worker-env/`.
+    /// Holds `worker/` (extracted sources).
     pub data_dir: PathBuf,
+    /// Holds `worker-env/` and the cache of uv. The data folder unless [`Self::runtime_in`] says
+    /// otherwise.
+    pub runtime_dir: PathBuf,
     pub models_dir: PathBuf,
     /// Development: run the sources from here instead of the embedded copy.
     pub source_override: Option<PathBuf>,
@@ -43,18 +46,24 @@ impl WorkerPaths {
     /// Honours `KARAOKE_WORKER_DIR` and `KARAOKE_WORKER_PYTHON`.
     pub fn new(data_dir: impl Into<PathBuf>, models_dir: impl Into<PathBuf>) -> Self {
         let var = |k| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+        let data_dir = data_dir.into();
         Self {
-            data_dir: data_dir.into(),
+            runtime_dir: data_dir.clone(),
+            data_dir,
             models_dir: models_dir.into(),
             source_override: var("KARAOKE_WORKER_DIR"),
             python_override: var("KARAOKE_WORKER_PYTHON"),
         }
     }
+    pub fn runtime_in(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.runtime_dir = dir.into();
+        self
+    }
     pub fn source_dir(&self) -> PathBuf {
         self.source_override.clone().unwrap_or_else(|| self.data_dir.join("worker"))
     }
     pub fn env_dir(&self) -> PathBuf {
-        self.data_dir.join("worker-env")
+        self.runtime_dir.join("worker-env")
     }
     fn venv_python(&self) -> PathBuf {
         if cfg!(windows) {
@@ -223,7 +232,7 @@ impl WorkerEnv {
     /// uv only looks at its own records and would keep damaged files. Moving the folder first means
     /// that there is never half an environment that looks whole.
     async fn clear_broken(&self, cancel: &CancellationToken) -> Result<()> {
-        let (dir, old) = (self.paths.env_dir(), self.paths.data_dir.join("worker-env-old"));
+        let (dir, old) = (self.paths.env_dir(), self.paths.runtime_dir.join("worker-env-old"));
         let gone = async || match tokio::fs::remove_dir_all(&old).await {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
@@ -272,7 +281,7 @@ impl WorkerEnv {
         self.clear_broken(&ctx.cancel).await?;
         let uv = self.tools.uv(ctx).await?;
         const NEED: u64 = 9 << 30;
-        if let Some(free) = crate::hardware::disk_free_bytes(&self.paths.data_dir)
+        if let Some(free) = crate::hardware::disk_free_bytes(&self.paths.runtime_dir)
             && free < NEED
         {
             return Err(MlError::DiskFull(format!(
@@ -356,7 +365,7 @@ impl WorkerEnv {
             .stdout(Stdio::null())
             .stderr(Stdio::piped());
         if std::env::var_os("UV_CACHE_DIR").is_none() {
-            cmd.env("UV_CACHE_DIR", self.paths.data_dir.join("cache/uv"));
+            cmd.env("UV_CACHE_DIR", self.paths.runtime_dir.join("cache/uv"));
         }
         if std::env::var_os("UV_PYTHON_INSTALL_DIR").is_none() {
             cmd.env("UV_PYTHON_INSTALL_DIR", self.paths.python_dir());

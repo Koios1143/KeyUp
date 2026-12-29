@@ -2174,6 +2174,7 @@ dependencies = [
  "sha2 0.10.9",
  "symphonia",
  "syn 2.0.119",
+ "tempfile",
  "thiserror 2.0.24",
  "time",
  "tokio",

@@ -770,11 +770,14 @@ impl Stack {
     /// Must run inside a Tokio runtime. Downloads nothing; tools and models arrive when first
     /// needed. `engine` replaces the models, for tests.
     pub async fn open(data_dir: &Path, models_dir: &Path, settings: &AppSettings) -> Result<Self> {
+        Self::open_at(WorkerPaths::new(data_dir, models_dir), settings).await
+    }
+    pub async fn open_at(paths: WorkerPaths, settings: &AppSettings) -> Result<Self> {
+        let data_dir = &paths.data_dir.clone();
         let tools = Tools::new(
             data_dir.join("tools"),
             ToolsOptions { proxy: settings.import.proxy.clone(), ..Default::default() },
         )?;
-        let provider = Arc::new(MediaTools(tools.clone()));
         let root = if settings.library_path.trim().is_empty() {
             data_dir.join("library")
         } else {
@@ -783,18 +786,7 @@ impl Stack {
         let library = tokio::task::spawn_blocking(move || Library::open(root))
             .await
             .map_err(|e| PipelineError::internal(e.to_string()))??;
-        let hw = kara_ml::detect_hardware(models_dir).await;
-        let models = ModelStore::open(models_dir)?;
-        let native = Self::native(&models, &provider);
-        let engine = Arc::new(Router::new(
-            &settings.models,
-            hw,
-            WorkerPaths::new(data_dir, models_dir),
-            models.clone(),
-            GpuGate::new(GateConfig::default()),
-            provider,
-            native,
-        ));
+        let (models, engine) = Self::engines(paths, settings, &tools).await?;
         let media = Arc::new(
             Media::new(tools.clone(), MediaCache::open(data_dir.join("cache"))?)
                 .cookies(data_dir.join("cookies"))
@@ -814,6 +806,21 @@ impl Stack {
             engine.clone(),
         )?;
         Ok(Self { tools, media, models, engine, pipeline })
+    }
+    /// Loads nothing yet.
+    pub async fn engines(
+        paths: WorkerPaths,
+        settings: &AppSettings,
+        tools: &Tools,
+    ) -> Result<(Arc<ModelStore>, Arc<Router>)> {
+        let provider = Arc::new(MediaTools(tools.clone()));
+        let hw = kara_ml::detect_hardware(&paths.models_dir).await;
+        let models = ModelStore::open(&paths.models_dir)?;
+        let native = Self::native(&models, &provider);
+        let gate = GpuGate::new(GateConfig::default());
+        let engine =
+            Router::new(&settings.models, hw, paths, models.clone(), gate, provider, native);
+        Ok((models, Arc::new(engine)))
     }
     #[cfg(feature = "native")]
     fn native(models: &Arc<ModelStore>, tools: &Arc<MediaTools>) -> Option<Arc<dyn MlEngine>> {

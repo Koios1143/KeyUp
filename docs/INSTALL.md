@@ -93,14 +93,23 @@ The server only looks at `--data`, `KARAOKE_DATA` and the default location. It d
 | Content | Location | Notes |
 |---|---|---|
 | `library/` | Can be moved in the settings | Songs, about 100–300 MB each (an estimate that depends on the video quality) |
-| `models/` | Can be moved with `KARAOKE_MODELS` | Models, can be downloaded again |
-| `worker-env/`, `worker/`, `tools/` | | Python environment and tools, can be downloaded again |
+| `models/`, `worker-env/` | Can be moved in Settings → Models | Models and the Python environment, can be downloaded again |
+| `worker/`, `tools/` | | Tools, can be downloaded again |
 | `cache/` | | Temporary downloads, possibly several GB. You can delete it while the program is closed |
 | `karaoke.db`, `settings.json` | | Accounts, scores and settings. **Close the program before you back up these two files and `library`** |
 | `backgrounds/`, `avatars/`, `recordings/` | | Rotating backgrounds, users' pictures and recordings. A recording file holds only the voice; KeyUp adds the music when it plays or exports it. Back them up if you need them |
 | `tls/` | | The self-signed certificate. If you delete it, phones have to install the certificate again |
 | `desktop.json` | | Window position and stage display |
 | `logs/` | | `desktop.log`, `crash-*.log` |
+
+### Keeping the models on another drive
+
+Models and the Python environment take up most of the space. To keep them on another drive, choose a folder during the first setup or under Settings → "Models" → "Location". Songs, accounts and settings stay where they are.
+
+- Everything that is already downloaded moves along. KeyUp copies it first and deletes the old files only when the copy is complete, so you can stop at any time. You can keep singing, but you cannot download or delete models until it is done.
+- If you choose a whole drive or a folder that contains other files, KeyUp makes its own `KeyUp` folder in it.
+- When the drive is not connected, songs that are ready still play, but new ones cannot be processed.
+- With `--models` or `KARAOKE_MODELS`, only the models are in that folder, and the location cannot be changed in the settings.
 
 ### Firewall
 
