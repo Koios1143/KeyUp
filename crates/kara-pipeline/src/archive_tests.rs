@@ -847,4 +847,6 @@ fn names_and_sources() {
     );
     let l = s(Platform::Local, "file:///C:/x");
     assert!(l.url.is_none() && l.uploader.is_none() && l.external_id.is_none());
+    // Older versions would refuse the whole archive because of a platform they do not know.
+    assert_eq!(s(Platform::Jellyfin, "library://0123456789ab/1"), l);
 }

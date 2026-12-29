@@ -248,7 +248,7 @@ pub(crate) fn split_proxy(proxy: &str) -> Result<(String, u16, Option<String>)> 
     Ok((host, url.port_or_known_default().unwrap_or(80), login))
 }
 
-fn percent_decode(s: &str) -> Vec<u8> {
+pub(crate) fn percent_decode(s: &str) -> Vec<u8> {
     let b = s.as_bytes();
     let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
     while i < b.len() {

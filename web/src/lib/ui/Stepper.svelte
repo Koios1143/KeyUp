@@ -17,6 +17,8 @@
     format?: (v: number) => string;
     onchange?: (v: number) => void;
   } = $props();
+  /** Room for the widest text, so the buttons stay under the finger while the value changes. */
+  const room = $derived([...new Set([min, max, Math.min(max, Math.max(min, 0))].map(format))]);
   function add(d: number) {
     const v = Math.min(max, Math.max(min, Math.round((value + d * step) * 1000) / 1000));
     if (v !== value) {
@@ -30,7 +32,9 @@
   <button type="button" aria-label="{label} −" disabled={value <= min} onclick={() => add(-1)}>
     <Minus size={20} />
   </button>
-  <output class="num">{format(value)}</output>
+  <span class="v num">
+    <output>{format(value)}</output>{#each room as r (r)}<i aria-hidden="true">{r}</i>{/each}
+  </span>
   <button type="button" aria-label="{label} +" disabled={value >= max} onclick={() => add(1)}>
     <Plus size={20} />
   </button>
@@ -44,11 +48,19 @@
     border-radius: 99px;
     background: var(--fill);
   }
-  output {
+  .v {
+    display: grid;
     min-width: 58px;
     text-align: center;
     font-weight: 700;
     white-space: nowrap;
+  }
+  .v > * {
+    grid-area: 1 / 1;
+  }
+  i {
+    visibility: hidden;
+    font-style: normal;
   }
   button {
     display: grid;

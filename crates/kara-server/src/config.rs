@@ -82,6 +82,8 @@ pub struct ServerConfig {
     pub shared_addresses: Vec<Range>,
     /// Queries free disk space; replaced in tests.
     pub disk_free: fn(&Path) -> Option<u64>,
+    /// In place of `https://plex.tv`, for tests.
+    pub plex_tv: Option<String>,
     /// Inject custom implementations for tests or when embedded.
     pub services: Option<Services>,
 }
@@ -114,6 +116,7 @@ impl ServerConfig {
             trusted_proxies: vec![],
             shared_addresses: vec![],
             disk_free: kara_ml::disk_free_bytes,
+            plex_tv: None,
             services: None,
         }
     }

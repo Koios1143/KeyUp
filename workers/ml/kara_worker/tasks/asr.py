@@ -12,7 +12,16 @@ from .. import ctc, text
 from ..context import Ctx
 from ..errors import InvalidInput
 from ..manifest import entry, require
-from ..runtime import Runtime, apply_weights, half, hf, load_checkpoint, torch
+from ..runtime import (
+    Runtime,
+    apply_weights,
+    finite,
+    half,
+    hf,
+    load_checkpoint,
+    on_device,
+    torch,
+)
 from ..vad import kaldi_fbank
 
 log = logging.getLogger("kara.asr")
@@ -245,7 +254,7 @@ class FireRed:
         self.path, self.device, self.dtype = (
             path,
             device,
-            half(device) if device == "cuda" else torch().float32,
+            half(device),
         )
         ck = load_checkpoint(path / "model.pth.tar")
         net = FireRedAed(ck["args"])
@@ -319,7 +328,7 @@ class Whisper:
         tf = hf()
 
         path = str(require(model_id))
-        self.device, self.dtype = device, torch().float16 if device == "cuda" else torch().float32
+        self.device, self.dtype = device, torch().float32 if device == "cpu" else torch().float16
         self.proc = tf.WhisperProcessor.from_pretrained(path, local_files_only=True)
         self.net = _tidy(
             tf.WhisperForConditionalGeneration.from_pretrained(
@@ -369,13 +378,19 @@ KINDS = {
 }
 
 
-def load_asr(rt: Runtime, model_id: str, params: dict, ctx: Ctx):
+def on_asr(rt: Runtime, model_id: str, params: dict, ctx: Ctx, work, check=None):
+    """The result of `work(recogniser)`, see `on_device`."""
     if model_id not in KINDS:
         raise InvalidInput(f"{model_id} is not a speech recogniser")
     require(model_id)
-    return rt.get(
-        model_id, rt.device(model_id, params, ctx), lambda d: KINDS[model_id](model_id, d), ctx
-    )
+
+    def careful(net):
+        out = work(net)
+        finite([h.confidence for h in out], net.device, model_id)
+        return out
+
+    load = lambda d: KINDS[model_id](model_id, d)
+    return on_device(rt, model_id, params, ctx, load, careful, check)[0]
 
 
 def family(model_id: str) -> str:

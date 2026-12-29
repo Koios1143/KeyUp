@@ -1,6 +1,6 @@
 # Making a skin
 
-A skin changes how KeyUp looks and sounds: rank marks, judgement pictures, backgrounds, the lyric font, sounds, colors, and any page through CSS. Whatever a skin leaves out stays built in, so a skin can be a single picture.
+A skin changes how KeyUp looks and sounds: rank marks, judgment pictures, backgrounds, the lyric font, sounds, colors, and any page through CSS. Whatever a skin leaves out stays built in, so a skin can be a single picture.
 
 Skins live in **Settings > Appearance > Skin**. The owner adds them. The owner can use one for the stage of the host, which everybody sees, and each person can choose another one for their own account. Every part can be switched off, and nobody's own settings are ever changed.
 
@@ -24,7 +24,7 @@ license.txt  readme.txt  credits.txt
 
 | | Formats | Notes |
 |---|---|---|
-| Pictures | PNG, WebP, JPEG | Transparency is kept. Animated pictures show their first picture only. Ranks and judgements are drawn from 1024 px at most, `images/` from 2560 px, backgrounds from 3840 px |
+| Pictures | PNG, WebP, JPEG | Transparency is kept. Animated pictures show their first picture only. Ranks and judgments are drawn from 1024 px at most, `images/` from 2560 px, backgrounds from 3840 px |
 | Fonts | WOFF2, TTF, OTF | Characters that the font lacks use the built-in one |
 | Sounds | FLAC, WAV, MP3, M4A, Ogg Vorbis | 10 seconds at most |
 
@@ -62,7 +62,7 @@ Only `format` and `name` are required. Leave out what the skin does not want to 
 - `sung` and `trail` apply while one person sings. With several singers, everybody keeps their own color.
 - `note_width` and `trail_width` are factors from 0.4 to 2.5.
 
-Lyrics, the pitch lines and the judgements are drawn on a canvas, which CSS cannot reach. Use `theme`, `judges/` and `fonts/lyrics` for them. Exported videos follow these too.
+Lyrics, the pitch lines and the judgments are drawn on a canvas, which CSS cannot reach. Use `theme`, `judges/` and `fonts/lyrics` for them. Exported videos follow these too.
 
 ## style.css
 

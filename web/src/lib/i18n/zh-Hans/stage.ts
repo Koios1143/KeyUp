@@ -170,6 +170,7 @@ export default {
     bonus: '技巧加分 {n}',
     combo: '最长连续 {n} 句',
     coverage: '只唱了 {n}%，不计入排行。',
+    get: '下载 KeyUp',
     again: '再唱一次',
     next: '下一首',
     next_in: '{n} 秒后播放',

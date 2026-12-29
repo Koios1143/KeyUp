@@ -38,8 +38,11 @@ export const patchOf = (p: Picks, now: AppSettings['models']['overrides']) => ({
     ...p.overrides,
   } as unknown as Record<string, string>,
 });
+/** GPU memory that models can use, in MB: an NVIDIA card, or the share of a Mac's memory. */
+export const gpuMemory = (hw: HardwareInfo | null) =>
+  Math.max(0, ...(hw?.gpus ?? []).filter((g) => g.cuda || g.mps).map((g) => g.vram_total_mb));
 /** GPU memory required and how much this computer has. Null when running on the CPU. */
 export const vramLine = (mb: number, hw: HardwareInfo | null) => {
-  const have = Math.max(0, ...(hw?.gpus ?? []).filter((g) => g.cuda).map((g) => g.vram_total_mb));
+  const have = gpuMemory(hw);
   return mb && have ? t('settings.models.vram_line', { need: gb(mb), have: gb(have) }) : null;
 };

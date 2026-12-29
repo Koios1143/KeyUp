@@ -53,4 +53,12 @@ export default {
   skin_css: 'style.css contains something that isn’t allowed.',
   skin_limit: 'You have reached the limit for skins or files. Delete ones you don’t need first.',
   skin_sound: 'This sound can’t be used. Use FLAC, WAV, MP3, M4A or Ogg, up to 10 seconds.',
+  music_server_offline:
+    'Can’t reach the music server. Check the address, that the server is running, and that this computer can connect to it.',
+  music_server_login: 'The user name, password or key isn’t right, or the sign-in has expired.',
+  music_server_kind: 'This address isn’t the kind of music server you chose.',
+  music_server_certificate:
+    'The music server’s certificate can’t be verified. Use a valid certificate, or an http address on your home network.',
+  music_server_denied: 'The music server doesn’t let this account download songs.',
+  music_server_gone: 'This music server has been removed.',
 } satisfies Same<typeof zh>;

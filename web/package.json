@@ -1,12 +1,14 @@
 {
   "name": "karaoke-web",
   "private": true,
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "mock": "vite --mode mock --port 5390",
     "build": "vite build",
+    "site": "vite --config vite.site.config.ts",
+    "site:build": "vite build --config vite.site.config.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json --threshold error",
     "test": "vitest run",
     "format": "prettier --write . ../scripts/*.mjs ../apps/desktop/ui ../crates/kara-wasm/tests/*.mjs",

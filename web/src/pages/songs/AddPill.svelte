@@ -8,6 +8,7 @@
   import { t } from '@/lib/i18n';
   let {
     title,
+    label = t('songs.add'),
     spot,
     disabled = false,
     busy = false,
@@ -15,6 +16,7 @@
     onspot,
   }: {
     title: string;
+    label?: string;
     spot: Spot | null;
     disabled?: boolean;
     busy?: boolean;
@@ -36,12 +38,12 @@
 {:else}<button
     type="button"
     class="b add"
-    aria-label="{t('songs.add')}{t('common.sep.colon')}{title}"
+    aria-label="{label}{t('common.sep.colon')}{title}"
     disabled={disabled || busy}
     aria-busy={busy || undefined}
     onclick={onadd}
   >
-    {t('songs.add')}
+    {label}
   </button>{/if}
 
 <style>

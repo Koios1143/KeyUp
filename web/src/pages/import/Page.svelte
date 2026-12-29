@@ -9,7 +9,7 @@
     Search,
     X,
   } from '@lucide/svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { go, router } from '@/app/router.svelte';
   import type { ErrorCode, SearchHit } from '@/lib/api';
   import { lang, t } from '@/lib/i18n';
@@ -33,8 +33,9 @@
   import Review from './Review.svelte';
   import { reviews } from './reviews.svelte';
   import { ACCEPT, isArchive, listKind, urls } from './parse';
+  import { listFacts, pageOf, servers, siteName, siteOf } from './servers.svelte';
   import Tools from './Tools.svelte';
-  import { enqueue, imports as im, isLive, type Draft, type Site } from './store.svelte';
+  import { enqueue, imports as im, isLive, type Draft } from './store.svelte';
 
   let input = $state<HTMLInputElement>(),
     files = $state<HTMLInputElement>(),
@@ -51,7 +52,7 @@
     runnable = $derived(im.drafts.filter((d) => !d.blocked && !d.song_id)),
     blank = $derived(im.drafts.filter((d) => d.nameless).length),
     siteErrors = $derived(
-      (Object.entries(im.errors) as [Site, ErrorCode][]).filter(
+      (Object.entries(im.errors) as [string, ErrorCode][]).filter(
         ([p]) => im.site === 'all' || im.site === p,
       ),
     ),
@@ -165,8 +166,12 @@
     path = '';
     local = false;
   }
-  const siteName = (p: string) =>
-    t(`import.${p === 'youtube' || p === 'bilibili' || p === 'local' ? p : 'other'}`);
+  /** The songs of an album or playlist go to the checklist above the results. */
+  async function openList(h: SearchHit) {
+    void im.resolve([h.url]);
+    await tick();
+    document.getElementById('batch')?.scrollIntoView({ block: 'start' });
+  }
 </script>
 
 <svelte:head><title>{t('import.title')}</title></svelte:head>
@@ -424,6 +429,7 @@
                   { value: 'all', label: t('import.all') },
                   { value: 'youtube', label: t('import.youtube') },
                   { value: 'bilibili', label: t('import.bilibili') },
+                  ...servers.list.map((s) => ({ value: s.id, label: s.name })),
                 ]}
               />
             </header>
@@ -437,7 +443,8 @@
             {#each siteErrors.filter(([, c]) => c !== 'tools_missing') as [p, code] (p)}<p
                 class="warn"
               >
-                {code === 'source_unavailable' || code === 'internal'
+                {(p === 'youtube' || p === 'bilibili') &&
+                (code === 'source_unavailable' || code === 'internal')
                   ? t('import.site_down', { p: siteName(p) })
                   : t('import.one_failed', { p: siteName(p), e: t(`error.${code}`) })}
               </p>{/each}
@@ -446,11 +453,12 @@
                 {#each im.shown as h (h.url)}{const job = $derived(im.jobOf(h.url))}{const s =
                     $derived(h.song_id ? songOf(h.song_id) : null)}{const rank = $derived(
                     h.song_id ? mine.rank(h.song_id) : undefined,
-                  )}{const long = $derived(tooLong(h.duration_ms))}
+                  )}{const long = $derived(h.list ? null : tooLong(h.duration_ms))}
                   <li>
-                    <a
+                    <svelte:element
+                      this={pageOf(h) ? 'a' : 'span'}
                       class="pic"
-                      href={h.url}
+                      href={pageOf(h)}
                       target="_blank"
                       rel="noreferrer"
                       tabindex="-1"
@@ -466,15 +474,17 @@
                         />{/if}{#if h.duration_ms}<span class="num">
                           {clock(h.duration_ms)}
                         </span>{/if}
-                    </a>
+                    </svelte:element>
                     <div class="tx">
                       <b title={h.title}>{h.title}</b><small class="num">
                         {#if rank}<span class="sr">{t('songs.best')} </span><Rank
                             {rank}
                             size={15}
                           />{' '}{/if}{[
-                          siteName(h.platform),
+                          siteName(siteOf(h)),
+                          ...listFacts(h),
                           h.uploader,
+                          h.album,
                           h.views ? t('import.views', { n: views.format(h.views) }) : '',
                         ]
                           .filter(Boolean)
@@ -482,9 +492,12 @@
                       </small>{#if long}<small class="long">{long}</small>{/if}
                     </div>
                     <div class="go">
-                      {#if h.song_id}{#if s}<span class="lv"><Level song={s} /></span>{/if}<span
-                          class="ok"
-                        >
+                      {#if h.list}<Button onclick={() => openList(h)}>
+                          {t('import.choose')}
+                        </Button>
+                      {:else if h.song_id}{#if s}<span class="lv">
+                            <Level song={s} />
+                          </span>{/if}<span class="ok">
                           {t('import.in_library')}
                         </span><Button
                           disabled={!!long}

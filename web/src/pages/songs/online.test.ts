@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SearchHit, Song } from '@/lib/api';
+import { ApiFail, type SearchHit, type Song } from '@/lib/api';
 const net = vi.hoisted(() => ({
   songs: vi.fn(),
   search: vi.fn(),
+  searchServer: vi.fn(),
+  musicServers: vi.fn(),
   importSong: vi.fn(),
   imports: vi.fn(),
   resolveLinks: vi.fn(),
@@ -31,6 +33,7 @@ const at = vi.hoisted(() => ({ room: null as unknown }));
 vi.mock('@/app/queue/ordered.svelte', () => ({ ordered: panel }));
 vi.mock('./pick.svelte', () => ({ pick: list }));
 vi.mock('@/lib/state/room.svelte', () => ({ room: at }));
+import { servers } from '../import/servers.svelte';
 import { imports as im } from '../import/store.svelte';
 import { lib } from './library.svelte';
 import { hitOf, online, PAUSE, place, wait, worth } from './online.svelte';
@@ -77,6 +80,9 @@ describe('songs found online', () => {
             ]
           : [],
       );
+    net.musicServers.mockReset().mockResolvedValue([]);
+    net.searchServer.mockReset().mockResolvedValue([]);
+    servers.set([]);
     net.importSong.mockReset().mockResolvedValue({
       id: 'j',
       state: 'running',
@@ -197,5 +203,34 @@ describe('songs found online', () => {
     await type('https://youtu.be/abcdefghijk https://youtu.be/bbbbbbbbbbb');
     await rest(PAUSE + 10);
     expect(list.open.mock.lastCall![0]).toHaveLength(2);
+  });
+  it('searches connected music servers too, and says which one does not answer', async () => {
+    const at = 'library://0123456789ab/',
+      nas = { id: '0123456789ab', kind: 'jellyfin' as const, name: 'NAS' };
+    servers.set([nas, { ...nas, id: 'ffffffffffff', name: 'Away' }]);
+    net.search.mockResolvedValue([]);
+    net.searchServer.mockImplementation(async (_q: string, id: string) => {
+      if (id !== nas.id) throw new ApiFail({ code: 'music_server_offline' } as never, 503);
+      return [
+        hit('s', { platform: 'jellyfin', url: `${at}1` }),
+        hit('al', {
+          platform: 'jellyfin',
+          url: `${at}album/2`,
+          duration_ms: 3 * 3600_000,
+          list: { kind: 'album', count: 12 },
+        }),
+      ];
+    });
+    await type('晴天');
+    await rest(PAUSE + 10);
+    expect(lib.web.map((s) => hitOf(s)!.title)).toEqual(['s', 'al']);
+    expect(online.failed).toBe('Away');
+    // An album is no song: it opens the list to choose from.
+    list.open.mockReset();
+    const album = hitOf(lib.web[1])!;
+    expect(online.why(album)).toBe(null);
+    await online.play(album);
+    expect(list.open).toHaveBeenCalledWith([`${at}album/2`]);
+    expect(net.importSong).not.toHaveBeenCalled();
   });
 });

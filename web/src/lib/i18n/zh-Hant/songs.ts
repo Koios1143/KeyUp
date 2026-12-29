@@ -7,6 +7,7 @@ export default {
     keep_now: '留在曲庫',
     open: '在 {p} 開啟',
     searching: '正在 YouTube 與 Bilibili 搜尋',
+    searching_all: '正在 YouTube、Bilibili 與音樂伺服器搜尋',
     failed_h: '目前無法搜尋 {p}。',
     none: '曲庫和網路上都沒有找到「{q}」',
   },

@@ -123,10 +123,9 @@
         referrerpolicy="no-referrer"
       />{:else}<i style:background={s.color ?? '#2a2a30'}></i>{/if}
   </span><span class="side"></span>
-  {#if web}<span class="lv wait">{t('songs.web.tag')}</span>{:else if s.mode === 'simple'}<span
-      class="lv plain"
-      title={t('import.simple_hint')}
-    >
+  {#if web}<span class="lv wait">
+      {web.list ? t(`import.list.${web.list.kind}`) : t('songs.web.tag')}
+    </span>{:else if s.mode === 'simple'}<span class="lv plain" title={t('import.simple_hint')}>
       {t('import.simple_tag')}
     </span>{:else if !s.readiness.stems}<span class="lv wait">
       {t('songs.not_ready')}

@@ -435,6 +435,7 @@ pub async fn library(app: &App, me: &Client, known: String) -> ApiResult<SongLis
             };
             let bytes = SongRef::of(&s).bytes;
             (s.added_by, s.last_played_at, s.play_count) = (None, None, 0);
+            s.source = s.source.shared();
             songs.push(SharedSong { song: s, rev, bytes });
         }
         (songs, cache)

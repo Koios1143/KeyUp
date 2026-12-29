@@ -28,7 +28,7 @@ mod turns;
 #[cfg(test)]
 mod version_tests;
 
-pub use adapters::Stack;
+pub use adapters::{MUSIC_SERVERS, Stack};
 pub use analysis::{Analysis, RATE as ANALYSIS_RATE, analyze};
 pub use error::{PipelineError, Result};
 pub use jobs::LyricsChoice;

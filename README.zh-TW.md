@@ -41,8 +41,8 @@
 
 - 真實場地的喇叭、擴大機與混音器
 - 用手機當麥克風，以及 iPhone
-- macOS 桌面版，以及 Arch 以外的 Linux 桌面版
-- Docker 容器
+- macOS 桌面版、真實 Mac 的 GPU，以及 Arch 以外的 Linux 桌面版
+- 在 Docker 容器裡使用顯示卡，以及 NAS 和 ARM 主機
 - 在全新的電腦上從頭安裝到能唱歌
 
 音高、評分、消除漏音與防嘯叫是用錄音和模擬的房間測量的。
@@ -61,7 +61,7 @@
 
 不想安裝：解壓縮 `karaoke-<版本>-windows-x64-portable.zip`，執行 `karaoke.exe`。資料放在同一個資料夾的 `data`，可以整個搬走。
 
-macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md](docs/INSTALL.zh-TW.md)。
+Docker 映像檔是 `ghcr.io/owenliu0924/keyup`。macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md](docs/INSTALL.zh-TW.md)。
 
 ## 五種使用情境
 
@@ -92,6 +92,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md]
 
 ## 可以調整的功能
 
+- **連接音樂伺服器**：到設定 →「匯入」連接 Jellyfin、Navidrome（或其他 Subsonic 相容伺服器）或 Plex，就能搜尋並匯入裡面的歌曲、專輯和播放清單。
 - **搜尋網路上的歌**：在點歌頁搜尋時，YouTube 與 Bilibili 上的歌會列在曲庫的歌後面，也可以直接貼上連結或播放清單。按「點歌」就會排進待唱清單，準備好之前輪到時先唱後面的歌。關閉「唱完留在曲庫」的歌，唱完後會刪除；訪客點的歌也會刪除，除非在設定 →「派對規則」開啟「點過的歌留在曲庫」。
 - **換歌詞**：歌詞不對時，在待唱清單或舞台按「選歌詞」，可以換成另一份、照歌聲聽寫、自己貼上，或不顯示歌詞。
 - **點歌數量上限**：在設定 →「派對規則」設定待唱清單最多幾首（預設 20 首）、每個人最多幾首，以及一次最多加入幾首（預設 5 首）。擁有者不受限制。
@@ -109,7 +110,7 @@ macOS、Linux、Docker、NAS 與自行建置的方法在 [docs/INSTALL.zh-TW.md]
 |---|---|---|
 | 系統 | Windows 10 21H2、macOS 12、Ubuntu 22.04 | Windows 11 |
 | 記憶體 | 8 GB | 16 GB |
-| 顯示卡 | 不需要，但匯入較慢 | NVIDIA，8 GB 以上 |
+| 顯示卡 | 不需要，但匯入較慢 | NVIDIA 8 GB 以上，或 16 GB 記憶體、macOS 14 以上的 Apple 晶片 Mac（新功能，還沒有在真實的 Mac 上試過） |
 | 硬碟 | 30 GB | 60 GB 以上，SSD |
 
 匯入和演唱可以分開：沒有好顯示卡的電腦一樣能播放與評分，匯入和存放歌曲都可以交給[其他電腦](docs/INSTALL.zh-TW.md#多台電腦分工)。選預設的四種語言時，有 NVIDIA 顯示卡時模型約為 8.2 GB（快速）、9.0 GB（均衡）或 16.9 GB（最佳），另外要下載約 2.3 GB 的 Python 環境；只用處理器時約為 2.2 GB。每種方式都會分開主唱與和聲，音高才不會跟到和聲。只用處理器時，分離大約要花歌曲長度三倍的時間（八核心處理器）。

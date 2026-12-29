@@ -6,7 +6,7 @@
   import Button from '@/lib/ui/Button.svelte';
   import Field from '@/lib/ui/Field.svelte';
   import Sheet from '@/lib/ui/Sheet.svelte';
-  import { router } from '../router.svelte';
+  import { router } from '@/app/router.svelte';
   import { askAdd } from './ask.svelte';
   import { ordered } from './ordered.svelte';
   import { which } from './which.svelte';

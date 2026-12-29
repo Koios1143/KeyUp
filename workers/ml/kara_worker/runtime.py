@@ -1,5 +1,9 @@
 """Device choice, the free-VRAM gate, and the loaded models.
 
+`cuda` is an NVIDIA card. `mps` is the GPU of a Mac with Apple silicon, which shares the memory of
+the computer: nothing waits for free memory there, and what fails on it is done again on the
+processor, see `on_device`.
+
 One model family is kept at a time; loading another family releases the first.
 Other programs are never touched: when they hold the memory the task reports
 `gpu_out_of_memory` with the numbers, and the caller decides whether to wait.
@@ -14,6 +18,8 @@ import os
 import threading
 import time
 from typing import Any, Callable
+
+import numpy as np
 
 from .context import Ctx
 from .errors import (
@@ -33,6 +39,7 @@ RESERVE_MB = int(
     os.environ.get("KARAOKE_VRAM_RESERVE_MB") or 768
 )  # left free for the desktop and playback
 KEEP_ALL = {"separation", "melody"}  # small models that may stay together
+MPS_KEEP_MB = 5 * 1024  # memory of a Mac that is left to the system and the program
 
 
 def torch():
@@ -66,8 +73,49 @@ def _heartbeat(ctx: Ctx, every: float = 10.0, limit: float = 1800.0):
         done.set()
 
 
+def _mps_present() -> bool:
+    """A Mac with Apple silicon and macOS 14 or later. KARAOKE_MPS=0 turns its GPU off."""
+    if (os.environ.get("KARAOKE_MPS") or "").strip().lower() in ("0", "off", "false", "no"):
+        return False
+    mps = getattr(getattr(torch(), "backends", None), "mps", None)
+    return mps is not None and mps.is_available()
+
+
+def mps_counts_right() -> bool:
+    """Compares a few small operations with the processor. Some GPUs return wrong numbers without
+    any error, such as those of virtual Macs (pytorch/pytorch#192934)."""
+    t = torch()
+    f, g = t.nn.functional, t.Generator().manual_seed(0)
+    x, w, b = (t.randn(*s, generator=g) for s in ((2, 64, 128), (384, 128), (384,)))
+
+    def work(d: str) -> list:
+        y = f.linear(x.to(d), w.to(d), b.to(d))
+        q = f.normalize(y, dim=-1).view(2, 64, 6, 64).transpose(1, 2)
+        z = f.scaled_dot_product_attention(q, q, q)
+        c = f.conv1d(y, w.to(d)[:64, None, :9], padding=4, groups=64)
+        s = t.stft(
+            x.to(d).reshape(2, -1), 512, 128, window=t.hann_window(512).to(d), return_complex=True
+        )
+        return [v.float().cpu() for v in (y, z, c, t.view_as_real(s))]
+
+    try:
+        with t.inference_mode():
+            pairs = list(zip(work("cpu"), work("mps")))
+        ok = all(bool(((a - b).abs().max() <= 1e-3 * a.abs().max())) for a, b in pairs)
+    except Exception as e:
+        log.warning("the Apple GPU does not work: %s: %s", type(e).__name__, e)
+        return False
+    if not ok:
+        log.warning("the Apple GPU returns wrong numbers")
+    return ok
+
+
+_mps_right: bool | None = None  # what `mps_counts_right` said
+
+
 class Runtime:
     def __init__(self) -> None:
+        self._distrusted: set[str] = set()  # models that failed on the Apple GPU only
         self._models: dict[str, Any] = {}
         self._family: str | None = None
         self._cpu: dict[str, Any] = {}  # tiny helpers that never use the GPU
@@ -78,9 +126,22 @@ class Runtime:
         return torch().cuda.is_available()
 
     @staticmethod
-    def vram() -> tuple[int, int]:
+    def mps() -> bool:
+        global _mps_right
+        if not _mps_present():
+            return False
+        if _mps_right is None:
+            _mps_right = mps_counts_right()
+        return _mps_right
+
+    @classmethod
+    def vram(cls) -> tuple[int, int]:
         """(free, total) in MB. Memory this process has cached but not used counts as free."""
         t = torch()
+        if not cls.cuda():
+            most = t.mps.recommended_max_memory()
+            total = min(most, _mps_share() or most // 2)
+            return max(0, total - t.mps.current_allocated_memory()) >> 20, total >> 20
         free, total = t.cuda.mem_get_info()
         uuid = getattr(t.cuda.get_device_properties(t.cuda.current_device()), "uuid", None)
         seen = free_bytes(f"GPU-{uuid}") if uuid else None
@@ -90,18 +151,18 @@ class Runtime:
         return (free + idle) >> 20, total >> 20
 
     def device(self, model_id: str, params: dict, ctx: Ctx) -> str:
-        """`cuda` or `cpu`. params: device = auto|cuda|cpu, wait_vram_s = how long to wait for memory,
-        force_vram = start however little is free."""
+        """`cuda`, `mps` or `cpu`. params: device = auto|cuda|mps|cpu, wait_vram_s = how long to wait
+        for memory, force_vram = start however little is free."""
         want = params.get("device") or "auto"
-        if want not in ("auto", "cuda", "cpu"):
+        if want not in ("auto", "cuda", "mps", "cpu"):
             raise InvalidInput(f"unknown device: {want}")
         need, least = entry(model_id)["vram_mb"], entry(model_id).get("vram_min_mb")
         if want == "cpu" or need == 0:
             return "cpu"
-        if not self.cuda():
+        if want == "mps" or not self.cuda():
             if want == "cuda":
                 raise GpuOutOfMemory("no CUDA device")
-            return "cpu"
+            return self._apple(model_id, least or need)
         loaded = self._models.get(model_id)
         least, force = least or need, bool(params.get("force_vram"))
         if loaded is not None and loaded.device == "cuda":
@@ -126,6 +187,42 @@ class Runtime:
                 )
             ctx.event("waiting_for_gpu", needed_mb=least, free_mb=free)
             ctx.sleep(2)
+
+    def _apple(self, model_id: str, least: int) -> str:
+        """`mps` if this model can run there. Free memory is not asked for: the processor would need
+        the same memory, and macOS makes room by compressing what other programs hold."""
+        e = entry(model_id)
+        # ONNX Runtime has no use for the Apple GPU here, see docs/MODELS.md.
+        onnx = any(
+            n.endswith(".onnx")
+            for f in e.get("files", ())
+            for n in (f["path"], *(f.get("provides") or ()))
+        )
+        have = self._models.get(model_id)
+        # One that went to the processor stays there until the next song, or every step would load it
+        # twice.
+        moved = have is not None and have.device == "cpu"
+        if onnx or moved or model_id in self._distrusted or not self.mps():
+            return "cpu"
+        if self._family != e["family"]:
+            self.unload()
+        free, total = self.vram()
+        if free < least and have is None:
+            self.unload()  # smaller models of the same family
+            free, total = self.vram()
+        if least > total:
+            log.warning(
+                "%s needs %d MB, the Apple GPU has %d; using the CPU", model_id, least, total
+            )
+            return "cpu"
+        # A share of what Metal recommends; 0 would mean no limit.
+        most = torch().mps.recommended_max_memory() >> 20
+        torch().mps.set_per_process_memory_fraction(min(1.0, max(total, 1) / max(most, 1)))
+        return "mps"
+
+    def distrust(self, model_id: str) -> None:
+        """Keeps a model away from the Apple GPU for as long as the process runs."""
+        self._distrusted.add(model_id)
 
     def _limit(self, more: int, least: int = 0) -> None:
         """A hard limit from what is free now: running out below it is recoverable, a full card upsets other programs.
@@ -189,10 +286,69 @@ class Runtime:
         t = torch()
         if t.cuda.is_available() and t.cuda.is_initialized():
             t.cuda.empty_cache()
+        elif _mps_right:
+            t.mps.empty_cache()
 
     @property
     def loaded(self) -> list[str]:
         return list(self._models)
+
+
+def _mps_share() -> int:
+    """Bytes of a Mac's memory that models may take, as `apple_gpu` in hardware.rs has it. 0 if
+    unknown."""
+    try:
+        ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, OSError, ValueError):
+        return 0
+    return max(0, min(ram * 2 // 3, ram - (MPS_KEEP_MB << 20)))
+
+
+def on_device(
+    rt: Runtime,
+    model_id: str,
+    params: dict,
+    ctx: Ctx,
+    load: Callable[[str], Any],
+    work: Callable[[Any], Any],
+    check: Callable[[Any], str | None] | None = None,
+) -> tuple[Any, str]:
+    """(work(model), device), with the model on the best device.
+
+    The Apple GPU is not trusted: when a model fails on it, runs out of memory, or when `check` says
+    what is wrong with the result, the processor does the work once more. Its answer counts, whatever
+    `check` thinks of it: a song can be without words. `work` must not keep the model.
+    """
+    device = rt.device(model_id, params, ctx)
+    if device != "mps":
+        return work(rt.get(model_id, device, load, ctx)), device
+    full = False
+    try:
+        y = work(rt.get(model_id, device, load, ctx))
+        why = check(y) if check else None
+        if why is None:
+            return y, device
+    except Exception as e:
+        # A missing file or a cancelled task is the same everywhere.
+        if is_broken_install(e) or (
+            isinstance(e, WorkerError) and not isinstance(e, (GpuOutOfMemory, ModelFailed))
+        ):
+            raise
+        full = is_oom(e) or isinstance(e, GpuOutOfMemory)
+        why = f"{type(e).__name__}: {str(e)[:300]}"
+    # From here on nothing refers to the model or to the error with its frames.
+    log.warning("%s on the Apple GPU: %s. The CPU does it again", model_id, why)
+    rt.unload()
+    y = work(rt.get(model_id, "cpu", load, ctx))
+    if not full and (check is None or check(y) is None):
+        rt.distrust(model_id)
+    return y, "cpu"
+
+
+def finite(y, device: str, what: str) -> None:
+    """Stops a result of the Apple GPU that holds NaN or infinity, see `on_device`."""
+    if device == "mps" and not np.isfinite(y).all():
+        raise ModelFailed(f"{what}: the model returned invalid numbers")
 
 
 class Adaptive:
@@ -226,6 +382,8 @@ def autocast(device: str):
 
 def half(device: str):
     t = torch()
+    if device == "mps":
+        return t.bfloat16  # from macOS 14 on all Apple chips; 16-bit floats overflow more easily
     if device != "cuda":
         return t.float32
     return t.bfloat16 if t.cuda.is_bf16_supported(including_emulation=False) else t.float16

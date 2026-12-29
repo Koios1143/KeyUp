@@ -361,7 +361,15 @@ export default {
     uploader: '上传者',
     added: '加入时间',
     open_source: '打开来源页面',
-    platform: { youtube: 'YouTube', bilibili: 'Bilibili', local: '本机文件', other: '其他' },
+    platform: {
+      youtube: 'YouTube',
+      bilibili: 'Bilibili',
+      jellyfin: 'Jellyfin',
+      subsonic: 'Subsonic',
+      plex: 'Plex',
+      local: '本机文件',
+      other: '其他',
+    },
     state: '制作状态',
     ready: {
       stems: '伴奏与人声分离',

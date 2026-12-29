@@ -260,7 +260,8 @@ impl Pipeline {
     ) -> Result<ImportJob> {
         let input = match &request.source {
             ImportSource::Url { url } => {
-                if !(url.starts_with("https://") || url.starts_with("http://")) {
+                let known = ["https://", "http://", "library://"];
+                if !known.iter().any(|s| url.starts_with(s)) {
                     return Err(PipelineError::invalid("not a web address"));
                 }
                 MediaInput::Url(url.trim().into())

@@ -196,6 +196,8 @@ fn hit(e: &Value) -> Option<SearchHit> {
         thumbnail: thumbnail.or_else(|| Some(format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))),
         views: e["view_count"].as_f64(),
         song_id: None,
+        album: None,
+        list: None,
     })
 }
 

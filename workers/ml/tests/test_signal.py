@@ -583,7 +583,7 @@ def test_the_same_recording_is_heard_once(tmp_path, monkeypatch):
             calls.append(len(x))
             return np.zeros((10, 27), np.float32)
 
-    monkeypatch.setattr(align, "load_aligner", lambda *a: Net())
+    monkeypatch.setattr(align, "on_aligner", lambda rt, lang, p, ctx, m, work, x: work(Net()))
     f = tmp_path / "a.flac"
     f.write_bytes(b"1")
     x = np.zeros(16000, np.float32)

@@ -15,8 +15,8 @@ from ..errors import GpuOutOfMemory, ModelFailed
 from ..manifest import installed, manifest, require, resolve
 from ..runtime import Adaptive, Runtime
 from ..vad import Activity, activity, phrases
-from .align import STYLE, load_aligner, place
-from .asr import SR, Heard, load_asr
+from .align import STYLE, listened, on_aligner, place
+from .asr import SR, Heard, on_asr
 from .detect import vote
 
 log = logging.getLogger("kara.transcribe")
@@ -66,11 +66,18 @@ def transcribe(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     ctx.progress(0.03)
     if not parts:
         return {"lang": lang or "other", "segments": [], "model": mid}
-    asr = load_asr(rt, mid, p, ctx)
-    ctx.progress(0.12)
     clips = [x[a * SR // 1000 : b * SR // 1000] for a, b in parts]
     voiced = [int(act.on[a // 10 : b // 10].sum()) * 10 for a, b in parts]
-    heard = _batches(asr, mid, clips, lang, ctx.sub(0.12, 0.7))
+
+    def first(asr) -> list[Heard]:
+        ctx.progress(0.12)
+        return _batches(asr, mid, clips, lang, ctx.sub(0.12, 0.7))
+
+    def nothing(heard: list[Heard]) -> str | None:
+        useless = all(implausible(h, v) for h, v in zip(heard, voiced))
+        return "no phrase can be understood" if useless else None
+
+    heard = on_asr(rt, mid, p, ctx, first, nothing)
 
     # Second chance for suspicious phrases: alone and in halves.
     result: list[tuple[int, int, Heard]] = []
@@ -82,19 +89,19 @@ def transcribe(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         pieces = _halves(act, a, b) if b - a > 6000 else [(a, b)]
         kept = 0
         if why != "empty" or voiced[i] > 1500:
-            again = _batches(
-                asr,
+            again_clips = [x[c * SR // 1000 : d * SR // 1000] for c, d in pieces]
+            again = on_asr(
+                rt,
                 mid,
-                [x[c * SR // 1000 : d * SR // 1000] for c, d in pieces],
-                lang,
-                ctx.sub(0.7, 0.7),
+                p,
+                ctx,
+                lambda asr: _batches(asr, mid, again_clips, lang, ctx.sub(0.7, 0.7)),
             )
             for (c, d), g in zip(pieces, again):
                 if implausible(g, int(act.on[c // 10 : d // 10].sum()) * 10) is None:
                     result.append((c, d, g))
                     kept += 1
         log.info("phrase at %d ms: %s; kept %d of %d on retry", a, why, kept, len(pieces))
-    del asr  # or its memory stays in use while the aligner loads
     for _, _, h in result:
         h.text = " ".join(shorten_loops(h.text).split())
     ctx.progress(0.75)
@@ -164,8 +171,9 @@ def _by_aligner(rt, p, x, act, items, main, ctx) -> list[list[tuple[int, int, fl
     if not options:
         raise _NoAligner("no alignment model is installed")
     require(options[0])
-    net = load_aligner(rt, main, p, ctx, options[0])
-    logp = net.emissions(x, ctx.sub(0.78, 0.97))
+    # Only what `place` needs to know, without the network.
+    net = on_aligner(rt, main, p, ctx, options[0], listened(x, ctx.sub(0.78, 0.97)), x)
+    logp = net.logp
     lines = [
         {
             "id": i,

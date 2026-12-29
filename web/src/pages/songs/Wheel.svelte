@@ -325,7 +325,7 @@
         size={50 * rem}
         slim={look === 'number' || (look === 'cover' && w / rem < 760)}
       />
-      <div class="set"><KeyPick {song} bind:key /></div>
+      <div class="set"><KeyPick {song} bind:key room={w} /></div>
     </div>{/if}
   {#if to === lib.rows.length && !lib.q && lib.filter === 'all' && !lib.lang && !lib.picking && canKeep()}{const p =
       $derived(place(lib.rows.length))}
@@ -357,9 +357,7 @@
         style:height="{H}px"
         style:transform="translate3d({p.x}px, calc({p.y}px - 50%), 0)"
       >
-        <span><LoaderCircle class="spin" size={24 * rem} /></span>{t(
-          online.link ? 'order.list.reading_link' : 'songs.web.searching',
-        )}
+        <span><LoaderCircle class="spin" size={24 * rem} /></span>{online.doing}
       </p>{/if}{/if}
 </div>
 
@@ -435,6 +433,9 @@
     padding: 5px 12px;
     border-radius: 99px;
     background: rgb(12 12 15 / 0.8);
+  }
+  .open.number .set :global(.b:not([aria-pressed='true'])) {
+    background: rgb(34 34 40 / 0.94);
   }
   .open:is(.tinted, .cover) :global(:is([role='group'], [role='radiogroup'])) {
     background: rgb(62 62 70 / 0.92);

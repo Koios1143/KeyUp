@@ -1246,7 +1246,7 @@ dependencies = [
  "built",
  "crc",
  "heapless",
- "md-5",
+ "md-5 0.10.6",
  "num-traits",
  "rustversion",
  "seq-macro",
@@ -1972,7 +1972,7 @@ dependencies = [
 
 [[package]]
 name = "kara-audio"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "cc",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "kara-core"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -2006,7 +2006,7 @@ dependencies = [
 
 [[package]]
 name = "kara-dsp"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "kara-core",
  "serde_json",
@@ -2014,7 +2014,7 @@ dependencies = [
 
 [[package]]
 name = "kara-lyrics"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2037,7 +2037,7 @@ dependencies = [
 
 [[package]]
 name = "kara-media"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2051,8 +2051,11 @@ dependencies = [
  "libc",
  "lofty",
  "lzma-rust2",
+ "md-5 0.11.0",
+ "rcgen",
  "regex",
  "reqwest",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -2060,6 +2063,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.24",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracing",
  "uuid",
@@ -2070,7 +2074,7 @@ dependencies = [
 
 [[package]]
 name = "kara-ml"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "async-trait",
  "flate2",
@@ -2098,7 +2102,7 @@ dependencies = [
 
 [[package]]
 name = "kara-pipeline"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2126,7 +2130,7 @@ dependencies = [
 
 [[package]]
 name = "kara-server"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2190,7 +2194,7 @@ dependencies = [
 
 [[package]]
 name = "kara-wasm"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "kara-core",
  "kara-dsp",
@@ -2467,6 +2471,16 @@ checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
 dependencies = [
  "cfg-if",
  "digest 0.10.7",
+]
+
+[[package]]
+name = "md-5"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69b6441f590336821bb897fb28fc622898ccceb1d6cea3fde5ea86b090c4de98"
+dependencies = [
+ "cfg-if",
+ "digest 0.11.3",
 ]
 
 [[package]]

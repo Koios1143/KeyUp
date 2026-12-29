@@ -39,7 +39,7 @@ export default {
   bottom: 'Bottom',
   middle: 'Middle',
   side: 'Beside',
-  roman: 'Romanised lyrics',
+  roman: 'Romanized lyrics',
   both: 'Also under kanji with furigana',
   back: 'Background',
   back_auto: 'Auto',

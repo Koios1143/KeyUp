@@ -996,7 +996,11 @@ async fn fetch(
     });
     let dir = p.library.dir(&id)?;
     tokio::fs::create_dir_all(&dir).await?;
-    let local = matches!(input, MediaInput::File(_));
+    let from = match &input {
+        MediaInput::File(_) => GuessSource::FileName,
+        MediaInput::Url(_) if meta.platform.is_music_server() => GuessSource::Tags,
+        MediaInput::Url(_) => GuessSource::VideoTitle,
+    };
     let ask = settings.confirm != kara_core::ConfirmMode::Never && !lock(&j.rec).passive;
     let file_name = match &input {
         MediaInput::File(f) => f.file_name().map(|n| n.to_string_lossy().into_owned()),
@@ -1029,7 +1033,7 @@ async fn fetch(
                 Some(q) => read_early(&p, &j, q, &ctx).await,
                 None => None,
             };
-            offer_name(&p, &j, r.as_ref(), &by_rules, local);
+            offer_name(&p, &j, r.as_ref(), &by_rules, from);
             r
         };
         tokio::pin!(fetching, reading);
@@ -1682,13 +1686,7 @@ async fn lyrics(
         } else {
             Reading { aliases: info.aliases.clone(), ..reading_of(&info.as_read(&song)) }
         };
-        offer_name(
-            &p,
-            &j,
-            Some(&read),
-            &Reading::default(),
-            song.source.platform == kara_core::Platform::Local,
-        );
+        offer_name(&p, &j, Some(&read), &Reading::default(), source_of(&song));
     }
     let mut sheets: Vec<Sheet> = vec![];
     if let Some(t) = &info.own {
@@ -1886,7 +1884,7 @@ async fn read_early(
 }
 /// Asks the person who wants the song on the screen which one it is, once. Nothing waits for the
 /// answer.
-fn offer_name(p: &Pipeline, j: &Job, read: Option<&Reading>, rules: &Reading, local: bool) {
+fn offer_name(p: &Pipeline, j: &Job, read: Option<&Reading>, rules: &Reading, source: GuessSource) {
     let mut names: Vec<(String, String)> = vec![];
     // An alias without an artist is a phrase to search for, not the name of a song.
     let all = read
@@ -1912,7 +1910,7 @@ fn offer_name(p: &Pipeline, j: &Job, read: Option<&Reading>, rules: &Reading, lo
             .map(|(title, artist)| SongGuess {
                 title,
                 artist,
-                source: if local { GuessSource::FileName } else { GuessSource::VideoTitle },
+                source,
                 confidence: if read.is_some() { 0.5 } else { 0.3 },
                 origin: None,
             })
@@ -2059,6 +2057,8 @@ async fn search(
 fn source_of(song: &Song) -> GuessSource {
     if song.source.platform == kara_core::Platform::Local {
         GuessSource::FileName
+    } else if song.source.platform.is_music_server() {
+        GuessSource::Tags
     } else {
         GuessSource::VideoTitle
     }

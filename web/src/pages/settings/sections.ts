@@ -137,6 +137,7 @@ export const SECTIONS: Section[] = [
       'lyric_mode',
       'providers',
       'jobs',
+      'music_servers',
       'cookies',
       'proxy',
       'ytdlp',
@@ -287,6 +288,8 @@ const WORDS: Partial<Record<ItemId, string>> = {
   language: 'language 語言 语言 言語 english 日本語 中文',
   lyric_mode:
     'ASR 辨識 聽寫 語音辨識 模型 自創曲 transcribe speech 听写 识别 聞き取り 音声認識 文字起こし',
+  music_servers:
+    'jellyfin navidrome subsonic opensubsonic plex nas 音樂伺服器 音乐服务器 專輯 专辑 album music server 音楽サーバー',
   reactions:
     '表情 emoji 特效 互動 愛心 鼓掌 表情符號 互动 爱心 effects applause リアクション 絵文字 拍手',
   fair_queue: '公平排隊 大家輪流 輪唱 round robin fair queue 公平 排队 輪番 順番',

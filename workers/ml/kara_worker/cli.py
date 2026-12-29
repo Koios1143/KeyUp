@@ -50,7 +50,7 @@ def _read_lines(path: str) -> list[dict]:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="kara_worker.cli", description="Karaoke ML worker")
-    ap.add_argument("--device", choices=["auto", "cuda", "cpu"], default="auto")
+    ap.add_argument("--device", choices=["auto", "cuda", "mps", "cpu"], default="auto")
     ap.add_argument(
         "--tier",
         choices=["max", "standard", "light", "commercial"],

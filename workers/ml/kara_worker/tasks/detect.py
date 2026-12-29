@@ -10,9 +10,9 @@ from .. import audio
 from ..context import Ctx
 from ..errors import InvalidInput
 from ..manifest import require, resolve
-from ..runtime import Runtime, apply_weights, half, load_checkpoint, torch
+from ..runtime import Runtime, apply_weights, finite, half, load_checkpoint, on_device, torch
 from ..vad import activity, kaldi_fbank, phrases
-from .asr import SR, load_asr
+from .asr import SR, on_asr
 
 
 def vote(items: list[tuple[str | None, float]]) -> tuple[str, float]:
@@ -42,7 +42,7 @@ class FireRedLid:
         self.path, self.device, self.dtype = (
             path,
             device,
-            half(device) if device == "cuda" else torch().float32,
+            half(device),
         )
         ck = load_checkpoint(path / "model.pth.tar")
         net = FireRedAed(ck["args"], lid=True)
@@ -67,7 +67,9 @@ class FireRedLid:
         )
         with t.inference_mode():
             enc, _ = self.net.encoder(f, t.tensor([f.shape[1]], device=self.device))
-            lang, dialect = dec.probabilities(enc, [dec.sos, self.index["zh"]]).cpu().numpy()
+            y = dec.probabilities(enc, [dec.sos, self.index["zh"]]).cpu().numpy()
+        finite(y, self.device, "firered-lid")
+        lang, dialect = y
         out = {k: float(lang[self.index[k]]) for k in self.LANGS}
         zh = out["zh"]
         for code, name in (("yue", "yue"), ("nan", "min")):
@@ -87,19 +89,28 @@ def detect_language(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     parts = sorted(parts, key=lambda s: s[0] - s[1])[:12]
     parts = sorted(parts)[:: max(1, len(parts) // 6)][:6]
     clips = [x[a * SR // 1000 : b * SR // 1000] for a, b in parts]
-    votes = []
     if mid == "firered-lid":
-        net = rt.get(mid, rt.device(mid, p, ctx), lambda d: FireRedLid(mid, d), ctx)
-        for i, c in enumerate(clips):
-            ctx.check()
-            votes += [(lang, q * len(c)) for lang, q in net(c).items()]
-            ctx.progress((i + 1) / len(clips))
+
+        def ask(net) -> list[tuple[str, float]]:
+            out = []
+            for i, c in enumerate(clips):
+                ctx.check()
+                out += [(lang, q * len(c)) for lang, q in net(c).items()]
+                ctx.progress((i + 1) / len(clips))
+            return out
+
+        votes = on_device(rt, mid, p, ctx, lambda d: FireRedLid(mid, d), ask)[0]
     elif mid.startswith("qwen3-asr"):
-        net = load_asr(rt, mid, p, ctx)
-        for i, c in enumerate(clips):
-            h = net([c], None, ctx)[0]
-            votes.append((h.lang, h.confidence * len(c)))
-            ctx.progress((i + 1) / len(clips))
+
+        def hear(net) -> list:
+            out = []
+            for i, c in enumerate(clips):
+                out += net([c], None, ctx)
+                ctx.progress((i + 1) / len(clips))
+            return out
+
+        heard = on_asr(rt, mid, p, ctx, hear)
+        votes = [(h.lang, h.confidence * len(c)) for h, c in zip(heard, clips)]
     else:
         raise InvalidInput(f"{mid} cannot detect languages")
     lang, share = vote(votes)

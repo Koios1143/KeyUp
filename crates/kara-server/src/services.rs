@@ -176,6 +176,27 @@ pub trait MediaSearch: Send + Sync {
     ) -> SvcResult<Vec<SearchHit>>;
     /// Expand the video and playlist links in the text.
     async fn resolve(&self, text: &str) -> SvcResult<Resolved>;
+    /// Songs, albums and playlists on a connected music server.
+    async fn search_server(&self, _: &str, _: &str, _: usize) -> SvcResult<Vec<SearchHit>> {
+        no("music servers")
+    }
+    /// A picture from a connected music server, as it is there: server and picture id.
+    async fn cover(&self, _: &str, _: &str) -> SvcResult<Vec<u8>> {
+        no("music servers")
+    }
+    /// Downloads the song behind a `library://` address, or finds it in the cache.
+    async fn pull(&self, _: &str) -> SvcResult<Pulled> {
+        no("music servers")
+    }
+}
+/// A song from a music server, for handing it to a compute host.
+#[derive(Debug, Clone)]
+pub struct Pulled {
+    pub file: PathBuf,
+    pub title: String,
+    pub artist: String,
+    pub thumbnail: Option<String>,
+    pub source: SourceRef,
 }
 /// The result of expanding links.
 #[derive(Debug, Clone, Default, serde::Serialize)]

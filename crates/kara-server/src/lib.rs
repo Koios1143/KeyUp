@@ -16,6 +16,7 @@ pub mod events;
 pub mod files;
 pub mod images;
 pub mod library;
+pub mod music_servers;
 pub mod net;
 pub mod performances;
 pub mod phone_mics;
@@ -178,6 +179,7 @@ pub async fn run(mut cfg: ServerConfig) -> anyhow::Result<ServerHandle> {
     }
     if let Some(d) = &cfg.demo {
         demo::seed(&db, &library, d.setup)?;
+        demo::seed_server(&cfg.data_dir)?;
     }
     let mut services = match (cfg.services.clone(), &cfg.demo) {
         (Some(s), _) => s,

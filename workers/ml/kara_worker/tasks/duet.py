@@ -18,7 +18,7 @@ from ..context import Ctx
 from ..dsp import fit_length, resample
 from ..manifest import resolve
 from ..runtime import Adaptive, Runtime
-from .separate import SR, _separator
+from .separate import SR, on_separator
 from .voices import HOP_MS, _level, _pitch, _spots, _sung
 
 log = logging.getLogger("kara.duet")
@@ -193,21 +193,25 @@ def split_duet(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     if sung.sum() < 10 * FPS:
         return none
     ctx.progress(0.02)
-    device = rt.device(model, p, ctx)
-    net = rt.get(model, device, lambda d: _separator(model, d), ctx)
-    told = [
-        int(np.clip(t * SR // 1000 - net.chunk // 2, 0, max(0, x.shape[1] - net.chunk)))
-        for t in (p.get("spots") or [])[:8]
-    ]
-    shares = _listen(net, x, told, ctx.sub(0.03, 0.1)) if told else []
+    use = lambda work: on_separator(rt, model, p, ctx, work)[0]
+
+    def ask(net) -> list[float]:
+        told = [
+            int(np.clip(t * SR // 1000 - net.chunk // 2, 0, max(0, x.shape[1] - net.chunk)))
+            for t in (p.get("spots") or [])[:8]
+        ]
+        return _listen(net, x, told, ctx.sub(0.03, 0.1)) if told else []
+
+    shares = use(ask)
     if not is_pair(shares, True):
-        shares += _listen(net, x, _spots(x, sung, net.chunk), ctx.sub(0.1, 0.2))
+        shares += use(lambda net: _listen(net, x, _spots(x, sung, net.chunk), ctx.sub(0.1, 0.2)))
         if not is_pair(shares, bool(p.get("expected"))):
             log.info("no second singer, different notes at most %.2f of an excerpt", max(shares))
             return none | {"shares": np.round(shares, 3).tolist()}
     x, sr = audio.read(p["input"])
     n = -(-x.shape[1] * audio.OUT_SR // sr)
-    y, loose = split(net, resample(audio.stereo(x), sr, SR), ctx.sub(0.2, 0.9))
+    x = resample(audio.stereo(x), sr, SR)
+    y, loose = use(lambda net: split(net, x, ctx.sub(0.2, 0.9)))
     breaks = follow(y, loose)
     log.info("two singers; %d places where they may have changed", len(breaks))
     out, files = Path(p["out_dir"]), {}

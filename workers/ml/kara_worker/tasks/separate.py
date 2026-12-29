@@ -18,7 +18,15 @@ from ..context import Ctx
 from ..dsp import fit_length, resample, rms_db
 from ..errors import GpuOutOfMemory, InvalidInput, ModelFailed
 from ..manifest import installed, manifest, require, resolve
-from ..runtime import Adaptive, Runtime, apply_weights, load_checkpoint, torch
+from ..runtime import (
+    Adaptive,
+    Runtime,
+    apply_weights,
+    finite,
+    load_checkpoint,
+    on_device,
+    torch,
+)
 from ..vad import voice_probability
 
 log = logging.getLogger("kara.separate")
@@ -79,8 +87,9 @@ class Separator:
         cuda = self.device == "cuda"
 
         def step(i, n):
-            if cuda:
-                t.cuda.synchronize()  # otherwise the queue hides progress and delays cancellation
+            if self.device != "cpu":
+                # otherwise the queue hides progress and delays cancellation
+                (t.cuda if cuda else t.mps).synchronize()
             ctx.progress(lo + (hi - lo) * i / n)
 
         with t.inference_mode():
@@ -90,7 +99,14 @@ class Separator:
             if cuda and not bool(t.isfinite(y).all()):
                 log.warning("half precision overflowed; repeating the chunk in full precision")
                 y = self.net(wav, step)
-            return y[0].float().cpu().numpy()
+            y = y[0].float().cpu().numpy()
+        if self.device == "mps":  # in full precision, so there is nothing to repeat here
+            finite(y, self.device, self.id)
+            # Commands that the driver dropped leave zeros or old memory behind.
+            peak, most = float(np.abs(x).max()), float(np.abs(y).max())
+            if (peak > 1e-3 and most == 0) or most > 10 * max(peak, 1e-3):
+                raise ModelFailed(f"{self.id}: peak {most:.3g} from audio with {peak:.3g}")
+        return y
 
     def __call__(self, x: np.ndarray, ctx: Ctx) -> np.ndarray:
         """x: (2, n) at 44.1 kHz -> the model's target stem, same shape. Several stems share the channels."""
@@ -202,6 +218,11 @@ def _separator(model_id: str, device: str):
     return SEPARATORS[model_id](model_id, device)
 
 
+def on_separator(rt: Runtime, model_id: str, p: dict, ctx: Ctx, work) -> tuple:
+    """`on_device` for a separation model."""
+    return on_device(rt, model_id, p, ctx, lambda d: _separator(model_id, d), work)
+
+
 def _second_choice(rt: Runtime, used: str, mix: np.ndarray, vocals: np.ndarray) -> str | None:
     """Very old or narrow-band recordings can defeat a model completely: silence although the
     mix clearly holds a voice. Another installed model gets a try then."""
@@ -244,8 +265,9 @@ def _split(rt: Runtime, model_id: str, vocals: np.ndarray, p: dict, ctx: Ctx) ->
     the vocals and the instrumental. If another program took the memory, it gets a little time."""
     for wait in (p.get("wait_vram_s"), SPLIT_WAIT_S):
         try:
-            device = rt.device(model_id, {**p, "wait_vram_s": wait}, ctx)
-            return rt.get(model_id, device, lambda d: _separator(model_id, d), ctx)(vocals, ctx)
+            return on_separator(
+                rt, model_id, {**p, "wait_vram_s": wait}, ctx, lambda net: net(vocals, ctx)
+            )[0]
         except GpuOutOfMemory as e:
             log.warning("lead and backing: %s", e)
             rt.unload()
@@ -290,17 +312,13 @@ def separate(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     x = resample(x, sr, SR)
     ctx.progress(0.02)
 
-    device = rt.device(vocal_id, p, ctx)
-    net = rt.get(vocal_id, device, lambda d: _separator(vocal_id, d), ctx)
-    vocals44 = net(x, ctx.sub(0.03, 0.6 if split else 0.93))
-    del net  # else unloading does not free it
+    sub = ctx.sub(0.03, 0.6 if split else 0.93)
+    vocals44, device = on_separator(rt, vocal_id, p, ctx, lambda net: net(x, sub))
     if other := _second_choice(rt, vocal_id, x, vocals44):
         log.info("%s found no vocals; trying %s", vocal_id, other)
         vocal_id = other
-        device = rt.device(other, p, ctx)
-        vocals44 = rt.get(other, device, lambda d: _separator(other, d), ctx)(
-            x, ctx.sub(0.6, 0.63) if split else ctx.sub(0.93, 0.95)
-        )
+        sub = ctx.sub(0.6, 0.63) if split else ctx.sub(0.93, 0.95)
+        vocals44, device = on_separator(rt, other, p, ctx, lambda net: net(x, sub))
     vocals = fit_length(resample(vocals44, SR, audio.OUT_SR), n)
     files: dict[str, str | None] = dict.fromkeys(stems)
     whole = False

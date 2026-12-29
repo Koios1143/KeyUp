@@ -2,7 +2,7 @@
   import { untrack } from 'svelte';
   import { t } from '@/lib/i18n';
   import Sheet from '@/lib/ui/Sheet.svelte';
-  import { go, router } from '../router.svelte';
+  import { go, router } from '@/app/router.svelte';
   import { hostName } from '@/lib/state/where.svelte';
   import { listen } from './sound.svelte';
 

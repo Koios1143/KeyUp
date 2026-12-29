@@ -44,7 +44,7 @@ export default {
       'Uses this computer’s GPU or CPU to separate vocals, check lyrics and analyze pitch.',
     work_library: 'New songs go to the library computer. It can pass them on to another one.',
     work_other: 'New songs go to the computer you choose and come back here when done.',
-    weak: 'This computer has no suitable GPU, so processing will be slow. If you have one with an NVIDIA GPU, use that instead.',
+    weak: 'This computer has no suitable GPU, so processing will be slow. If you have one with an NVIDIA GPU, or a Mac with Apple silicon and at least 16 GB of memory, use that instead.',
     where: 'Shown on that computer in Settings → Other computers.',
     later: 'You can leave this empty and connect later in Settings → Other computers.',
   },

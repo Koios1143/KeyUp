@@ -10,6 +10,7 @@ export default {
     keep_now: '留在曲库',
     open: '在 {p} 打开',
     searching: '正在 YouTube 与 Bilibili 搜索',
+    searching_all: '正在 YouTube、Bilibili 与音乐服务器搜索',
     failed_h: '目前无法搜索 {p}。',
     none: '曲库和网络上都没有找到“{q}”',
   },

@@ -4,7 +4,7 @@ import { t } from '@/lib/i18n';
 import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
 import { toast } from '@/lib/state/toast.svelte';
-import { go, router } from './router.svelte';
+import { go, router } from '@/app/router.svelte';
 
 /**
  * The owner approves a new account. On success the room state is broadcast and their screen updates

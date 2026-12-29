@@ -15,7 +15,7 @@ from ..context import Ctx
 
 from ..errors import GpuOutOfMemory, InvalidInput, ModelFailed
 from ..manifest import installed, manifest, require, resolve
-from ..runtime import Adaptive, Runtime, hf, torch
+from ..runtime import Adaptive, Runtime, hf, on_device, torch
 from ..vad import HOP, Activity, activity
 
 log = logging.getLogger("kara.align")
@@ -152,10 +152,9 @@ def listen(
     st = os.stat(p["input"])
     key = (str(p["input"]), st.st_mtime_ns, st.st_size, mid)
     if (h := _kept.pop(key, None)) is None:
-        net = load_aligner(rt, lang, p, ctx, mid)
-        ctx.progress(0.4)
-        logp = net.emissions(audio.load_mono(p["input"], SR) if x is None else x, ctx.sub(0.4, 1.0))
-        h = Heard(mid, net.style, net.vocab, net.blank, net.sep, net.bert, logp.astype(np.float16))
+        x = audio.load_mono(p["input"], SR) if x is None else x
+        h = on_aligner(rt, lang, p, ctx, mid, listened(x, ctx.sub(0.4, 1.0)), x)
+        h.logp = h.logp.astype(np.float16)
     _kept[key] = h
     while len(_kept) > 1 and sum(k.logp.nbytes for k in _kept.values()) > KEEP_BYTES:
         _kept.pop(next(iter(_kept)))
@@ -179,15 +178,31 @@ def _models(p: dict, lang: str) -> list[str]:
     ][:2]
 
 
-def load_aligner(
-    rt: Runtime, lang: str, params: dict, ctx: Ctx, model: str | None = None
-) -> Aligner:
+def listened(x: np.ndarray, ctx: Ctx):
+    """What to do with an aligner to find out what is sung in `x`."""
+
+    def work(net: Aligner) -> Heard:
+        ctx.progress(0.0)
+        logp = net.emissions(x, ctx)
+        return Heard(net.id, net.style, net.vocab, net.blank, net.sep, net.bert, logp)
+
+    return work
+
+
+def on_aligner(
+    rt: Runtime, lang: str, params: dict, ctx: Ctx, model: str, work, x: np.ndarray
+) -> Heard:
+    """The result of `work(aligner)` for the recording `x`, see `on_device`."""
     mid = resolve(f"align.{lang}", model, params.get("tier"))
     if mid not in STYLE:
         raise InvalidInput(f"{mid} is not an alignment model")
     require(mid)
-    device = rt.device(mid, params, ctx)
-    return rt.get(mid, device, lambda d: Aligner(mid, d), ctx)
+
+    def nothing(h: Heard) -> str | None:
+        loud = float(np.sqrt(np.mean(np.square(x)))) > 1e-2 if len(x) else False
+        return "no sound of speech" if loud and (h.logp.argmax(1) == h.blank).all() else None
+
+    return on_device(rt, mid, params, ctx, lambda d: Aligner(mid, d), work, nothing)[0]
 
 
 def align(rt: Runtime, p: dict, ctx: Ctx) -> dict:
