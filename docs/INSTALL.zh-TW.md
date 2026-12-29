@@ -19,7 +19,7 @@
 
 遇到問題請看 [README 的常見問題](../README.zh-TW.md#常見問題)。
 
-> **還沒有實際測試**：全新電腦的完整安裝、真實的麥克風、喇叭、擴大機、手機與 iPhone、macOS 與 Linux 桌面版、Docker 容器。伺服器版在 Linux、macOS 的安裝步驟與專用主機的步驟，也沒有實際執行的紀錄。
+> **還沒有實際測試**：全新電腦的完整安裝、真實的麥克風、喇叭、擴大機、手機與 iPhone、macOS 與 Linux 桌面版。伺服器版在 Linux、macOS 的安裝步驟與專用主機的步驟，也沒有實際執行的紀錄。
 
 ## 詳細說明
 
@@ -28,6 +28,7 @@
 - [macOS 與 Linux 桌面版](#macos-與-linux-桌面版)
 - [伺服器版](#伺服器版)
 - [Docker 與 NAS](#docker-與-nas)
+- [音樂伺服器](#音樂伺服器)
 - [HTTPS 與手機麥克風](#https-與手機麥克風)
 - [家裡的電腦負責運算](#多台電腦分工)
 - [接擴大機或包廂](#接擴大機或包廂)
@@ -162,6 +163,8 @@ makepkg -si
 
 Arch 套件已在一台電腦（Hyprland、NVIDIA 顯示卡）上建置、安裝並實際唱過。其他版本由 GitHub Actions 設定檔產生，**尚未在實機上測試**。系統需求與畫面操作依文件撰寫，實際情況可能不同。Linux 的網頁元件對影片與音訊的支援較弱，遇到問題時請改用伺服器版加 Chromium。
 
+在 macOS 14 以上、記憶體 16 GB 以上的 Mac，KeyUp 用 GPU 處理歌曲，失敗時自動改用處理器。這項功能只在 GitHub 的虛擬 Mac 上測試，還沒有在真實的 Mac 上試過。不想使用 GPU 時，選擇「快速」預設組，或以 `KARAOKE_MPS=0` 啟動。
+
 在 Linux 上：
 
 - WebKitGTK 需要 GStreamer 外掛才能播放歌曲影片：Arch 為 `gst-libav` 和 `gst-plugins-bad`，Debian、Ubuntu 為 `gstreamer1.0-libav` 和 `gstreamer1.0-plugins-bad`。找不到 H.264 解碼器時，KeyUp 會提醒。
@@ -204,28 +207,51 @@ sudo ./install.sh
 
 ## Docker 與 NAS
 
-**容器還沒有實際建置或執行過。** 需要 x86_64 的主機才能用顯示卡處理歌曲。
-
-在專案根目錄執行：
+映像檔是 `ghcr.io/owenliu0924/keyup`，支援 x86-64 與 ARM64。裡面只有伺服器，模型在第一次設定時選擇。
 
 ```sh
-docker compose -f packaging/docker/docker-compose.yml up -d --build
-docker compose -f packaging/docker/docker-compose.yml logs karaoke | grep 設定碼
+docker run -d --name keyup --restart unless-stopped -p 7800:7800 -p 7843:7843 -e KARAOKE_SHARED_ADDRESS=172.17.0.1 -v keyup:/data ghcr.io/owenliu0924/keyup:latest
+docker logs keyup | grep "Setup code"
 ```
 
-- 資料在 `data` volume。要放在指定的資料夾，把 `data:/data` 改成 `/volume1/karaoke:/data`，並確認 UID 1000 可以寫入。
-- 容器在橋接網路裡，自動偵測到的是容器的位址，QR 碼會指向錯誤的地方。請在設定 →「網路與手機」把公開網址填成 `http://<主機 IP>:7800`。
-- 不要把 7800 直接開放到網際網路。伺服器在 Docker Desktop 上看不到來源位址，也沒有 HTTPS 保護。要對外開放，請使用下方的 Caddy 或 Tailscale，並在路由器只開放 80 與 443。
-- Compose 使用固定網段 `172.30.78.0/24`，讓伺服器認得 Caddy。和你的網路重複時，把 `docker-compose.yml` 裡所有的 `172.30.78` 一起改。
-- Docker Desktop（Windows、macOS）看不到真正的來源位址，所以每個人都視為外部，家裡的手機也一樣：訪客要輸入房號（掃描畫面上的 QR 碼會自動帶入），沒有設定 PIN 的帳號不能從手機登入，所有人共用一份次數限制。Linux 主機以 IPv4 連線時沒有這個限制。
-- 沒有發布現成的映像檔，第一次會在本機編譯，需要約 10 GB 暫存空間。
-
-使用 NVIDIA 顯示卡（主機要先安裝驅動程式與 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)）：
+開啟 `http://<主機 IP>:7800`，輸入記錄裡的設定碼。使用 Compose：
 
 ```sh
-docker build -f packaging/docker/Dockerfile -t karaoke-server .
-docker compose -f packaging/docker/docker-compose.yml -f packaging/docker/docker-compose.cuda.yml up -d --build
+curl -LO https://raw.githubusercontent.com/owenliu0924/KeyUp/main/packaging/docker/docker-compose.yml
+docker compose up -d
+docker compose logs karaoke | grep "Setup code"
 ```
+
+- 資料存在 volume。要放在指定的資料夾，把 `keyup:/data`（Compose 檔裡是 `data:/data`）改成例如 `/volume1/keyup:/data`，並確認 UID 1000 可以寫入。請保留 30 GB 以上的空間。
+- 容器只看得到自己的位址，QR 碼會指向錯誤的地方。請在設定 →「網路與手機」把公開網址填成 `http://<主機 IP>:7800`。
+- 聲音從開啟網頁的裝置播放，麥克風也是用那台的。瀏覽器只允許在 HTTPS 使用麥克風：請用 7843 埠，或參考下方的 HTTPS 說明。
+- `KARAOKE_SHARED_ADDRESS` 是 Docker 網路的閘道。Docker 會把部分訪客藏在這個位址後面，這些連線一律視為外部。在 Docker Desktop（Windows、macOS）上所有人都是如此，家裡的手機也一樣：訪客要輸入房號（掃描 QR 碼會自動帶入），沒有設定 PIN 的帳號不能從手機登入，所有人共用一份次數限制。Linux 主機以 IPv4 連線時沒有這個限制。
+- 不要把 7800 直接開放到網際網路。要對外開放，請使用下方的 Caddy 或 Tailscale，並在路由器只開放 80 與 443。
+- Compose 檔使用固定網段 `172.30.78.0/24`，讓伺服器認得 Caddy。和你的網路重複時，把裡面所有的 `172.30.78` 一起改。
+- **更新**：先執行 `docker pull ghcr.io/owenliu0924/keyup:latest`，再執行 `docker rm -f keyup` 和第一個指令；使用 Compose 則執行 `docker compose pull && docker compose up -d`。資料會留在 volume 裡。
+- **自行建置**：在專案根目錄執行 `docker build -f packaging/docker/Dockerfile -t keyup .`，需要約 10 GB 暫存空間。
+
+使用 NVIDIA 顯示卡時，主機要先安裝驅動程式與 [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)，並在 `docker run` 加上 `--gpus all`。使用 Compose 則另外下載同一個資料夾的 `docker-compose.cuda.yml`，兩個檔案一起用：`docker compose -f docker-compose.yml -f docker-compose.cuda.yml up -d`。
+
+已在 x86-64 電腦上只用處理器測試：第一次設定、從頭到尾做好一首歌，以及更換容器後資料仍然保留。容器內使用顯示卡、NAS 和 ARM 主機還沒有實際測試。
+
+## 音樂伺服器
+
+已經用音樂伺服器管理歌曲的話，可以讓 KeyUp 搜尋並匯入裡面的歌。到設定 →「匯入」→「音樂伺服器」，按「新增伺服器」。
+
+| 伺服器 | 網址範例 | 登入方式 |
+|---|---|---|
+| Jellyfin | `http://192.168.1.20:8096` | 使用者名稱與密碼，或 API 金鑰 |
+| Navidrome 與其他支援 Subsonic API 的伺服器 | `http://192.168.1.20:4533` | 使用者名稱與密碼 |
+| Plex | 用代碼登入時會自動找到，否則填 `http://192.168.1.20:32400` | 在 plex.tv/link 輸入代碼，或填 token |
+
+- 執行 KeyUp 的電腦要連得到這個網址。在 Docker 裡，`localhost` 指的是容器本身，請改填另一台電腦的網址或容器名稱。
+- 連接後，在「點歌」與「匯入」頁搜尋時會一起列出伺服器上的歌曲、專輯和播放清單。專輯和播放清單會先讓你選歌，再開始匯入。
+- KeyUp 會複製原始檔案，再照一般歌曲處理，不會更動伺服器上的內容。
+- 只有擁有者能新增或移除伺服器。可以點網路歌曲的人都能搜尋。
+- 密碼不會儲存。KeyUp 只在資料夾的 `music-servers.json` 保存存取權杖（Jellyfin、Plex）或加鹽雜湊（Subsonic）。拿到這個檔案的人就能使用該帳號，建議另外建立只能聆聽和下載的帳號。
+- 憑證必須有效。使用自簽憑證時請改填 http 網址，而且只在自己的網路裡使用，因為 http 沒有加密。
+- Jellyfin 帳號沒有下載權限時也能使用，KeyUp 會改從串流網址讀取原始檔案。
 
 ## 邀請外面的朋友
 

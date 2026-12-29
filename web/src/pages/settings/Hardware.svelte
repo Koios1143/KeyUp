@@ -27,7 +27,7 @@
     <dt>{t('settings.models.disk')}</dt>
     <dd class="num">{Math.round(hw.disk_free_gb * 1.073741824)} GB</dd>
   </dl>
-  {#if hw.gpus.some((g) => g.vram_free_mb < g.vram_total_mb * 0.35)}<p class="warn">
+  {#if hw.gpus.some((g) => !g.mps && g.vram_free_mb < g.vram_total_mb * 0.35)}<p class="warn">
       {t('settings.models.busy')}
     </p>{/if}
 {:else if models.hwError}<p class="warn">

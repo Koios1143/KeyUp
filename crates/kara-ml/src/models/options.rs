@@ -21,8 +21,9 @@ const SECONDS: [(PresetId, bool, u32); 5] = [
     (PresetId::Balanced, false, 0),
 ];
 
-fn cuda_mb(hw: &HardwareInfo) -> Option<u32> {
-    hw.gpus.iter().filter(|g| g.cuda).map(|g| g.vram_total_mb).max()
+/// Memory of the GPU that the worker can use.
+fn gpu_mb(hw: &HardwareInfo) -> Option<u32> {
+    hw.gpus.iter().filter(|g| g.cuda || g.mps).map(|g| g.vram_total_mb).max()
 }
 
 impl Manifest {
@@ -34,7 +35,7 @@ impl Manifest {
         // The worker without a graphics card would take hours, which is what the native engine is
         // for.
         if m.engine() == EngineKind::Worker {
-            let Some(have) = cuda_mb(hw) else { return Some(ModelBlock::NoGpu) };
+            let Some(have) = gpu_mb(hw) else { return Some(ModelBlock::NoGpu) };
             if m.vram_mb > 0 && m.vram_mb + SYSTEM_VRAM_MB > have {
                 return Some(ModelBlock::Vram {
                     need_mb: m.vram_mb + SYSTEM_VRAM_MB,
@@ -100,10 +101,15 @@ impl Manifest {
             ..s.clone()
         };
         // A small or old card is no help.
-        let gpu = cuda_mb(hw).is_some_and(|mb| mb >= 3_800);
+        let gpu = gpu_mb(hw).is_some_and(|mb| mb >= 3_800);
+        // On a Mac the fast preset is the one that leaves the GPU alone: the separation of the
+        // other one is made for CUDA.
+        let mac = gpu && !hw.gpus.iter().any(|g| g.cuda);
+        let gpu_for = |id| gpu && !(mac && id == PresetId::Fast);
         let presets: Vec<ModelPreset> = [PresetId::Fast, PresetId::Balanced, PresetId::Best]
             .into_iter()
             .map(|id| {
+                let gpu = gpu_for(id);
                 let of = Self::with_preset(id, gpu, &s);
                 let (blocked, vram_mb, all) = self.heaviest(&of, hw);
                 ModelPreset {
@@ -117,7 +123,7 @@ impl Manifest {
                         .iter()
                         .find(|x| (x.0, x.1) == (id, gpu || id == PresetId::Best))
                         .map(|x| x.2)
-                        .filter(|x| *x > 0),
+                        .filter(|x| *x > 0 && !(mac && gpu)),
                     blocked,
                     recommended: false,
                 }
@@ -232,8 +238,29 @@ mod tests {
     fn pc(vram: Option<u32>, ram_mb: u32, threads: u32) -> HardwareInfo {
         let gpus: Vec<GpuInfo> = vram
             .into_iter()
-            .map(|v| GpuInfo { name: "g".into(), vram_total_mb: v, vram_free_mb: v, cuda: true })
+            .map(|v| GpuInfo {
+                name: "g".into(),
+                vram_total_mb: v,
+                vram_free_mb: v,
+                cuda: true,
+                mps: false,
+            })
             .collect();
+        with_gpus(gpus, ram_mb, threads)
+    }
+    /// `share` as in `apple_gpu`.
+    fn mac(share: u32, ram_mb: u32) -> HardwareInfo {
+        let (vram_total_mb, vram_free_mb) = (share, share);
+        let g = GpuInfo {
+            name: "Apple M2".into(),
+            vram_total_mb,
+            vram_free_mb,
+            cuda: false,
+            mps: true,
+        };
+        with_gpus(vec![g], ram_mb, 8)
+    }
+    fn with_gpus(gpus: Vec<GpuInfo>, ram_mb: u32, threads: u32) -> HardwareInfo {
         HardwareInfo {
             os: String::new(),
             cpu: String::new(),
@@ -284,6 +311,36 @@ mod tests {
         assert!(show(&pc(None, 3_000, 2)).iter().all(|p| !p.1 && !p.2));
     }
     #[test]
+    fn presets_for_macs() {
+        use PresetId::*;
+        // Too little memory for the GPU: the same as any computer without one.
+        assert_eq!(show(&mac(3_072, 8_192)), show(&pc(None, 8_192, 8)));
+        assert!(show(&mac(3_072, 8_192)).iter().any(|p| p.2), "something runs");
+        let tiers = |hw: &HardwareInfo| {
+            Manifest::embedded()
+                .options(&settings(), hw)
+                .presets
+                .into_iter()
+                .map(|p| (p.tier, p.overrides.len()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(tiers(&mac(3_072, 8_192)), tiers(&pc(None, 8_192, 8)));
+        // It fits, but it has to be chosen.
+        assert_eq!(
+            show(&mac(10_922, 16_384)),
+            [(Fast, true, false), (Balanced, true, true), (Best, true, false)]
+        );
+        assert_eq!(
+            show(&mac(16_384, 24_576)),
+            [(Fast, true, false), (Balanced, true, false), (Best, true, true)]
+        );
+        // The first one keeps to the processor, which also is the way to turn the GPU off.
+        assert_eq!(
+            tiers(&mac(10_922, 16_384)),
+            [(ModelTier::Light, 0), (ModelTier::Standard, 0), (ModelTier::Max, 0)]
+        );
+    }
+    #[test]
     fn every_preset_that_is_offered_passes_the_check_in_any_language() {
         let m = Manifest::embedded();
         for hw in [
@@ -295,6 +352,9 @@ mod tests {
             pc(None, 32_000, 16),
             pc(None, 8_000, 4),
             pc(None, 4_000, 2),
+            mac(3_072, 8_192),
+            mac(10_922, 16_384),
+            mac(16_384, 24_576),
         ] {
             for l in [
                 vec![Lang::Zh, Lang::Ja, Lang::Ko, Lang::En],

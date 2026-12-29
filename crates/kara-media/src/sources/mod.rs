@@ -1,10 +1,12 @@
-//! Where songs come from: YouTube, Bilibili, other sites yt-dlp supports, and local files.
+//! Where songs come from: YouTube, Bilibili, other sites yt-dlp supports, the user's own music
+//! servers, and local files.
 
 pub mod bilibili;
 pub mod formats;
 pub mod generic;
 pub mod local;
 pub mod resolve;
+pub mod servers;
 pub mod youtube;
 pub mod ytdlp;
 
@@ -29,6 +31,7 @@ pub use local::{LocalSource, LyricFile, LyricFormat};
 pub use resolve::{
     LinkReport, ListRef, ResolveEvent, ResolveFn, ResolveOptions, Resolved, find_links,
 };
+pub use servers::{Connector, MusicServers, ServerBook, StoredServer};
 pub use youtube::YoutubeSource;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -195,6 +198,8 @@ pub struct SourceConfig {
     /// Folder with one such file per site, `youtube.txt` and `bilibili.txt`. These come before
     /// `cookies_file`.
     pub cookies_dir: Option<PathBuf>,
+    /// The connected music servers, a [`ServerBook`].
+    pub servers_file: Option<PathBuf>,
     pub proxy: Option<String>,
 }
 
@@ -204,6 +209,7 @@ impl From<&ImportSettings> for SourceConfig {
         Self {
             cookies_file: set(&s.cookies_file).map(PathBuf::from),
             cookies_dir: None,
+            servers_file: None,
             proxy: set(&s.proxy),
         }
     }
@@ -341,7 +347,8 @@ pub struct Sources {
     online: Vec<Arc<dyn MediaSource>>,
     youtube: YoutubeSource,
     bilibili: BilibiliSource,
-    generic: GenericSource,
+    generic: Arc<GenericSource>,
+    servers: MusicServers,
     local: LocalSource,
 }
 
@@ -354,7 +361,8 @@ impl Sources {
             online: vec![Arc::new(youtube.clone()), Arc::new(bilibili.clone())],
             youtube,
             bilibili,
-            generic: GenericSource::with(shared),
+            generic: Arc::new(GenericSource::with(shared.clone())),
+            servers: MusicServers::with(shared, LocalSource::new(tools.clone()))?,
             local: LocalSource::new(tools),
         })
     }
@@ -363,16 +371,24 @@ impl Sources {
         &self.local
     }
 
-    /// Source for a web link. Local paths are never accepted here, because links may come from
-    /// guests.
-    pub fn for_url(&self, url: &str) -> Result<&dyn MediaSource> {
-        if let Some(s) = self.online.iter().find(|s| s.matches(url)) {
-            return Ok(s.as_ref());
-        }
-        crate::net::parse_web_url(url)?;
-        Ok(&self.generic)
+    pub fn servers(&self) -> &MusicServers {
+        &self.servers
     }
 
+    /// Source for a web link or a `library://` address. Local paths are never accepted here, because links may come from
+    /// guests.
+    pub fn for_url(&self, url: &str) -> Result<Arc<dyn MediaSource>> {
+        if servers::is_address(url) {
+            return Ok(Arc::new(self.servers.for_url(url)?));
+        }
+        if let Some(s) = self.online.iter().find(|s| s.matches(url)) {
+            return Ok(s.clone());
+        }
+        crate::net::parse_web_url(url)?;
+        Ok(self.generic.clone())
+    }
+
+    /// Music servers are asked one by one, with [`MusicServers::search`].
     pub async fn search(
         &self,
         query: &str,

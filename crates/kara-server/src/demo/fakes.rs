@@ -483,6 +483,9 @@ impl DemoImports {
                 ImportSource::Url { url } if url.contains("bilibili") => {
                     (Platform::Bilibili, Some(url.clone()))
                 }
+                ImportSource::Url { url } if url.starts_with("library://") => {
+                    (Platform::Jellyfin, Some(url.clone()))
+                }
                 ImportSource::Url { url } => (Platform::Youtube, Some(url.clone())),
                 _ => (Platform::Local, None),
             };
@@ -982,6 +985,8 @@ impl MediaSearch for DemoSearch {
                 )),
                 views: Some(4_200_000.0 / (i + 1) as f64),
                 song_id: None,
+                album: None,
+                list: None,
             }
         };
         Ok((0..limit.min(12))
@@ -1003,7 +1008,11 @@ impl MediaSearch for DemoSearch {
         // A URL containing list is treated as a 24-song playlist, and fail as a dead link.
         for u in kara_media::sources::find_links(text) {
             let (list, bad) = (u.contains("list"), u.contains("fail"));
-            let platform = if u.contains("bilibili") || u.starts_with("BV") {
+            let list = list || u.contains("/album/") || u.contains("/playlist/");
+            let server = u.starts_with("library://").then(|| u.split('/').nth(2)).flatten();
+            let platform = if server.is_some() {
+                Platform::Jellyfin
+            } else if u.contains("bilibili") || u.starts_with("BV") {
                 Platform::Bilibili
             } else {
                 Platform::Youtube
@@ -1021,7 +1030,9 @@ impl MediaSearch for DemoSearch {
             r.hits.extend((0..n).map(|i| SearchHit {
                 platform,
                 external_id: format!("{}-{i}", &key[..8]),
-                url: if list {
+                url: if let Some(s) = server.filter(|_| list) {
+                    format!("library://{s}/demo{i}")
+                } else if list {
                     format!("https://www.youtube.com/watch?v=demo{i}")
                 } else {
                     u.clone()
@@ -1032,6 +1043,8 @@ impl MediaSearch for DemoSearch {
                 thumbnail: None,
                 views: None,
                 song_id: None,
+                album: server.map(|_| "示範專輯".into()),
+                list: None,
             }));
             r.links.push(kara_media::sources::LinkReport {
                 url: u,
@@ -1048,6 +1061,43 @@ impl MediaSearch for DemoSearch {
         }
         r.unavailable = r.links.iter().map(|l| l.unavailable).sum();
         Ok(r)
+    }
+    /// Songs of the made-up server that [`super::seed_server`] connects.
+    async fn search_server(
+        &self,
+        server: &str,
+        q: &str,
+        limit: usize,
+    ) -> SvcResult<Vec<SearchHit>> {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        if q.contains("offline") {
+            return Err(ApiError::new(ErrorCode::MusicServerOffline, "demo offline"));
+        }
+        let hit = |id: String, title: String, i: usize, list: Option<SongList>| SearchHit {
+            platform: Platform::Jellyfin,
+            external_id: format!("{server}-{}", id.replace('/', "-")),
+            url: format!("library://{server}/{id}"),
+            title,
+            uploader: "示範歌手".into(),
+            duration_ms: list.is_none().then_some(190_000 + i as u32 * 9_000),
+            thumbnail: Some(format!("/api/v1/songs/{}/files/cover.jpg", song_id(i % SONGS.len()))),
+            views: None,
+            song_id: None,
+            album: list.is_none().then(|| "示範專輯".into()),
+            list,
+        };
+        let list = |kind, count| Some(SongList { kind, count: Some(count) });
+        let mut out: Vec<_> = (0..limit.min(4))
+            .map(|i| hit(format!("demo{i}"), format!("{q}（收藏 {}）", i + 1), i, None))
+            .collect();
+        out.push(hit("album/demo".into(), "示範專輯".into(), 4, list(SongListKind::Album, 24)));
+        out.push(hit(
+            "playlist/demo".into(),
+            "示範歌單".into(),
+            5,
+            list(SongListKind::Playlist, 24),
+        ));
+        Ok(out)
     }
 }
 
@@ -1247,6 +1297,7 @@ impl ModelService for DemoModels {
                 vram_total_mb: 12_282,
                 vram_free_mb: 9_100,
                 cuda: true,
+                mps: false,
             }],
             disk_free_gb: 220.0,
             recommended_tier: ModelTier::Max,

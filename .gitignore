@@ -3,6 +3,8 @@ target/
 target-*/
 node_modules/
 dist/
+dist-site/
+/web/site/public/media/
 .venv/
 __pycache__/
 /data/
@@ -33,3 +35,4 @@ cookies*.txt
 /packaging/arch/pkg/
 *.pkg.tar.zst
 /apps/desktop/src-tauri/gen/schemas/linux-schema.json
+.wrangler/

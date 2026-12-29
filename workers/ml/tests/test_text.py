@@ -95,5 +95,5 @@ def test_language_from_a_speech_model(monkeypatch):
     monkeypatch.setattr(detect, "activity", lambda *_: None)
     monkeypatch.setattr(detect, "phrases", lambda *_, **__: [(0, 2000), (2000, 4000)])
     monkeypatch.setattr(detect, "resolve", lambda *_: "qwen3-asr-1.7b")
-    monkeypatch.setattr(detect, "load_asr", lambda *_: Net())
+    monkeypatch.setattr(detect, "on_asr", lambda rt, m, p, ctx, work: work(Net()))
     assert detect.detect_language(None, {"input": "x"}, Ctx())["lang"] == "ja"

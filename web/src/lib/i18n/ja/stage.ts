@@ -190,6 +190,7 @@ export default {
     bonus: 'テクニック加点 {n}',
     combo: '最長{n}フレーズ連続',
     coverage: '歌った割合が{n}%のため、ランキングの対象外です。',
+    get: 'KeyUp を入手',
     again: 'もう一度歌う',
     next: '次の曲',
     next_in: '{n}秒後に演奏',

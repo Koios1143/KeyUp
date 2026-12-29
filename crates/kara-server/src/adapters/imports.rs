@@ -428,6 +428,40 @@ impl MediaSearch for Importer {
             truncated: r.truncated,
         })
     }
+    async fn search_server(
+        &self,
+        server: &str,
+        q: &str,
+        limit: usize,
+    ) -> SvcResult<Vec<SearchHit>> {
+        let s = self.media.sources(&self.settings().import)?;
+        Ok(s.servers().search(server, q, limit).await?)
+    }
+    async fn cover(&self, server: &str, id: &str) -> SvcResult<Vec<u8>> {
+        Ok(self.media.sources(&self.settings().import)?.servers().cover(server, id).await?)
+    }
+    async fn pull(&self, url: &str) -> SvcResult<Pulled> {
+        let source = self.media.sources(&self.settings().import)?.for_url(url)?;
+        let opts = kara_media::FetchOptions {
+            video: false,
+            max_duration_ms: Some(kara_media::decode::MAX_LENGTH_MS),
+            ..Default::default()
+        };
+        let m = source.fetch(url, &opts, &|_| {}).await?;
+        let (title, artist) = m.info.song_names();
+        Ok(Pulled {
+            file: m.audio,
+            title,
+            artist: artist.unwrap_or_default(),
+            thumbnail: m.info.thumbnail,
+            source: SourceRef {
+                platform: m.info.platform,
+                url: Some(m.info.url),
+                external_id: Some(m.info.external_id),
+                uploader: Some(m.info.uploader).filter(|u| !u.is_empty()),
+            },
+        })
+    }
 }
 #[async_trait]
 impl Archives for Importer {

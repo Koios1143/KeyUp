@@ -38,6 +38,7 @@ let r = sources.resolve(text, &ResolveOptions::default(), &|e| match e {
 |---|---|
 | `tools` | Locate, install, pin, update, roll back and check. One folder per version, with `manifest.json` pointing to the current one; downloads are always checked against SHA-256, and a switch happens only after a successful trial run |
 | `sources` | `MediaSource`: YouTube, Bilibili, other sites and local files (tags, cover, lyrics file with the same name) |
+| `sources::servers` | Jellyfin, Subsonic (Navidrome and others) and Plex: `Connector` signs in and checks, `MusicServers` searches the connected ones and fetches covers, and `library://` addresses are a `MediaSource` like any other. The sign-ins are in the file `SourceConfig::servers_file` |
 | `decode` | 48 kHz FLAC, faststart MP4, EBU R128, waveform; `background_video` turns any video (iPhone `.mov`, HEVC, HDR) into a silent H.264 MP4 with a short side of at most 1080 |
 | `picture` | Cover JPEG and dominant color (`None` for grayscale images) |
 | `title` | Guesses song title, artist and version from a video title, with a confidence value |
@@ -49,6 +50,8 @@ Errors are all `MediaError { code: ErrorCode, message }` and convert to `ApiErro
 - URLs go after `--` and never through a shell; the user's own yt-dlp configuration and plugins are ignored; cookie files are used as copies.
 - Generic URLs reject private network addresses. yt-dlp connects through a local proxy (`guard.rs`), and redirects and follow-up requests are checked one by one too.
   A `http://` proxy set by the user is chained behind it; that proxy resolves the names, so the addresses it resolves cannot be checked; with other kinds of proxy, generic URLs cannot be fetched.
+- Music servers do not go through the guard, because they are usually in the private network. Instead their client only talks to exactly the scheme, host and port the owner entered. A redirect elsewhere fails, so the sign-in never leaves that server. Answers are limited in size and time (JSON 8 MB and 20 s, covers 12 MB, files 2 GiB and one hour), and what they say is cleaned like any other text from outside. Paths given by a server are only used when they stay on that server.
+  `Credential` prints nothing in `Debug`, and errors carry neither addresses nor tokens.
 - ffmpeg can only open local files, with restricted container formats (playlist files are rejected). A file with no declared length is decoded for at most 30 minutes and 1 second and rejected if longer.
   ffmpeg fills timestamp gaps with silence in memory, so everything beyond the limit is dropped and the audio converted to 48 kHz stereo before the gaps are filled.
 - Images and video are limited to 8K (36 million pixels), audio to 3 MHz and 64 channels. ffmpeg and ffprobe also have memory limits (5 GB for video conversion, 1.5 GB for everything else), enforced by a job object on Windows or `RLIMIT_DATA` on Linux; macOS has no such layer.
@@ -58,6 +61,7 @@ Errors are all `MediaError { code: ErrorCode, message }` and convert to `ApiErro
 cargo test -p kara-media                                   # needs ffmpeg on PATH
 KARAOKE_DATA=… cargo test -p kara-media --test media -- --ignored --nocapture live_youtube
 ```
+`tests/servers.rs` runs all three kinds of music server against small fake ones. Its `live_*` tests use the public demo servers of Navidrome and Jellyfin and each fetch one song.
 `examples/fake-ytdlp.rs` is a fake yt-dlp for testing. `live_resolve` also needs `KARA_LIVE_TEXT` (reads information only). `live_full_import` also needs `KARA_LIVE_URL`; use only CC or public domain videos.
 
 ## Known limits
@@ -65,6 +69,8 @@ KARAOKE_DATA=… cargo test -p kara-media --test media -- --ignored --nocapture 
   A system yt-dlp that is too old also counts as missing. The version installed by this program keeps updating automatically.
 - ffmpeg auto-install: Windows and Linux use BtbN's LGPL build; no official LGPL build was found for macOS, so the martin-riedl.de build is used (run as a separate process).
 - Deno has no musl build, so Alpine needs its own Node 22 or later.
+- Plex has no public demo server, so it is only tested against the fake one. Its lyrics are not in the documented API and are not read; lyrics inside the file are.
+- Music servers with a certificate the system does not trust cannot be connected.
 - Subtitle tracks embedded in video files and YouTube subtitles are not supported yet.
 - `resolve` does not support channel or uploader home pages, whole anime seasons (`ss`) or audio favorites; a multi-part video inside a collection counts only its first part.
 - A YouTube playlist read and sent on the fly gives no total, so `total` is `None`.

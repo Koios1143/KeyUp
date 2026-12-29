@@ -132,4 +132,4 @@ export const upload = <T>(method: 'POST' | 'PUT', p: string, raw: BodyInit, type
   request<T>(method, p, { raw, type });
 /** URL of a file inside a song package. */
 export const fileUrl = (songId: string, path: string) =>
-  /^(data|blob|https?):/.test(path) ? path : `${BASE}/songs/${songId}/files/${path}`;
+  /^((data|blob|https?):|\/)/.test(path) ? path : `${BASE}/songs/${songId}/files/${path}`;

@@ -72,6 +72,9 @@ pub(super) struct Rec {
     /// The id in the other side's library.
     #[serde(default)]
     pub(super) remote_song: Option<Id>,
+    /// Which song of a music server this is. The other side only gets the file.
+    #[serde(default)]
+    origin: Option<SourceRef>,
 }
 /// `sent`: the compute host has received it. Title and artist always have values, unaffected by
 /// later results from the other side.
@@ -160,6 +163,7 @@ impl Work {
 pub struct Remote {
     me: Weak<Self>,
     pub(super) inner: Arc<dyn ImportService>,
+    search: Arc<dyn MediaSearch>,
     pub(super) archives: Arc<dyn Archives>,
     models: Arc<dyn ModelService>,
     pub(super) db: Db,
@@ -204,6 +208,7 @@ impl Remote {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             inner: services.imports.clone(),
+            search: services.search.clone(),
             archives: services.archives.clone(),
             models: services.models.clone(),
             db,
@@ -598,7 +603,8 @@ impl Remote {
             }
             return Err(e);
         }
-        let song = self.adopt(&file, &rec).await;
+        let origin = self.get(id).and_then(|w| w.rec.origin);
+        let song = self.adopt(&file, &Rec { origin, ..rec.clone() }).await;
         client::discard(&file).await;
         let song = song?;
         // Make the server know this song before declaring it done.
@@ -764,12 +770,32 @@ impl Remote {
         // The room, playlist and one-time flag are this machine's own business. Whether it is kept
         // is decided by the other side's settings.
         let mut req = ImportRequest { enqueue_room: None, playlist_id: None, ..rec.req.clone() };
-        if let ImportSource::File { path } = &rec.req.source {
-            let u = host.begin_upload(path.as_ref(), rec.upload_id.clone()).await?;
+        let file = match &rec.req.source {
+            ImportSource::File { path } => Some(PathBuf::from(path)),
+            // Only this machine can sign in to the music server, so it sends the file.
+            ImportSource::Url { url } if kara_media::sources::servers::is_address(url) => {
+                let p = self.search.pull(url).await?;
+                self.change(
+                    id,
+                    |r| {
+                        r.origin = Some(p.source.clone());
+                        r.job.thumbnail = p.thumbnail.clone();
+                    },
+                    true,
+                )
+                .await;
+                req.title = req.title.or(Some(p.title));
+                req.artist = req.artist.or(Some(p.artist).filter(|a| !a.is_empty()));
+                Some(p.file)
+            }
+            _ => None,
+        };
+        if let Some(path) = file {
+            let u = host.begin_upload(&path, rec.upload_id.clone()).await?;
             let up = u.upload_id.clone();
             let x = up.clone();
             self.change(id, |r| r.upload_id = Some(x), true).await;
-            host.finish_upload(path.as_ref(), u, |p| {
+            host.finish_upload(&path, u, |p| {
                 self.quiet(id, |j| {
                     j.state = JobState::Running;
                     j.progress = p * 0.1;
@@ -895,6 +921,9 @@ impl Remote {
                 |f| f.1,
             ));
         };
+        if let Some(o) = rec.origin.clone().filter(|_| have.is_none()) {
+            self.edit(&id, move |s| s.source = o.clone()).await?;
+        }
         if rec.req.temporary && have.is_none() {
             self.edit(&id, |s| s.temporary = true).await?;
         }
@@ -1060,6 +1089,7 @@ impl Remote {
             client,
             via,
             remote_song: None,
+            origin: None,
         };
         self.store(&rec).await;
         self.lock().insert(

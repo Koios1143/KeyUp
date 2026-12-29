@@ -1,5 +1,13 @@
 import { del, get, post, upload } from './client';
-import type { ApiError, DownloadPlan, MonitorMode } from './types';
+import type {
+  ApiError,
+  ConnectMusicServer,
+  DownloadPlan,
+  MonitorMode,
+  MusicServer,
+  PlexPin,
+  PlexSignIn,
+} from './types';
 
 /**
  * Maintenance endpoints for the settings page (docs/CONTRACTS.md "Maintenance endpoints for the
@@ -60,6 +68,13 @@ export const upkeep = {
   putCookies: (p: CookieSite, file: Blob) =>
     upload<Cookies[]>('PUT', `/import/cookies/${p}`, file, 'text/plain'),
   deleteCookies: (p: CookieSite) => del<Cookies[]>(`/import/cookies/${p}`),
+  connectServer: (b: ConnectMusicServer) => post<MusicServer>('/import/servers', b),
+  checkServer: (id: string) => post<void>(`/import/servers/${id}/check`),
+  removeServer: (id: string) => del(`/import/servers/${id}`),
+  /** The code to enter at plex.tv/link. */
+  plexCode: () => post<PlexPin>('/import/plex'),
+  /** `machines` is null until the code has been entered. */
+  plexSignIn: (id: string) => get<PlexSignIn>(`/import/plex/${id}`),
   tools: (check = false) => get<ToolInfo[]>('/tools', check ? { check: true } : undefined),
   updateTool: (id: ToolId) => post<ToolInfo[]>(`/tools/${id}/update`),
   rollbackTool: (id: ToolId) => post<ToolInfo[]>(`/tools/${id}/rollback`),

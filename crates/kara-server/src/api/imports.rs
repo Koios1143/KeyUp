@@ -1,7 +1,7 @@
 use super::{Body, Q, uploads};
 use crate::{
     error::{ApiResult, AppError},
-    library,
+    library, music_servers,
     security::{Auth, is_private},
     services::{RetryAs, SongInfo},
     state::{App, AppState},
@@ -16,6 +16,7 @@ use axum::{
 };
 use futures_util::StreamExt;
 use kara_core::*;
+use kara_media::sources::servers::is_address;
 use std::path::{Path as FsPath, PathBuf};
 
 const MAX_BATCH: usize = 200;
@@ -54,8 +55,10 @@ pub fn can_keep<'a>(app: &App, auth: &'a Auth) -> ApiResult<&'a Profile> {
     }
 }
 /// When not downloaded yet, tells which website it is from the URL.
-fn site(url: &str) -> Platform {
-    if url.contains("bilibili.com") || url.contains("b23.tv") {
+fn site(app: &App, url: &str) -> Platform {
+    if is_address(url) {
+        music_servers::of(&app.cfg.data_dir, url).map_or(Platform::Other, |s| s.kind.platform())
+    } else if url.contains("bilibili.com") || url.contains("b23.tv") {
         Platform::Bilibili
     } else {
         Platform::Youtube
@@ -79,6 +82,7 @@ pub fn is_media(p: &FsPath) -> bool {
 pub struct Search {
     q: String,
     platform: Option<Platform>,
+    server: Option<Id>,
     limit: Option<usize>,
 }
 pub async fn search(
@@ -100,8 +104,11 @@ pub async fn search(
     if q.is_empty() {
         return Ok(Json(vec![]));
     }
-    let hits =
-        app.services.search.search(&q, s.platform, s.limit.unwrap_or(20).clamp(1, 50)).await?;
+    let limit = s.limit.unwrap_or(20).clamp(1, 50);
+    let hits = match &s.server {
+        Some(id) => app.services.search.search_server(id, &q, limit).await?,
+        None => app.services.search.search(&q, s.platform, limit).await?,
+    };
     Ok(Json(have(&app, hits).await?))
 }
 
@@ -282,7 +289,10 @@ pub async fn resolve(
     let allowed: Vec<String> = all
         .into_iter()
         .filter(|u| {
-            !u.contains("://") || known_site(u) || (me.role == Role::Owner && check_url(u).is_ok())
+            !u.contains("://")
+                || known_site(u)
+                || is_address(u)
+                || (me.role == Role::Owner && check_url(u).is_ok())
         })
         .collect();
     if allowed.is_empty() {
@@ -350,9 +360,13 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
             if !app.settings().features.online_import {
                 return Err(AppError::disabled("online_import"));
             }
-            check_url(url)?;
-            if me.role != Role::Owner && !known_site(url) {
-                return Err(AppError::forbidden("only the owner can import from other sites"));
+            if is_address(url) {
+                music_servers::of(&app.cfg.data_dir, url)?;
+            } else {
+                check_url(url)?;
+                if me.role != Role::Owner && !known_site(url) {
+                    return Err(AppError::forbidden("only the owner can import from other sites"));
+                }
             }
         }
         ImportSource::File { path } => {
@@ -449,7 +463,7 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
             song.title = t;
         }
         if let Some(u) = &url {
-            (song.source.platform, song.source.url) = (site(u), url.clone());
+            (song.source.platform, song.source.url) = (site(app, u), url.clone());
         }
         if let Err(e) = app
             .reserve(

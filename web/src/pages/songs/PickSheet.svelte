@@ -7,7 +7,7 @@
   import Sheet from '@/lib/ui/Sheet.svelte';
   import Tools from '../import/Tools.svelte';
   import { imports as im } from '../import/store.svelte';
-  import { siteName } from './online.svelte';
+  import { siteName, siteOf } from '../import/servers.svelte';
   import { pick } from './pick.svelte';
   import type { SearchHit } from '@/lib/api';
 
@@ -20,7 +20,7 @@
     tight = $derived(left !== null && (pick.atOnce === null || left < pick.atOnce));
   const about = (h: SearchHit) =>
     [
-      h.song_id ? t('order.list.in_library') : siteName(h.platform),
+      h.song_id ? t('order.list.in_library') : siteName(siteOf(h)),
       h.duration_ms ? clock(h.duration_ms) : '',
     ].filter(Boolean);
   const bad = (e: Event) => ((e.currentTarget as HTMLElement).style.visibility = 'hidden');

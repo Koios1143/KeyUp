@@ -28,6 +28,8 @@ pub struct Opts {
     pub link: Option<Arc<dyn LinkService>>,
     pub audio: Option<Arc<dyn NativeAudio>>,
     pub takes: Option<Arc<dyn Takes>>,
+    pub search: Option<Arc<dyn MediaSearch>>,
+    pub plex_tv: Option<String>,
     pub setup: bool,
     pub native: bool,
     pub dir: Option<PathBuf>,
@@ -44,6 +46,8 @@ impl Default for Opts {
             link: None,
             audio: None,
             takes: None,
+            search: None,
+            plex_tv: None,
             setup: false,
             native: false,
             dir: None,
@@ -102,6 +106,7 @@ pub async fn start(o: Opts) -> Server {
     let mut c = ServerConfig::new(&dir);
     (c.port, c.https_port, c.mdns) = (Some(0), Some(0), false);
     c.trust_local = !o.tunnel;
+    c.plex_tv = o.plex_tv;
     if let Some(f) = o.disk_free {
         c.disk_free = f;
     }
@@ -121,7 +126,7 @@ pub async fn start(o: Opts) -> Server {
         }),
         takes,
         imports: DemoImports::new(lib, Duration::from_millis(o.step)),
-        search: Arc::new(DemoSearch),
+        search: o.search.unwrap_or_else(|| Arc::new(DemoSearch)),
         models: Arc::new(DemoModels::default()),
         audio: o.audio.unwrap_or_else(|| Arc::new(DemoAudio::new(o.native))),
         lyrics: Arc::new(BasicLyrics),

@@ -30,11 +30,15 @@ export function platformOf(url: string): Platform {
       ? 'bilibili'
       : 'other';
 }
+/** The music server in the address of a song, album or playlist on it. */
+export const serverOf = (url: string): string | null =>
+  /^library:\/\/([0-9a-f]{12})\//.exec(url)?.[1] ?? null;
 /**
  * 'list': a playlist, channel or favorites folder, which must be expanded first; 'one': a single
  * video within a list.
  */
 export function listKind(url: string): 'list' | 'one' | null {
+  if (serverOf(url)) return /^library:\/\/\w+\/(album|playlist)\//.test(url) ? 'list' : null;
   const p = platformOf(url),
     u = URL.canParse(url) ? new URL(url) : null;
   if (!u || p === 'other') return null;

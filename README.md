@@ -35,7 +35,7 @@
 
 | Area | What it does |
 | --- | --- |
-| Import | YouTube, Bilibili and local files, one by one or as a playlist. The song page also searches YouTube and Bilibili, so you can request a song you do not have yet: it takes its place in the queue at once, and later songs go first if it is not ready in time |
+| Import | YouTube, Bilibili, local files, and your own Jellyfin, Navidrome or Plex server, one by one or as a playlist. The song page also searches YouTube and Bilibili, so you can request a song you do not have yet: it takes its place in the queue at once, and later songs go first if it is not ready in time |
 | Lyrics | Looks lyrics up online, checks them against what is actually sung, and transcribes the song when nothing matches. Wrong lyrics can be swapped from the queue or the stage. Furigana, romaji, pinyin, jyutping and Tâi-lô. Japanese readings are chosen by listening to the singer |
 | Stage | Background video, word-by-word lyrics, a live pitch guide, and PERFECT / GREAT / GOOD / MISS for each line |
 | Scoring | Pitch, stability, expression, rhythm, long notes and technique, with a reason for every line. Three difficulty levels |
@@ -68,6 +68,7 @@ Download the file for your system from [Releases](https://github.com/owenliu0924
 | `karaoke-<version>-linux-x64.deb`, `.AppImage` | Ubuntu 22.04 or later, and other distributions. Untested |
 | [`packaging/arch`](docs/INSTALL.md#macos-and-linux-desktop-apps) | Arch Linux: build and install with `makepkg -si` |
 | `karaoke-server-<version>-…` | Server only, opened from a browser |
+| [`ghcr.io/owenliu0924/keyup`](docs/INSTALL.md#docker-and-nas) | The server as a Docker image, for x86-64 and ARM64 |
 
 The first start asks how you will use it, creates the owner account, and lists every download with its size before fetching anything. The builds are not code-signed, so Windows SmartScreen shows a warning.
 
@@ -77,7 +78,7 @@ KeyUp checks for a new version once a day and tells you when there is one. It do
 | --- | --- | --- |
 | System | Windows 10 21H2, macOS 12, Ubuntu 22.04 | Windows 11 |
 | Memory | 8 GB | 16 GB |
-| GPU | None, but importing is slow | NVIDIA, 8 GB or more |
+| GPU | None, but importing is slow | NVIDIA with 8 GB or more, or Apple silicon with 16 GB of memory and macOS 14 (new, not yet tried on a real Mac) |
 | Disk | 30 GB | 60 GB or more, SSD |
 
 The step-by-step guide, with macOS, Linux, Docker and NAS, is in [docs/INSTALL.md](docs/INSTALL.md).
@@ -92,7 +93,7 @@ link or file ─→ separate vocals ─→ split lead and backing ─→ find ly
 
 A song can be sung as soon as the vocals are separated; timing and the pitch guide are added when they are ready. **Simple mode**, a setting of the host, skips the models entirely: just music, video and lyrics, with no scoring.
 
-Four presets set the models: **Fast**, **Balanced** and **Best** for an NVIDIA GPU, and lighter ones for the processor alone. Every preset separates lead from backing vocals, so the pitch guide follows the lead.
+Four presets set the models: **Fast**, **Balanced** and **Best** for a GPU, and lighter ones for the processor alone. The numbers below are for NVIDIA; on a Mac, Fast stays on the processor, Balanced needs 16 GB of memory and Best 24 GB. Every preset separates lead from backing vocals, so the pitch guide follows the lead.
 
 | Preset | Models (Mandarin, Japanese, Korean, English) | Needs |
 | --- | --- | --- |
@@ -149,7 +150,8 @@ Pitch detection, scoring, echo cancelling and howling suppression were measured 
 
 - Amplifiers, mixers and speakers in a real room
 - Phones as microphones, and iPhones in general
-- The macOS desktop app, Linux distributions other than Arch, and the Docker image
+- The macOS desktop app, the GPU of a real Mac, and Linux distributions other than Arch
+- The Docker image with a graphics card, on a NAS or on an ARM computer
 - A complete install on a clean computer
 
 ## License

@@ -72,7 +72,17 @@ def is_oom(e: BaseException) -> bool:
             for k in ("smaller than requested bytes", "failed to allocate memory", "out of memory")
         )
     return type(e).__name__ == "OutOfMemoryError" or (
-        isinstance(e, RuntimeError) and "out of memory" in text
+        isinstance(e, RuntimeError)
+        and any(
+            k in text
+            for k in (
+                "out of memory",
+                # Metal: one buffer beyond the limit, and a command that found no memory.
+                "invalid buffer size",
+                "callbackerroroutofmemory",
+                "insufficient memory",
+            )
+        )
     )
 
 

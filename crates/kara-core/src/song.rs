@@ -16,11 +16,23 @@ model! {
     }
 }
 model! {
+    /// Where a song came from. Values this version does not know are read as `Other`.
     pub enum Platform {
         Youtube,
         Bilibili,
+        /// The user's own music servers, see [`crate::MusicServer`].
+        Jellyfin,
+        Subsonic,
+        Plex,
         Local,
+        #[serde(other)]
         Other,
+    }
+}
+impl Platform {
+    /// From one of the user's own music servers.
+    pub fn is_music_server(self) -> bool {
+        matches!(self, Self::Jellyfin | Self::Subsonic | Self::Plex)
     }
 }
 model! {
@@ -98,6 +110,17 @@ model! {
         pub url: Option<String>,
         pub external_id: Option<String>,
         pub uploader: Option<String>,
+    }
+}
+impl SourceRef {
+    /// For other people and their computers. Which music servers someone has is their own
+    /// business, and versions before 0.3.2 cannot read songs with these platforms.
+    pub fn shared(self) -> Self {
+        if self.platform.is_music_server() {
+            Self { platform: Platform::Local, url: None, external_id: None, uploader: None }
+        } else {
+            self
+        }
     }
 }
 model! {
@@ -401,5 +424,35 @@ impl StemKind {
             Self::Male => "male",
             Self::Female => "female",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sources_from_other_versions_stay_readable() {
+        let read = |p: &str| {
+            serde_json::from_str::<SourceRef>(&format!(
+                r#"{{"platform":"{p}","url":null,"external_id":"x","uploader":null}}"#
+            ))
+            .unwrap()
+            .platform
+        };
+        for (text, want) in [
+            ("youtube", Platform::Youtube),
+            ("bilibili", Platform::Bilibili),
+            ("local", Platform::Local),
+            ("other", Platform::Other),
+            ("jellyfin", Platform::Jellyfin),
+            ("subsonic", Platform::Subsonic),
+            ("plex", Platform::Plex),
+            ("a_site_from_the_future", Platform::Other),
+        ] {
+            assert_eq!(read(text), want, "{text}");
+        }
+        assert_eq!(serde_json::to_string(&Platform::Subsonic).unwrap(), r#""subsonic""#);
+        assert_eq!(serde_json::to_string(&Platform::Other).unwrap(), r#""other""#);
     }
 }

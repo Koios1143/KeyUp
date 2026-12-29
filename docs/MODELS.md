@@ -28,6 +28,20 @@ KeyUp's own code is available under [MIT](../LICENSE-MIT) or [Apache-2.0](../LIC
 2. GPL-3.0 allows commercial use. If you pass the model on, for example installed on a machine that you sell, its conditions apply.
 3. The author allows commercial use, but notes that some of the training data does not. Whether that affects the model is an open question.
 
+## Where they run
+
+"GPU" stands for an NVIDIA card with CUDA, or a Mac with Apple silicon, macOS 14 or later and at least 16 GB of memory. On a Mac the models share the memory of the computer: they get two thirds of it, and the last 5 GB are never used. This has been tested on a virtual Mac, not yet on a real one.
+
+| Mac | Recommended | Also possible |
+|---|---|---|
+| 8 GB | the presets without a GPU | |
+| 16 or 18 GB | Balanced | Fast, Best |
+| 24 GB or more | Best | Fast, Balanced |
+
+- Fast keeps to the processor on a Mac. Choose it to leave the GPU to other programs. `KARAOKE_MPS=0` in the environment of KeyUp turns the GPU off for every preset.
+- GAME (notes), HT-Demucs, voice activity and video titles run on the processor of a Mac, because their programs have no tested way to use its GPU here.
+- If a model fails on the GPU of a Mac, runs out of memory or returns nothing usable, KeyUp does that step once more on the processor. This takes longer and is noted in the log.
+
 ## Venues and public services
 
 Avoid the models marked "No" and "Not stated":

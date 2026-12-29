@@ -57,4 +57,13 @@ export default {
   skin_limit: 'スキンまたはファイルの数が上限に達しました。使わないものを先に削除してください。',
   skin_sound:
     'この効果音は使えません。FLAC、WAV、MP3、M4A、Ogg で 10 秒までのものを使ってください。',
+  music_server_offline:
+    '音楽サーバーに接続できません。アドレスが正しいか、サーバーが起動しているか、このパソコンから接続できるかを確認してください。',
+  music_server_login:
+    'ユーザー名、パスワード、またはキーが正しくないか、ログインの期限が切れています。',
+  music_server_kind: 'このアドレスは、選択した種類の音楽サーバーではありません。',
+  music_server_certificate:
+    '音楽サーバーの証明書を確認できません。有効な証明書を使うか、家庭内のネットワークではhttpのアドレスを使ってください。',
+  music_server_denied: '音楽サーバーがこのアカウントでのダウンロードを許可していません。',
+  music_server_gone: 'この音楽サーバーは削除されています。',
 } satisfies Same<typeof zh>;

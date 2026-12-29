@@ -12,7 +12,15 @@ from ..context import Ctx
 from ..dsp import mel_filterbank, resample, runs
 from ..errors import GpuOutOfMemory, InvalidInput, ModelFailed, is_oom
 from ..manifest import installed, require, resolve
-from ..runtime import Adaptive, Runtime, apply_weights, load_checkpoint, torch
+from ..runtime import (
+    Adaptive,
+    Runtime,
+    apply_weights,
+    finite,
+    load_checkpoint,
+    on_device,
+    torch,
+)
 from ..vad import activity, phrases
 
 log = logging.getLogger("kara.melody")
@@ -43,6 +51,7 @@ class F0:
                 m = t.nn.functional.pad(m, (0, -m.shape[1] % 32), value=float(np.log(1e-5)))
                 try:
                     y = self.net(m[None])[0].float().cpu().numpy()
+                    finite(y, self.device, "f0")
                 except Exception as e:
                     ladder.shrink(e)
                     Runtime.trim()
@@ -248,6 +257,7 @@ class Beats:
                 )
                 b, d = self.net(piece[None].to(self.device))
                 b, d = b[0].float().cpu(), d[0].float().cpu()
+                finite((b + d).numpy(), self.device, "beats")
                 i, j = a + edge, min(a + len(piece) - edge, n)
                 beat[max(i, 0) : j], down[max(i, 0) : j] = (
                     b[max(i, 0) - a : j - a],
@@ -460,9 +470,15 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     if f0_id != "rmvpe":
         raise InvalidInput(f"{f0_id} is not a pitch model")
     ctx.progress(0.03)
-    net = rt.get(f0_id, rt.device(f0_id, p, ctx), lambda d: F0(f0_id, d), ctx)
-    raw = net(x16, ctx.sub(0.05, 0.3))
-    del net  # else unloading does not free it
+    raw, _ = on_device(
+        rt,
+        f0_id,
+        p,
+        ctx,
+        lambda d: F0(f0_id, d),
+        lambda net: net(x16, ctx.sub(0.05, 0.3)),
+        lambda y: "no pitch in a voice" if act.on.sum() > 300 and not (y > 0).any() else None,
+    )
     n = min(len(raw), len(act.on))
     grown = np.convolve(act.on[:n], np.ones(11), "same") > 0
     midi = clean_f0(raw[:n], grown)
@@ -550,8 +566,16 @@ def melody(rt: Runtime, p: dict, ctx: Ctx) -> dict:
         else:
             m, msr = mono, sr
         try:
-            tracker = rt.get(beat_id, rt.device(beat_id, p, ctx), lambda d: Beats(beat_id, d), ctx)
-            b, d = tracker(resample(m, msr, 22050), ctx.sub(0.82, 0.99))
+            m = resample(m, msr, 22050)
+            (b, d), _ = on_device(
+                rt,
+                beat_id,
+                p,
+                ctx,
+                lambda d: Beats(beat_id, d),
+                lambda net: net(m, ctx.sub(0.82, 0.99)),
+                lambda y: "no beats" if len(m) > 30 * 22050 and not len(y[0]) else None,
+            )
             beats, down = [round(v * 1000) for v in b], [round(v * 1000) for v in d]
             bpm = bpm or tempo(b)
         except (GpuOutOfMemory, ModelFailed) as e:  # pitch and notes matter more

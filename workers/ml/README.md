@@ -21,13 +21,15 @@ uv run python -m kara_worker.cli melody out/lead.flac --mix song.flac
 | `KARAOKE_FFMPEG` | ffmpeg program, needed only for containers libsndfile cannot read |
 | `KARAOKE_VRAM_RESERVE_MB` | VRAM left for other programs, default 768 |
 | `KARAOKE_THREADS` | CPU threads |
-| `CUDA_VISIBLE_DEVICES=-1` | CPU only |
+| `CUDA_VISIBLE_DEVICES=-1` | keeps off an NVIDIA GPU |
+| `KARAOKE_MPS=0` | keeps off the GPU of a Mac |
+| `PYTORCH_ENABLE_MPS_FALLBACK` | set to 1 on a Mac if it is not set: single operations that Metal lacks run on the CPU |
 
 ## Methods
 
 `probe`, `ensure_models`, `separate`, `transcribe`, `align`, `melody`, `detect_language`, `unload`, `cancel` as in the contract. Additions:
 
-- Every task also takes `device` (`auto`, `cuda`, `cpu`), `wait_vram_s` and `tier` (`max`, `standard`, `light`, `commercial`; used when no model id is given).
+- Every task also takes `device` (`auto`, `cuda`, `mps`, `cpu`), `wait_vram_s` and `tier` (`max`, `standard`, `light`, `commercial`; used when no model id is given).
 - `separate` returns `no_lead: true` when the lead/backing model puts most of the voice into backing. `lead` is then the whole vocal track and `backing` is silent. This happens with choirs, but also with some solo singers, so it does not mean that there is nobody to score. If a model finds no vocals although a voice is audible, another installed separation model is tried; `model` names the one used. Without `karaoke_model`, `lead` and `backing` are null.
 - `transcribe` takes token times from the recognizer if it has reliable ones (FireRed), otherwise from an installed alignment model, otherwise it estimates them with confidence at most 0.2. Install an alignment model together with a recognizer.
 - `align` asks every installed alignment model for the language (three at most) and returns the median per token; `models` in the result names them. With only two, close answers are averaged and otherwise the primary one is kept. `second_opinions: false` uses one model. `second_opinions` in `models.json` lists what to install for it.
@@ -46,6 +48,16 @@ uv run python -m kara_worker.cli melody out/lead.flac --mix song.flac
 
 A cancelled task that cannot stop within 0.8 s is reported as cancelled and its result is dropped; the next task starts when it has really stopped.
 
+## Macs with Apple silicon
+
+`auto` uses the GPU through PyTorch's MPS backend (macOS 14 or later). None of this has run on a real Mac yet.
+
+- The first use compares a few operations with the CPU (`mps_counts_right`). Some GPUs return wrong numbers without an error, such as those of virtual Macs. The worker then stays on the CPU.
+- `on_device` in `runtime.py` runs every step. After an error, too little memory, NaN or infinity, or a result that is obviously empty, the same step runs once more on the CPU, with a line in the log. A model that failed only on the GPU stays on the CPU until the process ends. Wrong numbers that look plausible are not noticed.
+- Memory: at most two thirds of the RAM, never the last 5 GB, and never more than Metal recommends. A model that needs more goes to the CPU. Nothing waits for free memory, because it is that of the whole computer.
+- Precision: separation, alignment, pitch and beats in full precision, without autocast. Qwen, Cohere and FireRed in bfloat16, Whisper in float16. Nothing uses float64 on the GPU.
+- GAME and HT-Demucs run with ONNX Runtime and stay on the CPU, as does voice detection.
+
 ## Models
 
 `models.json` is the manifest shared with the server; its `about` field explains the format. Change `scripts/make_manifest.py` and run it, not the JSON. Measured choices are in [BENCHMARK.md](BENCHMARK.md).
@@ -61,6 +73,7 @@ Licenses that matter: BS-RoFormer Leap states no license, the anvuew karaoke wei
 ```
 uv run pytest                                     # no models needed, about 25 s
 KARA_TEST_DEVICE=cpu uv run pytest -m real        # with installed models
+KARA_REQUIRE_MPS=1 uv run pytest tests/test_mps.py -v -rA   # on a Mac: small random networks, GPU against CPU
 uv run python bench/chain.py song.flac out --lang ja --start 30 --length 60
 ```
 

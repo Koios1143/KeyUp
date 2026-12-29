@@ -314,6 +314,7 @@
     }
     .by span {
       display: inline;
+      margin-right: 3px;
     }
     .chips button {
       height: 44px;

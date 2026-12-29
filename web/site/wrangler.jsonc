@@ -1,0 +1,15 @@
+{
+  "name": "keyup-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "../dist-site",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/", "/zh/", "/sing/", "/guide/*", "/zh/guide/*", "/media/*.mp4"],
+  },
+  "version_metadata": { "binding": "VERSION" },
+  "routes": [{ "pattern": "keyup.owen0924.com/*", "zone_name": "owen0924.com" }],
+  "workers_dev": false,
+  "preview_urls": false,
+}

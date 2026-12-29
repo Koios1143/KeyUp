@@ -41,11 +41,18 @@ test('建議的預設存成自動', () => {
     'standard',
   );
 });
+test('Mac 的顯示卡記憶體也算在內', () => {
+  const mac = { gpus: [{ name: 'Apple M2', vram_total_mb: 10922, vram_free_mb: 0, mps: true }] };
+  expect(vramLine(5500, mac as unknown as HardwareInfo)).toBe(
+    '顯示卡記憶體需要 5.4 GB，這台有 11 GB。',
+  );
+});
 test('原因寫出需要多少、這台有多少', () => {
   expect(blockText({ type: 'vram', need_mb: 6200, have_mb: 4096 })).toBe(
     '需要 6.1 GB 顯示卡記憶體，這台有 4.0 GB',
   );
   expect(blockText({ type: 'no_gpu' })).toContain('CUDA');
+  expect(blockText({ type: 'no_gpu' })).toContain('Mac');
   expect(vramLine(5500, hw(12282))).toBe('顯示卡記憶體需要 5.4 GB，這台有 12 GB。');
   expect(vramLine(0, hw(12282))).toBeNull();
   expect(vramLine(5500, hw())).toBeNull();

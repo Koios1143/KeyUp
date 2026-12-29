@@ -12,7 +12,7 @@ const VIEW: Record<string, string[]> = {
   scoring: ['Scoring'],
   models: ['Models', 'Hardware'],
   share: ['Share', 'LibraryHost', 'Compute'],
-  import: ['Importing', 'YtDlp'],
+  import: ['Importing', 'MusicServers', 'YtDlp'],
   appearance: ['Appearance', 'Backgrounds', 'StageLayout'],
   network: ['Network', 'Ice'],
   party: ['Party'],

@@ -69,6 +69,7 @@ pub struct App {
     /// singing from slowing down.
     pub rendering: tokio::sync::Semaphore,
     pub backups: crate::api::backup::State,
+    pub music_servers: crate::music_servers::State,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
@@ -164,6 +165,7 @@ impl App {
             exporting: tokio::sync::Semaphore::new(1),
             rendering: tokio::sync::Semaphore::new(2),
             backups: Default::default(),
+            music_servers: Default::default(),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
         }

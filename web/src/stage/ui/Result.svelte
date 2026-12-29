@@ -1,6 +1,7 @@
 <script lang="ts">
   import {
     Clapperboard,
+    Download,
     Headphones,
     LibraryBig,
     LogOut,
@@ -14,6 +15,7 @@
   import { untrack } from 'svelte';
   import { room } from '@/lib/state/room.svelte';
   import { sound } from '@/lib/state/sound.svelte';
+  import { trial } from '@/lib/state/trial';
   import Button from '@/lib/ui/Button.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import { badgeText } from '@/lib/ui/card/badges';
@@ -175,7 +177,7 @@
   It does not fit in the bottom row on portrait screens, so it goes at the end of the content; video
   export is also on the recording page
 -->
-{#snippet wrong()}{#if room.current && !room.current.song.temporary}<WrongLyrics
+{#snippet wrong()}{#if !trial && room.current && !room.current.song.temporary}<WrongLyrics
       song={room.current.song}
       mark
     />{/if}{/snippet}
@@ -303,7 +305,7 @@
           {t('stage.result.next')}{#if counting}　<span class="num">
               {t('stage.result.next_in', { n: left })}
             </span>{/if}
-        </small><b class="cut">{room.next.song.title}</b>{:else}<span class="dim">
+        </small><b class="cut">{room.next.song.title}</b>{:else if !trial}<span class="dim">
           {t('stage.result.end')}
         </span>{/if}
     </div>
@@ -335,6 +337,11 @@
           }}
         >
           <SkipForward size={20} />{t('stage.result.next')}
+        </Button>{:else if trial}<Button
+          variant="primary"
+          href="https://github.com/owenliu0924/KeyUp/releases/latest"
+        >
+          <Download size={20} />{t('stage.result.get')}
         </Button>{:else}<Button variant="primary" href="/">{t('stage.idle.choose')}</Button>{/if}
     </span><IconButton label={t('stage.leave')} onclick={onleave}><LogOut /></IconButton>
   </footer>

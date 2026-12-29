@@ -381,7 +381,7 @@
       </Button>
     </Empty>
   {:else if web.waiting}<Empty
-      title={t(web.link ? 'order.list.reading_link' : 'songs.web.searching')}
+      title={web.doing}
       hint={web.link ? undefined : t('songs.no_match', { q: lib.q.trim() })}
     >
       <LoaderCircle class="spin" size={32} aria-hidden="true" />
@@ -485,6 +485,7 @@
             <li data-song={s.id}>
               <PhoneRow song={s} onclick={() => (sheet = s)} /><AddPill
                 title={s.title}
+                label={web.verb(h)}
                 spot={web.spot(h)}
                 busy={web.busy(h)}
                 disabled={!!web.why(h)}
@@ -506,9 +507,7 @@
           </div>{/if}
       {/if}
       {#if web.waiting}<p class="find" role="status">
-          <LoaderCircle class="spin" size={20} aria-hidden="true" />{t(
-            web.link ? 'order.list.reading_link' : 'songs.web.searching',
-          )}
+          <LoaderCircle class="spin" size={20} aria-hidden="true" />{web.doing}
         </p>{:else if im.need.length && web.shown}<div class="tools">
           <Tools />
         </div>{:else if web.failed}<p class="find">{t('songs.web.failed_h', { p: web.failed })}</p>
@@ -595,7 +594,7 @@
         )}<Action
           disc
           later
-          label={sp ? (sp.at ? t('order.nth', { n: sp.at }) : t('order.playing')) : t('songs.add')}
+          label={sp ? (sp.at ? t('order.nth', { n: sp.at }) : t('order.playing')) : web.verb(h)}
           disabled={sp?.at === 0 || web.busy(h) || !!web.why(h)}
           onclick={() => add(target)}
         />{:else}<Action

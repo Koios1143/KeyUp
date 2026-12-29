@@ -34,7 +34,8 @@
   import { tick } from '../remote/haptic';
   import { mayInsert } from './extra';
   import { lib } from './library.svelte';
-  import { hitOf, online, siteName } from './online.svelte';
+  import { pageOf, siteName, siteOf } from '../import/servers.svelte';
+  import { hitOf, online } from './online.svelte';
 
   let { phone, onadd }: { phone: boolean; onadd: (s: Song, next: boolean) => void } = $props();
   const HOLD = 450,
@@ -69,19 +70,23 @@
         [
           {
             icon: ListPlus,
-            label: t('songs.add'),
+            label: online.verb(h),
             keys: 'Enter',
             off: !!stuck,
             run: () => onadd(s, false),
           },
         ],
-        [
-          {
-            icon: ExternalLink,
-            label: t('songs.web.open', { p: siteName(h.platform) }),
-            run: () => window.open(h.url, '_blank', 'noreferrer'),
-          },
-        ],
+        ...(pageOf(h)
+          ? [
+              [
+                {
+                  icon: ExternalLink,
+                  label: t('songs.web.open', { p: siteName(siteOf(h)) }),
+                  run: () => window.open(h.url, '_blank', 'noreferrer'),
+                },
+              ],
+            ]
+          : []),
       ];
     const me = session.me?.profile,
       member = !!me && !session.isGuest && !s.away,

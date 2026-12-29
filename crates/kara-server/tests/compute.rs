@@ -1,7 +1,7 @@
 //! Compute host: two servers communicating through a connection that can be cut.
 mod common;
 use common::*;
-use kara_core::{Role, Song};
+use kara_core::{Platform, Role, Song, SourceRef};
 use kara_server::library;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -177,7 +177,10 @@ async fn code(home: &Server, h: &str) -> String {
         .to_string()
 }
 async fn paired() -> Pair {
-    let (home, away) = (start(Opts::default()).await, start(Opts::default()).await);
+    paired_as(Opts::default()).await
+}
+async fn paired_as(away: Opts) -> Pair {
+    let (home, away) = (start(Opts::default()).await, start(away).await);
     template(&home);
     template(&away);
     let ((h, _), (a, _)) = (home.owner().await, away.owner().await);
@@ -200,6 +203,74 @@ async fn paired() -> Pair {
 }
 fn token(s: &Server) -> String {
     s.app().settings().models.compute_hosts[0].token.clone()
+}
+/// A music server with one song.
+struct OneSong(std::path::PathBuf);
+#[async_trait::async_trait]
+impl kara_server::services::MediaSearch for OneSong {
+    async fn search(
+        &self,
+        _: &str,
+        _: Option<Platform>,
+        _: usize,
+    ) -> kara_server::services::SvcResult<Vec<kara_core::SearchHit>> {
+        Ok(vec![])
+    }
+    async fn resolve(
+        &self,
+        _: &str,
+    ) -> kara_server::services::SvcResult<kara_server::services::Resolved> {
+        Ok(Default::default())
+    }
+    async fn pull(
+        &self,
+        url: &str,
+    ) -> kara_server::services::SvcResult<kara_server::services::Pulled> {
+        Ok(kara_server::services::Pulled {
+            file: self.0.clone(),
+            title: "From home".into(),
+            artist: "Band".into(),
+            thumbnail: None,
+            source: SourceRef {
+                platform: Platform::Jellyfin,
+                url: Some(url.into()),
+                external_id: Some("0123456789ab-1".into()),
+                uploader: None,
+            },
+        })
+    }
+}
+#[tokio::test]
+async fn songs_from_a_music_server_are_sent_as_files() {
+    let dir = temp();
+    let file = dir.join("song.flac");
+    std::fs::write(&file, vec![7u8; 300_000]).unwrap();
+    kara_server::demo::seed_server(&dir).unwrap();
+    let p = paired_as(Opts {
+        search: Some(Arc::new(OneSong(file))),
+        dir: Some(dir),
+        ..Default::default()
+    })
+    .await;
+    let url = "library://de300000de30/1";
+    let j =
+        p.away.post("/imports", Some(&p.a), json!({"source": {"type": "url", "url": url}})).await.1;
+    assert!(j["host"].is_string(), "{j}");
+    let done = poll("remote job", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    let s = song(&p.away, &done["song_id"]).await.unwrap();
+    assert_eq!((s.title.as_str(), s.artist.as_str()), ("From home", "Band"));
+    assert_eq!(s.source.platform, Platform::Jellyfin);
+    assert_eq!(s.source.url.as_deref(), Some(url));
+    // The other computer only got a file. It neither knows the address nor would use it.
+    assert_eq!(p.link.saw("library://"), 0);
+    let (st, v) = send(
+        p.home
+            .req(Method::POST, "/compute/jobs?key=k-1")
+            .bearer_auth(token(&p.away))
+            .json(&json!({"source": {"type": "url", "url": url}})),
+    )
+    .await;
+    assert!(st.is_client_error(), "{v}");
 }
 async fn song(s: &Server, id: &Value) -> Option<Song> {
     let id = id.as_str().unwrap().to_string();

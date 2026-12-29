@@ -9,6 +9,7 @@ import {
   merge,
   pair,
   platformOf,
+  serverOf,
   urls,
   nameless,
   longerThan,
@@ -128,4 +129,14 @@ test('看不出是哪首歌的檔名', () => {
     'BWV1007.mp3',
   ])
     expect(nameless(n), n).toBe(false);
+});
+test('songs, albums and playlists on a music server', () => {
+  const at = 'library://0123456789ab';
+  expect(serverOf(`${at}/7`)).toBe('0123456789ab');
+  expect(listKind(`${at}/7`)).toBe(null);
+  expect(listKind(`${at}/album/7`)).toBe('list');
+  expect(listKind(`${at}/playlist/a%2Fb`)).toBe('list');
+  expect(serverOf('https://a.org/library://0123456789ab/7')).toBe(null);
+  // They come from the search, not from pasted text.
+  expect(urls(`${at}/7`)).toEqual([]);
 });

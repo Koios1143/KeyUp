@@ -8,6 +8,7 @@
   import { langNames } from './downloads';
   import { lacking, modeOf, remember, remembered, SOURCES } from './lyricMode';
   import { models } from './modelStore.svelte';
+  import MusicServers from './MusicServers.svelte';
   import Row from './Row.svelte';
   import { limited, proxyOk } from './proxy';
   import { label } from './sections';
@@ -143,6 +144,7 @@
 {/if}
 
 <h3>{t('settings.import.connection')}</h3>
+<MusicServers />
 <Cookies />
 <TextRow
   id="proxy"

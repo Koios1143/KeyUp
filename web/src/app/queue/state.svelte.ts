@@ -6,7 +6,7 @@ import { room } from '@/lib/state/room.svelte';
 import { session } from '@/lib/state/session.svelte';
 import { socket } from '@/lib/state/socket';
 import { toast } from '@/lib/state/toast.svelte';
-import { go } from '../router.svelte';
+import { go } from '@/app/router.svelte';
 import { countAdded, queueCan, working } from './queue';
 import { isFor, leftFor } from './spots';
 

@@ -13,6 +13,7 @@
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { sound } from '@/lib/state/sound.svelte';
+  import { trial } from '@/lib/state/trial';
   import { toast } from '@/lib/state/toast.svelte';
   import Button from '@/lib/ui/Button.svelte';
   import Empty from '@/lib/ui/Empty.svelte';
@@ -1138,10 +1139,12 @@
       {#if dock}<Dock
           {stage}
           bind:panel
-          onsongs={() => {
-            panel = null;
-            songsOpen = true;
-          }}
+          onsongs={trial
+            ? null
+            : () => {
+                panel = null;
+                songsOpen = true;
+              }}
           onsubs={askSubs ? answerSubs : null}
           {told}
           {full}
@@ -1152,13 +1155,13 @@
             panel = null;
             micOpen = true;
           }}
-          onsingers={stage.recastable && room.current && !queue.can.edit(room.current)
+          onsingers={!trial && stage.recastable && room.current && !queue.can.edit(room.current)
             ? () => {
                 panel = null;
                 castOpen = true;
               }
             : null}
-          onwords={song
+          onwords={song && !trial
             ? () => {
                 panel = null;
                 picker.open(song!);

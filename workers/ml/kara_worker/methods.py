@@ -40,10 +40,12 @@ def probe(p: dict, ctx: Ctx) -> dict:
     from .runtime import torch
 
     t, cuda = torch(), torch().cuda.is_available()
-    free, total = runtime().vram() if cuda else (0, 0)
+    mps = not cuda and runtime().mps()
+    free, total = runtime().vram() if cuda or mps else (0, 0)
     return {
         "torch": t.__version__,
         "cuda": cuda,
+        "mps": mps,
         "device": t.cuda.get_device_name() if cuda else platform.processor() or platform.machine(),
         "vram_total_mb": total,
         "vram_free_mb": free,

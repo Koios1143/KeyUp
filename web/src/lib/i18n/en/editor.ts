@@ -368,7 +368,15 @@ export default {
     uploader: 'Uploaded by',
     added: 'Added',
     open_source: 'Open source page',
-    platform: { youtube: 'YouTube', bilibili: 'Bilibili', local: 'Local file', other: 'Other' },
+    platform: {
+      youtube: 'YouTube',
+      bilibili: 'Bilibili',
+      jellyfin: 'Jellyfin',
+      subsonic: 'Subsonic',
+      plex: 'Plex',
+      local: 'Local file',
+      other: 'Other',
+    },
     state: 'Karaoke data',
     ready: {
       stems: 'Separated vocals',

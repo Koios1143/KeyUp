@@ -351,6 +351,7 @@ fn collect(lib: &Library, id: &str, opts: &ExportOptions) -> Result<(Song, Vec<(
 }
 /// Keeps where a song came from, but no local paths, accounts or access keys.
 fn public_source(s: SourceRef) -> SourceRef {
+    let s = s.shared();
     let url = s
         .url
         .and_then(|u| {

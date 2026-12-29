@@ -17,7 +17,7 @@ from ..context import Ctx
 from ..dsp import fit_length, resample, rms_db
 from ..manifest import resolve
 from ..runtime import Adaptive, Runtime
-from .separate import SR, _separator
+from .separate import SR, on_separator
 
 log = logging.getLogger("kara.voices")
 STEMS = ("male", "female")
@@ -135,13 +135,12 @@ def split_voices(rt: Runtime, p: dict, ctx: Ctx) -> dict:
     if sung.sum() * HOP_MS < 10_000:
         return none
     ctx.progress(0.02)
-    device = rt.device(model, p, ctx)
-    net = rt.get(model, device, lambda d: _separator(model, d), ctx)
-    found = _listen(net, x, sung, ctx.sub(0.05, 0.2))
+    use = lambda work: on_separator(rt, model, p, ctx, work)[0]
+    found = use(lambda net: _listen(net, x, sung, ctx.sub(0.05, 0.2)))
     log.info("man %.2f, woman %.2f, both %.2f, with different notes %.2f in excerpts", *found)
     if not is_duet(*found, p.get("expected", False)):
         return none | {"shares": found.round(3).tolist()}
-    y = net(x, ctx.sub(0.2, 0.95))
+    y = use(lambda net: net(x, ctx.sub(0.2, 0.95)))
     found = evidence(x, y[:2], y[2:])
     log.info("man %.2f, woman %.2f, both %.2f, with different notes %.2f", *found)
     if not is_duet(*found, p.get("expected", False)):

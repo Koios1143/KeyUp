@@ -37,15 +37,16 @@ import {
   nameless,
   pair,
   platformOf,
-  type Platform,
+  serverOf,
 } from './parse';
 import { isLive as live, isSimple, ready } from './progress';
 import { reviews } from './reviews.svelte';
+import { servers, siteOf, type Site } from './servers.svelte';
 
 export type Draft = {
   key: string;
   name: string;
-  kind: Platform | 'local';
+  kind: Site;
   url?: string;
   file?: File;
   path?: string;
@@ -103,7 +104,7 @@ export type Pack = {
 };
 /** '' adds to no playlist; 'new' creates one; anything else is a playlist id. */
 export type Target = string;
-export type Site = 'youtube' | 'bilibili';
+const WEB: Site[] = ['youtube', 'bilibili'];
 export const codeText = errorText;
 
 /** Import page state. Search results and the preparation list are kept after leaving the page. */
@@ -113,7 +114,7 @@ class Imports {
   pending = $state.raw<Site[]>([]);
   hits = $state.raw<SearchHit[]>([]);
   errors = $state.raw<Partial<Record<Site, ErrorCode>>>({});
-  site = $state<'all' | Site>('all');
+  site = $state<Site>('all');
   drafts = $state<Draft[]>([]);
   jobs = $state.raw<ImportJob[]>([]);
   loaded = $state(false);
@@ -144,7 +145,7 @@ class Imports {
   private timer?: ReturnType<typeof setTimeout>;
   private users = 0;
   get shown() {
-    return this.site === 'all' ? this.hits : this.hits.filter((h) => h.platform === this.site);
+    return this.site === 'all' ? this.hits : this.hits.filter((h) => siteOf(h) === this.site);
   }
   /** Platforms still searching within the current filter. */
   get waiting() {
@@ -157,8 +158,8 @@ class Imports {
   /** When the last action was a search, results go above the checklist and song files. */
   searchFirst = $state(false);
   /**
-   * The two platforms are queried separately (Bilibili about 1 second, YouTube about 4), and
-   * whichever arrives first is shown first.
+   * The platforms are queried separately (Bilibili about 1 second, YouTube about 4), and whichever
+   * arrives first is shown first. So are the connected music servers.
    */
   async search(q: string) {
     q = q.trim();
@@ -173,17 +174,26 @@ class Imports {
       if (!this.redo.size) this.need = [];
     }
     if (!q) return;
-    await this.ask(q, ['youtube', 'bilibili'], (this.abort = new AbortController()));
+    const a = (this.abort = new AbortController());
+    await Promise.all([
+      this.ask(q, WEB, a),
+      servers.ready().then((ids) => {
+        if (![...WEB, ...ids].includes(this.site)) this.site = 'all';
+        return a.signal.aborted ? undefined : this.ask(q, ids, a);
+      }),
+    ]);
   }
   private async ask(q: string, sites: Site[], a: AbortController) {
     this.pending = [...new Set([...this.pending, ...sites])];
     this.errors = Object.fromEntries(
-      Object.entries(this.errors).filter(([p]) => !sites.includes(p as Site)),
+      Object.entries(this.errors).filter(([p]) => !sites.includes(p)),
     );
     await Promise.all(
       sites.map(async (p) => {
         try {
-          const r = await api.search(q, p, a.signal);
+          const r = await (WEB.includes(p)
+            ? api.search(q, p, a.signal)
+            : api.searchServer(q, p, a.signal));
           if (a.signal.aborted) return;
           this.hits = merge(this.hits, r);
         } catch (e) {
@@ -284,7 +294,7 @@ class Imports {
     return this.draft({
       key: h.url,
       name: h.title,
-      kind: h.platform === 'local' ? 'other' : h.platform,
+      kind: siteOf(h),
       url: h.url,
       thumbnail: h.thumbnail,
     });
@@ -417,6 +427,7 @@ class Imports {
         mode: 'full',
         temporary: false,
         playlist_id: this.into?.id ?? null,
+        ...(d.url && serverOf(d.url) ? { shown_title: d.name } : {}),
       });
       if (d.enqueue) which.expect(job);
       else reviews.expect(job);
@@ -686,6 +697,8 @@ class Imports {
               source: { type: 'url' as const, url: h.url },
               mode: 'full' as const,
               temporary: false,
+              // Its address says nothing to people.
+              ...(serverOf(h.url) ? { shown_title: h.title } : {}),
             })),
             this.target || null,
           );

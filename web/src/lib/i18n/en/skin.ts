@@ -11,7 +11,7 @@ export default {
   version: 'Version {v}',
   parts: {
     ranks: 'Rank pictures',
-    judges: 'Judgement pictures',
+    judges: 'Judgment pictures',
     stage_backgrounds: 'Stage backgrounds',
     list_background: 'Song list background',
     lyric_font: 'Lyric font',
@@ -106,7 +106,7 @@ export default {
       'Shown on the ready and result screens, and behind songs without a video. JPEG, PNG or WebP.',
     list_hint: 'Replaces the cover behind the song list.',
     font_hint:
-      'WOFF2, TTF or OTF. Characters missing from the font use the built-in one. Check that the font’s licence allows sharing.',
+      'WOFF2, TTF or OTF. Characters missing from the font use the built-in one. Check that the font’s license allows sharing.',
     images_hint: 'Pictures and fonts for style.css.',
     sounds_hint:
       'FLAC, WAV, MP3, M4A or Ogg, up to 10 seconds. Never played while someone is singing.',

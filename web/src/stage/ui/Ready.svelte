@@ -17,6 +17,7 @@
   import { room } from '@/lib/state/room.svelte';
   import { session } from '@/lib/state/session.svelte';
   import { sound } from '@/lib/state/sound.svelte';
+  import { trial } from '@/lib/state/trial';
   import Button from '@/lib/ui/Button.svelte';
   import { keyText } from '@/lib/ui/format';
   import { queue } from '@/app/queue/state.svelte';
@@ -286,8 +287,8 @@
               onchange={(singers) => change({ singers })}
             />{/if}
         </div>{/if}
-      {#if stage.role !== 'mirror'}<div class="rec"><RecordSwitch {item} /></div>{/if}
-      {#if stage.recastable && !fixed}<div class="sw">
+      {#if stage.role !== 'mirror' && !trial}<div class="rec"><RecordSwitch {item} /></div>{/if}
+      {#if stage.recastable && !fixed && !trial}<div class="sw">
           <Button
             onclick={() => {
               if (counting && stage.adjust) hold();
@@ -312,9 +313,12 @@
         </span>{#if counting && stage.adjust}<Button onclick={hold}>
             {t('stage.ready.wait')}
           </Button>{/if}<span class="icons">
-          <IconButton label={t('common.skip')} onclick={() => room.send({ type: 'skip' })}>
-            <SkipForward />
-          </IconButton>{#if stage.role === 'host'}<PhoneLink
+          {#if !trial}<IconButton
+              label={t('common.skip')}
+              onclick={() => room.send({ type: 'skip' })}
+            >
+              <SkipForward />
+            </IconButton>{/if}{#if stage.role === 'host'}<PhoneLink
               onopen={() => {
                 if (counting && stage.adjust) hold();
               }}
