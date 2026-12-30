@@ -28,6 +28,7 @@
     voice,
     selected = $bindable(),
     playhead = null,
+    onpick,
   }: {
     chart: Chart;
     score: ScoreResult;
@@ -39,6 +40,8 @@
     voice: string;
     selected: string | null;
     playhead?: number | null;
+    /** A line was chosen, by pressing it or with the previous and next buttons (`step`) */
+    onpick: (r: Row, step: boolean) => void;
   } = $props();
   let box = $state<HTMLDivElement>(),
     cv = $state<HTMLCanvasElement>(),
@@ -118,10 +121,6 @@
     requestAnimationFrame(() => {
       if (!selected) jump(ms * zoom - Math.min(40, W * 0.06));
     });
-  });
-  $effect(() => {
-    const r = rows.find((x) => x.line.id === selected);
-    if (r) untrack(() => show((r.line.start_ms + r.line.end_ms) / 2));
   });
   // Reads the view without depending on it: scrolling must not bring the view back.
   $effect(() => {
@@ -321,7 +320,8 @@
           rows,
           (e.clientX - box!.getBoundingClientRect().left + box!.scrollLeft) / zoom,
         );
-        selected = r?.line.id ?? null;
+        if (r) onpick(r, false);
+        else selected = null;
       }
       down = null;
     }
@@ -330,7 +330,7 @@
     const i = rows.findIndex((r) => r.line.id === selected),
       at = i >= 0 ? i + d : rows.findIndex((r) => r.line.end_ms > (left + W / 2) / zoom);
     const r = rows[Math.min(rows.length - 1, Math.max(0, at))];
-    if (r) selected = r.line.id;
+    if (r) onpick(r, true);
   };
 </script>
 
