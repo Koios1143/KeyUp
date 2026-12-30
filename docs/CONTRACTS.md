@@ -18,8 +18,9 @@ What all modules agree on. The types in `crates/kara-core/src` are authoritative
   music-servers.json        Connected music servers and their sign-ins, see "Music servers"
   karaoke.db                SQLite: songs index, profiles, performances, rooms, badges
   tools/                    yt-dlp, ffmpeg, uv, deno (versioned)
-  models/                   Model files; KARAOKE_MODELS overrides it
+  models/                   Model files; KARAOKE_MODELS overrides it, see "Where the models are"
   worker-env/               Python environment created by uv
+  models-folder.json        {folder}: another folder for models/, worker-env/ and cache/uv
   tls/  uploads/  avatars/  recordings/  logs/
   library/<song_id>/        Song package; library_path can change the location
     song.json  chart.json  f0.json  conflicts.json  candidates.json
@@ -527,6 +528,13 @@ How to write one is in [SKINS.md](SKINS.md). A skin is an overlay: `UiPrefs` sta
 - `POST /models/python-env/repair`, no body, owner only. It immediately returns 202 with `DownloadPlan`, the same as `POST /models/install`.
 - Progress is in `python-env` of `POST /models/plan`: `downloading`, then `ready` or `failed`. It is also `failed` when the environment is damaged and has not been reinstalled yet. `DELETE /models/python-env/download` stops it.
 - Returns `conflict` when a song is being processed on this computer or an installation is running. Returns `disk_full` when there is not enough space, and the old environment does not change. The Light and Off tiers do not use Python and return `feature_disabled`.
+
+## Where the models are (2026-12-29)
+All of these are for the owner, and also allowed during first-time setup.
+- `GET /models/folder` returns `{path, default_path, fixed, missing, free_bytes, moving, error}`. `fixed`: set with `--models` or `KARAOKE_MODELS`, so it cannot be changed here. `missing`: the chosen folder is not there, for example because the drive is not connected. `moving: {path, progress, cleaning}` while files are being moved, otherwise null; `cleaning` means that the new folder is in use and only the old files are being deleted. `error`: why the last move failed; the old folder is still in use then.
+- `POST /models/folder/check {path}` changes nothing and returns `{path, bytes, free_bytes, fits}`. `path` is the folder that will really be used: a `KeyUp` folder is added to a drive or to a folder with other files. `path: null` is the standard folder.
+- `PUT /models/folder {path}` returns 202 with the same object as `GET` and works in the background. The files are copied, the server switches to them, and only then are the old ones deleted. It returns `invalid_input` for a folder that cannot be used, `conflict` while something is being installed or moved, and `feature_disabled` when `fixed`. A failure after that, such as `disk_full`, is in `error`. Until the end, installing, deleting and repairing return `conflict`.
+- `DELETE /models/folder` stops a move and removes the copies. The old folder stays in use.
 
 ## Melody outline, beats and motion in song select (2026-12-24)
 - `Song.contour`: 64 characters; the whole song is divided into 64 equal segments. `0`–`z` (base 36) is where the median pitch of the segment lies between the lowest and highest notes of the song, and `.` means no notes. It is null when there is no melody. It is recomputed when the chart changes. For songs imported earlier it is filled in once at startup, together with `difficulty_parts`. The difficulty number does not change, and if it differs from the one calculated from the chart (it was changed by hand), the reasons are not filled in.

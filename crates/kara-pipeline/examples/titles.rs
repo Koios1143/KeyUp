@@ -226,6 +226,7 @@ async fn search(
             lang: Lang::Unknown,
             aliases: read.aliases.clone(),
             providers: providers.clone(),
+            only: vec![],
             exact: false,
         };
         let found = match naming::look_up(&port, &q, Some(&about), &CancellationToken::new()).await

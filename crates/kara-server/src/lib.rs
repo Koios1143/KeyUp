@@ -16,6 +16,7 @@ pub mod events;
 pub mod files;
 pub mod images;
 pub mod library;
+pub mod model_folder;
 pub mod music_servers;
 pub mod net;
 pub mod performances;

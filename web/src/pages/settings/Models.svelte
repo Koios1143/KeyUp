@@ -35,6 +35,7 @@
     unlicensed,
   } from './downloads';
   import Hardware from './Hardware.svelte';
+  import ModelFolder from './ModelFolder.svelte';
   import { models } from './modelStore.svelte';
   import { blockText, gpuMemory, patchOf, picks, presetHint, vramLine } from './options';
   import Pick from './Pick.svelte';
@@ -150,7 +151,7 @@
         toast(t('settings.models.started'));
       }
     } catch (e) {
-      toast(errorText(e), 'bad');
+      toast(errorText(e, moving), 'bad');
     }
     busy = false;
   }
@@ -181,6 +182,11 @@
       next = LANGS.filter((x) => (x === l ? !has : m.languages.includes(x)));
     if (next.length) change({ languages: next }, { languages: next });
   }
+  function moved() {
+    void models.hardware();
+    void models.refresh();
+  }
+  const moving = { conflict: t('settings.models.folder.wait') };
   let spare = $state.raw<PlanItem[]>([]),
     drop = $state(false);
   const get = (list: PlanItem[]) => show(list, [], plan?.free_bytes ?? 0);
@@ -189,7 +195,7 @@
       await models.remove(...x.map((i) => i.id));
       toast(t('settings.models.deleted', { name: x.map((i) => i.name).join(t('common.sep.and')) }));
     } catch (e) {
-      toast(errorText(e), 'bad');
+      toast(errorText(e, moving), 'bad');
     }
   }
   async function stop(id: string) {
@@ -375,6 +381,7 @@
   {t('settings.compute.elsewhere')}
   <a class="u" href="/settings/share?f=compute">{t('settings.section.share')}</a>
 </p>
+<Row id="model_folder" stack><ModelFolder onmoved={moved} /></Row>
 <Row id="models" stack>
   {#if models.listError}<p class="err">
       {t('settings.models.list_failed')}{t('common.sep.colon')}{models.listError}

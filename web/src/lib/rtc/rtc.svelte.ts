@@ -170,6 +170,8 @@ export class Rtc {
   /** The room host muted this user; cleared once the user unmutes */
   silenced = $state(wasMuted() === 'host');
   level = $state(0);
+  /** A microphone was opened since the page loaded, so the browser allows it. */
+  allowed = false;
   micLabel = $state('');
   micId = $state<string | null>(null);
   mics = $state.raw<{ id: string; label: string }[]>([]);
@@ -491,6 +493,14 @@ export class Rtc {
     this.opening = p;
     return p;
   }
+  /**
+   * The microphone stream that came from elsewhere. It ends with the stage that opened it.
+   * `own`: whether this device's own microphone was on before.
+   */
+  private lent: { stream: MediaStream; own: boolean } | null = null;
+  private get borrowing() {
+    return this.mic === 'on' && !!this.lent && this.micDev.stream === this.lent.stream;
+  }
   /** Result of the last microphone opening; null after it is turned off. */
   private opening: Promise<boolean> | null = null;
   private async openMic(deviceId: string | null) {
@@ -501,6 +511,7 @@ export class Rtc {
       if (!(await this.micDev.open({ deviceId, speakers: this.speakers })))
         return this.opening ?? false;
       this.mic = 'on';
+      this.allowed = true;
       this.tellMic(!this.silenced);
       void this.listMics();
       return true;
@@ -518,10 +529,15 @@ export class Rtc {
     this.tellMic(false);
   }
   /** Use a microphone the stage engine has already opened. */
-  useStream(s: MediaStream) {
+  private useStream(s: MediaStream) {
+    this.lent = {
+      stream: s,
+      own: this.borrowing ? this.lent!.own : this.mic === 'on',
+    };
     this.opening = Promise.resolve(true);
     this.micDev.adopt(s);
     this.mic = 'on';
+    this.allowed = true;
     this.micError = null;
     this.tellMic(!this.silenced);
   }
@@ -806,14 +822,19 @@ export class Rtc {
   /**
    * The stage engine's microphone may open after the call does (also on automatic restore after a
    * reload); once open, send it. While not yet open, tell the room truthfully, so singing together
-   * does not wait for someone with no audio.
+   * does not wait for someone with no audio. Closing the stage, or changing its microphone, leaves
+   * the old stream silent, so the current one has to replace it.
    */
   private syncMic() {
     if (this.relay()) return;
-    if (!this.inCall || this.mic === 'on' || this.mic === 'asking') return;
+    const old = this.borrowing ? this.lent : null;
+    if (this.mic === 'asking' || (!old && (this.mic === 'on' || !this.inCall))) return;
     const s = this.use.stage ? this.engine?.micStream?.() : null;
-    if (s?.getAudioTracks().some((t) => t.readyState === 'live')) this.useStream(s);
-    else this.tellMic(false);
+    if (s?.getAudioTracks().some((t) => t.readyState === 'live')) {
+      if (s !== old?.stream) this.useStream(s);
+    } else if (!old) this.tellMic(false);
+    else if (old.own && this.use.call) void this.micOn();
+    else this.micOff();
   }
   /**
    * Using your own phone as the microphone in an online room: the phone connects only to your own
@@ -830,7 +851,7 @@ export class Rtc {
         stream: phone.stream,
         id: phone.memberId,
         copy,
-        own: was ? was.own : this.mic === 'on',
+        own: was ? was.own : this.borrowing ? this.lent!.own : this.mic === 'on',
       };
       this.useStream(copy);
       this.unrelay(was);

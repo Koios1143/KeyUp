@@ -1,6 +1,6 @@
 name: build
 on:
-  push: { branches: [main] }
+  push: { branches: [main], tags: ['v*'] }
   pull_request:
   workflow_dispatch:
     inputs:
@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+      - if: github.ref_type == 'tag'
+        run: python3 scripts/release.py check "$GITHUB_REF_NAME"
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev pkg-config ffmpeg
       - uses: dtolnay/rust-toolchain@1.96
         with: { targets: wasm32-unknown-unknown, components: "clippy, rustfmt" }
@@ -45,10 +47,9 @@ jobs:
       - run: uv run pytest
       - run: KARA_REQUIRE_MPS=1 uv run pytest tests/test_mps.py -v -rA
 
-  # Installers are built only on manual runs; after downloading, sign and publish them with
-  # scripts/release.py.
+  # Installers are built for a version tag, and on manual runs to try them.
   package:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     strategy:
       fail-fast: false
       matrix:
@@ -76,10 +77,10 @@ jobs:
       # There is no code signing yet. Once certificates are available, provide secrets such as
       # WINDOWS_CERTIFICATE and APPLE_CERTIFICATE here; see docs/INSTALL.md.
       - uses: actions/upload-artifact@v4
-        with: { name: "karaoke-${{ runner.os }}-${{ runner.arch }}", path: dist/, if-no-files-found: error }
+        with: { name: "karaoke-${{ runner.os }}-${{ runner.arch }}", path: dist/karaoke-*, if-no-files-found: error }
 
   arch:
-    if: github.event_name == 'workflow_dispatch' && inputs.target == 'all'
+    if: (github.event_name == 'workflow_dispatch' && inputs.target == 'all') || github.ref_type == 'tag'
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     steps:
@@ -94,3 +95,17 @@ jobs:
           sudo -u builder bash -c 'cd packaging/arch && makepkg -s --noconfirm'
       - uses: actions/upload-artifact@v4
         with: { name: karaoke-arch-x86_64, path: packaging/arch/*.pkg.tar.zst, if-no-files-found: error }
+
+  # A tag ends in a draft. Signing the updates needs the private key, which is not on GitHub: the
+  # maintainer runs scripts/release.py publish. See docs/RELEASING.md.
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [test, mac-worker, package, arch]
+    runs-on: ubuntu-24.04
+    permissions: { contents: write }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { pattern: karaoke-*, path: dist, merge-multiple: true }
+      - run: python3 scripts/release.py draft dist
+        env: { GH_TOKEN: "${{ github.token }}" }

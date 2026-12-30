@@ -13,11 +13,11 @@
     onstart,
   }: { open?: boolean; song: Song; onstart: (j: ImportJob) => void } = $props();
   /**
-   * Selecting these also redoes the alignment or pitch steps, replacing manual edits. The video and
+   * Selecting these replaces manual edits. New lyrics are always timed again. The video and
    * audio cannot be downloaded again on their own; the song must be imported again.
    */
   const REPLACES: Stage[] = ['align', 'melody'],
-    STAGES = ['separate', 'align', 'melody'] as const satisfies Stage[];
+    STAGES = ['separate', 'lyrics', 'align', 'melody'] as const satisfies Stage[];
   let on = $state<Stage[]>([]),
     busy = $state(false);
   $effect(() => {
@@ -52,6 +52,7 @@
         </label>
       </li>{/each}
   </ul>
+  {#if on.includes('lyrics')}<p class="warn">{t('editor.info.redo.warn_lyrics')}</p>{/if}
   {#if on.some((s) => REPLACES.includes(s))}<p class="warn">{t('editor.info.redo.warn')}</p>{/if}
   <div class="wrong">
     <p class="dim">{t('editor.wrong.lead')}</p>

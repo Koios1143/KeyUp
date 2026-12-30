@@ -758,7 +758,11 @@ export class BrowserEngine implements StageEngine {
       const r = followClock(want - this.position(), this.slew !== 1);
       if (r.jump) {
         this.setSlew(1);
-        this.seek(want + (this.tune.rate !== 1 || this.tune.key ? 260 : 20) * this.tune.rate);
+        // The new position is heard only after it has started and passed the output latency. Without
+        // the latter, the next check would find the same error again and jump forever.
+        const start = this.tune.rate !== 1 || this.tune.key ? 260 : 20,
+          output = Math.max(0, this.ctx.currentTime - this.now()) * 1000;
+        this.seek(want + (start + output) * this.tune.rate);
       } else this.setSlew(r.slew);
     }, 700);
   }

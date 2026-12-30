@@ -133,7 +133,7 @@ Docker 映像檔是 `ghcr.io/owenliu0924/keyup`。macOS、Linux、Docker、NAS �
 
 - 歌曲、帳號、成績和錄音**不會**被刪除，留在 `%LOCALAPPDATA%\karaoke`。
 - 移除時勾選「刪除應用程式資料」，會刪掉下載的模型、工具、Python 環境和記錄檔。下載暫存 `cache` 會留下，可能有數 GB，可以自行刪除。
-- 要完全清除，再自行刪除 `%LOCALAPPDATA%\karaoke`，以及你另外指定的資料夾和曲庫。
+- 要完全清除，再自行刪除 `%LOCALAPPDATA%\karaoke`，以及你另外指定的資料夾、曲庫和模型存放位置。
 
 ## 常見問題
 

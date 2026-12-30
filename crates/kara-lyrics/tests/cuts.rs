@@ -170,3 +170,23 @@ fn a_line_heard_in_the_wrong_place_stays_where_the_source_has_it() {
         }
     }
 }
+
+#[test]
+fn the_name_above_the_lyrics_is_not_sung() {
+    for lang in LANGS {
+        let sung = &long_songs(lang, 1)[0];
+        let mut raw = sung.clone();
+        raw.title = Some("Rainy Harbour (TV size)".into());
+        let mut first = raw.lines[0].clone();
+        (first.text, first.start_ms, first.end_ms) =
+            ("Rainy Harbour".into(), Some(0), raw.lines[0].start_ms);
+        first.words.clear();
+        raw.lines.insert(0, first);
+        let len = sung.lines.last().unwrap().end_ms.unwrap() + 4000;
+        let v = check(&raw, sung, len, lang, 0.0, 3);
+        assert_eq!((v.verdict, text(&v.lines[0])), (Verdict::Accept, sung.lines[0].text.clone()));
+        // Another line that was not recognised stays.
+        raw.lines[0].text = "Lanterns".into();
+        assert_eq!(text(&check(&raw, sung, len, lang, 0.0, 3).lines[0]), "Lanterns");
+    }
+}

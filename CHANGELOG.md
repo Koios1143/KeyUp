@@ -4,6 +4,29 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
+### Added
+- Choose where the models are kept, for example on another drive: during the first setup, or later in Settings → Models. Models that are already downloaded and the Python environment move along.
+- Search the lyrics of a song in the library again: Reprocess on the page of the song.
+
+### Fixed
+- Lyrics no longer run ahead after a pause in the middle of a line when the lyrics source left that pause out.
+- Japanese readings: a kanji that stands alone is read as a word of its own (水 as mizu, not sui), numbers are read together with what they count (三本 sanbon, 三日 mikka), and 々 repeats the sound before it.
+- Japanese readings: romaji that a lyrics site made by machine are only used if the recording agrees, readings written over the words count from every source, and a word is read the same way all through the song.
+- A long note at the end of a line keeps its color until the singer stops.
+- The line with the title and artist above the lyrics is no longer shown as something to sing.
+- Lyrics sources that refused to answer are asked again when none of the lyrics that were found fit the recording.
+
+For songs that are already in the library, open the song, choose Reprocess and then "Search lyrics again and time them".
+
+## [0.3.3] - 2026-12-29
+
+### Fixed
+- Online rooms: a singer who leaves the stage and opens it again is heard by the others ([#17], [@love306]).
+- Online rooms: the backing track no longer jumps every moment on devices whose sound comes out late ([#18], [@love306]).
+- Online rooms: the room shows the microphone as off after the singer has left the stage.
+
 ## [0.3.2] - 2026-12-28
 
 ### Added
@@ -199,4 +222,7 @@ The first public release.
 [#14]: https://github.com/owenliu0924/KeyUp/pull/14
 [#15]: https://github.com/owenliu0924/KeyUp/pull/15
 [#16]: https://github.com/owenliu0924/KeyUp/pull/16
+[#17]: https://github.com/owenliu0924/KeyUp/issues/17
+[#18]: https://github.com/owenliu0924/KeyUp/issues/18
 [@Koios1143]: https://github.com/Koios1143
+[@love306]: https://github.com/love306

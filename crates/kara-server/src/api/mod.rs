@@ -70,6 +70,11 @@ pub fn router() -> Router<AppState> {
         .route("/models/options", get(system::model_options))
         .route("/models/plan", post(system::plan_models))
         .route("/models/install", post(system::install_models))
+        .route(
+            "/models/folder",
+            get(system::model_folder).put(system::move_models).delete(system::cancel_move),
+        )
+        .route("/models/folder/check", post(system::check_model_folder))
         .route("/models/python-env/repair", post(system::repair_python))
         .route("/tools", get(upkeep::tools))
         .route("/tools/{id}/update", post(upkeep::update_tool))

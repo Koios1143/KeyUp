@@ -1,6 +1,7 @@
 use super::{Body, Q, accounts};
 use crate::{
     error::{ApiResult, AppError},
+    model_folder::{FolderCheck, FolderInfo},
     profiles,
     security::Auth,
     services::{CalibrateRequest, Calibration, TierInfo},
@@ -407,6 +408,39 @@ pub async fn repair_python(
     }
     app.services.models.repair_python().await?;
     current_plan(&app).await
+}
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Folder {
+    /** Absent for the standard folder. */
+    #[serde(default)]
+    path: Option<String>,
+}
+pub async fn model_folder(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<FolderInfo>> {
+    auth.owner_or_setup(&app)?;
+    Ok(Json(app.services.models.folder().await?))
+}
+pub async fn check_model_folder(
+    State(app): State<AppState>,
+    auth: Auth,
+    Body(b): Body<Folder>,
+) -> ApiResult<Json<FolderCheck>> {
+    auth.owner_or_setup(&app)?;
+    Ok(Json(app.services.models.check_folder(b.path).await?))
+}
+pub async fn move_models(
+    State(app): State<AppState>,
+    auth: Auth,
+    Body(b): Body<Folder>,
+) -> ApiResult<(StatusCode, Json<FolderInfo>)> {
+    auth.owner_or_setup(&app)?;
+    app.services.models.move_folder(b.path).await?;
+    Ok((StatusCode::ACCEPTED, Json(app.services.models.folder().await?)))
+}
+pub async fn cancel_move(State(app): State<AppState>, auth: Auth) -> ApiResult<StatusCode> {
+    auth.owner_or_setup(&app)?;
+    app.services.models.cancel_move().await;
+    Ok(StatusCode::NO_CONTENT)
 }
 pub async fn remove_model(
     State(app): State<AppState>,

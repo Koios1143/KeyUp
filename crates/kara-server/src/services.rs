@@ -1,5 +1,6 @@
 //! The boundary between the server and other modules. The real implementations are in `adapters`,
 //! those for demo and tests in `demo`.
+use crate::model_folder::{FolderCheck, FolderInfo};
 use async_trait::async_trait;
 use kara_core::*;
 use std::{path::PathBuf, sync::Arc};
@@ -263,6 +264,20 @@ pub trait ModelService: Send + Sync {
     /// `python-env` in `plan`. `Conflict` while songs are being processed or something is
     /// installing.
     async fn repair_python(&self) -> SvcResult<()>;
+    /// Where the models and the Python environment are.
+    async fn folder(&self) -> SvcResult<FolderInfo> {
+        no("moving models")
+    }
+    /// What [`Self::move_folder`] would do. `None` is the standard folder.
+    async fn check_folder(&self, _to: Option<String>) -> SvcResult<FolderCheck> {
+        no("moving models")
+    }
+    /// Returns immediately and moves in the background; get progress from `folder`. `Conflict`
+    /// while something is being downloaded.
+    async fn move_folder(&self, _to: Option<String>) -> SvcResult<()> {
+        no("moving models")
+    }
+    async fn cancel_move(&self) {}
     /// Standalone tools. With `check`, look online for new versions.
     async fn tools(&self, check: bool) -> SvcResult<Vec<ToolInfo>>;
     /// The tool list is stored in a single file; other places needing a tool get it from here and

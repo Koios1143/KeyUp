@@ -21,6 +21,8 @@ export type Update = {
 type Desktop = {
   window: string;
   showOptions?: () => void;
+  /** The dialog of the system; null when canceled */
+  pickFolder?: (start?: string) => Promise<string | null>;
   set: (patch: { check_updates: boolean }) => Promise<void>;
   update?: {
     state: () => Promise<Update>;

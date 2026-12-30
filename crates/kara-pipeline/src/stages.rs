@@ -40,6 +40,7 @@ use std::{
 
 const HEARD: &str = "heard.json";
 const SHEETS: &str = "sheets.json";
+const LATER: &str = "search-later.json";
 const NOTES: &str = "notes.json";
 /// Where the melody model heard talking.
 const TALK: &str = "talk.json";
@@ -1708,18 +1709,18 @@ async fn lyrics(
         }
     }
 
-    let mut failure = None;
+    let (mut failure, mut later) = (None, Later::default());
     let mut candidates: Vec<LyricCandidate> = sheets.iter().map(|s| describe(s, &song)).collect();
     // With lyrics from the user, searching would only cost time. Without a name it would find other
     // songs.
     let song = p.library.require(&id)?;
     let unknown = info.name(&song) == Name::Unknown;
     if !unknown && !sheets.iter().any(|s| s.origin == LyricOrigin::User) {
-        match search(&p, &song, &info, &ctx).await {
-            Ok((more, found, e)) => {
+        match search(&p, &song, &info, &[], &ctx).await {
+            Ok((more, found, e, l)) => {
                 sheets.extend(more);
                 candidates.extend(found);
-                failure = e;
+                (failure, later) = (e, l);
                 turn_name(&p, &id, &candidates, &mut sheets)?;
             }
             Err(e) if e.is_fatal() => return Err(e),
@@ -1739,6 +1740,7 @@ async fn lyrics(
     }
     p.library.save_candidates(&id, &candidates)?;
     p.library.save_work(&id, SHEETS, &sheets)?;
+    p.library.save_work(&id, LATER, &later)?;
     p.change(&j, false, |r| {
         let s = r.stage_mut(Stage::Lyrics);
         s.done = Some(sheets.len() as u32);
@@ -1980,14 +1982,33 @@ async fn read_title(p: &Arc<Pipeline>, j: &Job, id: &str, ctx: &TaskCtx) -> Resu
     Ok(info)
 }
 
+/// What a search left out, for when nothing that it found is what is sung.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+struct Later {
+    /// Sources that did not answer. QQ Music refuses for a minute after a few questions.
+    sources: Vec<LyricOrigin>,
+    /// Candidates that were as promising as the ones compared, or could not be fetched.
+    more: Vec<(LyricOrigin, String)>,
+}
+impl Later {
+    fn is_empty(&self) -> bool {
+        self.sources.is_empty() && self.more.is_empty()
+    }
+}
+fn may_answer_later(code: ErrorCode) -> bool {
+    matches!(code, ErrorCode::Offline | ErrorCode::RateLimited | ErrorCode::SourceUnavailable)
+}
+
 /// Lyrics by name, and all candidates for choosing by hand. The error tells why there are no lyrics
-/// although some exist, if trying again may help.
+/// although some exist, if trying again may help. `only` are the sources to ask; all if there are
+/// none.
 async fn search(
     p: &Arc<Pipeline>,
     song: &Song,
     info: &SourceInfo,
+    only: &[LyricOrigin],
     ctx: &TaskCtx,
-) -> Result<(Vec<Sheet>, Vec<LyricCandidate>, Option<PipelineError>)> {
+) -> Result<(Vec<Sheet>, Vec<LyricCandidate>, Option<PipelineError>, Later)> {
     let song = &info.as_read(song);
     let q = LyricQuery {
         title: song.title.clone(),
@@ -1997,6 +2018,7 @@ async fn search(
         lang: song.lang,
         aliases: info.aliases.clone(),
         providers: p.settings().lyric_providers,
+        only: only.to_vec(),
         exact: false,
     };
     let mut q = q;
@@ -2016,9 +2038,36 @@ async fn search(
         naming::look_up(&*p.lyrics, &q, info.about.as_ref().filter(|_| !info.by_user), &ctx.cancel)
             .await?;
     ctx.progress(0.5);
-    let got = stream::iter(found.candidates.iter().take(found.promising.min(COMPARE)).cloned())
+    let good = &found.candidates[..found.promising.min(found.candidates.len())];
+    let (now, rest) = good.split_at(good.len().min(COMPARE));
+    let (sheets, mut failure, refused) = fetch_all(p, song, info, now, ctx).await?;
+    let later = Later {
+        sources: found.errors.iter().filter(|e| may_answer_later(e.1)).map(|e| e.0).collect(),
+        more: rest.iter().map(|c| (c.origin, c.external_id.clone())).chain(refused).collect(),
+    };
+    // A source that did not answer the search may be the only one that has the song.
+    if found.candidates.is_empty()
+        && let Some((o, code)) =
+            found.errors.iter().find(|e| matches!(e.1, ErrorCode::Offline | ErrorCode::RateLimited))
+    {
+        failure = Some(PipelineError::new(*code, format!("{o:?} could not be searched")))
+    }
+    Ok((sheets, found.candidates, failure, later))
+}
+
+type FetchedSheets = (Vec<Sheet>, Option<PipelineError>, Vec<(LyricOrigin, String)>);
+/// The lyrics of these candidates, a failure that may pass, and the candidates that it affected.
+async fn fetch_all(
+    p: &Arc<Pipeline>,
+    song: &Song,
+    info: &SourceInfo,
+    from: &[LyricCandidate],
+    ctx: &TaskCtx,
+) -> Result<FetchedSheets> {
+    let got = stream::iter(from.iter().cloned())
         .map(|c| async move {
-            p.lyrics
+            let r = p
+                .lyrics
                 .fetch(&c, &ctx.cancel)
                 .await
                 .inspect_err(
@@ -2028,30 +2077,70 @@ async fn search(
                     same_artist: p.lyrics.same_artist(&song.artist, &c.artist)
                         || !info.by_user && naming::names_artist(info.about.as_ref(), &c.artist),
                     ..s
-                })
+                });
+            (c, r)
         })
         .buffered(3)
         .collect::<Vec<_>>()
         .await;
-    let (mut sheets, mut failure) = (vec![], None);
-    for r in got {
+    let (mut sheets, mut failure, mut refused) = (vec![], None, vec![]);
+    for (c, r) in got {
         match r {
             Ok(s) => sheets.push(s),
             Err(e) if e.is_cancelled() => return Err(e),
-            Err(e) if matches!(e.code, ErrorCode::Offline | ErrorCode::RateLimited) => {
-                failure = Some(e)
+            Err(e) if may_answer_later(e.code) => {
+                refused.push((c.origin, c.external_id));
+                if e.code != ErrorCode::SourceUnavailable {
+                    failure = Some(e)
+                }
             }
             Err(_) => {}
         }
     }
-    // A source that did not answer the search may be the only one that has the song.
-    if found.candidates.is_empty()
-        && let Some((o, code)) =
-            found.errors.iter().find(|e| matches!(e.1, ErrorCode::Offline | ErrorCode::RateLimited))
-    {
-        failure = Some(PipelineError::new(*code, format!("{o:?} could not be searched")))
+    Ok((sheets, failure, refused))
+}
+
+/// Nothing that was found is what is sung. Listening took a while, so sources that did not answer
+/// before may do so now; then there are the candidates that were left out. Returns what is new and
+/// adds it to the candidates.
+async fn search_again(p: &Arc<Pipeline>, song: &Song, ctx: &TaskCtx) -> Result<Vec<Sheet>> {
+    let later: Later = p.library.work(&song.id, LATER)?.unwrap_or_default();
+    let info = SourceInfo::read(&p.library, &song.id)?;
+    if later.is_empty() || info.name(song) == Name::Unknown {
+        return Ok(vec![]);
     }
-    Ok((sheets, found.candidates, failure))
+    let mut all = p.library.candidates(&song.id)?;
+    let more: Vec<LyricCandidate> = all
+        .iter()
+        .filter(|c| later.more.iter().any(|m| m.0 == c.origin && m.1 == c.external_id))
+        .cloned()
+        .collect();
+    let read = info.as_read(song);
+    let (mut sheets, _, refused) = fetch_all(p, &read, &info, &more, ctx).await?;
+    let mut left = Later { sources: vec![], more: refused };
+    if !later.sources.is_empty() {
+        match search(p, song, &info, &later.sources, ctx).await {
+            Ok((s, found, _, l)) => {
+                sheets.extend(s);
+                for c in found {
+                    if !all.iter().any(|x| x.origin == c.origin && x.external_id == c.external_id) {
+                        all.push(c)
+                    }
+                }
+                left.sources = l.sources;
+                left.more.extend(l.more)
+            }
+            Err(e) if e.is_cancelled() => return Err(e),
+            Err(e) => {
+                tracing::debug!(song = %song.id, error = %e, "the sources still do not answer");
+                left.sources = later.sources
+            }
+        }
+    }
+    tracing::info!(song = %song.id, lyrics = sheets.len(), "searched again, as nothing fitted");
+    p.library.save_candidates(&song.id, &all)?;
+    p.library.save_work(&song.id, LATER, &left)?;
+    Ok(sheets)
 }
 
 fn source_of(song: &Song) -> GuessSource {
@@ -2705,6 +2794,18 @@ async fn verify(
     } else {
         pick(&p, &song, sheets.clone(), usable.clone(), lang, chosen, &ctx).await?
     };
+    let fitted = |x: &Picked| matches!(x.2.verdict, Some(Verdict::Accept | Verdict::Patch));
+    if !chosen && !only_heard && usable.is_some() && !fitted(&picked) {
+        let mut more = search_again(&p, &song, &ctx).await?;
+        more.retain(|s| {
+            !sheets.iter().any(|x| x.origin == s.origin && x.external_id == s.external_id)
+        });
+        if !more.is_empty() {
+            sheets.extend(more);
+            p.library.save_work(&id, SHEETS, &sheets)?;
+            picked = pick(&p, &song, sheets.clone(), usable.clone(), lang, chosen, &ctx).await?
+        }
+    }
     if !chosen
         && !only_heard
         && picked.2.origin == LyricOrigin::Model
@@ -3143,7 +3244,7 @@ async fn identify(
     let mut sheets: Vec<Sheet> =
         named.into_iter().filter(|n| n.1).filter_map(|n| n.0.sheet).collect();
     // With the name, the usual search may find better timing.
-    match search(p, &song, &SourceInfo { aliases, ..Default::default() }, ctx).await {
+    match search(p, &song, &SourceInfo { aliases, ..Default::default() }, &[], ctx).await {
         Ok((more, ..)) => sheets.extend(more),
         Err(e) if e.is_cancelled() => return Err(e),
         Err(e) => tracing::warn!(job = %j.id, error = %e, "no further lyrics"),
@@ -3252,7 +3353,8 @@ async fn reread(
     let (p2, lang, id) = (p.clone(), song.lang, song.id.clone());
     let (choices, req) = blocking(move || {
         let kept = kept_readings(&p2, &id, &at, lang)?;
-        let mut c = p2.lyrics.choices(&at, lang, &kept);
+        let sheets = p2.library.work::<Vec<Sheet>>(&id, SHEETS)?.unwrap_or_default();
+        let mut c = p2.lyrics.choices(&at, lang, &kept, &sheets);
         c.retain(|c| {
             at[c.line].tokens[c.tokens.0..c.tokens.1].iter().any(|t| t.end_ms > t.start_ms)
         });

@@ -93,6 +93,7 @@ export const SECTIONS: Section[] = [
       'hardware',
       'tier',
       'languages',
+      'model_folder',
       'models',
       'wait_vram',
       'min_vram',
@@ -103,7 +104,7 @@ export const SECTIONS: Section[] = [
       'python',
     ],
     words:
-      '語言 台語 粵語 下載 GPU VRAM AI 语言 闽南语 粤语 下载 显卡 language download graphics card 言語 ダウンロード グラフィックボード',
+      '語言 台語 粵語 下載 硬碟 路徑 GPU VRAM AI 硬盘 语言 闽南语 粤语 下载 显卡 language download disk drive path graphics card ディスク 言語 ダウンロード グラフィックボード',
   },
   {
     id: 'share',

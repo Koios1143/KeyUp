@@ -58,7 +58,10 @@ impl ModelStore {
                 }
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
+            // The disk may just not be connected; songs can be sung without it.
+            Err(e) => {
+                tracing::error!(file = %custom.display(), error = %e, "cannot read models.json")
+            }
         }
         Ok(Self::with_manifest(root, manifest))
     }

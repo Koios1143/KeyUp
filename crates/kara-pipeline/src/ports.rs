@@ -145,6 +145,8 @@ pub struct LyricQuery {
     pub lang: Lang,
     pub aliases: Vec<(String, String)>,
     pub providers: Vec<String>,
+    /** Of `providers`, ask only these; all if there are none. */
+    pub only: Vec<LyricOrigin>,
     /** `title` is a keyword from the user and is searched for as it was typed. */
     pub exact: bool,
 }
@@ -253,8 +255,14 @@ pub trait LyricsPort: Send + Sync {
         vec![None; line.tokens.len()]
     }
     /// Words that can be read in several ways. `kept` stay as they are: line, first character,
-    /// length.
-    fn choices(&self, _: &[Line], _: Lang, _kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> {
+    /// length. The romanisation of the sources may suggest a reading.
+    fn choices(
+        &self,
+        _: &[Line],
+        _: Lang,
+        _kept: &[(usize, usize, usize)],
+        _: &[Sheet],
+    ) -> Vec<ReadingChoice> {
         vec![]
     }
     /// Japanese written with Chinese characters.

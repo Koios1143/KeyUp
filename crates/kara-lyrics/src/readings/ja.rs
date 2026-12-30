@@ -100,6 +100,10 @@ const FIX: &[(&str, &str)] = &[
     ("永久", "とわ"),
     ("今日", "きょう"),
     ("一手", "いって"),
+    ("奴", "やつ"),
+    ("君", "きみ"),
+    ("数多", "あまた"),
+    ("紅魔", "こうま"),
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -134,6 +138,7 @@ pub fn analyze(text: &str) -> Vec<Word> {
 
 fn analyze_part(text: &str) -> Vec<Word> {
     let mut words = Vec::new();
+    let text = &*plain_kana(text);
     let text = &*modern(text);
     let offsets: Vec<usize> = text.char_indices().map(|(b, _)| b).chain([text.len()]).collect();
     let char_at = |byte: usize| offsets.partition_point(|&o| o < byte);
@@ -148,14 +153,7 @@ fn analyze_part(text: &str) -> Vec<Word> {
         let surface = t.surface.to_string();
         let start = char_at(t.byte_start);
         // IPADIC reads 二人 as 二 + 人; put such pairs back together, but leave 十二人 alone.
-        let numeral = |w: Option<&Word>| {
-            w.is_some_and(|w| {
-                w.surface
-                    .chars()
-                    .all(|c| "一二三四五六七八九十百千万".contains(c) || c.is_numeric())
-            })
-        };
-        if !words.len().checked_sub(2).is_some_and(|i| numeral(words.get(i)))
+        if !words.len().checked_sub(2).is_some_and(|i| a_numeral(words.get(i)))
             && let Some(p) = words.last_mut()
             && p.start + p.len == start
             && let Some((s, r)) = FIX
@@ -176,6 +174,13 @@ fn analyze_part(text: &str) -> Vec<Word> {
             && matches!(surface.as_str(), "は" | "へ" | "には" | "とは" | "では" | "へは");
         let dict = d.get(7).filter(|r| r.as_str() != "*" && !r.is_empty()).map(|r| to_hiragana(r));
         let known = dict.is_some();
+        let dict = match dict {
+            Some(r) if is_suffix(&d) => {
+                let before = words.last().filter(|p| p.start + p.len == start);
+                Some(standing_alone(&surface, d.get(2), &r, before).unwrap_or(r))
+            }
+            r => r,
+        };
         let fixed = FIX.iter().find(|(s, _)| *s == surface).map(|(_, r)| (*r).to_string());
         let all_kana = surface.chars().all(is_kana);
         let reading = if all_kana {
@@ -184,6 +189,48 @@ fn analyze_part(text: &str) -> Vec<Word> {
             fixed.or(dict).unwrap_or_else(|| guess_reading(&surface))
         };
         words.push(Word { start, len: surface.chars().count(), surface, reading, particle, known });
+    }
+    // 奔る: a kanji that the dictionary lacks, with its ending behind it.
+    for i in 1..words.len() {
+        let (a, b) = words.split_at_mut(i);
+        let (Some(w), Some(next)) = (a.last_mut(), b[0].surface.chars().next()) else { continue };
+        let mut cs = w.surface.chars();
+        if !w.known
+            && w.start + w.len == b[0].start
+            && let (Some(c), None) = (cs.next(), cs.next())
+            && is_han(c)
+            && let Some(stem) = kanji(c).into_iter().find_map(|r| stem_before(r, next))
+        {
+            w.reading = stem
+        }
+    }
+    for i in 1..words.len() {
+        let (a, b) = words.split_at_mut(i);
+        let (Some(w), Some(next)) = (a.last_mut(), b.first_mut()) else { continue };
+        if w.start + w.len != next.start {
+            continue;
+        }
+        if next.surface == "々" && w.len == 1 && w.surface.chars().all(is_han) {
+            next.reading = again(&w.reading);
+        }
+        let more = a_numeral(a.len().checked_sub(2).map(|k| &a[k]));
+        let w = &mut a[i - 1];
+        if let Some((n, c)) = counted(w, next, more) {
+            (w.reading, next.reading) = (n, c)
+        }
+        // 萌ゆ, 消ゆ: the old form of 萌える.
+        if w.len == 1
+            && next.surface.starts_with('ゆ')
+            && let Some(stem) = entries(&format!("{}える", w.surface))
+                .iter()
+                .find_map(|e| e.0.strip_suffix("える").map(String::from))
+        {
+            w.reading = stem
+        }
+        // 世の随に: only ever sung like this.
+        if w.surface == "随" && next.surface == "に" && i > 1 && words[i - 2].surface == "の" {
+            words[i - 1].reading = "まにま".into()
+        }
     }
     // 我 is わが only before a noun.
     for i in 1..words.len() {
@@ -198,6 +245,158 @@ fn analyze_part(text: &str) -> Vec<Word> {
         }
     }
     words
+}
+
+fn a_numeral(w: Option<&Word>) -> bool {
+    w.is_some_and(|w| {
+        w.surface.chars().all(|c| "一二三四五六七八九十百千万".contains(c) || c.is_numeric())
+    })
+}
+/// The sound of 々 after a kanji that is read like this: 花々 はなばな, but 磊々 らいらい.
+fn again(reading: &str) -> String {
+    let mut cs = reading.chars();
+    match cs.next().and_then(voiced) {
+        Some((v, _)) if !chinese(reading) || reading == "ひ" => v.to_string() + cs.as_str(),
+        _ => reading.to_string(),
+    }
+}
+/// How a number and what it counts are read together: 一回 いっかい, 三本 さんぼん, 三日 みっか. `more`: digits
+/// before it.
+fn counted(number: &Word, what: &Word, more: bool) -> Option<(String, String)> {
+    let one = |w: &Word| {
+        let mut cs = w.surface.chars();
+        cs.next().filter(|_| cs.next().is_none())
+    };
+    let (n, c) = (one(number)?, one(what)?);
+    let usual = match n {
+        '一' => "いち",
+        '三' => "さん",
+        '四' => "よん",
+        '六' => "ろく",
+        '八' => "はち",
+        '十' => "じゅう",
+        '百' => "ひゃく",
+        '千' => "せん",
+        '万' => "まん",
+        '何' => "なん",
+        '二' | '五' | '七' | '九' => number.reading.as_str(),
+        _ => return None,
+    };
+    if number.reading != usual && !(n == '何' && number.reading == "なに") {
+        return None;
+    }
+    let out = |a: &str, b: &str| Some((a.to_string(), b.to_string()));
+    if c == '日' && !more {
+        let (a, b) = match n {
+            '二' => ("ふつ", "か"),
+            '三' => ("みっ", "か"),
+            '四' => ("よっ", "か"),
+            '五' => ("いつ", "か"),
+            '六' => ("むい", "か"),
+            '七' => ("なの", "か"),
+            '八' => ("よう", "か"),
+            '九' => ("ここの", "か"),
+            '十' => ("とお", "か"),
+            _ => return None,
+        };
+        return out(a, b);
+    }
+    if n == '四' && "人年時".contains(c) {
+        return out("よ", &what.reading);
+    }
+    let mut cs = what.reading.chars();
+    let (first, rest) = (cs.next()?, cs.as_str());
+    let short: String = usual.chars().take(usual.chars().count() - 1).chain(['っ']).collect();
+    let (voice, half) = voiced(first)?;
+    if let Some(half) = half {
+        if !"本匹杯泊発票分歩拍遍編筆百".contains(c) {
+            return None;
+        }
+        return match n {
+            '一' | '六' | '八' | '十' | '百' => out(&short, &format!("{half}{rest}")),
+            '三' | '千' | '万' | '何' if "本匹杯票百".contains(c) => {
+                out(usual, &format!("{voice}{rest}"))
+            }
+            '三' | '千' | '万' | '何' => out(usual, &format!("{half}{rest}")),
+            _ => None,
+        };
+    }
+    let (k, s) = ("回階個曲巻軒機件句".contains(c), "歳才冊着通点頭体足週章周千".contains(c));
+    match (n, c) {
+        ('三' | '何', '階' | '千' | '軒') => out(usual, &format!("{voice}{rest}")),
+        ('一' | '八' | '十', _) if k || s => out(&short, &what.reading),
+        ('六' | '百', _) if k => out(&short, &what.reading),
+        _ => None,
+    }
+}
+fn is_suffix(details: &[String]) -> bool {
+    details.first().is_some_and(|d| d == "名詞") && details.get(1).is_some_and(|d| d == "接尾")
+}
+/// The dictionary likes to take a single kanji for the end of a compound: 水 as すい in 炭酸水, 心 as
+/// しん. Without a compound before it, or behind one kanji that is read in the Japanese way (夢水),
+/// it is a word of its own.
+fn standing_alone(
+    surface: &str,
+    kind: Option<&String>,
+    reading: &str,
+    before: Option<&Word>,
+) -> Option<String> {
+    let mut cs = surface.chars();
+    let (Some(c), None) = (cs.next(), cs.next()) else { return None };
+    let general = match kind.map(String::as_str) {
+        Some("一般") => true,
+        Some("人名") => false,
+        _ => return None,
+    };
+    if !is_han(c) {
+        return None;
+    }
+    let mut t = SEGMENTER.as_ref().ok()?.segment(Cow::Borrowed(surface)).ok()?;
+    let d = t.first_mut()?.details();
+    if d.first() != Some(&"名詞") || matches!(d.get(1), Some(&"接尾" | &"固有名詞")) {
+        return None;
+    }
+    let own = to_hiragana(d.get(7).filter(|r| **r != "*")?);
+    let free = match before {
+        Some(p) if p.surface.chars().next_back().is_some_and(is_han) => {
+            general
+                && p.len == 1
+                && !chinese(&p.reading)
+                && chinese(reading)
+                && !chinese(&own)
+                && !"人的性化式用者家".contains(c)
+        }
+        _ => true,
+    };
+    (free && own != reading).then_some(own)
+}
+/// Whether this can be the Chinese reading of one kanji: かん, すい, しゅう, り, but not みず or ゆめ.
+fn chinese(reading: &str) -> bool {
+    let cs: Vec<char> = reading.chars().filter(|c| !is_small_kana(*c) || *c == 'っ').collect();
+    match cs[..] {
+        [_] => true,
+        [_, b] => "いうくきつちんっ".contains(b),
+        _ => false,
+    }
+}
+/// The part of a verb or adjective before `next`, the first letter of its ending: はしる before れ is
+/// はし.
+fn stem_before(reading: &str, next: char) -> Option<String> {
+    let mut cs: Vec<char> = reading.chars().collect();
+    let row = match cs.pop()? {
+        'う' => "わいうえおっ",
+        'く' => "かきくけこいっ",
+        'ぐ' => "がぎぐげごい",
+        'す' => "さしすせそ",
+        'つ' => "たちつてとっ",
+        'ぬ' => "なにぬねのん",
+        'ぶ' => "ばびぶべぼん",
+        'む' => "まみむめもん",
+        'る' => "らりるれろっ",
+        'い' => "いかくけ",
+        _ => return None,
+    };
+    (!cs.is_empty() && row.contains(next)).then(|| cs.into_iter().collect())
 }
 
 /// Every reading that the dictionary has for exactly this word, and whether it is a verb in う.
@@ -243,6 +442,19 @@ pub(crate) fn read_as(words: &mut Vec<Word>, start: usize, len: usize, reading: 
 /// What singers make of a word against the dictionary, as far as that is known.
 pub(crate) fn special(surface: &str) -> &'static [&'static str] {
     SPECIAL.iter().find(|(s, _)| *s == surface).map_or(&[], |x| x.1)
+}
+
+/// Some lyrics write everything but the kanji in katakana, 夜ニ紛レ, which no dictionary can cut into
+/// words. Letter for letter.
+fn plain_kana(text: &str) -> Cow<'_, str> {
+    let cs: Vec<char> = text.chars().collect();
+    let katakana = |c: char| ('ァ'..='ヶ').contains(&c);
+    let ending = cs.windows(2).any(|w| is_han(w[0]) && katakana(w[1]));
+    if !ending || cs.iter().any(|c| ('ぁ'..='ゖ').contains(c)) {
+        return Cow::Borrowed(text);
+    }
+    let out = to_hiragana(text);
+    if out.chars().count() == cs.len() { Cow::Owned(out) } else { Cow::Borrowed(text) }
 }
 
 /// Historical spelling as it is spoken: 舞ひ → 舞い, 恋ふ → 恋う, 思はず → 思わず. Only verbs, letter for letter.
@@ -369,7 +581,12 @@ pub(crate) fn variants(c: char, first: bool, last: bool) -> Vec<String> {
         if cs.len() >= 2 {
             let end = cs[cs.len() - 1];
             // Stems of verbs and adjectives: もつ → も, かたる → かたり, ながい → なが
-            if let Some(i) = "うくぐすつぬぶむる".chars().position(|x| x == end) {
+            // のう and がく are no verbs.
+            let verb = !matches!(end, 'う' | 'く' | 'つ')
+                || entries(&format!("{c}{end}")).iter().any(|e| e.0 == *r);
+            if let Some(i) = "うくぐすつぬぶむる".chars().position(|x| x == end)
+                && verb
+            {
                 let stem: String = cs[..cs.len() - 1].iter().collect();
                 if let Some(ren) = "いきぎしちにびみり".chars().nth(i) {
                     base.push(format!("{stem}{ren}"));
@@ -544,9 +761,49 @@ pub(crate) fn plausible(surface: &str, reading: &str) -> bool {
         })
 }
 
+/// Whether these kanji can be read like this, for all that the dictionary knows.
+pub(crate) fn fits(surface: &str, reading: &str) -> bool {
+    dictionary(surface).iter().any(|r| r == reading)
+        || analyze(surface).iter().map(|w| w.reading.as_str()).collect::<String>() == reading
+        || plausible(surface, reading)
+        // 身体 as からだ with something behind it.
+        || {
+            let cs: Vec<char> = surface.chars().collect();
+            (2..cs.len()).any(|k| {
+                let word: String = cs[..k].iter().collect();
+                dictionary(&word)
+                    .iter()
+                    .map(String::as_str)
+                    .chain(special(&word).iter().copied())
+                    .any(|r| reading.strip_prefix(r).is_some_and(|rest| !rest.is_empty()))
+            })
+        }
+}
+
 /// Hiragana of a whole text; unknown symbols and Latin letters are dropped.
 pub fn to_kana(text: &str) -> String {
     analyze(text).iter().flat_map(|w| w.reading.chars()).filter(|c| is_kana(*c)).collect()
+}
+
+/// Without everything that is easily misheard: long vowels, small っ, and whether it is voiced.
+pub(crate) fn rough(kana: &str) -> String {
+    let mut out = String::new();
+    for c in kana.chars() {
+        let long = out.chars().next_back().is_some_and(|p| match c {
+            'う' => "おこそとのほもよろうくすつぬふむゆるょゅ".contains(p),
+            'い' => "えけせてねへめれい".contains(p),
+            _ => false,
+        });
+        if long || matches!(c, 'ー' | 'っ') {
+            continue;
+        }
+        let plain = "がぎぐげござじずぜぞだぢづでどばびぶべぼぱぴぷぺぽ"
+            .chars()
+            .position(|x| x == c)
+            .and_then(|i| "かきくけこさしすせそたちつてとはひふへほはひふへほ".chars().nth(i));
+        out.push(plain.unwrap_or(c));
+    }
+    out
 }
 
 /// Replaces dictionary readings by the one actually sung. `heard` is what the speech model
@@ -639,6 +896,10 @@ pub fn apply_heard(words: &mut [Word], heard: &str) {
             })
             .map(|x| x.1);
         let known = special.is_some_and(|rs| rs.contains(&span.as_str()));
+        // 校 as こ, 台 as たい: heard badly, not read differently.
+        if !known && (w.reading.starts_with(&span) || rough(&w.reading) == rough(&span)) {
+            continue;
+        }
         if (known && anchored(1)) || (anchored(2) && plausible(&w.surface, &span)) {
             w.reading = span;
         }
@@ -942,5 +1203,57 @@ mod tests {
             "おもう"
         );
         assert_eq!(read("もう行くから", "行く", Some("もうゆくから")), "ゆく");
+    }
+    #[test]
+    fn a_kanji_of_its_own_is_no_suffix() {
+        let of = |text: &str, word: &str| {
+            analyze(text).into_iter().find(|w| w.surface == word).map(|w| w.reading)
+        };
+        for (text, word, reading) in [
+            ("揺れる夢水と", "水", "みず"),
+            ("炭酸水を", "水", "すい"),
+            ("奴に", "奴", "やつ"),
+            ("夜ニ紛レ", "紛れ", "まぎれ"),
+            ("声モ届カナイヨ", "届か", "とどか"),
+            ("奔る", "奔", "はし"),
+            ("憑き", "憑", "つ"),
+        ] {
+            assert_eq!(of(text, word).as_deref(), Some(reading), "{text}");
+        }
+    }
+    #[test]
+    fn numbers_and_repeated_kanji() {
+        let of = |text: &str| analyze(text).into_iter().map(|w| w.reading).collect::<String>();
+        for (text, reading) in [
+            ("一回", "いっかい"),
+            ("二回", "にかい"),
+            ("三本の", "さんぼんの"),
+            ("何本", "なんぼん"),
+            ("六百", "ろっぴゃく"),
+            ("三千", "さんぜん"),
+            ("一歩", "いっぽ"),
+            ("三日", "みっか"),
+            ("十日", "とおか"),
+            ("四人", "よにん"),
+            ("八歳", "はっさい"),
+            ("五分", "ごふん"),
+            ("一人", "ひとり"),
+            ("花々", "はなばな"),
+            ("燃ゆる", "もゆる"),
+            ("火々を", "ひびを"),
+            ("浮世の随に", "うきよのまにまに"),
+        ] {
+            assert_eq!(of(text), reading, "{text}");
+        }
+    }
+    #[test]
+    fn a_reading_that_was_heard_badly_is_no_other_reading() {
+        let of = |text: &str, heard: &str| {
+            let mut w = analyze(text);
+            apply_heard(&mut w, heard);
+            w.into_iter().map(|w| w.reading).collect::<String>()
+        };
+        assert_eq!(of("夜の様に光る", "よるのよにひかる"), "よるのようにひかる");
+        assert_eq!(of("私の夜明け", "あたしのよあけ"), "あたしのよあけ");
     }
 }

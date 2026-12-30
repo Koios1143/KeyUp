@@ -5,6 +5,7 @@ use crate::{
     cookies::{self, Cookies},
     db::{enum_parse, enum_str},
     error::{ApiResult, AppError},
+    model_folder::Places,
     profiles::{API_PREFIX, Scope},
     security::Auth,
     services::ToolInfo,
@@ -118,7 +119,8 @@ fn size(p: &FsPath) -> u64 {
 }
 pub async fn storage(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<Storage>> {
     auth.owner()?;
-    let (data, models, lib) = (app.cfg.data_dir.clone(), app.cfg.models_dir.clone(), app.library());
+    let (data, lib) = (app.cfg.data_dir.clone(), app.library());
+    let Places { models, runtime, .. } = Places::of(&app.cfg);
     let s = tokio::task::spawn_blocking(move || {
         let (mut video, mut audio, mut original, mut other) = (0, 0, 0, 0);
         for f in std::fs::read_dir(&lib)
@@ -138,15 +140,16 @@ pub async fn storage(State(app): State<AppState>, auth: Auth) -> ApiResult<Json<
         }
         let d = |n: &str| size(&data.join(n));
         let db = ["karaoke.db", "karaoke.db-wal", "karaoke.db-shm"].iter().map(|n| d(n)).sum();
+        let uv = if runtime == data { 0 } else { size(&runtime.join("cache")) };
         let v = [
             ("video", video),
             ("stems", audio),
             ("original", original),
             ("song_data", other),
             ("models", size(&models)),
-            ("worker", d("worker-env")),
+            ("worker", size(&runtime.join("worker-env"))),
             ("tools", d("tools")),
-            ("cache", d("cache") + d("compute")),
+            ("cache", d("cache") + d("compute") + uv),
             ("uploads", d("uploads")),
             ("recordings", d("recordings")),
             ("backgrounds", d("backgrounds")),
