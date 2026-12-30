@@ -44,6 +44,7 @@
   import { devices } from '../settings/devices.svelte';
   import Meter from '../settings/Meter.svelte';
   import MicAccess from '../settings/MicAccess.svelte';
+  import ModelFolder from '../settings/ModelFolder.svelte';
   import { mirror } from '../settings/mirror';
   import { blockText, picks, presetHint } from '../settings/options';
   import Pick from '../settings/Pick.svelte';
@@ -236,6 +237,11 @@
         planFailed = true;
       }
     }
+  }
+  /** Another disk has other free space. */
+  function moved() {
+    void detect();
+    void load([...d.langs]);
   }
   type Host = { addr: string; code: string; addrError: string | null; codeError: string | null };
   const blank = (): Host => ({ addr: '', code: '', addrError: null, codeError: null });
@@ -800,6 +806,11 @@
                     {t(`common.lang.${l}`)}
                   </Button>{/each}
               </div>
+            </section>{/if}
+          {#if !via && way !== 'off'}<section>
+              <h2>{t('settings.items.model_folder.l')}</h2>
+              <p class="hint small">{t('settings.items.model_folder.h')}</p>
+              <ModelFolder onmoved={moved} />
             </section>{/if}
           {#if planFailed}<p class="warn">
               {t('setup.model.plan_failed')}

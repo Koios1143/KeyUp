@@ -218,10 +218,35 @@ fn join_slivers(pieces: &mut Vec<(usize, Note)>) {
     }
 }
 
+/// Until when a word is held that is said to last from `start` to `end`: as long as the voice stays
+/// about as loud as in the word itself. What gets softer than that is an echo or somebody else.
+fn goes_on(f0: &F0Track, start: u32, end: u32, max: u32) -> u32 {
+    const SOFTER_DB: i32 = 15;
+    let at = |ms: u32| (ms as f32 / f0.hop_ms) as usize;
+    let mut own: Vec<i8> = f0
+        .rms_db
+        .get(at(start)..at(end).min(f0.rms_db.len()))
+        .map(<[i8]>::to_vec)
+        .unwrap_or_default();
+    own.sort_unstable();
+    let Some(own) = own.get(own.len() / 2).map(|x| i32::from(*x)) else { return end };
+    let step = f0.hop_ms.max(1.0).round() as u32;
+    let (mut ms, mut last) = (end, end);
+    while ms < max && ms < last.saturating_add(120) {
+        let loud = f0.rms_db.get(at(ms)).is_some_and(|x| i32::from(*x) >= own - SOFTER_DB);
+        if loud && f0.cents.get(at(ms)).is_some_and(|c| *c > 0) {
+            last = ms + step
+        }
+        ms += step
+    }
+    last.min(max).max(end)
+}
+
 /// Aligners mark where a word begins; the voice decides how long it lasts. Extends or shortens the
 /// last word of each line, and words before a pause, to the end of the voiced stretch. Lines in
-/// `keep` were timed by a person, who heard where the words end. Under a line of another singer the
-/// voice tells nothing.
+/// `keep` were timed by a person, so their words are never shortened; but many sources give the
+/// last word of a line some fixed length, however long it is held. Under a line of another singer
+/// the voice tells nothing.
 pub fn hold_words(lines: &mut [Line], f0: &F0Track, keep: &[String]) {
     if f0.hop_ms <= 0.0 {
         return;
@@ -230,7 +255,8 @@ pub fn hold_words(lines: &mut [Line], f0: &F0Track, keep: &[String]) {
     let step = f0.hop_ms.max(1.0).round() as u32;
     let spans: Vec<(u32, u32, Part)> =
         lines.iter().map(|l| (l.start_ms, l.end_ms, l.part)).collect();
-    for (i, l) in lines.iter_mut().enumerate().filter(|(_, l)| !keep.contains(&l.id)) {
+    for (i, l) in lines.iter_mut().enumerate() {
+        let kept = keep.contains(&l.id);
         if spans.iter().any(|s| s.2 != l.part && s.0.max(l.start_ms) + 200 < s.1.min(l.end_ms)) {
             continue;
         }
@@ -241,6 +267,13 @@ pub fn hold_words(lines: &mut [Line], f0: &F0Track, keep: &[String]) {
             let limit = if t + 1 < n { l.tokens[t + 1].start_ms } else { next_line };
             let tok = &mut l.tokens[t];
             let max = limit.min(tok.start_ms.saturating_add(8000));
+            if kept {
+                let end = goes_on(f0, tok.start_ms, tok.end_ms, max);
+                if end > tok.end_ms + 300 {
+                    tok.end_ms = if t + 1 < n && limit - end < 150 { limit } else { end }
+                }
+                continue;
+            }
             let min = tok.start_ms + 80.min(max.saturating_sub(tok.start_ms));
             // Follow the voice across gaps of up to 120 ms (consonants).
             let (mut at, mut last, mut heard) = (tok.start_ms, tok.start_ms, false);
@@ -280,9 +313,13 @@ pub struct SourceTiming {
 /// People time words better than an aligner does, as long as they listened to the same recording.
 /// `source` are lines with the source's word times, `aligned` the same lines from the aligner. If
 /// the two agree overall, lines take the source's times, moved by the offset between them; lines
-/// that disagree stay as aligned.
+/// that disagree stay as aligned. Some sources time a line as if it had no pause in the middle, so
+/// that everything behind the pause comes too early, however well the start fits.
 pub fn prefer_source(source: &[Line], aligned: &mut [Line]) -> Option<SourceTiming> {
     const CLOSE: f32 = 250.0;
+    // One or two words in a row are as likely a slip of the aligner.
+    const FAR: f32 = 400.0;
+    const IN_A_ROW: usize = 3;
     let median = |mut v: Vec<f32>| {
         v.sort_by(f32::total_cmp);
         v.get(v.len() / 2).copied()
@@ -323,7 +360,11 @@ pub fn prefer_source(source: &[Line], aligned: &mut [Line]) -> Option<SourceTimi
     for l in aligned.iter_mut() {
         let Some(s) = pair(l) else { continue };
         let d = diffs(s, l);
-        let differs = median(d.iter().map(|d| (d - offset).abs()).collect()).map(|m| m > CLOSE);
+        let part = d
+            .windows(IN_A_ROW)
+            .any(|w| w.iter().all(|d| d - offset > FAR) || w.iter().all(|d| d - offset < -FAR));
+        let differs =
+            median(d.iter().map(|d| (d - offset).abs()).collect()).map(|m| part || m > CLOSE);
         // Two independent sources agree, or only one has an opinion.
         let sure = match differs {
             Some(true) => {
@@ -928,6 +969,34 @@ pub(crate) mod tests {
         assert_eq!(ls[1].tokens[0].end_ms, 6200, "unvoiced words keep their length");
     }
     #[test]
+    fn a_long_last_note_outlasts_the_time_of_the_source() {
+        let mut f0 = F0Track { hop_ms: 10.0, cents: vec![0; 2000], rms_db: vec![-60; 2000] };
+        let mut sing = |from: usize, to: usize, db: i8| {
+            f0.cents[from..to].fill(6000);
+            f0.rms_db[from..to].fill(db)
+        };
+        // Held for three seconds, then its echo; barely longer than the source says; and nothing
+        // that is voiced.
+        sing(100, 450, -20);
+        sing(450, 550, -40);
+        sing(800, 880, -20);
+        let mut ls = vec![
+            line("a", 1000, &["我", "你"], 250),
+            line("b", 8000, &["我", "你"], 300),
+            line("c", 12_000, &["x"], 300),
+        ];
+        let keep = ["a", "b", "c"].map(String::from);
+        hold_words(&mut ls, &f0, &keep);
+        let ends = |l: &Line| l.tokens.iter().map(|t| t.end_ms).collect::<Vec<_>>();
+        assert_eq!(ends(&ls[0]), [1250, 4500]);
+        assert_eq!(ls[0].end_ms, 4500);
+        assert_eq!((ends(&ls[1]), ends(&ls[2])), (vec![8300, 8600], vec![12_300]));
+        // Never into the next line.
+        let mut ls = vec![line("a", 1000, &["我", "你"], 250), line("b", 3000, &["x"], 300)];
+        hold_words(&mut ls, &f0, &keep);
+        assert_eq!(ls[0].end_ms, 3000);
+    }
+    #[test]
     fn tidy_restores_order_and_note_links() {
         let mut c = Chart {
             version: 1,
@@ -1055,15 +1124,44 @@ pub(crate) mod tests {
                 && a[2].tokens[0].confidence == 0.4
                 && a[2].start_ms.abs_diff(9300) < 30
         );
-        // Another recording: nothing changes.
+        // Only the start of a longer line fits: the source left out a pause. A slip of two words is
+        // no reason to doubt the source.
+        let words = ["a", "b", "c", "d", "e", "f", "g", "h"];
+        let source: Vec<Line> =
+            (0..8).map(|i| line(&format!("l{i}"), 1000 + i * 6000, &words, 500)).collect();
+        let mut a = source.clone();
+        for t in a.iter_mut().flat_map(|l| &mut l.tokens) {
+            t.confidence = 0.9
+        }
+        for (i, from) in [(3, 5), (6, 6)] {
+            for t in &mut a[i].tokens[from..] {
+                (t.start_ms, t.end_ms) = (t.start_ms + 1100, t.end_ms + 1100)
+            }
+        }
+        let r = prefer_source(&source, &mut a).unwrap();
+        assert_eq!(r.differ, ["l3"]);
+        let at = |l: &Line| l.tokens.iter().map(|t| t.start_ms - l.start_ms).collect::<Vec<_>>();
+        assert_eq!(at(&a[3]), [0, 500, 1000, 1500, 2000, 3600, 4100, 4600]);
+        assert_eq!(at(&a[6]), at(&source[6]));
+    }
+    #[test]
+    fn source_times_of_another_recording_are_not_used() {
+        let source: Vec<Line> = (0..8)
+            .map(|i| line(&format!("l{i}"), 1000 + i * 4000, &["a", "b", "c", "d"], 500))
+            .collect();
+        let moved = |by: &dyn Fn(usize, usize) -> i32| -> Vec<Line> {
+            let mut lines = source.clone();
+            for (i, l) in lines.iter_mut().enumerate() {
+                for (k, t) in l.tokens.iter_mut().enumerate() {
+                    t.start_ms = (t.start_ms as i32 + by(i, k)) as u32;
+                    t.confidence = 0.6
+                }
+            }
+            lines
+        };
         let mut a = moved(&|i, k| (i as i32 * 700 + k as i32 * 300) - 900);
         let before = a.clone();
         assert!(prefer_source(&source, &mut a).is_none() && a == before);
-        // The end that a person heard is not stretched.
-        let f0 = F0Track { hop_ms: 10.0, cents: vec![6000; 4000], rms_db: vec![-20; 4000] };
-        let mut l = vec![line("x", 1000, &["a"], 300), line("y", 5000, &["a"], 300)];
-        hold_words(&mut l, &f0, &["x".into()]);
-        assert!(l[0].end_ms == 1300 && l[1].end_ms > 6000);
     }
     #[test]
     fn quality_flags_doubt() {

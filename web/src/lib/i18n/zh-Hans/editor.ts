@@ -414,10 +414,12 @@ export default {
     redo: {
       text: '只重做所选步骤，其他内容保留。',
       warn: '会替换你手动修改过的对齐或音高。',
+      warn_lyrics: '会替换歌词与对齐，包括你选择或修改过的内容。',
       start: '开始处理',
       started: '已开始重新处理',
       view: '查看进度',
       separate: '重新分离人声与伴奏',
+      lyrics: '重新搜索歌词并对齐',
       align: '重新逐字对齐',
       melody: '重新生成音高谱',
     },

@@ -1,7 +1,11 @@
 //! Import, online search and model management. The three share the same tools, download cache and
 //! model folder.
 use super::downloads;
-use crate::{config::ServerConfig, services::*};
+use crate::{
+    config::ServerConfig,
+    model_folder::{self, FolderCheck, FolderInfo, Moving, Places, Stop},
+    services::*,
+};
 use async_trait::async_trait;
 use kara_core::*;
 use kara_media::{
@@ -65,23 +69,49 @@ struct EnvWork {
     error: Option<ErrorCode>,
     cancel: CancellationToken,
 }
+/// What works in the folder of the models. Replaced as a whole when they are moved.
+struct Core {
+    places: Places,
+    models: Arc<ModelStore>,
+    /// The same folder that imports use; installation only starts from here.
+    env: Arc<WorkerEnv>,
+    engine: Arc<Router>,
+}
+impl Core {
+    fn new(places: Places, models: Arc<ModelStore>, engine: Arc<Router>, tools: &Tools) -> Self {
+        let accel = accelerator_for(&engine.hardware().gpus, engine.tier());
+        let tools = Arc::new(MediaTools(tools.clone()));
+        let env = Arc::new(WorkerEnv::new(paths(&places), tools, accel));
+        Self { places, models, env, engine }
+    }
+    fn downloading(&self) -> bool {
+        self.models.list().iter().any(|m| m.state == ModelState::Downloading)
+    }
+}
+fn paths(p: &Places) -> WorkerPaths {
+    WorkerPaths::new(p.data(), &p.models).runtime_in(&p.runtime)
+}
+#[derive(Default)]
+struct FolderWork {
+    now: Option<Moving>,
+    error: Option<ApiError>,
+    cancel: CancellationToken,
+}
 pub struct Importer {
     me: std::sync::Weak<Self>,
     data_dir: PathBuf,
     media: Arc<Media>,
     cache: MediaCache,
     pruned: Mutex<Instant>,
-    models: Arc<ModelStore>,
+    core: RwLock<Arc<Core>>,
+    folder_work: Mutex<FolderWork>,
     tools: Tools,
     tool_work: Arc<Mutex<HashMap<Tool, ToolWork>>>,
-    /// The same folder that imports use; installation only starts from here.
-    env: Arc<WorkerEnv>,
     env_work: Arc<Mutex<EnvWork>>,
-    engine: Arc<Router>,
     settings: RwLock<AppSettings>,
     pipeline: RwLock<Arc<Pipeline>>,
     on_air: RwLock<Option<kara_pipeline::OnAir>>,
-    /// Only one library folder switch at a time.
+    /// Only one switch of the library or model folder at a time.
     switching: tokio::sync::Mutex<()>,
     events: broadcast::Sender<ImportEvent>,
 }
@@ -91,28 +121,23 @@ impl Importer {
         let cache = MediaCache::open(data.join("cache"))?;
         // Cleanup is only safe when nothing is importing, so it runs before the pipeline starts.
         prune(&cache).await;
+        let places = Places::of(cfg);
         let Stack { media, models, engine, pipeline, tools, .. } =
-            Stack::open(data, &cfg.models_dir, s).await?;
+            Stack::open_at(paths(&places), s).await?;
         let events = broadcast::channel(1024).0;
         forward(&pipeline, &events);
-        let accel = accelerator_for(&engine.hardware().gpus, engine.tier());
-        let env = Arc::new(WorkerEnv::new(
-            WorkerPaths::new(data, &cfg.models_dir),
-            Arc::new(MediaTools(tools.clone())),
-            accel,
-        ));
+        let core = Core::new(places, models, engine, &tools);
         Ok(Arc::new_cyclic(|me| Self {
             me: me.clone(),
             data_dir: data.clone(),
             media,
             cache,
             pruned: Mutex::new(Instant::now()),
-            models,
+            core: RwLock::new(Arc::new(core)),
+            folder_work: Default::default(),
             tools,
             tool_work: Default::default(),
-            env,
             env_work: Default::default(),
-            engine,
             settings: RwLock::new(s.clone()),
             on_air: RwLock::new(None),
             pipeline: RwLock::new(pipeline),
@@ -122,6 +147,9 @@ impl Importer {
     }
     fn now(&self) -> Arc<Pipeline> {
         self.pipeline.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+    fn core(&self) -> Arc<Core> {
+        self.core.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
     fn settings(&self) -> AppSettings {
         self.settings.read().unwrap_or_else(|e| e.into_inner()).clone()
@@ -143,7 +171,7 @@ impl Importer {
             library,
             self.media.clone(),
             Arc::new(Lyrics::new(data.join("cache/lyrics"))),
-            self.engine.clone(),
+            self.core().engine.clone(),
         )?;
         forward(&p, &self.events);
         if let Some(f) = self.on_air.read().unwrap_or_else(|e| e.into_inner()).clone() {
@@ -183,6 +211,97 @@ impl Importer {
         }
     }
 }
+/// Moving the models.
+impl Importer {
+    fn folder_work(&self) -> std::sync::MutexGuard<'_, FolderWork> {
+        self.folder_work.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Files must not appear or go away while they are being moved.
+    fn settled(&self) -> SvcResult<()> {
+        match self.folder_work().now {
+            Some(_) => Err(ApiError::new(ErrorCode::Conflict, "the models are being moved")),
+            None => Ok(()),
+        }
+    }
+    /// The old folder stays complete and in use until everything is in the new one.
+    async fn relocate(&self, to: Places, cancel: CancellationToken) -> Result<(), Stop> {
+        let old = self.core();
+        let mut undo = Undo(to.clone(), vec![], false);
+        self.copy(&old.places, &to, &mut undo, &cancel).await?;
+        let _one = self.switching.lock().await;
+        self.now().shutdown().await;
+        old.engine.shutdown().await;
+        // What was downloaded or changed in the meantime.
+        let mut r = self.copy(&old.places, &to, &mut undo, &cancel).await;
+        if r.is_ok() {
+            r = self.enter(to.clone()).await.map_err(Stop::Failed);
+        }
+        // Continues the imports, also when it did not work.
+        let s = self.settings();
+        match self.start(&s).await {
+            Ok(p) => *self.pipeline.write().unwrap_or_else(|e| e.into_inner()) = p,
+            Err(e) => tracing::error!("cannot continue the imports: {e}"),
+        }
+        r?;
+        undo.2 = true;
+        drop(_one);
+        if let Some(m) = &mut self.folder_work().now {
+            (m.progress, m.cleaning) = (1.0, true);
+        }
+        let from = old.places.clone();
+        drop(old);
+        let left = tokio::task::spawn_blocking(move || {
+            model_folder::clean(&from, &to, &CancellationToken::new())
+        });
+        match left.await {
+            Ok(0) => {}
+            left => tracing::warn!(?left, "some of the old model files could not be deleted"),
+        }
+        Ok(())
+    }
+    async fn copy(
+        &self,
+        from: &Places,
+        to: &Places,
+        undo: &mut Undo,
+        cancel: &CancellationToken,
+    ) -> Result<(), Stop> {
+        let Some(me) = self.me.upgrade() else { return Err(Stop::Cancelled) };
+        let (from, to, cancel) = (from.clone(), to.clone(), cancel.clone());
+        let r = tokio::task::spawn_blocking(move || {
+            let mut made = vec![];
+            let r = model_folder::copy(&from, &to, &mut made, &cancel, &|p| {
+                if let Some(m) = &mut me.folder_work().now {
+                    m.progress = m.progress.max(p.min(1.0));
+                }
+            });
+            (r, made)
+        })
+        .await;
+        let (r, made) =
+            r.map_err(|e| Stop::Failed(ApiError::new(ErrorCode::Internal, e.to_string())))?;
+        undo.1.extend(made);
+        r
+    }
+    async fn enter(&self, to: Places) -> SvcResult<()> {
+        let (models, engine) = Stack::engines(paths(&to), &self.settings(), &self.tools).await?;
+        to.save().map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
+        let core = Core::new(to, models, engine, &self.tools);
+        *self.core.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(core);
+        Ok(())
+    }
+}
+/// Removes the copies unless they are in use by now.
+struct Undo(Places, Vec<PathBuf>, bool);
+impl Drop for Undo {
+    fn drop(&mut self) {
+        if !self.2 {
+            let (to, made) = (self.0.clone(), std::mem::take(&mut self.1));
+            // Not awaited: with many files this takes a while.
+            tokio::task::spawn_blocking(move || model_folder::undo(&to, &made));
+        }
+    }
+}
 async fn prune(cache: &MediaCache) {
     let c = cache.clone();
     if let Ok(n) = tokio::task::spawn_blocking(move || c.prune(CACHE_MAX)).await
@@ -212,6 +331,8 @@ fn forward(p: &Pipeline, events: &broadcast::Sender<ImportEvent>) {
 #[async_trait]
 impl ImportService for Importer {
     async fn submit(&self, req: ImportRequest, by: Option<Id>) -> SvcResult<ImportJob> {
+        // While the folders are switched there is nobody to work on it.
+        let _one = self.switching.lock().await;
         Ok(self.now().submit(req, by)?)
     }
     async fn jobs(&self) -> Vec<ImportJob> {
@@ -283,6 +404,7 @@ impl ImportService for Importer {
         tokio::task::spawn_blocking(move || p.review(&i)).await.ok()?
     }
     async fn submit_for_client(&self, req: ImportRequest) -> SvcResult<ImportJob> {
+        let _one = self.switching.lock().await;
         Ok(self.now().submit_for_client(req, None)?)
     }
     async fn answer_models(
@@ -331,7 +453,7 @@ impl ImportService for Importer {
             s.clone(),
         );
         if old.models != s.models {
-            self.engine.configure(&s.models);
+            self.core().engine.configure(&s.models);
         }
         let models = |s: &AppSettings| {
             let m = &s.models;
@@ -395,7 +517,7 @@ impl ImportService for Importer {
     }
     async fn shutdown(&self) {
         self.now().shutdown().await;
-        let _ = tokio::time::timeout(Duration::from_secs(5), self.engine.shutdown()).await;
+        let _ = tokio::time::timeout(Duration::from_secs(5), self.core().engine.shutdown()).await;
     }
 }
 #[async_trait]
@@ -549,44 +671,121 @@ impl Archives for LazyArchives {
 }
 #[async_trait]
 impl ModelService for Importer {
+    async fn folder(&self) -> SvcResult<FolderInfo> {
+        let p = self.core().places.clone();
+        let (moving, error) = {
+            let w = self.folder_work();
+            (w.now.clone(), w.error.clone())
+        };
+        Ok(FolderInfo {
+            free_bytes: kara_ml::disk_free_bytes(&p.folder).map(|b| b as f64),
+            default_path: p.data().into(),
+            fixed: p.fixed,
+            missing: p.missing(),
+            path: p.folder,
+            moving,
+            error,
+        })
+    }
+    async fn check_folder(&self, to: Option<String>) -> SvcResult<FolderCheck> {
+        let now = self.core().places.clone();
+        tokio::task::spawn_blocking(move || {
+            let to = model_folder::choose(&now, to.as_deref())?;
+            Ok(model_folder::check(&now, &to))
+        })
+        .await
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?
+    }
+    async fn move_folder(&self, to: Option<String>) -> SvcResult<()> {
+        let core = self.core();
+        if core.places.fixed {
+            return Err(ApiError::new(
+                ErrorCode::FeatureDisabled,
+                "the folder is set by an argument or environment variable",
+            ));
+        }
+        let now = core.places.clone();
+        let to = tokio::task::spawn_blocking(move || {
+            let to = model_folder::choose(&now, to.as_deref())?;
+            if to != now {
+                model_folder::prepare(&to)?;
+            }
+            Ok::<_, ApiError>(to)
+        })
+        .await
+        .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))??;
+        if to == core.places {
+            return Ok(());
+        }
+        let installing = self.env_work.lock().unwrap_or_else(|e| e.into_inner()).progress.is_some();
+        if installing || core.downloading() {
+            return Err(ApiError::new(ErrorCode::Conflict, "wait until the downloads are done"));
+        }
+        let Some(me) = self.me.upgrade() else { return Ok(()) };
+        let cancel = CancellationToken::new();
+        {
+            let mut w = self.folder_work();
+            if w.now.is_some() {
+                return Err(ApiError::new(ErrorCode::Conflict, "the models are being moved"));
+            }
+            let now = Moving { path: to.folder.clone(), progress: 0.0, cleaning: false };
+            *w = FolderWork { now: Some(now), error: None, cancel: cancel.clone() };
+        }
+        tokio::spawn(async move {
+            let r = me.relocate(to, cancel).await;
+            let mut w = me.folder_work();
+            w.now = None;
+            if let Err(Stop::Failed(e)) = r {
+                tracing::error!("cannot move the models: {}", e.message);
+                w.error = Some(e);
+            }
+        });
+        Ok(())
+    }
+    async fn cancel_move(&self) {
+        self.folder_work().cancel.cancel()
+    }
     async fn hardware(&self) -> SvcResult<HardwareInfo> {
-        Ok(kara_ml::detect_hardware(self.models.root()).await)
+        Ok(kara_ml::detect_hardware(self.core().models.root()).await)
     }
     async fn list(&self) -> SvcResult<Vec<ModelInfo>> {
-        let m = self.models.clone();
+        let m = self.core().models.clone();
         tokio::task::spawn_blocking(move || m.list())
             .await
             .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))
     }
     async fn download(&self, id: &str) -> SvcResult<ModelInfo> {
-        if self.models.manifest().get(id).is_none() {
+        self.settled()?;
+        if self.core().models.manifest().get(id).is_none() {
             return Err(ApiError::new(ErrorCode::NotFound, "model not found"));
         }
         self.fetch(id.to_string());
         // Let the background task register first, so that the returned state is "downloading".
         tokio::task::yield_now().await;
-        self.models.get(id).map_err(ml)
+        self.core().models.get(id).map_err(ml)
     }
     async fn remove(&self, id: &str) -> SvcResult<()> {
-        if self.models.manifest().get(id).is_none() {
+        self.settled()?;
+        if self.core().models.manifest().get(id).is_none() {
             return Err(ApiError::new(ErrorCode::NotFound, "model not found"));
         }
-        self.models.cancel_download(id);
-        self.models.delete(id).await.map_err(ml)
+        self.core().models.cancel_download(id);
+        self.core().models.delete(id).await.map_err(ml)
     }
     async fn cancel_download(&self, id: &str) -> SvcResult<()> {
         if id == downloads::PYTHON {
             self.env_work.lock().unwrap_or_else(|e| e.into_inner()).cancel.cancel();
             return Ok(());
         }
-        if self.models.manifest().get(id).is_none() {
+        if self.core().models.manifest().get(id).is_none() {
             return Err(ApiError::new(ErrorCode::NotFound, "model not found"));
         }
-        self.models.cancel_download(id);
+        self.core().models.cancel_download(id);
         Ok(())
     }
     async fn tiers(&self) -> SvcResult<Vec<TierInfo>> {
-        let (m, conf) = (self.models.manifest(), self.settings().models);
+        let (core, conf) = (self.core(), self.settings().models);
+        let m = core.models.manifest();
         Ok([ModelTier::Max, ModelTier::Standard, ModelTier::Light, ModelTier::Off]
             .map(|tier| {
                 let plan = m.plan(&ModelSettings { tier, ..conf.clone() });
@@ -608,12 +807,17 @@ impl ModelService for Importer {
             .into())
     }
     async fn options(&self) -> SvcResult<ModelOptions> {
-        Ok(self.models.manifest().options(&self.settings().models, self.engine.hardware()))
+        Ok(self
+            .core()
+            .models
+            .manifest()
+            .options(&self.settings().models, self.core().engine.hardware()))
     }
     async fn check(&self, s: &ModelSettings) -> SvcResult<()> {
-        self.models
+        let core = self.core();
+        core.models
             .manifest()
-            .check(s, self.engine.hardware())
+            .check(s, core.engine.hardware())
             .map_err(|e| ApiError::new(ErrorCode::InvalidInput, e))
     }
     async fn plan(&self, r: PlanRequest) -> SvcResult<DownloadPlan> {
@@ -623,7 +827,7 @@ impl ModelService for Importer {
             c.tier = t;
         }
         if c.tier == ModelTier::Auto {
-            c.tier = self.engine.hardware().recommended_tier;
+            c.tier = self.core().engine.hardware().recommended_tier;
         }
         if let Some(l) = r.languages {
             c.languages = l;
@@ -637,8 +841,9 @@ impl ModelService for Importer {
         if let Some(b) = r.read_titles {
             c.read_titles = b;
         }
+        let core = self.core();
         let tools = self.tools.status_all().await;
-        let store = self.models.clone();
+        let store = core.models.clone();
         let (tier, languages) = (c.tier, c.languages.clone());
         let (mut items, unused, defaults, free) = tokio::task::spawn_blocking(move || {
             let m = store.manifest();
@@ -662,24 +867,26 @@ impl ModelService for Importer {
         .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))?;
         // The light tier uses the built-in engine; other tiers need Python.
         let worker = matches!(tier, ModelTier::Max | ModelTier::Standard).then(|| {
-            self.env.set_accelerator(accelerator_for(&self.engine.hardware().gpus, tier));
+            self.core()
+                .env
+                .set_accelerator(accelerator_for(&self.core().engine.hardware().gpus, tier));
             let w = self.env_work.lock().unwrap_or_else(|e| e.into_inner());
-            let ready = self.env.is_ready();
+            let ready = self.core().env.is_ready();
             let state = if w.progress.is_some() {
                 ModelState::Downloading
             } else if ready {
                 ModelState::Ready
-            } else if w.error.is_some() || self.env.is_broken() {
+            } else if w.error.is_some() || self.core().env.is_broken() {
                 ModelState::Failed
             } else {
                 ModelState::Missing
             };
             downloads::python(
-                self.env.accelerator(),
+                self.core().env.accelerator(),
                 state,
                 w.progress.unwrap_or(if ready { 1.0 } else { 0.0 }),
                 if w.progress.is_some() {
-                    self.env.is_held().then_some(ErrorCode::FileHeld)
+                    self.core().env.is_held().then_some(ErrorCode::FileHeld)
                 } else {
                     w.error
                 },
@@ -722,25 +929,27 @@ impl ModelService for Importer {
         Ok(DownloadPlan { tier, languages, items, free_bytes: free, unused, defaults })
     }
     async fn install(&self, ids: Vec<String>) -> SvcResult<()> {
+        self.settled()?;
         for id in &ids {
             if id != downloads::PYTHON
                 && tool(id).is_err()
-                && self.models.manifest().get(id).is_none()
+                && self.core().models.manifest().get(id).is_none()
             {
                 return Err(ApiError::new(ErrorCode::NotFound, format!("{id} not found")));
             }
         }
+        let core = self.core();
         let mut need: u64 = ids
             .iter()
-            .filter(|i| !self.models.is_ready(i))
-            .filter_map(|i| self.models.manifest().get(i))
+            .filter(|i| !core.models.is_ready(i))
+            .filter_map(|i| core.models.manifest().get(i))
             .map(ModelSpec::bytes)
             .sum();
         // Free space required by the installer.
-        if ids.iter().any(|i| i == downloads::PYTHON) && !self.env.is_ready() {
+        if ids.iter().any(|i| i == downloads::PYTHON) && !self.core().env.is_ready() {
             need += PYTHON_SPACE;
         }
-        if let Some(free) = kara_ml::disk_free_bytes(self.models.root())
+        if let Some(free) = kara_ml::disk_free_bytes(self.core().models.root())
             && free < need
         {
             return Err(ApiError::new(
@@ -749,7 +958,7 @@ impl ModelService for Importer {
             ));
         }
         // Imports still waiting after a restart know that these were already approved.
-        self.models.permit(&ids);
+        self.core().models.permit(&ids);
         // Tools start first; the Python environment waits for uv.
         for id in ids.iter().filter(|i| tool(i).is_ok()) {
             if let Err(e) = self.update_tool(id).await
@@ -762,19 +971,20 @@ impl ModelService for Importer {
             self.install_python();
         }
         // Do not use start_download: it would also download models that are not on the list.
-        for id in ids.into_iter().filter(|i| self.models.manifest().get(i).is_some()) {
+        for id in ids.into_iter().filter(|i| self.core().models.manifest().get(i).is_some()) {
             self.fetch(id);
         }
         Ok(())
     }
     async fn repair_python(&self) -> SvcResult<()> {
+        self.settled()?;
         let busy = || {
             ApiError::new(
                 ErrorCode::Conflict,
                 "a song is being processed or Python is being installed; try again when it is done",
             )
         };
-        if !matches!(self.engine.tier(), ModelTier::Max | ModelTier::Standard) {
+        if !matches!(self.core().engine.tier(), ModelTier::Max | ModelTier::Standard) {
             return Err(ApiError::new(
                 ErrorCode::FeatureDisabled,
                 "this quality level does not use Python",
@@ -785,10 +995,10 @@ impl ModelService for Importer {
         }
         // Make sure it fits first: once marked, the old environment can no longer be used. The old
         // one is deleted before installing, so that space counts.
-        if let Some(free) = kara_ml::disk_free_bytes(self.models.root())
+        if let Some(free) = kara_ml::disk_free_bytes(self.core().models.root())
             && free < PYTHON_SPACE
         {
-            let old = self.env.paths.env_dir();
+            let old = self.core().env.paths.env_dir();
             let freed = tokio::task::spawn_blocking(move || folder_bytes(&old)).await.unwrap_or(0);
             if free + freed < PYTHON_SPACE {
                 return Err(ApiError::new(
@@ -798,7 +1008,7 @@ impl ModelService for Importer {
             }
         }
         // When the quality was only just changed, this tier may have no Python.
-        let Some(r) = self.engine.begin_repair().await else {
+        let Some(r) = self.core().engine.begin_repair().await else {
             return Err(ApiError::new(
                 ErrorCode::FeatureDisabled,
                 "this quality level does not use Python",
@@ -917,7 +1127,7 @@ fn tool(id: &str) -> SvcResult<Tool> {
 impl Importer {
     /// Downloads only this model.
     fn fetch(&self, id: String) {
-        let m = self.models.clone();
+        let m = self.core().models.clone();
         m.permit(std::slice::from_ref(&id));
         tokio::spawn(async move {
             if let Err(e) = m.ensure(&id, &TaskCtx::detached()).await {
@@ -926,7 +1136,7 @@ impl Importer {
         });
     }
     fn install_python(&self) {
-        self.models.permit(&[downloads::PYTHON.to_string()]);
+        self.core().models.permit(&[downloads::PYTHON.to_string()]);
         let cancel = CancellationToken::new();
         {
             let mut w = self.env_work.lock().unwrap_or_else(|e| e.into_inner());
@@ -935,7 +1145,8 @@ impl Importer {
             }
             *w = EnvWork { progress: Some(0.0), error: None, cancel: cancel.clone() };
         }
-        let (env, work, tools) = (self.env.clone(), self.env_work.clone(), self.tool_work.clone());
+        let (env, work, tools) =
+            (self.core().env.clone(), self.env_work.clone(), self.tool_work.clone());
         tokio::spawn(async move {
             while !cancel.is_cancelled()
                 && tools

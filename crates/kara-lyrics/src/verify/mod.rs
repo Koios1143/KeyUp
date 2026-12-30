@@ -11,6 +11,7 @@ pub use timing::TimingPiece;
 
 use crate::{
     annotate::basic_tokens,
+    clean::is_name,
     formats::limits::MAX_CHARS,
     text::{detect_language, unit_count},
     types::{HeardSegment, RawLyrics},
@@ -280,7 +281,7 @@ pub fn verify_with(
         v.fit = overlap(hit as f32 / left.max(1) as f32, heard_coverage);
         v.cut = 1.0 - left as f32 / main.max(1) as f32;
     }
-    let changed = !v.dropped.is_empty() || plan.inserted > 0;
+    let changed = v.dropped.len() > usize::from(plan.heading) || plan.inserted > 0;
     (v.verdict, v.reason) = if !kept {
         (Verdict::Patch, Reason::WeakRecognition)
     } else if v.pieces.len() > 1 {
@@ -580,6 +581,8 @@ struct Plan {
     /// Raw line → id of its (first) merged line.
     line_ids: HashMap<usize, String>,
     dropped: Vec<usize>,
+    /// The first of `dropped` was only the name of the song.
+    heading: bool,
     inserted: usize,
 }
 
@@ -706,6 +709,16 @@ impl Planner<'_> {
         // 2. Runs of lines that were not heard: keep them if there is room for them.
         let last_heard = self.h.last().map_or(0.0, |u| u.end_ms as f32);
         let mut i = 0;
+        // The name of the song above the lyrics, and nobody sings it.
+        if kept
+            && n > 1
+            && spot[0].is_none()
+            && self.raw.title.as_deref().is_some_and(|t| is_name(t, &self.raw.lines[0].text))
+        {
+            plan.heading = true;
+            plan.dropped.push(0);
+            i = 1
+        }
         while i < n {
             if spot[i].is_some() {
                 i += 1;

@@ -422,10 +422,13 @@ export default {
     redo: {
       text: 'Only the steps you select are redone. Everything else stays.',
       warn: 'This replaces timing or pitch you edited by hand.',
+      warn_lyrics:
+        'This replaces the lyrics and their timing, including lyrics you chose or edited.',
       start: 'Start',
       started: 'Reprocessing started',
       view: 'View progress',
       separate: 'Separate vocals again',
+      lyrics: 'Search lyrics again and time them',
       align: 'Redo word timing',
       melody: 'Redo pitch guide',
     },

@@ -772,6 +772,14 @@ async fn reprocess_and_other_lyrics() {
     assert_eq!(line_text(&r.p.library().chart(&id).unwrap().lines[0]), "my own text");
     assert_eq!(r.script.count("separate"), 1);
     assert!(r.p.apply_lyrics(&id, LyricsChoice::Text { text: " \n".into() }, None).is_err());
+
+    // A new search leaves the choice behind and times what it finds, without separating again.
+    let j = r.end(&r.p.reprocess(&id, &[Stage::Lyrics], None).unwrap().id).await;
+    assert_eq!(done(&j), [Stage::Lyrics, Stage::Verify, Stage::Align, Stage::Package]);
+    let first = r.p.library().chart(&id).unwrap();
+    assert!(line_text(&first.lines[0]) != "my own text" && !first.notes.is_empty());
+    assert!(only_song(&r).quality.origin != LyricOrigin::User);
+    assert_eq!(r.script.count("separate"), 1);
 }
 
 #[tokio::test]
@@ -2340,6 +2348,33 @@ async fn lyrics_that_were_found_but_not_fetched_are_tried_again() {
     r.script.on("fetch_lyrics", Act::Fail(off));
     r.end(&r.import().id).await;
     assert_eq!((r.script.count("search"), only_song(&r).readiness.lyrics), (1, true));
+}
+
+#[tokio::test]
+async fn sources_that_did_not_answer_are_asked_again_when_nothing_fits() {
+    let bad = |origin, id: &str| sheet(origin, id, "2000|completely different words\n9000|again");
+    // Another one answers after a while.
+    let r = Rig::new();
+    *r.lyrics.sheets.lock().unwrap() = vec![bad(LyricOrigin::Netease, "bad")];
+    *r.lyrics.failing.lock().unwrap() = vec![(LyricOrigin::Qq, ErrorCode::RateLimited)];
+    r.script.on("transcribe", Act::Block);
+    let id = r.import().id;
+    r.called("transcribe", 1).await;
+    r.lyrics.sheets.lock().unwrap().push(sheet(LyricOrigin::Qq, "good", LYRICS));
+    r.lyrics.failing.lock().unwrap().clear();
+    r.script.release();
+    r.end(&id).await;
+    let s = only_song(&r);
+    assert_eq!((s.quality.origin, r.script.count("search")), (LyricOrigin::Qq, 2));
+    assert_eq!(r.p.library().candidates(&s.id).unwrap().len(), 2);
+
+    // More was found than is compared at first.
+    let r = Rig::new();
+    let mut all: Vec<_> = (0..7).map(|i| bad(LyricOrigin::Netease, &format!("bad {i}"))).collect();
+    all.push(sheet(LyricOrigin::Lrclib, "good", LYRICS));
+    *r.lyrics.sheets.lock().unwrap() = all;
+    r.end(&r.import().id).await;
+    assert_eq!((only_song(&r).quality.origin, r.script.count("search")), (LyricOrigin::Lrclib, 1));
 }
 
 #[tokio::test]

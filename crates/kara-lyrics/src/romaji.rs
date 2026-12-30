@@ -1,14 +1,17 @@
-//! Many sources deliver a line of romaji with every Japanese line. Whoever wrote it, or the site's
-//! own table for the song, knows better than a dictionary how a word is sung: 静寂 is しじま there, not
-//! せいじゃく. The kana of the line are the landmarks between which each word finds its part.
+//! Many sources deliver a line of romaji with every Japanese line. Whoever wrote it knows better than
+//! a dictionary how a word is sung: 静寂 is しじま there, not せいじゃく. The kana of the line are the
+//! landmarks between which each word finds its part.
+//!
+//! Kugou and QQ Music fill in most of theirs by machine, which reads 宴 as えん and 頬染め as きょうぞめ, and
+//! correct only a word here and there. What they say is a suggestion for [`crate::sung`], unless no
+//! machine could have come up with it.
 
 use crate::{
     readings::ja::{self, Word},
-    sung::given,
     text::{Class, class, is_han, is_kana, line_language, to_hiragana},
-    types::RawLyrics,
+    types::{RawLine, RawLyrics},
 };
-use kara_core::{Lang, Line};
+use kara_core::{Lang, Line, LyricOrigin};
 use std::collections::{HashMap, HashSet};
 
 /// Spellings besides Hepburn that sources use, and letters some of them mix up.
@@ -167,9 +170,8 @@ const MISSING: u32 = 9;
 /// What the romaji of a line say.
 #[derive(Default)]
 struct Told {
-    /// Kanji words with what they say about them: first character, length, and hiragana if it is
-    /// not the reading here.
-    said: Vec<(usize, usize, Option<String>)>,
+    /// Kanji words with what they say about them: first character, length, and hiragana.
+    said: Said,
     words: usize,
     /// Those with a reading that no dictionary has.
     odd: usize,
@@ -380,6 +382,28 @@ fn readings(words: &[Word], roman: &str) -> Told {
         {
             end += 1
         }
+        // 能力 as ちから: it looks as if 力 were read and 能 left out.
+        if end == i + 1
+            && end < n
+            && let Item::Word(x) = items[end]
+            && let (a, b) = (&words[w], &words[x])
+            && b.start == a.start + a.len
+            && (g.2 == MISSING) != (got[end].2 == MISSING)
+            && g.2.min(got[end].2) <= 2
+            && [a, b].iter().all(|w| w.surface.chars().all(is_han))
+            && !joined[i]
+            && !joined[end]
+            && firm(i.checked_sub(1))
+            && firm((end + 1 < n).then_some(end + 1))
+            && !stray[i..=end + 1].iter().any(|s| *s)
+        {
+            let kana: String = read[g.0..got[end].1].iter().flatten().collect();
+            if kana != a.reading && kana != b.reading {
+                told.said.push((a.start, a.len + b.len, kana));
+                i = end + 1;
+                continue;
+            }
+        }
         let sure = !joined[i]
             && g.2 < MISSING
             && got[i..end].iter().all(|g| g.2 < MISSING)
@@ -392,9 +416,13 @@ fn readings(words: &[Word], roman: &str) -> Told {
                 _ => &words[w],
             };
             let text = || read[g.0..got[end - 1].1].iter().flatten().collect::<String>();
-            let kana = (g.2 > 0).then(|| {
-                if end == i + 1 { value(w, text()).map_or_else(text, |v| v.1) } else { text() }
-            });
+            let kana = if g.2 == 0 {
+                words[w].reading.clone()
+            } else if end == i + 1 {
+                value(w, text()).map_or_else(text, |v| v.1)
+            } else {
+                text()
+            };
             told.said.push((words[w].start, last.start + last.len - words[w].start, kana));
         }
         i = end;
@@ -413,35 +441,197 @@ fn key(text: &str) -> String {
 /// Takes the readings that the sources give for these lines, best source first. Those written over
 /// single words stay. Returns how many words changed.
 pub fn read_from(lines: &mut [Line], lang: Lang, sources: &[RawLyrics]) -> usize {
-    let own: HashSet<(usize, usize)> = sources
-        .iter()
-        .flat_map(|s| given(s, lines))
-        .flat_map(|(l, a, n)| (a..a + n).map(move |c| (l, c)))
-        .collect();
-    let found: Vec<_> = told(lines, lang, sources)
+    let by_hand = written(lines, lang, sources);
+    let mut found: Vec<_> = told(lines, lang, sources)
         .into_iter()
-        .filter(|(l, a, n, _)| !(*a..a + n).any(|c| own.contains(&(*l, c))))
-        .filter_map(|(l, a, n, r)| Some((l, a, n, r?)))
+        .flat_map(|l| l.words.into_iter().map(move |t| (l.line, t)))
+        .filter(|(l, t)| {
+            let (from, to) = (t.start, t.start + t.len);
+            t.sure && !by_hand.iter().any(|h| h.0 == *l && h.1 < to && from < h.1 + h.2)
+        })
+        .map(|(l, t)| (l, t.start, t.len, t.kana))
         .collect();
+    let now: Vec<_> = lines.iter().map(sounds_at).collect();
+    found.extend(by_hand.into_iter().filter(|(l, a, n, k)| now[*l](*a, *n).as_ref() != Some(k)));
     crate::annotate::set_readings(lines, lang, &found);
     found.len()
 }
 
-/// Lines whose readings a source tells, as line, first character, length. That covers its other
-/// words as well: where the romaji leave something open, the dictionary is a better guess than
-/// one's ears.
-pub fn known(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<(usize, usize, usize)> {
-    let mut l: Vec<usize> = told(lines, lang, sources).into_iter().map(|t| t.0).collect();
-    l.dedup();
-    l.into_iter().map(|l| (l, 0, usize::MAX / 2)).collect()
+/// The present reading of some characters of a line, if tokens begin and end there.
+fn sounds_at(l: &Line) -> impl Fn(usize, usize) -> Option<String> + use<> {
+    let kana = crate::sung::kana(l);
+    let mut at = 0;
+    let tokens: Vec<(usize, usize, Option<String>)> = l
+        .tokens
+        .iter()
+        .zip(kana)
+        .map(|(t, k)| {
+            let from = at;
+            at += t.text.chars().count();
+            (from, from + t.text.trim_end().chars().count(), k)
+        })
+        .collect();
+    move |start, len| {
+        let from = tokens.iter().position(|t| t.0 == start)?;
+        let to = tokens.iter().position(|t| t.1 == start + len)?;
+        tokens.get(from..=to)?.iter().map(|t| t.2.as_deref()).collect()
+    }
 }
 
-type Said = Vec<(usize, usize, Option<String>)>;
-fn told(
+/// Readings that a source has written over the words: line, first character, length, hiragana. The
+/// lyrics need not come from the same source. One that is there already goes before the others.
+fn written(
     lines: &[Line],
     lang: Lang,
     sources: &[RawLyrics],
-) -> Vec<(usize, usize, usize, Option<String>)> {
+) -> Vec<(usize, usize, usize, String)> {
+    let over = |l: &RawLine| {
+        let mut out: Said =
+            l.rubies.iter().map(|r| (r.start, r.len, to_hiragana(r.reading.trim()))).collect();
+        let mut at = 0;
+        for w in &l.words {
+            let n = w.text.trim_end().chars().count();
+            if let Some(r) = &w.ruby {
+                out.push((at, n, to_hiragana(r.trim())))
+            }
+            at += w.text.chars().count();
+        }
+        out.retain(|r| r.1 > 0 && !r.2.is_empty() && r.2.chars().all(is_kana));
+        out
+    };
+    let all: Vec<HashMap<String, (&str, Said)>> = sources
+        .iter()
+        .map(|s| {
+            let lines = s.lines.iter().map(|l| (l, over(l))).filter(|l| !l.1.is_empty());
+            lines.map(|(l, said)| (key(&l.text), (l.text.as_str(), said))).collect()
+        })
+        .collect();
+    let mut out = Vec::new();
+    for (i, l) in lines.iter().enumerate() {
+        let text: String = l.tokens.iter().map(|t| t.text.as_str()).collect();
+        if line_language(&text, lang) != Lang::Ja || !text.chars().any(is_han) {
+            continue;
+        }
+        let (k, now) = (key(&text), sounds_at(l));
+        let mut said: Vec<_> = all.iter().filter_map(|s| placed(s, &k, &text)).flatten().collect();
+        said.sort_by_key(|(a, n, r)| now(*a, *n).as_ref() != Some(r));
+        let mut taken: Said = Vec::new();
+        for r in said {
+            if !taken.iter().any(|t| t.0 < r.0 + r.1 && r.0 < t.0 + t.1) {
+                taken.push(r)
+            }
+        }
+        out.extend(taken.into_iter().map(|(a, n, r)| (i, a, n, r)))
+    }
+    out
+}
+
+/// What is known about the readings of these lines, as line, first character, length. If a person
+/// wrote the romaji of a line, that covers its other words as well, except for those that the sources
+/// do not agree on: where they leave something open, the dictionary is a better guess than one's
+/// ears.
+pub fn known(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<(usize, usize, usize)> {
+    let mut out: Vec<_> =
+        written(lines, lang, sources).into_iter().map(|(l, a, n, _)| (l, a, n)).collect();
+    for l in told(lines, lang, sources) {
+        if !l.by_hand {
+            out.extend(l.words.iter().filter(|t| t.sure).map(|t| (l.line, t.start, t.len)));
+            continue;
+        }
+        let mut open: Vec<_> =
+            l.words.iter().filter(|t| !t.sure).map(|t| (t.start, t.start + t.len)).collect();
+        open.sort_unstable();
+        let mut at = 0;
+        for (a, b) in open {
+            if a > at {
+                out.push((l.line, at, a - at))
+            }
+            at = at.max(b)
+        }
+        out.push((l.line, at, usize::MAX / 2))
+    }
+    out
+}
+
+/// Readings that the recording has to confirm: a machine wrote them, or the sources do not agree.
+pub fn suggested(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<Suggestion> {
+    told(lines, lang, sources)
+        .into_iter()
+        .flat_map(|l| l.words.into_iter().map(move |t| (l.line, t)))
+        .filter(|(_, t)| !t.sure)
+        .map(|(line, t)| Suggestion {
+            line,
+            start: t.start,
+            len: t.len,
+            kana: t.kana,
+            most: t.most,
+        })
+        .collect()
+}
+/// See [`suggested`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suggestion {
+    pub line: usize,
+    /// Characters of the line.
+    pub start: usize,
+    pub len: usize,
+    /// Hiragana.
+    pub kana: String,
+    /// Most sources say so.
+    pub most: bool,
+}
+
+fn by_machine(o: LyricOrigin) -> bool {
+    matches!(o, LyricOrigin::Kugou | LyricOrigin::Qq)
+}
+/// A reading of a whole word that does not come from the readings of its kanji, 静寂 as しじま: somebody
+/// knew that.
+fn nobodys_guess(surface: &str, kana: &str) -> bool {
+    surface.chars().count() > 1
+        && surface.chars().all(is_han)
+        && !surface.contains('々')
+        && !ja::plausible(surface, kana)
+        && !ja::dictionary(surface).iter().any(|r| alike(r, kana))
+}
+
+type Said = Vec<(usize, usize, String)>;
+/// The lines of a source without spaces, with what it says about them.
+struct Source<'a> {
+    origin: LyricOrigin,
+    /// Reads many words in ways that no dictionary knows, so it only counts where it agrees with one.
+    poor: bool,
+    lines: HashMap<String, (&'a str, Said)>,
+}
+/// The same for one line.
+struct Opinion {
+    origin: LyricOrigin,
+    poor: bool,
+    said: Said,
+}
+impl Opinion {
+    fn by_hand(&self) -> bool {
+        !self.poor && !by_machine(self.origin)
+    }
+}
+/// What the sources say about a line.
+struct LineTold {
+    line: usize,
+    /// A person may have written the romaji of one of them.
+    by_hand: bool,
+    words: Vec<Tell>,
+}
+/// Another reading than the present one.
+struct Tell {
+    start: usize,
+    len: usize,
+    /// Hiragana.
+    kana: String,
+    /// To be believed without the recording.
+    sure: bool,
+    /// Most sources say so.
+    most: bool,
+}
+fn told(lines: &[Line], lang: Lang, sources: &[RawLyrics]) -> Vec<LineTold> {
     let ours: Vec<(usize, String, String)> = lines
         .iter()
         .enumerate()
@@ -471,52 +661,156 @@ fn told(
             })
             .collect();
         let (odd, words) = told.iter().fold((0, 0), |n, t| (n.0 + t.1.odd, n.1 + t.1.words));
-        if odd as f32 > (words as f32 * ODD).max(1.0) {
+        let poor = odd as f32 > (words as f32 * ODD).max(1.0);
+        if poor {
             tracing::debug!(origin = ?s.origin, odd, words, "the romaji of this source are not to be trusted");
-            continue;
         }
         if words > 0 {
-            good.push((odd as f32 / words as f32, told))
+            let said = told.into_iter().filter(|t| !t.1.said.is_empty());
+            let lines = said.map(|(text, t)| (key(text), (text, t.said))).collect();
+            good.push((odd as f32 / words as f32, Source { origin: s.origin, poor, lines }))
         }
     }
-    // The most careful one first.
-    good.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let mut said: HashMap<String, (&str, Said)> = HashMap::new();
-    for (text, t) in good.into_iter().flat_map(|g| g.1) {
-        if !t.said.is_empty() {
-            said.entry(key(text)).or_insert((text, t.said));
-        }
-    }
-    let mut out = Vec::new();
-    for (i, k, text) in &ours {
-        // Long lines may have been cut in two.
-        let Some((whole, words)) = said.get(k).or_else(|| {
-            said.iter()
-                .filter(|(s, _)| k.chars().count() >= 4 && s.contains(k))
-                .min_by_key(|x| x.0)
-                .map(|x| x.1)
-        }) else {
-            continue;
-        };
-        let sound = |s: &str| {
-            s.chars()
-                .enumerate()
-                .filter(|(_, c)| !matches!(class(*c), Class::Space | Class::Punct))
-                .map(|x| x.0)
-                .collect::<Vec<_>>()
-        };
-        let all = key(whole);
-        let Some(from) = all.find(k).map(|b| all[..b].chars().count()) else { continue };
-        // Characters of the source's line and where they are in ours.
-        let place: HashMap<usize, usize> =
-            sound(whole).into_iter().skip(from).zip(sound(text)).collect();
-        for (at, n, r) in words {
-            let (Some(a), Some(b)) = (place.get(at), place.get(&(at + n - 1))) else { continue };
-            if b + 1 - a == *n {
-                out.push((*i, *a, *n, r.clone()))
+    // People first, and the most careful one first.
+    good.sort_by(|(a, x), (b, y)| {
+        (x.poor, by_machine(x.origin)).cmp(&(y.poor, by_machine(y.origin))).then(a.total_cmp(b))
+    });
+    ours.iter()
+        .filter_map(|(line, k, text)| {
+            let all: Vec<Opinion> = good
+                .iter()
+                .filter_map(|(_, s)| {
+                    let said = placed(&s.lines, k, text)?;
+                    Some(Opinion { origin: s.origin, poor: s.poor, said })
+                })
+                .collect();
+            if all.is_empty() {
+                return None;
+            }
+            let by_hand = all.iter().any(Opinion::by_hand);
+            Some(LineTold { line: *line, by_hand, words: agreed(text, all) })
+        })
+        .collect()
+}
+
+/// What one source says about this line, in its characters.
+fn placed(said: &HashMap<String, (&str, Said)>, k: &str, text: &str) -> Option<Said> {
+    // Long lines may have been cut in two.
+    let (whole, words) = said.get(k).or_else(|| {
+        said.iter()
+            .filter(|(s, _)| k.chars().count() >= 4 && s.contains(k))
+            .min_by_key(|x| x.0)
+            .map(|x| x.1)
+    })?;
+    let sound = |s: &str| {
+        s.chars()
+            .enumerate()
+            .filter(|(_, c)| !matches!(class(*c), Class::Space | Class::Punct))
+            .map(|x| x.0)
+            .collect::<Vec<_>>()
+    };
+    let all = key(whole);
+    let from = all.find(k).map(|b| all[..b].chars().count())?;
+    // Characters of the source's line and where they are in ours.
+    let place: HashMap<usize, usize> =
+        sound(whole).into_iter().skip(from).zip(sound(text)).collect();
+    let words = words.iter().filter_map(|(at, n, r)| {
+        let (a, b) = (*place.get(at)?, *place.get(&(at + n - 1))?);
+        (b + 1 - a == *n).then(|| (a, *n, r.clone()))
+    });
+    Some(words.collect())
+}
+
+/// Puts the sources together, best first. Romaji of the same song differ, as a machine wrote many of
+/// them for people too: a reading is certain if nobody contradicts it, or if no machine knows it.
+fn agreed(text: &str, mut all: Vec<Opinion>) -> Vec<Tell> {
+    let words = ja::analyze(text);
+    let part = |a: usize, n: usize| text.chars().skip(a).take(n).collect::<String>();
+    // What the dictionary has for these characters. Sources may have written the line otherwise.
+    let usual = |a: usize, n: usize, kana: &str| {
+        let own: Vec<_> = words.iter().filter(|w| w.start < a + n && a < w.start + w.len).collect();
+        own.first().is_some_and(|w| w.start == a)
+            && own.last().is_some_and(|w| w.start + w.len == a + n)
+            && alike(&own.iter().map(|w| w.reading.as_str()).collect::<String>(), kana)
+    };
+    let same = |a: &str, b: &str| alike(a, b) || alike(b, a);
+    // 能力 as ちから has been taken apart like the words of the dictionary.
+    for o in &mut all {
+        let mut out: Said = Vec::new();
+        for (a, n, k) in o.said.drain(..) {
+            if let Some(l) = out.last_mut()
+                && l.0 + l.1 == a
+                && !usual(l.0, l.1, &l.2)
+                && !usual(a, n, &k)
+                && nobodys_guess(&part(l.0, l.1 + n), &format!("{}{k}", l.2))
+            {
+                l.1 += n;
+                l.2.push_str(&k)
+            } else {
+                out.push((a, n, k))
             }
         }
+        if o.poor {
+            out.retain(|(a, n, k)| usual(*a, *n, k))
+        }
+        o.said = out
     }
+    let mut out: Vec<Tell> = Vec::new();
+    for (start, len, kana) in all.iter().flat_map(|o| &o.said) {
+        if usual(*start, *len, kana)
+            || out.iter().any(|t| (t.start, t.len) == (*start, *len) && same(&t.kana, kana))
+        {
+            continue;
+        }
+        // Who says this, who something else.
+        let (mut yes, mut no) = (HashSet::new(), HashSet::new());
+        let (mut person, mut denied, mut misheard) = (false, false, false);
+        for o in &all {
+            for (a, n, k) in o.said.iter().filter(|s| s.0 < start + len && *start < s.0 + s.1) {
+                if (a, n) == (start, len) && same(k, kana) {
+                    yes.insert(o.origin);
+                    person |= o.by_hand();
+                    continue;
+                }
+                no.insert(o.origin);
+                denied |= o.by_hand() && usual(*a, *n, k);
+                misheard |= (a, n) == (start, len) && ja::rough(k) == ja::rough(kana);
+            }
+        }
+        // 桜 as ざくら: nobody makes that up, not even a machine.
+        let own: String = words
+            .iter()
+            .filter(|w| w.start >= *start && w.start + w.len <= start + len)
+            .map(|w| w.reading.as_str())
+            .collect();
+        let voiced = own != *kana
+            && own.chars().count() == kana.chars().count()
+            && ja::rough(&own) == ja::rough(kana)
+            // Not after a word that is read wrongly: 頬染め as きょうぞめ.
+            && !all.iter().flat_map(|o| &o.said).any(|(a, n, k)| a + n == *start && !usual(*a, *n, k));
+        let sure = !misheard && nobodys_guess(&part(*start, *len), kana)
+            || (person || voiced) && no.is_empty();
+        // A machine against a person and the dictionary.
+        if !sure && !person && denied {
+            continue;
+        }
+        let most = yes.len() > 1 && yes.len() > no.len();
+        out.push(Tell { start: *start, len: *len, kana: kana.clone(), sure, most })
+    }
+    // The first of several certain ones, and nothing else beside it.
+    let mut certain: Vec<(usize, usize)> = Vec::new();
+    let free = |c: &[(usize, usize)], t: &Tell| {
+        !c.iter().any(|c| c.0 < t.start + t.len && t.start < c.0 + c.1)
+    };
+    let (sure, open): (Vec<_>, Vec<_>) = out.into_iter().partition(|t| t.sure);
+    let mut out = Vec::new();
+    for t in sure {
+        if free(&certain, &t) {
+            certain.push((t.start, t.len));
+            out.push(t)
+        }
+    }
+    out.extend(open.into_iter().filter(|t| free(&certain, t)));
     out
 }
 
@@ -534,7 +828,7 @@ pub fn mistyped(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{annotate::annotate, types::RawLine};
+    use crate::annotate::annotate;
 
     fn read(text: &str, roman: &str) -> Vec<String> {
         let raw = RawLyrics {
@@ -572,6 +866,10 @@ mod tests {
         );
         assert_eq!(read("明日を待つ", "a su o ma tsu"), ["明日=あす", "待=ま"]);
         assert_eq!(read("Blue 空へ", "Blue so ra e"), ["空=そら"]);
+        assert_eq!(
+            read("この能力が光る", "ko no chi ka ra ga hi ka ru"),
+            ["能力=ちから", "光=ひか"]
+        );
         assert_eq!(read("我を呼ぶ", "wa re wo yo bu"), ["我=われ", "呼=よ"]);
         // Long vowels that are left out are no other reading.
         assert_eq!(
@@ -600,6 +898,80 @@ mod tests {
             ),
             (0, 0)
         );
+    }
+
+    #[test]
+    fn a_site_that_reads_by_machine_only_suggests() {
+        let of = |origin, text: &str, roman: &str| RawLyrics {
+            origin,
+            lines: vec![RawLine { roman: Some(roman.into()), ..RawLine::text(text) }],
+            ..Default::default()
+        };
+        let kana = |raws: &[RawLyrics]| {
+            let mut l = raws[0].to_lines();
+            annotate(&mut l, Lang::Ja, None);
+            let told: Vec<_> = suggested(&l, Lang::Ja, raws)
+                .into_iter()
+                .map(|s| (s.start, s.len, s.kana))
+                .collect();
+            read_from(&mut l, Lang::Ja, raws);
+            let read: Vec<_> = l[0].tokens.iter().filter_map(|t| t.ruby.clone()).collect();
+            (read.join(" "), told)
+        };
+        let (text, roman) = ("静かな宴の水", "shi zu ka na e n no mi zu");
+        let machine = of(LyricOrigin::Kugou, text, roman);
+        assert_eq!(
+            kana(std::slice::from_ref(&machine)),
+            ("しず うたげ みず".into(), vec![(3, 1, "えん".into())])
+        );
+        // Nobody takes さだめ from a table.
+        let known = of(LyricOrigin::Kugou, "運命の水", "sa da me no mi zu");
+        assert_eq!(kana(&[known]), ("さだめ みず".into(), vec![]));
+        let voiced = of(LyricOrigin::Kugou, "白い桜の水", "shi ro i za ku ra no mi zu");
+        assert_eq!(kana(&[voiced]), ("しろ ざくら みず".into(), vec![]));
+        // A person overrules it.
+        let person = of(LyricOrigin::Netease, text, "shi zu ka na u ta ge no mi zu");
+        assert_eq!(kana(&[machine, person]), ("しず うたげ みず".into(), vec![]));
+    }
+
+    #[test]
+    fn readings_over_the_words_of_any_source_count() {
+        let mut other =
+            RawLyrics { lines: vec![RawLine::text("古い宴の夢")], ..Default::default() };
+        other.lines[0].rubies =
+            vec![crate::types::RubySpan { start: 2, len: 1, reading: "えん".into() }];
+        let ours =
+            RawLyrics { lines: vec![RawLine::text("古い宴の夢")], ..Default::default() };
+        let mut l = ours.to_lines();
+        annotate(&mut l, Lang::Ja, None);
+        assert_eq!(read_from(&mut l, Lang::Ja, &[ours.clone(), other.clone()]), 1);
+        assert_eq!(l[0].tokens[2].ruby.as_deref(), Some("えん"));
+        assert_eq!(known(&l, Lang::Ja, &[ours, other]), [(0, 2, 1)]);
+    }
+
+    #[test]
+    fn sources_that_do_not_agree_leave_it_to_the_recording() {
+        let of = |origin, roman: &str| RawLyrics {
+            origin,
+            lines: vec![RawLine { roman: Some(roman.into()), ..RawLine::text("宴の水を") }],
+            ..Default::default()
+        };
+        let (a, b, c) = (
+            of(LyricOrigin::Netease, "e n no mi zu wo"),
+            of(LyricOrigin::Amll, "u ta ge no mi zu wo"),
+            of(LyricOrigin::Qq, "e n no mi zu wo"),
+        );
+        let ask = |raws: &[RawLyrics]| {
+            let mut l = raws[0].to_lines();
+            annotate(&mut l, Lang::Ja, None);
+            let s: Vec<_> =
+                suggested(&l, Lang::Ja, raws).into_iter().map(|s| (s.kana, s.most)).collect();
+            let open = !known(&l, Lang::Ja, raws).iter().any(|k| k.1 == 0);
+            (read_from(&mut l, Lang::Ja, raws), s, open)
+        };
+        assert_eq!(ask(std::slice::from_ref(&a)), (1, vec![], false));
+        assert_eq!(ask(&[a.clone(), b.clone()]), (0, vec![("えん".into(), false)], true));
+        assert_eq!(ask(&[a, b, c]), (0, vec![("えん".into(), true)], true));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 /**
  * Demo data for the maintenance endpoints. URL options: ?toolfail (update fails), ?tooluser
  * (user-specified yt-dlp), ?busy (the Python environment is in use), ?hardware, ?software, ?silent
- * (the host's monitoring method), ?nocopies, ?same, ?noyou, ?badfile, ?newer (backup).
+ * (the host's monitoring method), ?nodisk, ?fixedfolder (model folder), ?nocopies, ?same, ?noyou, ?badfile, ?newer (backup).
  */
 import {
   ApiFail,
@@ -12,6 +12,7 @@ import {
   type AudioStatus,
   type Cookies,
   type ErrorCode,
+  type ModelFolder,
   type StorageUse,
   type ToolInfo,
 } from '@/lib/api';
@@ -33,6 +34,16 @@ const yt: ToolInfo = {
   updating: null,
   error: null,
 };
+const folder: ModelFolder = {
+  path: 'C:\\Users\\Owen\\AppData\\Local\\karaoke',
+  default_path: 'C:\\Users\\Owen\\AppData\\Local\\karaoke',
+  fixed: flag('fixedfolder'),
+  missing: false,
+  free_bytes: 38.6 * GB,
+  moving: null,
+  error: null,
+};
+if (flag('nodisk')) Object.assign(folder, { path: 'E:\\KeyUp', missing: true, free_bytes: null });
 const cookies: Cookies[] = [
   {
     platform: 'youtube',
@@ -219,6 +230,38 @@ export async function mockUpkeep(
   if (p === '/tools/yt-dlp/rollback') {
     [yt.version, yt.previous] = [yt.previous, yt.version];
     return [structuredClone(yt)];
+  }
+  if (p === '/models/folder/check') {
+    const { path } = body as { path: string };
+    if (!/^([a-z]:[\\/]|\/)/i.test(path)) throw fail('invalid_input');
+    const to = /^.:.?$/.test(path) ? `${path.slice(0, 2)}\\KeyUp` : path;
+    const free = (/^c/i.test(to) ? 38.6 : /^f/i.test(to) ? 9 : 812) * GB,
+      bytes = to === folder.path || location.pathname === '/setup' ? 0 : 14.8 * GB;
+    return { path: to, bytes, free_bytes: free, fits: bytes < free };
+  }
+  if (p === '/models/folder') {
+    if (method === 'DELETE') {
+      folder.moving = null;
+      return undefined;
+    }
+    if (method === 'PUT') {
+      const to = (body as { path: string | null }).path ?? folder.default_path;
+      folder.moving = { path: to, progress: 0, cleaning: false };
+      const end = () =>
+        Object.assign(folder, { path: to, free_bytes: 797 * GB, moving: null, missing: false });
+      if (location.pathname === '/setup') end();
+      else {
+        const step = setInterval(() => {
+          if (!folder.moving) return clearInterval(step);
+          folder.moving.progress = Math.min(1, folder.moving.progress + 0.04);
+          if (folder.moving.cleaning) {
+            clearInterval(step);
+            end();
+          } else folder.moving.cleaning = folder.moving.progress >= 1;
+        }, 400);
+      }
+    }
+    return structuredClone(folder);
   }
   if (p === '/storage') {
     await new Promise((r) => setTimeout(r, 600));

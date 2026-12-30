@@ -170,19 +170,21 @@ document.getElementById('go')!.onclick = async () => {
       g.gain.setValueAtTime(0, at + 0.06);
     }, 25);
   }
+  const beats = singing.includes(me) && q.get('real') === null;
+  if (beats) navigator.mediaDevices.getUserMedia = async () => dest.stream;
   const hook = {
     setPlaybackDelay: (ms: number) => {
       delay = ms;
     },
     position: () => wall() - delay - AT,
     audio: () => ({ context: ctx, destination: out as AudioNode }),
+    micStream: () => (beats ? dest.stream : null),
   };
   if (me.startsWith('ph')) await rtc.startPhoneMic();
   else {
     rtc.openStage(hook);
     if (!phoneTest) rtc.joinCall();
   }
-  if (singing.includes(me) && q.get('real') === null) rtc.useStream(dest.stream);
   // Phone microphones are not played by default, so connect straight to the detector.
   if (phoneTest && !me.startsWith('ph')) {
     let on = false;

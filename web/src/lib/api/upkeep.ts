@@ -37,6 +37,26 @@ export type StorageUse = {
   library_free: number | null;
   data_free: number | null;
 };
+export type ModelFolder = {
+  path: string;
+  default_path: string;
+  /** Set by an argument or environment variable */
+  fixed: boolean;
+  /** Such as when the external disk is not connected */
+  missing: boolean;
+  free_bytes: number | null;
+  /** `cleaning`: everything is there already, and the old files are being deleted. */
+  moving: { path: string; progress: number; cleaning: boolean } | null;
+  /** Why the last move did not work */
+  error: ApiError | null;
+};
+export type FolderCheck = {
+  /** The folder that will be used, which may be a new one inside the given one */
+  path: string;
+  bytes: number;
+  free_bytes: number | null;
+  fits: boolean;
+};
 export type TokenScope = 'read' | 'control';
 export type ApiToken = {
   id: string;

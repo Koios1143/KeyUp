@@ -191,8 +191,13 @@ impl LyricsService {
     /// Asks every source at the same time. Never fails as a whole: look at `providers` for
     /// what went wrong.
     pub async fn search_all(&self, query: &SongQuery) -> SearchReport {
+        self.search_some(query, &[]).await
+    }
+    /// The same with only these sources; all if there are none.
+    pub async fn search_some(&self, query: &SongQuery, only: &[LyricOrigin]) -> SearchReport {
         let ranker = Ranker::new(query);
-        let results = join_all(self.providers.iter().map(|g| async {
+        let asked = |g: &&Guarded| only.is_empty() || only.contains(&g.provider.origin());
+        let results = join_all(self.providers.iter().filter(asked).map(|g| async {
             let t = Instant::now();
             // The AMLL index download is larger than a search.
             let limit = if g.provider.origin() == LyricOrigin::Amll {

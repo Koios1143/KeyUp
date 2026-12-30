@@ -565,7 +565,7 @@ impl LyricsPort for Lyrics {
             exact: q.exact,
             ..SongQuery::new(&q.title, &q.artist)
         };
-        let r = tokio::select! { _ = cancel.cancelled() => return Err(PipelineError::cancelled()), r = s.search_all(&query) => r };
+        let r = tokio::select! { _ = cancel.cancelled() => return Err(PipelineError::cancelled()), r = s.search_some(&query, &q.only) => r };
         let all_failed = !r.providers.is_empty() && r.providers.iter().all(|p| p.error.is_some());
         let errors =
             r.providers.iter().filter_map(|p| Some((p.origin, p.error.as_ref()?.code))).collect();
@@ -722,8 +722,9 @@ impl LyricsPort for Lyrics {
         lines: &[Line],
         lang: Lang,
         kept: &[(usize, usize, usize)],
+        sheets: &[Sheet],
     ) -> Vec<ReadingChoice> {
-        sung::choices(lines, lang, kept)
+        sung::choices(lines, lang, kept, &romaji::suggested(lines, lang, &raws(sheets)))
     }
     fn given(&self, sheet: &Sheet, lines: &[Line]) -> Vec<(usize, usize, usize)> {
         raw(sheet).map(|r| sung::given(&r, lines)).unwrap_or_default()
@@ -749,8 +750,28 @@ impl LyricsPort for Lyrics {
         choices: &[ReadingChoice],
         by: &[Vec<Judged>],
     ) -> usize {
+        let decided = sung::decide_all(choices, by);
+        for ((c, by), d) in choices.iter().zip(by).zip(&decided) {
+            let of = |i: usize| {
+                let s: Vec<_> = by
+                    .iter()
+                    .filter_map(|j| Some((j.scores.get(i)? - j.scores.first()?, *j.fit.get(i)?)))
+                    .collect();
+                (c.readings[i].kana.as_str(), s)
+            };
+            let sum = |i: &usize| of(*i).1.iter().map(|s| s.0).sum::<f32>();
+            let best = (1..c.readings.len()).max_by(|a, b| sum(a).total_cmp(&sum(b)));
+            tracing::debug!(
+                line = c.line,
+                word = c.surface,
+                now = c.readings[0].kana,
+                best = ?best.map(of),
+                picked = d.is_some(),
+                "readings"
+            );
+        }
         let picks: Vec<_> =
-            choices.iter().zip(by).filter_map(|(c, by)| Some((c, sung::decide(c, by)?))).collect();
+            choices.iter().zip(decided).filter_map(|(c, d)| Some((c, d?))).collect();
         sung::apply(lines, lang, &picks);
         picks.len()
     }
@@ -770,11 +791,14 @@ impl Stack {
     /// Must run inside a Tokio runtime. Downloads nothing; tools and models arrive when first
     /// needed. `engine` replaces the models, for tests.
     pub async fn open(data_dir: &Path, models_dir: &Path, settings: &AppSettings) -> Result<Self> {
+        Self::open_at(WorkerPaths::new(data_dir, models_dir), settings).await
+    }
+    pub async fn open_at(paths: WorkerPaths, settings: &AppSettings) -> Result<Self> {
+        let data_dir = &paths.data_dir.clone();
         let tools = Tools::new(
             data_dir.join("tools"),
             ToolsOptions { proxy: settings.import.proxy.clone(), ..Default::default() },
         )?;
-        let provider = Arc::new(MediaTools(tools.clone()));
         let root = if settings.library_path.trim().is_empty() {
             data_dir.join("library")
         } else {
@@ -783,18 +807,7 @@ impl Stack {
         let library = tokio::task::spawn_blocking(move || Library::open(root))
             .await
             .map_err(|e| PipelineError::internal(e.to_string()))??;
-        let hw = kara_ml::detect_hardware(models_dir).await;
-        let models = ModelStore::open(models_dir)?;
-        let native = Self::native(&models, &provider);
-        let engine = Arc::new(Router::new(
-            &settings.models,
-            hw,
-            WorkerPaths::new(data_dir, models_dir),
-            models.clone(),
-            GpuGate::new(GateConfig::default()),
-            provider,
-            native,
-        ));
+        let (models, engine) = Self::engines(paths, settings, &tools).await?;
         let media = Arc::new(
             Media::new(tools.clone(), MediaCache::open(data_dir.join("cache"))?)
                 .cookies(data_dir.join("cookies"))
@@ -814,6 +827,21 @@ impl Stack {
             engine.clone(),
         )?;
         Ok(Self { tools, media, models, engine, pipeline })
+    }
+    /// Loads nothing yet.
+    pub async fn engines(
+        paths: WorkerPaths,
+        settings: &AppSettings,
+        tools: &Tools,
+    ) -> Result<(Arc<ModelStore>, Arc<Router>)> {
+        let provider = Arc::new(MediaTools(tools.clone()));
+        let hw = kara_ml::detect_hardware(&paths.models_dir).await;
+        let models = ModelStore::open(&paths.models_dir)?;
+        let native = Self::native(&models, &provider);
+        let gate = GpuGate::new(GateConfig::default());
+        let engine =
+            Router::new(&settings.models, hw, paths, models.clone(), gate, provider, native);
+        Ok((models, Arc::new(engine)))
     }
     #[cfg(feature = "native")]
     fn native(models: &Arc<ModelStore>, tools: &Arc<MediaTools>) -> Option<Arc<dyn MlEngine>> {

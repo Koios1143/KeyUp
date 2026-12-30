@@ -1393,9 +1393,9 @@ export class Stage {
         )
           void e.setMics(this.micOpts);
       };
-    if ((p?.state === 'granted' || rtc.mic === 'on') && this.engine === e)
-      // Some browsers answer "prompt" every time, but a call with the microphone already open means
-      // it is allowed.
+    if ((p?.state === 'granted' || rtc.allowed) && this.engine === e)
+      // Some browsers answer "prompt" every time, but a microphone that was open in the call or on
+      // the previous stage means it is allowed.
       await e.setMics(this.micOpts);
   }
   /**

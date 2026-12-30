@@ -48,6 +48,10 @@ pub const OPS: &[Op] = ops! {
     post "/models/plan" member "Download list: models, tools and Python environment needed for the given tier and languages, including installed ones. Fields not given use the current settings" [] "PlanRequest" => "DownloadPlan";
     post "/models/install" owner "Download items in the list in the background, only the listed ids" [] "{ids}" => "DownloadPlan";
     post "/models/python-env/repair" owner "Delete and reinstall the Python environment; progress is under python-env in the list. Returns conflict while a song is being processed or during installation" [] "" => "DownloadPlan";
+    get "/models/folder" owner "Folder of the models and the Python environment, free space, and the progress while they are being moved" [] "" => "{path,default_path,fixed,missing,free_bytes?,moving?,error?}";
+    post "/models/folder/check" owner "What moving to a folder would do: the folder that will be used, bytes to move and whether they fit. null is the default folder" [] "{path?}" => "{path,bytes,free_bytes?,fits}";
+    put "/models/folder" owner "Move the models and the Python environment to another folder in the background. Returns conflict while something is being downloaded" [] "{path?}" => "{path,default_path,fixed,missing,free_bytes?,moving?,error?}";
+    delete "/models/folder" owner "Stop moving; everything stays in the old folder" [] "" => "204";
     get "/models/options" member "Processing methods this host can choose, with reasons" [] "" => "ModelOptions";
     get "/models/tiers" member "Models used by each tier and their total size" [] "" => "object";
     get "/tools" owner "Standalone tools and their versions; with check=true, look for new versions" ["check"] "" => "object";
