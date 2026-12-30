@@ -295,7 +295,7 @@ export default {
     share: '共有',
     ranking: 'ランキング',
     play: '録音を再生',
-    pause: '録音を一時停止',
+    pause: '再生を一時停止',
     play_line: 'このフレーズを再生',
     practice: 'このフレーズを練習',
     record_failed: '録音を再生できません',

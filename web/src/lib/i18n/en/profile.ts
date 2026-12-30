@@ -297,7 +297,7 @@ export default {
     share: 'Share',
     ranking: 'Leaderboard',
     play: 'Play recording',
-    pause: 'Pause recording',
+    pause: 'Pause playback',
     play_line: 'Play this line',
     practice: 'Practice this line',
     record_failed: 'Can’t play the recording',

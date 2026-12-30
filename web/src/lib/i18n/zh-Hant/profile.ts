@@ -287,7 +287,7 @@ export default {
     share: '分享',
     ranking: '排行',
     play: '播放錄音',
-    pause: '暫停錄音',
+    pause: '暫停播放',
     play_line: '播放這一句',
     practice: '練習這一句',
     record_failed: '無法播放錄音',

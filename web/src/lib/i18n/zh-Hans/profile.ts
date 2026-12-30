@@ -289,7 +289,7 @@ export default {
     share: '分享',
     ranking: '排行',
     play: '播放录音',
-    pause: '暂停录音',
+    pause: '暂停播放',
     play_line: '播放这一句',
     practice: '练习这一句',
     record_failed: '无法播放录音',
