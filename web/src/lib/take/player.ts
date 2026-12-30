@@ -3,6 +3,8 @@
  * decoded separately, with volumes and timing adjustable at any time. Exported audio is mixed by
  * the server; the same rules are used here, so it sounds the same.
  */
+import { rtc } from '@/lib/rtc';
+import { playback } from '@/lib/state/speaker';
 import { quiet } from '@/lib/state/where.svelte';
 import { stemUrl, voiceUrl, type StemKind } from '@/lib/api';
 import { ApiFail } from '@/lib/api/client';
@@ -25,6 +27,8 @@ type Live = { sources: AudioBufferSourceNode[]; level: GainNode; env: GainNode; 
 const EDGE = 0.15;
 /** Preparation time before playback starts, so all tracks start at the same instant. */
 const AHEAD = 0.06;
+/** How long the browser may take to allow sound, in milliseconds. */
+const ALLOW = 1500;
 
 /** Keep only the parts that will sound. */
 export function cut(
@@ -103,6 +107,7 @@ export class TakePlayer {
   private gone = false;
   private want = false;
   private end: ReturnType<typeof setTimeout> | undefined;
+  private allow: ReturnType<typeof setTimeout> | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private missing = new Set<string>();
   private stopAt: number | null = null;
@@ -219,6 +224,7 @@ export class TakePlayer {
         for (const j of this.jobs.values()) j.stop.abort();
         this.jobs.clear();
         this.want = false;
+        playback(false);
         this.set({ error: e, waiting: false });
         return;
       }
@@ -238,14 +244,15 @@ export class TakePlayer {
       ready: !left.length,
       ...(left.length ? {} : { error: null }),
     });
-    if (!left.length && this.want) {
+    if (!left.length && this.want && this.ctx?.state === 'running') {
       this.want = false;
       this.begin();
     }
   }
   /**
    * Must be called at the moment the button is pressed, or phones will not allow sound. If not
-   * loaded yet, starts automatically after loading.
+   * loaded yet, starts automatically after loading. When the browser does not allow sound, it goes
+   * back to not playing, and the next press starts it.
    */
   private hush = () => this.pause();
   play(at?: number, stopAt: number | null = null) {
@@ -255,10 +262,18 @@ export class TakePlayer {
     if (at !== undefined) this.from = Math.max(0, at);
     this.stopAt = stopAt;
     if (!this.ctx) this.open();
-    void this.ctx!.resume().catch(() => {});
+    playback(rtc.mic === 'off');
     this.set({ error: null });
     this.want = true;
     this.set({ waiting: true });
+    void this.ctx!.resume().then(
+      () => this.report(),
+      () => {},
+    );
+    clearTimeout(this.allow);
+    this.allow = setTimeout(() => {
+      if (this.want && this.ctx?.state !== 'running') this.pause();
+    }, ALLOW);
     this.load();
   }
   private open() {
@@ -349,6 +364,7 @@ export class TakePlayer {
   private finish(at: number) {
     this.halt();
     this.from = at;
+    playback(false);
     this.set({ playing: false });
   }
   /**
@@ -509,6 +525,8 @@ export class TakePlayer {
   }
   pause() {
     quiet.done(this.hush);
+    playback(false);
+    clearTimeout(this.allow);
     this.want = false;
     if (this.state.playing) this.halt();
     this.set({ playing: false, waiting: false });
@@ -534,7 +552,9 @@ export class TakePlayer {
     this.want = false;
     if (this.state.playing) this.halt();
     this.gone = true;
+    playback(false);
     clearTimeout(this.end);
+    clearTimeout(this.allow);
     for (const j of this.jobs.values()) j.stop.abort();
     this.jobs.clear();
     this.tracks.clear();
