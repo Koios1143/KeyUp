@@ -411,10 +411,12 @@ export default {
     redo: {
       text: '只重做選取的步驟，其他內容保留。',
       warn: '會取代你手動修改過的對時或音高。',
+      warn_lyrics: '會取代歌詞與對時，包含你選擇或修改過的內容。',
       start: '開始處理',
       started: '已開始重新處理',
       view: '查看進度',
       separate: '重新分離人聲與伴奏',
+      lyrics: '重新搜尋歌詞並對時',
       align: '重新逐字對時',
       melody: '重新產生音高譜',
     },

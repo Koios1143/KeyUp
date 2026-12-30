@@ -772,6 +772,14 @@ async fn reprocess_and_other_lyrics() {
     assert_eq!(line_text(&r.p.library().chart(&id).unwrap().lines[0]), "my own text");
     assert_eq!(r.script.count("separate"), 1);
     assert!(r.p.apply_lyrics(&id, LyricsChoice::Text { text: " \n".into() }, None).is_err());
+
+    // A new search leaves the choice behind and times what it finds, without separating again.
+    let j = r.end(&r.p.reprocess(&id, &[Stage::Lyrics], None).unwrap().id).await;
+    assert_eq!(done(&j), [Stage::Lyrics, Stage::Verify, Stage::Align, Stage::Package]);
+    let first = r.p.library().chart(&id).unwrap();
+    assert!(line_text(&first.lines[0]) != "my own text" && !first.notes.is_empty());
+    assert!(only_song(&r).quality.origin != LyricOrigin::User);
+    assert_eq!(r.script.count("separate"), 1);
 }
 
 #[tokio::test]

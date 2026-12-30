@@ -8,6 +8,7 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ### Added
 - Choose where the models are kept, for example on another drive: during the first setup, or later in Settings → Models. Models that are already downloaded and the Python environment move along.
+- Search the lyrics of a song in the library again: Reprocess on the page of the song.
 
 ### Fixed
 - Lyrics no longer run ahead after a pause in the middle of a line when the lyrics source left that pause out.
@@ -17,7 +18,7 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 - The line with the title and artist above the lyrics is no longer shown as something to sing.
 - Lyrics sources that refused to answer are asked again when none of the lyrics that were found fit the recording.
 
-For songs that are already in the library, make the lyrics again.
+For songs that are already in the library, open the song, choose Reprocess and then "Search lyrics again and time them".
 
 ## [0.3.3] - 2026-12-29
 
