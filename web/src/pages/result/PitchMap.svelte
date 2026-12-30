@@ -1,10 +1,12 @@
 <script lang="ts">
-  import { ChevronLeft, ChevronRight } from '@lucide/svelte';
+  import { ChevronLeft, ChevronRight, LocateFixed } from '@lucide/svelte';
+  import { untrack } from 'svelte';
   import type { Chart, Part, ScoreResult } from '@/lib/api';
   import { t } from '@/lib/i18n';
   import { glide } from '@/lib/ui/motion';
   import { distance } from '@/lib/ui/card/color';
   import { skin } from '@/lib/state/skin.svelte';
+  import Button from '@/lib/ui/Button.svelte';
   import IconButton from '@/lib/ui/IconButton.svelte';
   import Slider from '@/lib/ui/Slider.svelte';
   import { clock } from '@/lib/ui/format';
@@ -45,7 +47,9 @@
     H = $state(300),
     left = $state(0),
     zoom = $state(0.11),
-    font = $state(0);
+    font = $state(0),
+    /** Whether the view goes along with the playback; moving the view by hand turns it off */
+    along = $state(true);
   const words = $derived(hasWords(chart));
   const pitched = $derived(
     chart.notes.filter((n) => words(n) && !(n.line != null && chart.lines[n.line]?.spoken)),
@@ -86,6 +90,21 @@
       .then(() => font++);
     return () => o.disconnect();
   });
+  /** Where the last jump put the view. Scrolling to any other place was done by hand. */
+  let put = 0;
+  function jump(to: number) {
+    if (!box) return;
+    box.scrollTo({ left: to, behavior: 'instant' });
+    put = box.scrollLeft;
+  }
+  function scrolled() {
+    left = box!.scrollLeft;
+    if (Math.abs(left - put) > 1) along = false;
+  }
+  /** Go back to the playback position and along with it. */
+  export function follow() {
+    along = true;
+  }
   /** Move a given time to the middle of the view. */
   export function show(ms: number, smooth = true) {
     box?.scrollTo({ left: ms * zoom - W / 2, behavior: smooth ? glide() : 'instant' });
@@ -97,26 +116,27 @@
     placed = true;
     const ms = rows[0].line.start_ms;
     requestAnimationFrame(() => {
-      if (!selected)
-        box?.scrollTo({ left: ms * zoom - Math.min(40, W * 0.06), behavior: 'instant' });
+      if (!selected) jump(ms * zoom - Math.min(40, W * 0.06));
     });
   });
   $effect(() => {
     const r = rows.find((x) => x.line.id === selected);
-    if (r) show((r.line.start_ms + r.line.end_ms) / 2);
+    if (r) untrack(() => show((r.line.start_ms + r.line.end_ms) / 2));
   });
+  // Reads the view without depending on it: scrolling must not bring the view back.
   $effect(() => {
-    if (playhead !== null && box) {
-      const x = playhead * zoom - left;
-      if (x < 0 || x > W * 0.8)
-        box.scrollTo({ left: playhead * zoom - W * 0.2, behavior: 'instant' });
-    }
+    if (playhead === null || !along) return;
+    const at = playhead;
+    untrack(() => {
+      const x = at * zoom - left;
+      if (x < 0 || x > W * 0.8) jump(at * zoom - W * 0.2);
+    });
   });
   function setZoom(z: number, at = W / 2) {
     const v = Math.min(0.4, Math.max(minZoom, z)),
       ms = (left + at) / zoom;
     zoom = v;
-    requestAnimationFrame(() => box?.scrollTo({ left: ms * v - at, behavior: 'instant' }));
+    requestAnimationFrame(() => jump(ms * v - at));
   }
 
   function fit(c: HTMLCanvasElement, w: number, h: number) {
@@ -321,7 +341,9 @@
       </span><span><i class="v o"></i>{t('profile.result.off')}</span>{/if}
   </p>
   <div class="z">
-    <IconButton label={t('profile.result.prev')} onclick={() => step(-1)}>
+    {#if playhead !== null && !along}<Button variant="ghost" onclick={follow}>
+        <LocateFixed size={18} />{t('profile.result.follow')}
+      </Button>{/if}<IconButton label={t('profile.result.prev')} onclick={() => step(-1)}>
       <ChevronLeft />
     </IconButton><IconButton label={t('profile.result.next')} onclick={() => step(1)}>
       <ChevronRight />
@@ -346,7 +368,7 @@
   tabindex="0"
   role="region"
   aria-label={t('profile.result.map_label')}
-  onscroll={() => (left = box!.scrollLeft)}
+  onscroll={scrolled}
   onpointerdown={pointer}
   onpointermove={pointer}
   onpointerup={pointer}
@@ -411,8 +433,12 @@
     display: flex;
     align-items: center;
   }
+  .z > :global(button) {
+    flex: none;
+  }
   .s {
     width: 150px;
+    min-width: 60px;
     margin-left: 10px;
   }
   .map {

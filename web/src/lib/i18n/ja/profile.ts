@@ -324,6 +324,7 @@ export default {
     voice: '自分の歌声',
     voice_of: '{name}の歌声',
     off: '半音以上のずれ',
+    follow: '再生位置に戻る',
     zoom: '拡大・縮小',
     prev: '前のフレーズ',
     next: '次のフレーズ',

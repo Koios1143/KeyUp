@@ -318,6 +318,7 @@ export default {
     voice: '你的歌声',
     voice_of: '{name}的歌声',
     off: '偏离超过 1 个半音',
+    follow: '回到播放位置',
     zoom: '缩放',
     prev: '上一句',
     next: '下一句',

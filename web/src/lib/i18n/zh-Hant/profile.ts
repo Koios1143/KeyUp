@@ -316,6 +316,7 @@ export default {
     voice: '你的歌聲',
     voice_of: '{name}的歌聲',
     off: '偏離超過 1 個半音',
+    follow: '回到播放位置',
     zoom: '縮放',
     prev: '上一句',
     next: '下一句',
