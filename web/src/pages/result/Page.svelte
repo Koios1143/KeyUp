@@ -321,15 +321,21 @@
   function toggle() {
     if (take) {
       if (live || busy) take.player.pause();
-      else take.player.play();
+      else {
+        map?.follow();
+        take.player.play();
+      }
       return;
     }
     if (!audio) return;
     stopAt = null;
-    if (audio.paused) audio.play().catch(fail);
-    else audio.pause();
+    if (audio.paused) {
+      map?.follow();
+      audio.play().catch(fail);
+    } else audio.pause();
   }
   function playLine(r: Row) {
+    map?.follow();
     if (take) {
       take.player.play(Math.max(0, r.line.start_ms - 400), r.line.end_ms + 300);
       return;

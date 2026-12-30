@@ -326,6 +326,7 @@ export default {
     voice: 'Your voice',
     voice_of: '{name}’s voice',
     off: 'Over 1 semitone off',
+    follow: 'Back to playback',
     zoom: 'Zoom',
     prev: 'Previous line',
     next: 'Next line',
