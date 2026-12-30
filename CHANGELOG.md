@@ -4,6 +4,8 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-31
+
 ### Changed
 - Result page: select a line to play the recording from there on; play and pause stay at the bottom of the page ([#23], [@Koios1143]).
 
