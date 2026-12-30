@@ -10,7 +10,7 @@
     Trash2,
     Trophy,
   } from '@lucide/svelte';
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import {
     api,
     ApiFail,
@@ -408,11 +408,17 @@
       ? t('profile.result.on_time')
       : t(n > 0 ? 'profile.result.late' : 'profile.result.early', { n: Math.abs(n) });
   };
+  /** The pitch map and the selected line, just above the player. */
+  async function toMap() {
+    // The details of the line can make the section taller.
+    await tick();
+    document.getElementById('map')?.scrollIntoView({ behavior: glide(), block: 'end' });
+  }
   let techAt = 0;
   function jump(at: number[]) {
     const ms = at[techAt++ % at.length];
     map?.show(ms);
-    document.getElementById('map')?.scrollIntoView({ behavior: glide(), block: 'center' });
+    void toMap();
   }
   /**
    * With a recording, a line plays from there. Looking through the lines with the previous and next
@@ -423,11 +429,10 @@
     if (hear && ready && (!step || live || busy)) playFrom(r);
     else map?.show((r.line.start_ms + r.line.end_ms) / 2);
   }
-  /** Without a recording, the list shows the line in the pitch map. */
+  /** The list also brings the pitch map into view. */
   function pickInList(r: Row) {
     pick(r);
-    if (!hear)
-      document.getElementById('map')?.scrollIntoView({ behavior: glide(), block: 'center' });
+    void toMap();
   }
 </script>
 
@@ -742,6 +747,9 @@
   }
   .wide {
     padding-inline: var(--gut);
+  }
+  #map {
+    scroll-margin-bottom: calc(var(--bar-h) + 94px);
   }
   .bg {
     position: absolute;
@@ -1091,6 +1099,9 @@
     }
     .bg {
       height: 420px;
+    }
+    #map {
+      scroll-margin-bottom: calc(var(--bar-h) + 162px + env(safe-area-inset-bottom));
     }
     .player {
       bottom: calc(var(--bar-h) + 84px + env(safe-area-inset-bottom));
