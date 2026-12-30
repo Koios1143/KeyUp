@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { Chart, Note, Performance, ScoreResult } from '@/lib/api/types';
 import { block, SHARE_SIZE, shareLayout, wrap, type Box, type ShareKind } from './share';
-import { attempts, countTechniques, foldTrace, pitchSpan, rowAt, rows, signed } from './view';
+import {
+  attempts,
+  countTechniques,
+  foldTrace,
+  lineAt,
+  pitchSpan,
+  rowAt,
+  rows,
+  signed,
+} from './view';
 
 const line = (id: string, s: number, e: number) => ({
     id,
@@ -27,6 +36,15 @@ describe('result view', () => {
     expect(rowAt(r, 500)?.n).toBe(1);
     expect(rowAt(r, 1900)?.n).toBe(2);
     expect(rowAt(r, 9000)).toBeNull();
+  });
+  it('finds the line being sung, the later one where two overlap', () => {
+    expect(lineAt(r, 500)?.text).toBe('a');
+    expect(lineAt(r, 1500)).toBeNull();
+    const [a] = r,
+      b = { ...a, text: 'over', line: line('over', 800, 1800) } as (typeof r)[number];
+    expect(lineAt([a, b], 700)?.text).toBe('a');
+    expect(lineAt([a, b], 900)?.text).toBe('over');
+    expect(lineAt([b, a], 900)?.text).toBe('over');
   });
   it('folds octaves per line and keeps silence', () => {
     const t = [...Array(50).fill(4800), ...Array(50).fill(0), ...Array(50).fill(6210)],
