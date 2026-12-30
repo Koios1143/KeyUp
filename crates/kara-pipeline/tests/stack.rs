@@ -72,6 +72,8 @@ async fn imports_a_file_into_the_chosen_library() {
         duration_ms: None,
         shown_title: None,
         keep: None,
+        duet: None,
+        again: false,
     };
     let id = p.submit(req, None).unwrap().id;
     let job = tokio::time::timeout(Duration::from_secs(90), async {

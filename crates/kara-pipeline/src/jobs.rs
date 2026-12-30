@@ -543,6 +543,8 @@ mod tests {
             duration_ms: None,
             shown_title: None,
             keep: None,
+            duet: None,
+            again: false,
         };
         let mut r = JobRecord::new(
             JobKind::Import { request, input: MediaInput::Url("https://x".into()) },

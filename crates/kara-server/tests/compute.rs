@@ -1,7 +1,7 @@
 //! Compute host: two servers communicating through a connection that can be cut.
 mod common;
 use common::*;
-use kara_core::{Platform, Role, Song, SourceRef};
+use kara_core::{Asset, ImportMode, PACKAGE_VERSION, Platform, Readiness, Role, Song, SourceRef};
 use kara_server::library;
 use reqwest::Method;
 use serde_json::{Value, json};
@@ -574,6 +574,107 @@ async fn jobs_run_on_the_other_computer_and_survive_a_dropped_connection() {
     );
     p.home.stop().await;
     p.away.stop().await;
+}
+
+/// Puts a finished simple song with its recording into the library of `s`.
+async fn simple(s: &Server, id: &str, title: &str) -> Song {
+    let lib = s.dir.join("library");
+    let (from, d) = (lib.join("demo-01"), lib.join(id));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::copy(from.join("original.flac"), d.join("original.flac")).unwrap();
+    let mut x: Song = library::read_json(&from.join("song.json")).unwrap().unwrap();
+    let bytes = std::fs::metadata(d.join("original.flac")).unwrap().len() as f64;
+    let original =
+        Asset { path: "original.flac".into(), mime: "audio/flac".into(), bytes, gain_db: 0.0 };
+    x.stems = [("original".to_string(), original)].into();
+    (x.id, x.title, x.artist, x.mode) = (id.into(), title.into(), "Me".into(), ImportMode::Simple);
+    (x.video, x.cover, x.play_count, x.tags) = (None, None, 3, vec!["mine".into()]);
+    x.readiness = Readiness { playable: true, ..Default::default() };
+    library::write_json(
+        &d.join("song.json"),
+        &library::SongFile { version: PACKAGE_VERSION, song: x.clone() },
+    )
+    .unwrap();
+    library::reindex(&s.app().db, &lib, id).await.unwrap();
+    x
+}
+fn all_stages() -> Value {
+    json!({"stages": ["separate", "transcribe", "verify", "align", "melody"]})
+}
+#[tokio::test]
+async fn songs_are_reprocessed_on_the_other_computer() {
+    let p = paired().await;
+    let old = simple(&p.away, "song-mine", "Again").await;
+    let redo = async || p.away.post("/songs/song-mine/reprocess", Some(&p.a), all_stages()).await;
+    // It waits for a computer that is away, and says so
+    p.link.set(false);
+    let (st, j) = redo().await;
+    assert_eq!((st.as_u16(), &j["song_id"]), (202, &json!("song-mine")), "{j}");
+    poll("waiting", &p.away, &job(&j), &p.a, |v| v["state"] == "waiting_for_host").await;
+    let (st, _) =
+        p.away.post(&format!("{}/retry", job(&j)), Some(&p.a), json!({"mode": "simple"})).await;
+    assert_eq!(st, 409, "it is simple already");
+    assert_eq!(redo().await.0, 409, "once at a time");
+    p.link.set(true);
+    p.away.post(&format!("{}/retry", job(&j)), Some(&p.a), Value::Null).await;
+    let v = poll("redone", &p.away, &job(&j), &p.a, |v| v["state"] == "done").await;
+    assert_eq!((&v["song_id"], &v["review"]), (&json!("song-mine"), &json!(null)));
+    let s = song(&p.away, &json!("song-mine")).await.unwrap();
+    assert!(s.mode == ImportMode::Full && s.readiness.stems && s.readiness.melody);
+    assert_eq!(
+        (&s.title, &s.artist, &s.tags, s.play_count, &s.source),
+        (&old.title, &old.artist, &old.tags, 3, &old.source)
+    );
+    // The other computer does not keep it
+    let there = p.home.get("/imports", Some(&p.h)).await.1;
+    let there = there.as_array().unwrap().iter().find(|j| j["title"] == "Again").unwrap();
+    assert!(song(&p.home, &there["song_id"]).await.unwrap().temporary);
+    assert_eq!(
+        p.away.get("/songs?limit=200", Some(&p.a)).await.1["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|x| x["title"] == "Again")
+            .count(),
+        1
+    );
+    // Without any models and any other computer there is nobody to do it
+    simple(&p.away, "song-mine", "Again").await;
+    p.away.call(Method::DELETE, "/compute/host", Some(&p.a), Value::Null).await;
+    p.away.call(Method::PATCH, "/settings", Some(&p.a), json!({"models": {"tier": "off"}})).await;
+    let (st, v) = redo().await;
+    assert!(!st.is_success() && v["code"] == "model_missing", "{st} {v}");
+    p.home.stop().await;
+    p.away.stop().await;
+}
+/// Room → song library → processing: the song passes through and leaves the copy there alone.
+#[tokio::test]
+async fn reprocessing_passes_through_another_computer() {
+    let (stage, store, worker) =
+        (start(Opts::default()).await, start(Opts::default()).await, start(Opts::default()).await);
+    for s in [&stage, &store, &worker] {
+        template(s);
+    }
+    let ((a, _), (h, _), (w, _)) = (stage.owner().await, store.owner().await, worker.owner().await);
+    let prefer = json!({"models": {"compute_host": {"prefer": true}}});
+    for (s, t, to, o) in [(&store, &h, &worker, &w), (&stage, &a, &store, &h)] {
+        let c = code(to, o).await;
+        let at = format!("127.0.0.1:{}", to.port);
+        assert_eq!(s.post("/compute/host", Some(t), json!({"url": at, "code": c})).await.0, 200);
+        s.call(Method::PATCH, "/settings", Some(t), prefer.clone()).await;
+    }
+    simple(&stage, "song-mine", "Relayed").await;
+    let theirs = simple(&store, "song-theirs", "Relayed").await;
+    let j = stage.post("/songs/song-mine/reprocess", Some(&a), all_stages()).await.1;
+    poll("relayed", &stage, &job(&j), &a, |v| v["state"] == "done").await;
+    let mine = song(&stage, &json!("song-mine")).await.unwrap();
+    assert!(mine.mode == ImportMode::Full && mine.readiness.stems);
+    assert_eq!(song(&store, &json!("song-theirs")).await.unwrap().mode, theirs.mode);
+    let done = worker.get("/imports", Some(&w)).await.1;
+    assert!(done.as_array().unwrap().iter().any(|j| j["title"] == "Relayed"), "by the worker");
+    for s in [stage, store, worker] {
+        s.stop().await;
+    }
 }
 
 /// Review happens on the computer in the room; the compute host only relays content.

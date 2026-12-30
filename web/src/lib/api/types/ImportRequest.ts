@@ -44,4 +44,13 @@ shown_title?: string | null,
  * A one-time song requested for a room that stays in the library after it has been sung.
  * Ignored when sent by someone who cannot import into the library.
  */
-keep?: boolean | null, };
+keep?: boolean | null, 
+/**
+ * Whether the user says that it is a duet, see `Song.duet`.
+ */
+duet?: boolean | null, 
+/**
+ * Another computer redoes one of its songs: process this recording even if it is in the
+ * library already. Ignored when sent by a client.
+ */
+again: boolean, };

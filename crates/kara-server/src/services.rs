@@ -3,6 +3,7 @@
 use crate::model_folder::{FolderCheck, FolderInfo};
 use async_trait::async_trait;
 use kara_core::*;
+use kara_pipeline::archive::Redone;
 use std::{path::PathBuf, sync::Arc};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
@@ -238,6 +239,15 @@ pub trait Archives: Send + Sync {
         dup: OnDuplicate,
         by: Option<Id>,
     ) -> SvcResult<Unpacked>;
+    /// The lyrics that go along when another computer processes the song again; `None` lets it
+    /// search.
+    async fn lyrics_to_send(&self, _song: &str) -> SvcResult<Option<String>> {
+        Ok(None)
+    }
+    /// Puts a song that another computer has processed again in the place of the old one.
+    async fn import_redone(&self, _path: PathBuf, _how: Redone) -> SvcResult<Id> {
+        no("import")
+    }
 }
 
 #[async_trait]

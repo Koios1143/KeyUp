@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 /// The same for songs that are in the library.
 #[path = "fix.rs"]
 mod fix;
+pub(super) use fix::take_words;
 
 const REVIEW: &str = "review.json";
 /// Results of searches by hand. They stay apart from the others, so that nothing uses them unless

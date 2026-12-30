@@ -110,6 +110,8 @@ pub fn request(song: &str) -> ImportRequest {
         duration_ms: None,
         shown_title: None,
         keep: None,
+        duet: None,
+        again: false,
     }
 }
 /// A song with only an index entry. The content comes from another computer: limit lengths and

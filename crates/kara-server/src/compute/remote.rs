@@ -17,6 +17,7 @@ use crate::{
 };
 use async_trait::async_trait;
 use kara_core::*;
+use kara_pipeline::archive::Redone;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -75,6 +76,9 @@ pub(super) struct Rec {
     /// Which song of a music server this is. The other side only gets the file.
     #[serde(default)]
     origin: Option<SourceRef>,
+    /// A song of this library that is processed again; its id is `job.song_id`.
+    #[serde(default)]
+    redo: Option<Vec<Stage>>,
 }
 /// `sent`: the compute host has received it. Title and artist always have values, unaffected by
 /// later results from the other side.
@@ -133,7 +137,7 @@ fn again(r: &SongReview) -> bool {
 impl Rec {
     /// Not finished, and there is no song to check. Asked again on retry.
     fn no_song(&mut self) {
-        if self.job.song_id.is_none() {
+        if self.job.song_id.is_none() || self.redo.is_some() {
             self.job.review = None;
         }
     }
@@ -191,6 +195,9 @@ pub struct Remote {
     pub(super) in_rooms: std::sync::OnceLock<OnAir>,
 }
 type OnAir = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+fn needs_models(s: &Stage) -> bool {
+    !matches!(s, Stage::Fetch | Stage::Lyrics | Stage::Package)
+}
 fn offline(m: &str) -> ApiError {
     ApiError::new(ErrorCode::Offline, m)
 }
@@ -246,7 +253,11 @@ impl Remote {
         let url = self.library_host()?.url;
         self.lock()
             .values()
-            .find(|w| w.rec.job.song_id.as_deref() == Some(song) && w.rec.host_url == url)
+            .find(|w| {
+                w.rec.job.song_id.as_deref() == Some(song)
+                    && w.rec.host_url == url
+                    && w.rec.redo.is_none()
+            })
             .and_then(|w| w.rec.remote_song.clone())
     }
     /// Songs the other side is processing for this machine.
@@ -741,7 +752,7 @@ impl Remote {
         if rec.client {
             return rec.answer.is_none() || again(r);
         }
-        if rec.req.temporary {
+        if rec.req.temporary || rec.redo.is_some() {
             return false;
         }
         if rec.answer.is_some() {
@@ -894,6 +905,25 @@ impl Remote {
     }
     /// Puts the fetched song into the library.
     async fn adopt(&self, file: &std::path::Path, rec: &Rec) -> SvcResult<Id> {
+        if let Some((stages, song)) = rec.redo.as_ref().zip(rec.job.song_id.clone()) {
+            // Its files cannot be replaced while someone sings it.
+            while self.on_air(&song) {
+                tokio::time::sleep(Duration::from_secs(1)).await
+            }
+            let i = song.clone();
+            let old = self
+                .read(move |c| library::get(c, &i))
+                .await?
+                .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "song not found"))?;
+            let how = Redone {
+                keep_chart: stages.iter().all(|s| matches!(s, Stage::Separate | Stage::Package))
+                    && old.mode == ImportMode::Full
+                    && old.readiness.melody,
+                new_lyrics: stages.contains(&Stage::Lyrics),
+                song,
+            };
+            return self.archives.import_redone(file.into(), how).await;
+        }
         let info = self.archives.inspect(file.into(), "remote".into()).await?;
         let have = info.songs.first().and_then(|s| s.duplicate_of.clone());
         // When only a simple version existed, replace it with the fully produced one; leave other
@@ -906,15 +936,14 @@ impl Remote {
             None => None,
         };
         let replace = rec.replace || old.is_some_and(|s| s.mode == ImportMode::Simple);
-        let out = self
-            .archives
-            .import(
-                file.into(),
-                vec![],
-                if replace { OnDuplicate::Replace } else { OnDuplicate::Skip },
-                rec.by.clone(),
-            )
-            .await?;
+        let dup = match (rec.req.again, replace) {
+            // Only passing through; a song of this library is not touched.
+            (true, _) => OnDuplicate::KeepBoth,
+            (_, true) => OnDuplicate::Replace,
+            _ => OnDuplicate::Skip,
+        };
+        let have = have.filter(|_| dup != OnDuplicate::KeepBoth);
+        let out = self.archives.import(file.into(), vec![], dup, rec.by.clone()).await?;
         let Some(id) = out.songs.into_iter().next() else {
             return Err(out.failed.into_iter().next().map_or_else(
                 || ApiError::new(ErrorCode::NotFound, "the archive is empty"),
@@ -988,10 +1017,18 @@ impl Remote {
         by: Option<Id>,
     ) -> SvcResult<ImportJob> {
         let _order = self.handover.write().await;
-        let j = self
-            .inner
-            .submit(ImportRequest { enqueue_room: None, playlist_id: None, ..req.clone() }, by)
-            .await?;
+        let redo = self.get(id).and_then(|w| w.rec.redo.zip(w.rec.job.song_id));
+        let j = match redo {
+            Some((stages, song)) => self.redo_here(&song, stages, by).await?,
+            None => {
+                self.inner
+                    .submit(
+                        ImportRequest { enqueue_room: None, playlist_id: None, ..req.clone() },
+                        by,
+                    )
+                    .await?
+            }
+        };
         self.change(
             id,
             |r| {
@@ -1011,7 +1048,7 @@ impl Remote {
     pub async fn submit_for(&self, r: ImportRequest, via: Vec<Id>) -> SvcResult<ImportJob> {
         let me = self.write(super::server_id).await?;
         if !via.contains(&me) && via.len() < super::MAX_HOPS && self.send_out(&r).await {
-            return self.begin(r, None, None, true, via).await;
+            return self.begin(r, None, None, true, via, None).await;
         }
         self.inner.submit_for_client(r).await
     }
@@ -1024,6 +1061,7 @@ impl Remote {
         from: Option<(String, String)>,
         client: bool,
         via: Vec<Id>,
+        redo: Option<(Id, Vec<Stage>)>,
     ) -> SvcResult<ImportJob> {
         // With only one there is no need to wait for assignment.
         let to = from.or_else(|| match &self.hosts()[..] {
@@ -1053,7 +1091,7 @@ impl Remote {
             needs_models: None,
             gpu: None,
             notes: vec![],
-            song_id: None,
+            song_id: redo.as_ref().map(|r| r.0.clone()),
             title,
             artist: req.artist.clone().unwrap_or_default(),
             thumbnail: None,
@@ -1090,6 +1128,7 @@ impl Remote {
             via,
             remote_song: None,
             origin: None,
+            redo: redo.map(|r| r.1),
         };
         self.store(&rec).await;
         self.lock().insert(
@@ -1135,9 +1174,77 @@ impl Remote {
                 Some((h.url, h.name)),
                 false,
                 vec![],
+                None,
             )
             .await?;
         Ok(job)
+    }
+    /// Redoes a song of the library on this machine. Nothing here separates voices without models:
+    /// the song would come out as it was, looking finished.
+    async fn redo_here(
+        &self,
+        song: &str,
+        stages: Vec<Stage>,
+        by: Option<Id>,
+    ) -> SvcResult<ImportJob> {
+        if self.settings().models.tier == ModelTier::Off && stages.contains(&Stage::Separate) {
+            return Err(ApiError::new(
+                ErrorCode::ModelMissing,
+                "no models here, and no computer that processes songs",
+            ));
+        }
+        self.inner.reprocess(song, stages, by).await
+    }
+    /// The request that has another machine redo this song, if one should: this one cannot, or the
+    /// others are preferred. The other side starts from the recording, so when this machine can do
+    /// it itself, what needs only part of the work is done here.
+    async fn redo_away(&self, song: &str, stages: &[Stage]) -> SvcResult<Option<ImportRequest>> {
+        if !stages.iter().any(needs_models) || !self.hands_out().await {
+            return Ok(None);
+        }
+        let i = song.to_string();
+        let s = self
+            .read(move |c| library::get(c, &i))
+            .await?
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "song not found"))?;
+        let whole = s.mode == ImportMode::Simple || stages.contains(&Stage::Separate);
+        if s.away || !whole && self.capable().await {
+            return Ok(None);
+        }
+        let Some(original) = s.stems.get(StemKind::Original.key()) else { return Ok(None) };
+        let path = library::dir(&self.library(), song).map_err(plain)?.join(&original.path);
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let lyrics = if stages.contains(&Stage::Lyrics) {
+            None
+        } else {
+            self.archives.lyrics_to_send(song).await?
+        };
+        Ok(Some(ImportRequest {
+            source: ImportSource::File { path: path.to_string_lossy().into_owned() },
+            title: Some(s.title),
+            artist: Some(s.artist).filter(|a| !a.is_empty()),
+            lang: Some(s.lang).filter(|l| *l != Lang::Unknown),
+            keep_video: Some(false),
+            lyrics,
+            duet: s.duet,
+            again: true,
+            ..super::library::request(song)
+        }))
+    }
+    /// Another machine is redoing this song, and its result will replace what is here.
+    fn not_away(&self, song: &str) -> SvcResult<()> {
+        let away = self.lock().values().any(|w| {
+            w.rec.redo.is_some()
+                && w.rec.inner_id.is_none()
+                && active(&w.rec.job)
+                && w.rec.job.song_id.as_deref() == Some(song)
+        });
+        if away {
+            return Err(ApiError::new(ErrorCode::Conflict, "this song is being processed"));
+        }
+        Ok(())
     }
     /// Starts over with a new cancellation token.
     pub(super) fn restart(&self, id: &str) {
@@ -1212,7 +1319,7 @@ impl ImportService for Remote {
         if !self.send_out(&req).await {
             return self.inner.submit(req, by).await;
         }
-        self.begin(req, by, None, false, vec![]).await
+        self.begin(req, by, None, false, vec![], None).await
     }
     async fn jobs(&self) -> Vec<ImportJob> {
         let mut v = self.inner.jobs().await;
@@ -1277,6 +1384,9 @@ impl ImportService for Remote {
         let here = !fetch
             && (how.local || how.mode == Some(ImportMode::Simple) || self.hosts().is_empty());
         if here {
+            if w.rec.redo.is_some() && how.mode == Some(ImportMode::Simple) {
+                return Err(conflict("the song stays as it is"));
+            }
             if w.rec.job.state == JobState::Done {
                 return Err(conflict("the song is already finished"));
             }
@@ -1533,9 +1643,11 @@ impl ImportService for Remote {
         c: ConfirmRequest,
         by: Option<Id>,
     ) -> SvcResult<FixResult> {
+        self.not_away(song)?;
         self.inner.fix_song(song, c, by).await
     }
     async fn undo_fix(&self, song: &str, discard_edits: bool) -> SvcResult<FixResult> {
+        self.not_away(song)?;
         self.inner.undo_fix(song, discard_edits).await
     }
     fn watch_songs(&self, f: OnAir) {
@@ -1667,7 +1779,15 @@ impl ImportService for Remote {
         stages: Vec<Stage>,
         by: Option<Id>,
     ) -> SvcResult<ImportJob> {
-        self.inner.reprocess(song, stages, by).await
+        self.not_away(song)?;
+        let Some(req) = self.redo_away(song, &stages).await? else {
+            return self.redo_here(song, stages, by).await;
+        };
+        let busy = |j: &ImportJob| active(j) && j.song_id.as_deref() == Some(song);
+        if self.inner.jobs().await.iter().any(busy) {
+            return Err(ApiError::new(ErrorCode::Conflict, "this song is being processed"));
+        }
+        self.begin(req, by, None, false, vec![], Some((song.into(), stages))).await
     }
     async fn lyric_candidates(&self, song: &str) -> SvcResult<Vec<LyricCandidate>> {
         self.inner.lyric_candidates(song).await
@@ -1679,6 +1799,7 @@ impl ImportService for Remote {
         by: Option<Id>,
         v: Option<&str>,
     ) -> SvcResult<ImportJob> {
+        self.not_away(song)?;
         self.inner.apply_lyrics(song, choice, by, v).await
     }
     fn subscribe(&self) -> broadcast::Receiver<ImportEvent> {
