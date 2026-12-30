@@ -1,3 +1,4 @@
+import { playback } from '../state/speaker';
 import { meterLevel } from './voices';
 
 export type MicError = 'insecure' | 'denied' | 'missing' | 'busy' | 'unsupported';
@@ -85,6 +86,7 @@ export class Mic {
     const job = ++this.job;
     let s: MediaStream;
     this.asking++;
+    playback(false);
     try {
       s = await navigator.mediaDevices.getUserMedia(constraints(o));
     } catch (e) {
