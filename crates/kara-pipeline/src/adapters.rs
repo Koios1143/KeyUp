@@ -722,8 +722,9 @@ impl LyricsPort for Lyrics {
         lines: &[Line],
         lang: Lang,
         kept: &[(usize, usize, usize)],
+        sheets: &[Sheet],
     ) -> Vec<ReadingChoice> {
-        sung::choices(lines, lang, kept)
+        sung::choices(lines, lang, kept, &romaji::suggested(lines, lang, &raws(sheets)))
     }
     fn given(&self, sheet: &Sheet, lines: &[Line]) -> Vec<(usize, usize, usize)> {
         raw(sheet).map(|r| sung::given(&r, lines)).unwrap_or_default()
@@ -749,8 +750,28 @@ impl LyricsPort for Lyrics {
         choices: &[ReadingChoice],
         by: &[Vec<Judged>],
     ) -> usize {
+        let decided = sung::decide_all(choices, by);
+        for ((c, by), d) in choices.iter().zip(by).zip(&decided) {
+            let of = |i: usize| {
+                let s: Vec<_> = by
+                    .iter()
+                    .filter_map(|j| Some((j.scores.get(i)? - j.scores.first()?, *j.fit.get(i)?)))
+                    .collect();
+                (c.readings[i].kana.as_str(), s)
+            };
+            let sum = |i: &usize| of(*i).1.iter().map(|s| s.0).sum::<f32>();
+            let best = (1..c.readings.len()).max_by(|a, b| sum(a).total_cmp(&sum(b)));
+            tracing::debug!(
+                line = c.line,
+                word = c.surface,
+                now = c.readings[0].kana,
+                best = ?best.map(of),
+                picked = d.is_some(),
+                "readings"
+            );
+        }
         let picks: Vec<_> =
-            choices.iter().zip(by).filter_map(|(c, by)| Some((c, sung::decide(c, by)?))).collect();
+            choices.iter().zip(decided).filter_map(|(c, d)| Some((c, d?))).collect();
         sung::apply(lines, lang, &picks);
         picks.len()
     }

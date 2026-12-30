@@ -255,8 +255,14 @@ pub trait LyricsPort: Send + Sync {
         vec![None; line.tokens.len()]
     }
     /// Words that can be read in several ways. `kept` stay as they are: line, first character,
-    /// length.
-    fn choices(&self, _: &[Line], _: Lang, _kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> {
+    /// length. The romanisation of the sources may suggest a reading.
+    fn choices(
+        &self,
+        _: &[Line],
+        _: Lang,
+        _kept: &[(usize, usize, usize)],
+        _: &[Sheet],
+    ) -> Vec<ReadingChoice> {
         vec![]
     }
     /// Japanese written with Chinese characters.

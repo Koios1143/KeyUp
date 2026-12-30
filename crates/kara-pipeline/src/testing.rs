@@ -579,6 +579,7 @@ impl LyricsPort for FakeLyrics {
         lines: &[Line],
         _: Lang,
         kept: &[(usize, usize, usize)],
+        _: &[Sheet],
     ) -> Vec<ReadingChoice> {
         let Some(r) = *self.reading.lock().unwrap() else { return vec![] };
         let one = |kana: &str| kara_lyrics::sung::Reading { kana: kana.into(), doubt: 0.0 };
@@ -593,6 +594,7 @@ impl LyricsPort for FakeLyrics {
                 line,
                 start: 0,
                 len: l.tokens[0].text.chars().count(),
+                surface: l.tokens[0].text.clone(),
                 tokens: (0, 1),
                 readings: vec![one("?"), one(r)],
                 broken: false,

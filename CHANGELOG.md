@@ -8,7 +8,14 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 - Choose where the models are kept, for example on another drive: during the first setup, or later in Settings → Models. Models that are already downloaded and the Python environment move along.
 
 ### Fixed
-- Lyrics no longer run ahead after a pause in the middle of a line when the lyrics source left that pause out. For songs that are already in the library, make the lyrics again.
+- Lyrics no longer run ahead after a pause in the middle of a line when the lyrics source left that pause out.
+- Japanese readings: a kanji that stands alone is read as a word of its own (水 as mizu, not sui), numbers are read together with what they count (三本 sanbon, 三日 mikka), and 々 repeats the sound before it.
+- Japanese readings: romaji that a lyrics site made by machine are only used if the recording agrees, readings written over the words count from every source, and a word is read the same way all through the song.
+- A long note at the end of a line keeps its color until the singer stops.
+- The line with the title and artist above the lyrics is no longer shown as something to sing.
+- Lyrics sources that refused to answer are asked again when none of the lyrics that were found fit the recording.
+
+For songs that are already in the library, make the lyrics again.
 
 ## [0.3.3] - 2026-12-29
 

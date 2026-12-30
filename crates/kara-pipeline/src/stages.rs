@@ -3353,7 +3353,8 @@ async fn reread(
     let (p2, lang, id) = (p.clone(), song.lang, song.id.clone());
     let (choices, req) = blocking(move || {
         let kept = kept_readings(&p2, &id, &at, lang)?;
-        let mut c = p2.lyrics.choices(&at, lang, &kept);
+        let sheets = p2.library.work::<Vec<Sheet>>(&id, SHEETS)?.unwrap_or_default();
+        let mut c = p2.lyrics.choices(&at, lang, &kept, &sheets);
         c.retain(|c| {
             at[c.line].tokens[c.tokens.0..c.tokens.1].iter().any(|t| t.end_ms > t.start_ms)
         });

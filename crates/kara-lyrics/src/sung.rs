@@ -6,6 +6,7 @@
 use crate::{
     annotate::{AnnotateOptions, annotate_with, set_readings},
     readings::ja,
+    romaji::Suggestion,
     text::{Class, class, is_han, is_kana, line_language, to_hiragana},
     types::RawLyrics,
 };
@@ -28,6 +29,7 @@ pub struct ReadingChoice {
     /// Characters of the line.
     pub start: usize,
     pub len: usize,
+    pub surface: String,
     /// Tokens of the line, end exclusive.
     pub tokens: (usize, usize),
     /// The present reading first.
@@ -50,6 +52,10 @@ pub struct Judged {
 
 /// Another entry of the dictionary, or one known from songs.
 const LISTED: f32 = 0.0;
+/// Suggested by the romaji of a source, although by machine.
+const TOLD: f32 = 0.0;
+/// By most of them.
+const TOLD_BY_MOST: f32 = -3.0;
 /// From the table of single kanji, which is full of readings that nobody uses.
 const RARE: f32 = 2.0;
 /// Put together kanji by kanji, for words that no dictionary has.
@@ -108,6 +114,44 @@ pub fn decide(c: &ReadingChoice, by: &[Judged]) -> Option<usize> {
         })
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .map(|x| x.0)
+}
+
+/// [`decide`] for a whole song. A word that is certainly read in some way in one line is read that way
+/// in the others as well, if every model likes that at least a little better there too.
+pub fn decide_all(choices: &[ReadingChoice], by: &[Vec<Judged>]) -> Vec<Option<usize>> {
+    let sure: Vec<_> = choices.iter().zip(by).map(|(c, by)| decide(c, by)).collect();
+    let gains = |n: usize, i: usize| -> Option<Vec<f32>> {
+        by[n].iter().map(|j| Some(j.scores.get(i)? - j.scores.first()?)).collect()
+    };
+    // The reading that a line leaves no doubt about, which may be the present one.
+    let certain = |n: usize| -> Option<&str> {
+        let r = &choices[n].readings;
+        let stays = || {
+            !by[n].is_empty()
+                && r.len() > 1
+                && (1..r.len()).all(|i| {
+                    gains(n, i).is_some_and(|g| {
+                        g.iter().all(|g| *g <= 0.0) && g.iter().sum::<f32>() <= -BOTH
+                    })
+                })
+        };
+        Some(r[sure[n].or_else(|| stays().then_some(0))?].kana.as_str())
+    };
+    let certain: Vec<Option<&str>> = (0..sure.len()).map(certain).collect();
+    let as_elsewhere = |n: usize| {
+        let c = &choices[n];
+        let mut said =
+            (0..sure.len()).filter(|m| choices[*m].surface == c.surface).filter_map(|m| certain[m]);
+        let kana = said.next()?;
+        let i = c.readings.iter().position(|r| r.kana == kana).filter(|i| *i > 0)?;
+        let fits = |j: &Judged| !j.exact || j.fit.get(i).is_some_and(|f| *f >= FLOOR - 1.0);
+        (said.all(|k| k == kana)
+            && !by[n].is_empty()
+            && gains(n, i)?.iter().all(|g| *g > 0.0)
+            && by[n].iter().all(fits))
+        .then_some(i)
+    };
+    (0..sure.len()).map(|n| sure[n].or_else(|| as_elsewhere(n))).collect()
 }
 
 /// Writes the readings that were decided on into the lines. The tokens may change with them.
@@ -314,7 +358,13 @@ fn tidy(r: &mut Vec<Reading>) {
 
 /// Words with more than one possible reading. `kept` are the readings that came with the lyrics or
 /// that a person typed, as line, first character and length; they stay out of it.
-pub fn choices(lines: &[Line], lang: Lang, kept: &[(usize, usize, usize)]) -> Vec<ReadingChoice> {
+/// `told` are readings that somebody suggests; they are compared like those of a dictionary.
+pub fn choices(
+    lines: &[Line],
+    lang: Lang,
+    kept: &[(usize, usize, usize)],
+    told: &[Suggestion],
+) -> Vec<ReadingChoice> {
     let mut out = vec![];
     for (li, l) in lines.iter().enumerate() {
         let text: String = l.tokens.iter().map(|t| t.text.as_str()).collect();
@@ -369,6 +419,28 @@ pub fn choices(lines: &[Line], lang: Lang, kept: &[(usize, usize, usize)]) -> Ve
                 continue;
             }
             let mut readings = of_run(run);
+            let own: Vec<&Suggestion> = told
+                .iter()
+                .filter(|t| t.line == li && t.start >= start && t.start + t.len <= end)
+                .collect();
+            for first in &own {
+                let mut kana = String::new();
+                for w in run {
+                    let at = |t: &&&Suggestion| t.start <= w.start && w.start < t.start + t.len;
+                    let other = |t: &&&Suggestion| {
+                        t.start >= first.start + first.len || t.start + t.len <= first.start
+                    };
+                    let t = Some(first).filter(at).or_else(|| own.iter().filter(other).find(at));
+                    match t {
+                        Some(t) if t.start == w.start => kana.push_str(&t.kana),
+                        Some(_) => {}
+                        None => kana.push_str(&w.reading),
+                    }
+                }
+                readings.retain(|r| r.kana != kana);
+                let doubt = if first.most { TOLD_BY_MOST } else { TOLD };
+                readings.insert(0, Reading { kana, doubt })
+            }
             readings.retain(|r| r.kana != present);
             if readings.is_empty() {
                 continue;
@@ -379,7 +451,9 @@ pub fn choices(lines: &[Line], lang: Lang, kept: &[(usize, usize, usize)]) -> Ve
                 && !tail.chars().any(is_han)
                 && !present.ends_with(&tail);
             readings.insert(0, Reading { kana: present, doubt: 0.0 });
-            out.push(ReadingChoice { line: li, start, len: end - start, tokens, readings, broken });
+            let surface = run.iter().map(|w| w.surface.as_str()).collect();
+            let len = end - start;
+            out.push(ReadingChoice { line: li, start, len, surface, tokens, readings, broken });
         }
     }
     out
@@ -452,7 +526,7 @@ mod tests {
             ("誘う", "さそう", &["いざなう"]),
             ("能力で", "のうりょく", &["ちから"]),
         ] {
-            let c = choices(&[line(text)], Lang::Ja, &[]);
+            let c = choices(&[line(text)], Lang::Ja, &[], &[]);
             if others.is_empty() && c.is_empty() {
                 continue;
             }
@@ -463,13 +537,13 @@ mod tests {
             assert!(c[0].readings.iter().all(|r| r.kana.chars().all(is_kana)));
         }
         // Not a word of any dictionary, so it costs more.
-        let c = &choices(&[line("能力")], Lang::Ja, &[])[0];
+        let c = &choices(&[line("能力")], Lang::Ja, &[], &[])[0];
         assert!(c.readings[of(c, "ちから").unwrap()].doubt > 0.0);
     }
 
     #[test]
     fn only_a_clear_answer_counts() {
-        let c = &choices(&[line("春風が")], Lang::Ja, &[])[0];
+        let c = &choices(&[line("春風が")], Lang::Ja, &[], &[])[0];
         let i = of(c, "はるかぜ").unwrap();
         assert_eq!(decide(c, &like(c, i, [40.0, 30.0], -0.5)), Some(i));
         // One of them is not convinced, both are not sure, or nothing fits.
@@ -487,7 +561,7 @@ mod tests {
         assert_eq!(decide(c, &[]), None);
         assert_eq!(decide(c, &[Judged::default()]), None);
         // Built from single kanji.
-        let c = &choices(&[line("能力で")], Lang::Ja, &[])[0];
+        let c = &choices(&[line("能力で")], Lang::Ja, &[], &[])[0];
         let i = of(c, "ちから").unwrap();
         assert_eq!(decide(c, &like(c, i, [13.0, 13.0], -0.5)), None);
         assert_eq!(decide(c, &like(c, i, [40.0, 30.0], -1.4)), None);
@@ -495,9 +569,22 @@ mod tests {
     }
 
     #[test]
+    fn a_word_is_read_the_same_way_all_through_the_song() {
+        let lines = [line("春風が"), line("春風に"), line("春風と")];
+        let c = choices(&lines, Lang::Ja, &[], &[]);
+        let i = of(&c[0], "はるかぜ").unwrap();
+        let by = |a, b, z| {
+            [a, b, z].iter().zip(&c).map(|(g, c)| like(c, i, *g, -0.5)).collect::<Vec<_>>()
+        };
+        let (sure, maybe, not) = ([40.0, 30.0], [3.0, 1.0], [-3.0, 1.0]);
+        assert_eq!(decide_all(&c, &by(sure, maybe, not)), [Some(i), Some(i), None]);
+        assert_eq!(decide_all(&c, &by(maybe, maybe, not)), [None, None, None]);
+    }
+
+    #[test]
     fn writes_the_reading_and_keeps_the_rest() {
         let mut l = vec![line("夜風と春風が吹く")];
-        let c = choices(&l, Lang::Ja, &[]);
+        let c = choices(&l, Lang::Ja, &[], &[]);
         let c = c.iter().find(|c| of(c, "はるかぜ").is_some()).unwrap();
         let before = show(&l[0]);
         apply(&mut l, Lang::Ja, &[(c, of(c, "はるかぜ").unwrap())]);
@@ -511,7 +598,7 @@ mod tests {
         assert_eq!(k.len(), l[0].tokens.len());
         assert!(k.contains(&Some("かぜ".into())));
         assert_eq!(unusual(&line("春風が吹く"), Lang::Ja), None);
-        assert!(choices(&l, Lang::Ja, &[]).iter().any(|c| c.readings[0].kana == "はるかぜ"));
+        assert!(choices(&l, Lang::Ja, &[], &[]).iter().any(|c| c.readings[0].kana == "はるかぜ"));
     }
 
     #[test]
@@ -527,8 +614,8 @@ mod tests {
         let l = [line("夜空"), line("春風が吹く")];
         let kept = given(&raw, &l);
         assert_eq!(kept, [(1, 0, 2)]);
-        assert!(choices(&l, Lang::Ja, &kept).iter().all(|c| !(c.line == 1 && c.start == 0)));
-        assert!(choices(&[line("只是當時")], Lang::Zh, &[]).is_empty());
+        assert!(choices(&l, Lang::Ja, &kept, &[]).iter().all(|c| !(c.line == 1 && c.start == 0)));
+        assert!(choices(&[line("只是當時")], Lang::Zh, &[], &[]).is_empty());
     }
 
     #[test]

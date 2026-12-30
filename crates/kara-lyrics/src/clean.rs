@@ -3,7 +3,8 @@
 
 use crate::{
     formats::limits::MAX_LINES,
-    text::{ChineseScript, Class, class, convert_chinese, fold, is_han, is_kana},
+    readings::ja,
+    text::{ChineseScript, Class, class, convert_chinese, fold, is_han, is_kana, to_hiragana},
     types::{RawLine, RawLyrics, RawSection, RubySpan, SyncLevel},
 };
 use kara_core::SectionKind;
@@ -245,6 +246,7 @@ pub fn clean(raw: &mut RawLyrics) {
         }
         extract_rubies(&mut line);
         line.trim();
+        widen_rubies(&mut line);
         // "la la la (x3)"
         let mut copies = 1;
         if let Some(c) = TIMES.captures(&line.text)
@@ -273,8 +275,6 @@ pub fn clean(raw: &mut RawLyrics) {
     raw.lines = out;
 }
 
-/// `運命(さだめ)` → text `運命` with a reading.
-fn extract_rubies(line: &mut RawLine) {
 fn joined(s: &str) -> String {
     fold(s).split_whitespace().collect()
 }
@@ -291,6 +291,34 @@ pub(crate) fn is_name(title: &str, line: &str) -> bool {
     names(title).contains(&joined(line))
 }
 
+/// `運命(さだめ)` → text `運命` with a reading.
+/// Some sources write the reading of a whole word over its last kanji, からだじゅう over the 中 of 身体中.
+fn widen_rubies(line: &mut RawLine) {
+    let mut at = 0;
+    // Kanji without a reading right before the word, and where they begin.
+    let mut before = String::new();
+    for w in &mut line.words {
+        let n = w.text.chars().count();
+        let kanji = n > 0 && w.text.chars().all(is_han);
+        let kana = w.ruby.as_deref().map(|r| to_hiragana(r.trim()));
+        if let Some(kana) = kana.filter(|k| kanji && !before.is_empty() && k.chars().all(is_kana)) {
+            let whole = format!("{before}{}", w.text);
+            if !ja::fits(&w.text, &kana) && ja::fits(&whole, &kana) {
+                let len = whole.chars().count();
+                line.rubies.push(RubySpan { start: at + n - len, len, reading: kana });
+                w.ruby = None
+            }
+        }
+        if kanji && w.ruby.is_none() {
+            before.push_str(&w.text)
+        } else {
+            before.clear()
+        }
+        at += n
+    }
+}
+
+fn extract_rubies(line: &mut RawLine) {
     let mut from = 0;
     loop {
         let cs: Vec<char> = line.text.chars().collect();
@@ -360,6 +388,60 @@ mod tests {
         };
         clean(&mut r);
         assert!(r.lines.is_empty() && r.metadata["credit:作曲"] == ["某人"], "{r:?}");
+    }
+    /// Kugou puts "title - artist" into the first line, without the remarks in its own title.
+    #[test]
+    fn a_reading_over_the_last_kanji_belongs_to_the_word() {
+        let word = |text: &str, ruby: Option<&str>| crate::types::RawWord {
+            text: text.into(),
+            ruby: ruby.map(Into::into),
+            ..Default::default()
+        };
+        let line = RawLine::from_words(vec![
+            word("身", None),
+            word("体", None),
+            word("中", Some("からだじゅう")),
+            word("に", None),
+            word("雨", None),
+            word("音", Some("おと")),
+        ]);
+        let mut raw = RawLyrics { lines: vec![line], ..Default::default() };
+        clean(&mut raw);
+        let l = &raw.lines[0];
+        assert_eq!(l.rubies, [RubySpan { start: 0, len: 3, reading: "からだじゅう".into() }]);
+        assert_eq!((l.words[2].ruby.as_deref(), l.words[5].ruby.as_deref()), (None, Some("おと")));
+    }
+
+    #[test]
+    fn headings_leave_out_what_the_database_adds() {
+        let first = |title: &str, artist: &str, line: &str, ms: u32| {
+            let mut r = RawLyrics {
+                title: Some(title.into()),
+                artist: Some(artist.into()),
+                sync: SyncLevel::Line,
+                lines: vec![RawLine::text(line), RawLine::text("風吹過窗邊")],
+                ..Default::default()
+            };
+            r.lines[0].start_ms = Some(ms);
+            r.lines[1].start_ms = Some(19_000);
+            clean(&mut r);
+            r.lines.len() == 1
+        };
+        for (title, artist, line) in [
+            (
+                "山谷の風 (山谷之风) (某ゲーム OPテーマ)",
+                "Kaze (かぜ)",
+                "山谷の風 (山谷之风) - Kaze",
+            ),
+            ("My Valley (《某剧》TV动画片头曲)", "Kaze", "My Valley - Kaze"),
+            ("my valley -TVサイズ-", "Kaze", "my valley-TVサイズ- - Kaze"),
+        ] {
+            assert!(first(title, artist, line, 0), "{line}");
+        }
+        assert!(first("山谷の風 (山谷之风)", "Kaze", "山谷の風", 0));
+        // Sung, for all that can be told from the text.
+        assert!(!first("山谷の風 (山谷之风)", "Kaze", "山谷の風", 260));
+        assert!(!first("山谷の風", "Kaze", "風 - 風", 0));
     }
     #[test]
     fn strips_credits_and_sections() {
