@@ -145,6 +145,8 @@ pub struct LyricQuery {
     pub lang: Lang,
     pub aliases: Vec<(String, String)>,
     pub providers: Vec<String>,
+    /** Of `providers`, ask only these; all if there are none. */
+    pub only: Vec<LyricOrigin>,
     /** `title` is a keyword from the user and is searched for as it was typed. */
     pub exact: bool,
 }

@@ -986,6 +986,7 @@ impl Pipeline {
             duration_ms: song.duration_ms,
             lang: song.lang,
             providers: self.settings().lyric_providers,
+            only: vec![],
             ..Default::default()
         };
         let q = match query {

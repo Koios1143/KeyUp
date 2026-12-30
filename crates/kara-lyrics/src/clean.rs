@@ -146,7 +146,7 @@ pub fn clean(raw: &mut RawLyrics) {
     }
     let total = raw.lines.len();
     let (title, artist) = (
-        raw.title.as_deref().map(fold).unwrap_or_default(),
+        raw.title.as_deref().map(names).unwrap_or_default(),
         raw.artist.as_deref().map(fold).unwrap_or_default(),
     );
     let mut out: Vec<RawLine> = Vec::with_capacity(total);
@@ -223,12 +223,12 @@ pub fn clean(raw: &mut RawLyrics) {
             continue;
         }
         if head && !title.is_empty() {
-            let f = fold(&text);
-            let is_title = f == title
-                && raw.sync != SyncLevel::None
-                && line.start_ms.is_some_and(|s| s < 1000);
+            let f = joined(&text);
+            // Songs may well begin with their name; [`crate::verify`] listens for it.
+            let is_title =
+                title.contains(&f) && raw.sync != SyncLevel::None && line.start_ms == Some(0);
             if is_title
-                || (f.contains(&title)
+                || (title.iter().any(|t| f.contains(t.as_str()))
                     && !artist.is_empty()
                     && artist
                         .split([' ', '/', '&'])
@@ -275,6 +275,22 @@ pub fn clean(raw: &mut RawLyrics) {
 
 /// `運命(さだめ)` → text `運命` with a reading.
 fn extract_rubies(line: &mut RawLine) {
+fn joined(s: &str) -> String {
+    fold(s).split_whitespace().collect()
+}
+/// What a heading may call the song: databases add remarks to a title that the lyrics leave out.
+fn names(title: &str) -> Vec<String> {
+    let key = crate::rank::TitleKey::new(title);
+    let mut v: Vec<String> =
+        key.names.iter().map(|n| joined(&n.fold)).chain([joined(title)]).collect();
+    v.retain(|n| !n.is_empty());
+    v
+}
+/// Whether a line says nothing but the name of the song.
+pub(crate) fn is_name(title: &str, line: &str) -> bool {
+    names(title).contains(&joined(line))
+}
+
     let mut from = 0;
     loop {
         let cs: Vec<char> = line.text.chars().collect();

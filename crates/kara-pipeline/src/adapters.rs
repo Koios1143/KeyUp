@@ -565,7 +565,7 @@ impl LyricsPort for Lyrics {
             exact: q.exact,
             ..SongQuery::new(&q.title, &q.artist)
         };
-        let r = tokio::select! { _ = cancel.cancelled() => return Err(PipelineError::cancelled()), r = s.search_all(&query) => r };
+        let r = tokio::select! { _ = cancel.cancelled() => return Err(PipelineError::cancelled()), r = s.search_some(&query, &q.only) => r };
         let all_failed = !r.providers.is_empty() && r.providers.iter().all(|p| p.error.is_some());
         let errors =
             r.providers.iter().filter_map(|p| Some((p.origin, p.error.as_ref()?.code))).collect();
