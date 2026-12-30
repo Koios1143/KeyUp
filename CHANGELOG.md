@@ -12,6 +12,7 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 - iPhones: "Listen to recording" starts with one press, and recordings are heard with the ring switch on silent ([#21], [@Koios1143]).
 - The button that stops a recording says "Pause playback" ([#20], [@Koios1143]).
 - Reprocess, and turning a Simple song into a Full one, use the computer that processes songs, and wait for it while it is off. On a computer without models they ended at once and changed nothing ([#24]).
+- The suggested key takes into account that a song can be sung an octave lower or higher, so it is no longer -6 for most songs of a higher voice ([#25]).
 
 ## [0.3.4] - 2026-12-30
 
@@ -238,5 +239,6 @@ The first public release.
 [#21]: https://github.com/owenliu0924/KeyUp/pull/21
 [#23]: https://github.com/owenliu0924/KeyUp/pull/23
 [#24]: https://github.com/owenliu0924/KeyUp/issues/24
+[#25]: https://github.com/owenliu0924/KeyUp/issues/25
 [@Koios1143]: https://github.com/Koios1143
 [@love306]: https://github.com/love306
