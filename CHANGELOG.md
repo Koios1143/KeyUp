@@ -4,6 +4,8 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-30
+
 ### Added
 - Choose where the models are kept, for example on another drive: during the first setup, or later in Settings → Models. Models that are already downloaded and the Python environment move along.
 
