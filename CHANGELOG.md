@@ -4,6 +4,9 @@ Every notable change to KeyUp. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Changed
+- Result page: select a line to play the recording from there on; play and pause stay at the bottom of the page ([#23], [@Koios1143]).
+
 ### Fixed
 - The pitch map on the result page stays where you moved it while a recording plays; "Back to playback" follows the recording again ([#19], [@Koios1143]).
 - iPhones: "Listen to recording" starts with one press, and recordings are heard with the ring switch on silent ([#21], [@Koios1143]).
@@ -232,5 +235,6 @@ The first public release.
 [#19]: https://github.com/owenliu0924/KeyUp/pull/19
 [#20]: https://github.com/owenliu0924/KeyUp/pull/20
 [#21]: https://github.com/owenliu0924/KeyUp/pull/21
+[#23]: https://github.com/owenliu0924/KeyUp/pull/23
 [@Koios1143]: https://github.com/Koios1143
 [@love306]: https://github.com/love306
