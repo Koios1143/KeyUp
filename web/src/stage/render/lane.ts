@@ -63,6 +63,36 @@ const HALO = [
   [2.6, 0.36],
 ] as const;
 
+/**
+ * A soft shadow as a bitmap, `rx` and `ry` from its middle to its edges. As with the lyrics, it is
+ * not computed on the GPU: there WebKit occasionally mixes leftover graphics memory into a blur,
+ * which shows as black blocks around the text.
+ */
+function shade(
+  rx: number,
+  ry: number,
+  size: number,
+  blurs: number[],
+  draw: (d: CanvasRenderingContext2D) => void,
+): HTMLCanvasElement {
+  const c = document.createElement('canvas'),
+    k = Math.min(1, 40 / size);
+  c.width = Math.ceil(rx * 2 * k);
+  c.height = Math.ceil(ry * 2 * k);
+  const d = c.getContext('2d', { willReadFrequently: true })!;
+  // Only the shadow lands inside the bitmap; the text itself is drawn to the left of it.
+  d.translate(-c.width * 1.5, c.height / 2);
+  d.scale(k, k);
+  d.shadowColor = 'rgba(0,0,0,.62)';
+  d.shadowOffsetX = c.width * 2;
+  d.shadowOffsetY = size * 0.03 * k;
+  for (const b of blurs) {
+    d.shadowBlur = size * b * k;
+    draw(d);
+  }
+  return c;
+}
+
 /** The pitch guide. By default just thin lines and the dots representing the singing. */
 export class LaneView {
   private g: CanvasRenderingContext2D;
@@ -73,6 +103,8 @@ export class LaneView {
   private o: LaneOptions | null = null;
   private rows: Row[] = [];
   private words = new Map<Note, string>();
+  /** Shadows of the judgements on screen, so that each is computed only once */
+  private shades = new Map<string, HTMLCanvasElement>();
   private em = Infinity;
   private flashes: Flash[] = [];
   private fade: [CanvasGradient, CanvasGradient] | null = null;
@@ -843,9 +875,17 @@ export class LaneView {
     const g = this.g,
       o = this.o!;
     this.flashes = this.flashes.filter((f) => now - f.at < LIFE);
-    if (!this.flashes.length) return;
+    if (!this.flashes.length) {
+      this.shades.clear();
+      return;
+    }
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    const under = (key: string, rx: number, ry: number, make: () => HTMLCanvasElement) => {
+      let c = this.shades.get(key);
+      if (!c) this.shades.set(key, (c = make()));
+      g.drawImage(c, -rx, -ry, rx * 2, ry * 2);
+    };
     const multi = this.rows.length > 1 || this.rows.some((r) => r.tracks.length > 1);
     for (const f of this.flashes) {
       const ms = now - f.at,
@@ -879,13 +919,17 @@ export class LaneView {
         g.globalAlpha = alpha;
         g.drawImage(pic, -s.w / 2, -s.h / 2, s.w, s.h);
         if (count) {
-          g.font = `900 ${z * 0.62}px ${o.stack}`;
-          g.textAlign = 'left';
-          g.shadowColor = 'rgba(0,0,0,.62)';
-          g.shadowBlur = z * 0.2;
+          const put = (d: CanvasRenderingContext2D) => {
+            d.font = `900 ${z * 0.62}px ${o.stack}`;
+            d.textAlign = 'left';
+            d.textBaseline = 'middle';
+            d.fillText(count, s.w / 2 + z * 0.12, z * 0.1);
+          };
+          under(`${count} ${z} ${s.w}`, s.w / 2 + z * 3, z, () =>
+            shade(s.w / 2 + z * 3, z, z, [0.2], put),
+          );
           g.fillStyle = color;
-          g.fillText(count, s.w / 2 + z * 0.12, z * 0.1);
-          g.shadowColor = 'transparent';
+          put(g);
         }
         if (multi) {
           g.fillStyle = o.colors[f.part];
@@ -901,31 +945,30 @@ export class LaneView {
       g.translate(x, y);
       if (best && !o.still && this.d.glow && ms < 520)
         sparks(g, half, z * 0.3, ms / 520, u * 0.75, 8, f.at, 0.4);
-      const write = () => {
-        g.fillText(f.text, 0, 0);
+      const write = (d: CanvasRenderingContext2D) => {
+        d.textAlign = 'center';
+        d.textBaseline = 'middle';
+        d.font = `900 ${z}px ${o.stack}`;
+        d.fillText(f.text, 0, 0);
         if (count) {
-          g.textAlign = 'left';
-          g.font = `900 ${z * 0.62}px ${o.stack}`;
-          g.fillText(count, half + z * 0.22, z * 0.1);
-          g.textAlign = 'center';
-          g.font = `900 ${z}px ${o.stack}`;
+          d.textAlign = 'left';
+          d.font = `900 ${z * 0.62}px ${o.stack}`;
+          d.fillText(count, half + z * 0.22, z * 0.1);
         }
         if (multi && j) {
-          g.beginPath();
-          g.roundRect(-half * 0.5, z * 0.58, half, 3 * u, 1.5 * u);
-          g.fill();
+          d.beginPath();
+          d.roundRect(-half * 0.5, z * 0.58, half, 3 * u, 1.5 * u);
+          d.fill();
         }
       };
       g.scale(zoom, zoom);
       g.globalAlpha = alpha;
-      g.shadowColor = 'rgba(0,0,0,.62)';
-      g.shadowOffsetY = z * 0.03;
-      g.shadowBlur = z * 0.34;
+      const rx = half + z * (count ? 3 : 0.8);
+      under(`${f.text} ${count} ${z} ${multi && !!j}`, rx, z * 1.4, () =>
+        shade(rx, z * 1.4, z, [0.34, 0.1], write),
+      );
       g.fillStyle = color;
-      write();
-      g.shadowBlur = z * 0.1;
-      write();
-      g.shadowColor = 'transparent';
+      write(g);
       const wipe = best && !o.still ? Math.min(1, Math.max(0, (ms - 60) / 260)) : 1;
       if (wipe < 1) {
         g.save();
@@ -933,7 +976,7 @@ export class LaneView {
         g.rect(-half + wipe * 2 * half, -z, 3 * half, 2 * z);
         g.clip();
         g.fillStyle = '#fff';
-        write();
+        write(g);
         g.restore();
       }
       // With several people, the singer's color is underneath, to show whose it is.
