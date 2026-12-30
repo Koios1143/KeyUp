@@ -45,6 +45,14 @@ export function rowAt(list: Row[], ms: number, slack = 1500): Row | null {
   }
   return best;
 }
+/** The line being sung at a given time. Where lines overlap, the one that started last. */
+export function lineAt(list: Row[], ms: number): Row | null {
+  let best: Row | null = null;
+  for (const r of list)
+    if (ms >= r.line.start_ms && ms <= r.line.end_ms)
+      if (!best || r.line.start_ms >= best.line.start_ms) best = r;
+  return best;
+}
 const median = (v: number[]) => {
   const s = [...v].sort((a, b) => a - b);
   return s[s.length >> 1];

@@ -47,7 +47,7 @@
   import ExportView from './ExportView.svelte';
   import PitchMap from './PitchMap.svelte';
   import ShareSheet from './ShareSheet.svelte';
-  import { attempts, countTechniques, rows as rowsOf, type Row } from './view';
+  import { attempts, countTechniques, lineAt, rows as rowsOf, type Row } from './view';
 
   let { params }: { params: Record<string, string> } = $props();
   const id = $derived(params.id);
@@ -68,6 +68,8 @@
     playing = $state(false),
     head = $state<number | null>(null),
     stopAt: number | null = null,
+    /** From this time on, the selection goes along with the playback */
+    since = 0,
     map = $state<ReturnType<typeof PitchMap>>();
   // With separately stored vocals, the music plays together with each person's voice; older
   // recordings already contain the music and play as before.
@@ -134,6 +136,7 @@
     history = [];
     selected = null;
     head = null;
+    since = 0;
     playing = false;
     filter = 'all';
     take?.dispose();
@@ -312,6 +315,11 @@
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   });
+  $effect(() => {
+    if (!live || head === null || head < since) return;
+    const r = lineAt(list, head);
+    if (r) selected = r.line.id;
+  });
   const fail = () => toast(t('profile.result.record_failed'), 'bad');
   /** No other sound while the host is playing a song. */
   const hush = () => {
@@ -319,6 +327,7 @@
     take?.player.pause();
   };
   function toggle() {
+    since = 0;
     if (take) {
       if (live || busy) take.player.pause();
       else {
@@ -334,16 +343,19 @@
       audio.play().catch(fail);
     } else audio.pause();
   }
-  function playLine(r: Row) {
+  /** Play from this line on, or only this line. */
+  function playFrom(r: Row, only = false) {
+    const at = Math.max(0, r.line.start_ms - 400),
+      end = only ? r.line.end_ms + 300 : null;
+    // The run-up and the end can touch the lines next to it, which must not be selected.
+    since = only ? Infinity : r.line.start_ms;
     map?.follow();
-    if (take) {
-      take.player.play(Math.max(0, r.line.start_ms - 400), r.line.end_ms + 300);
-      return;
+    if (take) take.player.play(at, end);
+    else if (audio) {
+      audio.currentTime = at / 1000 / rate;
+      stopAt = end;
+      audio.play().catch(fail);
     }
-    if (!audio) return;
-    audio.currentTime = Math.max(0, r.line.start_ms - 400) / 1000 / rate;
-    stopAt = r.line.end_ms + 300;
-    audio.play().catch(fail);
   }
   // Delete: the singer or the owner.
   const canDelete = $derived(mine || session.isOwner);
@@ -402,9 +414,20 @@
     map?.show(ms);
     document.getElementById('map')?.scrollIntoView({ behavior: glide(), block: 'center' });
   }
-  function pick(r: Row) {
+  /**
+   * With a recording, a line plays from there. Looking through the lines with the previous and next
+   * buttons does not start the sound, but takes it along when it is on.
+   */
+  function pick(r: Row, step = false) {
     selected = r.line.id;
-    document.getElementById('map')?.scrollIntoView({ behavior: glide(), block: 'center' });
+    if (hear && ready && (!step || live || busy)) playFrom(r);
+    else map?.show((r.line.start_ms + r.line.end_ms) / 2);
+  }
+  /** Without a recording, the list shows the line in the pitch map. */
+  function pickInList(r: Row) {
+    pick(r);
+    if (!hear)
+      document.getElementById('map')?.scrollIntoView({ behavior: glide(), block: 'center' });
   }
 </script>
 
@@ -503,21 +526,14 @@
         <div class="act">
           {#if !songGone}<Button variant="primary" href={stage()}>
               <MicVocal size={20} />{t('profile.result.again')}
-            </Button>{/if}{#if hear}<Button onclick={toggle} disabled={!ready}>
-              {#if live || busy}<Pause size={20} />{t('profile.result.pause')}{:else}<Play
-                  size={20}
-                />{t('profile.result.play')}{/if}
-            </Button>{#if take}<Button onclick={() => (exporting = true)}>
-                <Clapperboard size={20} />{t('take.open')}
-              </Button>{/if}{/if}{#if score}<Button onclick={() => (sharing = true)}>
+            </Button>{/if}{#if hear && take}<Button onclick={() => (exporting = true)}>
+              <Clapperboard size={20} />{t('take.open')}
+            </Button>{/if}{#if score}<Button onclick={() => (sharing = true)}>
               <Share2 size={20} />{t('profile.result.share')}
             </Button>{#if !songGone}<Button variant="ghost" href="/songs/{perf.song_id}/ranking">
                 <Trophy size={20} />{t('profile.result.ranking')}
               </Button>{/if}{/if}{#if song && !songGone}<WrongLyrics {song} />{/if}
         </div>
-        {#if busy && take}<p class="dim gone" role="status">
-            {t('take.loading', { n: Math.floor(take.state.progress * 100) })}
-          </p>{/if}
         {#if canDelete}<div class="act">
             {#if perf.recording}<Button variant="ghost" onclick={() => (askRecord = true)}>
                 <Trash2 size={18} />{t('profile.result.record_remove')}
@@ -563,8 +579,9 @@
                   : t('profile.result.voice_of', { name: who.name })}
                 bind:selected
                 playhead={head}
+                onpick={pick}
               />{/key}
-            <div class="cur" aria-live="polite">
+            <div class="cur" aria-live={live ? 'off' : 'polite'}>
               {#if cur}<div>
                   <p class="dim num">
                     {t('profile.result.line_n', { n: cur.n })}　{clock(cur.line.start_ms)}
@@ -581,12 +598,14 @@
                   </p>
                 </div>
                 <div class="act">
-                  {#if hear}<Button onclick={() => playLine(cur)} disabled={!ready}>
+                  {#if hear}<Button onclick={() => playFrom(cur, true)} disabled={!ready}>
                       <Play size={18} />{t('profile.result.play_line')}
                     </Button>{/if}<Button href={stage(cur.line.id)}>
                     <MicVocal size={18} />{t('profile.result.practice')}
                   </Button>
-                </div>{:else}<p class="dim">{t('profile.result.map_hint')}</p>{/if}
+                </div>{:else}<p class="dim">
+                  {t(hear ? 'profile.result.map_hint_play' : 'profile.result.map_hint')}
+                </p>{/if}
             </div>
           </section>
         {:else if chart}<section class="wrap">
@@ -617,7 +636,11 @@
               </div>
               {#if shown.length}<ol class="lines">
                   {#each shown as r (r.line.id)}<li class={{ on: selected === r.line.id }}>
-                      <button type="button" onclick={() => pick(r)}>
+                      <button
+                        type="button"
+                        title={hear ? t('profile.result.play_from') : undefined}
+                        onclick={() => pickInList(r)}
+                      >
                         <span class="num tm">{clock(r.line.start_ms)}</span><span class="tx">
                           <b>{r.text}</b><small>{tipOf(r)}</small>
                         </span><span class="sc num">
@@ -652,6 +675,17 @@
               </ul>{:else}<p class="dim">{t('profile.result.no_techniques')}</p>{/if}
           </div>
         </section>
+      </div>{/if}
+    {#if hear}<div class="player glass">
+        <Button onclick={toggle} disabled={!ready}>
+          {#if live || busy}<Pause size={20} />{t('profile.result.pause')}{:else}<Play
+              size={20}
+            />{t('profile.result.play')}{/if}
+        </Button>{#if busy && take}<span class="num" role="status">
+            {t('take.loading', { n: Math.floor(take.state.progress * 100) })}
+          </span>{:else}<span class="num">
+            {clock(head ?? 0)}{#if song}<small>{` / ${clock(song.duration_ms)}`}</small>{/if}
+          </span>{/if}
       </div>{/if}
     {#if hear && perf.recording && !take && ready}<audio
         bind:this={audio}
@@ -894,6 +928,24 @@
   h2 {
     margin-bottom: 18px;
   }
+  .player {
+    position: sticky;
+    z-index: 10;
+    bottom: calc(var(--bar-h) + 16px);
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    width: fit-content;
+    margin: 40px auto 0;
+    padding: 8px 24px 8px 8px;
+    border-radius: 99px;
+    background: rgb(14 14 17 / max(0.9, var(--glass-alpha)));
+    font-weight: 700;
+  }
+  .player small {
+    font-size: inherit;
+    white-space: pre;
+  }
   .cols {
     display: grid;
     grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
@@ -1039,6 +1091,9 @@
     }
     .bg {
       height: 420px;
+    }
+    .player {
+      bottom: calc(var(--bar-h) + 84px + env(safe-area-inset-bottom));
     }
     .cols {
       grid-template-columns: minmax(0, 1fr);
