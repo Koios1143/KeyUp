@@ -1,6 +1,6 @@
 use super::*;
 use crate::testing::{Act, Rig, song};
-use kara_core::{Line, LyricOrigin, Note, Part, Stage, Token};
+use kara_core::{ImportMode, Lang, Line, LyricOrigin, Note, Part, Stage, Token};
 use std::io::Cursor;
 use zip::{ZipWriter, write::SimpleFileOptions};
 
@@ -849,4 +849,94 @@ fn names_and_sources() {
     assert!(l.url.is_none() && l.uploader.is_none() && l.external_id.is_none());
     // Older versions would refuse the whole archive because of a platform they do not know.
     assert_eq!(s(Platform::Jellyfin, "library://0123456789ab/1"), l);
+}
+
+/// Takes back what another computer has made of song `ID` of `r`: other lyrics times and notes.
+async fn redone(r: &Rig, edit: impl Fn(&mut Song, &mut Chart), how: Redone) -> Result<Arc<Song>> {
+    let other = Rig::new();
+    let lib = other.p.library();
+    full(lib, ID, "original");
+    let mut c = lib.chart(ID).unwrap();
+    let s = lib
+        .update(ID, |s| {
+            (s.video, s.cover, s.lang) = (None, None, Lang::Ja);
+            (s.mode, s.quality.origin) = (ImportMode::Full, LyricOrigin::User);
+            edit(s, &mut c)
+        })
+        .unwrap();
+    (c.lines[0].start_ms, c.offset_ms) = (111, 0);
+    lib.save_chart(&c).unwrap();
+    let d = lib.dir(ID).unwrap();
+    fs::write(d.join("instrumental.flac"), flac(9)).unwrap();
+    lib.update(ID, |x| x.readiness = s.readiness.clone()).unwrap();
+    let f = r.dir.path().join("redone.kara");
+    save(&other.p, &opts(&[ID]), None, &f);
+    r.p.import_redone(&f, how, &Control::default()).await
+}
+fn how(keep_chart: bool, new_lyrics: bool) -> Redone {
+    Redone { song: "mine".into(), keep_chart, new_lyrics }
+}
+#[tokio::test]
+async fn a_song_made_elsewhere_keeps_what_belongs_to_this_library() {
+    let r = Rig::new();
+    let lib = r.p.library();
+    full(lib, "mine", "My title");
+    let old = lib
+        .update("mine", |s| {
+            s.mode = ImportMode::Simple;
+            (s.tags, s.duet) = (vec!["party".into()], Some(true));
+        })
+        .unwrap();
+    // Found by a search and never compared, so the other side searches again.
+    assert_eq!(r.p.lyrics_to_send("mine").unwrap(), None);
+    let user = |c: &mut Chart| c.lines[0].origin = LyricOrigin::User;
+    let s = redone(&r, |_, c| user(c), how(false, false)).await.unwrap();
+    assert_eq!(
+        (s.id.as_str(), s.title.as_str(), s.play_count, s.added_at, &s.tags, s.duet, s.mode),
+        ("mine", "My title", 7, old.added_at, &old.tags, Some(true), ImportMode::Full)
+    );
+    assert_eq!((&s.source, &s.video, &s.cover), (&old.source, &old.video, &old.cover));
+    assert_eq!(s.quality.origin, LyricOrigin::User);
+    let dir = lib.dir("mine").unwrap();
+    assert_eq!(fs::read(dir.join("instrumental.flac")).unwrap(), flac(9));
+    assert!(lib.check(&[]).is_empty() && tidy_root(&r) && s.readiness.video);
+    let c = lib.chart("mine").unwrap();
+    assert_eq!((c.song_id.as_str(), c.lines[0].start_ms, c.offset_ms), ("mine", 111, -80));
+
+    // Now a full song: its lyrics go along, and corrections by hand come back.
+    let mut c = lib.chart("mine").unwrap();
+    c.lines[0].translations.insert("en".into(), "At night".into());
+    c.lines[0].tokens[0].ruby = Some("やぶん".into());
+    r.p.save_chart_if(c, None).unwrap();
+    let sent = r.p.lyrics_to_send("mine").unwrap().unwrap();
+    assert!(sent.starts_with("[00:00.03]夜に") && !sent.contains("night"), "{sent}");
+    let other = |_: &mut Song, c: &mut Chart| c.lines[0].id = "x7".into();
+    redone(&r, other, how(false, false)).await.unwrap();
+    let c = lib.chart("mine").unwrap();
+    assert_eq!(c.lines[0].id, "x7");
+    assert_eq!(c.lines[0].translations["en"], "At night");
+    assert_eq!(c.lines[0].tokens[0].ruby.as_deref(), Some("やぶん"));
+    // They still count as chosen by a person the next time.
+    assert!(r.p.lyrics_to_send("mine").unwrap().is_some());
+}
+#[tokio::test]
+async fn only_new_voices_leave_the_chart_alone() {
+    let r = Rig::new();
+    let lib = r.p.library();
+    let old = full(lib, "mine", "My title");
+    let chart = lib.chart("mine").unwrap();
+    let s = redone(&r, |_, c| c.notes.clear(), how(true, false)).await.unwrap();
+    assert_eq!(lib.chart("mine").unwrap(), chart);
+    assert_eq!((&s.quality, s.lang, s.readiness.melody), (&old.quality, old.lang, true));
+    let dir = lib.dir("mine").unwrap();
+    assert_eq!(fs::read(dir.join("instrumental.flac")).unwrap(), flac(9));
+    assert!(dir.join("work/heard.json").is_file());
+    // Another recording, or a song that was deleted meanwhile, changes nothing.
+    let long = |s: &mut Song, _: &mut Chart| s.duration_ms += 900;
+    lib.update("mine", |s| s.duration_ms -= 900).unwrap();
+    assert!(redone(&r, long, how(false, false)).await.is_err());
+    lib.delete("mine").unwrap();
+    let e = redone(&r, |_, _| {}, how(false, false)).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::NotFound);
+    assert!(tidy_root(&r));
 }

@@ -239,7 +239,7 @@ Scenario: the laptop at the party has no graphics card and is connected to the s
 - Jobs on the compute host are cleared after 24 hours, unless the other side chooses to keep the song in the host's library too (kept by default, the owner can turn this off).
 - Alternative: the on-site computer can also just open a browser and connect to the server at home (BrowserEngine handles sound on site), but this needs a connection throughout and https, and video and instrumental all go over the network. The interface must explain the difference and recommend the former.
 
-- Additions: files start with `POST /compute/uploads` and are resumed with `GET·PUT·DELETE /compute/uploads/{id}`; sending `POST /compute/jobs?key=` again with the same `key` does not create a duplicate; `POST /compute/jobs/{id}/info` adds song information; with `DELETE /compute/pair` the on-site computer revokes its own token. Reprocessing and applying lyrics are not sent to the compute host.
+- Additions: files start with `POST /compute/uploads` and are resumed with `GET·PUT·DELETE /compute/uploads/{id}`; sending `POST /compute/jobs?key=` again with the same `key` does not create a duplicate; `POST /compute/jobs/{id}/info` adds song information; with `DELETE /compute/pair` the on-site computer revokes its own token. Applying lyrics and corrections are not sent to the compute host; reprocessing is, see below.
 
 ### Compute host: owner endpoints (for the interface, normal sign-in and owner only)
 The types are in kara-core `import.rs`: `ComputeStatus`, `ComputePlaylist`, `ComputeSync`, `ComputeShare`, `ComputeClient`; `JobState::WaitingForHost`, `ImportJob.host`.
@@ -266,6 +266,14 @@ Each computer decides two things for itself: whether songs are stored on this co
 - A lost connection first resumes on the same computer. After 45 seconds, or at once if the pairing was withdrawn or the computer was removed, the song starts over on another one that can be reached, and the first one is told to cancel as soon as it answers (`DELETE /compute/jobs?key=` when the job id never arrived). If no other computer can be reached, the rules for one computer apply: wait, and for songs requested for a room process here.
 - `ComputeStatus.hosts` lists every computer that new songs may be passed on to. `path` only goes further than the first computer when there is exactly one next step.
 - `GET /compute/host/playlists` returns the playlists of all computers, with `host` as the name.
+
+### Reprocessing on another computer (2026-12-31)
+`POST /songs/{id}/reprocess` follows the same choice as new songs. It goes to another computer when this one cannot do it or `models.prefer_hosts` is on; otherwise it is done here. A Full song that this computer can process goes out only if the voices are separated again.
+- The recording of the song is sent with `ImportRequest.again=true`, its title, artist, `duet` and, unless `stages` contains `lyrics`, its lyrics. The other computer ignores a copy it already has and does not keep the result.
+- The job carries `song_id` from the start. While the other computer is away it is `waiting_for_host`, and it goes on by itself. Until the result is there, the song stays as it was; reprocessing it again, applying lyrics and corrections return `conflict`.
+- The result replaces the files under the same id. Title, artist, tags, source, video, cover, play count, scores, translations and readings written by hand stay. If only the voices were wanted, lyrics and notes stay as well. A song that is playing is replaced after it ends.
+- `POST /imports/{id}/retry {local:true}` does it here; `mode: "simple"` returns `conflict`. Without models here and without another computer, `reprocess` returns `model_missing`.
+- `again` is ignored in `POST /imports`. A computer with 0.3.4 or older does not know it and may return the copy it already has.
 
 ### Limiting downloaded songs (2026-12-25)
 `library_host.keep_gb` (number of GB, `null` or missing = no limit) applies only with `download=on_demand`. It is 20 when a library computer is newly connected; installations that already used one keep no limit. `ComputeLibrary.used_bytes` is the space taken by songs that the library also has.

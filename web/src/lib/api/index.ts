@@ -84,8 +84,8 @@ export type StemKind = 'instrumental' | 'backing' | 'lead';
 /** Backing track, backing vocals or original vocals at the key and speed of the performance. */
 export const stemUrl = (id: string, stem: StemKind) => `${BASE}/performances/${id}/stem/${stem}`;
 
-/** `for_room` is filled in by the server. */
-export type NewImport = Omit<ImportRequest, 'for_room'>;
+/** `for_room` and `again` are filled in by the server. */
+export type NewImport = Omit<ImportRequest, 'for_room' | 'again'>;
 export const api = {
   info: () => get<ServerInfo>('/info'),
   hardware: () => get<HardwareInfo>('/hardware'),

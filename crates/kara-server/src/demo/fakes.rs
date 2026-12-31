@@ -895,6 +895,8 @@ impl ImportService for DemoImports {
                 duration_ms: None,
                 shown_title: None,
                 keep: None,
+                duet: None,
+                again: false,
                 lang: None,
                 keep_video: None,
             };

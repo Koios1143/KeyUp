@@ -422,11 +422,12 @@
   }
   /**
    * With a recording, a line plays from there. Looking through the lines with the previous and next
-   * buttons does not start the sound, but takes it along when it is on.
+   * buttons does not start the sound, but takes it along when it is on. While the host plays a song
+   * on this computer, a line is only shown.
    */
   function pick(r: Row, step = false) {
     selected = r.line.id;
-    if (hear && ready && (!step || live || busy)) playFrom(r);
+    if (hear && ready && !quiet.on && (!step || live || busy)) playFrom(r);
     else map?.show((r.line.start_ms + r.line.end_ms) / 2);
   }
   /** The list also brings the pitch map into view. */

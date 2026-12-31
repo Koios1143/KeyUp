@@ -397,6 +397,7 @@ async fn submit(app: &AppState, auth: &Auth, mut r: ImportRequest) -> ApiResult<
     // For other sources it is known only after reading the video or file information, so the import
     // program checks before downloading.
     r.max_minutes = party.song_limit(Some(me));
+    r.again = false;
     let room = match r.enqueue_room.take() {
         Some(id) => Some(room_for(app, auth, me, &id)?),
         None => None,

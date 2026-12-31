@@ -40,7 +40,7 @@ fn same_words(a: Option<&Chart>, b: Option<&Chart>) -> bool {
         (Some(c), None) | (None, Some(c)) => c.lines.is_empty() && c.notes.is_empty(),
     }
 }
-fn take_words(s: &mut Song, from: &Song) {
+pub(crate) fn take_words(s: &mut Song, from: &Song) {
     let f = from.clone();
     (s.readiness.lyrics, s.readiness.timing, s.lang, s.parts, s.quality, s.range) =
         (f.readiness.lyrics, f.readiness.timing, f.lang, f.parts, f.quality, f.range);

@@ -101,7 +101,9 @@
     put = box.scrollLeft;
   }
   function scrolled() {
-    left = box!.scrollLeft;
+    // The last scroll event can come after the page was left
+    if (!box) return;
+    left = box.scrollLeft;
     if (Math.abs(left - put) > 1) along = false;
   }
   /** Go back to the playback position and along with it. */

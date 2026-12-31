@@ -175,6 +175,13 @@ model! {
         /// Ignored when sent by someone who cannot import into the library.
         #[serde(default)]
         pub keep: Option<bool>,
+        /// Whether the user says that it is a duet, see `Song.duet`.
+        #[serde(default)]
+        pub duet: Option<bool>,
+        /// Another computer redoes one of its songs: process this recording even if it is in the
+        /// library already. Ignored when sent by a client.
+        #[serde(default)]
+        pub again: bool,
     }
 }
 model! {

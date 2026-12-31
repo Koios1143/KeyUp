@@ -21,6 +21,8 @@
   const simple = $derived(isSimple(job)),
     host = $derived(job.host ?? null),
     stuck = $derived(job.state === 'waiting_for_host'),
+    /** Another computer redoes a song of the library, which stays as it is until then. */
+    redo = $derived(!!host && !!job.song_id && job.state !== 'done'),
     once = $derived(job.temporary),
     steps = $derived(job.stages.filter((s) => s.state !== 'skipped')),
     unsure = $derived(
@@ -105,7 +107,9 @@
       >
         <ListPlus size={20} />{t('import.add')}
       </Button>{/if}
-    {#if stuck}{#if !simple && !job.library_song}<Button onclick={() => imports.toSimple(job)}>
+    {#if stuck}{#if !simple && !redo && !job.library_song}<Button
+          onclick={() => imports.toSimple(job)}
+        >
           {t('import.to_simple')}
         </Button>{/if}{#if !job.library_song}<Button
           variant="ghost"
@@ -123,7 +127,7 @@
       </Button>{/if}
     {#if unsure}<Button href="/songs/{job.song_id}/edit">
         {t('import.check_lyrics')}
-      </Button>{/if}{#if (unsure || modelFailed(job)) && !job.library_song}<Button
+      </Button>{/if}{#if (unsure || modelFailed(job)) && !redo && !job.library_song}<Button
         onclick={() => imports.toSimple(job)}
       >
         {t('import.to_simple')}

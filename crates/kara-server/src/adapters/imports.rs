@@ -625,6 +625,12 @@ impl Archives for Importer {
             failed: r.failed.into_iter().map(|(i, e)| (i, e.into())).collect(),
         })
     }
+    async fn lyrics_to_send(&self, song: &str) -> SvcResult<Option<String>> {
+        Ok(self.now().lyrics_to_send(song)?)
+    }
+    async fn import_redone(&self, path: PathBuf, how: archive::Redone) -> SvcResult<Id> {
+        Ok(self.now().import_redone(&path, how, &Control::default()).await?.id.clone())
+    }
 }
 /// For demo mode and tests: really reads and writes `.kara`, opening the import program on first
 /// use.
@@ -644,17 +650,20 @@ impl LazyArchives {
         }
         Ok(g.insert(Importer::open(&self.cfg, &self.settings).await?).clone())
     }
-}
-#[async_trait]
-impl Archives for LazyArchives {
-    async fn export(&self, o: ExportOptions, p: Option<String>) -> SvcResult<Download> {
+    /// Simulated imports change files directly, which the library cache does not know about.
+    async fn fresh(&self) -> SvcResult<Arc<Importer>> {
         let i = self.get().await?;
-        // Simulated imports change files directly, which the library cache does not know about.
         let x = i.now();
         tokio::task::spawn_blocking(move || x.library().rescan().map(drop))
             .await
             .map_err(|e| ApiError::new(ErrorCode::Internal, e.to_string()))??;
-        i.export(o, p).await
+        Ok(i)
+    }
+}
+#[async_trait]
+impl Archives for LazyArchives {
+    async fn export(&self, o: ExportOptions, p: Option<String>) -> SvcResult<Download> {
+        self.fresh().await?.export(o, p).await
     }
     async fn inspect(&self, p: PathBuf, id: Id) -> SvcResult<ArchiveInfo> {
         Archives::inspect(&*self.get().await?, p, id).await
@@ -667,6 +676,12 @@ impl Archives for LazyArchives {
         by: Option<Id>,
     ) -> SvcResult<Unpacked> {
         Archives::import(&*self.get().await?, p, i, d, by).await
+    }
+    async fn lyrics_to_send(&self, song: &str) -> SvcResult<Option<String>> {
+        self.fresh().await?.lyrics_to_send(song).await
+    }
+    async fn import_redone(&self, p: PathBuf, how: archive::Redone) -> SvcResult<Id> {
+        self.fresh().await?.import_redone(p, how).await
     }
 }
 #[async_trait]
