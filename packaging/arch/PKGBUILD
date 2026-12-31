@@ -1,7 +1,7 @@
 # Builds from the current commit of this source: cd packaging/arch && makepkg -si
 # Uncommitted changes are not included.
 pkgname=keyup-karaoke
-pkgver=0.3.4
+pkgver=0.3.5
 pkgrel=1
 pkgdesc="Self-hosted karaoke: removes vocals, times lyrics and scores singing"
 arch=(x86_64)

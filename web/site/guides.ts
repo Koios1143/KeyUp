@@ -140,7 +140,7 @@ ${table(
             'Pitch, for every line',
             'Request songs, control the stage, use as a microphone',
             'Windows, Linux, Docker; macOS is untested',
-            '0.3.4<br>December 2026',
+            '0.3.5<br>December 2026',
             'MIT or Apache-2.0',
           ],
           [
@@ -211,7 +211,7 @@ ${table(
             '依音高，逐句評分',
             '點歌、控制舞台、當麥克風',
             'Windows、Linux、Docker；macOS 尚未測試',
-            '0.3.4<br>2026 年 12 月',
+            '0.3.5<br>2026 年 12 月',
             'MIT 或 Apache-2.0',
           ],
           [

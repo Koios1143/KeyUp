@@ -1240,6 +1240,16 @@ pub struct Imported {
     pub failed: Vec<(u32, PipelineError)>,
 }
 
+/// How a song was processed again on another computer.
+#[derive(Debug, Clone)]
+pub struct Redone {
+    pub song: String,
+    /// Only the voices were separated again: lyrics, times and notes stay.
+    pub keep_chart: bool,
+    /// The lyrics were searched again.
+    pub new_lyrics: bool,
+}
+
 struct Staging {
     root: PathBuf,
 }
@@ -1275,6 +1285,60 @@ impl Pipeline {
         let path = self.upload(upload_id)?;
         self.import_archive_file(&path, indexes, dup, by, ctl).await
     }
+    /// The lyrics that go along when another computer processes the song again.
+    pub fn lyrics_to_send(&self, song: &str) -> Result<Option<String>> {
+        let lib = self.library();
+        crate::stages::redo::lyrics_to_send(lib, &*lib.require(song)?)
+    }
+    /// Puts a song that another computer has processed again in the place of `redone.song`. What
+    /// belongs to the song here stays, see [`crate::stages::redo::merge`].
+    pub async fn import_redone(
+        self: &Arc<Self>,
+        path: &Path,
+        redone: Redone,
+        ctl: &Control,
+    ) -> Result<Arc<Song>> {
+        let lib = self.library().clone();
+        let one = Arc::new(
+            tokio::select! { p = lib.archives.clone().acquire_owned() => p.map_err(|e| PipelineError::internal(e.to_string()))?, () = ctl.cancel.cancelled() => return Err(PipelineError::cancelled()) },
+        );
+        let (p, path, c, turn) = (self.clone(), path.to_path_buf(), ctl.clone(), one.clone());
+        let (staging, staged, out) = work(move || {
+            let _turn = turn;
+            p.stage(&path, &[0], OnDuplicate::Replace, &c)
+        })
+        .await?;
+        let Some((i, new)) = staged.into_iter().next() else {
+            return Err(out
+                .failed
+                .into_iter()
+                .next()
+                .map_or_else(|| damaged("no song inside"), |f| f.1));
+        };
+        self.look_inside(&staging.root.join(i.to_string()), &new, ctl).await?;
+        ctl.check()?;
+        let p = self.clone();
+        let song = work(move || {
+            let lib = p.library();
+            let _one = lib.adopting();
+            let old = lib.require(&redone.song)?;
+            if p.active_songs().contains(&old.id) {
+                return Err(PipelineError::new(
+                    ErrorCode::Conflict,
+                    "this song is being processed",
+                ));
+            }
+            if new.duration_ms.abs_diff(old.duration_ms) > 1000 {
+                return Err(damaged("this is another recording"));
+            }
+            let dir = staging.root.join(i.to_string());
+            let song = crate::stages::redo::merge(lib, &old, new, &dir, &redone)?;
+            lib.adopt(&dir, song, true)
+        })
+        .await?;
+        self.emit(PipelineEvent::SongUpdated((*song).clone()));
+        Ok(song)
+    }
     /// Unpacks next to the library, checks everything, and only then moves the songs in.
     /// After an error or cancellation the library is as before.
     pub async fn import_archive_file(
@@ -1303,30 +1367,10 @@ impl Pipeline {
         // With the media tools, look inside as well: a matching checksum only proves that nothing
         // got lost.
         for (n, (i, s)) in std::mem::take(&mut staged).into_iter().enumerate() {
-            let dir = staging.root.join(i.to_string());
-            let mut files: Vec<(&str, FileKind)> = s
-                .stems
-                .values()
-                .map(|a| (a.path.as_str(), FileKind::Audio))
-                .chain(s.video.iter().map(|a| (a.path.as_str(), FileKind::Video)))
-                .chain(s.cover.iter().map(|a| (a.path.as_str(), FileKind::Image)))
-                .collect();
-            files.sort_by_key(|f| f.0);
-            files.dedup();
-            let mut bad = None;
-            for (f, kind) in files {
-                match self.media.check(&dir.join(f), kind, &ctl.cancel).await {
-                    Ok(()) => {}
-                    Err(e) if e.is_fatal() => return Err(e),
-                    Err(e) => {
-                        bad = Some(e);
-                        break;
-                    }
-                }
-            }
-            match bad {
-                Some(e) => out.failed.push((i, e)),
-                None => staged.push((i, s)),
+            match self.look_inside(&staging.root.join(i.to_string()), &s, ctl).await {
+                Ok(()) => staged.push((i, s)),
+                Err(e) if e.is_fatal() => return Err(e),
+                Err(e) => out.failed.push((i, e)),
             }
             (ctl.progress)(
                 0.9 + 0.08 * (n + 1) as f32 / (staged.len() + out.failed.len()).max(n + 1) as f32,
@@ -1346,6 +1390,23 @@ impl Pipeline {
         }
         (ctl.progress)(1.0);
         Ok(out)
+    }
+
+    /// Decodes every media file of an unpacked song.
+    async fn look_inside(&self, dir: &Path, s: &Song, ctl: &Control) -> Result<()> {
+        let mut files: Vec<(&str, FileKind)> = s
+            .stems
+            .values()
+            .map(|a| (a.path.as_str(), FileKind::Audio))
+            .chain(s.video.iter().map(|a| (a.path.as_str(), FileKind::Video)))
+            .chain(s.cover.iter().map(|a| (a.path.as_str(), FileKind::Image)))
+            .collect();
+        files.sort_by_key(|f| f.0);
+        files.dedup();
+        for (f, kind) in files {
+            self.media.check(&dir.join(f), kind, &ctl.cancel).await?
+        }
+        Ok(())
     }
 
     #[allow(clippy::type_complexity)]

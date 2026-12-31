@@ -1044,5 +1044,7 @@ pub fn request(url: &str) -> ImportRequest {
         duration_ms: None,
         shown_title: None,
         keep: None,
+        duet: None,
+        again: false,
     }
 }

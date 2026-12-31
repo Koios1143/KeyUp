@@ -51,6 +51,8 @@ async fn main() -> anyhow::Result<()> {
         duration_ms: None,
         shown_title: None,
         keep: None,
+        duet: None,
+        again: false,
     };
     let mut source = None;
     let (mut text, mut download) = (false, false);

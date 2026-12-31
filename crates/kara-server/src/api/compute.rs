@@ -200,7 +200,8 @@ pub async fn submit(
     imports::tidy(&mut r)?;
     (r.enqueue_room, r.playlist_id) = (None, None);
     // One-time songs do not appear in the library and are deleted by library cleanup.
-    r.temporary = r.temporary || !(me.config.keep || me.config.library);
+    // A song that is only processed again stays where it came from.
+    r.temporary = r.temporary || r.again || !(me.config.keep || me.config.library);
     let j = share::submit(&app, &me, k.key, via, r, upload).await?;
     Ok((StatusCode::ACCEPTED, Json(shown(&app, j).await)))
 }

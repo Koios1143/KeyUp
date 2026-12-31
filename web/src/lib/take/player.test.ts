@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { cut } from './player';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Take } from '@/lib/api/types/Take';
+import { cut, TakePlayer } from './player';
+import { defaults } from './settings';
 
 const make = (length: number, numberOfChannels: number, sampleRate: number) => {
   const d = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
@@ -51,4 +53,54 @@ describe('voices of a relay', () => {
         make,
       ).map((x) => x.buffer.length),
     ).toEqual([1150]));
+});
+
+describe('a browser that wants a press before it makes sound', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+  it('goes back to not playing, and the next press starts it', async () => {
+    vi.useFakeTimers();
+    let pressed = false;
+    const node = (): object => ({ connect: (x: object) => x, gain: { value: 1 } }),
+      audioSession = { type: 'auto' };
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'suspended';
+        destination = node();
+        createGain = node;
+        createDynamicsCompressor = () => ({
+          ...node(),
+          ...Object.fromEntries(
+            ['threshold', 'knee', 'ratio', 'attack', 'release'].map((k) => [k, { value: 0 }]),
+          ),
+        });
+        resume = () => {
+          if (!pressed) return new Promise(() => {});
+          this.state = 'running';
+          return Promise.resolve();
+        };
+        suspend = () => Promise.resolve();
+        close = () => Promise.resolve();
+      },
+    );
+    vi.stubGlobal('navigator', { audioSession });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const take = { voices: [], performances: [], fill: [] } as unknown as Take,
+      player = new TakePlayer(take, 'a', defaults(take, 'song'));
+    player.play();
+    expect([player.state.waiting, audioSession.type]).toEqual([true, 'playback']);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([player.state.waiting, player.state.playing]).toEqual([false, false]);
+    expect(audioSession.type).toBe('auto');
+    pressed = true;
+    player.play();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect([player.state.waiting, audioSession.type]).toEqual([true, 'playback']);
+    player.dispose();
+    expect(audioSession.type).toBe('auto');
+  });
 });

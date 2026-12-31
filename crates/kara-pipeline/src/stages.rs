@@ -17,6 +17,8 @@ use crate::{
     post, sections,
 };
 use futures_util::{StreamExt, stream};
+#[path = "redo.rs"]
+pub(crate) mod redo;
 /// The question to the person who added a song.
 #[path = "review.rs"]
 pub(crate) mod review;
@@ -664,6 +666,9 @@ async fn wait_for_models(
             let done = tokio::select! { _ = j.cancel.cancelled() => Err(PipelineError::cancelled()), r = p.engine.install(&ids, &ctx) => r.map_err(PipelineError::from) };
             p.wait(j, Wait::No);
             p.change(j, true, |r| r.stage_mut(a.stage).progress = 0.0);
+            // The answer that started this may only be signalled now. It must not hide a failure
+            // and start the same download again.
+            let _ = futures_util::FutureExt::now_or_never(j.wake.notified());
             match done {
                 Err(e) if j.cancel.is_cancelled() => break Err(e),
                 Err(e) => {
@@ -923,6 +928,7 @@ async fn fetch(
         too_long(&j, ms)?
     }
     if let Some(x) = &meta.external_id
+        && !req.again
         && let Some(have) = p.library.find_by_source(meta.platform, x)
     {
         return take_known(&p, &j, have, req.enqueue_room);
@@ -1074,7 +1080,7 @@ async fn fetch(
         let r = lock(&j.rec);
         (r.job.requested_by.clone(), r.job.mode, r.job.temporary)
     };
-    let source = external_id.clone().map(|x| (platform, x));
+    let source = external_id.clone().filter(|_| !req.again).map(|x| (platform, x));
     let stored = blocking(move || {
         // Two links to one video that were downloaded at the same time: the first one to get here
         // is the song.
@@ -1138,7 +1144,7 @@ async fn fetch(
             difficulty_parts: None,
             contour: None,
             parts: 1,
-            duet: None,
+            duet: req.duet,
             duet_model: None,
             quality: Default::default(),
             added_at: now(),
