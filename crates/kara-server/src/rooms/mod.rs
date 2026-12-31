@@ -415,8 +415,8 @@ impl App {
         }
         for e in fx {
             let app = self.clone();
-            let id = match e {
-                Effect::Played(id) => id,
+            let (id, whole) = match e {
+                Effect::Played { song, whole } => (song, whole),
                 Effect::Cast => {
                     let room = room.clone();
                     self.spawn(async move {
@@ -430,7 +430,9 @@ impl App {
                 let r = app
                     .db
                     .write(move |c| {
-                        library::mark_played(c, &song)?;
+                        if whole {
+                            library::mark_played(c, &song)?;
+                        }
                         library::get(c, &song)
                     })
                     .await;

@@ -197,6 +197,7 @@ pub fn record(c: &Connection, mut p: Performance, song: &Song) -> ApiResult<Reco
     c.execute("INSERT INTO performances(id,song_id,profile_id,json,total,coverage,sung_ms,xp,room_id,sung_at,facts,trace,pitch_hist,take) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
         params![p.id, p.song_id, p.profile_id, serde_json::to_string(&p)?, total, coverage, sung_ms, xp, p.room_id, p.sung_at, serde_json::to_string(&facts)?,
             (!trace.is_empty()).then(|| pack16(&trace)), (!trace.is_empty()).then(|| histogram(&trace).iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>()), p.take])?;
+    crate::library::mark_sung(c, &song.id, p.sung_at)?;
     if let Some(s) = &mut p.score {
         s.trace = trace;
     }
