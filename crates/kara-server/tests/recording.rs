@@ -265,12 +265,20 @@ async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
         let g = room.lock();
         (g.room.current.as_ref().map(|c| c.song.id.clone()), g.room.phase)
     };
-    let sung = async |stage: &mut Ws, n: usize| {
+    // Goes to shortly before the end of the last word, or after it
+    let sung = async |stage: &mut Ws, n: usize, whole: bool| {
         audio.loaded(n).await;
-        let end = room.lock().room.current.as_ref().unwrap().song.duration_ms as f64;
-        stage.send(json!({"type": "seek", "position_ms": end - 3000.0})).await;
-        assert!(wait(|| room.lock().room.transport.position_ms >= end - 3000.0).await);
-        end
+        let song = room.lock().room.current.as_ref().unwrap().song.clone();
+        let chart: Chart = serde_json::from_slice(
+            &std::fs::read(s.dir.join("library").join(&song.id).join("chart.json")).unwrap(),
+        )
+        .unwrap();
+        let last = chart.lines.iter().filter(|l| !l.background).map(|l| l.end_ms).max().unwrap();
+        let at = last as f64 + if whole { 50.0 } else { -3000.0 };
+        assert!(at < song.duration_ms as f64);
+        stage.send(json!({"type": "seek", "position_ms": at})).await;
+        assert!(wait(|| room.lock().room.transport.position_ms >= at).await);
+        song.duration_ms as f64
     };
     let ended = |end: f64| {
         let t = &room.lock().room.transport;
@@ -278,7 +286,7 @@ async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
     };
 
     stage.send(json!({"type": "play"})).await;
-    let end = sung(&mut stage, 1).await;
+    let end = sung(&mut stage, 1, false).await;
     stage.send(json!({"type": "pause"})).await;
     stage.send(json!({"type": "skip"})).await;
     assert!(wait(|| ended(end)).await, "goes to the end, also when paused");
@@ -290,34 +298,41 @@ async fn a_song_that_is_cut_short_still_gets_its_score_and_recording() {
         "{r}"
     );
     assert_eq!(state(), (Some("song-0".into()), RoomPhase::Result));
-    // Skipping on the score screen moves to the next song. It was not sung to the end, so it does
-    // not count as a play
+    // Skipping on the score screen moves to the next song. It was not sung to the last word, so it
+    // does not count as a play, but it is the song that was sung last
     stage.send(json!({"type": "skip"})).await;
     let r = stage.room("skipped", |r| r["phase"] == "idle").await;
     assert_eq!(
         (&r["history"][0]["skipped"], r["history"][0]["performances"].as_array().unwrap().len()),
         (&json!(true), 1)
     );
-    assert_eq!(s.get("/songs/song-0", None).await.1["play_count"], 0);
+    let song = s.get("/songs/song-0", None).await.1;
+    assert_eq!(song["play_count"], 0);
+    assert!(song["last_played_at"].is_number(), "{song}");
+    assert_eq!(s.get("/songs?sort=recent", None).await.1["items"][0]["id"], "song-0");
 
     // Skipped before singing started: there is no score to show
     stage.send(json!({"type": "play"})).await;
     audio.loaded(2).await;
     stage.send(json!({"type": "skip"})).await;
     assert!(wait(|| state() == (None, RoomPhase::Idle)).await);
+    assert!(s.get("/songs/song-1", None).await.1["last_played_at"].is_null());
 
-    // Play now on another song: show the score first, then start that one
+    // Play now on another song: show the score first, then start that one. Only the outro was left,
+    // so this one counts as a play
     stage.send(json!({"type": "play"})).await;
-    let end = sung(&mut stage, 3).await;
+    let end = sung(&mut stage, 3, true).await;
     stage.send(json!({"type": "play_now", "item_id": queue[3]["id"]})).await;
     assert!(wait(|| ended(end)).await);
     audio.end(&s.dir, 1);
     assert!(wait(|| state() == (Some("song-2".into()), RoomPhase::Result)).await);
     stage.send(json!({"type": "dismiss_result"})).await;
     assert!(wait(|| state() == (Some("song-0".into()), RoomPhase::Singing)).await);
+    assert_eq!(s.get("/songs/song-2", None).await.1["play_count"], 1);
+    assert!(!room.lock().history[0].skipped);
 
     // When the engine does not respond, pressing again moves on
-    let end = sung(&mut stage, 4).await;
+    let end = sung(&mut stage, 4, false).await;
     stage.send(json!({"type": "skip"})).await;
     assert!(wait(|| ended(end)).await);
     stage.send(json!({"type": "skip"})).await;
