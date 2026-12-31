@@ -79,6 +79,15 @@ pub fn mark_played(c: &Connection, id: &str) -> ApiResult<()> {
     )?;
     Ok(())
 }
+/// A score was kept, also of a song that was ended early: that does not count as a play, but the song
+/// was sung.
+pub fn mark_sung(c: &Connection, id: &str, at: UnixMs) -> ApiResult<()> {
+    c.execute(
+        "UPDATE songs SET last_played_at=MAX(COALESCE(last_played_at,0),?2) WHERE id=?1",
+        params![id, at],
+    )?;
+    Ok(())
+}
 /// Find an already imported online video and return the song id.
 pub fn by_source(c: &Connection, platform: Platform, external_id: &str) -> ApiResult<Option<Id>> {
     Ok(c.prepare_cached("SELECT id FROM songs WHERE json_extract(json,'$.source.external_id')=?1 AND json_extract(json,'$.source.platform')=?2 AND temporary=0 ORDER BY away LIMIT 1")?

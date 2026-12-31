@@ -178,6 +178,7 @@ impl Db {
         };
         let mut writer = open()?;
         migrate(&mut writer)?;
+        catch_up(&writer)?;
         let readers = (0..READERS)
             .map(|_| {
                 let c = open()?;
@@ -236,6 +237,15 @@ fn migrate(c: &mut Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Earlier versions did not count songs that were ended early as sung, though their scores were kept.
+fn catch_up(c: &Connection) -> rusqlite::Result<usize> {
+    c.execute(
+        "UPDATE songs SET last_played_at=p.at FROM (SELECT song_id,MAX(sung_at) AS at FROM performances GROUP BY song_id) p
+        WHERE p.song_id=songs.id AND p.at>COALESCE(songs.last_played_at,0)",
+        [],
+    )
+}
+
 pub fn meta_get(c: &Connection, key: &str) -> ApiResult<Option<String>> {
     use rusqlite::OptionalExtension;
     Ok(c.query_row("SELECT value FROM meta WHERE key=?1", [key], |r| r.get(0)).optional()?)
@@ -277,5 +287,25 @@ mod tests {
         .unwrap();
         migrate(&mut c).unwrap();
         assert!(c.query_row("SELECT confirmed FROM songs", [], |r| r.get::<_, bool>(0)).unwrap());
+    }
+    #[test]
+    fn songs_that_were_ended_early_get_the_time_of_their_last_score() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE songs(id TEXT,last_played_at REAL); CREATE TABLE performances(song_id TEXT,sung_at REAL);
+            INSERT INTO songs VALUES('early',10),('first',NULL),('whole',30),('never',NULL);
+            INSERT INTO performances VALUES('early',10),('early',20),('first',5),('whole',29),('gone',40);",
+        )
+        .unwrap();
+        assert_eq!(catch_up(&c).unwrap(), 2);
+        assert_eq!(catch_up(&c).unwrap(), 0);
+        let times: Vec<Option<f64>> = c
+            .prepare("SELECT last_played_at FROM songs")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(times, [Some(20.0), Some(5.0), Some(30.0), None]);
     }
 }

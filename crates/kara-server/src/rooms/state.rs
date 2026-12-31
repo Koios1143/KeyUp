@@ -323,8 +323,9 @@ pub struct RoomInner {
     /// The user paused during the ready phase; wait for them to press play.
     hold: bool,
     command_at: f64,
-    /// Time of the current song's first line; known only after the engine loads the chart.
-    sings_at: Option<(Id, f64)>,
+    /// When the first line of the current song starts and the last one ends; known only after the
+    /// engine loads the chart.
+    sings_at: Option<(Id, f64, f64)>,
     finished: HashSet<Id>,
     pub results: Vec<Performance>,
     last: Option<QueueItem>,
@@ -337,10 +338,12 @@ pub struct RoomInner {
     pub mics_dirty: bool,
     pub history: Vec<HistoryItem>,
     undo: Vec<Undo>,
-    /// The current song was sung to the end, not cut off.
+    /// The current song was sung to its last word, not cut off before.
     sung: bool,
     /// Ended early, waiting for the engine to hand over scores and recordings.
     cut: bool,
+    /// Ended early, but only after the last word.
+    whole: bool,
     /// The engine failed to load it, so there will be no score.
     broken: bool,
     /// A song for which play now was pressed: it starts once the previous song's score has been
@@ -390,7 +393,8 @@ pub fn clock_gap(wall: f64, real: f64) -> Option<Gap> {
 /// Things that must be done outside the lock.
 #[derive(Debug, PartialEq)]
 pub enum Effect {
-    Played(Id),
+    /// A song has ended. It counts as a play if it was sung to its last word.
+    Played { song: Id, whole: bool },
     /** The list of people singing together changed; look up who consents to recording */
     Cast,
 }
@@ -485,6 +489,7 @@ impl RoomInner {
             undo: vec![],
             sung: false,
             cut: false,
+            whole: false,
             broken: false,
             rush: None,
             blocked: vec![],
@@ -1062,12 +1067,22 @@ impl RoomInner {
                 .or_else(|| c.notes.iter().map(|n| n.start_ms).min())
                 .map(|t| t as f64 + c.offset_ms as f64)
         });
-        self.sings_at = first.map(|t| (item.into(), t));
+        // Choirs often go on after the singer is done.
+        let last = chart.and_then(|c| {
+            c.lines
+                .iter()
+                .filter(|l| !l.background)
+                .map(|l| l.end_ms)
+                .max()
+                .or_else(|| c.notes.iter().map(|n| n.end_ms).max())
+                .map(|t| t as f64 + c.offset_ms as f64)
+        });
+        self.sings_at = first.map(|t| (item.into(), t, last.unwrap_or(f64::INFINITY)));
     }
     /// How long to wait when starting from the beginning, in song milliseconds. The position is
     /// negative during this time, lyrics and pitch advance as usual, and sound starts at 0.
     fn lead(&self) -> f64 {
-        let first = self.sings_at.as_ref().filter(|(i, _)| self.is_current(i)).map(|x| x.1);
+        let first = self.sings_at.as_ref().filter(|x| self.is_current(&x.0)).map(|x| x.1);
         first.map_or(0.0, |t| (LEAD_MS * self.room.transport.rate as f64 - t.max(0.0)).max(0.0))
     }
     /// Who plays the audio: in local mode, the host stage; in online mode, each plays its own,
@@ -1368,17 +1383,22 @@ impl RoomInner {
         else {
             return false;
         };
-        let first =
-            self.sings_at.as_ref().filter(|(i, _)| *i == c.id).map_or(0.0, |x| x.1.max(0.0));
+        let (first, last) = self
+            .sings_at
+            .as_ref()
+            .filter(|x| x.0 == c.id)
+            .map_or((0.0, f64::INFINITY), |x| (x.1.max(0.0), x.2));
         let (now, end) = (ctx.now, c.song.duration_ms as f64);
         let singer = if self.room.mode == RoomMode::Local {
             self.authority().is_some() || (self.is_local && ctx.native)
         } else {
             !self.expected().is_empty()
         };
-        if !singer || self.position(now) < first + SUNG_MS {
+        let at = self.position(now);
+        if !singer || at < first + SUNG_MS {
             return false;
         }
+        self.whole = at >= last;
         self.anchor(end, now);
         let t = &mut self.room.transport;
         (t.playing, t.loop_ms) = (true, None);
@@ -1390,10 +1410,8 @@ impl RoomInner {
     /// The performance has ended. With no score, move straight to the next song.
     fn finish(&mut self, ctx: &Ctx, fx: &mut Vec<Effect>) {
         let Some(cur) = &self.room.current else { return };
-        if !self.cut {
-            fx.push(Effect::Played(cur.song.id.clone()));
-        }
-        self.sung = !self.cut;
+        self.sung = !self.cut || self.whole;
+        fx.push(Effect::Played { song: cur.song.id.clone(), whole: self.sung });
         let p = self.position(ctx.now);
         self.anchor(p, ctx.now);
         self.room.transport.playing = false;
